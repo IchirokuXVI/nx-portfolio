@@ -149,7 +149,9 @@ jobs:
           crd="$(ssh $SSH_OPTS "$DEPLOY_USER@$HOST" \
             "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get crd gateways.gateway.networking.k8s.io -o jsonpath='{.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}'" || true)"
           releases="$(ssh $SSH_OPTS "$DEPLOY_USER@$HOST" 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml helm list -A -o json')"
-          have="$(printf 'gateway-api=%s\n' "$crd"; jq -r '.[] | "\(.name)=\(.chart)"' <<< "$releases")"
+          # A release whose last upgrade failed still names the new chart, so
+          # only a deployed one counts as current.
+          have="$(printf 'gateway-api=%s\n' "$crd"; jq -r '.[] | select(.status == "deployed") | "\(.name)=\(.chart)"' <<< "$releases")"
           echo "$have"
           want="gateway-api=$GATEWAY_API_VERSION eg=gateway-helm-$ENVOY_GATEWAY_VERSION cert-manager=cert-manager-$CERT_MANAGER_VERSION metallb=metallb-$METALLB_VERSION"
           drift=""
