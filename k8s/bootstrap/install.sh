@@ -331,6 +331,18 @@ elif [ "$INSTALL_METALLB" = true ]; then
   echo "==> installing MetalLB $METALLB_VERSION"
   helm repo add metallb https://metallb.github.io/metallb >/dev/null
   helm repo update metallb >/dev/null
+  # The chart's frr-k8s statuscleaner is a hostNetwork Deployment on port
+  # 19443 with the default rolling update (maxSurge 1, maxUnavailable 0). On
+  # one node the new pod cannot get the port while the old one holds it, and
+  # the old one is not stopped before the new one is ready: every chart bump
+  # that changes its pod hangs until helm's --wait times out (0.16.1 to
+  # 0.16.2). The chart has no value for the strategy. Helm leaves a field
+  # that neither manifest sets as it is, so Recreate set here stays, and it
+  # also finishes a rollout that is already stuck.
+  if kubectl -n metallb-system get deployment metallb-frr-k8s-statuscleaner >/dev/null 2>&1; then
+    kubectl -n metallb-system patch deployment metallb-frr-k8s-statuscleaner \
+      --type merge -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}' >/dev/null
+  fi
   helm upgrade --install metallb metallb/metallb \
     --version "$METALLB_VERSION" \
     --namespace metallb-system --create-namespace \
