@@ -1,3 +1,5 @@
+> **PR:** [#1147](https://github.com/IchirokuXVI/nx-portfolio/pull/1147)
+
 # 0184: a settled line shows what the till charged
 
 > Decided on 2026-11-09. Velista `0182` prices a weighed settlement as the price of a kilo
