@@ -2,12 +2,7 @@ import { Location } from '@angular/common';
 import { provideLocationMocks } from '@angular/common/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import {
-  NavigationEnd,
-  provideRouter,
-  Route,
-  Router,
-} from '@angular/router';
+import { NavigationEnd, provideRouter, Route, Router } from '@angular/router';
 import { filter, firstValueFrom } from 'rxjs';
 import { provideRokuTranslator } from '../provide-rokutranslator';
 import { RokuLocaleStore } from '../roku-locale-store';

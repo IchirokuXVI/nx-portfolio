@@ -23,9 +23,13 @@ export function localeSegmentOf(
   return segments[mountDepth(mountPath)];
 }
 
-/** Which of the four cases in plan 0005 D6 a path fell into. */
+/** Which case a path fell into: the four of plan 0005 D6, or `kept` for a settled language. */
 export type LocaleSegmentCase =
-  'supported' | 'non-canonical' | 'unsupported' | 'insert' | 'kept';
+  | 'supported'
+  | 'non-canonical'
+  | 'unsupported'
+  | 'insert'
+  | 'kept';
 
 export interface ResolvedLocaleSegments {
   /** The locale the app should adopt. Always supported and always canonical. */
