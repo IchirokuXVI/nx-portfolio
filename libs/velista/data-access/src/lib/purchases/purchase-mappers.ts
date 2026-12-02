@@ -9,6 +9,7 @@ import {
   type PurchaseEntryRow,
   type PurchaseSpend,
 } from '@portfolio/velista/models';
+import { paidForOf } from '../mapping/mappers';
 import {
   date,
   isRecord,
@@ -88,15 +89,18 @@ export function toPurchaseEntryRow(raw: unknown): PurchaseEntryRow | null {
   }
 
   const price = toMoney(raw['pricePaid']);
+  const unit = oneOf(raw['unit'], LINE_UNITS, LINE_UNIT_FALLBACK);
   return {
     id,
     content: nullableStr(raw['content']),
     itemId: nullableStr(raw['itemId']),
     quantity: count(raw['quantity']),
-    unit: oneOf(raw['unit'], LINE_UNITS, LINE_UNIT_FALLBACK),
+    unit,
     estimated: raw['estimated'] === true,
     unitPriceCents: price?.cents ?? null,
     currency: price?.currency ?? null,
+    // What one price buys (backend `0259`), the unit's default when absent.
+    paidFor: paidForOf(raw['paidFor'], unit),
     listName: nullableStr(raw['listName']),
   };
 }

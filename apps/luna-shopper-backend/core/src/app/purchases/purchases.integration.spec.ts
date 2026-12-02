@@ -194,8 +194,13 @@ describeIntegration('one person’s purchases (real Postgres)', () => {
       reverted?: boolean;
       /** What `quantity` counts (plan 0246). `UNIT` when absent. */
       unit?: LineUnit;
-      /** Whether the price makes the cost an estimate (plan 0246 M7). */
+      /** Whether the price makes the cost an estimate (plan 0259 M3). */
       estimated?: boolean;
+      /**
+       * What one price buys (plan 0259). The unit's default when absent, which
+       * is what the migration gave every row from before the plan.
+       */
+      paidFor?: number;
     } = {}
   ): Promise<string> {
     const repo = dataSource.getRepository(LineSettlement);
@@ -224,6 +229,8 @@ describeIntegration('one person’s purchases (real Postgres)', () => {
         revertedByParticipantId: options.reverted ? randomUUID() : null,
         basketId: options.basketId ?? null,
         pricePaidCents: options.pricePaidCents ?? null,
+        paidFor:
+          options.paidFor ?? ((options.unit ?? 'UNIT') === 'UNIT' ? 1 : 1000),
         pricePaidCurrency:
           options.pricePaidCents === undefined ||
           options.pricePaidCents === null
@@ -685,6 +692,91 @@ describeIntegration('one person’s purchases (real Postgres)', () => {
 
       expect(mine[0].spent).toEqual({ cents: 746, currency: 'EUR' });
       expect(mine[0].bought).toEqual({ GRAM: 750 });
+    });
+
+    // Plan 0259, section 1: the five examples on a 1000 g line, each spent
+    // as price × quantity / paidFor, rounded once.
+    it.each([
+      ['loose bananas, 1,99 €/kg', 1000, 199, 1000, true, 199],
+      ['a 750 g pack at 1,39 €, two packs', 1500, 139, 750, false, 278],
+      ['a 500 g pack at 1,39 €, two packs', 1000, 139, 500, false, 278],
+      [
+        'a kilo piece of about 700 g at 1,39 €, two pieces',
+        1400,
+        139,
+        700,
+        true,
+        278,
+      ],
+      [
+        'a piece priced as one, about 1,8 kg, at 2,50 €',
+        1800,
+        250,
+        1800,
+        true,
+        250,
+      ],
+    ])(
+      'spends %s as the till charged (plan 0259)',
+      async (_name, quantity, cents, paidFor, estimated, spent) => {
+        const flat = await list(zones.flat, 'Flat');
+        const bought = await line(flat, 'Weighed');
+        await settled(flat, bought, '2026-04-06T10:00:00Z', {
+          quantity,
+          unit: 'GRAM',
+          estimated,
+          pricePaidCents: cents,
+          paidFor,
+        });
+
+        const mine = await entries();
+
+        expect(mine[0]).toMatchObject({
+          spent: { cents: spent, currency: 'EUR' },
+          bought: { GRAM: quantity },
+          estimated,
+        });
+        const rows = await rowsOf(mine[0]);
+        expect(rows).toEqual([
+          expect.objectContaining({
+            quantity,
+            unit: 'GRAM',
+            estimated,
+            pricePaid: { cents, currency: 'EUR' },
+            paidFor,
+          }),
+        ]);
+      }
+    );
+
+    it('keeps two pack sizes at one price apart in the rows (plan 0259)', async () => {
+      const flat = await list(zones.flat, 'Flat');
+      const rice = await line(flat, 'Rice');
+      const item = randomUUID();
+      await settled(flat, rice, '2026-04-07T10:00:00Z', {
+        itemId: item,
+        quantity: 1500,
+        unit: 'GRAM',
+        pricePaidCents: 139,
+        paidFor: 750,
+      });
+      await settled(flat, rice, '2026-04-07T10:05:00Z', {
+        itemId: item,
+        quantity: 1000,
+        unit: 'GRAM',
+        pricePaidCents: 139,
+        paidFor: 500,
+      });
+
+      const mine = await entries();
+
+      // 278 for two 750 g packs and 278 for two 500 g packs.
+      expect(mine[0].spent).toEqual({ cents: 556, currency: 'EUR' });
+      const rows = await rowsOf(mine[0]);
+      expect(rows.map((row) => [row.quantity, row.paidFor])).toEqual([
+        [1500, 750],
+        [1000, 500],
+      ]);
     });
 
     it('keeps two units of one line apart in the rows and the totals', async () => {

@@ -112,6 +112,21 @@ export class RokuLocaleStore {
   }
 
   /**
+   * The language choice itself, with no navigation: changes the app's translator and
+   * persists the choice.
+   *
+   * A switcher that navigates on its own terms (a sheet that replaces its entry
+   * rather than pushing one) calls this **before** it navigates. `localeGuard` keeps
+   * the locale the translator already settled and corrects any URL that names
+   * another, so a navigation to the new locale's URL that did not come after this
+   * would be turned back to the old language.
+   */
+  async adoptLocale(appKey: string, locale: string): Promise<void> {
+    writeAppLocale(appKey, locale);
+    await this._translator.changeLocale(locale);
+  }
+
+  /**
    * Post-render locale switch, triggered from a language switcher. Changes the
    * locale in place (no full page reload): updates the app's translator (which emits
    * and flips the signal, re-rendering the pure:false pipes and re-triggering the
@@ -128,9 +143,7 @@ export class RokuLocaleStore {
     locale: string,
     mountPath = ''
   ): Promise<void> {
-    writeAppLocale(appKey, locale);
-
-    await this._translator.changeLocale(locale);
+    await this.adoptLocale(appKey, locale);
 
     // Rewrite this app's locale segment. A router navigation (not window.location)
     // keeps the router state consistent and avoids a reload; the app's own

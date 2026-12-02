@@ -121,13 +121,17 @@
     }
 
     <!--
-      The product's picture (velista 0164), the list rows' 44 px square. Not a
-      control and hidden from a screen reader: the body's name already says what
-      the product is. A row with no product keeps the place as an empty dashed
-      square, so the names of all rows start at one edge.
+      The product's picture (velista 0164), the list rows' 44 px square. A photo
+      opens large on a press, as on a list row; the icon of a product with no
+      photo stays decoration. A row with no product keeps the place as an empty
+      dashed square, so the names of all rows start at one edge.
     -->
     @if (isProduct()) {
-      <lib-product-picture [imageUrl]="imageUrl()" class="picture" />
+      <lib-product-picture
+        [imageUrl]="imageUrl()"
+        [zoom]="name()"
+        class="picture"
+      />
     } @else {
       <span aria-hidden="true" class="picture is-empty"></span>
     }

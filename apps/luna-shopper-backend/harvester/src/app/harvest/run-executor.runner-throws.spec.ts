@@ -312,6 +312,20 @@ function tick(ms = 10): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Wait until a condition holds, not for a guessed time. A loaded CI runner
+ * can stall the synchronous part of a run longer than any short tick.
+ */
+async function until(condition: () => boolean, what: string): Promise<void> {
+  for (let n = 0; n < 1000; n += 1) {
+    if (condition()) {
+      return;
+    }
+    await tick(1);
+  }
+  throw new Error(`Timed out waiting until ${what}`);
+}
+
 describe('RunExecutor and a runner that throws while its writes are queued (plan 0269, D11)', () => {
   it('writes the queued chunks before the run is finished and its lock released, states them in the report, and ends FAILED with the runner error', async () => {
     const { executor, store, events, pushGates, pushed, close, catalog } =
@@ -381,12 +395,24 @@ describe('RunExecutor and a runner that throws while its writes are queued (plan
   it('stops the other workers of a runner that threw, awaits the chunk one of them queued while it settled, and writes nothing after the finish', async () => {
     /** Whether the second worker saw the signal aborted when it looked. */
     let secondSawAbort: boolean | null = null;
+    /** Whether the second worker queued its chunk. */
+    let secondQueued = false;
+    /** The second worker, which outlives the runner's rejection. */
+    let secondDone: Promise<void> | null = null;
+    /** Opened by the spec when the second worker may look at the signal. */
+    const look = gate();
     const { executor, store, events, pushGates, pushed, sources } = build(
       HarvestRunMode.CATALOG_DISCOVERY,
       {
         // Two workers of one pool: the first queues a chunk and throws; the
         // second, already past its signal check, queues one more chunk after
         // the throw, then looks at the signal before it reads the next page.
+        //
+        // The order is driven by the abort and by gates, never by timers. A
+        // timer let the spec open the first chunk's gate before the second
+        // worker queued its chunk whenever the run's synchronous start took
+        // longer than the tick on a loaded runner; the settle then rightly
+        // finished on a quiet chain and refused the late chunk.
         catalogRunner: async (context, report) => {
           const first = async () => {
             for (let n = 0; n < 400; n += 1) {
@@ -395,11 +421,19 @@ describe('RunExecutor and a runner that throws while its writes are queued (plan
             throw new Error('the listing page could not be parsed');
           };
           const second = async () => {
-            await tick(1);
+            // Its page read ends after the first worker threw: the executor
+            // aborts the signal and starts the settle in one step, so this
+            // chunk is queued while the settle awaits the first one.
+            await new Promise<void>((resolve) =>
+              context.signal.addEventListener('abort', () => resolve(), {
+                once: true,
+              })
+            );
             for (let n = 0; n < 400; n += 1) {
               report.product(observation(`b${n}`));
             }
-            await tick(20);
+            secondQueued = true;
+            await look.opened;
             secondSawAbort = context.signal.aborted;
             if (context.signal.aborted) {
               return;
@@ -408,7 +442,8 @@ describe('RunExecutor and a runner that throws while its writes are queued (plan
               report.product(observation(`c${n}`));
             }
           };
-          await Promise.all([first(), second()]);
+          secondDone = second();
+          await Promise.all([first(), secondDone]);
         },
       }
     );
@@ -416,18 +451,25 @@ describe('RunExecutor and a runner that throws while its writes are queued (plan
     pushGates[2].open();
 
     const done = executor.runToCompletion('run-1');
-    await tick(10);
-    // The first worker threw and the second queued its chunk meanwhile.
+    // The first worker threw, its chunk is writing, and the second queued its
+    // chunk meanwhile.
+    await until(
+      () => secondQueued && pushed.length === 1,
+      'the second worker queued its chunk while the first chunk writes'
+    );
     expect(store.finish).not.toHaveBeenCalled();
     pushGates[0].open();
-    await tick(5);
+    await until(() => pushed.length === 2, 'the second chunk is writing');
     expect(store.finish).not.toHaveBeenCalled();
     pushGates[1].open();
 
     await expect(done).resolves.toBe(HarvestRunStatus.FAILED);
-    // Long enough for the second worker to look at the signal and, on the
-    // old path, to queue and write a third chunk after the finish.
-    await tick(40);
+    // Only now does the second worker look at the signal. On the old path it
+    // would queue a third chunk after the finish, which writes at once; the
+    // tick gives such a write the time to land, so the checks below see it.
+    look.open();
+    await secondDone;
+    await tick(10);
 
     expect(secondSawAbort).toBe(true);
     // Both queued chunks landed while the run held its chain, before the

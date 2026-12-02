@@ -125,6 +125,7 @@ describeIntegration(
       supermarketLocationId: SHOP,
       supermarketId: CHAIN,
       pricePaidCents: 95,
+      paidFor: 1,
       pricePaidCurrency: 'EUR',
     };
 
@@ -523,6 +524,7 @@ describeIntegration(
         itemSnapshot: MILK_NAME,
         replacesSettlementId: null,
         pricePaidCents: 95,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
         priceScopeId: SCOPE,
         supermarketLocationId: SHOP,
@@ -541,6 +543,7 @@ describeIntegration(
           supermarketLocationId: null,
           supermarketId: null,
           pricePaidCents: 89,
+          paidFor: 1,
           pricePaidCurrency: 'EUR',
         },
         itemSnapshot: MILK_NAME,
@@ -668,6 +671,7 @@ describeIntegration(
           {
             priceScopeId: SCOPE,
             pricePaidCents: 189,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
           },
         ],
@@ -708,6 +712,7 @@ describeIntegration(
           supermarketLocationId: SHOP,
           supermarketId: CHAIN,
           pricePaidCents: 189,
+          paidFor: 1,
           pricePaidCurrency: 'EUR',
         });
         // The moment of the purchase is copied, so the order of the buys is
@@ -959,6 +964,93 @@ describeIntegration(
 
     // --- 3. the price of a rewritten buy -----------------------------------
 
+    // Plan 0259, section 3.5 and M8: a change of product keeps the grams and
+    // what met the ask, takes the new product's price of one and what one is,
+    // and is an estimate exactly when the grams are not its whole packs.
+    describe('a weighed buy of whole packs (plan 0259)', () => {
+      async function boughtTwoPacks() {
+        const { listId, a } = await world();
+        const rice = await line(listId, a.userId, 'Rice', 1000);
+        await dataSource
+          .getRepository(ListLine)
+          .update(rice.id, { unit: 'GRAM' });
+        await settleService.settle({
+          basketId: a.basket.id,
+          participantId: a.participantId,
+          rowKey: rice.id,
+          lineIds: [rice.id],
+          outcome: SettlementOutcome.BOUGHT,
+          unit: 'GRAM',
+          quantity: 1500,
+          from: 1000,
+          paid: { ...AT_SHOP, pricePaidCents: 139, paidFor: 750 },
+          itemSnapshot: MILK_NAME,
+        });
+        return { a, rice };
+      }
+
+      const priced = (paidFor: number) => ({
+        itemSnapshot: OAT_NAME,
+        prices: [
+          {
+            priceScopeId: SCOPE,
+            pricePaidCents: 139,
+            paidFor,
+            pricePaidCurrency: 'EUR',
+          },
+        ],
+      });
+
+      it('onto 500 g packs: three packs, exact, the ask it met kept', async () => {
+        const { a, rice } = await boughtTwoPacks();
+
+        await change(a, [rice], OAT_MILK, false, priced(500));
+
+        const [standing] = await standingOf(rice.id);
+        expect(standing).toMatchObject({
+          itemId: OAT_MILK,
+          quantity: 1500,
+          applied: 1000,
+          unit: 'GRAM',
+          pricePaidCents: 139,
+          paidFor: 500,
+          estimated: false,
+        });
+      });
+
+      it('onto 700 g packs: the grams kept, not rounded, and an estimate (M8)', async () => {
+        const { a, rice } = await boughtTwoPacks();
+
+        await change(a, [rice], OAT_MILK, false, priced(700));
+
+        const [standing] = await standingOf(rice.id);
+        expect(standing).toMatchObject({
+          quantity: 1500,
+          applied: 1000,
+          paidFor: 700,
+          estimated: true,
+        });
+      });
+
+      it('refuses a price at a scope that does not say what one is, and writes nothing', async () => {
+        const { a, rice } = await boughtTwoPacks();
+        const before = await settlementsOf(rice.id);
+
+        await expect(
+          change(a, [rice], OAT_MILK, false, {
+            prices: [
+              {
+                priceScopeId: SCOPE,
+                pricePaidCents: 139,
+                pricePaidCurrency: 'EUR',
+              } as never,
+            ],
+          })
+        ).rejects.toThrow(/prices/);
+        expect(await settlementsOf(rice.id)).toHaveLength(before.length);
+      });
+    });
+
     it('keeps the place and records no price when the gateway read none at that scope', async () => {
       const { listId, a } = await world();
       const milk = await line(listId, a.userId, 'Milk', 2);
@@ -970,6 +1062,7 @@ describeIntegration(
           {
             priceScopeId: OTHER_SCOPE,
             pricePaidCents: 199,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
           },
         ],
@@ -982,6 +1075,7 @@ describeIntegration(
         supermarketLocationId: SHOP,
         supermarketId: CHAIN,
         pricePaidCents: null,
+        paidFor: 1,
         pricePaidCurrency: null,
         // The gateway sent no name either, so none is claimed.
         itemSnapshot: null,
@@ -1001,11 +1095,17 @@ describeIntegration(
           supermarketLocationId: null,
           supermarketId: null,
           pricePaidCents: 175,
+          paidFor: 1,
           pricePaidCurrency: 'EUR',
         },
         // A price at a scope the buy was not at is not used for it.
         prices: [
-          { priceScopeId: SCOPE, pricePaidCents: 1, pricePaidCurrency: 'EUR' },
+          {
+            priceScopeId: SCOPE,
+            pricePaidCents: 1,
+            paidFor: 1,
+            pricePaidCurrency: 'EUR',
+          },
         ],
       });
 
@@ -1015,6 +1115,7 @@ describeIntegration(
         supermarketLocationId: null,
         supermarketId: null,
         pricePaidCents: 175,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
         itemSnapshot: OAT_NAME,
       });
@@ -1401,6 +1502,7 @@ describeIntegration(
           {
             priceScopeId: SCOPE,
             pricePaidCents: 150,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
           },
         ],

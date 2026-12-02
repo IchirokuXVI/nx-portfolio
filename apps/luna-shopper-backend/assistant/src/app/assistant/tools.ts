@@ -11,6 +11,7 @@ import {
   SettlementOutcome,
   UsernamePropagation,
   type AddLineResult,
+  type LineSettlementResult,
   type LineUnit,
   type LineView,
 } from '@portfolio/luna-shopper/contracts';
@@ -1124,6 +1125,7 @@ const settleLines: AssistantTool = {
           settled: settlement.quantity,
           stillWanted: line.quantity,
           ...(line.unit && line.unit !== 'UNIT' ? { unit: line.unit } : {}),
+          ...recordedNoteOf(settledQuantity, settlement),
           list: known.list.listName,
         });
       } catch (error) {
@@ -1843,6 +1845,38 @@ function describeScope(propagation: UsernamePropagation): string {
   }
 }
 
+/**
+ * The sentence a settle result carries when the gateway rounded a weighed buy
+ * up to whole packs (plan 0259, section 2.4): "recorded 1500 g, 2 packs of
+ * 750 g". Nothing when the amount recorded is the one asked for, or when no
+ * amount was asked.
+ */
+export function recordedNoteOf(
+  asked: number | undefined,
+  settlement: Pick<
+    LineSettlementResult['settlement'],
+    'quantity' | 'unit' | 'paidFor' | 'outcome'
+  >
+): { recorded?: string } {
+  if (
+    asked === undefined ||
+    settlement.outcome !== SettlementOutcome.BOUGHT ||
+    settlement.quantity === asked ||
+    settlement.unit === 'UNIT' ||
+    settlement.paidFor <= 0 ||
+    settlement.quantity % settlement.paidFor !== 0
+  ) {
+    return {};
+  }
+  const symbol = settlement.unit === 'GRAM' ? 'g' : 'ml';
+  const packs = settlement.quantity / settlement.paidFor;
+  return {
+    recorded: `recorded ${settlement.quantity} ${symbol}, ${packs} ${
+      packs === 1 ? 'pack' : 'packs'
+    } of ${settlement.paidFor} ${symbol}`,
+  };
+}
+
 /** What one line of a `settle_lines` call ended up saying. */
 interface SettleResult {
   product: string;
@@ -1852,6 +1886,11 @@ interface SettleResult {
   stillWanted?: number;
   /** What both numbers count, when it is not pieces (plan 0246). */
   unit?: LineUnit;
+  /**
+   * Said when the server recorded more than was asked, because what served a
+   * weighed line comes in whole packs (plan 0259, section 2.4).
+   */
+  recorded?: string;
   list?: string;
   refused?: true;
   reason?: string;

@@ -29,7 +29,11 @@ import {
 import { toLineItemSet, type LineItemSet } from '../lists/line-item-set';
 import { assertLineUnit, requireLineUnit } from '../lists/line-unit-rules';
 import { toLineSettlementView, toLineView } from '../lists/list.mappers';
-import { itemSnapshotColumn, paidColumns } from '../lists/settlement-paid';
+import {
+  itemSnapshotColumn,
+  paidColumns,
+  paidColumnsFor,
+} from '../lists/settlement-paid';
 import { leftOf, lockEntries, type BasketRow } from './basket-row-resolver';
 import { allocateOldestFirst, type BasketEntry } from './basket-rows';
 import { BasketWriteContext } from './basket-write.context';
@@ -98,7 +102,7 @@ export class BasketSettleService {
     // The same four values on every row this settle writes, one per entry
     // (plan 0143, section 4.3). Checked here, before the transaction opens,
     // because a malformed message must be refused with nothing locked.
-    const paid = paidColumns(req.paid, req.outcome);
+    const paid = paidColumns(req.paid, req.outcome, req.unit);
     // What the product was called, as the gateway read it (plan 0202). Stored
     // only beside a product, and the same copy on every row of this settle.
     const snapshot = itemSnapshotColumn(req.itemSnapshot);
@@ -231,8 +235,13 @@ export class BasketSettleService {
             // What the screen said one of them costs, and where, as the
             // gateway read it as this basket's **owner** (plan 0143). Every
             // entry of the row gets the same four values: it is a price per
-            // unit, so it needs no dividing between the households.
-            ...paid,
+            // unit, so it needs no dividing between the households. `paidFor`
+            // makes it linear in the units (plan 0259 M1), and `estimated`
+            // takes M3's second half for this entry's own units.
+            ...paidColumnsFor(
+              paid,
+              req.outcome === SettlementOutcome.BOUGHT ? allocated : 0
+            ),
             itemSnapshot,
             // A settle replaces nothing. Only a change of product does.
             replacesSettlementId: null,

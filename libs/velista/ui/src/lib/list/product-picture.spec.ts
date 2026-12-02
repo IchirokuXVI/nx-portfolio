@@ -136,6 +136,31 @@ describe('ProductPicture', () => {
     ).toBe('photo.close');
   });
 
+  it('does not open on a touch that stops the list scrolling, and opens on a tap', async () => {
+    const fixture = await render({ imageUrl: PHOTO, zoom: 'Leche' });
+    const button = query(fixture, 'button.zoom') as HTMLElement;
+    const touch = (): Event => {
+      const down = new MouseEvent('pointerdown', { bubbles: true });
+      Object.defineProperty(down, 'pointerType', { value: 'touch' });
+      return down;
+    };
+    const tap = () => new MouseEvent('click', { bubbles: true, detail: 1 });
+
+    document.body.dispatchEvent(new Event('scroll'));
+    button.dispatchEvent(touch());
+    button.dispatchEvent(tap());
+    await settle(fixture);
+    expect(query(fixture, 'dialog')).toBeNull();
+
+    const later = performance.now() + 1000;
+    jest.spyOn(performance, 'now').mockReturnValue(later);
+    button.dispatchEvent(touch());
+    button.dispatchEvent(tap());
+    await settle(fixture);
+    jest.restoreAllMocks();
+    expect(query(fixture, 'dialog')?.hasAttribute('open')).toBe(true);
+  });
+
   it('keeps the press from the row under it', async () => {
     const fixture = await render({ imageUrl: PHOTO, zoom: 'Leche' });
     const heard: string[] = [];

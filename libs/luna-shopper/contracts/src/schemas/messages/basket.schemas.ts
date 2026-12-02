@@ -668,11 +668,13 @@ const scopePrice = object(
   {
     priceScopeId: nonEmptyString(),
     pricePaidCents: integer({ minimum: 0 }),
+    // What one `pricePaidCents` buys, in base units of the buys' unit (plan 0259).
+    paidFor: integer({ minimum: 1 }),
     pricePaidCurrency: nonEmptyString({ maxLength: 3 }),
-    // Optional (plan 0246 M7), so a gateway older than that plan reads exact.
+    // Whether the price of one is itself an estimate (plan 0259 M3). Optional.
     estimated: { type: 'boolean' },
   },
-  ['priceScopeId', 'pricePaidCents', 'pricePaidCurrency']
+  ['priceScopeId', 'pricePaidCents', 'paidFor', 'pricePaidCurrency']
 );
 
 const nullableItemSnapshot = (): JsonSchema => ({

@@ -16,6 +16,7 @@ import type {
   ShoppingList,
 } from '../entities';
 import type { LineItemSet } from './line-item-set';
+import { defaultPaidFor } from './settlement-paid';
 
 /** A list with no lines yet, which is every list at the moment it is created. */
 export const EMPTY_LIST_COUNTS: ListCounts = { lineCount: 0, wantedCount: 0 };
@@ -189,6 +190,9 @@ export function toLineSettlementView(
     quantity: settlement.quantity,
     // Plan 0246, section 3.5. The `??` is for a settlement built by hand.
     unit: settlement.unit ?? 'UNIT',
+    // How many of the units met the ask (plan 0274), served since plan 0259
+    // so a history can say what was bought above it.
+    applied: settlement.applied ?? settlement.quantity,
     estimated: settlement.estimated ?? false,
     settledByUserId: settlement.settledByUserId,
     // Who settled a basket row, where `settledByUserId` is null by the actor
@@ -200,6 +204,9 @@ export function toLineSettlementView(
     // history than a gap. `revertedByParticipantId` stays unserved.
     revertedAt: settlement.revertedAt?.toISOString() ?? null,
     pricePaidCents: settlement.pricePaidCents,
+    // What one price buys (plan 0259). The `??` is for a settlement built by
+    // hand, read as the unit's default the migration gave every older row.
+    paidFor: settlement.paidFor ?? defaultPaidFor(settlement.unit ?? 'UNIT'),
     pricePaidCurrency: settlement.pricePaidCurrency,
     priceScopeId: settlement.priceScopeId,
     supermarketLocationId: settlement.supermarketLocationId,

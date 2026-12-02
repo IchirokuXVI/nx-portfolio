@@ -2,9 +2,11 @@ import type { RokuTranslatorService } from '@portfolio/localization/rokutranslat
 import {
   basketRowLists,
   basketRowProduct,
+  boughtOver,
   catalogName,
   formatVisitMoment,
   isMeasured,
+  rowBoughtOver,
   type BasketListRef,
   type BasketParticipant,
   type BasketProduct,
@@ -269,10 +271,28 @@ export function touchedCaption(
 }
 
 export function quantityCaption(
-  row: Pick<BasketRow, 'state' | 'bought' | 'asked' | 'left' | 'unit'>,
+  row: Pick<BasketRow, 'state' | 'bought' | 'asked' | 'left' | 'unit'> & {
+    /** A row's entries; absent on an entry, which answers for itself. */
+    readonly entries?: BasketRow['entries'];
+  },
   translator: RokuTranslatorService,
   locale: string
 ): string {
+  // Bought above the ask (velista `0184`): "1,5 kg of 1 kg · 500 g more". `asked`
+  // counts only what met the ask (backend `0274`), so it is the ask as it stands.
+  const over =
+    row.entries === undefined
+      ? boughtOver(row)
+      : rowBoughtOver({ entries: row.entries });
+  if (over > 0 && row.state !== 'NOT_AVAILABLE') {
+    const say = (amount: number): string | number =>
+      isMeasured(row.unit) ? formatAmount(amount, row.unit, locale) : amount;
+    return translator.t('basket.row.boughtOfOver', undefined, locale, {
+      bought: say(row.bought),
+      asked: say(row.asked),
+      over: say(over),
+    });
+  }
   if (isMeasured(row.unit)) {
     return measuredCaption(row, translator, locale);
   }

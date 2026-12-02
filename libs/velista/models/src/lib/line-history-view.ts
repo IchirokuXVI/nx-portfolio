@@ -43,8 +43,7 @@ export function groupHistoryByMonth(
   locale: string,
   now: Date
 ): readonly LineHistoryMonthVm[] {
-  const months: { key: string; label: string; rows: LineHistoryRowVm[] }[] =
-    [];
+  const months: { key: string; label: string; rows: LineHistoryRowVm[] }[] = [];
 
   for (const row of rows) {
     const key = `${row.at.getFullYear()}-${String(row.at.getMonth() + 1).padStart(2, '0')}`;
@@ -108,6 +107,12 @@ export interface LineHistoryFactsVm {
   readonly since: string | null;
   /** The median days between purchases, or null under three of them. */
   readonly everyDays: { readonly days: number; readonly rough: boolean } | null;
-  /** What one cost at the newest purchase that has a price, formatted. */
+  /**
+   * What one cost at the newest purchase that has a price, formatted: the price
+   * of one for a count, the price of a kilo or a litre it paid for a weight or a
+   * volume (velista `0184`, target state 7), which {@link lastPaidPer} names.
+   */
   readonly lastPaid: string | null;
+  /** What {@link lastPaid} is per for a weight or a volume, or null for a count. */
+  readonly lastPaidPer: 'KILOGRAM' | 'LITER' | null;
 }

@@ -1300,8 +1300,8 @@ describe('ownBoughtUnits (velista 0151)', () => {
 
 /**
  * The product's picture (velista `0164`): the list rows' square after the status
- * control, an empty one on a row with no product and on a crossed out row, and
- * never a control of its own.
+ * control, an empty one on a row with no product and on a crossed out row. A
+ * photo opens large on a press, as on a list row; the icon does nothing.
  */
 describe("BasketRow: the product's picture (velista 0164)", () => {
   const milk = (imageUrl: string | null): [string, BasketProduct] => [
@@ -1395,19 +1395,37 @@ describe("BasketRow: the product's picture (velista 0164)", () => {
     }
   );
 
-  it('is hidden from a screen reader and adds no control', async () => {
-    const products = new Map([milk('https://img.example/milk.jpg')]);
-    const plain = await render(line(), { products });
-    const plainButtons = element(plain).querySelectorAll('button').length;
+  it('opens the photo large, named for the product, and not the sheet', async () => {
+    const fixture = await render(line({ productId: 'i-milk' }), {
+      products: new Map([milk('https://img.example/milk.jpg')]),
+    });
+    const opened = jest.fn();
+    fixture.componentInstance.open.subscribe(opened);
 
-    const fixture = await render(line({ productId: 'i-milk' }), { products });
+    const picture = element(fixture).querySelector('lib-product-picture');
+    expect(picture?.getAttribute('aria-hidden')).toBeNull();
+    const button = picture?.querySelector<HTMLButtonElement>('button.zoom');
+    expect(button?.getAttribute('aria-label')).toBe('photo.open');
+
+    button?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(picture?.querySelector('dialog')?.getAttribute('aria-label')).toBe(
+      'Whole milk Hacendado'
+    );
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it('keeps the glyph of a product with no photo as decoration', async () => {
+    const fixture = await render(line({ productId: 'i-milk' }), {
+      products: new Map([milk(null)]),
+    });
     const picture = element(fixture).querySelector('lib-product-picture');
 
     expect(picture?.getAttribute('aria-hidden')).toBe('true');
     expect(picture?.querySelector('button')).toBeNull();
-    expect(element(fixture).querySelectorAll('button').length).toBe(
-      plainButtons
-    );
   });
 
   it('leaves the status control and the body their names', async () => {

@@ -318,6 +318,17 @@ class RokuTranslator {
     return this.formatLocale(this.config.locale);
   }
 
+  /**
+   * The locale the last `changeLocale` settled, or `undefined` before the first one.
+   *
+   * Not `getLocale`: that one also answers with the browser fallback `init` picked,
+   * which nobody chose. The locale guard reads this to tell an app that has already
+   * settled its language in this document from one that is arriving.
+   */
+  public adoptedLocale(): string | undefined {
+    return this.announcedLocale;
+  }
+
   async changeLocale(locale: string): Promise<void> {
     // See `initialized`: a guard can reach this while init is still in flight, and
     // init reads `config.locale` before its own await, so without this the locale

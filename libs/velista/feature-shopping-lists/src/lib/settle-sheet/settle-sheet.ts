@@ -38,7 +38,9 @@ import {
   lineAmount,
   lineAmountProductOf,
   lineStepOf,
+  perKiloPrice,
   priceWordsText,
+  rowBoughtOver,
   shownOffer,
   soldAs,
   toSettlementRow,
@@ -60,7 +62,12 @@ import {
   SheetNavigation,
   type QuantityRun,
 } from '@portfolio/velista/platform';
-import { CheckIcon, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import {
+  CheckIcon,
+  lineAmountWords,
+  SheetShell,
+  SpinnerIcon,
+} from '@portfolio/velista/ui';
 import {
   basketErrorArgs,
   basketErrorKey,
@@ -653,10 +660,14 @@ export class SettleSheet {
   });
 
   /**
-   * What the amount still to get comes to, for a weight or a volume: "≈ 1,49 €"
-   * for 750 g at 1,99 € a kilo (velista `0182`, section 3). Null for a count,
-   * whose price of one already says it, and for a row with nothing left or no
-   * price. Read off the row's `left`, so it moves when a saved amount lands.
+   * What the amount still to get comes to, for a weight or a volume, in the words
+   * of velista `0183`: "2 × 750 g · 2,78 €" for 1 kg of 750 g packs, the whole
+   * packs the server will record (velista `0184`, section 3), and "750 g · ≈ 1,49 €"
+   * for a loose product at 1,99 a kilo. The mark follows `amount.estimated`, so a
+   * sized pack has none. Null for a count, whose price of one already says it, and
+   * for a row with nothing left or no price. Read off the row's `left`, so it
+   * moves when a saved amount lands. Nothing is rounded here: the server rounds
+   * the settle (backend `0259` O2), and this only previews it.
    */
   protected readonly amountToGet = computed<string | null>(() => {
     const row = this.row();
@@ -687,12 +698,28 @@ export class SettleSheet {
       return null;
     }
     const locale = this._locale();
-    const money = formatMoney(amount.cents / 100, offer.currency, locale);
-    return amount.estimated
-      ? this._translator.t('basket.sheet.about', undefined, locale, {
-          price: money,
-        })
-      : money;
+    const translate = (key: string, args?: Record<string, unknown>) =>
+      this._translator.t(key, undefined, locale, args);
+    const kind = soldAs(product.unit, product.size, product.approxWeight);
+    if (
+      amount.estimated &&
+      (kind === 'BY_THE_KILO' || kind === 'BY_THE_LITRE')
+    ) {
+      // The caption of `0183` draws a loose product's cost bare; before the scale
+      // weighs it, this sheet marks it (velista `0184`, section 3).
+      return translate('line.unit.costAbout', {
+        amount: formatAmount(row.left, row.unit, locale),
+        price: formatMoney(amount.cents / 100, offer.currency, locale),
+      });
+    }
+    return lineAmountWords(
+      amount,
+      { quantity: row.left, unit: row.unit },
+      product,
+      offer.currency,
+      locale,
+      translate
+    );
   });
 
   /**
@@ -724,8 +751,9 @@ export class SettleSheet {
           ? 'basket.sheet.gotAt'
           : 'basket.sheet.gotAtShop';
     // A weight says what was got in its words: "Got 250 g today" (velista `0182`).
+    // `bought` is what the server recorded, so two 750 g packs read "1,5 kg".
     const measured = isMeasured(row.unit);
-    return this._translator.t(
+    const got = this._translator.t(
       measured ? `${key}Amount` : key,
       undefined,
       locale,
@@ -737,6 +765,18 @@ export class SettleSheet {
           }
         : { count: row.bought, price: price ?? '', shop: where ?? '' }
     );
+    // And what of it was bought above the ask (velista `0184`, section 3).
+    const over = rowBoughtOver(row);
+    return over === 0
+      ? got
+      : `${got} ${this._translator.t(
+          'basket.sheet.gotOver',
+          undefined,
+          locale,
+          {
+            amount: measured ? formatAmount(over, row.unit, locale) : over,
+          }
+        )}`;
   });
 
   /**
@@ -750,28 +790,29 @@ export class SettleSheet {
     if (product === null || offer === null) {
       return null;
     }
+    const locale = this._locale();
+    const unit = this.row()?.unit ?? 'UNIT';
+    if (isMeasured(unit)) {
+      // A weight's price is the price of a kilo, a volume's of a litre, and it says
+      // so: "1,99 € / kg". A pack's is its price over what it holds, so a 750 g
+      // pack at 1,39 reads "1,85 € / kg" and never "1,39 € / kg" (velista `0184`).
+      const perKilo = perKiloPrice(unit, lineAmountProductOf(product), offer);
+      return perKilo === null
+        ? null
+        : priceWordsText({
+            amount: formatMoney(perKilo, offer.currency, locale),
+            per: this._translator.t(
+              unit === 'GRAM' ? 'catalog.per.KILOGRAM' : 'catalog.per.LITER',
+              undefined,
+              locale
+            ),
+          });
+    }
     const amount = amountOfOne(
       offer,
       soldAs(product.unit, product.size, product.approxWeight)
     );
-    if (amount === null) {
-      return null;
-    }
-    const locale = this._locale();
-    const money = formatMoney(amount, offer.currency, locale);
-    const unit = this.row()?.unit ?? 'UNIT';
-    // A weight's price of one is a kilo, a volume's a litre (backend `0246` M7), and
-    // it says so: "1,99 € / kg".
-    return isMeasured(unit)
-      ? priceWordsText({
-          amount: money,
-          per: this._translator.t(
-            unit === 'GRAM' ? 'catalog.per.KILOGRAM' : 'catalog.per.LITER',
-            undefined,
-            locale
-          ),
-        })
-      : money;
+    return amount === null ? null : formatMoney(amount, offer.currency, locale);
   }
 
   /**
@@ -1832,8 +1873,15 @@ export class SettleSheet {
     outcome: SettlementOutcome;
     quantity: number;
     unit?: LineUnit;
+    estimated?: boolean;
     settledByUserId: string | null;
     settledAt: Date;
+    revertedAt?: Date | null;
+    unitPriceCents?: number | null;
+    currency?: string | null;
+    // What one price buys and what met the ask (velista `0184`, section 3).
+    paidFor?: number;
+    applied?: number;
   }): SettlementRowVm {
     const locale = this._locale();
     const byUserId = this._byUserId();

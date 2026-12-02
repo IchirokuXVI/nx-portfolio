@@ -172,6 +172,13 @@ export interface LineSettlementView {
   quantity: number;
   /** What `quantity` counts (backend `0246`). */
   unit: 'UNIT' | 'GRAM' | 'MILLILITER';
+  /** What of `quantity` met the ask (backend `0274`). */
+  applied?: number;
+  /** Whether what it cost is an estimate (backend `0259` M3). */
+  estimated?: boolean;
+  pricePaidCents?: number | null;
+  /** What one `pricePaidCents` buys (backend `0259`). */
+  paidFor?: number;
   settledAt: string;
   revertedAt: string | null;
 }
@@ -590,8 +597,10 @@ export async function ensureItem(
   admin: Session,
   name: { en: string; es: string },
   categoryIds: string[],
-  defaultUnit: 'UNIT' | 'KILOGRAM' | 'LITER' = 'UNIT',
-  brand: string | null = null
+  defaultUnit: 'UNIT' | 'GRAM' | 'KILOGRAM' | 'LITER' = 'UNIT',
+  brand: string | null = null,
+  /** The pack's size in `defaultUnit`, for a pack sold whole (velista `0184`). */
+  unitSize: number | null = null
 ): Promise<string> {
   const page = await admin.get<{
     items: { id: string; name: { en?: string } }[];
@@ -603,6 +612,7 @@ export async function ensureItem(
     categoryIds,
     defaultUnit,
     ...(brand === null ? {} : { brand }),
+    ...(unitSize === null ? {} : { unitSize }),
   });
   return made.id;
 }

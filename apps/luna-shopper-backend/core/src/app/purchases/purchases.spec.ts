@@ -130,6 +130,7 @@ describe('one row of an entry (section 4)', () => {
     outcome: 'BOUGHT',
     quantity: '3' as never,
     pricePaidCents: 120,
+    paidFor: 1,
     pricePaidCurrency: 'EUR',
     priceScopeId: 'scope-1',
     supermarketLocationId: 'shop-1',
@@ -154,6 +155,7 @@ describe('one row of an entry (section 4)', () => {
       unit: 'UNIT',
       estimated: false,
       pricePaid: { cents: 120, currency: 'EUR' },
+      paidFor: 1,
       priceScopeId: 'scope-1',
       supermarketLocationId: 'shop-1',
       settledAt: '2026-01-10T11:00:00.000Z',
@@ -173,14 +175,16 @@ describe('one row of an entry (section 4)', () => {
           unit: 'GRAM',
           estimated: true,
           pricePaidCents: 995,
+          paidFor: '1000' as never,
         })
       )
     ).toMatchObject({
       quantity: 750,
       unit: 'GRAM',
       estimated: true,
-      // The price of one kilo, as M7 records it.
+      // The price of one kilo, and what one is (plan 0259).
       pricePaid: { cents: 995, currency: 'EUR' },
+      paidFor: 1000,
     });
     // A unit this build does not know reads as pieces rather than as a lie.
     expect(toPurchaseRowView(row({ unit: 'KILOGRAM' })).unit).toBe('UNIT');
@@ -286,6 +290,7 @@ describe('the two reads', () => {
     outcome: 'BOUGHT',
     quantity: 1,
     pricePaidCents: null,
+    paidFor: 1,
     pricePaidCurrency: null,
     priceScopeId: null,
     supermarketLocationId: null,

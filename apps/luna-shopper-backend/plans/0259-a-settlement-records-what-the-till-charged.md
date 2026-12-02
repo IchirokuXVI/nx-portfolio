@@ -1,3 +1,5 @@
+> **PR:** [#1142](https://github.com/IchirokuXVI/nx-portfolio/pull/1142)
+
 # 0259: a settlement records what the till charged
 
 > Decided on 2026-11-09. Plan `0246` gave a list line a unit, and its decision M7 made the
