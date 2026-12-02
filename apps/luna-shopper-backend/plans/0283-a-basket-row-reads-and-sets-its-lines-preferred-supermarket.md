@@ -14,11 +14,9 @@
 > where it would.
 >
 > Two things are missing. The basket read carries no preferred supermarket: its entries
-> (`core/src/app/baskets/basket-rows.ts`) have no such field, and nothing under
-> `core/src/app/baskets/` reads the column. And the only write is per line
-> (`LineService` through the lists route, `preferredSupermarketId` in
-> `gateway/src/app/lists/list.dto.ts`), so a row of three lists would take three writes that
-> can half fail.
+> (`core/src/app/baskets/basket-rows.ts`) have no such field. And the only write is per line
+> (`LineService` through the lists route), so a row of three lists would take three writes
+> that can half fail.
 
 ## Brief for the agent
 
@@ -26,101 +24,149 @@
 
 Add `preferredSupermarketId` and `canChooseSupermarket` to each entry of a row in the basket
 read. Add one route that sets the chain, or clears it, on every line of a row in one
-transaction, refused unless every entry allows it. Carry both through the contracts, the
+transaction, refused unless every line allows it. Carry both through the contracts, the
 gateway, the OpenAPI document and the admin wire types.
 
 ### Context
 
 - The basket read: `core/src/app/baskets/basket-read.service.ts`, `basket-read.sql.ts`,
-  `basket-rows.ts` (one entry per line a row covers; `canWrite` per entry).
+  `basket-rows.ts` (one entry per line a row covers; `canWrite` per entry, which is
+  `served`).
+- The closest row writes: the row rename (`basket-row-rename.service.ts`) and the product
+  change (`basket-product-change.service.ts`). Both read the caller's permissions **before**
+  the transaction, then lock and write. The product change writes each line through
+  `LineService.keepProductWithin`, a line write that runs inside the caller's transaction,
+  and announces through `BasketAnnouncer.linesChangedAcross`.
 - The row routes: `gateway/src/app/baskets/basket.controller.ts`, with `PUT` and `DELETE`
   `:id/rows/:rowKey/skip` as the shape of a set and its undo (`SkipBasketRowDto` with
   `lineIds` in the body; `UnskipBasketRowQueryDto` with `lineIds` in the query, because a
-  body on a `DELETE` is not delivered reliably), and `basket-skip.service.ts` for how a row
-  is resolved, its entries locked and the change announced.
-- The column and its single line write: `ListLine.preferredSupermarketId`, written by
-  `LineService` (`core/src/app/lists/line.service.ts`, `validateReference`) and merged by
-  `line-merge.service.ts`. The line's own route stays as it is. It checks the id's form
-  only, not that the chain exists.
+  body on a `DELETE` is not delivered reliably).
+- The column: `ListLine.preferredSupermarketId`, written by `LineService`
+  (`validateReference`, which checks the id's form only). The line's own route stays as it
+  is.
 - When an edit reopens approval: `LineService.reopenAfterEdit`. A `REJECTED` line goes back
   to `PENDING` on any edit. An `APPROVED` line goes back to `PENDING` unless the list has
   `autoApproveLines` or the caller holds `DECIDE` or `MANAGE`.
-- Who may write a line from a basket: `canWrite` on the entry, and the product change
-  (`basket-product-change.service.ts`) and the row rename (`basket-row-rename.service.ts`)
-  as the closest writes on a row's lines.
+- Permissions of one account on many lists in one query:
+  `ListAccessService.permissionsAmong(userId, listIds)`.
 - The chains: catalog owns them. The gateway already reads catalog for the basket
-  (`basket-catalog.service.ts`). Core never reads catalog.
+  (`basket-catalog.service.ts`). Core never reads catalog. An unknown reference elsewhere is
+  refused as `validation_failed` naming the field.
+- Error codes: `ERROR_CODES` and their statuses in
+  `libs/luna-shopper/platform/src/lib/errors/error-codes.ts`, the en and es text in
+  `error-catalog.ts`, the exception classes in `domain-exception.ts`, the gateway's
+  `ApiProblemResponses`, velista's list in `libs/velista/models/src/lib/problem.ts`.
+- The room patch (`entryPatch` in `basket.schemas.ts`) leaves out every per reader field.
 - The gateway route rules of this repo: no 204; every `POST` answers 201 with a body.
 
 ### Target state
 
-1. **Read.** Each entry of each row carries `preferredSupermarketId` (the line's chain id, or
-   null for any) and `canChooseSupermarket`, true only when all of these hold:
-   - the caller is an account with `WRITE` on the entry's list (a guest participant: false);
-   - the edit would not reopen approval: the line is not `REJECTED`, and it is not
-     `APPROVED` unless the list has `autoApproveLines` or the caller holds `DECIDE` or
-     `MANAGE`. Write this as one function beside `reopenAfterEdit` that both read, so the
-     two rules cannot drift;
+1. **Read: the preference.** Each entry carries `preferredSupermarketId`, the line's chain id
+   or null, **for every reader, guests included**: it names a chain, never a list or a
+   person, so it is not redacted.
+2. **Read: the flag.** Each entry carries `canChooseSupermarket`, true only when all hold:
+   - the caller is an account with `WRITE` on the entry's list (the entry is served); a
+     guest participant: false;
+   - the edit would not reopen approval: the line is not `REJECTED`, and it is not `APPROVED`
+     unless the list has `autoApproveLines` or the caller holds `DECIDE` or `MANAGE`. Write
+     this as one function beside `reopenAfterEdit` that both call, so the two rules cannot
+     drift;
    - the basket is not finished.
-2. **Set.** `PUT /v1/baskets/:id/rows/:rowKey/supermarket` with `{ lineIds, supermarketId }`
+   **No query per list.** The read already loads the served lists and the lines: it adds
+   `approvalStatus` to the lines it reads and `autoApproveLines` to the lists it reads, and
+   asks `permissionsAmong` once for the served list ids (skipped when the caller is a guest
+   or nothing is served).
+3. **Set.** `PUT /v1/baskets/:id/rows/:rowKey/supermarket` with `{ lineIds, supermarketId }`
    sets that chain on every named line; `DELETE` on the same path with `?lineIds=a,b` sets
-   null on every named line. `rowKey` must be one of `lineIds`, as on every row write. One
-   transaction, the entries locked as the skip locks them. The answer is the row as the
-   write leaves it, in the shape the other row writes answer (the `PUT` answers 200, the
-   `DELETE` 200 with the row).
-3. **Who may.** Inside the lock, every named line must pass the rule of item 1, read again
-   there. If one fails, the write is refused with `basket_row_supermarket_locked` and changes
-   nothing. It never reopens approval: `reopenAfterEdit` is not called on this path, because
-   no line it writes can be one that rule would move.
-4. **What may be chosen.** Any chain catalog knows, not only the profile's. The gateway
-   checks the id against catalog before it sends the write, and refuses an unknown one with
-   `supermarket_not_found`. The route does not require that the chain lists the product: a
-   preference can come before a price.
-5. **Same value.** Choosing the value a line already has changes nothing on that line: no
-   save, no version bump, no event. A write where every line already holds it answers the
-   row and announces nothing.
-6. **Announcements.** Each changed line is announced as the line route announces an edit,
-   one line event per list, after the commit. The basket rebuilds the row from those events
-   as it does today; no separate row event.
-7. **Contract and documents.** The contract schemas, the gateway DTOs, the error codes,
-   `apps/luna-shopper-backend/gateway/docs/openapi.json` and
-   `libs/luna-shopper-admin/models/src/lib/wire/wire-types.ts` are regenerated and
-   committed (CLAUDE.md, "The committed OpenAPI document must always be current"). The
-   recorded read answer (`basket-read-answer.recorded.json`) is updated.
-8. **velista** maps both fields from `unknown` (rule D4), carries them through
-   `applyBasketPatch` and `BasketMemory`, and gains the store calls for the two routes;
-   velista `0211` draws them.
+   null on every named line. `rowKey` must be one of `lineIds`, as on every row write.
+   `supermarketId` is checked as a UUID by the DTO. Both answer 200 with the row as the write
+   leaves it, in the shape the other row writes answer, carrying the new fields as the read
+   does.
+4. **Who may.**
+   - A guest participant is refused with `forbidden` by core, before the transaction, as the
+     rename refuses a guest.
+   - Before the transaction, as the rename and the product change do, the caller's
+     permissions on the named lines' lists are read (`permissionsAmong`); a line on a list
+     without `WRITE` is refused with `forbidden`.
+   - Inside the transaction, with the lines locked, each line's `approvalStatus` and its
+     list's `autoApproveLines` are read and the rule of item 2 is applied with the
+     permissions read before. If one line fails, the write is refused with
+     `basket_row_supermarket_locked` (409) and changes nothing. This catches an approval that
+     changed between the read and the write.
+   - It never reopens approval: no line this path writes can be one that rule would move, and
+     `reopenAfterEdit` is not called.
+5. **The write.** A new `LineService` method that sets `preferredSupermarketId` on lines
+   inside the caller's transaction (as `keepProductWithin` does for the product), saving and
+   bumping the version of each line that changes. It does not reuse `prepareEdit`.
+6. **What may be chosen.** Any chain catalog knows. The gateway checks the id against catalog
+   before it sends the write; an unknown one is refused as `validation_failed` naming
+   `supermarketId`, the existing precedent. A catalog that does not answer is answered as
+   `basket-catalog.service.ts` answers a catalog failure today, and nothing is written; the
+   PR names that answer. The route does not require that the chain lists the product.
+7. **Same value.** A line that already holds the value is not saved, not bumped and not
+   announced. A write where every line already holds it answers the row and announces
+   nothing.
+8. **Announcements.** After the commit, the changed lines through
+   `BasketAnnouncer.linesChangedAcross`, as the product change announces, which reaches the
+   zone lists and the baskets that cover them. The basket's room patch carries ids and numbers
+   only; readers read the row again for the new preference, as they do after a product
+   change. The patch schema does not change.
+9. **The new code, registered everywhere a code is:** `BASKET_ROW_SUPERMARKET_LOCKED:
+   'basket_row_supermarket_locked'` in `ERROR_CODES`, status 409, en and es text in the
+   error catalog ("This line needs approval again if it changes. Change the supermarket from
+   the list" / "Si cambia, esta línea necesita aprobarse otra vez. Cambia el supermercado
+   desde la lista"), an exception class in `domain-exception.ts`, both routes'
+   `ApiProblemResponses`, and velista's `ERROR_CODES` list.
+10. **Contract and documents.** The entry schema, the two request schemas, the gateway DTOs,
+    `apps/luna-shopper-backend/gateway/docs/openapi.json` and
+    `libs/luna-shopper-admin/models/src/lib/wire/wire-types.ts` are regenerated and committed.
+    The recorded read answer's fixture gains the fields and is recorded again. The other
+    entry builders (admin, history, the frozen finished read) carry the preference and answer
+    `canChooseSupermarket` false.
+
+velista reads and writes these through velista `0211`, which owns the mapper, model, store
+and fake.
 
 ### Scope
 
 - `core/src/app/baskets/` (the read, a small service for the write and its specs),
-  `core/src/app/lists/` for the shared approval rule and to reuse the line write and its
-  announcement, the gateway controller, DTOs and catalog check, `libs/luna-shopper/contracts`,
-  the recorded answer, the two generated files, and the velista basket mapper, model, fake
-  and store.
+  `core/src/app/lists/` for the shared approval rule and the in transaction line write, the
+  gateway controller, DTOs and catalog check, `libs/luna-shopper/contracts`,
+  `libs/luna-shopper/platform` (the code), `libs/velista/models` (the code's entry), the
+  recorded answer, the two generated files.
 
 ### Constraints
 
 - No migration: the column exists.
-- Reuse the line write's announcement rather than writing events by hand.
-- Rule D4 for velista.
+- Reuse the announcer rather than writing events by hand.
 
 ### Action boundaries
 
 - Stop and ask if setting the column needs a migration.
-- Stop and ask if the approval rule of item 1 cannot be shared with `reopenAfterEdit`
+- Stop and ask if the approval rule of item 2 cannot be shared with `reopenAfterEdit`
   without changing what `reopenAfterEdit` does.
 
 ### Progress evidence
 
-Integration specs against real Postgres: a row of two lines reads both preferences and both
-flags; `PUT` sets the chain on both and the read shows it; `DELETE` clears both; a row with
-one approved line on a list without auto approval, written by a plain writer, reads the flag
-false and the write is refused with `basket_row_supermarket_locked`, both lines unchanged and
-still approved; a `DECIDE` holder on the same row may write; a guest reads false and is
-refused; a finished basket is refused; an unknown chain is refused at the gateway; the same
-value writes nothing and announces nothing. `npx nx affected -t lint test`; the two generate
-targets leave no diff.
+Integration specs against real Postgres:
+- a row of two lines reads both preferences and both flags; `PUT` sets the chain on both and
+  the read shows it; `DELETE` clears both;
+- a plain writer on an approved line of a list without auto approval reads the flag false,
+  and the write is refused with `basket_row_supermarket_locked`, both lines unchanged and
+  still approved;
+- the same on a list with `autoApproveLines`: the flag is true and the write passes;
+- a `PENDING` line: the flag is true and the line stays pending;
+- a `REJECTED` line: the flag is false;
+- a `DECIDE` holder on an approved line may write;
+- approval set on a line between the read and the write: the write is refused;
+- a guest reads the preferences, reads every flag false, and is refused with `forbidden`;
+- a `lineIds` that does not include `rowKey` is refused;
+- a finished basket is refused;
+- an unknown chain is refused at the gateway as `validation_failed`;
+- the same value writes nothing and announces nothing;
+- the announcements: `linesChangedAcross` once, with the changed lines only.
+
+`npx nx affected -t lint test`; the two generate targets leave no diff.
 
 ## Not in this plan
 

@@ -4,36 +4,44 @@
 > and the basket's menu), but the basket draws one row whatever the picker says. Only the
 > buy reels of the row sheet follow it (velista `0204`). A person who chooses Compact on the
 > basket sees nothing change, and the owner reported exactly that. The owner's decisions,
-> reached over nine rounds of the mock and one review:
+> reached over nine rounds of the mock and two reviews:
 >
-> - **Today's basket row becomes the compact view**, unchanged but for the row tint and the
->   contrast fix below. A press on a compact row still opens the row sheet.
+> - **Today's basket row becomes the compact view**, unchanged but for the row tint, the
+>   contrast fix and the shared price rule below. A press on a compact row still opens the
+>   row sheet.
 > - **The default view is a new row**, and it stays the first view on a new device. A 64 px
 >   photo beside one block of three lines: the name; the list names, then what happened;
->   the price of one pack at the line's preferred supermarket with the chain's logo. On the
->   right, the amount as plain text, and at the bottom of the block a pencil button, the
->   only way from this row to the row sheet. The row itself opens nothing. Under the block,
->   one bar of three parts: Bought, Not today (or They had none), comments.
+>   the price of one pack with the chain's logo. On the right, the amount as plain text, and
+>   at the bottom of the block a pencil button, the only way from this row to the row sheet.
+>   The row itself opens nothing. Under the block, one bar of three parts: Bought, Not today
+>   (or They had none), comments.
 > - **Every default row has one height** at the normal text size: the photo is exactly as
 >   tall as the three lines, and the third line is reserved even on a row with no price.
->   The height is a minimum, so larger text grows every row and clips nothing.
+>   The height is a minimum, so larger text grows every row and the bar, and clips nothing.
 > - **The list names come before the status**: on the second line the status is cut first.
 > - **The price line opens a popover of prices** at each supermarket. It is a choice: a press
 >   makes that supermarket the preferred one of every line of the row, for everyone in those
 >   lists; a press on the chosen one clears it, and the row then shows the cheapest. No
->   "Any supermarket" row. The chosen row has a quiet amber background and the word
->   "Selected", beside "Cheapest" when it is also the cheapest ("Selected · Cheapest"). One
->   visible line says the choice is for everyone on the list. A notice under the row says
->   what was chosen, with Undo.
+>   "Any supermarket" row. The chosen row has a quiet amber background, its name in the
+>   amber words, and the word "Selected", beside "Cheapest" when it is also the cheapest
+>   ("Selected · Cheapest"). No tick. One visible line says the choice is for everyone on
+>   the list. A notice under the row says what was chosen, with Undo when Undo can restore
+>   it.
 > - **Who may choose (temporary rule).** A person whose edit would send a line back for
 >   approval cannot choose from the basket: for them the popover is a plain list with one
 >   quiet line saying to change it from the list. Backend `0283` says per entry who may.
+> - **One price rule for both views**: the shop, else the preferred chain when the lines
+>   agree, else the cheapest. The rows, the basket's total and the price a buy records all
+>   use it.
 > - **A row that is not wanted is tinted**, in both views: 5% green when bought, 5% amber in
 >   any other state. Pressed parts have the 10% fills.
 > - **From the row, a person only takes back their own buy** (velista `0151`). On a row
->   somebody else bought, Bought shows it and opens the sheet, and Not today is off.
-> - **Not today on a row I bought removes my buy and marks it skipped; They had none on it,
->   from the sheet, removes it and marks it not available** (backend `0282`).
+>   somebody else bought, or bought by two people, Bought opens the sheet and Not today is
+>   off.
+> - **Not today on a row I bought removes my buy and marks it skipped. They had none on a
+>   row I bought, from the row sheet, removes my buy and marks it not available** (backend
+>   `0282`). For the second, the row sheet draws They had none on a row whose every bought
+>   unit is mine (target state 9).
 > - **A row they had none of** shows "They had none" in place of Not today, pressed, in red
 >   words on the amber fill. A press takes the close back. Bought stays unpressed there and
 >   buys. "They had none" is still set only from the pencil's sheet.
@@ -51,13 +59,15 @@
 > with the design applied, so the pixels and icons are the app's own. Take the look from
 > its boards and the notes in its `canvas.json`; section 1 lists them.
 >
-> Linked plans, all needed before this one ships, or released with it:
+> **This plan owns every velista piece of the linked backend plans**: the model fields, the
+> mapper, the store calls, the fold paths and `BasketMemory`. Linked plans, all needed before
+> this one ships, or released with it:
 >
 > - velista `0212`: the comments sheet of a row. The comments part opens it.
-> - backend `0281`: a basket row counts each line's comments. Without it the comments part
->   has no number.
-> - backend `0282`: Not today and They had none on a bought row take the buy back. Without
->   it both are refused on a bought row.
+> - backend `0281`: a basket row counts each line's comments, on the entries the basket
+>   serves. Without it the comments part has no number.
+> - backend `0282`: Not today and They had none on a row the person bought take the buy back.
+>   Without it both are refused on a bought row.
 > - backend `0283`: the basket read carries each line's preferred supermarket and whether
 >   the person may choose it here, and one write sets it on all the lines of a row. Without
 >   it the price line can only show the cheapest and the popover cannot choose.
@@ -68,141 +78,203 @@
 
 Give `BasketRow` a `layout` input. In `'compact'` it draws today's row. In `'default'` it
 draws the row of section 2: the three line block with the price line and its prices popover,
-the amount and the pencil, and the bar. The basket page passes `ListRowsStore.layout()`, so
-the picker the page already has changes the rows. Tint a row that is not wanted in both
-views, and fix the faded caption of a done row. Move the tests that press the row's circle
-to the controls each view has.
+the amount and the pencil, and the bar. The basket page passes `ListRowsStore.layout()` to the
+rows of its main list. Put the choice of a row's price in one function that both views, the
+total and a buy's recorded price use. Tint a row that is not wanted in both views, and fix
+the faded caption of a done row. Move the tests that press the row's circle to the controls
+each view has.
 
 ### Context
 
 - The picker exists (velista `0202`): `ListRowsStore` (`libs/velista/data-access`) holds the
   layout per device, `'default'` when nothing is stored, and the basket page already writes
   it (`basket-page.html`, the `lib-view-picker` in the tools row). The page draws
-  `lib-basket-row` in two places and passes it no layout.
+  `lib-basket-row` in two places, the typing results under the field and the main list, and
+  passes neither a layout. Each row sits in an `li` that the page owns.
 - `BasketRow` (`libs/velista/feature-shopping-lists/src/lib/basket-row/`) is plain values in,
   events out (rule D1). It emits `settle`, `revert`, `open`, `changeProduct`. Its status
   control (`statusIsButton`, `toggle`, `statusLabel`, `statusGlyph`) has three outcomes:
   `revert` on a row this person settled, `open` on a row somebody else settled (velista
   `0151`), `settle` otherwise. `statusGlyph` has five shapes: wanted (`CircleIcon`), partly
   (`HalfCircleIcon`), bought (`CheckFilledIcon`), unavailable (`SlashCircleIcon`), skipped
-  (`ClockIcon`). Three cases have nothing to press: the trip is finished, the row is
-  removed, it was closed through another basket. Its photo opens large since PR #1138 (the
-  text is not a control; the photo still is). Inputs it already takes and that the default
-  row must place: `busy`, `took`, the notices, the change mark, the search highlight, the
-  approval state.
+  (`ClockIcon`). `ownBoughtUnits(row, meId)` counts the bought units that are the person's.
+- **Static and crossed rows.** In code, only a finished trip draws the status as a static
+  glyph (`role="img"`). A removed row and a row bought elsewhere are crossed rows
+  (`isCrossedOutRow`, `BOUGHT_ELSEWHERE`): a crossed name and one note line, no status
+  control.
+- **What the body is today.** The row's text (name, caption, status lines) sits inside
+  `button.body`, whose `aria-label` (`label()`) is the row's accessible name; a press on it
+  opens the row sheet. The photo opens large since PR #1138.
+- Inputs the default row must place: `busy`, `took`, the notices, the change mark, the
+  search highlight, the approval state, `priceMark` (`cheaper` at another chain,
+  `notSoldHere`, `noPriceHere`, each with the cheapest price elsewhere), `groupCheaper`
+  (another product of the group costs less, velista `0183`), `canChange` (velista `0140`),
+  and `entry` (set under the list grouping, where the row is drawn once per list and its
+  numbers and state are that list's).
 - `BasketStore` has `skip(rowKey)` and `unskip(rowKey)`, `settle` (with outcome `BOUGHT` or
   `NOT_AVAILABLE`) and `revert` (target `UNITS` or `CLOSE`). Every row write carries
-  `lineIds`.
+  `lineIds`. The page's `settleRow`, `revertRow` and `openRow` act on the whole row, also
+  under a list heading.
+- **Two fold paths.** `BasketStore` changes rows from a room patch (`applyBasketPatch`) and
+  from a write's answer (`foldBasketEntries`, `libs/velista/models/src/lib/basket-row-fold.ts`,
+  which replaces a row's entries). The room patch carries ids and numbers only: its schema
+  (`entryPatch`, `basket.schemas.ts`) leaves out every per reader field, because a room holds
+  guests, and a chain edit announces ids only so clients read again.
 - Prices: each `BasketProduct` carries `offer` (the cheapest), `offers` (one per price scope
   that lists it, cheapest first, with `price`, `unitPrice`, `unitPriceLabel`) and `atShop`
   (the price at the shop the basket is read at). The basket read's `scopes` name each
   scope's chain (`supermarketId`, `supermarketName`, `logoUrl`). One chain has several
-  scopes; group by chain and keep the lowest price. `shownOffer` in `basket-view.ts` is
-  today's lookup. Kilo pieces carry their price per kilo (velista `0179`).
+  scopes; group by chain and keep the lowest price. Today `shownOffer` (`basket-view.ts`)
+  picks the shop's price or the cheapest; `basketSettleShop` records the scope of that price
+  on a buy; `basketTotal` (`basket-total.ts`) sums. Kilo pieces carry their price per kilo
+  (velista `0179`).
 - `lib-chain-logo` in `libs/velista/ui` draws a chain's logo, or its initial.
 - The preferred supermarket: a chain id on the line (`preferredSupermarketId`, velista
-  `0135`). `LineSupermarketSheet` writes it for one line from the zone list. Backend `0283`
-  adds it and `canChooseSupermarket` to each basket entry, and one write for a row.
-- "Change product": the compact row draws a swap control on a row with a cheaper mark
-  (velista `0140`, `canChange`). The row lists sheet already offers "Change product"
-  (`row-lists-sheet.html`, `basket.lists.changeProduct`).
-- The row sheet (`SettleSheet`) has no link to the product page today.
+  `0135`). `LineSupermarketSheet` writes it for one line from the zone list.
+- "Change product": the compact row draws a swap control when `canChange` (a cheaper product
+  of the group, velista `0140`); it opens the change sheet for every list at once
+  (`openChange`). The row lists sheet offers a per list "Change product"
+  (`row-lists-sheet.html`, `basket.lists.changeProduct`), two levels under the row sheet.
+- The row sheet (`SettleSheet`) has no link to the product page today. Its They had none
+  (`basket.settle.none`) is drawn only while something is left (`canSettle`).
 - The product page link: `productPagePath` in `libs/velista/platform`. Every catalog read
   needs an account, so a guest has none.
 - The popover: `AnchoredPopover` in `libs/velista/ui` and its choice frame, as the view
   picker uses it (`view-picker.ts`), including its `handleBackWhile` for Android's back.
 - The tints: the status fills are `--app-status-success-bg` and `--app-action-quiet-bg`,
   both a 10% alpha (`$app-status-fill` in `_themes.scss`) over each theme's `-rgb` channel
-  (on Day the success fill is over `--app-mint-600-rgb`). Read the channel each theme uses;
-  do not take it from the mock.
+  (on Day the success fill is over `--app-mint-600-rgb`, on Night `--app-mint-400-rgb`).
+  Read the channel each theme uses; do not take it from the mock.
 - The red of a shop that had none: `--app-status-danger-fg` (velista `0002`; the shelf note of
   `basket-row.scss` already uses it).
 - Contrast, measured on the mock's live pages: `basket-row.scss` sets
   `.is-done .caption, .is-done .from { opacity: 0.7 }`, which gives 2.82:1 on Day for the
   caption of a bought or not available row, today too.
-- The e2e suite that gates the staging deploy, `velista-luna-e2e`, presses the row's circle
-  by its name ("Mark {name} as got") and by `.status` (`guest.spec.ts`, `member.spec.ts`).
+- **The e2e suite** that gates the staging deploy, `apps/velista-luna-e2e/src`:
+  - `support/app.ts`: `row()` finds a row by filtering on `.content`; `amountCell` looks for
+    a button named "Amount of"; `openSettleSheet` presses `button.body`, and six specs use
+    it (buy steppers, guest, member, over bought controls, shop, stepper fit).
+  - `shop.spec.ts` presses "Mark {name} as got" and reads `.caption-price` and
+    `.caption-lists`; `guest.spec.ts` reads `.touched`, `.skipped` and `.caption`;
+    `member.spec.ts` presses `.status`.
 
 ### Target state
 
 1. **The layout.** `BasketRow` takes `layout: ListRowLayout` (default `'default'`). The basket
-   page passes `listRows.layout()` at both places it draws a row. A new device starts on
-   Default. A crossed row (left the list, bought elsewhere) is the same in both views, as
-   today. The typing results under the field always draw the compact row.
-2. **The compact view** is today's row with the tint of item 8 and the fix of item 10. A
-   press on the row still opens the row sheet, its price stays in the caption, and it keeps
-   its swap control.
-3. **The default block.** A 64 px photo beside three lines:
+   page passes `listRows.layout()` to the rows of its main list. The typing results under
+   the field pass `'compact'` whatever the picker says: they are a short list to pick from,
+   not the basket. A new device starts on Default. A crossed row (removed, bought elsewhere)
+   is the same in both views, as today: its name, its note and no bar.
+2. **One price rule.** A new function in `libs/velista/models` (beside `shownOffer`, for
+   example `rowPrice(product, entries, shop, atShop)`) answers the row's price and where it
+   comes from, in this order of choice:
+   - the shop the basket is read at, when there is one (`atShop`): you are standing in it;
+     "Not sold here" or "No price here" (`priceMark`) when it has none;
+   - else the preferred supermarket of the row's lines, when they all name the same one and
+     it lists the product; "No price at {chain}" when it lists it without a price;
+   - else the cheapest supermarket, with nothing marked (lines that disagree, O3, or none
+     chosen, or a preferred chain that does not list it).
+   `shownOffer`, the compact caption, the default price line, `basketTotal` and
+   `basketSettleShop` all call it, so a row, the total and a buy's recorded price never
+   disagree. The compact caption keeps its cheaper mark. The row sheet's hint without a shop
+   (`basket.shopAsk.noShopHint`, "The cheapest price is recorded") becomes "The price shown is
+   recorded" / "Se guarda el precio que ves".
+3. **The compact view** is today's row with the tint of item 10, the fix of item 12 and the
+   price of item 2. A press on the row still opens the row sheet, its price stays in the
+   caption, and it keeps its swap control.
+4. **The default block.** A 64 px photo beside three lines:
    - the name, one line, cut with an ellipsis, with the change mark and the search
      highlight as today;
-   - the list names, then what happened: who got it, who said they had none, skipped for
-     now, waiting for approval, and the status lines that today sit under the caption
-     (`section`, `shelf`, `usual`, `from`) in that order. One line: the status gives way
-     first, and the list names only when they alone do not fit. The row's accessible name
-     carries all of it;
-   - the price line (item 5), or an empty line of the same height on a row with no price.
+   - the list names, then what happened: who got it ("Ana got 1 of 3"), who said they had
+     none, skipped for now, waiting for approval, and the status lines that today sit under
+     the caption (`section`, `shelf`, `usual`, `from`) in that order. One line: the status
+     gives way first, and the list names only when they alone do not fit. The row's
+     accessible name carries all of it;
+   - the price line (item 6), or an empty line of the same height on a row with no product.
    The lines are 24, 20 and 20 px tall at the normal text size, so the block and the photo
    are both 64 px and every row is one height. The block's height is a **minimum**: the
-   lines are sized relative to the text, so a larger text size grows the row and clips
-   nothing. New tokens for the photo (a basket row token; the shared
-   `--app-line-picture-size` stays 44), the three line heights and the 16 px gap, in the
-   token files and nowhere else.
-4. **The right column.** The amount as plain text at the top, in the short form it has
+   lines are sized relative to the text (`em` or `lh` units through the tokens), so a larger
+   text size grows all three lines, the reserved third line included, and clips nothing. New
+   tokens for the photo (a basket row token; the shared `--app-line-picture-size` stays 44),
+   the three line heights, the 16 px gap and the bar's inset, in the token files and
+   nowhere else. The block keeps the class `content`, so the e2e helper `row()` still finds
+   it.
+5. **The right column.** The amount as plain text at the top, in the short form it has
    today, and not a control; `took` flashes it as it flashes the amount today. At the
-   bottom of the block, a pencil button, 44 by 44, the one control of the column: it opens
-   the row sheet, as the row's body does today. Its accessible name is "Edit {name}". A new
-   `PencilIcon` in `libs/velista/ui/src/lib/icons/icons.ts` (a stroked pencil at the 1.8
-   stroke of the other icons). The default row draws no swap control: "Change product" is
-   reached from the pencil's sheet. Check that it is reachable from there; if it is not, add
-   it to the row sheet and say so in the PR.
-5. **The price line**, "€0.50 at [logo] Mercadona ▾" (`catalog.row.priceAt`): the price of
-   one pack, in this order of choice:
-   - the shop the basket is read at, when there is one (`atShop`): you are standing in it.
-     "No price here" when that shop has none;
-   - else the preferred supermarket of the row's lines, when they all agree;
-   - else the cheapest supermarket, with nothing marked (lines that disagree, O3, or none
-     chosen).
-   "No price at Deza" (`list.row.noPrice` with the chain) when that chain lists the product
-   without a price. A kilo piece shows its price per kilo as velista `0179` does. The chain's
-   logo through `lib-chain-logo` at 16 px. Drawn 20 px tall with a 44 px target, a button
-   with `aria-haspopup` and `aria-expanded`. Its `ChevronDownIcon` turns over while the
-   popover is open. A press opens the prices popover. The amount is not multiplied into the
-   line. The basket's total follows the prices the rows show.
-6. **The prices popover.** `AnchoredPopover` on its own surface, in its choice frame without
-   hairlines and without a tick column, under the price line. No visible title; its
-   accessible name is `catalog.product.pricesTitle`. One row per chain of the profile that
-   lists the product, cheapest first: the logo, the chain's name, the price per unit (kg,
-   L), and under it the marks, the pack price on the right, and under it the total when the
-   amount is more than one ("€5.90 for 2").
-   - **Marks.** "Selected" (`--app-action-quiet-fg`, semibold) on the chosen chain, and
-     "Cheapest" (the success colour) on the lowest price when the prices differ. When one
-     chain is both: "Selected · Cheapest". "No price" for a chain that lists it without
-     one. The chosen row also has the quiet amber background (`--app-action-quiet-bg`) and
-     its name semibold, so the choice is told by word, weight and colour.
-   - **A choice** when every entry of the row has `canChooseSupermarket`: `menuitemradio`
-     rows with `aria-checked`. A press on a chain sets it on every line of the row (backend
-     `0283`) and closes the popover; a press on the chosen chain clears it, and the row
-     shows the cheapest. Under the rows, one visible line in the muted colour: "Everyone on
-     {lists} sees your choice" (the words of `list.supermarket.body`, as a new key with the
-     row's list names). Hover and press are the neutral grey.
-   - **A plain list** otherwise (a writer whose choice would reopen approval, a reader, a
-     guest): `role="list"`, no hover, no press, the chosen chain still marked "Selected",
-     and one quiet line in its place: "You can change the supermarket from the list" ("Puedes
-     cambiar el supermercado desde la lista").
-   - **Keyboard and focus.** Focus goes to the chosen row, or the first. Up and Down move
-     between rows, Home and End to the ends, Enter and Space choose. Escape and Android's
-     back gesture close it (`handleBackWhile`, as the view picker). Focus returns to the
-     price line.
-   - **After a choice**, the row's notice slot says what happened, with Undo: "El Jamón for
-     everyone on Weekly shop. Undo" ("El Jamón para todos en Weekly shop. Deshacer"). Undo
-     writes back the value the lines had. A refusal (`basket_row_supermarket_locked`,
-     `supermarket_not_found`) is said in the same slot, with no Undo.
-7. **The bar.** Under the block, the row's padding on both sides: one bordered container on
-   the raised surface (`--app-surface-raised`), split into three parts by the same light
-   line as its border (`--app-border-subtle`). Every part is at least 44 px tall and grows
-   with the text; text is regular weight. Bought takes 35%, comments its content, the
-   second part the rest. While the row is `busy`, the bar carries `aria-busy` and its parts
-   are off. The row's notices sit under the bar, as they sit under the row today.
+   bottom of the column, a pencil button, the one control of the column: it opens the row
+   sheet, as the row's body does today, and emits `open`. Its accessible name is
+   "Edit {name}" ("Editar {name}"). Its visible box is the column under the amount (40 px at
+   the normal size); its 44 by 44 target extends 4 px below the block into the 16 px gap,
+   which leaves 12 px clear above the bar. A new `PencilIcon` in
+   `libs/velista/ui/src/lib/icons/icons.ts` (a stroked pencil at the 1.8 stroke of the other
+   icons).
+6. **The price line**, "€0.50 at [logo] Mercadona ▾" (`catalog.row.priceAt`): the price of
+   one pack from item 2. The words it can show:
+   - at a shop without the product: "Not sold here" (`basket.row.notSoldHere`) or "No price
+     here" (`basket.row.noPriceHere`, with its Spanish "Aquí no tiene precio"), with the
+     shop's chain logo;
+   - "No price at Deza" / "Sin precio en Deza", a new key: `list.row.noPrice` takes no chain;
+   - a kilo piece shows its price per kilo as velista `0179` draws it;
+   - after the price, cut first when the line is short: the `priceMark` "cheaper at
+     Mercadona €0.45" (`basket.price.cheaperAt`), then the `groupCheaper` words, as the
+     compact caption says them. Both are in the line's accessible name whole.
+   The chain's logo through `lib-chain-logo` at 16 px. Drawn 20 px tall with a 44 px target,
+   a button with `aria-haspopup="dialog"` and `aria-expanded`: the popover is a dialog in
+   both forms, holding either a radio menu or a plain list (item 7). Its `ChevronDownIcon`
+   turns over while the popover is open. The amount is not multiplied into the line.
+7. **The prices popover.** `AnchoredPopover` on its own surface, `role="dialog"`, its
+   accessible name `catalog.product.pricesTitle`, no visible title, in its choice frame
+   without hairlines and without a tick column, under the price line. One row per chain of
+   the profile that lists the product, cheapest first: the logo, the chain's name, the price
+   per unit (kg, L), and under it the marks, the pack price on the right, and under it the
+   total when the amount is more than one ("€5.90 for 2").
+   - **Marks.** "Selected" / "Elegido" (`--app-action-quiet-fg`, semibold) on the chosen
+     chain, and "Cheapest" / "Más barato" (the success colour) on the lowest price when the
+     prices differ. When one chain is both: "Selected · Cheapest". "No price" for a chain
+     that lists it without one. The chosen row also has the quiet amber background
+     (`--app-action-quiet-bg`) and its name semibold in `--app-action-quiet-fg`, so the
+     choice is told by word, weight and colour. No tick.
+   - **A choice** when every entry of the row has `canChooseSupermarket`: a
+     `role="radiogroup"` inside the dialog, rows as `role="radio"` with `aria-checked`. A
+     press on a chain emits `chooseSupermarket` with the chain's id and closes the popover;
+     a press on the chosen chain emits it with null, and the row shows the cheapest. The
+     page writes it on every line of the row (backend `0283`), also when the row is drawn
+     under one list's heading. Under the rows, one visible line in `--app-text-secondary`:
+     "Everyone on {lists} sees your choice" (the words of `list.supermarket.body`, as a new
+     key with the row's list names). Hover and press are the neutral grey.
+   - **A plain list** otherwise: `role="list"`, no hover, no press, the chosen chain still
+     marked "Selected". Under it, for a person who writes every list of the row (a writer
+     whose choice would reopen approval), one quiet line: "You can change the supermarket
+     from the list" ("Puedes cambiar el supermercado desde la lista"). A guest and a reader
+     get another quiet line: "People who can edit the list choose the supermarket" ("El
+     supermercado lo eligen quienes pueden editar la lista"). See section 6, D1.
+   - **Keyboard and focus.** As a choice: focus goes to the chosen row, or the first; Up and
+     Down move between rows, Home and End to the ends, Enter and Space choose. As a plain
+     list: focus goes to the dialog itself (`tabindex="-1"`), and the rows are read, not
+     focused. Escape and Android's back gesture close it (`handleBackWhile`, as the view
+     picker). Focus returns to the price line.
+   - **After a choice**, the row's notice slot says what happened: "El Jamón for everyone on
+     Weekly shop" ("El Jamón para todos en Weekly shop"). **With Undo only when the row's
+     lines had one value before the choice, null included**: Undo emits
+     `undoSupermarket({ supermarketId, lineIds })` with that value and the lines, and the
+     page writes it back. When the lines disagreed before, there is no one value to restore,
+     and the notice has no Undo. The notice is an input the page sets (`supermarketNotice`,
+     with the chain's name, the list names and the undo value or null), and its Undo is a
+     button in the notice. A refusal (`basket_row_supermarket_locked`, or a
+     `validation_failed` on `supermarketId`) is said in the same slot, with no Undo.
+8. **The bar.** Under the block, inset 12 px on both sides, the same as the row's photo: one
+   bordered container on the raised surface (`--app-surface-raised`), split into three parts
+   by the same light line as its border (`--app-border-subtle`). Every part is at least
+   44 px tall at the normal size and grows with the text (its height in text relative
+   units); text is regular weight. Bought takes at least 35%, more when its label needs it
+   (Spanish at 360 with the text 40% larger); comments its content; the second part the
+   rest. A label wraps to a second line before it is cut. The row's notices sit under the bar, as they sit under the row today.
+   - **What the bar acts on.** The whole row, as today's controls do, also when the row is
+     drawn under a list heading (`entry` set): there the state and numbers the bar shows are
+     that list's, and a press settles, skips or reverts the row.
+   - **Bought by me** means every bought unit of the row is the person's:
+     `ownBoughtUnits(row, meId)` equals the row's bought units, and it is more than zero. A
+     row bought by two people is "bought by somebody else" for the bar.
    - **Bought and the second part, by the row's state:**
 
      | Row | Bought shows | A press on Bought | Second part | A press on it |
@@ -211,95 +283,141 @@ to the controls each view has.
      | Skipped | circle, "Bought", not pressed | buys all that is left, which ends the skip | filled clock, "Not today", pressed, amber fill | takes the skip back |
      | Bought in part | half circle, "Bought", `aria-pressed="mixed"` | buys the rest | clock, "Not today" | skips what is left; the part bought stays |
      | Bought by me | filled tick, "Bought", pressed, success fill | takes my buy back | clock, "Not today" | takes my buy back and skips (backend `0282`), with a notice |
-     | Bought by somebody else | filled tick, "Bought", pressed, success fill | opens the row sheet | off | nothing |
+     | Bought by somebody else, or by two people | filled tick, "Bought", success fill; who bought it is on the second line | opens the row sheet | off | nothing |
      | They had none | circle, "Bought", not pressed | buys all that is left; the buy replaces the close | slashed circle, "They had none", pressed, amber fill, red glyph and words | takes the close back; on somebody else's close it opens the row sheet (velista `0151`) |
-     | Trip finished, removed, or closed through another basket | the state's glyph and word, static (off on a wanted row) | nothing | the skip or the close, static, when the row has one; else off | nothing |
+     | Trip finished | the state's glyph and word, static | nothing | the skip or the close, static, when the row has one; else static "Not today" | nothing |
 
-     On those rows the comments part and the pencil still open, to read.
+     On a finished trip the static parts have no fill and are drawn in the muted text
+     colour, so they do not look like pressed ones; the comments part and the pencil still
+     open, to read. A crossed row has no bar (item 1).
 
      "Bought in part" uses the app's half circle, and its name says how many of how many
      ("Bought 1 of 3, Strawberry yogurt. Buy the rest").
    - **Off** means `aria-disabled="true"` with a name that says why ("Not today is off: Ana
-     bought it"), drawn in the muted text colour, not the 50% disabled style.
-   - **Over a buy**, Not today sends the units the person saw bought (`bought`, backend
-     `0282`). A notice under the row says what happened: "Your buy was taken back. Skipped
-     for now" ("Se quitó tu compra. Hoy no"). No Undo. A stale answer uses today's stale
-     notice; `basket_row_bought_by_other` opens the row sheet.
+     bought it"), drawn in the muted text colour, not the 50% disabled style. A press on an
+     off part does nothing and emits nothing.
+   - **Busy.** While the row is `busy`, the bar carries `aria-busy="true"` and every part is
+     `aria-disabled`, not `disabled`, so focus stays where it was; a press does nothing.
+   - **Over a buy**, Not today emits `skipOverBuy` with the units the person saw bought, and
+     the page sends them as `bought` (backend `0282`). A notice under the row says what
+     happened: "Your buy was taken back. Skipped for now" ("Se quitó tu compra. Hoy no").
+     No Undo: Bought buys again. A stale answer shows today's stale notice
+     (`basket.error.staleLine`) and the row reads again; `basket_row_bought_by_other` opens
+     the row sheet.
+   - **A row bought only above the ask** (backend `0282`, item 6): the row cannot tell this
+     from its own numbers, so Not today is drawn by the rule above. If the server refuses
+     it, the stale notice is shown and the row reads again.
    - **Comments**: the comment icon and the row's count, the sum of its entries'
      `commentCount` that are not null (backend `0281`), with no number at 0 or when every
-     count is null. A press opens the row's comments sheet (velista `0212`). For a guest the
-     part is drawn, off: `aria-disabled="true"`, the muted colour, its name "Comments need
-     an account" ("Los comentarios necesitan una cuenta"). No link to register (rule C2).
+     count is null. Drawn in `--app-text-primary`, as the Bought label, so the muted off
+     state reads as off. A press opens the row's comments sheet (velista `0212`). For a
+     guest the part is drawn off: `aria-disabled="true"`, the muted colour, its name
+     "Comments need an account" ("Los comentarios necesitan una cuenta"). No link to
+     register (rule C2).
    - **Spacing**: 12 px above the block, 16 px between the block and the bar (so the price
-     line's target clears the bar), 12 px under the bar.
-8. **The tint.** Two theme tokens in `_themes.scss`, for both themes, a 5% alpha over the
-   same channel as that theme's status fill: one for a bought row and one for any other
-   state that is not wanted (skipped, not available, bought in part). Names are the
-   builder's, for example `--app-row-done-bg` and `--app-row-held-bg`. The row's host takes
-   the background by state, in both views. No component writes a colour (rule T1).
-9. **The product page** is reached from the row sheet: a "Product page" link under its title,
-   whose URL the sheet works out itself with `productPagePath`. Not for a guest.
-10. **Contrast.** Remove the 70% opacity of a done row's caption and `from` line in
+     line's and the pencil's targets clear the bar), 12 px under the bar.
+9. **The row sheet.**
+   - **They had none over my buy.** `SettleSheet` draws They had none also on a row with
+     nothing left whose every bought unit is the person's (the rule of item 8), and sends
+     `bought` with it (backend `0282`). The notice says "Your buy was taken back. They had
+     none" ("Se quitó tu compra. No había"). On a row with a buy by somebody else it stays
+     undrawn, as today.
+   - **Change product.** The sheet gains "Change product" at its top level when the page's
+     `canChange` is true: it opens the same change sheet as the compact swap, for every list
+     at once (`openChange`). The default row draws no swap control; see section 6, D3.
+   - **The product page.** A "Product page" / "Ficha del producto" link under its title,
+     whose URL the sheet works out itself with `productPagePath`. Not for a guest.
+10. **The tint.** Two theme tokens in `_themes.scss`, for both themes, a 5% alpha over the
+    same channel as that theme's status fill: one for a bought row and one for any other
+    state that is not wanted (skipped, not available, bought in part). Names are the
+    builder's, for example `--app-row-done-bg` and `--app-row-held-bg`. The row's host takes
+    the background by state, in both views. No component writes a colour (rule T1).
+11. **The model, the fold paths and the fake.**
+    - The entry model gains `commentCount` (number or null), `preferredSupermarketId`
+      (string or null) and `canChooseSupermarket` (boolean), mapped from `unknown` (rule D4)
+      with null and false when absent.
+    - `BasketStore` gains `chooseRowSupermarket(rowKey, supermarketId | null)`, and `skip`
+      and the `NOT_AVAILABLE` settle take an optional `bought`.
+    - **Both fold paths keep the last value of the three fields**: the room patch carries
+      none of them (its schema does not change), so `applyBasketPatch` keeps each entry's
+      last value; `foldBasketEntries` takes them from the write's answer, which carries them
+      as the read does (backends `0281` and `0283`), and keeps the last value for an entry
+      the answer leaves out. A chain choice by somebody else reaches the room as ids only,
+      and the row reads again, as after a product change.
+    - `BasketMemory` implements the new write, `bought` on the skip and the close, the two
+      refusal codes and the three fields, so the specs and the routes marked
+      `WORKS_WITHOUT_BACKEND` behave as the server does.
+12. **Contrast.** Remove the 70% opacity of a done row's caption and `from` line in
     `basket-row.scss`; the muted name and the glyph already say the row is done. The bar's
     raised surface keeps a pressed fill off the tint. `contrast.spec.ts` covers the new
     pairs: the muted, secondary and primary text, the success and quiet amber text, each on
     the ground with each tint and on the pressed fills; `--app-status-danger-fg` on the
     amber pressed fill over the raised surface; and the muted text of an off part.
-11. **Words.** Reuse `line.indicator.bought` (Bought / Comprado), `basket.skip.action` (Not
+13. **Words.** Reuse `line.indicator.bought` (Bought / Comprado), `basket.skip.action` (Not
     today / Hoy no), `basket.settle.none` (They had none / No había), `catalog.row.priceAt`,
-    `list.row.noPrice`, `catalog.product.pricesTitle`. New keys in `en` and `es` for:
-    "Selected" / "Elegido", "Cheapest" / "Más barato" (`catalog.product.cheapest` is
-    capitals, for a card), "{total} for {count}" / "{total} por {count}", "No price here" /
-    "Sin precio aquí", the popover's two lines, the notices, the comments part's guest name,
-    "Product page" / "Ficha del producto", and the accessible names.
-12. **Accessible names.** Each bar part names the product ("Bought, Strawberry yogurt",
-    "Not today, Strawberry yogurt", "They had none, Coffee granita", "3 comments on
-    Strawberry yogurt"); Bought and the second part carry `aria-pressed` (`mixed` for a
-    part bought); a part that opens the sheet says so ("Bought by Ana, Strawberry yogurt.
-    Details"). The price line: "Price: €3.99 at El Jamón. Price at your supermarkets". The
-    row is a list item whose name is the product, so a screen reader hears the row before
-    its controls. Logos are decorative; the chain's name is read.
-13. **Live updates and the fake.** `applyBasketPatch` carries the entry's
-    `preferredSupermarketId` and `canChooseSupermarket` and keeps the last `commentCount`.
-    `BasketMemory` implements the new writes (the row's supermarket, `bought` on the skip
-    and the close) and the new fields, so the specs and the routes marked
-    `WORKS_WITHOUT_BACKEND` behave as the server does.
-14. **The tests that press the circle move** (the e2e suite gates the staging deploy):
+    `basket.row.noPriceHere`, `basket.row.notSoldHere`, `basket.price.cheaperAt`,
+    `catalog.product.pricesTitle`, `basket.error.staleLine`. New keys in `en` and `es` for:
+    "No price at {chain}", "Selected" / "Elegido", "Cheapest" / "Más barato"
+    (`catalog.product.cheapest` is capitals, for a card), "{total} for {count}" / "{total}
+    por {count}", the popover's three lines, the notices, the new `noShopHint`, the comments
+    part's guest name, "Edit {name}", "Product page", and the accessible names.
+14. **Accessible names.**
+    - The row: in Default the block is a `role="group"` element in `basket-row.html` whose
+      `aria-label` is today's `label()` (name, amount, lists, status, price), so a screen
+      reader hears the row before its controls. The `li` stays the page's and takes no name.
+    - Each bar part names the product ("Bought, Strawberry yogurt", "Not today, Strawberry
+      yogurt", "They had none, Coffee granita", "3 comments on Strawberry yogurt").
+    - A part whose press changes the row carries `aria-pressed` (`mixed` for a part bought).
+      **A part whose press opens a sheet is a plain button without `aria-pressed`**, with
+      its state in its name: "Bought by Ana, Strawberry yogurt. Details", "They had none,
+      said by Ana, Coffee granita. Details".
+    - The price line: "Price: €3.99 at El Jamón. Price at your supermarkets".
+    - Logos are decorative; the chain's name is read.
+15. **The tests that press the circle move** (the e2e suite gates the staging deploy):
     - each `BasketRow` spec states its layout; the existing ones take `'compact'`;
-    - `velista-luna-e2e` presses the controls by the names each view has: in Default, the
-      Bought part and the pencil ("Edit {name}"), not "Mark {name} as got" and not
-      `.status`;
-    - one e2e case per view: the guest suite in Default, one member case in Compact.
+    - `support/app.ts`: `openSettleSheet` presses the pencil ("Edit {name}") in Default and
+      `button.body` in Compact; `amountCell` reads the amount's text in Default and keeps
+      the button in Compact; `row()` keeps filtering on `.content`, which both views keep;
+      each helper takes the view or reads it from the page;
+    - `shop.spec.ts` presses the Bought part in Default and reads the price line in place of
+      `.caption-price` and the list names in place of `.caption-lists`; `guest.spec.ts`
+      reads the bar's state in place of `.touched`, `.skipped` and `.caption`;
+      `member.spec.ts` presses the Bought part in place of `.status`;
+    - the suite runs in Default, the view a new device gets, and one member case and one
+      guest case run in Compact.
 
 ### What differs between the two views
 
 | | Compact | Default |
 |---|---|---|
 | A press on the row | opens the row sheet | nothing |
-| The row sheet | the row's body, or the amount | the pencil |
+| The row sheet | the row's body | the pencil |
 | The state and buying | the circle at the leading edge | the Bought part of the bar |
-| Not today | in the row sheet | in the bar |
+| Not today | in the row sheet | in the bar, also over my buy |
 | They had none | in the row sheet; the circle shows it | in the row sheet; the bar shows it |
-| The price | in the caption, no popover | the price line and its popover |
+| The price | in the caption, by the shared rule, no popover | the price line, by the shared rule, and its popover |
 | Choosing a supermarket | not here | the popover |
 | Comments | not here | the bar's comments part |
-| "Change product" | the swap control on the row | in the row sheet |
+| "Change product" for every list | the swap control on the row | the row sheet |
 | The photo | 44 px, opens large | 64 px, opens large |
 | The tint | yes | yes |
 
 ### Scope
 
-- Work in `feature-shopping-lists` (the row, the page, the sheet's product link, the prices
+- `feature-shopping-lists` (the row, the page, the row sheet's three changes, the prices
   popover), `feature-shell` (nothing beyond velista `0212`'s route), `ui` (the tokens in
-  `_themes.scss` and the token files, `PencilIcon`, the contrast spec), `models` and
-  `data-access` (the entry's fields from backend `0281` and `0283`, the store calls, the
-  patch path and `BasketMemory`), `velista-luna-e2e`, and the i18n files.
+  `_themes.scss` and the token files, `PencilIcon`, `ClockFilledIcon`, the contrast spec),
+  `models` (the entry's fields, the mapper, the shared price function, `basketTotal`,
+  `basketSettleShop`, `foldBasketEntries` and their specs), `data-access` (the store calls,
+  the patch path and `BasketMemory`), `apps/velista-luna-e2e/src` (`support/app.ts`,
+  `shop.spec.ts`, `guest.spec.ts`, `member.spec.ts`), and the i18n files.
 - Do not change the zone list, the line row or the product page.
 
 ### Constraints
 
 - Angular conventions of CLAUDE.md: standalone, `OnPush`, signals, `input()` and `output()`.
 - Rule D1 for the row: values in, events out. The page owns every store call.
+- Rule D4 for the new fields.
 - Rule T1 and the hygiene and contrast specs: colours and sizes only through tokens.
 - The velista icon rule: icons are components in `icons.ts`. The row uses `CircleIcon`,
   `HalfCircleIcon`, `CheckFilledIcon`, `SlashCircleIcon`, `ClockIcon`, a new
@@ -313,18 +431,21 @@ to the controls each view has.
 - Stop and ask if velista `0212` or backend `0281`, `0282` or `0283` is not on `dev` and the
   owner has not said to build against a fake.
 - Stop and ask if the mock shows anything this plan does not list.
+- Stop and ask if the shared price rule changes a recorded price in a case this plan does not
+  name.
 
 ### Progress evidence
 
 The specs of section 3; `npx nx affected -t lint test`; `npx nx build velista`; the e2e suite
 on a slot; a walk on a slot at 390 by 844 and 360 by 800, Day and Night, English and Spanish,
-with a profile that has prices: choose Default and Compact and see the rows change; press
-every part of the bar on a wanted row, a row bought by me, by somebody else, in part, a row
-they had none of, and a row with no product; choose and clear a supermarket in the popover,
-see the row's price follow and the notice's Undo put it back; as a plain writer on an
-approved line, see the plain list; as a guest, see comments off; raise the device's text
-size 40% and see the rows and the bar grow with no label cut; check that no label in the bar
-is cut at 360.
+with a profile that has prices: choose Default and Compact and see the rows change and the
+typing results stay compact; press every part of the bar on a wanted row, a row bought by me,
+by somebody else, by two people, in part, a row they had none of, and a row with no product;
+choose and clear a supermarket in the popover, see the row's price and the total follow and
+the notice's Undo put it back; choose on a row whose lines disagreed and see no Undo; as a
+plain writer on an approved line, see the plain list; as a guest, see comments off; raise the
+device's text size 40% and see the rows, the third line and the bar grow with no label cut;
+check that no label in the bar is cut at 360.
 
 ## 1. The mock's boards
 
@@ -336,22 +457,30 @@ The boards of `apps/velista/plans/mocks/compact-basket-row/`:
    two comments), they had none (amber row, "They had none" pressed in red).
 2. `Default360`, `DefaultEs360`: English and Spanish at 360, the narrowest width, scrolled
    so the "They had none" / "No había" part shows whole.
-3. `DefaultLargeText`: the text 30% larger; every row grows, nothing is cut.
-4. `DefaultNight`, `DefaultEsNight`: Night.
-5. `States`: bought by somebody else (Not today off), a row of two lists with the notice and
-   its Undo after a supermarket was chosen, bought in part (the half circle).
-6. `Finished`: a finished trip; nothing on the bar can be pressed.
-7. `Guest`: a guest; comments off, and the prices popover as the plain list with its line.
-8. `PricesSelected`, `PricesSelectedEsNight`: the popover on a Nocilla asked for twice, El
-   Jamón selected, Mercadona cheapest, and the line about everyone.
-9. `PricesBoth`: the chosen chain is also the cheapest ("Selected · Cheapest").
-10. `PricesNone`: nothing chosen; the row shows Mercadona, the cheapest.
-11. `Compact`, `CompactNight`: the compact view, today's row with the tint.
-12. `RowComments`, `RowCommentsChosen`, `RowCommentsEsNight`: velista `0212`'s sheet.
+3. `DefaultLargeText`: the text 30% larger; every row, its third line and the bar grow,
+   nothing is cut.
+4. `DefaultEs360Large`: Spanish at 360 with the text 40% larger.
+5. `DefaultNight`, `DefaultEsNight`: Night.
+6. `States`: bought by somebody else (Not today off), a row of two lists with the notice and
+   its Undo after a supermarket was chosen, bought in part ("Ana got 1 of 3", the half
+   circle).
+7. `NoticeNoUndo`: a choice on a row whose lists had different supermarkets: the notice
+   without Undo.
+8. `Finished`: a finished trip; the static parts muted with no fill; comments and the pencil
+   still open.
+9. `Guest`: a guest; comments off, and the prices popover as the plain list with its line.
+10. `PricesSelected`, `PricesSelectedEsNight`: the popover on a Nocilla asked for twice, El
+    Jamón selected, Mercadona cheapest, and the line about everyone.
+11. `PricesBoth`: the chosen chain is also the cheapest ("Selected · Cheapest").
+12. `PricesNone`: nothing chosen; the row shows Mercadona, the cheapest.
+13. `Compact`, `CompactNight`: the compact view, today's row with the tint.
+14. `RowComments`, `RowCommentsChosen`, `RowCommentsTyped`, `RowCommentsEarlier`,
+    `RowCommentsGone`, `RowCommentsEsNight`: velista `0212`'s sheet.
 
-Contrast measured on the boards' live pages: 21 text and glyph pairs pass in Day and Night,
+Contrast measured on the boards' live pages: the text and glyph pairs pass in Day and Night,
 among them "They had none" on the amber fill (5.94:1 Day, 5.30:1 Night) and an off part in
-the muted text (5.33:1 Day, 6.66:1 Night).
+the muted text (5.33:1 Day, 6.66:1 Night). The normal comments part is in the primary text,
+so the off part differs from it clearly.
 
 The comment counts, the second list, the other person and El Jamón as the chosen supermarket
 are sample values; the rest is real staging data for postal code 14013 and its nearby codes.
@@ -359,47 +488,65 @@ are sample values; the rest is real staging data for postal code 14013 and its n
 ## 2. The default row
 
 From the top: 12 px; the photo beside the three line block, the amount at the top of the
-right column and the pencil at its bottom, beside the price line; 16 px; the bar; 12 px. A
-bought row's name is muted as today, its caption is not faded.
+right column and the pencil at its bottom, beside the price line; 16 px; the bar, inset 12 px
+on both sides like the photo; 12 px. A bought row's name is muted as today, its caption is not
+faded.
 
 ## 3. Specs
 
 1. `BasketRow` in `'compact'` draws today's row (the status circle, no bar), and a press on
    it opens the sheet.
 2. In `'default'` it draws the block, the amount as text, the pencil and the bar, and no
-   status circle; a press on the row's text opens nothing; the pencil opens the sheet.
-3. The second line keeps the list names and cuts the status first; a row with no price keeps
-   the third line's height.
-4. The price line: the shop when the basket is read at one, the preferred chain when the
-   lines agree, the cheapest otherwise; "No price at …" and "No price here"; the price per
-   kilo for a kilo piece.
-5. The popover lists the chains cheapest first, marks "Cheapest" only when the prices differ,
+   status circle; a press on the row's text opens nothing; the pencil opens the sheet; the
+   block is a group named by the row's label.
+3. The second line keeps the list names and cuts the status first; a row with no product
+   keeps the third line's height; the three lines grow with the text size.
+4. The shared price rule: the shop when the basket is read at one, the preferred chain when
+   the lines agree, the cheapest otherwise; "No price at …", "Not sold here" and "No price
+   here"; the price per kilo for a kilo piece; `basketTotal` and `basketSettleShop` follow
+   the same answer; the compact caption keeps its cheaper mark.
+5. The price line's accessible name, with the marks whole; `aria-haspopup="dialog"` and
+   `aria-expanded`.
+6. The popover lists the chains cheapest first, marks "Cheapest" only when the prices differ,
    "Selected" on the chosen chain and both together, shows a total only above one, emits a
-   choice and a clear, and is a plain list with its line when any entry lacks
-   `canChooseSupermarket`. Keyboard: focus, arrows, Escape, focus back to the price line.
-6. Bought and the second part, one spec per row of the table in target state 7, including
-   `aria-pressed` and the event each press emits.
-7. Comments: the sum of the counts that are not null, no number at 0 or all null; a press
-   opens velista `0212`'s sheet; off for a guest with its name.
-8. The host carries the bought tint on a bought row and the held tint on skipped, not
-   available and partly bought rows, in both layouts; none on a wanted row.
-9. A done row's caption is not faded, in both layouts.
-10. The basket page passes the store's layout, and a choice in the picker changes the rows;
-    the typing results stay compact.
-11. The token and contrast specs pass with the new tokens and pairs.
-12. `applyBasketPatch` keeps the count and carries the two new fields; `BasketMemory`
-    answers the new writes as the server does.
+   choice and a clear, and is a plain list with the writer's line or the reader's line when
+   any entry lacks `canChooseSupermarket`. Keyboard: focus, arrows, Escape, focus back to
+   the price line; in the plain list, focus on the dialog.
+7. The notice: after a choice on lines with one value, Undo emits `undoSupermarket` with that
+   value and the lines; after a choice on lines that disagreed, no Undo; the two refusals
+   say their words with no Undo.
+8. Bought and the second part, one spec per row of the table in target state 8, including
+   `aria-pressed` only where the press changes the row, the names of the parts that open the
+   sheet, and the event each press emits; a row bought by two people counts as somebody
+   else's; an off part and a busy bar ignore the press.
+9. Not today over my buy emits `skipOverBuy` with the units drawn; the page sends `bought`;
+   the success notice, the stale notice, and `basket_row_bought_by_other` opening the sheet.
+10. The row sheet: They had none drawn on a row whose every bought unit is mine and not on
+    a row with another person's buy, sending `bought`; "Change product" when `canChange`;
+    the product page link, absent for a guest.
+11. Comments: the sum of the counts that are not null, no number at 0 or all null; a press
+    opens velista `0212`'s sheet; off for a guest with its name.
+12. The host carries the bought tint on a bought row and the held tint on skipped, not
+    available and partly bought rows, in both layouts; none on a wanted row.
+13. A done row's caption is not faded, in both layouts.
+14. The basket page passes the store's layout to the main list, and a choice in the picker
+    changes those rows; the typing results stay compact.
+15. The basket total follows the price the rows show.
+16. The token and contrast specs pass with the new tokens and pairs.
+17. The mapper reads the three fields and defaults them; `applyBasketPatch` and
+    `foldBasketEntries` keep their last values; `BasketMemory` answers the new write, the
+    `bought` writes and the two refusal codes as the server does.
 
 ## 4. Acceptance criteria
 
-- Choosing Compact or Default on the basket visibly changes the rows.
+- Choosing Compact or Default on the basket visibly changes the rows of the main list.
 - Every default row is one height at the normal text size and grows with larger text.
 - Every action of the bar works from the row without opening the sheet, and no press from
   the row undoes somebody else's buy.
-- Choosing a supermarket in the popover changes the row's price line for everyone, and
-  nobody's choice from the basket sends a line back for approval.
+- Choosing a supermarket in the popover changes the row's price line and the total for
+  everyone, and nobody's choice from the basket sends a line back for approval.
 - Not today on a row I bought leaves it skipped, not bought.
-- The e2e suite passes in both views.
+- The e2e suite passes in Default, and its Compact cases pass in Compact.
 
 ## 5. Questions the owner answered
 
@@ -409,6 +556,22 @@ bought row's name is muted as today, its caption is not faded.
   Not today skips only what is left and keeps the part bought.
 - **O3.** A row whose lines have different preferred supermarkets: the row shows the
   cheapest and marks none, and a press in the popover sets every line.
+
+## 6. Choices made in the second review, for the owner to confirm
+
+- **D1. A line for a guest and a reader in the plain popover.** The review said they get no
+  line. The owner asked for a line that explains why the list cannot be changed, so a guest
+  and a reader get "People who can edit the list choose the supermarket", and only a writer
+  gets "You can change the supermarket from the list", which would be wrong for them.
+- **D2. They had none over my buy stays**, against the review's advice to drop it. The
+  review was right that the sheet does not draw it on a bought row today; target state 9
+  makes it draw it, which is the owner's rule.
+- **D3. Change product** moves from the compact swap to the row sheet's top level in
+  Default, one level down, for every list at once. The alternative, a control in the prices
+  popover, mixes a sheet into a choice menu.
+- **D4. The recorded price follows the shown price.** With no shop chosen, a buy records the
+  scope of the price the row shows, which is now the preferred chain's when the lines agree,
+  not always the cheapest. The sheet's hint changes to say so.
 
 ## Not in this plan
 
