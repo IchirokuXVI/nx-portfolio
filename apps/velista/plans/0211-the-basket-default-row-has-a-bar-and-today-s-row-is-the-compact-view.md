@@ -28,8 +28,8 @@
 >   the list. A notice under the row says what was chosen, with Undo when Undo can restore
 >   it.
 > - **Who may choose (temporary rule).** A person whose edit would send a line back for
->   approval cannot choose from the basket: for them the popover is a plain list with one
->   quiet line saying to change it from the list. Backend `0283` says per entry who may.
+>   approval cannot choose from the basket: for them, as for a reader and a guest, the popover
+>   is read only, a plain list with no line about why. Backend `0283` says per entry who may.
 > - **One price rule for both views**: the shop, else the preferred chain when the lines
 >   agree, else the cheapest. The rows, the basket's total and the price a buy records all
 >   use it.
@@ -243,11 +243,9 @@ each view has.
      "Everyone on {lists} sees your choice" (the words of `list.supermarket.body`, as a new
      key with the row's list names). Hover and press are the neutral grey.
    - **A plain list** otherwise: `role="list"`, no hover, no press, the chosen chain still
-     marked "Selected". Under it, for a person who writes every list of the row (a writer
-     whose choice would reopen approval), one quiet line: "You can change the supermarket
-     from the list" ("Puedes cambiar el supermercado desde la lista"). A guest and a reader
-     get another quiet line: "People who can edit the list choose the supermarket" ("El
-     supermercado lo eligen quienes pueden editar la lista"). See section 6, D1.
+     marked "Selected", and no line under it: the popover is read only, and it does not say
+     why (the owner's decision, section 6, D1). This is the same for a writer whose choice
+     would reopen approval, a reader and a guest.
    - **Keyboard and focus.** As a choice: focus goes to the chosen row, or the first; Up and
      Down move between rows, Home and End to the ends, Enter and Space choose. As a plain
      list: focus goes to the dialog itself (`tabindex="-1"`), and the rows are read, not
@@ -333,9 +331,10 @@ each view has.
     builder's, for example `--app-row-done-bg` and `--app-row-held-bg`. The row's host takes
     the background by state, in both views. No component writes a colour (rule T1).
 11. **The model, the fold paths and the fake.**
-    - The entry model gains `commentCount` (number or null), `preferredSupermarketId`
-      (string or null) and `canChooseSupermarket` (boolean), mapped from `unknown` (rule D4)
-      with null and false when absent.
+    - The entry model gains `commentCount` (number or null), `commentListId` (string or
+      null), `preferredSupermarketId` (string or null) and `canChooseSupermarket` (boolean),
+      and the basket view gains `commentLists` (backend `0281`), mapped from `unknown`
+      (rule D4) with null, false and empty when absent.
     - `BasketStore` gains `chooseRowSupermarket(rowKey, supermarketId | null)`, and `skip`
       and the `NOT_AVAILABLE` settle take an optional `bought`.
     - **Both fold paths keep the last value of the three fields**: the room patch carries
@@ -359,7 +358,7 @@ each view has.
     `catalog.product.pricesTitle`, `basket.error.staleLine`. New keys in `en` and `es` for:
     "No price at {chain}", "Selected" / "Elegido", "Cheapest" / "Más barato"
     (`catalog.product.cheapest` is capitals, for a card), "{total} for {count}" / "{total}
-    por {count}", the popover's three lines, the notices, the new `noShopHint`, the comments
+    por {count}", the popover's line about everyone, the notices, the new `noShopHint`, the comments
     part's guest name, "Edit {name}", "Product page", and the accessible names.
 14. **Accessible names.**
     - The row: in Default the block is a `role="group"` element in `basket-row.html` whose
@@ -468,7 +467,7 @@ The boards of `apps/velista/plans/mocks/compact-basket-row/`:
    without Undo.
 8. `Finished`: a finished trip; the static parts muted with no fill; comments and the pencil
    still open.
-9. `Guest`: a guest; comments off, and the prices popover as the plain list with its line.
+9. `Guest`: a guest; comments off, and the prices popover read only, with no line under it.
 10. `PricesSelected`, `PricesSelectedEsNight`: the popover on a Nocilla asked for twice, El
     Jamón selected, Mercadona cheapest, and the line about everyone.
 11. `PricesBoth`: the chosen chain is also the cheapest ("Selected · Cheapest").
@@ -509,7 +508,7 @@ faded.
    `aria-expanded`.
 6. The popover lists the chains cheapest first, marks "Cheapest" only when the prices differ,
    "Selected" on the chosen chain and both together, shows a total only above one, emits a
-   choice and a clear, and is a plain list with the writer's line or the reader's line when
+   choice and a clear, and is a plain list with no line under it when
    any entry lacks `canChooseSupermarket`. Keyboard: focus, arrows, Escape, focus back to
    the price line; in the plain list, focus on the dialog.
 7. The notice: after a choice on lines with one value, Undo emits `undoSupermarket` with that
@@ -557,15 +556,13 @@ faded.
 - **O3.** A row whose lines have different preferred supermarkets: the row shows the
   cheapest and marks none, and a press in the popover sets every line.
 
-## 6. Choices made in the second review, for the owner to confirm
+## 6. Choices after the second review, confirmed by the owner
 
-- **D1. A line for a guest and a reader in the plain popover.** The review said they get no
-  line. The owner asked for a line that explains why the list cannot be changed, so a guest
-  and a reader get "People who can edit the list choose the supermarket", and only a writer
-  gets "You can change the supermarket from the list", which would be wrong for them.
-- **D2. They had none over my buy stays**, against the review's advice to drop it. The
-  review was right that the sheet does not draw it on a bought row today; target state 9
-  makes it draw it, which is the owner's rule.
+- **D1. The plain popover says nothing about why.** Whoever cannot choose gets the read only
+  list of prices with the chosen chain marked, and no line under it.
+- **D2. They had none over my buy stays.** The newer act wins both ways: a buy removes They
+  had none from the line (backend `0204`, as today), and They had none on a row I bought
+  removes my buy (backend `0282`). Target state 9 makes the sheet draw it on such a row.
 - **D3. Change product** moves from the compact swap to the row sheet's top level in
   Default, one level down, for every list at once. The alternative, a control in the prices
   popover, mixes a sheet into a choice menu.

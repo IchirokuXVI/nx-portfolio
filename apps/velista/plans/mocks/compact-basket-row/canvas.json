@@ -96,7 +96,7 @@
       "y": 1300,
       "w": 390,
       "h": 844,
-      "title": "A guest: comments off, the prices popover as a plain list"
+      "title": "A guest: comments off, the prices popover read only"
     },
     {
       "file": "PricesSelected.dc.html",
@@ -152,7 +152,7 @@
       "y": 3900,
       "w": 390,
       "h": 844,
-      "title": "Row comments (0212): Office chosen, one list the basket does not serve"
+      "title": "Row comments (0212): Office chosen, one list the person cannot read"
     },
     {
       "file": "RowCommentsEarlier.dc.html",
@@ -243,7 +243,7 @@
       "x": 2350,
       "y": 970,
       "w": 390,
-      "text": "A GUEST. The comments part is drawn off, in the muted text against the primary text of a normal one; its name says comments need an account, and there is no link to register. The prices popover is a plain list, and its line says who chooses the supermarket. A member whose change would send a line back for approval sees the plain list with “You can change the supermarket from the list”."
+      "text": "A GUEST. The comments part is drawn off, in the muted text against the primary text of a normal one; its name says comments need an account, and there is no link to register. The prices popover is read only: the prices and the chosen chain, with no line about why. A member whose change would send a line back for approval, and a reader, see the same."
     },
     {
       "id": "prices",
@@ -264,7 +264,7 @@
       "x": 0,
       "y": 3570,
       "w": 860,
-      "text": "THE ROW’S COMMENTS, PLAN 0212. The comments part opens one sheet for the row: the comments of every list the basket serves, under the list’s name and count, oldest to newest. To write, choose a list first: with several, Send and the record button are off until one is chosen, also with text typed, and a hint says so. The chips are 44 px tall. With one list it is chosen already. The other lists of the row are one quiet line."
+      "text": "THE ROW’S COMMENTS, PLAN 0212. The comments part opens one sheet for the row: the comments of every list the person can read, as on the zone list, under the list’s name and count, oldest to newest. To write, choose a list first: with several, Send and the record button are off until one is chosen, also with text typed, and a hint says so. The chips are 44 px tall. With one list it is chosen already. A list the person reads but cannot write has its comments and no chip; the lists they cannot read are one quiet line."
     },
     {
       "id": "comments-more",

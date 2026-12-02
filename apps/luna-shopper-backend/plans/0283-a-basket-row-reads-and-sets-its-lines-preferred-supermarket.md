@@ -74,8 +74,8 @@ gateway, the OpenAPI document and the admin wire types.
    - the basket is not finished.
    **No query per list.** The read already loads the served lists and the lines: it adds
    `approvalStatus` to the lines it reads and `autoApproveLines` to the lists it reads, and
-   asks `permissionsAmong` once for the served list ids (skipped when the caller is a guest
-   or nothing is served).
+   takes `DECIDE` and `MANAGE` from the one `permissionsAmong` call for the caller that
+   backend `0281` adds (none for a guest).
 3. **Set.** `PUT /v1/baskets/:id/rows/:rowKey/supermarket` with `{ lineIds, supermarketId }`
    sets that chain on every named line; `DELETE` on the same path with `?lineIds=a,b` sets
    null on every named line. `rowKey` must be one of `lineIds`, as on every row write.

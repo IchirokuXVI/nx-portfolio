@@ -8,11 +8,10 @@
 > Send is off until one is chosen. This replaces the choice of lists that `0211` first
 > proposed, and answers its question O1.
 >
-> **Which lists.** The basket names only the lists the person writes: on any other entry it
-> leaves `listId` out and `lists` does not name the list (redaction by absence, backend
-> `0130`, section 6). So the sheet shows the lists the basket serves to the person, and every
-> other list of the row is one quiet line. A person who can read a list's comments but not
-> write the list reads them on the zone list, as today.
+> **Which lists (the owner's rule).** A person who can read a list's comments on the zone list
+> reads them here too: reading needs `READ` on the list, writing a comment needs `WRITE` or
+> `DECIDE`. The basket names the lists the person writes in `lists`, and backend `0281` names
+> the lists they only read in `commentLists`. Every other list of the row is one quiet line.
 >
 > `CommentsSheet` (`libs/velista/feature-lists`) cannot do this. It shows one line, and it
 > reads its zone and list from the route (`zoneIdOf`, `listIdOf`), which the basket's routes
@@ -28,8 +27,8 @@
 
 ### Objective
 
-Add `RowCommentsSheet`, a sheet over the basket that shows the comments of every served line
-of one basket row, grouped by list, and lets a person add a comment to the list they choose.
+Add `RowCommentsSheet`, a sheet over the basket that shows the comments of every line of one
+basket row that the person can read, grouped by list, and lets a person add a comment to the list they choose.
 Route it under the basket's sheet routes so that `0211`'s comments part can open it.
 
 ### Context
@@ -53,9 +52,11 @@ Route it under the basket's sheet routes so that `0211`'s comments part can open
 - The comment routes (backend): `GET /v1/lines/:id/comments` needs `READ` on the line's list
   and answers one page, newest first, with a cursor. `POST /v1/lines/:id/comments` needs
   `WRITE` or `DECIDE` (backend `0036`, section 4). Both need an account.
-- The basket row: a served entry carries `lineId`, `listId` and `commentCount` (backend
-  `0281`); the basket read's `lists` names each served list with its `zoneId`. Any other
-  entry has no `listId` and a null count.
+- The basket row (backend `0281`): every entry carries `lineId`. A served entry carries
+  `listId`, and `lists` names its list with its `zoneId`. An entry the person only reads
+  carries `commentListId`, and `commentLists` names its list with `zoneId`, `zoneName` and
+  `canComment` (`DECIDE`). Both carry `commentCount`. Any other entry has neither id and a
+  null count.
 - Realtime: a new comment is `comment.added` in the zone room of the line's list;
   `comment.updated` carries a voice comment's transcript later. The basket page joins no
   zone room. `RealtimeClient.subscribeZone(zoneId)` joins one, refcounted, and returns the
@@ -75,11 +76,12 @@ Route it under the basket's sheet routes so that `0211`'s comments part can open
    "Comments need an account" ("Los comentarios necesitan una cuenta"), and Close. No
    request, no subscription, no link to register (rule C2). `0211` draws the comments part
    off for a guest, so this is only for a typed URL.
-3. **What it reads.** One `GET /v1/lines/:id/comments` per **served** entry of the row (it
-   has a `listId`), in parallel, `limit` 50 as today. A row covers one to a few lines, and
+3. **What it reads.** One `GET /v1/lines/:id/comments` per **readable** entry of the row (it
+   has a `listId` or a `commentListId`), in parallel, `limit` 50 as today. A row covers one to a few lines, and
    the route already checks `READ` per line, so **no backend plan**. Each line keeps its own
    cursor.
-4. **Grouped by list.** One group per served entry, in the order the row names its lists. A
+4. **Grouped by list.** One group per readable entry: the served ones in the order the row
+   names its lists, then the read only ones in the order of `commentLists`. A
    group heading is the list's name with its count ("Weekly shop · 3"). Under it, the line's
    comments drawn as `CommentsSheet` draws them, with `lib-comment-row`; author names come
    from `MemberNames` for the list's zone (`ensure` once per zone of the row). A group with no
@@ -93,25 +95,25 @@ Route it under the basket's sheet routes so that `0211`'s comments part can open
    replaces the page and records its length as the line's count, and a count from a partial
    read must never lower the row's count. The first page is recorded as `CommentsSheet`
    records it.
-6. **The other lists of the row.** An entry with no `listId` gets no group and no request.
+6. **The other lists of the row.** An entry with neither id gets no group and no request.
    When the row has such entries, one quiet line closes the sheet's body: "{{count}} more
    list on this row. Only its members see its comments here." / "{{count}} lista más en esta
    fila. Solo sus miembros ven aquí sus comentarios." (plural forms in `en` and `es`). It
    names no list and no number of comments.
 7. **The title** is `list.comments.title` ("About {{name}}") with the row's name.
 8. **Adding a comment.** The footer holds `lib-comment-composer`, and above it a choice of
-   list: "Comment on" ("Comentar en") and one radio chip, 44 px tall, per entry with
-   `canWrite`. That is every served entry, since the basket serves exactly the lists the
-   person writes. A person who holds `DECIDE` and not `WRITE` on a list is not served that
-   list by the basket; they comment from the zone list, as today.
+   list: "Comment on" ("Comentar en") and one radio chip, 44 px tall, per list the person may
+   comment on: every served entry (`canWrite`), and every read only entry whose
+   `commentLists` item has `canComment` (`DECIDE` without `WRITE`). A list the person only
+   reads has a group and no chip.
    - One such list: it is chosen, and the choice is drawn as plain text ("Comment on
      Weekly shop"), not a control.
    - Several: none is chosen when the sheet opens, and focus lands on the radiogroup. Send and
      the record button are off, and a quiet hint under the field says "Choose a list first"
      ("Elige primero una lista"). Text typed before a choice stays in the field. Choosing a
      chip turns them on. The choice is kept while the sheet is open.
-   - None (every list of the row is unserved): the composer is not drawn; the quiet line of
-     item 6 is the body's only text under the groups.
+   - None (the person only reads the row's lists): `list.comments.readOnly` in the
+     composer's place, as `CommentsSheet` does.
    - A sent comment appears in its list's group at the place `CommentsSheet` puts it, and the
      sheet scrolls to it. A voice comment shows the pending bubble in its group while it
      uploads.
@@ -122,14 +124,14 @@ Route it under the basket's sheet routes so that `0211`'s comments part can open
    for `busy()` and for an empty field without voice stays as it is. With `blockedHint` null
    the composer draws and behaves exactly as today, so `CommentsSheet` and the list page do
    not change.
-10. **Live.** While the sheet is open it joins the zone room of each served list's zone
-    (`subscribeZone`, once per zone, left on close). `comment.added` for a line of the row
+10. **Live.** While the sheet is open it joins the zone room
+    of each readable list (`subscribeZone`, once per zone, left on close). `comment.added` for a line of the row
     lands in its group through the same upsert the line store uses; `comment.updated` puts a
     transcript on its comment. On `reconnects` the sheet reads each group's first page again
     and keeps the earlier pages it loaded. The row's count on the basket stays the last
     basket read's (`0211`).
 11. **A line that goes.** The sheet watches the basket row's entries, not a list. When a
-    served entry leaves the row while the sheet is open (its line left the list or was
+    readable entry leaves the row while the sheet is open (its line left the list or was
     deleted, so a basket read or patch no longer names it), its group's comments are replaced
     by an inline message, "This list no longer asks for it" ("Esta lista ya no lo pide"). If
     it was the chosen list, the choice is cleared and Send is off again with the hint. When
@@ -166,12 +168,14 @@ Specs:
   off with the hint tied by `aria-describedby`, a press that sends nothing, and Send on after
   a choice;
 - text typed before a choice stays, and is sent to the chosen line;
-- an entry with no `listId` gets no group, no request and the quiet line;
-- "Earlier comments" reads that line's next page only, appends it, and leaves the row's count
+- an entry the person only reads gets a group with its list's name and no chip; with
+  `canComment` it gets a chip too; a row of read only lists shows the read only note;
+- an entry with neither id gets no group, no request and the quiet line;
+- "Earlier comments" reads that line's next page only, adds it above, and leaves the row's count
   as it was;
 - `comment.added` for a row's line lands in its group; the zones are joined while open and
   left on close; a reconnect reads the first pages again;
-- a served entry leaving the row draws the inline message and clears the choice;
+- a readable entry leaving the row draws the inline message and clears the choice;
 - a guest sees the account line, and no request or subscription is made;
 - `CommentComposer` with `blockedHint` null renders as today.
 
@@ -181,8 +185,8 @@ by two lists.
 ## 1. The mock's boards
 
 - `RowComments.dc.html`: two lists, nothing chosen, Send off with the hint. English, Day.
-- `RowCommentsChosen.dc.html`: the same with Office chosen, and one list the basket does not
-  serve (the quiet line).
+- `RowCommentsChosen.dc.html`: the same with Office chosen, and one list the person cannot
+  read (the quiet line).
 - `RowCommentsTyped.dc.html`: two lists, text typed and nothing chosen: Send stays off.
 - `RowCommentsEarlier.dc.html`: a group with "Earlier comments", and a group with no comment.
 - `RowCommentsGone.dc.html`: a group whose line went, with the inline message.
@@ -195,5 +199,4 @@ account, so it cannot read comments.
 
 - Unread marks.
 - Moving a comment to another list.
-- Comments of lists the person reads but does not write, from the basket.
 - A count on the row that changes live: the row's count is the last basket read's (`0211`).
