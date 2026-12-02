@@ -1,14 +1,16 @@
-import { NgTemplateOutlet } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  inject,
   input,
   signal,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
 import { ProductIcon } from '../icons/icons';
 import { PhotoViewer } from '../photo/photo-viewer';
+import { ScrollPressGuard, scrollClock } from '../photo/scroll-press-guard';
 
 /**
  * The picture of the product a row of a list shows (velista `0145`, section 3): its
@@ -22,6 +24,10 @@ import { PhotoViewer } from '../photo/photo-viewer';
  * large in the {@link PhotoViewer}. The press stops at the button, so the row under
  * it does not also open its sheet. The icon stays decoration: there is nothing
  * bigger to show.
+ *
+ * The picture sits in rows a person scrolls past with a thumb, so a touch that was
+ * meant to scroll must not open it: a tap that stops a fling, or a press during
+ * which the page moved, is refused ({@link ScrollPressGuard}).
  *
  * **It is the only place that draws a product photo** (velista `0162`, section 3):
  * the card of the catalog and the search, a row of a list, a tile of the line page
@@ -37,9 +43,10 @@ import { PhotoViewer } from '../photo/photo-viewer';
     @if (image(); as src) {
       @if (zoom(); as name) {
         <button
-          (click)="$event.stopPropagation(); viewing.set(true)"
+          (click)="$event.stopPropagation(); press($event)"
           (keydown)="$event.stopPropagation()"
-          (pointerdown)="$event.stopPropagation()"
+          (pointercancel)="guard.cancel()"
+          (pointerdown)="$event.stopPropagation(); guard.down($event)"
           [attr.aria-label]="'photo.open' | rokuT: { name }"
           class="zoom"
           type="button"
@@ -109,10 +116,22 @@ export class ProductPicture {
   /** Whether the photo is drawn large. */
   protected readonly viewing = signal(false);
 
+  /** Refuses a touch that was meant to scroll the list (see the class comment). */
+  protected readonly guard = new ScrollPressGuard(
+    scrollClock(inject(DOCUMENT))
+  );
+
   protected readonly image = computed(() => {
     const src = this.imageUrl();
     return src !== null && src !== this.broken() ? src : null;
   });
+
+  /** Opens the photo large, unless the press was a scroll. */
+  protected press(event: MouseEvent): void {
+    if (this.guard.allows(event)) {
+      this.viewing.set(true);
+    }
+  }
 
   protected readonly zoomable = computed(
     () => this.image() !== null && this.zoom() !== null
