@@ -73,20 +73,28 @@
   .note p:last-child { margin-bottom: 0; }
 #ab-Default .shot { display: block; width: 390px; height: 844px; }
 #ab-DefaultEs .shot { display: block; width: 390px; height: 844px; }
+#ab-Default360 .shot { display: block; width: 360px; height: 844px; }
 #ab-DefaultEs360 .shot { display: block; width: 360px; height: 844px; }
 #ab-DefaultLargeText .shot { display: block; width: 390px; height: 844px; }
 #ab-DefaultNight .shot { display: block; width: 390px; height: 844px; }
 #ab-DefaultEsNight .shot { display: block; width: 390px; height: 844px; }
+#ab-States .shot { display: block; width: 390px; height: 844px; }
+#ab-Finished .shot { display: block; width: 390px; height: 844px; }
+#ab-Guest .shot { display: block; width: 390px; height: 844px; }
 #ab-PricesSelected .shot { display: block; width: 390px; height: 844px; }
+#ab-PricesBoth .shot { display: block; width: 390px; height: 844px; }
 #ab-PricesNone .shot { display: block; width: 390px; height: 844px; }
 #ab-PricesSelectedEsNight .shot { display: block; width: 390px; height: 844px; }
+#ab-RowComments .shot { display: block; width: 390px; height: 844px; }
+#ab-RowCommentsChosen .shot { display: block; width: 390px; height: 844px; }
+#ab-RowCommentsEsNight .shot { display: block; width: 390px; height: 844px; }
 #ab-Compact .shot { display: block; width: 390px; height: 844px; }
 #ab-CompactNight .shot { display: block; width: 390px; height: 844px; }
 </style>
 
 <header>
   <h1>Velista: the basket's default and compact rows</h1>
-  <p class="lede">The View picker of plan <code>0202</code> chooses Default or Compact, but the basket has only one row, so the choice changes nothing there. Today's row becomes the compact view. The default view is a bigger row: a photo beside the name, the list and the price at the preferred supermarket, a pencil that opens the row sheet, and a bar of Bought, Not today and comments. Drawn in English and Spanish, Day and Night, at 390 and 360 px. Every frame is a screenshot of <code>staging.velista.app</code> taken on 2026-12-02 from a guest group with real catalog products and prices; each design is a stylesheet and a few added elements on the live page, so the pixels and icons are the app's own. Generated from the committed <code>*.dc.html</code> artboards and the notes in <code>canvas.json</code>.</p>
+  <p class="lede">The View picker of plan <code>0202</code> chooses Default or Compact, but the basket has only one row, so the choice changes nothing there. Today's row becomes the compact view. The default view is a bigger row: a photo beside the name, the list and the price at the preferred supermarket, a pencil that opens the row sheet, and a bar of Bought, Not today (or They had none) and comments. Drawn in English and Spanish, Day and Night, at 390 and 360 px. Every frame is a screenshot of <code>staging.velista.app</code> taken on 2026-12-02 from a guest group with real catalog products and prices; each design is a stylesheet and a few added elements on the live page, so the pixels and icons are the app's own. Generated from the committed <code>*.dc.html</code> artboards and the notes in <code>canvas.json</code>. Updated after the review of 2026-12-02: the bar by state, a guest, a finished trip, Selected and Cheapest in the popover, and the row’s comments sheet of plan <code>0212</code>.</p>
 </header>
 
 <div class="controls">
@@ -97,79 +105,132 @@
 </div>
 
 <div class="viewport">
-  <div class="canvas" id="canvas" style="width: 1770px; height: 4774px;">
+  <div class="canvas" id="canvas" style="width: 2270px; height: 6374px;">
       <figure class="board" style="left: 0px; top: 330px; width: 390px;">
         <figcaption>Default: English, Day</figcaption>
         <div class="frame" id="ab-Default" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/O1-en-day.png" width="390" height="844" alt="Default: English, Day. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+          <img class="shot" src="shots/T-en-day.png" width="390" height="844" alt="Default: English, Day. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 470px; top: 330px; width: 390px;">
         <figcaption>Default: Spanish, Day</figcaption>
         <div class="frame" id="ab-DefaultEs" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/O1-es-day.png" width="390" height="844" alt="Default: Spanish, Day. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+          <img class="shot" src="shots/T-es-day.png" width="390" height="844" alt="Default: Spanish, Day. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 940px; top: 330px; width: 360px;">
-        <figcaption>Default: Spanish at 360 px</figcaption>
-        <div class="frame" id="ab-DefaultEs360" style="width: 360px; height: 844px;">
-          <img class="shot" src="shots/O1-es-360.png" width="360" height="844" alt="Default: Spanish at 360 px. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+        <figcaption>Default: English at 360 px, They had none in the bar</figcaption>
+        <div class="frame" id="ab-Default360" style="width: 360px; height: 844px;">
+          <img class="shot" src="shots/T-en-360.png" width="360" height="844" alt="Default: English at 360 px, They had none in the bar. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
-      <figure class="board" style="left: 1380px; top: 330px; width: 390px;">
+      <figure class="board" style="left: 1380px; top: 330px; width: 360px;">
+        <figcaption>Default: Spanish at 360 px, No había in the bar</figcaption>
+        <div class="frame" id="ab-DefaultEs360" style="width: 360px; height: 844px;">
+          <img class="shot" src="shots/T-es-360.png" width="360" height="844" alt="Default: Spanish at 360 px, No había in the bar. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1820px; top: 330px; width: 390px;">
         <figcaption>Default: text 30% larger</figcaption>
         <div class="frame" id="ab-DefaultLargeText" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/O1-big-en-day.png" width="390" height="844" alt="Default: text 30% larger. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+          <img class="shot" src="shots/T-big-en-day.png" width="390" height="844" alt="Default: text 30% larger. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
-      <figure class="board" style="left: 0px; top: 1330px; width: 390px;">
+      <figure class="board" style="left: 0px; top: 1630px; width: 390px;">
         <figcaption>Default: English, Night</figcaption>
         <div class="frame" id="ab-DefaultNight" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/O1-en-night.png" width="390" height="844" alt="Default: English, Night. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+          <img class="shot" src="shots/T-en-night.png" width="390" height="844" alt="Default: English, Night. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
-      <figure class="board" style="left: 470px; top: 1330px; width: 390px;">
+      <figure class="board" style="left: 470px; top: 1630px; width: 390px;">
         <figcaption>Default: Spanish, Night</figcaption>
         <div class="frame" id="ab-DefaultEsNight" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/O1-es-night.png" width="390" height="844" alt="Default: Spanish, Night. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+          <img class="shot" src="shots/T-es-night.png" width="390" height="844" alt="Default: Spanish, Night. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
-      <figure class="board" style="left: 0px; top: 2630px; width: 390px;">
-        <figcaption>Prices popover: El Jamón chosen, English, Day</figcaption>
+      <figure class="board" style="left: 940px; top: 1630px; width: 390px;">
+        <figcaption>States: bought by somebody else, two lists with the notice, bought in part</figcaption>
+        <div class="frame" id="ab-States" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/T-states-en-day.png" width="390" height="844" alt="States: bought by somebody else, two lists with the notice, bought in part. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 1630px; width: 390px;">
+        <figcaption>A finished trip: nothing on the bar can be pressed</figcaption>
+        <div class="frame" id="ab-Finished" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/T-finished-en-day.png" width="390" height="844" alt="A finished trip: nothing on the bar can be pressed. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 1630px; width: 390px;">
+        <figcaption>A guest: comments off, the prices popover as a plain list</figcaption>
+        <div class="frame" id="ab-Guest" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/T-guest-en-day.png" width="390" height="844" alt="A guest: comments off, the prices popover as a plain list. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 2930px; width: 390px;">
+        <figcaption>Prices popover: El Jamón selected, English, Day</figcaption>
         <div class="frame" id="ab-PricesSelected" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/Q-sel-en-day.png" width="390" height="844" alt="Prices popover: El Jamón chosen, English, Day. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+          <img class="shot" src="shots/T-pop-en-day.png" width="390" height="844" alt="Prices popover: El Jamón selected, English, Day. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
-      <figure class="board" style="left: 470px; top: 2630px; width: 390px;">
+      <figure class="board" style="left: 470px; top: 2930px; width: 390px;">
+        <figcaption>Prices popover: Mercadona selected and cheapest</figcaption>
+        <div class="frame" id="ab-PricesBoth" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/T-popboth-en-day.png" width="390" height="844" alt="Prices popover: Mercadona selected and cheapest. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 2930px; width: 390px;">
         <figcaption>Prices popover: nothing chosen, the row shows the cheapest</figcaption>
         <div class="frame" id="ab-PricesNone" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/Q-none-en-day.png" width="390" height="844" alt="Prices popover: nothing chosen, the row shows the cheapest. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+          <img class="shot" src="shots/T-popnone-en-day.png" width="390" height="844" alt="Prices popover: nothing chosen, the row shows the cheapest. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
-      <figure class="board" style="left: 940px; top: 2630px; width: 390px;">
-        <figcaption>Prices popover: El Jamón chosen, Spanish, Night</figcaption>
+      <figure class="board" style="left: 1410px; top: 2930px; width: 390px;">
+        <figcaption>Prices popover: El Jamón selected, Spanish, Night</figcaption>
         <div class="frame" id="ab-PricesSelectedEsNight" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/Q-sel-es-night.png" width="390" height="844" alt="Prices popover: El Jamón chosen, Spanish, Night. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+          <img class="shot" src="shots/T-pop-es-night.png" width="390" height="844" alt="Prices popover: El Jamón selected, Spanish, Night. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
-      <figure class="board" style="left: 0px; top: 3930px; width: 390px;">
+      <figure class="board" style="left: 0px; top: 4230px; width: 390px;">
+        <figcaption>Row comments (0212): two lists, none chosen, Send off</figcaption>
+        <div class="frame" id="ab-RowComments" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RC-en-day.png" width="390" height="844" alt="Row comments (0212): two lists, none chosen, Send off. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 4230px; width: 390px;">
+        <figcaption>Row comments (0212): Office chosen, one list the person cannot read</figcaption>
+        <div class="frame" id="ab-RowCommentsChosen" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RC-chosen-en-day.png" width="390" height="844" alt="Row comments (0212): Office chosen, one list the person cannot read. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 4230px; width: 390px;">
+        <figcaption>Row comments (0212): one list, Spanish, Night</figcaption>
+        <div class="frame" id="ab-RowCommentsEsNight" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RC-es-night.png" width="390" height="844" alt="Row comments (0212): one list, Spanish, Night. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 5530px; width: 390px;">
         <figcaption>Compact: today’s row</figcaption>
         <div class="frame" id="ab-Compact" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/K0-day.png" width="390" height="844" alt="Compact: today’s row. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+          <img class="shot" src="shots/K10-day.png" width="390" height="844" alt="Compact: today’s row. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
-      <figure class="board" style="left: 470px; top: 3930px; width: 390px;">
+      <figure class="board" style="left: 470px; top: 5530px; width: 390px;">
         <figcaption>Compact, Night</figcaption>
         <div class="frame" id="ab-CompactNight" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/K0-night.png" width="390" height="844" alt="Compact, Night. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
+          <img class="shot" src="shots/K10-night.png" width="390" height="844" alt="Compact, Night. Screenshot of staging.velista.app on 2026-12-02 with this design applied to the live page">
         </div>
       </figure>
-      <aside class="note" style="left: 0px; top: 0px; width: 390px;"><p>THE DEFAULT ROW. A 64 px photo beside one block of three lines: the name; the list, then what happened; the price of one pack at the preferred supermarket, or the cheapest when none is chosen. The row itself opens nothing. On the right, the amount as plain text on the name’s line, and under it, level with the price line, a pencil button: the one control of that column, which opens the row sheet as it is today. Under the block, three parts: Bought (35%), Not today, comments.</p></aside>
-      <aside class="note" style="left: 470px; top: 0px; width: 390px;"><p>WHY A PENCIL. The sheet is where a line is changed: its amount, its lists, its product. A pencil says so; an info sign promised details, and a chevron pointed sideways while the sheet rises from the bottom. The number and the 44 px button fit in the 64 px block with no overlap, and the same place can become a menu later. The amount is not a box, because a box reads as a place to change the amount.</p></aside>
-      <aside class="note" style="left: 940px; top: 0px; width: 390px;"><p>CONTRAST, MEASURED ON THESE PAGES. Fifteen text and glyph pairs of the bought, skipped, had none and pending rows pass in Day and Night. Fixed on the way: a done row’s caption faded to 70% (3.2:1 on Day, today’s compact row too) is now full strength; a pressed fill no longer stacks on the row tint, because the bar sits on its own surface. With text 30% larger every row grows and nothing is cut.</p></aside>
-      <aside class="note" style="left: 0px; top: 2330px; width: 390px;"><p>THE PRICES POPOVER IS A CHOICE. A press on a supermarket makes it the preferred one of every line of the row, for everyone in those lists; a press on the chosen one clears it, and the row then shows the cheapest. No title is drawn; screen readers hear "Price at each supermarket". The chosen one has the quiet amber of the bottom bar’s current tab, its name in amber and semibold; no tick. Cheapest under the lowest price when the prices differ; a total only above one.</p></aside>
-      <aside class="note" style="left: 470px; top: 2330px; width: 390px;"><p>REAL AND SAMPLE. The staging guest’s real data for postal code 14013 and its nearby codes, except the comment counts (3 and 2) and El Jamón as the chosen supermarket of the yogurt and the Nocilla: the basket read does not carry the preferred supermarket yet. The Nocilla is 2.95 at Mercadona and 3.99 at El Jamón. El Jamón’s logo address answers a blank image, so it draws its initial.</p></aside>
-      <aside class="note" style="left: 0px; top: 3630px; width: 390px;"><p>THE COMPACT ROW is today’s row, with the tint and the done caption at full strength. A press on the row still opens the sheet, and its price stays in the caption with no popover.</p></aside>
+      <aside class="note" style="left: 0px; top: 0px; width: 390px;"><p>THE DEFAULT ROW. A 64 px photo beside three lines: the name; the lists, then what happened; the price of one pack at the selected supermarket, or the cheapest. The amount at the top right is text, and the pencil under it opens the row sheet; the row itself opens nothing. A row with no price keeps its third line, so every row is one height. Under the block, the bar: Bought (35%), Not today, comments.</p></aside>
+      <aside class="note" style="left: 940px; top: 0px; width: 390px;"><p>THEY HAD NONE. On a row the shop had none of, They had none takes the place of Not today: pressed, on the amber fill of a pressed Not today, its glyph and words in the red of a shop that had none. A press takes the close back. Bought stays unpressed there, and a press buys, which replaces the close. They had none is still set only from the pencil’s sheet. The words are the app’s own (They had none, No había), and the Spanish fits at 360. Not today pressed has the filled clock.</p></aside>
+      <aside class="note" style="left: 1820px; top: 0px; width: 390px;"><p>CONTRAST, MEASURED ON THESE PAGES. 21 text and glyph pairs pass in Day and Night, among them They had none on the amber fill (5.94:1 Day, 5.30:1 Night), an off part in the muted text, and the half circle. The row tint runs over each theme’s own success channel (mint 600 on Day, mint 400 on Night). With text 30% larger every row and every bar part grows and nothing is cut.</p></aside>
+      <aside class="note" style="left: 940px; top: 1300px; width: 390px;"><p>MORE STATES (SAMPLE). Grated tomato, bought by Ana: Bought is pressed and opens the row sheet; Not today is off, in the muted text, because from the row a person only takes back their own buy. Olive oil biscuits, asked for by two lists, after Mercadona was chosen: the notice under the row, with Undo. The Nocilla, bought in part: the half circle, aria-pressed mixed; a press buys the rest, and Not today skips only what is left.</p></aside>
+      <aside class="note" style="left: 1410px; top: 1300px; width: 390px;"><p>A FINISHED TRIP. Nothing on the bar can be pressed. Each part shows the row’s state; a part with nothing to show is off. Comments and the pencil’s sheet still open, to read. The header is a sample: the guest’s basket is a live one, which never finishes.</p></aside>
+      <aside class="note" style="left: 1880px; top: 1300px; width: 390px;"><p>A GUEST. The comments part is drawn, off, so a person without an account sees that comments exist; its name says comments need an account, and there is no link to register. The prices popover is a plain list with one line: the supermarket is changed from the list. A member whose change would send a line back for approval sees the same plain list.</p></aside>
+      <aside class="note" style="left: 0px; top: 2600px; width: 390px;"><p>THE PRICES POPOVER IS A CHOICE. A press on a supermarket chooses it for every line of the row, for everyone on those lists; a press on the chosen one clears it, and the row shows the cheapest. The chosen one has the quiet amber background and the word Selected under its price per kg; when it is also the cheapest, “Selected · Cheapest”. No tick column. The last line says who sees the choice.</p></aside>
+      <aside class="note" style="left: 940px; top: 2600px; width: 390px;"><p>REAL AND SAMPLE. The staging guest’s real data for postal code 14013 and its nearby codes, except the comment counts, the second list, Ana, the part bought, and the chosen supermarkets: the basket read does not carry them yet. The Nocilla is 2.95 at Mercadona and 3.99 at El Jamón. El Jamón’s logo address answers a blank image, so it draws its initial.</p></aside>
+      <aside class="note" style="left: 0px; top: 3900px; width: 390px;"><p>THE ROW’S COMMENTS, PLAN 0212. The comments part opens one sheet for the row: every list’s comments, under the list’s name and count. To write, choose a list first: with several, Send and the record button are off until one is chosen, and a hint says so. With one list it is chosen already. A list the person cannot read gets no comments, only one quiet line.</p></aside>
+      <aside class="note" style="left: 940px; top: 3900px; width: 390px;"><p>The comments, their authors and the lists are sample values: the staging guest has no account, so it cannot read comments. The sheet is the app’s own sheet frame with this content drawn into it.</p></aside>
+      <aside class="note" style="left: 0px; top: 5200px; width: 390px;"><p>THE COMPACT ROW is today’s row, with the tint and the done caption at full strength. A press on the row still opens the sheet, and its price stays in the caption with no popover.</p></aside>
   </div>
 </div>
 
@@ -178,8 +239,8 @@
   // does nothing else: these are artboards, not an editor.
   (function () {
     var canvas = document.getElementById('canvas');
-    var w = 1770;
-    var h = 4774;
+    var w = 2270;
+    var h = 6374;
     var buttons = document.querySelectorAll('.controls button');
     buttons.forEach(function (button) {
       button.addEventListener('click', function () {
