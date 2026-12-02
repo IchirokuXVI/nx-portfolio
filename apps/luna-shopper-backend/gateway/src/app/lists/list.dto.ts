@@ -629,7 +629,7 @@ export class SettleLineDto {
     minimum: 1,
     maximum: LINE_QUANTITY_MAX,
     description:
-      'How many were bought. Defaults to one, and may exceed what the line asks for: the extra unit is real and belongs in the consumption history. Not allowed when the shop did not have it.',
+      'How many were bought. Defaults to one, and may exceed what the line asks for: the extra unit is real and belongs in the consumption history. Not allowed when the shop did not have it. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259).',
   })
   @IsOptional()
   @IsInt()

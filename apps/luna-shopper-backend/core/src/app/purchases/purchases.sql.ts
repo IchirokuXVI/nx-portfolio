@@ -52,7 +52,7 @@ export const PERSON_PURCHASES_CTE = `
   "mine" AS (
     SELECT s.id, s."lineId", s."listId", s."itemId", s."basketId", s."outcome",
            s."quantity", s."unit", s."estimated", s."settledAt", s."pricePaidCents",
-           s."pricePaidCurrency", s."priceScopeId", s."supermarketLocationId"
+           s."paidFor", s."pricePaidCurrency", s."priceScopeId", s."supermarketLocationId"
     FROM "baskets" gl
     JOIN "line_settlements" s ON s."basketId" = gl.id
     WHERE gl."ownerUserId" = $1::uuid
@@ -60,14 +60,14 @@ export const PERSON_PURCHASES_CTE = `
     UNION
     SELECT s.id, s."lineId", s."listId", s."itemId", s."basketId", s."outcome",
            s."quantity", s."unit", s."estimated", s."settledAt", s."pricePaidCents",
-           s."pricePaidCurrency", s."priceScopeId", s."supermarketLocationId"
+           s."paidFor", s."pricePaidCurrency", s."priceScopeId", s."supermarketLocationId"
     FROM "line_settlements" s
     WHERE s."settledByUserId" = $1::uuid
       AND s."revertedAt" IS NULL
     UNION
     SELECT s.id, s."lineId", s."listId", s."itemId", s."basketId", s."outcome",
            s."quantity", s."unit", s."estimated", s."settledAt", s."pricePaidCents",
-           s."pricePaidCurrency", s."priceScopeId", s."supermarketLocationId"
+           s."paidFor", s."pricePaidCurrency", s."priceScopeId", s."supermarketLocationId"
     FROM "basket_participants" p
     JOIN "line_settlements" s ON s."settledByParticipantId" = p.id
     WHERE p."userId" = $1::uuid
@@ -199,9 +199,9 @@ function sessionWindowCtes(gapParam: string, narrowing: string): string {
  *
  * `spentCents` multiplies as `numeric`, because a sum of cents over a long
  * history passes `int` long before it means anything else is wrong, and
- * because a weighed purchase is the price of a kilo or a litre times the
- * amount over 1000 (plan 0246 M7), which is a fraction of a cent until the
- * entry rounds it once, half up. It is null and never zero when nothing in the entry
+ * because a purchase is the price of one times the amount over what one is,
+ * `paidFor` (plan 0259), which is a fraction of a cent until the entry rounds
+ * it once, half up. It is null and never zero when nothing in the entry
  * carries a price, and `unpricedCount` says how much of the sum is missing
  * (section 3.3).
  *
@@ -237,12 +237,12 @@ export function purchaseEntriesSql(narrow = true): string {
   "purchases" AS (
     SELECT 'SESSION'::text AS "kind", x."entryId" AS "entryId", x."lineId",
            x."outcome", x."quantity", x."unit", x."estimated", x."settledAt",
-           x."pricePaidCents", x."pricePaidCurrency"
+           x."pricePaidCents", x."paidFor", x."pricePaidCurrency"
     FROM "sessioned" x
     UNION ALL
     SELECT 'BASKET'::text, t."ownBasketId", t."lineId",
            t."outcome", t."quantity", t."unit", t."estimated", t."settledAt",
-           t."pricePaidCents", t."pricePaidCurrency"
+           t."pricePaidCents", t."paidFor", t."pricePaidCurrency"
     FROM "tagged" t
     WHERE t."ownBasketId" IS NOT NULL
   ),
@@ -260,14 +260,10 @@ export function purchaseEntriesSql(narrow = true): string {
            COALESCE(SUM(p."quantity")
              FILTER (WHERE p."outcome" = 'BOUGHT' AND p."unit" = 'MILLILITER'), 0)::bigint
              AS "boughtMilliliter",
-           -- The price of one of the unit times the amount (plan 0246 M7): a
-           -- piece or pack for UNIT, a kilo or a litre for the other two, so a
-           -- weighed row is over 1000. Numeric and unrounded here, rounded
-           -- once on the entry.
-           SUM(
-             p."pricePaidCents"::numeric * p."quantity"
-               / (CASE WHEN p."unit" = 'UNIT' THEN 1 ELSE 1000 END)
-           )
+           -- The price of one times how many of that one were bought (plan
+           -- 0259): paidFor says what one is, a piece, a kilo or a pack's
+           -- size. Numeric and unrounded here, rounded once on the entry.
+           SUM(p."pricePaidCents"::numeric * p."quantity" / p."paidFor")
              FILTER (WHERE p."outcome" = 'BOUGHT' AND p."pricePaidCents" IS NOT NULL)
              AS "spent",
            COALESCE(BOOL_OR(p."estimated")
@@ -384,7 +380,8 @@ export const PURCHASE_ENTRIES_SQL = purchaseEntriesSql();
 function foldedRows(readerParam: string, cursorParam: string): string {
   return `
   "folded" AS (
-    SELECT e."lineId", e."itemId", e."unit", e."pricePaidCents", e."pricePaidCurrency",
+    SELECT e."lineId", e."itemId", e."unit", e."pricePaidCents", e."paidFor",
+           e."pricePaidCurrency",
            (ARRAY_AGG(e.id ORDER BY e."settledAt", e.id))[1] AS "id",
            -- What the product was called (plan 0202, section 4). The group is
            -- one product, so the newest copy that exists answers for it.
@@ -394,7 +391,7 @@ function foldedRows(readerParam: string, cursorParam: string): string {
            COALESCE(SUM(e."quantity") FILTER (WHERE e."outcome" = 'BOUGHT'), 0)::int
              AS "quantity",
            BOOL_OR(e."outcome" = 'BOUGHT') AS "anyBought",
-           -- An estimate when any settlement folded in is one (plan 0246 M7).
+           -- An estimate when any settlement folded in is one (plan 0259 M3).
            BOOL_OR(e."estimated") AS "estimated",
            -- Served only when every row of the group names it and they all
            -- name the same one (plan 0143, section 6). Both halves matter: two
@@ -417,8 +414,10 @@ function foldedRows(readerParam: string, cursorParam: string): string {
            END AS "supermarketLocationId"
     FROM "entry" e
     -- The unit keys the group (plan 0246, section 3.5), so a row's quantity
-    -- is always in one unit.
-    GROUP BY e."lineId", e."itemId", e."unit", e."pricePaidCents", e."pricePaidCurrency"
+    -- is always in one unit, and so does what one price buys (plan 0259), so
+    -- two pack sizes at one price are two rows.
+    GROUP BY e."lineId", e."itemId", e."unit", e."pricePaidCents", e."paidFor",
+             e."pricePaidCurrency"
   ),
   "kept" AS (
     SELECT f.*
@@ -450,6 +449,7 @@ function foldedRows(readerParam: string, cursorParam: string): string {
          k."unit",
          k."estimated",
          k."pricePaidCents",
+         k."paidFor",
          k."pricePaidCurrency",
          k."priceScopeId",
          k."supermarketLocationId",
@@ -486,8 +486,8 @@ export const PURCHASE_BASKET_ROWS_SQL = `
   WITH "entry" AS (
     SELECT s.id, s."lineId", s."itemId", s."outcome", s."quantity",
            s."unit", s."estimated", s."settledAt", s."pricePaidCents",
-           s."pricePaidCurrency", s."priceScopeId", s."supermarketLocationId",
-           s."itemSnapshot"
+           s."paidFor", s."pricePaidCurrency", s."priceScopeId",
+           s."supermarketLocationId", s."itemSnapshot"
     FROM "line_settlements" s
     JOIN "baskets" gl ON gl.id = s."basketId"
     WHERE s."basketId" = $2::uuid
@@ -514,7 +514,8 @@ export const PURCHASE_SESSION_ROWS_SQL = `
   ${sessionWindowCtes('$2', '')},
   "entry" AS (
     SELECT x.id, x."lineId", x."itemId", x."outcome", x."quantity",
-           x."unit", x."estimated", x."settledAt", x."pricePaidCents", x."pricePaidCurrency",
+           x."unit", x."estimated", x."settledAt", x."pricePaidCents", x."paidFor",
+           x."pricePaidCurrency",
            x."priceScopeId", x."supermarketLocationId", n."itemSnapshot"
     FROM "sessioned" x
     -- Joined back by id for the one column the window does not carry (plan
@@ -550,7 +551,7 @@ export interface PurchaseEntryRow {
   boughtUnit: string | number;
   boughtGram: string | number;
   boughtMilliliter: string | number;
-  /** Whether any priced purchase is an estimate (plan 0246 M7). */
+  /** Whether any priced purchase is an estimate (plan 0259 M3). */
   estimated: boolean | null;
 }
 
@@ -566,6 +567,8 @@ export interface PurchaseLineRow {
   unit: string;
   estimated: boolean | null;
   pricePaidCents: number | null;
+  /** What one price buys, in base units of `unit` (plan 0259). */
+  paidFor: number;
   pricePaidCurrency: string | null;
   /** Null when the folded group did not agree on one (plan 0143, section 6). */
   priceScopeId: string | null;

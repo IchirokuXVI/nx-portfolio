@@ -74,6 +74,7 @@ const PAID = {
   supermarketLocationId: null,
   supermarketId: null,
   pricePaidCents: 95,
+  paidFor: 1,
   pricePaidCurrency: 'EUR',
   // A pack counted in pieces is an exact cost (plan 0246 M7).
   estimated: false,
@@ -723,6 +724,7 @@ describe('a settle at a shop (plan 0163)', () => {
     supermarketLocationId: FAR_SHOP,
     supermarketId: LIDL,
     pricePaidCents: 110,
+    paidFor: 1,
     pricePaidCurrency: 'EUR',
     estimated: false,
   };
@@ -856,6 +858,7 @@ describe('a settle at a shop (plan 0163)', () => {
       supermarketLocationId: null,
       supermarketId: null,
       pricePaidCents: 95,
+      paidFor: 1,
       pricePaidCurrency: 'EUR',
       estimated: false,
     });
@@ -1134,6 +1137,7 @@ describe('the change of product route (plan 0202, section 3)', () => {
         {
           priceScopeId: FAR_SCOPE,
           pricePaidCents: 110,
+          paidFor: 1,
           pricePaidCurrency: 'EUR',
           estimated: false,
         },
@@ -1405,6 +1409,7 @@ describe('the change of product route (plan 0202, section 3)', () => {
           {
             priceScopeId: FAR_SCOPE,
             pricePaidCents: 110,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
             estimated: false,
           },
@@ -1773,5 +1778,190 @@ describe.each([
     expect(
       await check({ priceScopeId: SCOPE, supermarketLocationId: SHOP })
     ).toEqual([]);
+  });
+});
+
+/**
+ * A weighed settle served by packs is rounded up to whole packs before core
+ * is asked (plan 0259 O2 and M4, section 2.2). The gateway decides what is
+ * written; core stores what it is told.
+ */
+describe('the settle routes round a weighed buy to whole packs (plan 0259)', () => {
+  /** 1,39 for a 750 g pack: what the till charged for one. */
+  const PACK_PAID = {
+    priceScopeId: SCOPE,
+    supermarketLocationId: null,
+    supermarketId: null,
+    pricePaidCents: 139,
+    paidFor: 750,
+    pricePaidCurrency: 'EUR',
+    estimated: false,
+  };
+  const PACK: SettleChoice = {
+    paid: PACK_PAID,
+    itemSnapshot: SNAPSHOT,
+    whole: true,
+  };
+  /** 1,99 the kilo of a loose product: the scale decides, nothing rounds. */
+  const LOOSE: SettleChoice = {
+    paid: { ...PACK_PAID, pricePaidCents: 199, paidFor: 1000, estimated: true },
+    itemSnapshot: SNAPSHOT,
+  };
+
+  function buildLine(chosen: SettleChoice) {
+    const sent: { subject: string; payload: unknown }[] = [];
+    const send = jest.fn(async (subject: string, payload: unknown) => {
+      sent.push({ subject, payload });
+      return { line: {}, settlement: {} };
+    });
+    const prices = { choose: jest.fn(async () => chosen) };
+    return {
+      controller: new LinesController(
+        { send } as never,
+        {} as never,
+        prices as never
+      ),
+      settle: () =>
+        sent.find((call) => call.subject === LINE_PATTERNS.settle)
+          ?.payload as SettleLineRequest,
+    };
+  }
+
+  describe('on a list line', () => {
+    it('sends core 1500 and paidFor 750 for 1000 g of 750 g packs', async () => {
+      const w = buildLine(PACK);
+
+      await w.controller.settle({ userId: ACTOR } as never, 'line-1', {
+        outcome: SettlementOutcome.BOUGHT,
+        quantity: 1000,
+        unit: 'GRAM',
+        itemId: ITEM,
+      } as SettleLineDto);
+
+      expect(w.settle().quantity).toBe(1500);
+      expect(w.settle().paid).toMatchObject({
+        pricePaidCents: 139,
+        paidFor: 750,
+      });
+    });
+
+    it('sends a loose product as it was sent, with paidFor 1000', async () => {
+      const w = buildLine(LOOSE);
+
+      await w.controller.settle({ userId: ACTOR } as never, 'line-1', {
+        outcome: SettlementOutcome.BOUGHT,
+        quantity: 1000,
+        unit: 'GRAM',
+        itemId: ITEM,
+      } as SettleLineDto);
+
+      expect(w.settle().quantity).toBe(1000);
+      expect(w.settle().paid).toMatchObject({ paidFor: 1000 });
+    });
+
+    it('rounds a settle that names no amount from its default of one', async () => {
+      const w = buildLine(PACK);
+
+      await w.controller.settle({ userId: ACTOR } as never, 'line-1', {
+        outcome: SettlementOutcome.BOUGHT,
+        unit: 'GRAM',
+        itemId: ITEM,
+      } as SettleLineDto);
+
+      expect(w.settle().quantity).toBe(750);
+    });
+
+    it('never rounds a close', async () => {
+      const w = buildLine(PACK);
+
+      await w.controller.settle({ userId: ACTOR } as never, 'line-1', {
+        outcome: SettlementOutcome.NOT_AVAILABLE,
+        unit: 'GRAM',
+        itemId: ITEM,
+      } as SettleLineDto);
+
+      expect(w.settle().quantity).toBeUndefined();
+    });
+  });
+
+  describe('on a basket row', () => {
+    const gram = (extra: Partial<SettleBasketRowDto> = {}) =>
+      body({ unit: 'GRAM', quantity: 1000, from: 1000, ...extra });
+
+    it('sends core 1500 and paidFor 750 for 1000 g of 750 g packs', async () => {
+      const w = buildBasket({ chosen: PACK });
+
+      await w.controller.settle(
+        actor(ParticipantKind.OWNER, OWNER),
+        BASKET,
+        LINE,
+        gram()
+      );
+
+      expect(w.settle().quantity).toBe(1500);
+      expect(w.settle().paid).toMatchObject({
+        pricePaidCents: 139,
+        paidFor: 750,
+      });
+      // `from` is what the lines held, not what is bought, and is untouched.
+      expect(w.settle().from).toBe(1000);
+    });
+
+    it('sends a loose product as it was sent', async () => {
+      const w = buildBasket({ chosen: LOOSE });
+
+      await w.controller.settle(
+        actor(ParticipantKind.OWNER, OWNER),
+        BASKET,
+        LINE,
+        gram()
+      );
+
+      expect(w.settle().quantity).toBe(1000);
+    });
+
+    it('does not round the allocation sheet', async () => {
+      const w = buildBasket({ chosen: PACK });
+      const allocations = [
+        { lineId: LINE, quantity: 600 },
+        { lineId: OTHER_LINE, quantity: 400 },
+      ];
+
+      await w.controller.settle(
+        actor(ParticipantKind.OWNER, OWNER),
+        BASKET,
+        LINE,
+        gram({ lineIds: [LINE, OTHER_LINE], allocations })
+      );
+
+      expect(w.settle().quantity).toBe(1000);
+      expect(w.settle().allocations).toEqual(allocations);
+    });
+
+    it('never rounds a close', async () => {
+      const w = buildBasket({ chosen: PACK });
+
+      await w.controller.settle(
+        actor(ParticipantKind.OWNER, OWNER),
+        BASKET,
+        LINE,
+        gram({ outcome: SettlementOutcome.NOT_AVAILABLE, quantity: undefined })
+      );
+
+      expect(w.settle().quantity).toBeUndefined();
+    });
+
+    it('does not round a settle with no amount, whose amount only core knows', async () => {
+      const w = buildBasket({ chosen: PACK });
+
+      await w.controller.settle(
+        actor(ParticipantKind.OWNER, OWNER),
+        BASKET,
+        LINE,
+        gram({ quantity: undefined })
+      );
+
+      expect(w.settle().quantity).toBeUndefined();
+    });
   });
 });

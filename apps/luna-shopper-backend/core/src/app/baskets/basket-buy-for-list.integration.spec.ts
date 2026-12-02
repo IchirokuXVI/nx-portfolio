@@ -104,6 +104,7 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
     supermarketLocationId: SHOP,
     supermarketId: CHAIN,
     pricePaidCents: 95,
+    paidFor: 1,
     pricePaidCurrency: 'EUR',
   };
 
@@ -448,6 +449,7 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
       supermarketLocationId: SHOP,
       supermarketId: CHAIN,
       pricePaidCents: 95,
+      paidFor: 1,
       pricePaidCurrency: 'EUR',
       itemSnapshot: MILK_NAME,
     });

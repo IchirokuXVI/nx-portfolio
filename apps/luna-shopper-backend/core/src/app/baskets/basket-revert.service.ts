@@ -21,6 +21,7 @@ import {
   LineChangeRecorder,
 } from '../lists/changes/line-change.recorder';
 import { toLineSettlementView, toLineView } from '../lists/list.mappers';
+import { estimatedFor } from '../lists/settlement-paid';
 import { boughtOfRow, lockEntries } from './basket-row-resolver';
 import {
   zoneLineItemSet,
@@ -191,11 +192,15 @@ export class BasketRevertService {
                 quantity: candidate.quantity - take,
                 // What still stands of the ask it met (plan 0274, section 4).
                 applied: candidate.applied - takenApplied,
-                // The units of the half that stands are the purchase's, as
-                // its estimate is (plan 0246, section 3.5). Left out, the
-                // column default would count a weighed remainder in pieces.
+                // The units of the half that stands are the purchase's (plan
+                // 0246, section 3.5). Left out, the column default would count
+                // a weighed remainder in pieces.
                 unit: candidate.unit,
-                estimated: candidate.estimated,
+                // M3 for the half that stands (plan 0259): a remainder that is
+                // not whole packs is an estimate. The stored mark only grows:
+                // the row does not say whether its price of one was an
+                // estimate or only its amount, so an estimated row stays one.
+                estimated: estimatedFor(candidate, candidate.quantity - take),
                 settledByUserId: candidate.settledByUserId,
                 settledByParticipantId: candidate.settledByParticipantId,
                 settledAt: candidate.settledAt,
@@ -207,8 +212,12 @@ export class BasketRevertService {
                 // half that still stands keeps it because it is still the price
                 // that was paid for those units. This is the second reason the
                 // column is a price per unit: a total would have to be split
-                // here, and a split total is a price nobody paid.
+                // here, and a split total is a price nobody paid. `paidFor`
+                // is copied with it (plan 0259 M1): spent is linear in the
+                // units, so both halves read their own share and no number is
+                // divided.
                 pricePaidCents: candidate.pricePaidCents,
+                paidFor: candidate.paidFor,
                 pricePaidCurrency: candidate.pricePaidCurrency,
                 priceScopeId: candidate.priceScopeId,
                 supermarketLocationId: candidate.supermarketLocationId,

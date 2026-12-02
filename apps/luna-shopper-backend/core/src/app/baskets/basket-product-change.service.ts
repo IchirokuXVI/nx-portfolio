@@ -29,8 +29,10 @@ import { actorOf } from '../lists/changes/line-change.recorder';
 import { LineService, type WrittenLine } from '../lists/line.service';
 import { ListAccessService } from '../lists/list-access.service';
 import {
+  defaultPaidFor,
   itemSnapshotColumn,
   paidColumns,
+  paidColumnsFor,
   type SettlementPaidColumns,
 } from '../lists/settlement-paid';
 import { lockEntries, type BasketRow } from './basket-row-resolver';
@@ -121,13 +123,19 @@ export class BasketProductChangeService {
     // malformed message is refused with nothing locked.
     const snapshot = itemSnapshotColumn(req.itemSnapshot);
     const prices = pricesByScope(req.prices);
-    const unscoped = paidColumns(req.paid, SettlementOutcome.BOUGHT);
 
     // The named lines, each a row of the basket, or "Row not found" for the
     // whole write (plan 0201, section 4). The route has no row key, and any of
     // the named lines is one.
     const lineIds = req.lineIds ?? [];
     const row = await opened.row(lineIds[0] ?? '', lineIds);
+    // In the row's unit, the one the gateway priced (plan 0259): a price with
+    // no `paidFor` is refused here, before the transaction opens.
+    const unscoped = paidColumns(
+      req.paid,
+      SettlementOutcome.BOUGHT,
+      rowUnitOf(row)
+    );
 
     // The actor's own standing on each list, read before the transaction
     // because the access service draws its own connections (plan 0130, section
@@ -302,7 +310,9 @@ export class BasketProductChangeService {
         // purchase did not change. `settledAt` is copied and not restamped,
         // as a revert that splits a row copies it (plan 0104, section 3.2).
         quantity: old.quantity,
-        // How much of it met the ask did not change either (plan 0274).
+        // How much of it met the ask did not change either (plan 0274), nor
+        // how much of it was above the ask: the grams are kept and not
+        // rounded to the new product's packs (plan 0259 M8).
         applied: old.applied,
         // The unit is the purchase's too (plan 0246, section 3.5).
         unit: old.unit ?? 'UNIT',
@@ -312,7 +322,10 @@ export class BasketProductChangeService {
         revertedAt: null,
         revertedByParticipantId: null,
         basketId: old.basketId,
-        ...next.paid,
+        // The new product's price of one and what one is (plan 0259), and M3
+        // for the units kept: onto a pack of another size they may no longer
+        // be whole packs, and then they are an estimate.
+        ...paidColumnsFor(next.paid, old.quantity),
         itemSnapshot: next.itemSnapshot,
         replacesSettlementId: old.id,
       })
@@ -370,6 +383,9 @@ function pricesByScope(
       !isUuid(price.priceScopeId) ||
       !Number.isInteger(price.pricePaidCents) ||
       price.pricePaidCents < 0 ||
+      // What one price buys, beside it (plan 0259, section 3.5).
+      !Number.isInteger(price.paidFor) ||
+      price.paidFor <= 0 ||
       !/^[A-Z]{3}$/.test(price.pricePaidCurrency)
     ) {
       throw new ValidationException('prices must be prices at a scope', {
@@ -382,7 +398,7 @@ function pricesByScope(
 }
 
 /**
- * The five price columns of the row that replaces `old`.
+ * The price columns of the row that replaces `old`.
  *
  * - **The old row named a scope.** The place is copied: the scope, the shop and
  *   the chain. The price is the new product's at that scope, or none when the
@@ -405,8 +421,10 @@ function priceOf(
     supermarketLocationId: old.supermarketLocationId,
     supermarketId: old.supermarketId,
     pricePaidCents: price?.pricePaidCents ?? null,
+    // What one new price buys, or the unit's default with no price (plan 0259).
+    paidFor: price?.paidFor ?? defaultPaidFor(old.unit ?? 'UNIT'),
     pricePaidCurrency: price?.pricePaidCurrency ?? null,
-    // Kept only beside a price (plan 0246 M7).
+    // The price's own half of M3, kept only beside a price (plan 0259).
     estimated: price !== undefined && price.estimated === true,
   };
 }

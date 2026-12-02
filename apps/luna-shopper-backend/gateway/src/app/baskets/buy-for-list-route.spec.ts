@@ -29,6 +29,8 @@ const OWNER = 'u-owner';
 const LIST = '0d2e4b6a-8c13-4f1a-8c5e-2b7d4a6f8c91';
 const ITEM = '3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13';
 const ROW = '6a8c133f-1a0c-4e2b-9d4a-6f8c910d2e4b';
+/** A line of the list that already holds the product. */
+const LINE = '0d2e4b6a-8c13-4f1a-8c5e-2b7d4a6f8c91';
 const SCOPE = 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73';
 
 const SNAPSHOT: ItemSnapshot = {
@@ -44,6 +46,7 @@ const PAID = {
   supermarketLocationId: null,
   supermarketId: null,
   pricePaidCents: 95,
+  paidFor: 1,
   pricePaidCurrency: 'EUR',
   estimated: false,
 };
@@ -110,6 +113,24 @@ const body = (
   }) as BuyForListBasketRowDto;
 
 describe('the buy for a list route (plan 0273)', () => {
+  it('rounds a weighed buy up to whole packs, as a settle does (plan 0259)', async () => {
+    const w = build({
+      paid: { ...PAID, pricePaidCents: 139, paidFor: 750 },
+      itemSnapshot: SNAPSHOT,
+      whole: true,
+    });
+
+    await w.controller.buyForList(
+      actor(ParticipantKind.REGISTERED, 'u-actor'),
+      BASKET,
+      ROW,
+      body({ quantity: 1000, unit: 'GRAM', lineId: LINE })
+    );
+
+    expect(w.message()?.quantity).toBe(1500);
+    expect(w.message()?.paid).toMatchObject({ paidFor: 750 });
+  });
+
   it('sends the owner’s price, the snapshot and the name in the reader’s language', async () => {
     const w = build();
 

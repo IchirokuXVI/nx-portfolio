@@ -38,6 +38,7 @@ import { LineNamed1756003900000 } from './1756003900000-LineNamed';
 import { AssistantAllowance1756004000000 } from './1756004000000-AssistantAllowance';
 import { LineUnit1756004100000 } from './1756004100000-LineUnit';
 import { SettlementApplied1756004200000 } from './1756004200000-SettlementApplied';
+import { SettlementPaidFor1756004300000 } from './1756004300000-SettlementPaidFor';
 
 /**
  * Every core migration, in the order TypeORM must apply them (plan 0027,
@@ -208,4 +209,8 @@ export const CORE_MIGRATIONS = [
   // reads no other table, so it follows every migration that touched that
   // table (plan 0274, section 1).
   SettlementApplied1756004200000,
+  // One column and one check on `line_settlements`, after plan 0274's. It
+  // fills every row from its own `unit` and reads no other table (plan 0259,
+  // section 3.7).
+  SettlementPaidFor1756004300000,
 ];

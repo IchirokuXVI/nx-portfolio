@@ -98,6 +98,8 @@ export function toPurchaseRowView(row: PurchaseLineRow): PurchaseRowView {
             cents: Number(row.pricePaidCents),
             currency: row.pricePaidCurrency,
           },
+    // What one price buys (plan 0259), keyed in the fold beside the price.
+    paidFor: Number(row.paidFor),
     priceScopeId: row.priceScopeId,
     supermarketLocationId: row.supermarketLocationId,
     settledAt: new Date(row.settledAt).toISOString(),

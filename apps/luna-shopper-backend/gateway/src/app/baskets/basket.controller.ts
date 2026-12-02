@@ -17,6 +17,7 @@ import {
   BASKET_PATTERNS,
   BASKET_SCHEMA_IDS,
   CONTENT_LOCALES,
+  SettlementOutcome,
   type AcknowledgeBasketChangesRequest,
   type AddBasketLineRequest,
   type BasketChangePage,
@@ -92,6 +93,7 @@ import {
 import {
   pricedItemId,
   SettlePriceService,
+  settleQuantityOf,
   type RewriteChoice,
   type SettleChoice,
 } from './settle-price.service';
@@ -406,7 +408,16 @@ export class BasketController {
       rowKey,
       lineIds: dto.lineIds,
       outcome: dto.outcome,
-      quantity: dto.quantity,
+      // Whole packs when what served the row comes whole (plan 0259 O2). The
+      // allocation sheet is what the shopper typed per line and is not
+      // rounded, and neither is a close or a settle with no quantity, whose
+      // amount only core knows.
+      quantity:
+        dto.outcome === SettlementOutcome.BOUGHT &&
+        dto.quantity !== undefined &&
+        dto.allocations === undefined
+          ? settleQuantityOf(dto.quantity, chosen)
+          : dto.quantity,
       unit: dto.unit,
       from: dto.from,
       itemId: dto.itemId,
@@ -608,7 +619,8 @@ export class BasketController {
       // The product priced and named above, built here and never read from
       // the body. Core refuses the write when the row holds another by then.
       expectedItemId: itemId ?? null,
-      quantity: dto.quantity,
+      // Whole packs, as a settle (plan 0259 O2).
+      quantity: settleQuantityOf(dto.quantity, chosen),
       unit: dto.unit,
       ...(content ? { content } : {}),
       // Core turns this into 503 `catalog_unavailable` when it must make the
