@@ -34,4 +34,12 @@ export class RokuLocaleStoreTestingDouble {
     this.switched.push({ appKey, locale, mountPath });
     this.locale.set(locale);
   }
+
+  /** Every `adoptLocale` call, in order. */
+  readonly adopted: { appKey: string; locale: string }[] = [];
+
+  async adoptLocale(appKey: string, locale: string): Promise<void> {
+    this.adopted.push({ appKey, locale });
+    this.locale.set(locale);
+  }
 }

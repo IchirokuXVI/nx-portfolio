@@ -23,12 +23,17 @@ interface Options {
 async function render(options: Options = {}): Promise<{
   fixture: ComponentFixture<LanguageSheet>;
   sheets: { dismiss: jest.Mock; leaveTo: jest.Mock };
+  calls: string[];
 }> {
   TestBed.resetTestingModule();
 
+  // One ordered log, so a spec can assert the choice is adopted before the sheet leaves.
+  const calls: string[] = [];
   const sheets = {
     dismiss: jest.fn().mockResolvedValue(undefined),
-    leaveTo: jest.fn().mockResolvedValue(undefined),
+    leaveTo: jest.fn(async (url: string) => {
+      calls.push(`leaveTo ${url}`);
+    }),
   };
   // The sheet sits several routes below the one that names the locales, so the data
   // is spread over `pathFromRoot` the way the real route table spreads it.
@@ -46,7 +51,12 @@ async function render(options: Options = {}): Promise<{
       { provide: SheetNavigation, useValue: sheets },
       {
         provide: RokuLocaleStore,
-        useValue: { locale: signal(options.locale ?? 'en') },
+        useValue: {
+          locale: signal(options.locale ?? 'en'),
+          adoptLocale: async (appKey: string, locale: string) => {
+            calls.push(`adopt ${appKey} ${locale}`);
+          },
+        },
       },
       {
         provide: ActivatedRoute,
@@ -62,7 +72,7 @@ async function render(options: Options = {}): Promise<{
   await fixture.whenStable();
   fixture.detectChanges();
 
-  return { fixture, sheets };
+  return { fixture, sheets, calls };
 }
 
 function radios(fixture: ComponentFixture<LanguageSheet>): HTMLInputElement[] {
@@ -131,6 +141,14 @@ describe('LanguageSheet', () => {
       expect(sheets.leaveTo).toHaveBeenCalledTimes(1);
       expect(sheets.leaveTo).toHaveBeenCalledWith('/es/account');
       expect(sheets.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('adopts the new language before it leaves, so the guard keeps it', async () => {
+      const { fixture, calls } = await render();
+
+      await press(fixture, 1);
+
+      expect(calls).toEqual(['adopt velista es', 'leaveTo /es/account']);
     });
 
     it('keeps the mount when there is one', async () => {

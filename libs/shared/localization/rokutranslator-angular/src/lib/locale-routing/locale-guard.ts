@@ -31,6 +31,16 @@ import { resolveLocaleSegments } from './locale-segment';
  * pure and carries the tests. All this adds is the two effects: adopt the locale on
  * the app's translator, and persist it.
  *
+ * **Only the first arrival takes its language from the URL.** Once the app's
+ * translator has settled a locale in this document, a navigation whose URL names a
+ * different one keeps the settled language and is redirected to the URL that says
+ * so (case `kept`). That is what stops the browser's back button after a switch from
+ * restoring the old language, and an in app link built with a stale locale from
+ * changing it. A real switch changes the translator first (`switchAppLocale`,
+ * `RokuLocaleStore.adoptLocale`), so by the time this runs the URL already agrees.
+ * A redirect out of a popstate replaces the entry the browser restored, so the old
+ * entry is rewritten rather than duplicated.
+ *
  * It replaces the pair this workspace used to have: one on the shell's `:locale`
  * route, which *inserted* a locale into a path that had none, and one on each app's
  * route, which *replaced* one the app did not support. Under app owned routing every
@@ -57,15 +67,20 @@ export const localeGuard: CanActivateFn = async (
   const primary = tree.root.children['primary'];
   const segments = primary ? primary.segments : [];
 
+  const translator = inject(ROKU_TRANSLATOR);
+
   const resolved = resolveLocaleSegments({
     segments: segments.map((segment) => segment.path),
     mountPath: data.mountPath ?? fallbackMount,
     appKey: data.appKey,
     supportedLocales: data.supportedLocales,
     defaultLocale: data.defaultLocale,
+    // Called optionally because the translator class is a federation singleton, and
+    // during a staged deploy the shell can load a copy older than this guard.
+    keepLocale: translator.adoptedLocale?.(),
   });
 
-  await inject(ROKU_TRANSLATOR).changeLocale(resolved.locale);
+  await translator.changeLocale(resolved.locale);
   writeAppLocale(data.appKey, resolved.locale);
 
   if (!resolved.changed) {
@@ -108,7 +123,8 @@ export const localeGuard: CanActivateFn = async (
  * The guard sits on a componentless parent and the locale is a `:locale` child, so
  * with the router default (`paramsChange`) a move from `/en` to `/es` changes only the
  * child's param and the guard does not run. A browser back after a language switch
- * then kept the old language under the new URL.
+ * then showed the new language under the old URL. The guard now keeps the language
+ * and corrects that URL, which it can only do when it runs.
  *
  * It compares the first segment below the guarded route, which is the locale segment
  * whichever child matched (the `:locale` route, or the `**` one with a segment the

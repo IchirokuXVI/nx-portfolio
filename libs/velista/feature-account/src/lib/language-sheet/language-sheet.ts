@@ -10,7 +10,7 @@ import {
   RokuLocaleStore,
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
-import { APP_BASE_PATH } from '@portfolio/velista/models';
+import { APP_BASE_PATH, APP_KEY } from '@portfolio/velista/models';
 import { appPath, SheetNavigation } from '@portfolio/velista/platform';
 import {
   APP_AVAILABLE_LOCALES,
@@ -50,7 +50,8 @@ export interface LanguageChoiceVm {
 export class LanguageSheet {
   private readonly _sheet = inject(SheetNavigation);
   private readonly _route = inject(ActivatedRoute);
-  private readonly _locale = inject(RokuLocaleStore).locale;
+  private readonly _store = inject(RokuLocaleStore);
+  private readonly _locale = this._store.locale;
   private readonly _basePath = inject(APP_BASE_PATH);
 
   /** True once a press has started the navigation, so a second one waits. */
@@ -81,19 +82,19 @@ export class LanguageSheet {
   }
 
   /**
-   * A row was picked: switch to it and close, in one navigation.
+   * A row was picked: switch to it, then close onto the account page in the new
+   * locale.
    *
-   * `leaveTo` the account page addressed in the new locale, and **not**
-   * `RokuLocaleStore.switchAppLocale`. That one pushes a new entry for the current URL
-   * with its locale segment rewritten, which here is the sheet's URL: the sheet would
-   * stay open, and closing it would then pop back onto the sheet in the old language.
-   * `leaveTo` replaces the sheet's own entry instead, and the `localeGuard` on the
-   * `AppLayout` route re-runs on a changed locale segment, so it is the guard that
-   * calls `changeLocale` and persists the choice, as it does for any arrival.
+   * `adoptLocale` and then `leaveTo`, and **not** `RokuLocaleStore.switchAppLocale`.
+   * That one pushes a new entry for the current URL with its locale segment rewritten,
+   * which here is the sheet's URL: the sheet would stay open, and closing it would then
+   * pop back onto the sheet. `leaveTo` replaces the sheet's own entry instead.
    *
-   * The browser's back button after a switch returns to the account page in the
-   * previous language, and the guard adopts that language again. The landing switch
-   * and `switchAppLocale` behave the same everywhere, so this matches them.
+   * The choice is adopted **before** the navigation, because `localeGuard` keeps the
+   * language the app already settled on and corrects any URL that names another. That
+   * is what makes the browser's back button after a switch keep the new language: the
+   * entries written before it still say the old locale, and the guard rewrites them
+   * on the way back instead of adopting them.
    */
   async pick(locale: string): Promise<void> {
     if (this.leaving()) {
@@ -107,6 +108,7 @@ export class LanguageSheet {
 
     this.leaving.set(true);
     try {
+      await this._store.adoptLocale(APP_KEY, locale);
       await this._sheet.leaveTo(appPath(locale, this._basePath, 'account'));
     } finally {
       this.leaving.set(false);

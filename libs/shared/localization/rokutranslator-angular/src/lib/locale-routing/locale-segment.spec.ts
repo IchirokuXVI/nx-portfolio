@@ -95,6 +95,42 @@ describe('resolveLocaleSegments: the four cases', () => {
   });
 });
 
+describe('resolveLocaleSegments: a language already settled', () => {
+  function keep(path: string, keepLocale: string) {
+    return resolveLocaleSegments({
+      segments: path.split('/').filter((s) => s !== ''),
+      mountPath: '/velista',
+      appKey: 'velista',
+      supportedLocales: SUPPORTED,
+      defaultLocale: 'en',
+      keepLocale,
+    });
+  }
+
+  it('outranks a supported URL locale that differs, and rewrites the URL', () => {
+    const result = keep('/velista/en/home', 'es');
+
+    expect(result.case).toBe('kept');
+    expect(result.changed).toBe(true);
+    expect(result.locale).toBe('es');
+    expect(pathOf(result)).toBe('/velista/es/home');
+  });
+
+  it('changes nothing when the URL already agrees', () => {
+    const result = keep('/velista/es/home', 'es');
+
+    expect(result.case).toBe('supported');
+    expect(result.changed).toBe(false);
+  });
+
+  it('is ignored when it is not a supported locale', () => {
+    const result = keep('/velista/en/home', 'de');
+
+    expect(result.case).toBe('supported');
+    expect(result.locale).toBe('en');
+  });
+});
+
 describe('the worked examples in plan 0005 D6', () => {
   beforeEach(() => writeAppLocale('velista', 'es'));
 
