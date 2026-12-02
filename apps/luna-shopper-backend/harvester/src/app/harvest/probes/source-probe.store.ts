@@ -40,6 +40,12 @@ export interface LatestProbe {
   changed: boolean;
 }
 
+/** A stored product a probe may read first: its id and its full address. */
+export interface RememberedProduct {
+  externalId: string;
+  url: string;
+}
+
 /** The name of the partial unique index on a running probe per source. */
 export const RUNNING_PROBE_INDEX = 'uq_source_probe_running';
 
@@ -329,6 +335,33 @@ export class SourceProbeStore {
     );
     const row = rows[0];
     return row ? { ...row, startedAt: new Date(row.startedAt) } : null;
+  }
+
+  /**
+   * The products of a chain an earlier walk stored with an EAN-13 and an
+   * address, most recently seen first, at most `limit` of them: what the
+   * LIDL probe reads before its listing. A row every walked scope lost
+   * (`delistedAt`) is left out, since its page is likely gone.
+   *
+   * A read of `source_catalog_entries`, the one table here a probe does not
+   * own, and it writes nothing there.
+   */
+  async rememberedProducts(
+    supermarketId: string,
+    limit: number
+  ): Promise<RememberedProduct[]> {
+    return this.probes.query(
+      `SELECT "externalId", "url"
+         FROM "source_catalog_entries"
+        WHERE "supermarketId" = $1
+          AND "ean" ~ '^[0-9]{13}$'
+          AND "url" IS NOT NULL
+          AND "url" <> ''
+          AND "delistedAt" IS NULL
+        ORDER BY "lastSeenAt" DESC, "id" DESC
+        LIMIT $2`,
+      [supermarketId, limit]
+    );
   }
 
   /** The probes of one source, newest first, keyset paged. */

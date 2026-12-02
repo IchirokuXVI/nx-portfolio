@@ -66,5 +66,9 @@ export type {
   LidlStore,
 } from './lib/types';
 // A probe per chain checks the storefront shape (plan 0219).
-export { probeLidl } from './lib/probe';
-export type { LidlProbeOptions } from './lib/probe';
+export {
+  LIDL_PROBE_LISTING_LIMIT,
+  LIDL_PROBE_REMEMBERED_LIMIT,
+  probeLidl,
+} from './lib/probe';
+export type { LidlKnownProduct, LidlProbeOptions } from './lib/probe';

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { probeCarrefour } from '@portfolio/luna-shopper/carrefour';
 import type {
@@ -11,11 +11,17 @@ import {
   ELJAMON_DEFAULT_POSTAL_CODE,
   probeElJamon,
 } from '@portfolio/luna-shopper/eljamon';
-import { probeLidl } from '@portfolio/luna-shopper/lidl';
+import {
+  LIDL_BASE_URL,
+  LIDL_PROBE_REMEMBERED_LIMIT,
+  probeLidl,
+  type LidlKnownProduct,
+} from '@portfolio/luna-shopper/lidl';
 import { probeMercadona } from '@portfolio/luna-shopper/mercadona';
 import type { HarvesterConfig } from '../../config/app-config';
 import type { SupermarketSource } from '../../entities';
 import { TokenBucket } from '../../runner/token-bucket';
+import { SourceProbeStore, type RememberedProduct } from './source-probe.store';
 
 /** The six chains a probe exists for (plan 0219, section 3.2). */
 export const PROBED_ADAPTER_KEYS = [
@@ -44,16 +50,25 @@ export function isProbedAdapterKey(key: string): key is ProbedAdapterKey {
  * probes the recording. The user agent is the walk's, so the chain sees what
  * the next walk would.
  *
+ * For LIDL it also reads a few products an earlier walk stored with an
+ * EAN-13, which the probe reads before its listing: one LIDL product with no
+ * EAN is common, and no verdict.
+ *
  * `osm-places` and `manual` have no probe, for the reason they have no walk.
  */
 @Injectable()
 export class SourceProbeDispatcher {
-  constructor(private readonly config: ConfigService) {}
+  private readonly logger = new Logger(SourceProbeDispatcher.name);
 
-  probe(
+  constructor(
+    private readonly config: ConfigService,
+    private readonly store: SourceProbeStore
+  ) {}
+
+  async probe(
     source: Pick<
       SupermarketSource,
-      'adapterKey' | 'config' | 'maxRequestsPerSecond'
+      'supermarketId' | 'adapterKey' | 'config' | 'maxRequestsPerSecond'
     >,
     signal: AbortSignal
   ): Promise<SourceProbeResult> {
@@ -86,6 +101,10 @@ export class SourceProbeDispatcher {
         return this.run.lidl({
           userAgent,
           baseUrl,
+          knownProducts: await this.rememberedLidlProducts(
+            source.supermarketId,
+            baseUrl
+          ),
           storesUrl: readString(config, 'storesUrl'),
           storesApiKey: settings.lidlStoresApiKey,
           acquire,
@@ -119,6 +138,41 @@ export class SourceProbeDispatcher {
     }
   }
 
+  /**
+   * The products the LIDL probe reads before its listing: a few of the
+   * chain's most recently seen products with an EAN-13, drawn at random so
+   * that one odd product is not read every day. A read that fails hands over
+   * none, and the probe reads the listing as it did before there were any.
+   */
+  private async rememberedLidlProducts(
+    supermarketId: string,
+    baseUrl: string | undefined
+  ): Promise<LidlKnownProduct[]> {
+    let rows: RememberedProduct[];
+    try {
+      rows = await this.store.rememberedProducts(
+        supermarketId,
+        REMEMBERED_PRODUCT_POOL
+      );
+    } catch (error) {
+      this.logger.warn(
+        `The remembered products of ${supermarketId} could not be read, so ` +
+          `the probe reads the listing: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+      );
+      return [];
+    }
+    return pickRememberedProducts(rows, {
+      baseUrl: baseUrl ?? LIDL_BASE_URL,
+      count: LIDL_PROBE_REMEMBERED_LIMIT,
+      random: this.random,
+    });
+  }
+
+  /** The draw of {@link pickRememberedProducts}. A seam for the specs. */
+  protected readonly random: () => number = Math.random;
+
   /** The library functions. A seam for the specs, never a setting. */
   protected readonly run = {
     mercadona: probeMercadona,
@@ -128,6 +182,53 @@ export class SourceProbeDispatcher {
     deza: probeDeza,
     carrefour: probeCarrefour,
   };
+}
+
+/** How many of the most recently seen products the draw is made from. */
+export const REMEMBERED_PRODUCT_POOL = 50;
+
+/**
+ * Up to `count` of `rows` in a random order (a Fisher and Yates shuffle over
+ * `random`), each as the path the probe's client reads it from. A row whose
+ * address yields no path is left out.
+ *
+ * The path is the address with the base removed: the probe's own base when
+ * the address starts with it, so a base that points at a local recording
+ * under a prefix keeps working, and else the address's path, so a product
+ * stored from the live site is read from the recording too.
+ */
+export function pickRememberedProducts(
+  rows: readonly RememberedProduct[],
+  options: { baseUrl: string; count: number; random: () => number }
+): LidlKnownProduct[] {
+  const known = rows.flatMap((row) => {
+    const path = pathOf(row.url, options.baseUrl);
+    return path === null ? [] : [{ externalId: row.externalId, path }];
+  });
+  for (let index = known.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(options.random() * (index + 1));
+    [known[index], known[other]] = [known[other], known[index]];
+  }
+  return known.slice(0, options.count);
+}
+
+function pathOf(url: string, baseUrl: string): string | null {
+  const base = baseUrl.replace(/\/+$/, '');
+  let path: string;
+  if (url.startsWith(`${base}/`)) {
+    path = url.slice(base.length);
+  } else if (url.startsWith('/')) {
+    path = url;
+  } else {
+    try {
+      const parsed = new URL(url);
+      path = `${parsed.pathname}${parsed.search}`;
+    } catch {
+      return null;
+    }
+  }
+  // A bare base names no product page.
+  return path.length > 1 ? path : null;
 }
 
 function readString(

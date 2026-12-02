@@ -192,12 +192,24 @@ export class LidlClient {
    * worth more than a run that failed on one.
    */
   async getProduct(row: LidlListRow): Promise<LidlProduct | null> {
+    return (await this.readProductPage(row)) ?? null;
+  }
+
+  /**
+   * {@link getProduct}, telling the two nulls apart for the probe: undefined
+   * when the row has no path or the page answered 404, and null when the page
+   * answered and carried no payload for the id asked for. The first says the
+   * product is gone, and the second may say the page changed its shape.
+   */
+  async readProductPage(
+    row: LidlListRow
+  ): Promise<LidlProduct | null | undefined> {
     if (!row.path) {
-      return null;
+      return undefined;
     }
     const html = await this.getText(`${this.baseUrl}${row.path}`);
     if (html === null) {
-      return null;
+      return undefined;
     }
     const state = readProductState(extractNuxtData(html), row.externalId);
     return normalizeProduct(state, {

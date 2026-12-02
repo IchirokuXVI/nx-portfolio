@@ -29,10 +29,15 @@ live('LIDL, live', () => {
     expect(result.steps.filter((step) => !step.ok)).toEqual([]);
     // A second listing page only when the first held no grocery row. A run
     // that read no grocery product is red, so that someone looks (plan 0252).
+    // More than one product step when the first grocery rows carried no ean
+    // (only LIDL's eight digit codes) or no price.
     const names = result.steps.map((step) => step.name);
+    const products = names.filter((name) => /^product( \d)?$/.test(name));
+    expect(products.length).toBeGreaterThanOrEqual(1);
+    expect(products.length).toBeLessThanOrEqual(5);
     expect([
-      ['listing', 'product', 'shops'],
-      ['listing', 'listing page 2', 'product', 'shops'],
+      ['listing', ...products, 'shops'],
+      ['listing', 'listing page 2', ...products, 'shops'],
     ]).toContainEqual(names);
   });
 });
