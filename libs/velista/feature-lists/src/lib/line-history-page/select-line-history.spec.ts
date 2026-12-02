@@ -233,6 +233,38 @@ describe('selectLineHistory', () => {
       expect(view?.months[0].rows[0].reverted).toBe(true);
     });
 
+    it('says the last price per kilo on a weighed line (velista 0184, criterion 7)', () => {
+      const view = selectLineHistory(
+        input({
+          settlements: [
+            bought(1, {
+              quantity: 1500,
+              unit: 'GRAM',
+              unitPriceCents: 139,
+              paidFor: 750,
+              applied: 1000,
+            }),
+          ],
+        })
+      );
+
+      // Two 750 g packs at 1,39: 1,85 a kilo, never the 1,39 of one pack.
+      expect(view?.facts?.lastPaid).toContain('1.85');
+      expect(view?.facts?.lastPaidPer).toBe('KILOGRAM');
+      expect(view?.months[0].rows[0]).toMatchObject({
+        over: 500,
+        unitPricePer: 'KILOGRAM',
+      });
+      expect(view?.months[0].rows[0].price).toContain('2.78');
+    });
+
+    it('says the price of one on a count, with nothing per', () => {
+      const view = selectLineHistory(input({ settlements: [bought(1)] }));
+
+      expect(view?.facts?.lastPaid).toContain('2.15');
+      expect(view?.facts?.lastPaidPer).toBeNull();
+    });
+
     it('has no last price when no purchase carries one', () => {
       const view = selectLineHistory(
         input({ settlements: [bought(1, { unitPriceCents: null })] })

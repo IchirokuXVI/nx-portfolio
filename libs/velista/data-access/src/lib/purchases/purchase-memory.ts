@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import {
+  defaultPaidFor,
   purchaseEntryKey,
   type LineUnit,
   type Page,
@@ -132,6 +133,7 @@ function row(
     estimated: unit !== 'UNIT' && unitPriceCents !== null,
     unitPriceCents,
     currency: unitPriceCents === null ? null : 'EUR',
+    paidFor: defaultPaidFor(unit),
     listName,
   };
 }

@@ -551,6 +551,134 @@ test.describe('a loose product, by weight (velista 0182)', () => {
 });
 
 /**
+ * A settled line shows what the till charged (velista plan 0184, section 4).
+ *
+ * One product sold as a 750 g pack at 1,39 €, on the Groceries list at 1 kg.
+ * The settle sheet previews the whole packs the server will record, "2 × 750 g ·
+ * €2.78" with no estimate mark. "Got all" records one buy of 1500 g at the price
+ * of one pack, `paidFor` 750, with 1000 of it meeting the ask (backends 0259 and
+ * 0274). The row then says "1.5 kg of 1 kg · 500 g more", the line's history
+ * says €2.78 with €1.85 / kg under it and the 500 g extra, and the row's tick
+ * takes the whole buy back: the line asks for 1 kg again.
+ *
+ * The product is made through the back office and kept across runs; the line
+ * is made per run and deleted after.
+ */
+test.describe('a weighed line bought in whole packs (velista 0184)', () => {
+  const NAME = { en: 'Rice pack 750 g e2e', es: 'Arroz paquete 750 g e2e' };
+  let alice: Session;
+  let admin: Session;
+  let lineId = '';
+
+  test.beforeAll(async () => {
+    alice = await login(ALICE_EMAIL);
+    admin = await adminLogin();
+    await resetAliceWorld(alice);
+
+    const milk = demoWorld.catalog.items.find((one) => one.id === ITEM_MILK_ID);
+    const slug = milk?.categories[0];
+    if (slug === undefined) throw new Error('the demo world files no milk');
+    const itemId = await ensureItem(
+      admin,
+      NAME,
+      [await categoryIdBySlug(alice, slug)],
+      'GRAM',
+      null,
+      750
+    );
+    await setAdminPrice(admin, itemId, PRICE_SCOPE_MERCADONA_VALENCIA_ID, 1.39);
+
+    const line = await addProductLine(alice, LIST_GROCERIES_ID, {
+      content: NAME.en,
+      itemId,
+      quantity: 1000,
+      unit: 'GRAM',
+    });
+    expect(line).toMatchObject({ quantity: 1000, unit: 'GRAM' });
+    lineId = line.id;
+  });
+
+  test.afterAll(async () => {
+    if (lineId !== '') await deleteLine(alice, lineId);
+    await alice?.dispose();
+    await admin?.dispose();
+  });
+
+  test('previews whole packs, records them at the till price, and takes the whole buy back', async ({
+    page,
+  }) => {
+    await signIn(page, ALICE_EMAIL);
+    const basketId = await generateBasket(
+      page,
+      ['Groceries'],
+      `Packs ${Date.now()}`
+    );
+
+    // The row is named by the product with its size after it, "... 750 g", so
+    // it is found by the name it starts with.
+    const rice = () =>
+      rows(page).filter({
+        has: page.locator('.content', { hasText: NAME.en }),
+      });
+    await rice().locator('button.body').click();
+    const dialog = sheet(page, NAME.en);
+    await expect(dialog).toBeVisible();
+    // Two whole packs, at the price the till will charge, with no mark: a pack
+    // whose size is printed on it is exact (backend 0259 O3).
+    await expect(dialog.locator('.subtitle').nth(1)).toHaveText(
+      /^2 × 750\s?g · €2\.78$/u
+    );
+    await dialog.getByRole('button', { name: /^Got all\b/ }).click();
+    await expectBasketUrl(page, basketId);
+
+    await expect
+      .poll(async () =>
+        (await lineSettlements(alice, lineId))
+          .filter((s) => !s.revertedAt)
+          .map((s) => [
+            s.outcome,
+            s.quantity,
+            s.applied,
+            s.pricePaidCents,
+            s.paidFor,
+            s.estimated,
+          ])
+      )
+      .toEqual([['BOUGHT', 1500, 1000, 139, 750, false]]);
+
+    // The row's own sentence says what was got of what was asked, and the extra.
+    const body = rice().locator('button.body');
+    await expect(body).toHaveAccessibleName(
+      /1\.5\s?kg of 1\s?kg · 500\s?g more/u
+    );
+
+    // The history of the line: what the till took, its kilo under it, the extra.
+    await page.goto(
+      `/en/zones/${ZONE_WEEKLY_ID}/lists/${LIST_GROCERIES_ID}/lines/${lineId}/history`
+    );
+    const bought = page.locator('li.row').first();
+    await expect(
+      bought.locator('.price [aria-hidden="true"]').first()
+    ).toHaveText('€2.78');
+    await expect(bought.locator('.per-kilo')).toHaveText(/€1\.85\s+\/ kg/u);
+    await expect(bought).toContainText(/500\s?g more than asked/u);
+
+    // The tick takes the whole buy back, and the line asks for its kilo again.
+    await page.goto(`/en/shopping-lists/${basketId}`);
+    await rice()
+      .getByRole('button', { name: /is got\. Undo it$/u })
+      .click();
+    await expect
+      .poll(
+        async () => (await readLine(alice, LIST_GROCERIES_ID, lineId)).quantity
+      )
+      .toBe(1000);
+    await expect(amountCell(rice()).locator('.number')).toHaveText('1');
+    await expect(amountCell(rice()).locator('.symbol')).toHaveText('kg');
+  });
+});
+
+/**
  * A typed name already on the list adds nothing (velista plan 0185, A1).
  *
  * The loose product of the describe above, on a line of its own at a kilo. The

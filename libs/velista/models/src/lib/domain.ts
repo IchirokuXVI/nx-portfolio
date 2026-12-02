@@ -405,8 +405,17 @@ export interface LineSettlement {
   /** What {@link quantity} counts: the line's unit when it was settled (velista `0182`). */
   readonly unit: LineUnit;
   /**
-   * Whether what this settlement cost is an estimate (backend `0246` M7): false
-   * only for a count of pieces or packs at a piece or pack price.
+   * How much of {@link quantity} met what the line asked (backend `0274`). The
+   * rest, `quantity - applied`, was bought above the ask (velista `0184`). It is
+   * the split as it stands now: a later raise of the line takes units above the
+   * ask into it (backend `0276`). {@link quantity} when the wire names none.
+   */
+  readonly applied: number;
+  /**
+   * Whether what this settlement cost is an estimate (backend `0259` M3): false
+   * for a count and for whole packs of a sized pack, true for a loose product, a
+   * piece whose weight the scale decides, and any weighed row that is not whole
+   * packs.
    */
   readonly estimated: boolean;
   /**
@@ -433,14 +442,21 @@ export interface LineSettlement {
    */
   readonly revertedAt: Date | null;
   /**
-   * What **one** of {@link unit} cost (one piece or pack, or one kilo or one litre
-   * for a weight or a volume, backend `0246` M7), in the minor unit of
-   * {@link currency}, or null when nobody
-   * knew (backend `0143`, velista `0095` section 7). Every `NOT_AVAILABLE`, every
-   * settlement from before the price was recorded, and every hand settle on a zone
-   * list, which names no scope.
+   * What **one** cost, where {@link paidFor} says what one is (backend `0259`),
+   * in the minor unit of {@link currency}, or null when nobody knew (backend
+   * `0143`, velista `0095` section 7). Every `NOT_AVAILABLE`, every settlement
+   * from before the price was recorded, and every hand settle on a zone list,
+   * which names no scope.
    */
   readonly unitPriceCents: number | null;
+  /**
+   * The base units of {@link unit} that one {@link unitPriceCents} buys (backend
+   * `0259`): 1 for a count, 1000 for a loose product, the pack's size for whole
+   * packs, the approximate weight for a piece on a weighed line. What was spent
+   * is `settlementSpend(unitPriceCents, quantity, paidFor)`. The unit's default
+   * when the wire names none.
+   */
+  readonly paidFor: number;
   /** ISO 4217, null exactly when {@link unitPriceCents} is. */
   readonly currency: string | null;
 }

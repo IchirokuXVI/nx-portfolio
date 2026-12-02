@@ -219,6 +219,8 @@ interface World {
    * the numbers in it rather than about which sentence was chosen.
    */
   readonly echoValues?: boolean;
+  /** The reader's language, `en` unless a test says otherwise (velista `0184`). */
+  readonly locale?: string;
   /** The compact view of velista `0202`, in which the buys are reels (velista `0204`). */
   readonly compact?: boolean;
 }
@@ -466,7 +468,10 @@ async function render(world: World = {}) {
           navigateByUrl: jest.fn().mockResolvedValue(true),
         },
       },
-      { provide: RokuLocaleStore, useValue: { locale: signal('en') } },
+      {
+        provide: RokuLocaleStore,
+        useValue: { locale: signal(world.locale ?? 'en') },
+      },
       // Listed after the testing module's own, which is what makes it win.
       ...(world.echoValues === true
         ? [
@@ -474,8 +479,8 @@ async function render(world: World = {}) {
               provide: RokuTranslatorService,
               useValue: {
                 loaded: signal(true),
-                locale: signal('en'),
-                getLocale: () => 'en',
+                locale: signal(world.locale ?? 'en'),
+                getLocale: () => world.locale ?? 'en',
                 t: (
                   key: string,
                   _ns?: string,
@@ -768,6 +773,33 @@ describe('SettleSheet: what happened to this line', () => {
 
       expect(text(fixture)).toContain('basket.history.none');
       expect(text(fixture)).not.toContain('basket.history.bought');
+    });
+
+    it('prices a row by what one price bought, and says the extra (velista 0184)', async () => {
+      const { fixture } = await render({
+        settlements: {
+          zl1: [
+            settlement({
+              quantity: 1500,
+              unit: 'GRAM',
+              estimated: false,
+              unitPriceCents: 139,
+              currency: 'EUR',
+              paidFor: 750,
+              applied: 1000,
+            }),
+          ],
+          zl2: [],
+        },
+      });
+
+      await openHistory(fixture);
+
+      const [row] = fixture.componentInstance['history']();
+      expect(row.price).toContain('2.78');
+      expect(row.estimated).toBe(false);
+      expect(row.unitPrice).toContain('1.85');
+      expect(row.over).toBe(500);
     });
 
     it('says so when the line has had nothing happen to it', async () => {
@@ -2525,6 +2557,136 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  /**
+   * Velista `0184`, criterion 4: a weighed row previews the whole packs the server
+   * will record, and says the extra once it is bought.
+   */
+  describe('what the till will charge (velista 0184)', () => {
+    // A 750 g pack at 1,39, and loose bananas at 1,99 a kilo.
+    const PACK: BasketProduct = {
+      ...MILK,
+      id: 'i-pack',
+      size: 0.75,
+      unit: 'KILOGRAM',
+      offer: MILK.offer === null ? null : { ...MILK.offer, price: 1.39 },
+    };
+    const LOOSE: BasketProduct = {
+      ...MILK,
+      id: 'i-loose',
+      unit: 'KILOGRAM',
+      offer: MILK.offer === null ? null : { ...MILK.offer, price: 1.99 },
+    };
+    const weighed = (product: BasketProduct, over: Partial<BasketRow> = {}) =>
+      line({
+        productId: product.id,
+        unit: 'GRAM',
+        left: 1000,
+        asked: 1000,
+        entries: [entry('l1', 'zl1', 1000, { unit: 'GRAM', asked: 1000 })],
+        ...over,
+      });
+    /** Intl spaces a euro with a no-break space; compare the words. */
+    const words = (fixture: ComponentFixture<SettleSheet>) =>
+      (el(fixture).textContent ?? '').replace(/\s+/gu, ' ');
+
+    for (const [locale, money] of [
+      ['en', '€2.78'],
+      ['es', '2,78 €'],
+    ] as const) {
+      it(`says the whole packs it will record, with no mark, in ${locale}`, async () => {
+        const { fixture } = await render({
+          lines: [weighed(PACK)],
+          products: new Map([[PACK.id, PACK]]),
+          echoValues: true,
+          locale,
+        });
+
+        const said = words(fixture);
+        expect(said).toContain('line.unit.cost:');
+        expect(said).not.toContain('line.unit.costAbout');
+        expect(said).toContain(`"price":"${money}"`);
+        // Two packs, in the pieces words of 0183, never 1,5 kilos at one price.
+        expect(said).toContain('line.unit.pieces:{\\"count\\":\\"2\\"');
+      });
+    }
+
+    for (const [locale, amount, money] of [
+      ['en', '1 kg', '€1.99'],
+      ['es', '1 kg', '1,99 €'],
+    ] as const) {
+      it(`marks a loose product as an estimate before the scale, in ${locale}`, async () => {
+        const { fixture } = await render({
+          lines: [weighed(LOOSE)],
+          products: new Map([[LOOSE.id, LOOSE]]),
+          echoValues: true,
+          locale,
+        });
+
+        expect(words(fixture)).toContain(
+          `line.unit.costAbout:{"amount":"${amount}","price":"${money}"}`
+        );
+      });
+    }
+
+    it('says what was recorded and the extra once two packs are bought', async () => {
+      const { fixture } = await render({
+        lines: [
+          weighed(PACK, {
+            left: 0,
+            bought: 1500,
+            asked: 1000,
+            state: 'DONE',
+            entries: [
+              entry('l1', 'zl1', 0, {
+                unit: 'GRAM',
+                bought: 1500,
+                asked: 1000,
+                state: 'DONE',
+              }),
+            ],
+          }),
+        ],
+        products: new Map([[PACK.id, PACK]]),
+        echoValues: true,
+        locale: 'es',
+      });
+
+      const said = words(fixture);
+      // The price of a kilo the pack charges, never the pack's 1,39 "/ kg".
+      expect(said).toContain(
+        'basket.sheet.gotAtAmount:{"amount":"1,5 kg","price":"1,85 € catalog.per.KILOGRAM","shop":""}'
+      );
+      expect(said).toContain('basket.sheet.gotOver:{"amount":"500 g"}');
+    });
+
+    it('says no extra when nothing was bought above the ask', async () => {
+      const { fixture } = await render({
+        lines: [
+          weighed(PACK, {
+            left: 250,
+            bought: 750,
+            asked: 1000,
+            state: 'PARTLY',
+            entries: [
+              entry('l1', 'zl1', 250, {
+                unit: 'GRAM',
+                bought: 750,
+                asked: 1000,
+                state: 'PARTLY',
+              }),
+            ],
+          }),
+        ],
+        products: new Map([[PACK.id, PACK]]),
+        echoValues: true,
+        locale: 'es',
+      });
+
+      expect(words(fixture)).toContain('basket.sheet.gotAtAmount');
+      expect(words(fixture)).not.toContain('basket.sheet.gotOver');
     });
   });
 

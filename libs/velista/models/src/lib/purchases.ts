@@ -80,10 +80,16 @@ export interface PurchaseEntryRow {
   /** Whether what the row cost is an estimate (backend `0246` M7). */
   readonly estimated: boolean;
   /**
-   * What **one** of {@link unit} cost, or null when nothing recorded it: one piece
-   * or pack, or one kilo or one litre for a weight or a volume.
+   * What **one** cost, or null when nothing recorded it, where {@link paidFor}
+   * says what one is (backend `0259`).
    */
   readonly unitPriceCents: number | null;
+  /**
+   * The base units of {@link unit} that one {@link unitPriceCents} buys (backend
+   * `0259`): 1 for a count, 1000 for a loose product, the pack's size or the
+   * piece's weight for whole packs or pieces. The unit's default when absent.
+   */
+  readonly paidFor: number;
   /** Null exactly when {@link unitPriceCents} is. */
   readonly currency: string | null;
   /** Served only for a list the reader can still read. */

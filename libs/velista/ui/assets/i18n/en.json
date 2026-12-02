@@ -1155,6 +1155,7 @@
       "bought": "bought",
       "between": "between buys",
       "lastPaid": "last paid for one",
+      "lastPaidPer": "last paid",
       "boughtYou": "You bought {{count}}",
       "boughtBy": "{{who}} bought {{count}}",
       "noneYou": "You found none",
@@ -1163,6 +1164,7 @@
       "onList": "on {{list}}",
       "reverted": "Taken back",
       "each": "{{count}} at {{price}} each",
+      "over": "{{amount}} more than asked",
       "older": "Show older",
       "empty": "Nothing bought yet.",
       "loading": "Loading the buy history",
@@ -2014,6 +2016,7 @@
     },
     "row": {
       "boughtOf": "{{bought}} of {{asked}}",
+      "boughtOfOver": "{{bought}} of {{asked}} · {{over}} more",
       "gone": "That line is no longer in this list.",
       "listsAndMore_one": "{{names}} and 1 more list",
       "listsAndMore_other": "{{names}} and {{count}} more lists",
@@ -2177,7 +2180,8 @@
       "gotAtAmount": "Got {{amount}} today at {{- price}}.",
       "gotAtShopAmount": "Got {{amount}} today at {{- price}}, at {{- shop}}.",
       "gotAllAmount": "Got all {{amount}}",
-      "gotOtherAmount": "Got the other {{amount}}"
+      "gotOtherAmount": "Got the other {{amount}}",
+      "gotOver": "{{amount}} more than asked."
     },
     "lists": {
       "open": "Lists and amounts",

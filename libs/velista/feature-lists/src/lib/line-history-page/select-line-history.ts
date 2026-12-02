@@ -3,8 +3,10 @@ import {
   dayOfMonth,
   formatMinorMoney,
   groupHistoryByMonth,
+  isMeasured,
   lineName,
   monthName,
+  settlementPerKilo,
   toSettlementRow,
   type CatalogItem,
   type HistoryScope,
@@ -168,15 +170,42 @@ function factsOf(
       estimate === null
         ? null
         : { days: estimate.medianDays, rough: estimate.rough },
-    lastPaid:
-      priced === undefined ||
-      priced.unitPriceCents === null ||
-      priced.currency === null
-        ? null
-        : formatMinorMoney(
-            priced.unitPriceCents,
-            priced.currency,
-            input.locale
-          ),
+    ...lastPaidOf(priced, input.locale),
+  };
+}
+
+/**
+ * The newest price paid (velista `0184`, target state 7): the price of one for a
+ * count, and for a weight or a volume the price of a kilo or a litre that buy
+ * paid, so two 750 g packs at 1,39 read "1,85 € / kg" and never "1,39".
+ */
+function lastPaidOf(
+  priced: LineSettlement | undefined,
+  locale: string
+): Pick<LineHistoryFactsVm, 'lastPaid' | 'lastPaidPer'> {
+  if (
+    priced === undefined ||
+    priced.unitPriceCents === null ||
+    priced.currency === null
+  ) {
+    return { lastPaid: null, lastPaidPer: null };
+  }
+  if (!isMeasured(priced.unit)) {
+    return {
+      lastPaid: formatMinorMoney(
+        priced.unitPriceCents,
+        priced.currency,
+        locale
+      ),
+      lastPaidPer: null,
+    };
+  }
+  return {
+    lastPaid: formatMinorMoney(
+      settlementPerKilo(priced.unitPriceCents, priced.paidFor),
+      priced.currency,
+      locale
+    ),
+    lastPaidPer: priced.unit === 'GRAM' ? 'KILOGRAM' : 'LITER',
   };
 }

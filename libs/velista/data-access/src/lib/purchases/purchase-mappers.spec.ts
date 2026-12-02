@@ -126,6 +126,8 @@ describe('purchase mappers (velista 0095, test 1)', () => {
       estimated: false,
       unitPriceCents: 115,
       currency: 'EUR',
+      // Absent on this row, so the default of a count (backend 0259).
+      paidFor: 1,
       listName: 'Home',
     });
 
@@ -149,6 +151,16 @@ describe('purchase mappers (velista 0095, test 1)', () => {
     expect(gone?.listName).toBeNull();
     expect(gone?.unitPriceCents).toBeNull();
     expect(gone?.currency).toBeNull();
+  });
+
+  it("maps paidFor, and reads a missing one as the unit's default (velista 0184, criterion 1)", () => {
+    expect(
+      toPurchaseEntryRow({ ...ROW, quantity: 1500, unit: 'GRAM', paidFor: 750 })
+    ).toMatchObject({ quantity: 1500, unit: 'GRAM', paidFor: 750 });
+    expect(
+      toPurchaseEntryRow({ ...ROW, quantity: 1500, unit: 'GRAM' })?.paidFor
+    ).toBe(1000);
+    expect(toPurchaseEntryRow({ ...ROW, paidFor: 0 })?.paidFor).toBe(1);
   });
 
   it('refuses a row with no id, and reads a price with no currency as none', () => {

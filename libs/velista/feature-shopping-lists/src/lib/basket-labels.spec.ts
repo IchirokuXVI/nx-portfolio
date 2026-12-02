@@ -457,6 +457,120 @@ describe('quantityCaption', () => {
   });
 
   /**
+   * Velista `0184`, criterion 5: a row bought above its ask says what of it was
+   * the extra. `asked` counts only what met the ask (backend `0274`), so two
+   * 750 g packs on a line that asked a kilo read "1,5 kg of 1 kg · 500 g more".
+   */
+  describe('a row bought above its ask (velista 0184)', () => {
+    it('says the extra beside what was got of what was asked', () => {
+      expect(
+        quantityCaption(
+          row({
+            unit: 'GRAM',
+            state: 'DONE',
+            bought: 1500,
+            left: 0,
+            asked: 1000,
+            entries: [
+              entry('l-1', {
+                unit: 'GRAM',
+                bought: 1500,
+                left: 0,
+                asked: 1000,
+              }),
+            ],
+          }),
+          translator,
+          'es'
+        )
+      ).toBe(
+        'basket.row.boughtOfOver:{"bought":"1,5 kg","asked":"1 kg","over":"500 g"}'
+      );
+    });
+
+    it('says a count bought above its ask the same way', () => {
+      expect(
+        quantityCaption(
+          row({
+            state: 'DONE',
+            bought: 4,
+            left: 0,
+            asked: 3,
+            entries: [entry('l-1', { bought: 4, left: 0, asked: 3 })],
+          }),
+          translator,
+          'en'
+        )
+      ).toBe('basket.row.boughtOfOver:{"bought":4,"asked":3,"over":1}');
+    });
+
+    it('sums the extra per list, so a list that still asks cancels nothing', () => {
+      expect(
+        quantityCaption(
+          row({
+            unit: 'GRAM',
+            state: 'PARTLY',
+            bought: 1500,
+            left: 750,
+            asked: 1750,
+            entries: [
+              entry('l-1', {
+                unit: 'GRAM',
+                bought: 1500,
+                left: 0,
+                asked: 1000,
+              }),
+              entry('l-2', { unit: 'GRAM', bought: 0, left: 750, asked: 750 }),
+            ],
+          }),
+          translator,
+          'es'
+        )
+      ).toContain('"over":"500 g"');
+    });
+
+    it('is unchanged with nothing over', () => {
+      expect(
+        quantityCaption(
+          row({
+            unit: 'GRAM',
+            state: 'DONE',
+            bought: 1000,
+            left: 0,
+            asked: 1000,
+            entries: [
+              entry('l-1', {
+                unit: 'GRAM',
+                bought: 1000,
+                left: 0,
+                asked: 1000,
+              }),
+            ],
+          }),
+          translator,
+          'es'
+        )
+      ).toBe('basket.row.boughtOf:{"bought":"1 kg","asked":"1 kg"}');
+    });
+
+    it('reads an entry handed alone by its own numbers', () => {
+      expect(
+        quantityCaption(
+          entry('l-1', {
+            unit: 'GRAM',
+            state: 'DONE',
+            bought: 1500,
+            left: 0,
+            asked: 1000,
+          }),
+          translator,
+          'es'
+        )
+      ).toContain('basket.row.boughtOfOver');
+    });
+  });
+
+  /**
    * Velista `0182`, criterion 5: a weight draws its amount always, at one gram as
    * at a kilo, because "1 kg" is the fact and "×1" was the noise.
    */

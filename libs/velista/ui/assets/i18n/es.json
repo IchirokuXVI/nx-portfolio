@@ -1155,6 +1155,7 @@
       "bought": "comprado",
       "between": "entre compras",
       "lastPaid": "último precio por uno",
+      "lastPaidPer": "último precio",
       "boughtYou": "Compraste {{count}}",
       "boughtBy": "{{who}} compró {{count}}",
       "noneYou": "No encontraste ninguno",
@@ -1163,6 +1164,7 @@
       "onList": "en {{list}}",
       "reverted": "Deshecho",
       "each": "{{count}} a {{price}} cada uno",
+      "over": "{{amount}} más de lo pedido",
       "older": "Ver más antiguas",
       "empty": "Todavía no se ha comprado nada.",
       "loading": "Cargando el historial de compras",
@@ -2014,6 +2016,7 @@
     },
     "row": {
       "boughtOf": "{{bought}} de {{asked}}",
+      "boughtOfOver": "{{bought}} de {{asked}} · {{over}} más",
       "gone": "Esa línea ya no está en esta lista.",
       "listsAndMore_one": "{{names}} y 1 lista más",
       "listsAndMore_other": "{{names}} y {{count}} listas más",
@@ -2177,7 +2180,8 @@
       "gotAtAmount": "Cogido hoy: {{amount}} a {{- price}}.",
       "gotAtShopAmount": "Cogido hoy: {{amount}} a {{- price}}, en {{- shop}}.",
       "gotAllAmount": "Ya lo tengo todo ({{amount}})",
-      "gotOtherAmount": "Ya tengo lo que falta ({{amount}})"
+      "gotOtherAmount": "Ya tengo lo que falta ({{amount}})",
+      "gotOver": "{{amount}} más de lo pedido."
     },
     "lists": {
       "open": "Listas y cantidades",

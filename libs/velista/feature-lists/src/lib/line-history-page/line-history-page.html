@@ -74,10 +74,23 @@
           }
           @if (facts.lastPaid; as paid) {
             <li>
-              <span class="fact-value">{{ paid }}</span>
-              <span class="fact-label">{{
-                'list.history.lastPaid' | rokuT
-              }}</span>
+              @if (facts.lastPaidPer; as per) {
+                <!-- A weight's last price is the kilo it paid (velista 0184). -->
+                <span class="fact-value"
+                  >{{ paid }}
+                  <span class="fact-per">{{
+                    'catalog.per.' + per | rokuT
+                  }}</span></span
+                >
+                <span class="fact-label">{{
+                  'list.history.lastPaidPer' | rokuT
+                }}</span>
+              } @else {
+                <span class="fact-value">{{ paid }}</span>
+                <span class="fact-label">{{
+                  'list.history.lastPaid' | rokuT
+                }}</span>
+              }
             </li>
           }
         </ul>
@@ -142,6 +155,12 @@
                     }
                   </span>
 
+                  @if (row.overAmount; as over) {
+                    <!-- What was bought above the ask (velista 0184). -->
+                    <span class="product">{{
+                      'list.history.over' | rokuT: { amount: over }
+                    }}</span>
+                  }
                   @if (row.product; as product) {
                     <span class="product">{{ product }}</span>
                   }
@@ -166,6 +185,16 @@
                     <span aria-hidden="true"
                       >{{ row.estimated ? '≈' : '' }}{{ row.price }}</span
                     >
+                    @if (row.unitPricePer; as per) {
+                      <!--
+                        The price of a kilo or a litre it paid, as a reminder under
+                        the money and never as it (velista 0184, section 2).
+                      -->
+                      <span aria-hidden="true" class="per-kilo"
+                        >{{ row.unitPrice }}
+                        {{ 'catalog.per.' + per | rokuT }}</span
+                      >
+                    }
                     <span class="visually-hidden">
                       @if (row.estimated) {
                         {{ 'list.history.about' | rokuT: { price: row.price } }}
@@ -191,6 +220,10 @@
                                 : { count: row.quantity, price: row.unitPrice }
                           }}
                         }
+                      }
+                      @if (row.overAmount; as over) {
+                        ,
+                        {{ 'list.history.over' | rokuT: { amount: over } }}
                       }
                     </span>
                   </span>

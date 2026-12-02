@@ -170,6 +170,22 @@
   font-size: var(--app-text-sm);
   font-variant-numeric: tabular-nums;
   color: var(--app-text-primary);
+  text-align: end;
+}
+
+// The price of a kilo or a litre a weighed buy paid, under the money, smaller and
+// muted (velista 0184): a reminder, never the row's figure.
+.per-kilo {
+  display: block;
+  margin-block-start: var(--app-space-hair);
+  font-size: var(--app-text-xs);
+  color: var(--app-text-muted);
+}
+
+.fact-per {
+  font-size: var(--app-text-xs);
+  font-weight: 400;
+  color: var(--app-text-muted);
 }
 
 // A purchase somebody took back stays in the history, quieter, and says so in
