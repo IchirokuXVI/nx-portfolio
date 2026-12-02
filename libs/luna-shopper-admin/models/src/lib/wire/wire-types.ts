@@ -5747,12 +5747,14 @@ export type ListLineSettlementHistoryView = {
   outcome: EnumsSettlementOutcome;
   quantity: number;
   unit: EnumsLineUnit;
+  applied: number;
   estimated: boolean;
   settledByUserId: string;
   settledByParticipantId: string | null;
   settledAt: string;
   revertedAt: string | null;
   pricePaidCents: number | null;
+  paidFor: number;
   pricePaidCurrency: string | null;
   priceScopeId: string | null;
   supermarketLocationId: string | null;
@@ -5788,12 +5790,14 @@ export type ListLineSettlementView = {
   outcome: EnumsSettlementOutcome;
   quantity: number;
   unit: EnumsLineUnit;
+  applied: number;
   estimated: boolean;
   settledByUserId: string;
   settledByParticipantId: string | null;
   settledAt: string;
   revertedAt: string | null;
   pricePaidCents: number | null;
+  paidFor: number;
   pricePaidCurrency: string | null;
   priceScopeId: string | null;
   supermarketLocationId: string | null;
@@ -6268,6 +6272,7 @@ export type PurchasePurchaseRowView = {
   unit: EnumsLineUnit;
   estimated: boolean;
   pricePaid: PurchaseMoneyView | null;
+  paidFor: number;
   priceScopeId: string | null;
   supermarketLocationId: string | null;
   settledAt: string;

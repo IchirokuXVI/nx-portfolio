@@ -1,6 +1,11 @@
 import { SettlementOutcome } from '@portfolio/luna-shopper/contracts';
 import { ValidationException } from '@portfolio/luna-shopper/platform';
-import { itemSnapshotColumn, paidColumns } from './settlement-paid';
+import {
+  estimatedFor,
+  itemSnapshotColumn,
+  paidColumns,
+  paidColumnsFor,
+} from './settlement-paid';
 
 /**
  * The chain a settle records beside its shop (plan 0163, section 5).
@@ -19,23 +24,27 @@ const paid = {
   supermarketLocationId: SHOP,
   supermarketId: CHAIN,
   pricePaidCents: 129,
+  paidFor: 1,
   pricePaidCurrency: 'EUR',
 };
 
 describe('paidColumns: the shop and its chain (plan 0163)', () => {
   it('writes the shop and its chain together', () => {
-    expect(paidColumns(paid, SettlementOutcome.BOUGHT)).toEqual({
+    expect(paidColumns(paid, SettlementOutcome.BOUGHT, 'UNIT')).toEqual({
       priceScopeId: SCOPE,
       supermarketLocationId: SHOP,
       supermarketId: CHAIN,
       pricePaidCents: 129,
+      paidFor: 1,
       pricePaidCurrency: 'EUR',
       estimated: false,
     });
   });
 
   it('keeps the shop and its chain on a close, which drops the price', () => {
-    expect(paidColumns(paid, SettlementOutcome.NOT_AVAILABLE)).toMatchObject({
+    expect(
+      paidColumns(paid, SettlementOutcome.NOT_AVAILABLE, 'UNIT')
+    ).toMatchObject({
       supermarketLocationId: SHOP,
       supermarketId: CHAIN,
       pricePaidCents: null,
@@ -46,7 +55,8 @@ describe('paidColumns: the shop and its chain (plan 0163)', () => {
     expect(
       paidColumns(
         { ...paid, supermarketLocationId: null, supermarketId: null },
-        SettlementOutcome.BOUGHT
+        SettlementOutcome.BOUGHT,
+        'UNIT'
       )
     ).toMatchObject({
       priceScopeId: SCOPE,
@@ -58,16 +68,17 @@ describe('paidColumns: the shop and its chain (plan 0163)', () => {
   it('reads an absent chain as none, for a message from an older gateway', () => {
     const { supermarketId: _dropped, ...older } = paid;
 
-    expect(paidColumns(older, SettlementOutcome.BOUGHT).supermarketId).toBe(
-      null
-    );
+    expect(
+      paidColumns(older, SettlementOutcome.BOUGHT, 'UNIT').supermarketId
+    ).toBe(null);
   });
 
   it('refuses a chain with no shop', () => {
     expect(() =>
       paidColumns(
         { ...paid, supermarketLocationId: null },
-        SettlementOutcome.BOUGHT
+        SettlementOutcome.BOUGHT,
+        'UNIT'
       )
     ).toThrow(ValidationException);
   });
@@ -76,17 +87,20 @@ describe('paidColumns: the shop and its chain (plan 0163)', () => {
     expect(() =>
       paidColumns(
         { ...paid, supermarketId: 'mercadona' },
-        SettlementOutcome.BOUGHT
+        SettlementOutcome.BOUGHT,
+        'UNIT'
       )
     ).toThrow(ValidationException);
   });
 
   it('writes all five as null when nothing was paid', () => {
-    expect(paidColumns(undefined, SettlementOutcome.BOUGHT)).toEqual({
+    expect(paidColumns(undefined, SettlementOutcome.BOUGHT, 'UNIT')).toEqual({
       priceScopeId: null,
       supermarketLocationId: null,
       supermarketId: null,
       pricePaidCents: null,
+      // The unit's default, with no price (plan 0259).
+      paidFor: 1,
       pricePaidCurrency: null,
       // No price, so nothing to estimate (plan 0246 M7).
       estimated: false,
@@ -99,23 +113,33 @@ describe('paidColumns: the estimate flag (plan 0246 M7)', () => {
     priceScopeId: SCOPE,
     supermarketLocationId: null,
     pricePaidCents: 995,
+    paidFor: 1000,
     pricePaidCurrency: 'EUR',
   };
 
   it('keeps the flag beside a price', () => {
     expect(
-      paidColumns({ ...paid, estimated: true }, SettlementOutcome.BOUGHT)
+      paidColumns(
+        { ...paid, estimated: true },
+        SettlementOutcome.BOUGHT,
+        'UNIT'
+      )
     ).toMatchObject({ pricePaidCents: 995, estimated: true });
   });
 
   it('reads an absent flag as exact', () => {
-    expect(paidColumns(paid, SettlementOutcome.BOUGHT).estimated).toBe(false);
+    expect(paidColumns(paid, SettlementOutcome.BOUGHT, 'UNIT').estimated).toBe(
+      false
+    );
   });
 
   it('drops the flag with the price on NOT_AVAILABLE, and when no price was known', () => {
     expect(
-      paidColumns({ ...paid, estimated: true }, SettlementOutcome.NOT_AVAILABLE)
-        .estimated
+      paidColumns(
+        { ...paid, estimated: true },
+        SettlementOutcome.NOT_AVAILABLE,
+        'UNIT'
+      ).estimated
     ).toBe(false);
     expect(
       paidColumns(
@@ -125,7 +149,8 @@ describe('paidColumns: the estimate flag (plan 0246 M7)', () => {
           pricePaidCurrency: null,
           estimated: true,
         },
-        SettlementOutcome.BOUGHT
+        SettlementOutcome.BOUGHT,
+        'UNIT'
       ).estimated
     ).toBe(false);
   });
@@ -134,9 +159,118 @@ describe('paidColumns: the estimate flag (plan 0246 M7)', () => {
     expect(() =>
       paidColumns(
         { ...paid, estimated: 'yes' as never },
-        SettlementOutcome.BOUGHT
+        SettlementOutcome.BOUGHT,
+        'UNIT'
       )
     ).toThrow(ValidationException);
+  });
+});
+
+describe('paidColumns: what one price buys (plan 0259, section 3.1)', () => {
+  const pack = {
+    priceScopeId: SCOPE,
+    supermarketLocationId: null,
+    pricePaidCents: 139,
+    paidFor: 750,
+    pricePaidCurrency: 'EUR',
+  };
+
+  it('writes paidFor beside a price', () => {
+    expect(paidColumns(pack, SettlementOutcome.BOUGHT, 'GRAM')).toMatchObject({
+      pricePaidCents: 139,
+      paidFor: 750,
+      estimated: false,
+    });
+  });
+
+  it.each([
+    ['absent', undefined],
+    ['null', null],
+    ['zero', 0],
+    ['negative', -750],
+    ['a fraction', 750.5],
+  ])('refuses a price whose paidFor is %s', (_name, paidFor) => {
+    expect(() =>
+      paidColumns(
+        { ...pack, paidFor: paidFor as never },
+        SettlementOutcome.BOUGHT,
+        'GRAM'
+      )
+    ).toThrow(ValidationException);
+  });
+
+  it.each([
+    ['UNIT' as const, 1],
+    ['GRAM' as const, 1000],
+    ['MILLILITER' as const, 1000],
+  ])('writes the default of %s with no price', (unit, expected) => {
+    expect(paidColumns(undefined, SettlementOutcome.BOUGHT, unit).paidFor).toBe(
+      expected
+    );
+    expect(
+      paidColumns(
+        { ...pack, pricePaidCents: null, pricePaidCurrency: null },
+        SettlementOutcome.BOUGHT,
+        unit
+      ).paidFor
+    ).toBe(expected);
+  });
+
+  it('drops paidFor to the default with the price on a close', () => {
+    expect(
+      paidColumns(pack, SettlementOutcome.NOT_AVAILABLE, 'GRAM')
+    ).toMatchObject({ pricePaidCents: null, paidFor: 1000 });
+  });
+});
+
+describe('estimatedFor: the second half of M3 (plan 0259)', () => {
+  const at = (paidFor: number, estimated = false) => ({
+    pricePaidCents: 139,
+    paidFor,
+    estimated,
+  });
+
+  it('is exact for whole packs', () => {
+    expect(estimatedFor(at(750), 1500)).toBe(false);
+    expect(estimatedFor(at(500), 1000)).toBe(false);
+  });
+
+  it('is an estimate for a weighed quantity that is not whole packs', () => {
+    expect(estimatedFor(at(750), 1250)).toBe(true);
+    expect(estimatedFor(at(750), 800)).toBe(true);
+  });
+
+  it('is an estimate when the price of one is, whole or not', () => {
+    expect(estimatedFor(at(700, true), 1400)).toBe(true);
+    expect(estimatedFor(at(1000, true), 1000)).toBe(true);
+  });
+
+  it('never marks a UNIT row by the second half, since paidFor is 1', () => {
+    for (const quantity of [1, 2, 3, 7]) {
+      expect(estimatedFor(at(1), quantity)).toBe(false);
+    }
+  });
+
+  it('is never an estimate with no price', () => {
+    expect(
+      estimatedFor({ pricePaidCents: null, paidFor: 1000, estimated: true }, 7)
+    ).toBe(false);
+  });
+
+  it('folds into the columns a row writes', () => {
+    const columns = paidColumns(
+      {
+        priceScopeId: SCOPE,
+        supermarketLocationId: null,
+        pricePaidCents: 139,
+        paidFor: 750,
+        pricePaidCurrency: 'EUR',
+      },
+      SettlementOutcome.BOUGHT,
+      'GRAM'
+    );
+    expect(paidColumnsFor(columns, 1500).estimated).toBe(false);
+    expect(paidColumnsFor(columns, 1000).estimated).toBe(true);
   });
 });
 

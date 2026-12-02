@@ -488,6 +488,7 @@ describe('contract schemas', () => {
             itemId: '3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13',
             outcome: 'BOUGHT',
             quantity: 2,
+            applied: 2,
             // Two packs at the price of a pack, which is exact (plan 0246 M7).
             unit: 'UNIT',
             estimated: false,
@@ -501,6 +502,7 @@ describe('contract schemas', () => {
             // What one of them cost, the chain catchment it was read at (plan
             // 0143), and the shop, served since plan 0151.
             pricePaidCents: 129,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
             priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
             supermarketLocationId: '9a1d73b4-e2c6-4a81-b37d-95f80b2c6e4f',
@@ -522,6 +524,7 @@ describe('contract schemas', () => {
               // settlement of zero rather than the absence of one (section 4).
               outcome: 'NOT_AVAILABLE',
               quantity: 0,
+              applied: 0,
               unit: 'UNIT',
               estimated: false,
               settledByUserId: 'u',
@@ -532,6 +535,7 @@ describe('contract schemas', () => {
               // scope: which chain had none is the half worth keeping (plan
               // 0143, section 3).
               pricePaidCents: null,
+              paidFor: 1,
               pricePaidCurrency: null,
               priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
               supermarketLocationId: null,
@@ -554,6 +558,7 @@ describe('contract schemas', () => {
       itemId: '3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13',
       outcome: 'BOUGHT',
       quantity: 2,
+      applied: 2,
       unit: 'UNIT',
       estimated: false,
       settledByUserId: 'u',
@@ -561,6 +566,7 @@ describe('contract schemas', () => {
       settledAt: '2026-01-01T00:00:00.000Z',
       revertedAt: null,
       pricePaidCents: 95,
+      paidFor: 1,
       pricePaidCurrency: 'EUR',
       priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
       supermarketLocationId: null,
@@ -622,6 +628,7 @@ describe('contract schemas', () => {
             {
               priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
               pricePaidCents: 95,
+              paidFor: 1,
               pricePaidCurrency: 'EUR',
             },
           ],
@@ -629,6 +636,7 @@ describe('contract schemas', () => {
             priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
             supermarketLocationId: null,
             pricePaidCents: 95,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
           },
         }).valid
@@ -3665,6 +3673,8 @@ describe('a line counts in a unit (plan 0246)', () => {
       unit: 'GRAM',
       estimated: true,
       pricePaid: { cents: 995, currency: 'EUR' },
+      // The price of a kilo, so one price buys 1000 g (plan 0259).
+      paidFor: 1000,
       priceScopeId: null,
       supermarketLocationId: null,
       settledAt: '2026-11-05T10:00:00.000Z',
@@ -3679,6 +3689,9 @@ describe('a line counts in a unit (plan 0246)', () => {
     expect(valid(row)).toBe(true);
     expect(valid({ ...row, unit: undefined })).toBe(false);
     expect(valid({ ...row, estimated: undefined })).toBe(false);
+    // What one price buys is required and positive (plan 0259).
+    expect(valid({ ...row, paidFor: undefined })).toBe(false);
+    expect(valid({ ...row, paidFor: 0 })).toBe(false);
   });
 });
 

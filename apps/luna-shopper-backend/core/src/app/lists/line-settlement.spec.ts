@@ -644,10 +644,11 @@ describe('line.settle (plan 0047, section 4)', () => {
       priceScopeId: SCOPE,
       supermarketLocationId: SHOP,
       pricePaidCents: 129,
+      paidFor: 1,
       pricePaidCurrency: 'EUR',
     };
 
-    it('records a GRAM settle in grams, at the price of a kilo, as an estimate (plan 0246 M7)', async () => {
+    it('records a GRAM settle in grams, at the price of a kilo for 1000, as an estimate (plan 0259)', async () => {
       // 750 g of cheese at 9,95 the kilo: the gateway sends the price of one
       // kilo and the flag, and core stores both beside the unit.
       const w = build({ quantity: 1000, unit: 'GRAM', itemIds: [MILK_ITEM] });
@@ -662,6 +663,7 @@ describe('line.settle (plan 0047, section 4)', () => {
           priceScopeId: SCOPE,
           supermarketLocationId: null,
           pricePaidCents: 995,
+          paidFor: 1000,
           pricePaidCurrency: 'EUR',
           estimated: true,
         },
@@ -671,15 +673,97 @@ describe('line.settle (plan 0047, section 4)', () => {
         quantity: 750,
         unit: 'GRAM',
         pricePaidCents: 995,
+        paidFor: 1000,
         estimated: true,
       });
       expect(settlement).toMatchObject({
         unit: 'GRAM',
         estimated: true,
         pricePaidCents: 995,
+        paidFor: 1000,
       });
       // What is still wanted stays in the line's unit.
       expect(line).toMatchObject({ quantity: 250, unit: 'GRAM' });
+    });
+
+    // Plan 0259: two 750 g packs for a 1 kg line. The gateway rounded to
+    // 1500, and the row records what the till charged and how much of it met
+    // the ask.
+    const PACK = {
+      priceScopeId: SCOPE,
+      supermarketLocationId: null,
+      pricePaidCents: 139,
+      paidFor: 750,
+      pricePaidCurrency: 'EUR',
+      estimated: false,
+    };
+
+    it('records whole packs exactly, with what met the ask in applied (plan 0259)', async () => {
+      const w = build({ quantity: 1000, unit: 'GRAM', itemIds: [MILK_ITEM] });
+
+      const { line, settlement } = await w.service.settle({
+        userId: SHOPPER,
+        lineId: 'li1',
+        outcome: SettlementOutcome.BOUGHT,
+        unit: 'GRAM',
+        quantity: 1500,
+        paid: PACK,
+      });
+
+      expect(w.written[0]).toMatchObject({
+        quantity: 1500,
+        applied: 1000,
+        pricePaidCents: 139,
+        paidFor: 750,
+        estimated: false,
+      });
+      expect(settlement).toMatchObject({
+        quantity: 1500,
+        applied: 1000,
+        paidFor: 750,
+        estimated: false,
+      });
+      expect(line).toMatchObject({ quantity: 0, unit: 'GRAM' });
+    });
+
+    it('marks a weighed quantity that is not whole packs as an estimate (plan 0259 M3)', async () => {
+      const w = build({ quantity: 1000, unit: 'GRAM', itemIds: [MILK_ITEM] });
+
+      await w.service.settle({
+        userId: SHOPPER,
+        lineId: 'li1',
+        outcome: SettlementOutcome.BOUGHT,
+        unit: 'GRAM',
+        quantity: 1000,
+        paid: PACK,
+      });
+
+      expect(w.written[0]).toMatchObject({
+        quantity: 1000,
+        applied: 1000,
+        paidFor: 750,
+        estimated: true,
+      });
+    });
+
+    it('writes applied 0 and the unit default for a close (plan 0259)', async () => {
+      const w = build({ quantity: 1000, unit: 'GRAM', itemIds: [MILK_ITEM] });
+
+      await w.service.settle({
+        userId: SHOPPER,
+        lineId: 'li1',
+        outcome: SettlementOutcome.NOT_AVAILABLE,
+        unit: 'GRAM',
+        paid: PACK,
+      });
+
+      expect(w.written[0]).toMatchObject({
+        quantity: 0,
+        applied: 0,
+        pricePaidCents: null,
+        paidFor: 1000,
+        estimated: false,
+      });
     });
 
     it('refuses a settle in another unit than the line, and writes nothing', async () => {

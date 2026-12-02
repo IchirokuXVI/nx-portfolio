@@ -1263,23 +1263,33 @@ export interface SettlementPaid {
    */
   supermarketId?: string | null;
   /**
-   * What **one** of the settlement's unit cost at {@link priceScopeId}, in
-   * the minor unit of {@link pricePaidCurrency} (plan 0246 M7): one piece or
-   * pack for `UNIT`, one kilo or one litre for `GRAM` and `MILLILITER`. Never
-   * the row's total, and never catalog's `unitPrice`.
+   * What **one** cost at {@link priceScopeId}, in the minor unit of
+   * {@link pricePaidCurrency}, where {@link paidFor} says what one is (plan
+   * 0259): one piece or pack for `UNIT`, one kilo or litre of a loose product,
+   * one pack or piece of a weighed line served by packs or pieces. Never the
+   * row's total, and never catalog's `unitPrice`.
    */
   pricePaidCents: number | null;
+  /**
+   * The base units of the settlement's unit that one {@link pricePaidCents}
+   * buys (plan 0259, section 1): 1 for `UNIT`, 1000 for a kilo or litre of a
+   * loose product, the pack's size for a sized pack, the approximate weight for
+   * a piece on a `GRAM` line. What was spent is
+   * `round(pricePaidCents × quantity / paidFor)`. A positive integer beside a
+   * price; with no price core writes the unit's default.
+   */
+  paidFor: number;
   /**
    * ISO 4217. Null together with {@link pricePaidCents}: the scope was real and
    * the price was not known.
    */
   pricePaidCurrency: string | null;
   /**
-   * Whether {@link pricePaidCents} makes what was spent an estimate (plan 0246
-   * M7): false only for a count of pieces or packs at a piece or pack price,
-   * as `lineAmountOf` decides for the product settled. Written by the gateway
-   * beside the price. Absent reads as false, and core keeps it only beside a
-   * price.
+   * Whether the price of one is itself an estimate (plan 0259 M3): a loose
+   * product, or a piece whose weight the scale decides. Written by the gateway
+   * beside the price. Core adds the second half: a weighed row whose quantity
+   * is not a multiple of {@link paidFor} is an estimate too. Absent reads as
+   * false, and core keeps it only beside a price.
    */
   estimated?: boolean;
 }
@@ -1413,15 +1423,21 @@ export interface LineSettlementView {
   quantity: number;
   /**
    * What {@link quantity} counts: the line's unit when it was settled (plan
-   * 0246, section 3.5). `pricePaidCents` is the price of one of it (M7): one
-   * piece or pack for `UNIT`, one kilo or one litre for `GRAM` and
-   * `MILLILITER`.
+   * 0246, section 3.5).
    */
   unit: LineUnit;
   /**
-   * Whether what this settlement cost is an estimate (plan 0246 M7): false
-   * only for a count of pieces or packs at a piece or pack price, as
-   * `lineAmountOf` decides for the product settled.
+   * How many of {@link quantity} met what the line asked (plan 0274). The
+   * rest, `quantity - applied`, was bought above the ask. A later raise of the
+   * line can take those units into the ask (plan 0276), so this is the split as
+   * it stands now. 0 for `NOT_AVAILABLE`.
+   */
+  applied: number;
+  /**
+   * Whether what this settlement cost is an estimate (plan 0259 O3 and M3):
+   * true for a loose product, a piece whose weight the scale decides, and a
+   * weighed row whose quantity is not a multiple of {@link paidFor}. False for
+   * a count and for whole packs.
    */
   estimated: boolean;
   /**
@@ -1463,9 +1479,10 @@ export interface LineSettlementView {
    */
   revertedAt: string | null;
   /**
-   * What **one unit** cost when this was settled, in the minor unit of
-   * {@link pricePaidCurrency} (plan 0143, section 6). A row's cost is this
-   * times {@link quantity}.
+   * What **one** cost when this was settled, in the minor unit of
+   * {@link pricePaidCurrency} (plan 0143, section 6), where {@link paidFor}
+   * says what one is (plan 0259). A row's cost is
+   * `round(pricePaidCents × quantity / paidFor)`.
    *
    * Served to a reader of the list, because a reader already learns what the
    * household bought, how many, when and who settled it, and what the milk cost
@@ -1476,6 +1493,13 @@ export interface LineSettlementView {
    * `NOT_AVAILABLE`, and every settle whose client named no scope.
    */
   pricePaidCents: number | null;
+  /**
+   * The base units of {@link unit} that one {@link pricePaidCents} buys (plan
+   * 0259): 1 for `UNIT`, 1000 for a kilo or litre of a loose product, the
+   * pack's size or the piece's weight for whole packs or pieces on a weighed
+   * line. The unit's default (1 or 1000) when no price was recorded.
+   */
+  paidFor: number;
   /** ISO 4217, null exactly when {@link pricePaidCents} is. */
   pricePaidCurrency: string | null;
   /**

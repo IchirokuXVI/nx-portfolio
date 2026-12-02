@@ -326,8 +326,12 @@ const settlementPaid = object(
     supermarketId: nullableString(),
     pricePaidCents: { type: ['integer', 'null'], minimum: 0 },
     pricePaidCurrency: { type: ['string', 'null'], maxLength: 3 },
-    // Whether the price makes the cost an estimate (plan 0246 M7). Optional,
-    // so a message from a gateway older than that plan reads as exact.
+    // The base units one `pricePaidCents` buys (plan 0259): 1, 1000, or a
+    // pack's size. Required, because the gateway and core deploy together and
+    // a price with no `paidFor` cannot say what was spent.
+    paidFor: integer({ minimum: 1 }),
+    // Whether the price of one is itself an estimate (plan 0259 M3). Optional,
+    // and absent reads as exact.
     estimated: { type: 'boolean' },
   },
   [
@@ -335,6 +339,7 @@ const settlementPaid = object(
     'supermarketLocationId',
     'pricePaidCents',
     'pricePaidCurrency',
+    'paidFor',
   ]
 );
 
@@ -365,9 +370,10 @@ const lineSettlementProperties: Record<string, JsonSchema> = {
   // buying more than was asked for is recorded as it happened (section 4.2).
   quantity: integer({ minimum: 0 }),
   // What `quantity` counts, and whether what it cost is an estimate (plan
-  // 0246, section 3.5 and M7). `pricePaidCents` is the price of one of `unit`:
-  // a piece or pack, or a kilo or litre.
+  // 0246, section 3.5; plan 0259 M3).
   unit: ref(ENUM_IDS.lineUnit),
+  // How many of `quantity` met the ask (plan 0274); the rest was bought above it.
+  applied: integer({ minimum: 0 }),
   estimated: boolean(),
   settledByUserId: nonEmptyString(),
   // Exactly one of this and `settledByUserId` is set: a basket settle names
@@ -383,6 +389,9 @@ const lineSettlementProperties: Record<string, JsonSchema> = {
   // never a shop (plan 0143, section 6). Null together, and null on every row
   // written before that plan.
   pricePaidCents: { type: ['integer', 'null'], minimum: 0 },
+  // What one `pricePaidCents` buys, in base units of `unit` (plan 0259).
+  // Spent is `pricePaidCents × quantity / paidFor`.
+  paidFor: integer({ minimum: 1 }),
   pricePaidCurrency: { type: ['string', 'null'], maxLength: 3 },
   priceScopeId: nullableString(),
   // The one shop, set only by a settler who was served shops.
@@ -396,12 +405,14 @@ const lineSettlementRequired = [
   'outcome',
   'quantity',
   'unit',
+  'applied',
   'estimated',
   'settledByUserId',
   'settledByParticipantId',
   'settledAt',
   'revertedAt',
   'pricePaidCents',
+  'paidFor',
   'pricePaidCurrency',
   'priceScopeId',
   'supermarketLocationId',

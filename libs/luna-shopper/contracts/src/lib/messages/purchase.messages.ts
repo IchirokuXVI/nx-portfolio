@@ -121,9 +121,10 @@ export interface PurchaseEntryView {
    * What the entry cost: the sum over its standing `BOUGHT` purchases that
    * carry a price, of the price of one unit times the units.
    *
-   * Since plan 0246 (M7) a `GRAM` or `MILLILITER` purchase adds
-   * `pricePaidCents × quantity / 1000`, the price of a kilo or a litre times
-   * the amount, and the sum is rounded once.
+   * Since plan 0259 every purchase adds `pricePaidCents × quantity / paidFor`,
+   * the price of one times how many of that one were bought, and the sum is
+   * rounded once. Whole packs of a weighed line thus cost what the till
+   * charged.
    *
    * **Null and never zero when no purchase carries a price** (section 3.3),
    * which is a correct answer and needs no flag of its own.
@@ -153,11 +154,12 @@ export interface PurchaseEntryPage {
  * One row of an entry: what was bought, how many, and at what price each
  * (section 4).
  *
- * **One row per `(lineId, itemId, unit, pricePaidCents, pricePaidCurrency)`.**
+ * **One row per `(lineId, itemId, unit, pricePaidCents, paidFor, pricePaidCurrency)`.**
  * Three partial settles of one milk at one price are one row of three. The
  * same milk at two prices, which is two shops in one session, is two rows: a
  * history that averaged them would report a price nobody paid. The unit is in
- * the key since plan 0246, so a row never adds grams to pieces.
+ * the key since plan 0246, so a row never adds grams to pieces, and `paidFor`
+ * since plan 0259, so two pack sizes at one price are two rows.
  */
 export interface PurchaseRowView {
   /** The earliest settlement folded into the row. The cursor's key. */
@@ -181,16 +183,22 @@ export interface PurchaseRowView {
    */
   unit: LineUnit;
   /**
-   * Whether what the row cost is an estimate (plan 0246 M7): true when any
+   * Whether what the row cost is an estimate (plan 0259 M3): true when any
    * settlement folded into it is.
    */
   estimated: boolean;
   /**
-   * What **one** of {@link unit} cost, or null when nothing recorded it: one
-   * piece or pack for `UNIT`, one kilo or one litre for `GRAM` and
-   * `MILLILITER` (plan 0246 M7).
+   * What **one** cost, or null when nothing recorded it, where {@link paidFor}
+   * says what one is (plan 0259).
    */
   pricePaid: MoneyView | null;
+  /**
+   * The base units of {@link unit} that one {@link pricePaid} buys (plan
+   * 0259): 1 for `UNIT`, 1000 for a kilo or litre, the pack's size or the
+   * piece's weight for whole packs or pieces. The row cost
+   * `round(pricePaid × quantity / paidFor)`.
+   */
+  paidFor: number;
   /**
    * The chain catchment the price was read at, and the one shop, when the
    * shopper named one and was served shops at all (plan 0143, section 6).

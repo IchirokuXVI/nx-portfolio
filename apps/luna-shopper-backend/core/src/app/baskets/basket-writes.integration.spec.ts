@@ -575,6 +575,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
         priceScopeId: SCOPE,
         supermarketLocationId: SHOP,
         pricePaidCents: 129,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
       };
 
@@ -627,6 +628,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
         const [written] = await standingOf(row.id);
         expect(written).toMatchObject({
           pricePaidCents: null,
+          paidFor: 1,
           pricePaidCurrency: null,
           priceScopeId: SCOPE,
           supermarketLocationId: SHOP,
@@ -683,6 +685,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
             priceScopeId: SCOPE,
             supermarketLocationId: null,
             pricePaidCents: 100,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
           })
         ).rejects.toThrow();
@@ -753,6 +756,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
             supermarketLocationId: null,
             supermarketId: '0163abcd-1111-4000-a000-000000000003',
             pricePaidCents: null,
+            paidFor: 1,
             pricePaidCurrency: null,
           })
         ).rejects.toThrow(/ck_line_settlements_location_scope/);
@@ -776,6 +780,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
             priceScopeId: null,
             supermarketLocationId: SHOP,
             pricePaidCents: null,
+            paidFor: 1,
             pricePaidCurrency: null,
           })
         ).rejects.toThrow();
@@ -926,6 +931,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
         // The chain goes with the shop onto the half that stands (plan 0163).
         supermarketId: '0163abcd-1111-4000-a000-000000000003',
         pricePaidCents: 89,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
       };
 

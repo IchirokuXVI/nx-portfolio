@@ -107,7 +107,7 @@ export class SettleBasketRowDto {
     minimum: 1,
     maximum: LINE_QUANTITY_MAX,
     description:
-      'Units bought. Absent means everything the row still asks for. Ignored for NOT_AVAILABLE, which is an outcome rather than a quantity. It is not capped at what the row asks for: buying three of a row that says two records three.',
+      'Units bought. Absent means everything the row still asks for. Ignored for NOT_AVAILABLE, which is an outcome rather than a quantity. It is not capped at what the row asks for: buying three of a row that says two records three. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259).',
   })
   @IsOptional()
   @IsInt()
@@ -203,7 +203,7 @@ export class BuyForListBasketRowDto {
     minimum: 1,
     maximum: LINE_QUANTITY_MAX,
     description:
-      'Units bought. The line’s quantity stays at 0: what the list asks for does not move, and the buy is recorded against the line.',
+      'Units bought. The line’s quantity stays at 0: what the list asks for does not move, and the buy is recorded against the line. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259).',
   })
   @IsInt()
   @Min(1)

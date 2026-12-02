@@ -32022,7 +32022,7 @@
             "type": "number",
             "minimum": 1,
             "maximum": 99999,
-            "description": "How many were bought. Defaults to one, and may exceed what the line asks for: the extra unit is real and belongs in the consumption history. Not allowed when the shop did not have it."
+            "description": "How many were bought. Defaults to one, and may exceed what the line asks for: the extra unit is real and belongs in the consumption history. Not allowed when the shop did not have it. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259)."
           },
           "unit": {
             "type": "string",
@@ -32198,7 +32198,7 @@
             "type": "number",
             "minimum": 1,
             "maximum": 99999,
-            "description": "Units bought. Absent means everything the row still asks for. Ignored for NOT_AVAILABLE, which is an outcome rather than a quantity. It is not capped at what the row asks for: buying three of a row that says two records three."
+            "description": "Units bought. Absent means everything the row still asks for. Ignored for NOT_AVAILABLE, which is an outcome rather than a quantity. It is not capped at what the row asks for: buying three of a row that says two records three. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259)."
           },
           "unit": {
             "type": "string",
@@ -32262,7 +32262,7 @@
             "type": "number",
             "minimum": 1,
             "maximum": 99999,
-            "description": "Units bought. The line’s quantity stays at 0: what the list asks for does not move, and the buy is recorded against the line."
+            "description": "Units bought. The line’s quantity stays at 0: what the list asks for does not move, and the buy is recorded against the line. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259)."
           },
           "unit": {
             "type": "string",
@@ -48751,6 +48751,10 @@
           "unit": {
             "$ref": "#/components/schemas/enums.LineUnit"
           },
+          "applied": {
+            "type": "integer",
+            "minimum": 0
+          },
           "estimated": {
             "type": "boolean"
           },
@@ -48780,6 +48784,10 @@
               "null"
             ],
             "minimum": 0
+          },
+          "paidFor": {
+            "type": "integer",
+            "minimum": 1
           },
           "pricePaidCurrency": {
             "type": [
@@ -48819,12 +48827,14 @@
           "outcome",
           "quantity",
           "unit",
+          "applied",
           "estimated",
           "settledByUserId",
           "settledByParticipantId",
           "settledAt",
           "revertedAt",
           "pricePaidCents",
+          "paidFor",
           "pricePaidCurrency",
           "priceScopeId",
           "supermarketLocationId",
@@ -48902,6 +48912,10 @@
           "unit": {
             "$ref": "#/components/schemas/enums.LineUnit"
           },
+          "applied": {
+            "type": "integer",
+            "minimum": 0
+          },
           "estimated": {
             "type": "boolean"
           },
@@ -48932,6 +48946,10 @@
             ],
             "minimum": 0
           },
+          "paidFor": {
+            "type": "integer",
+            "minimum": 1
+          },
           "pricePaidCurrency": {
             "type": [
               "string",
@@ -48960,12 +48978,14 @@
           "outcome",
           "quantity",
           "unit",
+          "applied",
           "estimated",
           "settledByUserId",
           "settledByParticipantId",
           "settledAt",
           "revertedAt",
           "pricePaidCents",
+          "paidFor",
           "pricePaidCurrency",
           "priceScopeId",
           "supermarketLocationId"
@@ -50658,6 +50678,10 @@
               }
             ]
           },
+          "paidFor": {
+            "type": "integer",
+            "minimum": 1
+          },
           "priceScopeId": {
             "type": [
               "string",
@@ -50714,6 +50738,7 @@
           "unit",
           "estimated",
           "pricePaid",
+          "paidFor",
           "priceScopeId",
           "supermarketLocationId",
           "settledAt",

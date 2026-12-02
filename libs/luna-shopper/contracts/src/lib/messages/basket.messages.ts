@@ -877,13 +877,23 @@ export interface ChangeBasketLinesProductRequest {
 export interface BasketScopePrice {
   priceScopeId: string;
   /**
-   * One of the buys' unit, in the minor unit of {@link pricePaidCurrency}:
-   * one piece or pack, or one kilo or litre (plan 0246 M7).
+   * The price of one, in the minor unit of {@link pricePaidCurrency}, where
+   * {@link paidFor} says what one is (plan 0259).
    */
   pricePaidCents: number;
+  /**
+   * The base units of the buys' unit that one {@link pricePaidCents} buys
+   * (plan 0259): 1 for `UNIT`, 1000 for a kilo or litre, the pack's size or
+   * the piece's weight for a pack or piece on a weighed line.
+   */
+  paidFor: number;
   /** ISO 4217. */
   pricePaidCurrency: string;
-  /** Whether the price makes the cost an estimate (plan 0246 M7). Absent is false. */
+  /**
+   * Whether the price of one is itself an estimate (plan 0259 M3). Core also
+   * marks a weighed row whose quantity is not a multiple of {@link paidFor}.
+   * Absent is false.
+   */
   estimated?: boolean;
 }
 

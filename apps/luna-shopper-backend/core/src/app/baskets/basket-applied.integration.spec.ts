@@ -809,10 +809,19 @@ describeIntegration(
         from: 500,
       });
       // An estimate, which the column's default is not: the half that stands
-      // must carry the purchase's own value, not fall back to the default.
-      await dataSource
-        .getRepository(LineSettlement)
-        .update({ lineId: ham.id }, { estimated: true });
+      // must carry the purchase's own value, not fall back to the default. An
+      // estimate is kept only beside a price (plan 0259 M3), and the remainder
+      // of 200 is whole hundreds, so only the stored mark keeps it.
+      await dataSource.getRepository(LineSettlement).update(
+        { lineId: ham.id },
+        {
+          estimated: true,
+          pricePaidCents: 199,
+          paidFor: 100,
+          pricePaidCurrency: 'EUR',
+          priceScopeId: randomUUID(),
+        }
+      );
 
       await revertService.revert({
         basketId: w.basket.id,
@@ -838,6 +847,167 @@ describeIntegration(
         asked: 500,
         left: 300,
         bought: 200,
+      });
+    });
+
+    // --- plan 0259: whole packs, the over buy, and what a revert gives back ----
+
+    describe('a buy of whole packs and its revert (plan 0259, section 3.4)', () => {
+      /** 1,39 for a 750 g pack, as the gateway reads it. */
+      const pack = () => ({
+        priceScopeId: randomUUID(),
+        supermarketLocationId: null,
+        pricePaidCents: 139,
+        paidFor: 750,
+        pricePaidCurrency: 'EUR',
+        estimated: false,
+      });
+
+      /** A `GRAM` line asking `asked`, bought `quantity` of 750 g packs. */
+      async function bought(asked: number, quantity: number) {
+        const w = await world();
+        const rice = await line(w, asked);
+        await dataSource
+          .getRepository(ListLine)
+          .update(rice.id, { unit: 'GRAM' });
+        await settleService.settle({
+          basketId: w.basket.id,
+          participantId: w.participantId,
+          rowKey: rice.id,
+          lineIds: [rice.id],
+          outcome: SettlementOutcome.BOUGHT,
+          unit: 'GRAM',
+          quantity,
+          from: asked,
+          paid: pack(),
+        });
+        return { w, rice };
+      }
+
+      const takeBack = (
+        w: World,
+        lineId: string,
+        units: number,
+        from: number
+      ) =>
+        revertService.revert({
+          basketId: w.basket.id,
+          participantId: w.participantId,
+          rowKey: lineId,
+          lineIds: [lineId],
+          target: 'UNITS',
+          units,
+          from,
+        });
+
+      const standingOf = async (lineId: string) =>
+        (
+          await dataSource.getRepository(LineSettlement).find({
+            where: { lineId, revertedAt: IsNull() },
+            order: { settledAt: 'ASC', id: 'ASC' },
+          })
+        ).map((row) => ({
+          quantity: row.quantity,
+          applied: row.applied,
+          paidFor: row.paidFor,
+          pricePaidCents: row.pricePaidCents,
+          estimated: row.estimated,
+        }));
+
+      it('records 1500 of two packs for a 1000 ask, exact, with 1000 applied', async () => {
+        const { rice } = await bought(1000, 1500);
+
+        expect(await standingOf(rice.id)).toEqual([
+          {
+            quantity: 1500,
+            applied: 1000,
+            paidFor: 750,
+            pricePaidCents: 139,
+            estimated: false,
+          },
+        ]);
+        expect(await quantityOf(rice.id)).toBe(0);
+      });
+
+      it('a full revert of 1500 that met 1000 gives the line back 1000 (O6)', async () => {
+        const { w, rice } = await bought(1000, 1500);
+
+        await takeBack(w, rice.id, 1500, 1500);
+
+        expect(await quantityOf(rice.id)).toBe(1000);
+        expect(await standingOf(rice.id)).toEqual([]);
+      });
+
+      it('a revert of 250 comes off the over buy, gives back nothing, and leaves 1250 estimated', async () => {
+        const { w, rice } = await bought(1000, 1500);
+
+        await takeBack(w, rice.id, 250, 1500);
+
+        expect(await quantityOf(rice.id)).toBe(0);
+        expect(await standingOf(rice.id)).toEqual([
+          {
+            quantity: 1250,
+            applied: 1000,
+            // Copied, so the remainder still reads 139 × 1250 / 750.
+            paidFor: 750,
+            pricePaidCents: 139,
+            // Not whole packs, so the scale or a split decides (M3).
+            estimated: true,
+          },
+        ]);
+      });
+
+      it('a revert of 700 takes the 500 over first, gives back 200, and leaves 800 that met 800', async () => {
+        const { w, rice } = await bought(1000, 1500);
+
+        await takeBack(w, rice.id, 700, 1500);
+
+        expect(await quantityOf(rice.id)).toBe(200);
+        expect(await standingOf(rice.id)).toEqual([
+          {
+            quantity: 800,
+            applied: 800,
+            paidFor: 750,
+            pricePaidCents: 139,
+            estimated: true,
+          },
+        ]);
+      });
+
+      it('walks two buys newest first, the newest one whole before the older', async () => {
+        // A 1000 ask: one pack met 750, a second pack met 250 and is 500 over.
+        const { w, rice } = await bought(1000, 750);
+        await settleService.settle({
+          basketId: w.basket.id,
+          participantId: w.participantId,
+          rowKey: rice.id,
+          lineIds: [rice.id],
+          outcome: SettlementOutcome.BOUGHT,
+          unit: 'GRAM',
+          quantity: 750,
+          from: 250,
+          paid: pack(),
+        });
+        expect(
+          (await standingOf(rice.id)).map((row) => [row.quantity, row.applied])
+        ).toEqual([
+          [750, 750],
+          [750, 250],
+        ]);
+
+        await takeBack(w, rice.id, 1000, 1500);
+
+        // The newest went whole (500 over, 250 met), then 250 of the older.
+        expect(await quantityOf(rice.id)).toBe(500);
+        expect(await standingOf(rice.id)).toEqual([
+          {
+            quantity: 500,
+            applied: 500,
+            paidFor: 750,
+            pricePaidCents: 139,
+            estimated: true,
+          },
+        ]);
       });
     });
 

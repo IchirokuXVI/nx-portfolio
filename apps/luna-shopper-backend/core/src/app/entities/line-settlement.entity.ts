@@ -134,7 +134,8 @@ export class LineSettlement {
 
   /**
    * What {@link quantity} counts: the line's unit when it was settled (plan
-   * 0246, section 3.5). {@link pricePaidCents} is the price of one of it (M7).
+   * 0246, section 3.5). {@link paidFor} says how much of it one
+   * {@link pricePaidCents} buys (plan 0259).
    */
   @Column({
     type: 'enum',
@@ -145,8 +146,11 @@ export class LineSettlement {
   unit!: LineUnit;
 
   /**
-   * Whether what this settlement cost is an estimate (plan 0246 M7): false
-   * only for a count of pieces or packs at a piece or pack price.
+   * Whether what this settlement cost is an estimate (plan 0259 O3 and M3):
+   * true when the price of one is itself an estimate (a loose product, a piece
+   * the scale weighs) and when a weighed row is not a multiple of
+   * {@link paidFor}, because no till charges a fraction of a pack. False for a
+   * count and for whole packs.
    */
   @Column({ type: 'boolean', default: false })
   estimated!: boolean;
@@ -236,18 +240,17 @@ export class LineSettlement {
   basketId!: string | null;
 
   /**
-   * What one unit cost when this was settled, in the minor unit of
-   * {@link pricePaidCurrency} (plan 0143, section 2).
+   * What **one** cost when this was settled, in the minor unit of
+   * {@link pricePaidCurrency} (plan 0143, section 2), where {@link paidFor}
+   * says what one is (plan 0259).
    *
-   * **One of {@link unit}, never the row** (plan 0246 M7): one piece or pack
-   * for `UNIT`, one kilo or one litre for `GRAM` and `MILLILITER`, so the cost
-   * of a weighed row is this times {@link quantity} over 1000.
+   * **Never the row.** One piece or pack on a `UNIT` line, one kilo or litre
+   * of a loose product, one pack or piece of a weighed line served by packs or
+   * pieces. A row's cost is `round(pricePaidCents × quantity / paidFor)`.
    *
-   * Before plan 0246 it was one unit. It is catalog's `price` of {@link itemId} at
-   * {@link priceScopeId}, read by the gateway as the basket's owner at the
-   * moment of the settle. It is not catalog's `unitPrice`, which is a per
-   * kilogram number this product never derives. A row's cost is this times
-   * {@link quantity}.
+   * It is the price the gateway read at {@link priceScopeId}, as the basket's
+   * owner, at the moment of the settle. It is not catalog's `unitPrice`, which
+   * is a per kilogram number this product never derives.
    *
    * It is a price per unit and not a total for two reasons the structure gives.
    * A settle writes one row per entry of the row it settled, so a total would
@@ -262,6 +265,21 @@ export class LineSettlement {
    */
   @Column({ type: 'int', nullable: true })
   pricePaidCents!: number | null;
+
+  /**
+   * The base units of {@link unit} that one {@link pricePaidCents} buys (plan
+   * 0259, section 1): 1 for `UNIT`, 1000 for a kilo or litre of a loose
+   * product, the pack's size for a sized pack, the approximate weight for a
+   * piece on a `GRAM` line. Positive (`ck_line_settlements_paid_for`).
+   *
+   * What was spent is `round(pricePaidCents × quantity / paidFor)`, and the
+   * price of a kilo is `pricePaidCents × 1000 / paidFor`. The formula is
+   * linear in {@link quantity}, so a split row copies this column and both
+   * halves keep their share with nothing divided. With no price it is the
+   * unit's default, which every row from before the plan was given.
+   */
+  @Column({ type: 'int', default: 1 })
+  paidFor!: number;
 
   /**
    * ISO 4217, null exactly when {@link pricePaidCents} is
