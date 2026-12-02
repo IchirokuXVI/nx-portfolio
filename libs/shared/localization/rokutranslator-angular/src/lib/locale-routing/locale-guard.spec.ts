@@ -1,7 +1,16 @@
+import { Location } from '@angular/common';
+import { provideLocationMocks } from '@angular/common/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Route, Router } from '@angular/router';
+import {
+  NavigationEnd,
+  provideRouter,
+  Route,
+  Router,
+} from '@angular/router';
+import { filter, firstValueFrom } from 'rxjs';
 import { provideRokuTranslator } from '../provide-rokutranslator';
+import { RokuLocaleStore } from '../roku-locale-store';
 import { ROKU_TRANSLATOR } from '../roku-translator-token';
 import { writeAppLocale } from './app-locale-storage';
 import { localeGuard, rerunOnLocaleSegmentChange } from './locale-guard';
@@ -35,6 +44,32 @@ function routes(mountPath: string, path: string): Route[] {
       ],
     },
   ];
+}
+
+/** The real wiring of a locale owning app: the guard re-runs on a locale segment change. */
+function configureRerunning(guard: typeof localeGuard) {
+  TestBed.configureTestingModule({
+    providers: [
+      provideLocationMocks(),
+      provideRouter([
+        {
+          ...routes('/velista', 'velista')[0],
+          canActivate: [guard],
+          runGuardsAndResolvers: rerunOnLocaleSegmentChange,
+        },
+      ]),
+      provideRokuTranslator({
+        locales: ['en', 'es'],
+        defaultNamespace: 'ns-guard',
+        loader: () => Promise.resolve({ greeting: 'hi' }),
+      }),
+    ],
+  });
+
+  return {
+    router: TestBed.inject(Router),
+    translator: TestBed.inject(ROKU_TRANSLATOR),
+  };
 }
 
 async function navigate(url: string, mountPath = '/velista') {
@@ -107,41 +142,76 @@ describe('localeGuard', () => {
 
   /**
    * Plan 0006, the landing defect: a history move between two locale URLs changes
-   * only the `:locale` child's param, so the guard on the parent never ran and the
-   * old language stayed under the new URL.
+   * only the `:locale` child's param, so the guard on the parent never ran. It has to
+   * run on such a move, and since the language is kept once settled, what it does
+   * there is correct the URL.
    */
-  it('applies the locale of the URL on a move that changes only the locale segment', async () => {
+  it('re-runs on a move that changes only the locale segment', async () => {
     const guard = jest.fn(localeGuard);
-    TestBed.configureTestingModule({
-      providers: [
-        provideRouter([
-          {
-            ...routes('/velista', 'velista')[0],
-            canActivate: [guard],
-            runGuardsAndResolvers: rerunOnLocaleSegmentChange,
-          },
-        ]),
-        provideRokuTranslator({
-          locales: ['en', 'es'],
-          defaultNamespace: 'ns-guard',
-          loader: () => Promise.resolve({ greeting: 'hi' }),
-        }),
-      ],
-    });
-    const router = TestBed.inject(Router);
-    const translator = TestBed.inject(ROKU_TRANSLATOR);
+    const { router, translator } = configureRerunning(guard);
 
     await router.navigateByUrl('/velista/en/home');
     await router.navigateByUrl('/velista/es/home');
-    expect(translator.getLocale()).toBe('es');
-
-    await router.navigateByUrl('/velista/en/home');
-    expect(translator.getLocale()).toBe('en');
-    expect(guard).toHaveBeenCalledTimes(3);
+    expect(guard).toHaveBeenCalledTimes(2);
 
     // A change below the locale segment does not re-run it.
     await router.navigateByUrl('/velista/en');
-    expect(guard).toHaveBeenCalledTimes(3);
+    expect(guard).toHaveBeenCalledTimes(2);
+    expect(translator.getLocale()).toBe('en');
+  });
+
+  describe('once the app has settled a language', () => {
+    it('keeps it against a URL that names another, and corrects the URL', async () => {
+      const { router, translator } = configureRerunning(localeGuard);
+
+      await router.navigateByUrl('/velista/en/home');
+      await router.navigateByUrl('/velista/es/home');
+
+      expect(router.url).toBe('/velista/en/home');
+      expect(translator.getLocale()).toBe('en');
+    });
+
+    it('lets an adopted switch through', async () => {
+      const { router, translator } = configureRerunning(localeGuard);
+
+      await router.navigateByUrl('/velista/en/home');
+      await TestBed.inject(RokuLocaleStore).adoptLocale('velista', 'es');
+      await router.navigateByUrl('/velista/es/home');
+
+      expect(router.url).toBe('/velista/es/home');
+      expect(translator.getLocale()).toBe('es');
+    });
+
+    /**
+     * The defect this exists for: switch the language, press back, and the entry the
+     * browser restores still names the old locale. The language must not follow it.
+     */
+    it('keeps the new language when back restores an entry in the old one', async () => {
+      const { router, translator } = configureRerunning(localeGuard);
+      const location = TestBed.inject(Location);
+
+      // A bootstrapped app does this in its initial navigation, which a spec has not.
+      router.setUpLocationChangeListener();
+
+      await router.navigateByUrl('/velista/en');
+      await router.navigateByUrl('/velista/en/home');
+      await TestBed.inject(RokuLocaleStore).switchAppLocale(
+        'velista',
+        'es',
+        '/velista'
+      );
+      expect(router.url).toBe('/velista/es/home');
+
+      const settled = firstValueFrom(
+        router.events.pipe(filter((event) => event instanceof NavigationEnd))
+      );
+      location.back();
+      await settled;
+
+      expect(translator.getLocale()).toBe('es');
+      expect(router.url).toBe('/velista/es/home');
+      expect(location.path()).toBe('/velista/es/home');
+    });
   });
 
   it('persists a locale taken from the URL, so it survives the next visit', async () => {

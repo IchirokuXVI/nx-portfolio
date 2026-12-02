@@ -25,7 +25,7 @@ export function localeSegmentOf(
 
 /** Which of the four cases in plan 0005 D6 a path fell into. */
 export type LocaleSegmentCase =
-  'supported' | 'non-canonical' | 'unsupported' | 'insert';
+  'supported' | 'non-canonical' | 'unsupported' | 'insert' | 'kept';
 
 export interface ResolvedLocaleSegments {
   /** The locale the app should adopt. Always supported and always canonical. */
@@ -61,6 +61,12 @@ export function resolveLocaleSegments(params: {
   appKey: string;
   supportedLocales: readonly string[];
   defaultLocale?: string;
+  /**
+   * The locale the app already settled on in this document, if it has. A supported
+   * URL locale that differs from it is replaced by it (case `kept`). Absent on an
+   * arrival, where the URL decides.
+   */
+  keepLocale?: string;
 }): ResolvedLocaleSegments {
   const index = mountDepth(params.mountPath);
   const before = params.segments.slice(0, index);
@@ -71,6 +77,26 @@ export function resolveLocaleSegments(params: {
 
   if (found !== undefined && isLocaleSegment(found)) {
     const canonical = canonicalLocale(found);
+
+    const kept = params.keepLocale && canonicalLocale(params.keepLocale);
+
+    if (
+      supported.includes(canonical) &&
+      kept &&
+      kept !== canonical &&
+      supported.includes(kept)
+    ) {
+      // The app already settled on another language in this document, and this
+      // navigation is not the switch that would change it: a back press onto an
+      // entry written before the switch, or an in app link built with an old locale.
+      // The language stays, and the URL is corrected to say so.
+      return {
+        locale: kept,
+        segments: [...before, kept, ...after],
+        changed: true,
+        case: 'kept',
+      };
+    }
 
     if (supported.includes(canonical)) {
       // A supported URL locale outranks the stored preference and replaces it: a
