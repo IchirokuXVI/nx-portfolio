@@ -1,0 +1,114 @@
+{
+  "title": "Velista: the basket's default and compact rows",
+  "lede": "The View picker of plan <code>0202</code> chooses Default or Compact, but the basket has only one row, so the choice changes nothing there. Today's row becomes the compact view, and the default view is a bigger row with a bar under the product. Round 3: the bar is the one split into parts, in the order Bought, Not today, comments, info, and a row that is not pending is tinted. Drawn in English and Spanish, Day and Night, at 390 and 360 px. Every frame is a screenshot of <code>staging.velista.app</code> taken on 2026-12-02 from a guest group with real catalog products; each design is a stylesheet and a few added elements on the live page, so the pixels and icons are the app's own. Generated from the committed <code>*.dc.html</code> artboards and the notes in <code>canvas.json</code>.",
+  "artboards": [
+    {
+      "file": "Default.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Default: English, Day"
+    },
+    {
+      "file": "DefaultEs.dc.html",
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Default: Spanish, Day"
+    },
+    {
+      "file": "Default360.dc.html",
+      "x": 940,
+      "y": 0,
+      "w": 360,
+      "h": 844,
+      "title": "Default: English at 360 px"
+    },
+    {
+      "file": "DefaultEs360.dc.html",
+      "x": 1380,
+      "y": 0,
+      "w": 360,
+      "h": 844,
+      "title": "Default: Spanish at 360 px"
+    },
+    {
+      "file": "DefaultNight.dc.html",
+      "x": 0,
+      "y": 1000,
+      "w": 390,
+      "h": 844,
+      "title": "Default: English, Night"
+    },
+    {
+      "file": "DefaultEsNight.dc.html",
+      "x": 470,
+      "y": 1000,
+      "w": 390,
+      "h": 844,
+      "title": "Default: Spanish, Night"
+    },
+    {
+      "file": "Compact0.dc.html",
+      "x": 0,
+      "y": 2300,
+      "w": 390,
+      "h": 844,
+      "title": "Compact 0: today's row"
+    },
+    {
+      "file": "Compact0Night.dc.html",
+      "x": 470,
+      "y": 2300,
+      "w": 390,
+      "h": 844,
+      "title": "Compact, Night"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "default",
+      "x": 0,
+      "y": -300,
+      "w": 390,
+      "text": "THE DEFAULT ROW, round 3. The photo (44 px), the product, the amount at the top right, then one bar the full width of the row, split into Bought (35%), Not today, comments with how many there are, and info. Info opens the product page and is off when the line has no product; it may become a menu later, so it keeps a square at the end. Every part is 44 px tall."
+    },
+    {
+      "id": "tint",
+      "x": 470,
+      "y": -300,
+      "w": 390,
+      "text": "THE ROW TINT. A bought row turns slightly green. A row in any other state but pending turns slightly yellow: skipped for now, they had none, or partly bought. Both views take it. The tint is never alone: the tick, the clock or the stroke, and the words under the name, say the same. The tint is 5%, half the 10% of the status fills. In the build it is a pair of new tokens in _themes.scss over the same colour channels (mint for bought, amber for the rest), so no component writes a colour (rule T1)."
+    },
+    {
+      "id": "words",
+      "x": 940,
+      "y": -300,
+      "w": 390,
+      "text": "THE WORDS are the app's own: Bought / Comprado (line.indicator.bought) and Not today / Hoy no (basket.skip.action). \"Not today\" is the longer one; it fits at 390 and at 360 px. Bought is 35% at the narrow end of the 35 to 40% asked, so it does not cut at 360."
+    },
+    {
+      "id": "samples",
+      "x": 1380,
+      "y": -300,
+      "w": 360,
+      "text": "REAL AND SAMPLE. The rows, the photos, the cheese roll bought, the yogurt skipped and the granita \"they had none\" are the staging guest's real data. The comment counts (3 and 2) are drawn in. Bin bags for the kitchen has no product, so its info is off."
+    },
+    {
+      "id": "compact",
+      "x": 0,
+      "y": 2000,
+      "w": 390,
+      "text": "THE COMPACT ROW is today's row as it is (Compact 0, chosen on 2026-12-02), with the same 5% tint as the default row."
+    },
+    {
+      "id": "questions",
+      "x": 940,
+      "y": 2000,
+      "w": 390,
+      "text": "DECIDED ON 2026-12-02.\n1. Compact is today's row, unchanged but for the tint.\n2. A line with no comments shows the glyph and no number.\n3. Not today on a bought row removes the buy and marks the row skipped. They had none on a bought row removes the buy and marks it not available.\n4. The pressed Bought has the 10% success fill over the 5% row, as the pressed Not today has the 10% amber."
+    }
+  ]
+}
