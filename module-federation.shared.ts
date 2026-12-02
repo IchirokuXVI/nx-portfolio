@@ -73,41 +73,39 @@ import type { ModuleFederationConfig } from '@nx/module-federation';
  * code, not two locales. That closes a standing hazard rather than opening a case for
  * strictness.
  */
-const SINGLETON_LIBRARIES = ['@portfolio/localization/rokutranslator'];
+const SINGLETON_LIBRARIES = [
+  '@portfolio/localization/rokutranslator',
+  '@portfolio/localization/rokutranslator-angular',
+];
 
 /**
- * `@portfolio/localization/rokutranslator-angular` is **not** on that list, and the
- * omission cost enough to establish that it is worth writing down.
+ * ## Why the Angular wrapper is on the list, and why it was not before
  *
- * It looks like it belongs. It contributes `RokuLocaleStore`, which is
- * `providedIn: 'root'`, so a duplicated copy is a second class, a second DI token and a
- * second instance in the shell's root injector. It is also genuinely passed to this
- * callback, so adding it appears to work.
+ * `@portfolio/localization/rokutranslator-angular` is **load bearing**, unlike the core.
+ * Its classes are DI tokens: `RokuTranslatorService`, `RokuLocaleStore`,
+ * `ROKU_TRANSLATOR`. An app provides them, and every component that reads a translation
+ * injects them by class. Two copies of the module are two different classes, and a
+ * lookup with the wrong one is `NG0201`, not a stale string.
  *
- * It does not work. Nx passes it under the name `localization/rokutranslator-angular`,
- * its **Nx project name**, while the core arrives under its tsconfig path alias. Webpack
- * matches a shared module by the request string an `import` actually writes, and nothing
- * imports `localization/rokutranslator-angular`: every import says
- * `@portfolio/localization/rokutranslator-angular`. So an entry under that name is never
- * consulted. Confirmed from the built output rather than reasoned about. With
- * `singleton: true` set on it, no app's `mf-manifest.json` listed it under `shared`,
- * while the core appears in all six with a chunk of its own.
+ * That bites through the *other* shared libraries. Nx shares every workspace library,
+ * so a remote can be handed another container's copy of `@portfolio/shared/ui`, and
+ * that copy imports its own container's copy of this wrapper. The shared 404 page asked
+ * for odontogram's `RokuTranslatorService` inside landingV2, which had provided its own.
+ * While the wrapper was not shared, the 404 page could only work by providing a
+ * translator of its own, which is why it never followed the app's language.
  *
- * Listing it would therefore have been a second rule that silently does nothing, which
- * is precisely the bug this file exists to correct, so it is left out rather than left
- * in looking reassuring. Sharing it for real needs `additionalShared` keyed by the
- * import path, which is the supported route for something Nx did not discover under the
- * name its callers use.
+ * It was not shared because its `project.json` said `"sourceRoot": "/libs/..."`, with a
+ * leading slash. Nx finds a library's alias by matching `tsconfig.base.json` paths
+ * against the source root (`getLibraryImportPath` in `@nx/module-federation`), found
+ * none, and fell back to the project name `localization/rokutranslator-angular`, which
+ * no import writes. A rule under that name was silently never applied. With the source
+ * root corrected the wrapper arrives here under its alias like any other library, and
+ * this entry makes it one copy for the whole page.
  *
- * Not sharing it is survivable, and the reason has changed. It used to survive because
- * every duplicated copy of `RokuLocaleStore` subscribed to the same shared core, so the
- * copies stayed in step. That reason expired with plan 0005 D5: the store is no longer
- * `providedIn: 'root'`, it is provided by `provideRokuTranslator` next to the translator
- * it watches, and each app has exactly one of each. A duplicated class is now simply a
- * duplicated class, with no instance anybody resolves twice.
- *
- * The standing caveat holds: this library still carries no module level state, and if it
- * ever grows some it needs the `additionalShared` treatment before it does.
+ * A singleton is safe because the module still holds no state: each app calls
+ * `provideRokuTranslator` and gets its own translator and store (plan 0005 D5). Sharing
+ * shares the classes, never an instance. If it ever grows module level state, that
+ * state becomes shared across apps, and it must not.
  */
 export const sharedSingletons: ModuleFederationConfig['shared'] = (
   lib,

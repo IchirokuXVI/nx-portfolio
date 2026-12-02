@@ -11,6 +11,7 @@ export * from './lib/loading-icon/loading-icon';
 export * from './lib/meta-icon/meta-icon';
 export * from './lib/mute-icon/mute-icon';
 export * from './lib/not-found/not-found';
+export * from './lib/translations';
 export * from './lib/pause-icon/pause-icon';
 export * from './lib/play-icon/play-icon';
 export * from './lib/steam-icon/steam-icon';
