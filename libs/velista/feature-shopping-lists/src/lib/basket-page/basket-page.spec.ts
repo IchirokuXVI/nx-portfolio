@@ -6230,6 +6230,50 @@ describe("the row's tap and somebody else's buy", () => {
     });
   });
 
+  /**
+   * Velista `0184`, criterion 6: two 750 g packs on a line that asked a kilo are
+   * one buy of 1500, of which 1000 met the ask. The tick takes the whole buy
+   * back; the server gives the line back only what met the ask (backend `0274`).
+   * Nothing here reads the ask as a ceiling.
+   */
+  it('takes the whole buy back when it went above the ask (velista 0184)', async () => {
+    const { fixture, store } = await render({
+      lines: [
+        line('Bananas', {
+          unit: 'GRAM',
+          left: 0,
+          bought: 1500,
+          asked: 1000,
+          state: 'DONE',
+          touchedBy: 'p-me',
+          entries: [
+            entry('l-a', 'row-Bananas', 0, {
+              unit: 'GRAM',
+              bought: 1500,
+              asked: 1000,
+              state: 'DONE',
+              act: {
+                participantId: 'p-me',
+                at: '2026-12-02T10:00:00Z',
+                outcome: 'BOUGHT',
+              },
+            }),
+          ],
+        }),
+      ],
+      me,
+    });
+
+    row(fixture).revert.emit();
+    await settleWrites(fixture);
+
+    expect(store.revert.mock.calls[0][1]).toEqual({
+      target: 'UNITS',
+      units: 1500,
+      from: 1500,
+    });
+  });
+
   it('opens the sheet when the newest units are somebody else', async () => {
     const { fixture, store } = await render({
       lines: [shared('p-me', 'p-other')],

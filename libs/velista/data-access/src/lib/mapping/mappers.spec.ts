@@ -1858,6 +1858,68 @@ describe('toLineSettlement, what one unit cost (velista 0095, section 7)', () =>
   });
 });
 
+describe('toLineSettlement, what the till charged (velista 0184, criterion 1)', () => {
+  const RAW = {
+    id: 'st-1',
+    lineId: 'l-1',
+    listId: 'list-1',
+    itemId: 'item-pack',
+    outcome: 'BOUGHT',
+    quantity: 1500,
+    unit: 'GRAM',
+    applied: 1000,
+    estimated: false,
+    settledByUserId: null,
+    settledAt: '2026-12-02T10:00:00.000Z',
+    revertedAt: null,
+    pricePaidCents: 139,
+    paidFor: 750,
+    pricePaidCurrency: 'EUR',
+  };
+
+  it('maps paidFor and applied off the wire', () => {
+    expect(toLineSettlement(RAW)).toMatchObject({
+      quantity: 1500,
+      applied: 1000,
+      paidFor: 750,
+      unitPriceCents: 139,
+      estimated: false,
+    });
+  });
+
+  it("reads a missing paidFor as the unit's default, so an old row costs what it did", () => {
+    const { paidFor: _weighed, ...grams } = RAW;
+    expect(toLineSettlement(grams)?.paidFor).toBe(1000);
+    expect(
+      toLineSettlement({ ...grams, unit: 'UNIT', quantity: 3 })?.paidFor
+    ).toBe(1);
+    expect(toLineSettlement({ ...grams, unit: 'MILLILITER' })?.paidFor).toBe(
+      1000
+    );
+  });
+
+  it('refuses a paidFor no spend can divide by', () => {
+    for (const paidFor of [0, -750, 1.5, '750', null, Number.NaN]) {
+      expect(toLineSettlement({ ...RAW, paidFor })?.paidFor).toBe(1000);
+    }
+  });
+
+  it('reads a missing applied as the whole buy, and never more than it', () => {
+    const { applied: _met, ...old } = RAW;
+    expect(toLineSettlement(old)?.applied).toBe(1500);
+    expect(toLineSettlement({ ...RAW, applied: 'all' })?.applied).toBe(1500);
+    expect(toLineSettlement({ ...RAW, applied: 2000 })?.applied).toBe(1500);
+    expect(
+      toLineSettlement({
+        ...RAW,
+        outcome: 'NOT_AVAILABLE',
+        quantity: 0,
+        applied: 0,
+      })?.applied
+    ).toBe(0);
+  });
+});
+
 /** `GET /v1/items/:id/list-lines` (backend `0196`, section 3). */
 describe('toItemLists', () => {
   const WEEKLY = {

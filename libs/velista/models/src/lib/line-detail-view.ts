@@ -3,6 +3,12 @@ import type { LineProductPriceKind } from './line-products';
 import { isMeasured, type LineUnit } from './line-unit';
 import type { LineIndicator } from './list-view';
 import { formatMinorMoney } from './purchases';
+import {
+  defaultPaidFor,
+  settlementOver,
+  settlementPerKilo,
+  settlementSpend,
+} from './settlement-spend';
 import type { PriceWords } from './sold-as';
 
 /**
@@ -107,8 +113,9 @@ export interface SettlementRowVm {
    */
   readonly reverted: boolean;
   /**
-   * What the purchase cost, unit price times quantity, formatted in the reader's
-   * locale (velista `0095`, section 7). Null on a row with no price and on every row
+   * What the purchase cost, the price of one times how many of that one were
+   * bought (backend `0259`), formatted in the reader's locale (velista `0095`,
+   * section 7). Null on a row with no price and on every row
    * that is not `BOUGHT`.
    */
   readonly price: string | null;
@@ -120,11 +127,21 @@ export interface SettlementRowVm {
   /**
    * One unit's price, formatted, for the accessible "3 at 1,15 € each". Null when the
    * row bought one unit or has no price. For a weight or a volume it is the price of
-   * a kilo or a litre, and {@link unitPricePer} names which.
+   * a kilo or a litre it paid (`settlementPerKilo`), and {@link unitPricePer} names
+   * which: the reminder drawn under the money (velista `0184`).
    */
   readonly unitPrice: string | null;
   /** What {@link unitPrice} is per for a weight or a volume, or null for a count. */
   readonly unitPricePer: 'KILOGRAM' | 'LITER' | null;
+  /**
+   * How much of {@link quantity} was bought above what the line asked (backend
+   * `0274`, velista `0184`), in {@link unit}: `quantity - applied` as it stands
+   * now. Zero for a row that bought no more than asked and for every row that is
+   * not `BOUGHT`.
+   */
+  readonly over: number;
+  /** {@link over} as a sentence says it ("500 g"), or null at zero. */
+  readonly overAmount: string | null;
 }
 
 /** One product on a line, as a removable chip. */
@@ -514,9 +531,13 @@ export function toSettlementRow(
     readonly settledAt: Date;
     /** When it was taken back, if it was. Absent for a caller that cannot revert. */
     readonly revertedAt?: Date | null;
-    /** One unit's price and its currency. Absent for a caller that has none. */
+    /** The price of one and its currency. Absent for a caller that has none. */
     readonly unitPriceCents?: number | null;
     readonly currency?: string | null;
+    /** What one price buys (backend `0259`). Absent reads the unit's default. */
+    readonly paidFor?: number;
+    /** What met the ask (backend `0274`). Absent reads the whole quantity. */
+    readonly applied?: number;
   },
   input: {
     nameOf: (userId: string) => string | null;
@@ -537,16 +558,21 @@ export function toSettlementRow(
     settlement.outcome === 'BOUGHT' && cents !== null && currency !== null;
   const unit = settlement.unit ?? 'UNIT';
   const measured = isMeasured(unit);
-  // A weight or a volume is priced per kilo or litre (backend `0246` M7), so the
-  // amount is that price times the grams over a thousand, rounded once.
+  // The price of one times how many of that one were bought, rounded once
+  // (backend `0259`, section 1): two 750 g packs at 1,39 cost 2,78, not 1,5
+  // kilos at 1,39.
+  const paidFor = settlement.paidFor ?? defaultPaidFor(unit);
   const spentCents =
     cents === null
       ? null
-      : measured
-        ? Math.floor(
-            Number(((cents * settlement.quantity) / 1000).toFixed(6)) + 0.5
-          )
-        : cents * settlement.quantity;
+      : settlementSpend(cents, settlement.quantity, paidFor);
+  const over =
+    settlement.outcome === 'BOUGHT'
+      ? settlementOver(
+          settlement.quantity,
+          settlement.applied ?? settlement.quantity
+        )
+      : 0;
 
   return {
     id: settlement.id,
@@ -570,11 +596,24 @@ export function toSettlementRow(
       priced && spentCents !== null
         ? formatMinorMoney(spentCents, currency, input.locale)
         : null,
-    estimated: settlement.estimated ?? measured,
-    unitPrice:
-      priced && (measured || settlement.quantity > 1)
-        ? formatMinorMoney(cents, currency, input.locale)
-        : null,
+    // The server's own mark (backend `0259` M3): whole packs of a sized pack are
+    // exact, a loose product is not. Absent is exact, as on the wire.
+    estimated: settlement.estimated ?? false,
+    // A weight's reminder is the price of a kilo or a litre it paid, drawn under
+    // the money and never as it (velista `0184`, section 2).
+    unitPrice: !priced
+      ? null
+      : measured
+        ? formatMinorMoney(
+            settlementPerKilo(cents, paidFor),
+            currency,
+            input.locale
+          )
+        : settlement.quantity > 1
+          ? formatMinorMoney(cents, currency, input.locale)
+          : null,
     unitPricePer: !measured ? null : unit === 'GRAM' ? 'KILOGRAM' : 'LITER',
+    over,
+    overAmount: over > 0 ? input.formatAmount(over, unit) : null,
   };
 }
