@@ -179,6 +179,12 @@
       "matchManagers": ["pip_requirements"],
       "matchPackageNames": ["fastapi", "starlette"],
       "groupName": "fastapi and starlette"
+    },
+    {
+      "description": "httpx2 names one httpcore2 release exactly, so a branch for either one fails pip check in the transcriber image. httpx and httpcore, the test stage's pins, move with them",
+      "matchManagers": ["pip_requirements"],
+      "matchPackageNames": ["httpx2", "httpcore2", "httpx", "httpcore"],
+      "groupName": "httpx"
     }
   ]
 }
