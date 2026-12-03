@@ -808,25 +808,53 @@ describe('BasketRow: the second line (velista 0211, target state 4)', () => {
   });
 
   it('keeps the progress in the row’s name when the buyer sentence has no "of"', async () => {
-    const skipped = row({
+    const done = row({
       left: 0,
       bought: 3,
-      state: 'SKIPPED',
+      state: 'DONE',
       entries: [
         entry('l-1', 'list-a', {
           left: 0,
           bought: 3,
-          state: 'SKIPPED',
+          state: 'DONE',
           act: bought(ANA),
         }),
       ],
     });
-    const fixture = await render(skipped, { echoValues: true });
+    const fixture = await render(done, { echoValues: true });
+
+    expect(status(fixture)).toContain('basket.touched.got(name=Ana)');
+    expect(status(fixture)).not.toContain('asked=');
+    expect(label(fixture)).toContain('basket.row.boughtOf(bought=3|asked=3)');
+  });
+
+  it('keeps the over buy in the row’s name when another list still asks', async () => {
+    // List A asked 3 and was bought 4; list B asks 3 and holds none. The row
+    // reads 4 of 6, and only the bare progress says the 1 more.
+    const mixed = row({
+      left: 3,
+      bought: 4,
+      asked: 6,
+      state: 'PARTLY',
+      entries: [
+        entry('l-1', 'list-a', {
+          left: 0,
+          bought: 4,
+          state: 'DONE',
+          act: bought(ANA),
+        }),
+        entry('l-2', 'list-b', { left: 3, bought: 0, state: 'WANTED' }),
+      ],
+    });
+    const fixture = await render(mixed, { echoValues: true });
 
     expect(status(fixture)).toContain(
-      'basket.touched.gotSome(name=Ana|count=3)'
+      'basket.touched.gotSome(name=Ana|count=4)'
     );
-    expect(status(fixture)).not.toContain('asked=');
+    expect(status(fixture)).not.toContain('asked=6');
+    expect(label(fixture)).toContain(
+      'basket.row.boughtOfOver(bought=4|asked=6|over=1)'
+    );
   });
 
   it('keeps the progress in the row’s name on a list bought above its ask', async () => {

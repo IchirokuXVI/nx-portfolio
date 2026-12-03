@@ -334,6 +334,7 @@ export function buyerLine(
           bought: entry.bought,
           asked: entry.asked,
           left: entry.left,
+          unit: entry.unit,
           touchedBy: entry.act?.participantId ?? null,
           entries: [entry],
         };
@@ -375,8 +376,14 @@ export function buyerLine(
   }
   // A row that is not done but asks nothing, or holds all it asks or more
   // (skipped after buys, or one list bought above its ask): "Got 2 of 0" and
-  // "Got 3 of 3" would mislead, so the line says only what was got.
-  if (row.asked <= 0 || row.bought >= row.asked) {
+  // "Got 3 of 3" would mislead, so the line says only what was got. So does a
+  // row where one list was bought above its ask while another still asks:
+  // "Ana got 4 of 6" would hide the 1 more, which only the bare progress says.
+  if (
+    row.asked <= 0 ||
+    row.bought >= row.asked ||
+    rowBoughtOver({ entries: row.entries ?? [] }) > 0
+  ) {
     return {
       saysProgress: false,
       text:

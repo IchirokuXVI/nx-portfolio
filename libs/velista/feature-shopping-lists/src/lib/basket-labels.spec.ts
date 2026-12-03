@@ -1151,7 +1151,15 @@ describe('buyerCaption', () => {
         left: asked - bought,
         asked,
         ...(unit ? { unit } : {}),
-        entries: [entry('list-a', { bought, act: act(alice.id, 'BOUGHT') })],
+        entries: [
+          entry('list-a', {
+            bought,
+            left: asked - bought,
+            asked,
+            ...(unit ? { unit } : {}),
+            act: act(alice.id, 'BOUGHT'),
+          }),
+        ],
       });
 
       expect(
@@ -1209,6 +1217,30 @@ describe('buyerCaption', () => {
     it('keeps the row’s totals with no entry', () => {
       expect(buyerCaption(both, people, translator, 'en', null)).toBe(
         'basket.defaultRow.gotCountOf:{"count":4,"bought":"4","asked":"6"}'
+      );
+    });
+
+    it('says the entry’s figures in the entry’s own unit', () => {
+      const weighed = entry('list-b', {
+        state: 'PARTLY',
+        unit: 'GRAM',
+        bought: 1500,
+        asked: 3000,
+        left: 1500,
+        act: act(dana.id, 'BOUGHT'),
+      });
+      expect(
+        buyerCaption(
+          row({ ...both, unit: 'UNIT', entries: [listA, weighed] }),
+          people,
+          translator,
+          'en',
+          null,
+          null,
+          weighed
+        )
+      ).toBe(
+        'basket.defaultRow.gotSomeOf:{"name":"Dana","bought":"1.5 kg","asked":"3 kg"}'
       );
     });
 
@@ -1290,6 +1322,53 @@ describe('buyerCaption', () => {
       expect(line).toEqual({
         text: `basket.touched.gotSome:{"name":"Alice","count":"${over.bought}"}`,
         saysProgress: false,
+      });
+    });
+
+    /**
+     * List A asked 3 and was bought 4; list B asks 3 and holds none. The row's
+     * totals, 4 of 6, read as progress, but "Ana got 4 of 6" would hide the 1
+     * more that only the bare progress says.
+     */
+    describe('with one list bought above its ask while another still asks', () => {
+      const overA = entry('list-a', {
+        state: 'DONE',
+        bought: 4,
+        asked: 3,
+        left: 0,
+        act: act(alice.id, 'BOUGHT'),
+      });
+      const askingB = entry('list-b', { state: 'WANTED', bought: 0, left: 3 });
+      const mixed = row({
+        state: 'PARTLY',
+        bought: 4,
+        asked: 6,
+        left: 3,
+        entries: [overA, askingB],
+      });
+
+      it('names the buyer with no "of" and leaves the progress to the row', () => {
+        expect(buyerLine(mixed, people, translator, 'en', null)).toEqual({
+          text: 'basket.touched.gotSome:{"name":"Alice","count":"4"}',
+          saysProgress: false,
+        });
+      });
+
+      it('says no "of" for the list bought above its ask under its heading', () => {
+        expect(
+          buyerLine(
+            row({ ...mixed, state: 'PARTLY' }),
+            people,
+            translator,
+            'en',
+            null,
+            null,
+            { ...overA, state: 'PARTLY' }
+          )
+        ).toEqual({
+          text: 'basket.touched.gotSome:{"name":"Alice","count":"4"}',
+          saysProgress: false,
+        });
       });
     });
 
