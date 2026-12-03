@@ -110,11 +110,59 @@ export function amountField(
 }
 
 /**
- * The amount cell of a basket row (velista `0190`): a button that opens the
- * row's settle sheet, named "Amount of <name>: <amount>".
+ * The amount of a basket row. On the default row (velista `0211`) it is text at
+ * the top of the right column, hidden from a screen reader because the row's
+ * label says it; on the compact row (velista `0190`) a button that opens the
+ * row's settle sheet, named "Amount of <name>: <amount>". Both draw the figure in
+ * `.number` and `.symbol`, which is what a spec reads.
  */
 export function amountCell(row: Locator): Locator {
-  return row.getByRole('button', { name: /^Amount of / });
+  return row
+    .locator('.amount-text')
+    .or(row.getByRole('button', { name: /^Amount of / }));
+}
+
+/**
+ * The control that buys the whole row: Bought on the default row's bar (velista
+ * `0211`), the status circle on the compact row.
+ */
+export function gotButton(row: Locator, name: string): Locator {
+  return row
+    .getByRole('button', { name: `Bought, ${name}`, exact: true })
+    .or(row.getByRole('button', { name: `Mark ${name} as got`, exact: true }));
+}
+
+/**
+ * The same control once the person bought the row, which takes the buy back:
+ * "Bought, <name>. Take my buy back" on the bar, the tick on the compact row.
+ */
+export function undoGotButton(row: Locator, name: string): Locator {
+  return row
+    .getByRole('button', {
+      name: `Bought, ${name}. Take my buy back`,
+      exact: true,
+    })
+    .or(
+      row.getByRole('button', { name: `${name} is got. Undo it`, exact: true })
+    );
+}
+
+/**
+ * Choose the basket's view from its tools row (velista `0202`). The suite runs in
+ * Default, the view a new device starts in; a case that runs in Compact says so.
+ */
+export async function chooseBasketView(
+  page: Page,
+  view: 'Default' | 'Compact'
+): Promise<void> {
+  await page
+    .locator('lib-list-tools')
+    .getByRole('button', { name: 'View', exact: true })
+    .click();
+  await page
+    .getByRole('menuitemradio', { name: new RegExp(`^${view}`) })
+    .click();
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0);
 }
 
 /**
@@ -171,12 +219,19 @@ export async function pressBasketMenuRow(
     .click();
 }
 
-/** Open a basket row's settle sheet by pressing the row itself. */
+/**
+ * Open a basket row's settle sheet: the pencil "Edit <name>" of the default row
+ * (velista `0211`), or a press on the compact row itself.
+ */
 export async function openSettleSheet(
   page: Page,
   name: string
 ): Promise<Locator> {
-  await row(page, name).locator('button.body').click();
+  const held = row(page, name);
+  await held
+    .getByRole('button', { name: `Edit ${name}`, exact: true })
+    .or(held.locator('button.body'))
+    .click();
   await expect(page).toHaveURL(/\/sheet\/rows\/[0-9a-f-]{36}\/settle$/);
   const dialog = sheet(page, name);
   await expect(dialog).toBeVisible();

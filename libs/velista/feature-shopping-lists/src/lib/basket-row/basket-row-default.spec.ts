@@ -1,0 +1,721 @@
+import { signal } from '@angular/core';
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import {
+  RokuLocaleStore,
+  RokuTranslatorTestingModule,
+} from '@portfolio/localization/rokutranslator-angular';
+import type {
+  BasketListRef,
+  BasketParticipant,
+  BasketPriceScope,
+  BasketProduct,
+  BasketRow,
+  BasketRowEntry,
+  ListRowLayout,
+  ProductOffer,
+} from '@portfolio/velista/models';
+import { provideVelistaTesting } from '@portfolio/velista/platform';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
+import { BasketRow as BasketRowComponent } from './basket-row';
+
+/**
+ * The default row and its bar (velista `0211`, section 3, specs 1 to 3, 5 to 8 and
+ * 11 to 13). The testing translator echoes keys, so names are asserted by key.
+ */
+
+const ME = 'p-me';
+const ANA = 'p-ana';
+
+function entry(
+  lineId: string,
+  listId: string | null,
+  over: Partial<BasketRowEntry> = {}
+): BasketRowEntry {
+  return {
+    lineId,
+    listId,
+    act: null,
+    left: 3,
+    bought: 0,
+    asked: 3,
+    boughtElsewhere: 0,
+    state: 'WANTED',
+    awaitingApproval: false,
+    demandEditable: true,
+    version: 1,
+    commentCount: null,
+    commentListId: null,
+    preferredSupermarketId: null,
+    canChooseSupermarket: true,
+    ...over,
+  } as BasketRowEntry;
+}
+
+function row(over: Partial<BasketRow> = {}): BasketRow {
+  return {
+    rowKey: 'r-1',
+    content: 'Yogurt',
+    left: 3,
+    bought: 0,
+    asked: 3,
+    boughtElsewhere: 0,
+    state: 'WANTED',
+    note: null,
+    noteAt: null,
+    mark: null,
+    awaitingApproval: false,
+    productId: 'p-yogurt',
+    touchedBy: null,
+    touchedAt: null,
+    usual: null,
+    entries: [entry('l-1', 'list-a')],
+    ...over,
+  };
+}
+
+/** Bought out by one person, whose act stands on the entry. */
+function boughtBy(who: string, over: Partial<BasketRow> = {}): BasketRow {
+  return row({
+    left: 0,
+    bought: 3,
+    state: 'DONE',
+    touchedBy: who,
+    entries: [
+      entry('l-1', 'list-a', {
+        left: 0,
+        bought: 3,
+        state: 'DONE',
+        act: {
+          participantId: who,
+          outcome: 'BOUGHT',
+          at: '2026-12-01T10:00:00Z',
+        } as BasketRowEntry['act'],
+      }),
+    ],
+    ...over,
+  });
+}
+
+const offer = (scope: string, price: number | null): ProductOffer => ({
+  price,
+  currency: 'EUR',
+  unitPrice: null,
+  unitPriceLabel: null,
+  comparablePrice: null,
+  comparableBasis: null,
+  observedAt: null,
+  sourceKind: 'OFFICIAL_WEB',
+  stale: false,
+  priceScopeId: scope,
+  piecePrice: null,
+});
+
+function scope(id: string, chain: string, name: string): BasketPriceScope {
+  return {
+    priceScopeId: id,
+    supermarketId: chain,
+    logoUrl: null,
+    supermarketName: { en: name, es: name },
+    locations: [],
+    quotesBasket: true,
+  };
+}
+
+const SCOPES = new Map<string, BasketPriceScope>([
+  ['s-merca', scope('s-merca', 'chain-merca', 'Mercadona')],
+  ['s-jamon', scope('s-jamon', 'chain-jamon', 'El Jamon')],
+  ['s-deza', scope('s-deza', 'chain-deza', 'Deza')],
+]);
+
+function yogurt(): BasketProduct {
+  const offers = [
+    offer('s-merca', 2.95),
+    offer('s-jamon', 3.99),
+    offer('s-deza', null),
+  ];
+  return {
+    id: 'p-yogurt',
+    name: { en: 'Yogurt', es: 'Yogur' },
+    brand: null,
+    imageUrl: null,
+    productGroupId: null,
+    size: null,
+    unit: null,
+    approxWeight: null,
+    quantityStep: null,
+    packCount: null,
+    pieceCount: null,
+    offer: offers[0],
+    offers,
+    atShop: null,
+    categories: [],
+    sectionIds: null,
+  };
+}
+
+function person(id: string, displayName: string): BasketParticipant {
+  return {
+    id,
+    kind: 'MEMBER',
+    displayName,
+    guestNumber: null,
+    userId: id,
+  } as BasketParticipant;
+}
+
+async function render(
+  model: BasketRow,
+  options: {
+    layout?: ListRowLayout;
+    busy?: boolean;
+    finished?: boolean;
+    guest?: boolean;
+    products?: boolean;
+    supermarketNotice?: unknown;
+  } = {}
+): Promise<ComponentFixture<BasketRowComponent>> {
+  TestBed.resetTestingModule();
+  await TestBed.configureTestingModule({
+    imports: [BasketRowComponent, RokuTranslatorTestingModule.forTesting()],
+    providers: [
+      provideVelistaTesting({ basePath: '/velista' }),
+      { provide: RokuLocaleStore, useValue: { locale: signal('en') } },
+    ],
+  }).compileComponents();
+
+  const fixture = TestBed.createComponent(BasketRowComponent);
+  const set = (name: string, value: unknown) =>
+    fixture.componentRef.setInput(name, value);
+  set('row', model);
+  set('layout', options.layout ?? 'default');
+  set(
+    'people',
+    new Map([
+      [ME, person(ME, 'Me')],
+      [ANA, person(ANA, 'Ana')],
+    ])
+  );
+  set(
+    'products',
+    options.products === false ? new Map() : new Map([['p-yogurt', yogurt()]])
+  );
+  set(
+    'lists',
+    new Map<string, BasketListRef>([
+      [
+        'list-a',
+        { listId: 'list-a', name: 'Weekly', zoneId: 'z', zoneName: 'Home' },
+      ],
+    ])
+  );
+  set('scopes', SCOPES);
+  set('meId', ME);
+  set('busy', options.busy ?? false);
+  set('finished', options.finished ?? false);
+  set('guest', options.guest ?? false);
+  set('supermarketNotice', options.supermarketNotice ?? null);
+  fixture.detectChanges();
+  return fixture;
+}
+
+const host = (fixture: ComponentFixture<BasketRowComponent>) =>
+  fixture.nativeElement as HTMLElement;
+
+function part(
+  fixture: ComponentFixture<BasketRowComponent>,
+  which: 'bought' | 'second' | 'comments'
+): HTMLButtonElement {
+  const found = host(fixture).querySelector<HTMLButtonElement>(
+    `.part-${which}`
+  );
+  if (found === null) {
+    throw new Error(`no ${which} part`);
+  }
+  return found;
+}
+
+/** Every event the row emitted, by name. */
+function listen(fixture: ComponentFixture<BasketRowComponent>): string[] {
+  const heard: string[] = [];
+  const row = fixture.componentInstance;
+  row.settle.subscribe(() => heard.push('settle'));
+  row.revert.subscribe(() => heard.push('revert'));
+  row.open.subscribe(() => heard.push('open'));
+  row.skip.subscribe(() => heard.push('skip'));
+  row.unskip.subscribe(() => heard.push('unskip'));
+  row.skipOverBuy.subscribe((units) => heard.push(`skipOverBuy:${units}`));
+  row.openComments.subscribe(() => heard.push('comments'));
+  row.chooseSupermarket.subscribe((id) => heard.push(`choose:${id}`));
+  row.undoSupermarket.subscribe((undo) =>
+    heard.push(`undo:${undo.supermarketId}:${undo.lineIds.join(',')}`)
+  );
+  return heard;
+}
+
+afterEach(() => {
+  document
+    .querySelectorAll('.cdk-overlay-container')
+    .forEach((node) => node.remove());
+});
+
+describe('BasketRow: the two views (velista 0211, specs 1 and 2)', () => {
+  it('draws today’s row in compact: the circle, no bar, and the body opens the sheet', async () => {
+    const fixture = await render(row(), { layout: 'compact' });
+    const heard = listen(fixture);
+
+    expect(host(fixture).querySelector('button.status')).not.toBeNull();
+    expect(host(fixture).querySelector('.bar')).toBeNull();
+    host(fixture).querySelector<HTMLButtonElement>('button.body')?.click();
+    expect(heard).toEqual(['open']);
+  });
+
+  it('draws the block, the amount as text, the pencil and the bar in default, and no circle', async () => {
+    const fixture = await render(row());
+    const heard = listen(fixture);
+    const block = host(fixture).querySelector('.block');
+
+    expect(host(fixture).querySelector('button.status')).toBeNull();
+    expect(host(fixture).querySelector('button.amount')).toBeNull();
+    expect(host(fixture).querySelector('.amount-text')).not.toBeNull();
+    expect(host(fixture).querySelectorAll('.bar .part')).toHaveLength(3);
+    expect(block?.getAttribute('role')).toBe('group');
+    expect(block?.getAttribute('aria-label')).toContain('Yogurt');
+
+    host(fixture).querySelector<HTMLElement>('.content')?.click();
+    expect(heard).toEqual([]);
+
+    const pencil = host(fixture).querySelector<HTMLButtonElement>('.pencil');
+    expect(pencil?.getAttribute('aria-label')).toBe('basket.defaultRow.edit');
+    pencil?.click();
+    expect(heard).toEqual(['open']);
+  });
+
+  it('keeps the list names before the status on the second line', async () => {
+    const fixture = await render(row({ state: 'SKIPPED' }));
+    const facts = host(fixture).querySelector('.facts');
+
+    expect(facts?.firstElementChild?.className).toContain('facts-lists');
+    expect(facts?.lastElementChild?.className).toContain('facts-status');
+  });
+
+  it('keeps the third line on a row with no product, at the price line’s height', async () => {
+    const fixture = await render(row({ productId: null }), {
+      products: false,
+    });
+    const line = host(fixture).querySelector('.price-line');
+
+    expect(line).not.toBeNull();
+    expect(line?.children).toHaveLength(0);
+  });
+
+  it('sizes the three lines in the type they hold, so larger text grows them (spec 3)', () => {
+    const scss = readFileSync(resolve(__dirname, 'basket-row.scss'), 'utf8');
+    for (const token of [
+      '--app-basket-row-name-leading',
+      '--app-basket-row-facts-leading',
+      '--app-basket-row-price-leading',
+      '--app-basket-row-bar-height',
+    ]) {
+      expect(scss).toContain(token);
+    }
+    const semantic = readFileSync(
+      resolve(__dirname, '../../../../ui/src/lib/styles/_semantic.scss'),
+      'utf8'
+    );
+    // Ratios and em, never pixels, for the line heights and the bar.
+    expect(semantic).toMatch(/--app-basket-row-name-leading: 1\.5;/);
+    expect(semantic).toMatch(/--app-basket-row-bar-height: calc\(44em/);
+  });
+});
+
+describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () => {
+  it('wanted: Bought buys, Not today skips', async () => {
+    const fixture = await render(row());
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'bought').getAttribute('aria-pressed')).toBe('false');
+    expect(part(fixture, 'second').getAttribute('aria-pressed')).toBe('false');
+    part(fixture, 'bought').click();
+    part(fixture, 'second').click();
+    expect(heard).toEqual(['settle', 'skip']);
+  });
+
+  it('skipped: Not today is pressed with the filled clock and takes the skip back', async () => {
+    const fixture = await render(row({ state: 'SKIPPED' }));
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'second').getAttribute('aria-pressed')).toBe('true');
+    expect(
+      part(fixture, 'second').querySelector('lib-clock-filled-icon')
+    ).not.toBeNull();
+    part(fixture, 'second').click();
+    part(fixture, 'bought').click();
+    expect(heard).toEqual(['unskip', 'settle']);
+  });
+
+  it('bought in part: the half circle, mixed, and a press buys the rest', async () => {
+    const fixture = await render(
+      row({ state: 'PARTLY', bought: 1, left: 2, touchedBy: ANA })
+    );
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'bought').getAttribute('aria-pressed')).toBe('mixed');
+    expect(
+      part(fixture, 'bought').querySelector('lib-half-circle-icon')
+    ).not.toBeNull();
+    expect(part(fixture, 'bought').getAttribute('aria-label')).toBe(
+      'basket.defaultRow.boughtPart'
+    );
+    part(fixture, 'bought').click();
+    part(fixture, 'second').click();
+    expect(heard).toEqual(['settle', 'skip']);
+  });
+
+  it('bought by me: Bought is pressed and takes my buy back; Not today takes it back and skips', async () => {
+    const fixture = await render(boughtBy(ME));
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'bought').getAttribute('aria-pressed')).toBe('true');
+    expect(part(fixture, 'bought').classList).toContain('is-filled');
+    part(fixture, 'bought').click();
+    part(fixture, 'second').click();
+    expect(heard).toEqual(['revert', 'skipOverBuy:3']);
+  });
+
+  it('bought by somebody else: Bought opens the sheet with no aria-pressed, and Not today is off', async () => {
+    const fixture = await render(boughtBy(ANA));
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'bought').hasAttribute('aria-pressed')).toBe(false);
+    expect(part(fixture, 'bought').getAttribute('aria-label')).toBe(
+      'basket.defaultRow.boughtBy'
+    );
+    expect(part(fixture, 'second').getAttribute('aria-disabled')).toBe('true');
+    expect(part(fixture, 'second').getAttribute('aria-label')).toBe(
+      'basket.defaultRow.notTodayOff'
+    );
+    part(fixture, 'second').click();
+    part(fixture, 'bought').click();
+    expect(heard).toEqual(['open']);
+  });
+
+  it('counts a row bought by two people as somebody else’s', async () => {
+    const two = boughtBy(ME, {
+      entries: [
+        entry('l-1', 'list-a', {
+          bought: 2,
+          left: 0,
+          state: 'DONE',
+          act: {
+            participantId: ANA,
+            outcome: 'BOUGHT',
+            at: '2026-12-01T11:00:00Z',
+          } as BasketRowEntry['act'],
+        }),
+        entry('l-2', 'list-a', {
+          bought: 1,
+          left: 0,
+          state: 'DONE',
+          act: {
+            participantId: ME,
+            outcome: 'BOUGHT',
+            at: '2026-12-01T10:00:00Z',
+          } as BasketRowEntry['act'],
+        }),
+      ],
+    });
+    const fixture = await render(two);
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'second').getAttribute('aria-disabled')).toBe('true');
+    part(fixture, 'bought').click();
+    expect(heard).toEqual(['open']);
+  });
+
+  it('they had none: pressed in the second part, a press takes my close back; Bought buys', async () => {
+    const fixture = await render(
+      row({ state: 'NOT_AVAILABLE', touchedBy: ME })
+    );
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'second').classList).toContain('is-none');
+    expect(part(fixture, 'second').getAttribute('aria-pressed')).toBe('true');
+    expect(part(fixture, 'bought').getAttribute('aria-pressed')).toBe('false');
+    part(fixture, 'second').click();
+    part(fixture, 'bought').click();
+    expect(heard).toEqual(['revert', 'settle']);
+  });
+
+  it('they had none, said by somebody else: the part opens the sheet, with no aria-pressed', async () => {
+    const fixture = await render(
+      row({ state: 'NOT_AVAILABLE', touchedBy: ANA })
+    );
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'second').hasAttribute('aria-pressed')).toBe(false);
+    expect(part(fixture, 'second').getAttribute('aria-label')).toBe(
+      'basket.defaultRow.noneBy'
+    );
+    part(fixture, 'second').click();
+    expect(heard).toEqual(['open']);
+  });
+
+  it('a finished trip: static parts that emit nothing; comments and the pencil still open', async () => {
+    const fixture = await render(boughtBy(ME), { finished: true });
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'bought').classList).toContain('is-static');
+    expect(part(fixture, 'bought').hasAttribute('aria-pressed')).toBe(false);
+    part(fixture, 'bought').click();
+    part(fixture, 'second').click();
+    part(fixture, 'comments').click();
+    host(fixture).querySelector<HTMLButtonElement>('.pencil')?.click();
+    expect(heard).toEqual(['comments', 'open']);
+  });
+
+  it('a busy bar is aria-busy, every part aria-disabled, and a press does nothing', async () => {
+    const fixture = await render(row(), { busy: true });
+    const heard = listen(fixture);
+
+    expect(host(fixture).querySelector('.bar')?.getAttribute('aria-busy')).toBe(
+      'true'
+    );
+    expect(part(fixture, 'bought').getAttribute('aria-disabled')).toBe('true');
+    expect(part(fixture, 'bought').disabled).toBe(false);
+    part(fixture, 'bought').click();
+    part(fixture, 'second').click();
+    expect(heard).toEqual([]);
+  });
+});
+
+describe('BasketRow: comments (velista 0211, spec 11)', () => {
+  it('sums the counts that are not null, and opens the comments sheet', async () => {
+    const fixture = await render(
+      row({
+        entries: [
+          entry('l-1', 'list-a', { commentCount: 2 }),
+          entry('l-2', 'list-a', { commentCount: null }),
+          entry('l-3', 'list-a', { commentCount: 1 }),
+        ],
+      })
+    );
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'comments').textContent?.trim()).toBe('3');
+    part(fixture, 'comments').click();
+    expect(heard).toEqual(['comments']);
+  });
+
+  it('draws no number at 0 or when every count is null', async () => {
+    const fixture = await render(
+      row({ entries: [entry('l-1', 'list-a', { commentCount: 0 })] })
+    );
+
+    expect(part(fixture, 'comments').textContent?.trim()).toBe('');
+    expect(part(fixture, 'comments').getAttribute('aria-label')).toBe(
+      'basket.defaultRow.commentsNone'
+    );
+  });
+
+  it('is off for a guest, with its name, and a press does nothing', async () => {
+    const fixture = await render(row(), { guest: true });
+    const heard = listen(fixture);
+
+    expect(part(fixture, 'comments').getAttribute('aria-disabled')).toBe(
+      'true'
+    );
+    expect(part(fixture, 'comments').getAttribute('aria-label')).toBe(
+      'basket.defaultRow.commentsGuest'
+    );
+    part(fixture, 'comments').click();
+    expect(heard).toEqual([]);
+  });
+});
+
+describe('BasketRow: the tint (velista 0211, specs 12 and 13)', () => {
+  for (const layout of ['default', 'compact'] as const) {
+    it(`tints a bought row and a held one, and not a wanted one, in ${layout}`, async () => {
+      const done = await render(boughtBy(ME), { layout });
+      expect(host(done).classList).toContain('is-tint-done');
+
+      for (const state of ['SKIPPED', 'NOT_AVAILABLE', 'PARTLY'] as const) {
+        const held = await render(row({ state }), { layout });
+        expect(host(held).classList).toContain('is-tint-held');
+      }
+
+      const wanted = await render(row(), { layout });
+      expect(host(wanted).classList).not.toContain('is-tint-done');
+      expect(host(wanted).classList).not.toContain('is-tint-held');
+    });
+  }
+
+  it('no longer fades a done row’s caption', () => {
+    const scss = readFileSync(resolve(__dirname, 'basket-row.scss'), 'utf8');
+    expect(scss).not.toMatch(/opacity:\s*0\.7/);
+  });
+});
+
+describe('BasketRow: the price line and its popover (velista 0211, specs 5 to 7)', () => {
+  async function open(model: BasketRow) {
+    const fixture = await render(model);
+    host(fixture).querySelector<HTMLButtonElement>('.price-button')?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const popover = () =>
+    document.querySelector<HTMLElement>('[data-row-prices]');
+
+  it('names the price line whole, as a button that opens a dialog', async () => {
+    const fixture = await render(row());
+    const button = host(fixture).querySelector('.price-button');
+
+    expect(button?.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(button?.getAttribute('aria-expanded')).toBe('false');
+    expect(button?.getAttribute('aria-label')).toContain(
+      'basket.defaultRow.priceLabel'
+    );
+    expect(button?.getAttribute('aria-label')).toContain(
+      'catalog.product.pricesTitle'
+    );
+  });
+
+  it('lists the chains cheapest first, marks the cheapest, and is a choice', async () => {
+    const fixture = await open(row());
+
+    expect(
+      host(fixture)
+        .querySelector('.price-button')
+        ?.getAttribute('aria-expanded')
+    ).toBe('true');
+    const radios = [
+      ...(popover()?.querySelectorAll<HTMLElement>('[role="radio"]') ?? []),
+    ];
+    expect(radios.map((radio) => radio.dataset['chain'])).toEqual([
+      'chain-merca',
+      'chain-jamon',
+      'chain-deza',
+    ]);
+    expect(radios[0].querySelector('.is-cheapest')).not.toBeNull();
+    expect(radios[1].querySelector('.is-cheapest')).toBeNull();
+    expect(radios[2].querySelector('.no-price')).not.toBeNull();
+    expect(popover()?.querySelector('.everyone')).not.toBeNull();
+    expect(document.activeElement).toBe(radios[0]);
+  });
+
+  it('emits a choice, and a clear on the chosen chain', async () => {
+    const chosen = row({
+      entries: [
+        entry('l-1', 'list-a', { preferredSupermarketId: 'chain-jamon' }),
+      ],
+    });
+    const fixture = await open(chosen);
+    const heard = listen(fixture);
+    const selected = popover()?.querySelector<HTMLElement>(
+      '[data-chain="chain-jamon"]'
+    );
+
+    expect(selected?.getAttribute('aria-checked')).toBe('true');
+    expect(selected?.querySelector('.is-selected')).not.toBeNull();
+    expect(document.activeElement).toBe(selected);
+    selected?.click();
+    expect(heard).toEqual(['choose:null']);
+
+    host(fixture).querySelector<HTMLButtonElement>('.price-button')?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    popover()
+      ?.querySelector<HTMLElement>('[data-chain="chain-merca"]')
+      ?.click();
+    expect(heard).toEqual(['choose:null', 'choose:chain-merca']);
+  });
+
+  it('moves between the rows with the arrows, and Escape gives focus back to the price line', async () => {
+    const fixture = await open(row());
+    const radios = [
+      ...(popover()?.querySelectorAll<HTMLElement>('[role="radio"]') ?? []),
+    ];
+    const press = (key: string) =>
+      (document.activeElement as HTMLElement).dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true })
+      );
+
+    press('ArrowDown');
+    expect(document.activeElement).toBe(radios[1]);
+    press('End');
+    expect(document.activeElement).toBe(radios[2]);
+    press('Home');
+    expect(document.activeElement).toBe(radios[0]);
+    press('Escape');
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(
+      host(fixture).querySelector('.price-button')
+    );
+  });
+
+  it('is a plain list with no line under it when any entry may not choose, focused on itself', async () => {
+    await open(
+      row({
+        entries: [
+          entry('l-1', 'list-a'),
+          entry('l-2', 'list-a', { canChooseSupermarket: false }),
+        ],
+      })
+    );
+
+    expect(popover()?.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(popover()?.querySelector('[role="list"]')).not.toBeNull();
+    expect(popover()?.querySelector('.everyone')).toBeNull();
+    expect(document.activeElement).toBe(popover());
+  });
+
+  it('shows "No price at" a preferred chain that lists it without a price', async () => {
+    const fixture = await render(
+      row({
+        entries: [
+          entry('l-1', 'list-a', { preferredSupermarketId: 'chain-deza' }),
+        ],
+      })
+    );
+
+    expect(host(fixture).querySelector('.price-words')?.textContent).toContain(
+      'basket.defaultRow.noPriceAt'
+    );
+  });
+});
+
+describe('BasketRow: the supermarket notice (velista 0211, spec 7)', () => {
+  it('offers Undo with the value and the lines', async () => {
+    const fixture = await render(row(), {
+      supermarketNotice: {
+        key: 'basket.defaultRow.chosen',
+        chain: 'Mercadona',
+        lists: 'Weekly',
+        undo: { supermarketId: null, lineIds: ['l-1'] },
+      },
+    });
+    const heard = listen(fixture);
+
+    host(fixture).querySelector<HTMLButtonElement>('.notice-undo')?.click();
+    expect(heard).toEqual(['undo:null:l-1']);
+  });
+
+  it('has no Undo after a choice on lines that disagreed, nor on a refusal', async () => {
+    for (const key of [
+      'basket.defaultRow.chosen',
+      'basket.defaultRow.locked',
+      'basket.defaultRow.invalid',
+    ]) {
+      const fixture = await render(row(), {
+        supermarketNotice: { key, chain: null, lists: 'Weekly', undo: null },
+      });
+      expect(
+        host(fixture).querySelector('.supermarket-notice')?.textContent
+      ).toContain(key);
+      expect(host(fixture).querySelector('.notice-undo')).toBeNull();
+    }
+  });
+});

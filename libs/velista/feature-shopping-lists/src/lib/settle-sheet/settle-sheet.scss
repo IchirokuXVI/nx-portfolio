@@ -402,3 +402,22 @@
   line-height: var(--app-leading-body);
   color: var(--app-text-secondary);
 }
+
+// The product page, under the title (velista 0211, target state 9): a link in the
+// quiet amber, at a full touch target.
+.product-page {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--app-touch-target);
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--app-action-quiet-fg);
+  text-decoration: underline;
+  text-underline-offset: var(--app-space-hair);
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: var(--app-focus-ring-offset);
+    border-radius: var(--app-radius-sm);
+  }
+}

@@ -20,6 +20,16 @@
     {{ title() }}
   </h2>
 
+  <!--
+    The product page, under the title (velista 0211, target state 9). Not for a
+    guest: every catalog read needs an account.
+  -->
+  @if (pane() === 'settle' ? productPage() : null; as page) {
+    <a [routerLink]="page" class="product-page">{{
+      'basket.defaultRow.productPage' | rokuT
+    }}</a>
+  }
+
   @switch (pane()) {
     <!--
       The whole outstanding amount in one tap, a number in two, and "they had
@@ -160,6 +170,23 @@
         Back on the list (velista 0092, section 3.1), above the buying actions on
         a skipped row, because it is the one thing about the state this row is in.
       -->
+      <!--
+        Change product for every list at once (velista 0211, D3): the default row
+        draws no swap control, so the sheet offers it at its top level.
+      -->
+      @if (canChange()) {
+        <div class="actions">
+          <button
+            (click)="openChange()"
+            [disabled]="busy()"
+            class="secondary"
+            type="button"
+          >
+            {{ 'basket.lists.changeProduct' | rokuT }}
+          </button>
+        </div>
+      }
+
       @if (isSkipped()) {
         <div class="actions">
           <button
@@ -181,6 +208,24 @@
         had none" in the quiet role, because it closes the row without claiming
         anything was bought. "Not today" keeps its place after it.
       -->
+      <!--
+        They had none over the person's own buy (backend 0282): drawn on a row
+        nothing is left of whose every bought unit is the person's, and never
+        over somebody else's buy.
+      -->
+      @if (noneOverBuy()) {
+        <div class="actions">
+          <button
+            (click)="settleNoneOverBuy()"
+            [disabled]="busy()"
+            class="quiet"
+            type="button"
+          >
+            {{ 'basket.settle.none' | rokuT }}
+          </button>
+        </div>
+      }
+
       @if (canSettle()) {
         <!--
           Busy while a stepped amount waits for its save: a press here sends it

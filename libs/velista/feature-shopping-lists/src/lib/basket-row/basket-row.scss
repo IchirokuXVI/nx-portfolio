@@ -4,6 +4,16 @@
   display: block;
 }
 
+// A row that is not wanted is tinted, in both views (velista 0211, target state
+// 10): half a status fill, so a pressed part of the bar still stands out on it.
+:host(.is-tint-done) {
+  background: var(--app-row-done-bg);
+}
+
+:host(.is-tint-held) {
+  background: var(--app-row-held-bg);
+}
+
 // The row is a **container** now and not a control (plan 0052, section 6.2): a
 // button cannot contain a button, and the status control at the leading edge is
 // one. Everything that made this a control — the target, the hover, the focus
@@ -125,16 +135,11 @@
 
 // A finished line is drawn **quietly**, not removed and not struck through: it
 // stays where it is, still tappable, because settling is cumulative and somebody
-// may want to look at what they bought (plan 0043, section 3.2).
-.is-done {
-  .content {
-    color: var(--app-text-muted);
-  }
-
-  .caption,
-  .from {
-    opacity: 0.7;
-  }
+// may want to look at what they bought (plan 0043, section 3.2). The name is
+// muted and the glyph says the rest; the caption keeps its full strength, which
+// a 70% fade took under 3:1 on Day (velista 0211, target state 12).
+.is-done .content {
+  color: var(--app-text-muted);
 }
 
 // The row proper, and the control that opens the sheet. It takes the whole space
@@ -497,4 +502,353 @@
   border-radius: var(--app-radius-sm);
   background: var(--app-action-quiet-bg);
   color: inherit;
+}
+
+// ---------------------------------------------------------------------------
+// The default row (velista 0211, target states 4 to 8), as the boards of
+// `compact-basket-row/` draw it: 12 px above the block, the block, 16 px, the
+// bar inset 12 px on both sides like the photo, 12 px under the bar.
+// ---------------------------------------------------------------------------
+
+.row.is-default {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--app-basket-row-bar-gap);
+  padding: var(--app-basket-row-bar-inset);
+}
+
+// The photo beside the three lines, and the right column beside them. The rows
+// of the grid are the lines' own heights, so a larger text size grows them and
+// the photo stays a minimum.
+.block {
+  display: grid;
+  grid-template-columns: var(--app-basket-row-picture-size) minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: var(--app-space-4);
+  min-block-size: var(--app-basket-row-picture-size);
+}
+
+.picture.is-large {
+  --app-line-picture-size: var(--app-basket-row-picture-size);
+
+  grid-row: 1 / span 2;
+  grid-column: 1;
+  align-self: start;
+  margin-block-start: 0;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  grid-row: 1;
+  grid-column: 2;
+  min-inline-size: 0;
+}
+
+.is-default .content {
+  font-size: var(--app-basket-row-name-size);
+  line-height: var(--app-basket-row-name-leading);
+}
+
+// The list names, then what happened, on one line. The status gives way first;
+// the list names are cut only when they alone do not fit.
+.facts {
+  display: flex;
+  min-inline-size: 0;
+  min-block-size: calc(
+    var(--app-basket-row-facts-leading) * var(--app-basket-row-facts-size)
+  );
+  font-size: var(--app-basket-row-facts-size);
+  line-height: var(--app-basket-row-facts-leading);
+  color: var(--app-text-secondary);
+  white-space: nowrap;
+}
+
+.facts-lists {
+  flex: 0 0 auto;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.facts-status {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.facts-lists + .facts-status::before {
+  content: '\00B7';
+  padding-inline: var(--app-space-2);
+}
+
+// The third line, reserved on a row with no product: its height is the line's
+// own, in the line's type, so it grows with the text as the other two do.
+.price-line {
+  display: flex;
+  grid-row: 2;
+  grid-column: 2;
+  align-items: center;
+  min-inline-size: 0;
+  min-block-size: calc(
+    var(--app-basket-row-price-leading) * var(--app-basket-row-price-size)
+  );
+  font-size: var(--app-basket-row-price-size);
+  line-height: var(--app-basket-row-price-leading);
+  color: var(--app-text-primary);
+}
+
+// Drawn as tall as its line, with a 44 px target reaching above and below it.
+.price-text,
+.price-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block: calc(
+      (
+          var(--app-touch-target) - var(--app-basket-row-price-leading) *
+            var(--app-basket-row-price-size)
+        ) /
+        -2
+    );
+  }
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: var(--app-focus-ring-offset);
+    border-radius: var(--app-radius-sm);
+  }
+}
+
+.price-words {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--app-space-2);
+}
+
+.price-logo {
+  flex: none;
+}
+
+.price-chevron {
+  flex: none;
+  font-size: var(--app-icon-sm);
+  color: var(--app-text-secondary);
+
+  &.is-open {
+    transform: rotate(180deg);
+  }
+}
+
+// The cheaper marks after the price, cut first when the line is short.
+.price-marks {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--app-basket-row-facts-size);
+  color: var(--app-status-attention-fg);
+}
+
+// The amount as text at the top, the pencil at the bottom.
+.side {
+  display: flex;
+  flex-direction: column;
+  grid-row: 1 / span 2;
+  grid-column: 3;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.amount-text {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-block-size: calc(
+    var(--app-basket-row-name-leading) * var(--app-basket-row-name-size)
+  );
+  color: var(--app-text-primary);
+  border-radius: var(--app-radius-md);
+}
+
+.amount-text.took {
+  box-shadow: inset 0 0 0 var(--app-stepper-took-ring) var(--app-action-bg);
+  color: var(--app-action-quiet-fg);
+}
+
+// Its visible box is the column under the amount; its 44 px target reaches 4 px
+// below the block, into the gap above the bar.
+.pencil {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--app-touch-target);
+  block-size: var(--app-touch-target);
+  margin-block-end: calc(
+    var(--app-basket-row-pencil-box) - var(--app-touch-target)
+  );
+  margin-inline-end: calc(
+    (var(--app-touch-target) - var(--app-basket-row-pencil-box)) / -2
+  );
+  padding: 0;
+  border: none;
+  border-radius: var(--app-radius-full);
+  background: transparent;
+  color: var(--app-text-secondary);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--app-surface-raised);
+  }
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: calc(var(--app-focus-ring-offset) * -1);
+  }
+}
+
+.pencil-glyph {
+  font-size: var(--app-icon-md);
+}
+
+// The bar: one bordered container on the raised surface, split into three parts
+// by the same light line as its border.
+.bar {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--app-radius-md);
+  background: var(--app-surface-raised);
+  font-size: var(--app-basket-row-bar-size);
+}
+
+.part {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-3);
+  min-block-size: var(--app-basket-row-bar-height);
+  padding: var(--app-space-2) var(--app-space-4);
+  border: none;
+  background: transparent;
+  color: var(--app-text-primary);
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: calc(var(--app-focus-ring-width) * -1);
+  }
+}
+
+.part + .part {
+  border-inline-start: 1px solid var(--app-border-subtle);
+}
+
+.part-bought {
+  flex: 0 0 auto;
+  min-inline-size: var(--app-basket-row-bought-share);
+}
+
+.part-second {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.part-comments {
+  flex: 0 0 auto;
+}
+
+.part-words {
+  overflow-wrap: anywhere;
+}
+
+.part-glyph {
+  flex: none;
+  font-size: var(--app-icon-md);
+}
+
+.part-glyph.is-bought {
+  color: var(--app-status-success-fg);
+}
+
+.part-glyph.is-partly,
+.part-glyph.is-skip {
+  color: var(--app-action-quiet-fg);
+}
+
+// Pressed: the success fill on Bought, the quiet amber on the second part.
+.part-bought.is-filled {
+  background: var(--app-status-success-bg);
+  color: var(--app-status-success-fg);
+}
+
+.part-second.is-filled {
+  background: var(--app-action-quiet-bg);
+}
+
+// They had none: the red of a shop that had none, on the amber fill.
+.part-second.is-none {
+  color: var(--app-status-danger-fg);
+}
+
+// Off, a finished trip and a busy bar: the muted text and no fill, never the
+// half opacity of a disabled control, so the words stay readable.
+.part.is-off,
+.part.is-static {
+  color: var(--app-text-muted);
+  cursor: default;
+
+  .part-glyph {
+    color: var(--app-text-muted);
+  }
+}
+
+// The supermarket notice and its Undo, in the notice's place under the row.
+.supermarket-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-3);
+}
+
+.notice-undo {
+  @include shared.tap-target;
+
+  padding: 0 var(--app-space-3);
+  border: none;
+  border-radius: var(--app-radius-full);
+  background: transparent;
+  color: var(--app-action-quiet-fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: calc(var(--app-focus-ring-offset) * -1);
+  }
 }

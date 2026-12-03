@@ -954,7 +954,13 @@ describe('SettleSheet: a line with nothing left to settle', () => {
     // raising a finished line's contribution is a correction of the record rather
     // than a purchase. What this assertion is about is the settle targets, so it says
     // so rather than counting every group on the pane.
-    expect(control(fixture, '.actions:not(.lists)')).toBeNull();
+    // The one group left is They had none over the person's own buy (velista
+    // `0211`, target state 9), which takes the buy back and closes the row.
+    const groups = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '.actions:not(.lists)'
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0].textContent).toContain('basket.settle.none');
     expect(control(fixture, '.primary')).toBeNull();
   });
 

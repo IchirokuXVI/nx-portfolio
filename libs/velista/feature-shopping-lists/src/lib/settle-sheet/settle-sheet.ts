@@ -13,7 +13,7 @@ import {
   viewChild,
   type ElementRef,
 } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   RokuLocaleStore,
   RokuTranslatorPipe,
@@ -23,6 +23,7 @@ import {
   BasketStore,
   BasketViewStore,
   GatewayError,
+  GroupMembers,
   ItemNames,
   LINE_SERVICE,
   SessionStore,
@@ -33,10 +34,12 @@ import {
   amountOfOne,
   APP_BASE_PATH,
   basketRowProduct,
+  cheaperForLineInGroup,
   isMeasured,
   LINE_CONTENT_MAX_LENGTH,
   lineAmount,
   lineAmountProductOf,
+  lineMemberOf,
   lineStepOf,
   perKiloPrice,
   priceWordsText,
@@ -51,15 +54,18 @@ import {
   type BasketRowResult,
   type LineUnit,
   type QuantityStep,
+  type RowChain,
   type SettlementOutcome,
   type SettlementRowVm,
 } from '@portfolio/velista/models';
 import {
   formatAmount,
   formatMoney,
+  productPagePath,
   quantityRuns,
   rowKeyOf,
   SheetNavigation,
+  sheetSegments,
   type QuantityRun,
 } from '@portfolio/velista/platform';
 import {
@@ -81,7 +87,11 @@ import {
 } from '../basket-labels';
 import { basketLineStep } from '../basket-line-step';
 import { basketPath, settleSheetPath, shopAskPath } from '../basket-paths';
-import { changeableLineIds } from '../change-sheet/change-targets';
+import { ownBoughtUnits } from '../basket-row/basket-row';
+import {
+  basketGroupScope,
+  changeableLineIds,
+} from '../change-sheet/change-targets';
 import { HeldBuy } from '../held-buy';
 import { RowEntries, type OtherListsState } from '../row-entries/row-entries';
 import { rowListsPath } from '../row-lists-sheet/row-lists-path';
@@ -197,7 +207,14 @@ interface FrozenFailure {
  */
 @Component({
   selector: 'lib-settle-sheet',
-  imports: [CheckIcon, RowEntries, RokuTranslatorPipe, SheetShell, SpinnerIcon],
+  imports: [
+    CheckIcon,
+    RouterLink,
+    RowEntries,
+    RokuTranslatorPipe,
+    SheetShell,
+    SpinnerIcon,
+  ],
   templateUrl: './settle-sheet.html',
   styleUrl: './settle-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -410,6 +427,14 @@ export class SettleSheet {
   protected readonly row = computed<BasketRowModel | null>(() =>
     this._store.rowFor(this._rowKey)
   );
+
+  /** What the price rule reads besides the product (velista `0211`). */
+  private _chain(): RowChain {
+    return {
+      entries: this.row()?.entries ?? [],
+      scopes: this._store.basket()?.scopes,
+    };
+  }
 
   /**
    * Whether this sheet has already left, so it leaves exactly once.
@@ -681,7 +706,7 @@ export class SettleSheet {
     ) {
       return null;
     }
-    const offer = shownOffer(product, this._view.readAtShop());
+    const offer = shownOffer(product, this._view.readAtShop(), this._chain());
     if (offer === null) {
       return null;
     }
@@ -786,7 +811,7 @@ export class SettleSheet {
    */
   private _onePrice(): string | null {
     const product = this._product();
-    const offer = shownOffer(product, this._view.readAtShop());
+    const offer = shownOffer(product, this._view.readAtShop(), this._chain());
     if (product === null || offer === null) {
       return null;
     }
@@ -1098,7 +1123,10 @@ export class SettleSheet {
     }
 
     this._failedOp.set(null);
-    const shop = this._view.settleShop(this._product()).supermarketLocationId;
+    const shop = this._view.settleShop(
+      this._product(),
+      this.row()?.entries
+    ).supermarketLocationId;
     const result = await this._store.buyForList(this._rowKey, {
       targetListId: list.listId,
       lineId: list.lineId,
@@ -1605,7 +1633,7 @@ export class SettleSheet {
     const product = this._product();
     return () => ({
       ...(itemId === null ? {} : { itemId }),
-      ...this._view.settleShop(product),
+      ...this._view.settleShop(product, this.row()?.entries),
     });
   }
 
@@ -1653,6 +1681,116 @@ export class SettleSheet {
   protected readonly canSkip = computed(() => {
     const state = this.row()?.state;
     return !this.basketFinished() && (state === 'WANTED' || state === 'PARTLY');
+  });
+
+  // --- Velista `0211`, target state 9 ----------------------------------------
+
+  /**
+   * Optional, so a sheet mounted without the catalog's group reads (a spec, a
+   * host that never priced groups) draws no Change product rather than failing.
+   */
+  private readonly _groupMembers = inject(GroupMembers, { optional: true });
+
+  /**
+   * Whether They had none is drawn over the person's own buy (backend `0282`):
+   * a bought row with nothing left whose every bought unit is the person's. A
+   * row with somebody else's buy keeps it undrawn, as before.
+   */
+  protected readonly noneOverBuy = computed(() => {
+    const row = this.row();
+    const me = this._store.me()?.id ?? null;
+    return (
+      row !== null &&
+      me !== null &&
+      !this.basketFinished() &&
+      row.state === 'DONE' &&
+      row.left === 0 &&
+      row.bought > 0 &&
+      ownBoughtUnits(row, me) === row.bought
+    );
+  });
+
+  /**
+   * They had none over the person's own buy: the buy is taken back and the row
+   * closed, with the units the sheet saw bought as `bought`. The page says so.
+   */
+  protected async settleNoneOverBuy(): Promise<void> {
+    const row = this.row();
+    if (row === null) {
+      return;
+    }
+    const shop = this._view.shop();
+    const said = this._translator.t(
+      'basket.defaultRow.noneOverBuy',
+      undefined,
+      this._locale()
+    );
+    await this._run(async () => {
+      const result = await this._store.settle(this._rowKey, {
+        outcome: 'NOT_AVAILABLE',
+        from: 0,
+        bought: row.bought,
+        ...(shop === null ? {} : { supermarketLocationId: shop }),
+      });
+      if (result !== null) {
+        this._store.handOver(said);
+      }
+      return result;
+    });
+  }
+
+  /**
+   * Whether "Change product" is drawn at the sheet's top level (velista `0211`,
+   * D3): another product of the row's group is cheaper for what it asks, and the
+   * reader may change the product of one list of the row or more. The page's
+   * own test for the compact swap.
+   */
+  protected readonly canChange = computed(() => {
+    const row = this.row();
+    const product = this._product();
+    const groupId = product?.productGroupId ?? null;
+    if (row === null || product === null || groupId === null) {
+      return false;
+    }
+    const members = this._groupMembers?.membersOf(
+      groupId,
+      basketGroupScope(this._store.basket()?.scopes)
+    );
+    return (
+      members !== null &&
+      members !== undefined &&
+      cheaperForLineInGroup(
+        { quantity: row.asked, unit: row.unit },
+        product.id,
+        lineMemberOf(product),
+        members.map((member) => ({ id: member.id, ...lineMemberOf(member) }))
+      ) &&
+      this.changeable().size > 0
+    );
+  });
+
+  /** The change sheet for every list at once, over this one. */
+  protected openChange(): void {
+    const row = this.row();
+    if (row === null) {
+      return;
+    }
+    void this._router.navigateByUrl(
+      `${basketPath(this._locale(), this._basePath, this._address())}/${sheetSegments(
+        'rows',
+        row.rowKey,
+        'change'
+      ).join('/')}`
+    );
+  }
+
+  /** The product page of the row's product, or null for a guest or no product. */
+  protected readonly productPage = computed(() => {
+    const itemId = this.row()?.productId ?? null;
+    if (itemId === null || this._store.me()?.kind === 'GUEST') {
+      return null;
+    }
+    return productPagePath(this._locale(), this._basePath, itemId);
   });
 
   /** Whether this row is put off for now, which leads the pane with its undo. */

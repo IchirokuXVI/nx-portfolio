@@ -362,6 +362,39 @@ export class ClockIcon {
 }
 
 /**
+ * The clock filled, for a Not today that is pressed (velista `0211`): the press is
+ * told by shape as well as by the fill behind it.
+ */
+@Component({
+  selector: 'lib-clock-filled-icon',
+  template: TEMPLATE,
+  styleUrl: './icon.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ClockFilledIcon {
+  readonly svg = inlineSvg(
+    () =>
+      // @ts-expect-error the `?raw` suffix does not match the ambient `*.svg` decl
+      import('./clock-filled-icon.svg?raw')
+  );
+}
+
+/** Edit, the one way from a basket row to its sheet (velista `0211`). */
+@Component({
+  selector: 'lib-pencil-icon',
+  template: TEMPLATE,
+  styleUrl: './icon.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class PencilIcon {
+  readonly svg = inlineSvg(
+    () =>
+      // @ts-expect-error the `?raw` suffix does not match the ambient `*.svg` decl
+      import('./pencil-icon.svg?raw')
+  );
+}
+
+/**
  * The two glyphs that sit beside a sentence about what just happened: a rejection,
  * and a quiet notice.
  *

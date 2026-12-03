@@ -39,6 +39,7 @@ import {
   expectBasketUrl,
   filterTool,
   generateBasket,
+  gotButton,
   openFilterSheet,
   openListsAndAmounts,
   openSettleSheet,
@@ -48,6 +49,7 @@ import {
   searchBasket,
   sheet,
   signIn,
+  undoGotButton,
 } from './support/app';
 
 /**
@@ -211,33 +213,29 @@ test.describe('one trip, by the owner', () => {
       // A row is one product (velista `0139`), so each row is priced at the shop,
       // then names the list that asks for it. Milk holds Bread too, and counts as
       // Milk because Milk is its favourite.
-      await expect(row(page, 'Bread').locator('.caption-price')).toHaveText(
+      // The default row's price line (velista `0211`) says the price at the
+      // shop, and the second line starts with the list that asks.
+      await expect(row(page, 'Bread').locator('.price-line')).toContainText(
         '€0.95'
       );
-      // The demo world's Milk is a litre with no size, so it is sold by the
-      // litre and its price says so (velista `0179`).
-      await expect(row(page, 'Milk').locator('.caption-price')).toHaveText(
-        '€1.15/ L'
+      await expect(row(page, 'Milk').locator('.price-line')).toContainText(
+        '€1.15'
       );
-      await expect(row(page, 'Milk').locator('.caption-lists')).toHaveText(
+      await expect(row(page, 'Milk').locator('.facts-lists')).toHaveText(
         'Groceries'
       );
     });
 
-    await test.step('5. settle Eggs from its row status control', async () => {
-      await row(page, 'Eggs')
-        .getByRole('button', { name: 'Mark Eggs as got' })
-        .click();
+    await test.step('5. settle Eggs from its Bought part', async () => {
+      await gotButton(row(page, 'Eggs'), 'Eggs').click();
 
-      await expect(
-        row(page, 'Eggs').getByRole('button', { name: 'Eggs is got. Undo it' })
-      ).toBeVisible();
+      await expect(undoGotButton(row(page, 'Eggs'), 'Eggs')).toBeVisible();
       await expect(page.locator('.tools-bar .progress')).toHaveText(
         /1 of 4 got/
       );
     });
 
-    await test.step('6. the settle sheet names the product, its price and the list that asks, and the amount cell opens it', async () => {
+    await test.step('6. the settle sheet names the product, its price and the list that asks, and the row shows its amount', async () => {
       const dialog = await openSettleSheet(page, 'Milk');
       // Under the product: the price of one at the shop, and what is left
       // (velista `0139`, section 3).
@@ -260,23 +258,18 @@ test.describe('one trip, by the owner', () => {
       ).toBeVisible();
       await closeSettleSheet(page, dialog, basketId);
 
-      // The row shows only its amount, and a press on it opens the same sheet
-      // (velista 0190). The amount is changed in the sheet, not on the row.
+      // The default row shows its amount as text, and its pencil is the one way
+      // to the sheet (velista 0211). The amount is changed in the sheet.
       const cell = amountCell(row(page, 'Milk'));
-      await expect(cell).toHaveAccessibleName('Amount of Milk: 2');
       await expect(cell.locator('.number')).toHaveText('2');
-      await cell.click();
-      await expect(page).toHaveURL(/\/sheet\/rows\/[0-9a-f-]{36}\/settle$/);
-      await closeSettleSheet(page, sheet(page, 'Milk'), basketId);
+      await expect(
+        row(page, 'Milk').getByRole('button', { name: 'Edit Milk' })
+      ).toBeVisible();
     });
 
-    await test.step('7. settle Milk with its status control, undo it, and the zone line asks for two again', async () => {
-      await row(page, 'Milk')
-        .getByRole('button', { name: 'Mark Milk as got' })
-        .click();
-      await expect(
-        row(page, 'Milk').getByRole('button', { name: 'Milk is got. Undo it' })
-      ).toBeVisible();
+    await test.step('7. settle Milk with its Bought part, undo it, and the zone line asks for two again', async () => {
+      await gotButton(row(page, 'Milk'), 'Milk').click();
+      await expect(undoGotButton(row(page, 'Milk'), 'Milk')).toBeVisible();
       await expect
         .poll(
           async () =>
@@ -284,11 +277,10 @@ test.describe('one trip, by the owner', () => {
         )
         .toBe(0);
 
-      await row(page, 'Milk')
-        .getByRole('button', { name: 'Milk is got. Undo it' })
-        .click();
-      await expect(amountCell(row(page, 'Milk'))).toHaveAccessibleName(
-        'Amount of Milk: 2'
+      await undoGotButton(row(page, 'Milk'), 'Milk').click();
+      await expect(gotButton(row(page, 'Milk'), 'Milk')).toBeVisible();
+      await expect(amountCell(row(page, 'Milk')).locator('.number')).toHaveText(
+        '2'
       );
 
       // The undo takes the buy back, so the household's own line asks for both
@@ -315,9 +307,7 @@ test.describe('one trip, by the owner', () => {
         .click();
       await expectBasketUrl(page, basketId);
 
-      await expect(
-        row(page, 'Milk').getByRole('button', { name: 'Milk is got. Undo it' })
-      ).toBeVisible();
+      await expect(undoGotButton(row(page, 'Milk'), 'Milk')).toBeVisible();
 
       await expect
         .poll(async () =>
@@ -333,9 +323,7 @@ test.describe('one trip, by the owner', () => {
       await expect(page.locator('lib-settle-sheet')).toHaveCount(0);
       await addInTheAisle(page, basketId, 'Hardware', 'Batteries');
       await expect(
-        row(page, 'Batteries').getByRole('button', {
-          name: 'Mark Batteries as got',
-        })
+        gotButton(row(page, 'Batteries'), 'Batteries')
       ).toBeVisible();
     });
 
@@ -620,7 +608,10 @@ test.describe('a weighed line bought in whole packs (velista 0184)', () => {
       rows(page).filter({
         has: page.locator('.content', { hasText: NAME.en }),
       });
-    await rice().locator('button.body').click();
+    // The default row's pencil (velista 0211), named by the whole product name.
+    await rice()
+      .getByRole('button', { name: new RegExp(`^Edit ${NAME.en}`) })
+      .click();
     const dialog = sheet(page, NAME.en);
     await expect(dialog).toBeVisible();
     // Two whole packs, at the price the till will charge, with no mark: a pack
@@ -647,7 +638,8 @@ test.describe('a weighed line bought in whole packs (velista 0184)', () => {
       .toEqual([['BOUGHT', 1500, 1000, 139, 750, false]]);
 
     // The row's own sentence says what was got of what was asked, and the extra.
-    const body = rice().locator('button.body');
+    // On the default row it names the group of the block (velista 0211).
+    const body = rice().getByRole('group').first();
     await expect(body).toHaveAccessibleName(
       /1\.5\s?kg of 1\s?kg · 500\s?g more/u
     );
@@ -663,10 +655,11 @@ test.describe('a weighed line bought in whole packs (velista 0184)', () => {
     await expect(bought.locator('.per-kilo')).toHaveText(/€1\.85\s+\/ kg/u);
     await expect(bought).toContainText(/500\s?g more than asked/u);
 
-    // The tick takes the whole buy back, and the line asks for its kilo again.
+    // Bought, pressed, takes the whole buy back, and the line asks for its kilo
+    // again.
     await page.goto(`/en/shopping-lists/${basketId}`);
     await rice()
-      .getByRole('button', { name: /is got\. Undo it$/u })
+      .getByRole('button', { name: /\. Take my buy back$/u })
       .click();
     await expect
       .poll(

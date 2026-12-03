@@ -297,7 +297,10 @@ export class RowListsSheet {
         unit: null,
       };
     }
-    const offer = shownOffer(product, this._view.readAtShop());
+    const offer = shownOffer(product, this._view.readAtShop(), {
+      entries: row.entries,
+      scopes: this._store.basket()?.scopes,
+    });
     const translate = (key: string, args?: Record<string, unknown>) =>
       this._translator.t(key, undefined, locale, args);
     const price =

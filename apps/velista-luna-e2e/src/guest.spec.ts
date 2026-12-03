@@ -6,6 +6,7 @@ import {
   type Session,
 } from './support/api';
 import {
+  chooseBasketView,
   expectBasketUrl,
   generateBasket,
   newVisitor,
@@ -91,6 +92,11 @@ test.describe('the owner and a guest', () => {
       // The status control buys the whole row. A row has no way to buy part of
       // it since velista 0190 took the reel off (the owner's answer to its
       // question 1).
+      //
+      // The guest shops in the Compact view (velista `0211`) and Alice in the
+      // Default one, so this one case covers the compact row of a guest and the
+      // default row of the owner who watches.
+      await chooseBasketView(guest, 'Compact');
       await row(guest, 'Milk')
         .getByRole('button', { name: 'Mark Milk as got' })
         .click();
@@ -98,12 +104,12 @@ test.describe('the owner and a guest', () => {
         row(guest, 'Milk').getByRole('button', { name: 'Milk is got. Undo it' })
       ).toBeVisible();
 
-      await expect(row(page, 'Milk').locator('.touched')).toContainText(
+      await expect(row(page, 'Milk').locator('.facts-status')).toContainText(
         'Guest 1'
       );
-      await expect(row(page, 'Milk').locator('.status')).toHaveAccessibleName(
-        /^Milk is got/
-      );
+      await expect(
+        row(page, 'Milk').locator('.part-bought')
+      ).toHaveAccessibleName(/^Bought by Guest 1, Milk/);
     });
 
     await test.step('4. the guest skips Nails, and Alice sees it skipped', async () => {
@@ -116,8 +122,12 @@ test.describe('the owner and a guest', () => {
         .click();
       await expectBasketUrl(guest, basketId);
 
-      await expect(row(page, 'Nails').locator('.skipped')).toHaveText(
+      await expect(row(page, 'Nails').locator('.facts-status')).toContainText(
         'Skipped for now'
+      );
+      await expect(row(page, 'Nails').locator('.part-second')).toHaveAttribute(
+        'aria-pressed',
+        'true'
       );
     });
 

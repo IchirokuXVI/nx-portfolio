@@ -1,3 +1,5 @@
+> **PR:** [#1153](https://github.com/IchirokuXVI/nx-portfolio/pull/1153)
+
 # 0211: the basket's default row has a bar, and today's row is the compact view
 
 > Decided on 2026-12-02. Velista `0202` put the view picker on the basket page (the tools row

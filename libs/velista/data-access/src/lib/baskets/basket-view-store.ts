@@ -28,6 +28,7 @@ import {
   type BasketPriceScope,
   type BasketProduct,
   type BasketRow,
+  type BasketRowEntry,
   type BasketShop,
   type BasketTotal,
   type BasketViewContext,
@@ -468,6 +469,7 @@ export class BasketViewStore {
     basketTotal(this.visibleRows(), {
       products: this._basket.products(),
       readAtShop: this.readAtShop(),
+      scopes: this._basket.basket()?.scopes,
     })
   );
 
@@ -501,13 +503,20 @@ export class BasketViewStore {
    * your shops" mode the scope alone and never a shop.
    *
    * The row and the settle sheet both ask here, so what one sends the other
-   * sends too.
+   * sends too. With the row's entries, a buy with no shop records the preferred
+   * chain's price when the row shows it (velista `0211`, D4).
    */
-  settleShop(product: BasketProduct | null | undefined): {
+  settleShop(
+    product: BasketProduct | null | undefined,
+    entries: readonly Pick<BasketRowEntry, 'preferredSupermarketId'>[] = []
+  ): {
     readonly priceScopeId?: string;
     readonly supermarketLocationId?: string;
   } {
-    return basketSettleShop(product, this.shop(), this.readAtShop());
+    return basketSettleShop(product, this.shop(), this.readAtShop(), {
+      entries,
+      scopes: this._basket.basket()?.scopes,
+    });
   }
 
   /** Search for this, or for nothing when it is empty. */

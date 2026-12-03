@@ -233,6 +233,33 @@ $app-landing-short: 700px;
   // the small and the middle radius, as the mock draws it.
   --app-line-picture-size: var(--app-touch-target);
   --app-line-picture-radius: 10px;
+  // The default basket row (velista 0211, target state 4): a photo as tall as its
+  // three lines, which are 24, 20 and 20 px at the normal text size. The line
+  // heights are ratios of each line's own type, so a larger text size grows every
+  // line, the reserved third one included, and the photo stays a minimum.
+  --app-basket-row-picture-size: 64px;
+  --app-basket-row-name-size: var(--app-text-base);
+  --app-basket-row-name-leading: 1.5;
+  --app-basket-row-facts-size: var(--app-text-sm);
+  --app-basket-row-facts-leading: calc(20 / 14);
+  --app-basket-row-price-size: var(--app-text-base);
+  --app-basket-row-price-leading: calc(20 / 16);
+  // The gap between the block and the bar, and the bar's inset on both sides,
+  // which is the photo's own inset from the row's edge.
+  --app-basket-row-bar-gap: 16px;
+  --app-basket-row-bar-inset: 12px;
+  // The bar's least height, in the type of its labels so it grows with them:
+  // 44 px at the normal size.
+  --app-basket-row-bar-size: var(--app-text-base);
+  --app-basket-row-bar-height: calc(44em / 16);
+  // Bought takes at least this share of the bar, more when its label needs it.
+  --app-basket-row-bought-share: 35%;
+  // The amount at the top of the right column, and the pencil's visible box
+  // under it: 40 px at the normal size, with its 44 px target reaching 4 px into
+  // the gap above the bar.
+  --app-basket-row-pencil-box: 40px;
+  // A chain's logo on the price line and in the prices popover.
+  --app-chain-logo-2xs: 16px;
   // A row of a list with its two lines: the name and the price, then the product.
   // Its own token rather than a change to --app-line-row-height, which nine other
   // components read as the height of one line of a list.

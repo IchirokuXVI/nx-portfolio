@@ -4,9 +4,12 @@ import {
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
   input,
   output,
+  signal,
+  viewChild,
 } from '@angular/core';
 import {
   RokuLocaleStore,
@@ -16,41 +19,56 @@ import {
 import {
   basketMatchRange,
   basketRowProduct,
+  inLocale,
   isCrossedOutRow,
+  lineAmount,
+  lineAmountProductOf,
   priceWordsText,
-  shownOffer,
+  rowPreferredChain,
+  rowPrice,
   soldAs,
   STATUS_FLIP_SHIELD_MS,
   type BasketListRef,
   type BasketParticipant,
   type BasketPriceMark,
+  type BasketPriceScope,
   type BasketProduct,
   type BasketRowEntry,
   type BasketRow as BasketRowModel,
   type BasketRowState,
   type BasketShelfMark,
+  type ListRowLayout,
   type PriceWords,
 } from '@portfolio/velista/models';
 import { exactAmount, formatMoney } from '@portfolio/velista/platform';
 import {
   AmountFigure,
+  ChainLogo,
   CheckFilledIcon,
+  ChevronDownIcon,
   CircleIcon,
+  ClockFilledIcon,
   ClockIcon,
+  CommentIcon,
   HalfCircleIcon,
+  PencilIcon,
   priceWords,
   ProductPicture,
   SlashCircleIcon,
   SwapIcon,
+  unitPriceWords,
+  type ChainLogoView,
 } from '@portfolio/velista/ui';
 import {
   basketRowName,
   crossedOutNoteKey,
   listsCaption,
+  participantName,
   quantityCaption,
   skipCaption,
   touchedCaption,
 } from '../basket-labels';
+import { RowPrices, type RowPriceOption } from './row-prices';
 
 /**
  * Which of the five shapes the status control draws.
@@ -203,19 +221,30 @@ const STATES_ON_STATUS: Readonly<Record<BasketStatusGlyph, string>> = {
   selector: 'lib-basket-row',
   imports: [
     AmountFigure,
+    ChainLogo,
     CheckFilledIcon,
+    ChevronDownIcon,
     CircleIcon,
+    ClockFilledIcon,
     ClockIcon,
+    CommentIcon,
     HalfCircleIcon,
     NgTemplateOutlet,
+    PencilIcon,
     ProductPicture,
     RokuTranslatorPipe,
+    RowPrices,
     SlashCircleIcon,
     SwapIcon,
   ],
   templateUrl: './basket-row.html',
   styleUrl: './basket-row.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '[attr.data-layout]': 'layout()',
+    '[class.is-tint-done]': "tint() === 'done'",
+    '[class.is-tint-held]': "tint() === 'held'",
+  },
 })
 export class BasketRow {
   private readonly _translator = inject(RokuTranslatorService);
@@ -867,7 +896,7 @@ export class BasketRow {
   protected readonly productPrice = computed<PriceWords | null>(() => {
     // The same lookup a settle reads its scope from (velista `0095`, section 6).
     const product = this._product();
-    const offer = shownOffer(product, this.atShop());
+    const offer = this._price().shown;
     if (product === null || offer === null) {
       return null;
     }
@@ -884,7 +913,7 @@ export class BasketRow {
    */
   protected readonly unitPriceCaption = computed<PriceWords | null>(() => {
     const product = this._product();
-    const offer = shownOffer(product, this.atShop());
+    const offer = this._price().shown;
     if (
       product === null ||
       offer === null ||
@@ -1114,6 +1143,716 @@ export class BasketRow {
       this._locale(),
       { name: this.name() }
     );
+  }
+  // --- The two views (velista `0211`) ----------------------------------------
+
+  /**
+   * Which row is drawn (velista `0211`, target state 1): `'compact'` is the row
+   * this component always drew, `'default'` the three line block with its bar.
+   * A crossed row is the same in both.
+   */
+  readonly layout = input<ListRowLayout>('default');
+
+  /**
+   * The read's scopes by id, which name the chain of each price (velista
+   * `0211`, target state 2). Empty draws no chain and finds no preferred one.
+   */
+  readonly scopes = input<ReadonlyMap<string, BasketPriceScope>>(new Map());
+
+  /**
+   * The chain of the shop the basket is read at, for the logo beside "Not sold
+   * here" and "No price here", or null.
+   */
+  readonly shopChain = input<ChainLogoView | null>(null);
+
+  /** Whether the reader is a guest, whose comments part is off. */
+  readonly guest = input(false);
+
+  /**
+   * What the last supermarket choice on this row came to (velista `0211`, target
+   * state 7), or null: the sentence's key, the chain and the list names it names,
+   * and the value Undo writes back, or null for no Undo.
+   */
+  readonly supermarketNotice = input<{
+    readonly key: string;
+    readonly chain: string | null;
+    readonly lists: string;
+    readonly undo: {
+      readonly supermarketId: string | null;
+      readonly lineIds: readonly string[];
+    } | null;
+  } | null>(null);
+
+  /** Not today, from the bar. */
+  readonly skip = output<void>();
+
+  /** Not today taken back, from the bar. */
+  readonly unskip = output<void>();
+
+  /**
+   * Not today over the person's own buy (backend `0282`), with the units the bar
+   * saw bought, which the page sends as `bought`.
+   */
+  readonly skipOverBuy = output<number>();
+
+  /** A chain chosen in the prices popover, or null to clear it. */
+  readonly chooseSupermarket = output<string | null>();
+
+  /** The notice's Undo: the value the lines had, and the lines. */
+  readonly undoSupermarket = output<{
+    readonly supermarketId: string | null;
+    readonly lineIds: readonly string[];
+  }>();
+
+  /** The comments part was pressed (velista `0212`). */
+  readonly openComments = output<void>();
+
+  /**
+   * The ground of the row by state, in both views (velista `0211`, target state
+   * 10): the bought tint on a bought row, the held tint on a skipped, not
+   * available or partly bought one, none on a wanted or crossed row.
+   */
+  protected readonly tint = computed<'done' | 'held' | null>(() => {
+    if (this.crossed()) {
+      return null;
+    }
+    switch (this.state()) {
+      case 'DONE':
+        return 'done';
+      case 'SKIPPED':
+      case 'NOT_AVAILABLE':
+      case 'PARTLY':
+        return 'held';
+      default:
+        return null;
+    }
+  });
+
+  /** The row's price by the one rule (velista `0211`, target state 2). */
+  private readonly _price = computed(() =>
+    rowPrice(
+      this._product(),
+      this.row().entries ?? [],
+      this.scopes(),
+      this.atShop()
+    )
+  );
+
+  /** A chain's name and logo from the scopes, or null for a chain none names. */
+  private _chain(supermarketId: string | null): ChainLogoView | null {
+    if (supermarketId === null) {
+      return null;
+    }
+    for (const scope of this.scopes().values()) {
+      if (scope.supermarketId === supermarketId) {
+        return {
+          logoUrl: scope.logoUrl,
+          name: inLocale(scope.supermarketName, this._locale()),
+          store: false,
+        };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The words of the price line, split around the chain so its logo sits before
+   * its name (velista `0211`, target state 6), or null for a row with no product,
+   * which keeps the line empty at its height.
+   *
+   * `before` holds the price and the words before the chain, `chain` the chain's
+   * logo and name, `after` anything a language puts after it. A line with no
+   * chain is all `before`.
+   */
+  protected readonly priceLine = computed<{
+    readonly before: string;
+    readonly chain: ChainLogoView | null;
+    readonly after: string;
+    readonly marks: string;
+    readonly choosable: boolean;
+    readonly opens: boolean;
+  } | null>(() => {
+    const product = this._product();
+    if (product === null) {
+      return null;
+    }
+    const locale = this._locale();
+    const price = this._price();
+    const mark = this.priceMark();
+    const marks = [this._marksAfterPrice(), this.groupCaption() ?? '']
+      .filter((part) => part !== '')
+      .join(' · ');
+    const opens = this.priceOptions().length > 0;
+    const choosable = this.canChoose();
+
+    if (
+      price.source === 'shop' &&
+      (mark?.kind === 'unlisted' || mark?.kind === 'noPriceHere')
+    ) {
+      return {
+        before: '',
+        chain: this.shopChain(),
+        after: this._translator.t(
+          mark.kind === 'noPriceHere'
+            ? 'basket.row.noPriceHere'
+            : 'basket.row.notSoldHere',
+          undefined,
+          locale
+        ),
+        marks,
+        choosable,
+        opens,
+      };
+    }
+
+    const chain =
+      this._chain(price.supermarketId) ??
+      (price.source === 'shop' ? this.shopChain() : null);
+    const words = this.productPrice();
+    if (words === null) {
+      if (price.source === 'preferred' && chain !== null) {
+        return {
+          ...this._around('basket.defaultRow.noPriceAt', {}, chain),
+          marks,
+          choosable,
+          opens,
+        };
+      }
+      return {
+        before: this._translator.t('list.row.noPrice', undefined, locale),
+        chain: null,
+        after: '',
+        marks,
+        choosable,
+        opens,
+      };
+    }
+
+    const amount = priceWordsText(words);
+    const unit = this.unitPriceCaption();
+    const shown =
+      unit === null ? amount : `${amount} · ${priceWordsText(unit)}`;
+    if (chain === null) {
+      return { before: shown, chain: null, after: '', marks, choosable, opens };
+    }
+    return {
+      ...this._around('catalog.row.priceAt', { price: shown }, chain),
+      marks,
+      choosable,
+      opens,
+    };
+  });
+
+  /** A sentence with a chain in it, split around the chain's name. */
+  private _around(
+    key: string,
+    args: Record<string, unknown>,
+    chain: ChainLogoView
+  ): { before: string; chain: ChainLogoView; after: string } {
+    const marker = '\u0000';
+    const said = this._translator.t(key, undefined, this._locale(), {
+      ...args,
+      chain: marker,
+    });
+    const at = said.indexOf(marker);
+    return at < 0
+      ? { before: said, chain, after: '' }
+      : {
+          before: said.slice(0, at),
+          chain,
+          after: said.slice(at + marker.length),
+        };
+  }
+
+  /**
+   * The cheaper mark after the price, whole: "cheaper at Mercadona €0.45", and
+   * at a shop that has none, the cheapest elsewhere.
+   */
+  private _marksAfterPrice(): string {
+    const mark = this.priceMark();
+    if (mark === null) {
+      return '';
+    }
+    const locale = this._locale();
+    if (mark.kind === 'cheaper') {
+      return this._translator.t('basket.price.cheaperAt', undefined, locale, {
+        price: this._markPrice(mark.price, mark.currency),
+        chain: mark.chain,
+      });
+    }
+    const elsewhere = mark.elsewhere;
+    return elsewhere === null
+      ? ''
+      : this._translator.t('basket.price.cheaperAt', undefined, locale, {
+          price: this._markPrice(elsewhere.price, elsewhere.currency),
+          chain: elsewhere.chain,
+        });
+  }
+
+  /**
+   * The price line's accessible name: "Price: €3.99 at El Jamón. Price at your
+   * supermarkets", with its marks whole.
+   */
+  protected readonly priceLineLabel = computed(() => {
+    const line = this.priceLine();
+    if (line === null) {
+      return '';
+    }
+    const locale = this._locale();
+    const said = `${line.before}${line.chain?.name ?? ''}${line.after}`.trim();
+    return [
+      this._translator.t('basket.defaultRow.priceLabel', undefined, locale, {
+        price: said,
+      }),
+      line.marks,
+      this._translator.t('catalog.product.pricesTitle', undefined, locale),
+    ]
+      .filter((part) => part !== '')
+      .join('. ');
+  });
+
+  /**
+   * Whether the popover is a choice: every entry of the row may choose its
+   * chain (backend `0283`). A guest, a reader and a writer whose choice would
+   * reopen approval get the plain list.
+   */
+  protected readonly canChoose = computed(() => {
+    const entries = this.row().entries ?? [];
+    return (
+      !this.guest() &&
+      !this.finished() &&
+      entries.length > 0 &&
+      entries.every((entry) => entry.canChooseSupermarket === true)
+    );
+  });
+
+  /**
+   * One row per chain that lists the product, cheapest first (velista `0211`,
+   * target state 7): the lowest price among the chain's scopes, "Cheapest" on the
+   * lowest only when the prices differ, and "Selected" on the chain every line
+   * prefers.
+   */
+  protected readonly priceOptions = computed<readonly RowPriceOption[]>(() => {
+    const product = this._product();
+    if (product === null) {
+      return [];
+    }
+    const locale = this._locale();
+    const translate = (key: string) =>
+      this._translator.t(key, undefined, locale);
+    const scopes = this.scopes();
+    const byChain = new Map<string, (typeof product.offers)[number]>();
+    for (const offer of product.offers) {
+      const chain = scopes.get(offer.priceScopeId)?.supermarketId ?? null;
+      if (chain === null) {
+        continue;
+      }
+      const held = byChain.get(chain);
+      if (
+        held === undefined ||
+        (offer.price !== null &&
+          (held.price === null || offer.price < held.price))
+      ) {
+        byChain.set(chain, offer);
+      }
+    }
+    const prices = [...byChain.values()]
+      .map((offer) => offer.price)
+      .filter((price): price is number => price !== null);
+    const lowest = prices.length === 0 ? null : Math.min(...prices);
+    const differ = new Set(prices).size > 1;
+    const selected = rowPreferredChain(this.row().entries ?? []);
+    const count = this.shownAmount();
+    const sized = lineAmountProductOf(product);
+
+    return [...byChain.entries()]
+      .map(([supermarketId, offer]): RowPriceOption => {
+        const logo = this._chain(supermarketId) ?? {
+          logoUrl: null,
+          name: supermarketId,
+          store: false,
+        };
+        const total =
+          offer.price === null || this.unit() !== 'UNIT' || count <= 1
+            ? null
+            : lineAmount(count, 'UNIT', sized, {
+                price: offer.price,
+                piecePrice: offer.piecePrice,
+              });
+        return {
+          supermarketId,
+          name: logo.name,
+          logo,
+          price: priceWords(offer, product, locale, translate),
+          unitPrice: unitPriceWords(
+            offer,
+            { ...product, unitBasis: offer.unitBasis ?? null },
+            locale,
+            translate
+          ),
+          total:
+            total === null
+              ? null
+              : this._translator.t(
+                  'basket.defaultRow.forCount',
+                  undefined,
+                  locale,
+                  {
+                    total: formatMoney(
+                      total.cents / 100,
+                      offer.currency,
+                      locale
+                    ),
+                    count,
+                  }
+                ),
+          selected: supermarketId === selected,
+          cheapest: differ && offer.price !== null && offer.price === lowest,
+        };
+      })
+      .sort(
+        (a, b) =>
+          (byChain.get(a.supermarketId)?.price ?? Number.POSITIVE_INFINITY) -
+          (byChain.get(b.supermarketId)?.price ?? Number.POSITIVE_INFINITY)
+      );
+  });
+
+  /** "Everyone on Weekly shop sees your choice", with the row's list names. */
+  protected readonly everyone = computed(() =>
+    this._translator.t(
+      'basket.defaultRow.everyone',
+      undefined,
+      this._locale(),
+      {
+        lists:
+          listsCaption(
+            this.row(),
+            this.lists(),
+            this._translator,
+            this._locale()
+          ) ?? '',
+      }
+    )
+  );
+
+  protected readonly pricesOpen = signal(false);
+
+  private readonly _priceButton = viewChild<string, ElementRef<HTMLElement>>(
+    'priceButton',
+    { read: ElementRef }
+  );
+
+  protected readonly priceOrigin = computed(
+    () => this._priceButton()?.nativeElement ?? null
+  );
+
+  protected togglePrices(): void {
+    this.pricesOpen.update((open) => !open);
+  }
+
+  protected choosePrice(supermarketId: string | null): void {
+    this.pricesOpen.set(false);
+    this.chooseSupermarket.emit(supermarketId);
+  }
+
+  /** The notice's Undo. */
+  protected undoChoice(): void {
+    const undo = this.supermarketNotice()?.undo ?? null;
+    if (undo !== null) {
+      this.undoSupermarket.emit(undo);
+    }
+  }
+
+  /** The notice about the last choice, said. */
+  protected readonly supermarketSaid = computed(() => {
+    const notice = this.supermarketNotice();
+    return notice === null
+      ? null
+      : this._translator.t(notice.key, undefined, this._locale(), {
+          chain: notice.chain ?? '',
+          lists: notice.lists,
+        });
+  });
+
+  // --- The default block's second line ---------------------------------------
+
+  /**
+   * What happened, after the list names on the second line (velista `0211`,
+   * target state 4): who got it or said they had none, skipped for now, waiting
+   * for approval, then the section, the shelf and the usual note. The first to
+   * give way when the line is short.
+   */
+  protected readonly statusParts = computed(() => {
+    const locale = this._locale();
+    return [
+      this.touched(),
+      this.skipCaption(),
+      this.row().awaitingApproval
+        ? this._translator.t('basket.units.pending', undefined, locale)
+        : null,
+      this.section(),
+      this.shelfCaption() === null
+        ? null
+        : this._translator.t('basket.shelf.unavailable', undefined, locale),
+      this.usualCaption(),
+    ].filter((part): part is string => part !== null && part !== '');
+  });
+
+  // --- The bar (velista `0211`, target state 8) -------------------------------
+
+  /** Who bought the units of the row, when every bought unit is the person's. */
+  protected readonly boughtByMe = computed(() => {
+    const me = this.meId();
+    const row = this.row();
+    return (
+      me !== null && row.bought > 0 && ownBoughtUnits(row, me) === row.bought
+    );
+  });
+
+  /** The name of whoever bought it or said they had none, for the parts' names. */
+  private readonly _who = computed(() => {
+    const row = this.row();
+    const actors = new Set(
+      (row.entries ?? [])
+        .filter((entry) => entry.bought > 0 && entry.act?.participantId)
+        .map((entry) => entry.act?.participantId)
+    );
+    const locale = this._locale();
+    if (actors.size > 1) {
+      return this._translator.t('basket.defaultRow.others', undefined, locale);
+    }
+    const id = this._actor() ?? row.touchedBy;
+    const name =
+      id === null
+        ? ''
+        : participantName(this.people().get(id), this._translator, locale, {
+            ownName: id === this.meId() ? this.ownName() : null,
+          });
+    return name === ''
+      ? this._translator.t('basket.defaultRow.somebody', undefined, locale)
+      : name;
+  });
+
+  /**
+   * The Bought part: its glyph, whether it is pressed, what a press does and its
+   * name. A part whose press opens the sheet carries no `aria-pressed`.
+   */
+  protected readonly boughtPart = computed(() => {
+    const state = this.state();
+    const name = this.name();
+    const locale = this._locale();
+    const t = (key: string, args: Record<string, unknown> = {}) =>
+      this._translator.t(key, undefined, locale, { name, ...args });
+    const fixed = this.finished();
+
+    if (state === 'DONE') {
+      const mine = this.boughtByMe();
+      return {
+        glyph: 'bought' as const,
+        pressed: fixed || !mine ? null : ('true' as const),
+        filled: !fixed,
+        press: fixed
+          ? ('none' as const)
+          : mine
+            ? ('revert' as const)
+            : ('open' as const),
+        label: fixed
+          ? t('basket.defaultRow.bought')
+          : mine
+            ? t('basket.defaultRow.boughtMine')
+            : t('basket.defaultRow.boughtBy', { who: this._who() }),
+      };
+    }
+    if (state === 'PARTLY') {
+      const entry = this.entry() ?? this.row();
+      return {
+        glyph: 'partly' as const,
+        pressed: fixed ? null : ('mixed' as const),
+        filled: false,
+        press: fixed ? ('none' as const) : ('settle' as const),
+        label: t('basket.defaultRow.boughtPart', {
+          bought: entry.bought,
+          asked: entry.asked,
+        }),
+      };
+    }
+    return {
+      glyph: 'wanted' as const,
+      pressed: fixed ? null : ('false' as const),
+      filled: false,
+      press: fixed ? ('none' as const) : ('settle' as const),
+      label: t('basket.defaultRow.bought'),
+    };
+  });
+
+  /** The second part: Not today, or They had none on a row the shop had none of. */
+  protected readonly secondPart = computed(() => {
+    const state = this.state();
+    const name = this.name();
+    const locale = this._locale();
+    const t = (key: string, args: Record<string, unknown> = {}) =>
+      this._translator.t(key, undefined, locale, { name, ...args });
+    const fixed = this.finished();
+
+    if (state === 'NOT_AVAILABLE') {
+      const mine = this.meId() !== null && this._actor() === this.meId();
+      return {
+        kind: 'none' as const,
+        pressed: fixed || !mine ? null : ('true' as const),
+        filled: !fixed,
+        off: false,
+        press: fixed
+          ? ('none' as const)
+          : mine
+            ? ('revert' as const)
+            : ('open' as const),
+        label: fixed
+          ? t('basket.settle.none')
+          : mine
+            ? t('basket.defaultRow.none')
+            : t('basket.defaultRow.noneBy', { who: this._who() }),
+      };
+    }
+    if (state === 'SKIPPED') {
+      return {
+        kind: 'skipped' as const,
+        pressed: fixed ? null : ('true' as const),
+        filled: !fixed,
+        off: false,
+        press: fixed ? ('none' as const) : ('unskip' as const),
+        label: fixed
+          ? t('basket.skip.action')
+          : t('basket.defaultRow.notTodayOn'),
+      };
+    }
+    if (state === 'DONE' && !fixed && !this.boughtByMe()) {
+      return {
+        kind: 'skip' as const,
+        pressed: null,
+        filled: false,
+        off: true,
+        press: 'none' as const,
+        label: this._translator.t(
+          'basket.defaultRow.notTodayOff',
+          undefined,
+          locale,
+          { who: this._who() }
+        ),
+      };
+    }
+    return {
+      kind: 'skip' as const,
+      pressed: fixed ? null : ('false' as const),
+      filled: false,
+      off: false,
+      press: fixed
+        ? ('none' as const)
+        : state === 'DONE'
+          ? ('skipOverBuy' as const)
+          : ('skip' as const),
+      label: t('basket.defaultRow.notToday'),
+    };
+  });
+
+  /** The row's comments, the sum of the counts that are not null (backend `0281`). */
+  protected readonly commentCount = computed(() =>
+    (this.row().entries ?? []).reduce(
+      (sum, entry) => sum + (entry.commentCount ?? 0),
+      0
+    )
+  );
+
+  protected readonly commentsLabel = computed(() => {
+    const locale = this._locale();
+    if (this.guest()) {
+      return this._translator.t(
+        'basket.defaultRow.commentsGuest',
+        undefined,
+        locale
+      );
+    }
+    const count = this.commentCount();
+    return count === 0
+      ? this._translator.t(
+          'basket.defaultRow.commentsNone',
+          undefined,
+          locale,
+          {
+            name: this.name(),
+          }
+        )
+      : this._translator.t('basket.defaultRow.comments', undefined, locale, {
+          name: this.name(),
+          count,
+        });
+  });
+
+  /** The pencil's name: "Edit Strawberry yogurt". */
+  protected readonly editLabel = computed(() =>
+    this._translator.t('basket.defaultRow.edit', undefined, this._locale(), {
+      name: this.name(),
+    })
+  );
+
+  /** Whether a press on the bar is heard: not while busy, nor inside the hold. */
+  private _heard(): boolean {
+    if (this.busy()) {
+      return false;
+    }
+    const press = this._press();
+    if (this._drawnPress !== null && press !== this._drawnPress) {
+      this._holdIfRemote();
+      this._drawnPress = press;
+    }
+    return Date.now() >= this._flipDeafUntil;
+  }
+
+  protected onBought(): void {
+    const part = this.boughtPart();
+    if (part.press === 'none' || !this._heard()) {
+      return;
+    }
+    if (part.press === 'open') {
+      this.open.emit();
+    } else if (part.press === 'revert') {
+      this._ownPress = true;
+      this.revert.emit();
+    } else {
+      this._ownPress = true;
+      this.settle.emit();
+    }
+  }
+
+  protected onSecond(): void {
+    const part = this.secondPart();
+    if (part.off || part.press === 'none' || !this._heard()) {
+      return;
+    }
+    switch (part.press) {
+      case 'open':
+        this.open.emit();
+        return;
+      case 'revert':
+        this._ownPress = true;
+        this.revert.emit();
+        return;
+      case 'unskip':
+        this.unskip.emit();
+        return;
+      case 'skipOverBuy':
+        this._ownPress = true;
+        this.skipOverBuy.emit(this.row().bought);
+        return;
+      default:
+        this.skip.emit();
+    }
+  }
+
+  protected onComments(): void {
+    if (this.guest()) {
+      return;
+    }
+    this.openComments.emit();
   }
 }
 
