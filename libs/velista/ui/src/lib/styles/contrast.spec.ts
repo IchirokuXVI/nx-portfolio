@@ -261,6 +261,8 @@ describe('contrast', () => {
           '--app-text-muted',
           '--app-status-success-fg',
           '--app-action-quiet-fg',
+          // The price line's cheaper marks.
+          '--app-status-attention-fg',
         ])(`%s reaches ${TEXT}:1 on the tint`, (text) => {
           const tinted = over(
             colour(tint, theme),

@@ -185,6 +185,7 @@ export class BasketStore {
   private readonly _handedOver = signal<{
     readonly text: string;
     readonly seq: number;
+    readonly notice?: { readonly rowKey: string; readonly key: string };
   } | null>(null);
   private _handedOverSeq = 0;
 
@@ -763,9 +764,22 @@ export class BasketStore {
    */
   readonly handedOver = this._handedOver.asReadonly();
 
-  /** Hand one sentence to the page. See {@link handedOver}. */
-  handOver(text: string): void {
-    this._handedOver.set({ text, seq: (this._handedOverSeq += 1) });
+  /**
+   * Hand one sentence to the page. See {@link handedOver}.
+   *
+   * @param notice The row and the copy key of the notice the page draws under
+   *   that row as well, when the sentence is about one row (velista `0211`,
+   *   target state 9). The sentence is still said in the page's live region.
+   */
+  handOver(
+    text: string,
+    notice?: { readonly rowKey: string; readonly key: string }
+  ): void {
+    this._handedOver.set({
+      text,
+      seq: (this._handedOverSeq += 1),
+      ...(notice === undefined ? {} : { notice }),
+    });
   }
 
   /**

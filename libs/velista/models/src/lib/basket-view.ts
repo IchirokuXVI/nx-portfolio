@@ -1132,6 +1132,8 @@ export function shownPriceScope(
  * @param atShop Whether the rows are read at that shop (`basketReadAtShop`).
  * @param chain The row's entries and the read's scopes, so a buy with no shop
  *   records the preferred chain's price when the row shows it (velista `0211`, D4).
+ *   Read **only with no shop chosen**, the one case D4 decided: with a shop chosen,
+ *   also while the read at it is still out, a buy records what it recorded before.
  */
 export function basketSettleShop(
   product: BasketProduct | null | undefined,
@@ -1139,7 +1141,11 @@ export function basketSettleShop(
   atShop: boolean,
   chain?: RowChain
 ): { readonly priceScopeId?: string; readonly supermarketLocationId?: string } {
-  const priceScopeId = shownPriceScope(product, shop !== null && atShop, chain);
+  const priceScopeId = shownPriceScope(
+    product,
+    shop !== null && atShop,
+    shop === null ? chain : undefined
+  );
   return {
     ...(priceScopeId === undefined ? {} : { priceScopeId }),
     ...(shop === null ? {} : { supermarketLocationId: shop }),

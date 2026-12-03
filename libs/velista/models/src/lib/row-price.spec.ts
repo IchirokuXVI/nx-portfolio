@@ -209,6 +209,54 @@ describe('what a buy records and the total follow the row (velista 0211, D4)', (
     });
   });
 
+  it('records the preferred chain’s scope with no shop chosen when every line agrees, and the cheapest when they disagree', () => {
+    expect(
+      basketSettleShop(nocilla(), null, false, {
+        entries: prefer('chain-jamon', 'chain-jamon'),
+        scopes: SCOPES,
+      })
+    ).toEqual({ priceScopeId: 's-jamon-b' });
+    expect(
+      basketSettleShop(nocilla(), null, false, {
+        entries: prefer('chain-jamon', 'chain-merca'),
+        scopes: SCOPES,
+      })
+    ).toEqual({ priceScopeId: 's-merca' });
+  });
+
+  it('records what it recorded before with a shop chosen and its read still out, whatever the lines prefer', () => {
+    // What `origin/dev` recorded: the cheapest scope and the shop, with no chain read.
+    const before = basketSettleShop(nocilla(), 'loc-merca', false);
+    expect(before).toEqual({
+      priceScopeId: 's-merca',
+      supermarketLocationId: 'loc-merca',
+    });
+    expect(
+      basketSettleShop(nocilla(), 'loc-merca', false, {
+        entries: prefer('chain-jamon'),
+        scopes: SCOPES,
+      })
+    ).toEqual(before);
+  });
+
+  it('records the shop’s scope with a shop chosen and read, whatever the lines prefer', () => {
+    const atShop = {
+      priceScopeId: 's-jamon-a',
+      price: 4.2,
+      currency: 'EUR',
+      available: null,
+    };
+    expect(
+      basketSettleShop(nocilla(atShop), 'loc-jamon', true, {
+        entries: prefer('chain-merca'),
+        scopes: SCOPES,
+      })
+    ).toEqual({
+      priceScopeId: 's-jamon-a',
+      supermarketLocationId: 'loc-jamon',
+    });
+  });
+
   it('sums the preferred chain’s price for a row whose lines agree', () => {
     const row = {
       rowKey: 'r-1',

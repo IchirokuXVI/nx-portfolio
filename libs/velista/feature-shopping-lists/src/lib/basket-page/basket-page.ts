@@ -1863,7 +1863,21 @@ export class BasketPage {
   private readonly _handOver = effect(() => {
     const said = this._store.handedOver();
     if (said !== null) {
-      untracked(() => this._say(said.text));
+      untracked(() => {
+        // A sentence about one row is also its notice, under the row, as the
+        // bar's Not today over a buy says it (velista `0211`, target state 9).
+        const notice = said.notice;
+        if (notice !== undefined) {
+          this._clearNotices();
+          const found = this._store.rowFor(notice.rowKey);
+          this._notice.set({
+            rowKey: found?.rowKey ?? notice.rowKey,
+            key: notice.key,
+            count: 0,
+          });
+        }
+        this._say(said.text);
+      });
     }
   });
 

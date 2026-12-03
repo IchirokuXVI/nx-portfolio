@@ -261,9 +261,11 @@
 }
 
 // A product row's name is one line, cut with an ellipsis (velista 0139, section 1),
-// with the change tag kept whole after it. A row with no product keeps its own
-// words wrapping, as it always did.
-.content.is-product {
+// with the change tag kept whole after it. A compact row with no product keeps
+// its own words wrapping, as it always did; in Default every row's name is one
+// line, so every row is one height (velista 0211, target state 4).
+.content.is-product,
+.is-default .content {
   display: flex;
   align-items: center;
   align-self: stretch;
@@ -556,9 +558,7 @@
 .facts {
   display: flex;
   min-inline-size: 0;
-  min-block-size: calc(
-    var(--app-basket-row-facts-leading) * var(--app-basket-row-facts-size)
-  );
+  min-block-size: 1lh;
   font-size: var(--app-basket-row-facts-size);
   line-height: var(--app-basket-row-facts-leading);
   color: var(--app-text-secondary);
@@ -592,18 +592,16 @@
   grid-column: 2;
   align-items: center;
   min-inline-size: 0;
-  min-block-size: calc(
-    var(--app-basket-row-price-leading) * var(--app-basket-row-price-size)
-  );
+  min-block-size: 1lh;
   font-size: var(--app-basket-row-price-size);
   line-height: var(--app-basket-row-price-leading);
   color: var(--app-text-primary);
 }
 
-// Drawn as tall as its line, with a 44 px target reaching above and below it.
+// Drawn as tall as its line. The button's 44 px target reaches above and below
+// it; the plain text is not a control and has neither the target nor the cursor.
 .price-text,
 .price-button {
-  position: relative;
   display: flex;
   align-items: center;
   gap: var(--app-space-2);
@@ -616,19 +614,17 @@
   font: inherit;
   text-align: start;
   white-space: nowrap;
+}
+
+.price-button {
+  position: relative;
   cursor: pointer;
 
   &::after {
     content: '';
     position: absolute;
     inset-inline: 0;
-    inset-block: calc(
-      (
-          var(--app-touch-target) - var(--app-basket-row-price-leading) *
-            var(--app-basket-row-price-size)
-        ) /
-        -2
-    );
+    inset-block: calc((var(--app-touch-target) - 1lh) / -2);
   }
 
   &:focus-visible {
@@ -683,9 +679,9 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  min-block-size: calc(
-    var(--app-basket-row-name-leading) * var(--app-basket-row-name-size)
-  );
+  min-block-size: 1lh;
+  font-size: var(--app-basket-row-name-size);
+  line-height: var(--app-basket-row-name-leading);
   color: var(--app-text-primary);
   border-radius: var(--app-radius-md);
 }
