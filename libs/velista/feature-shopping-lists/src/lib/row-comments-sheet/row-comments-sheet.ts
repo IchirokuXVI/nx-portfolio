@@ -9,6 +9,7 @@ import {
   ElementRef,
   inject,
   Injector,
+  linkedSignal,
   signal,
   untracked,
   viewChild,
@@ -22,7 +23,6 @@ import {
 import {
   BasketStore,
   COMMENT_SERVICE,
-  GatewayError,
   LineStore,
   MemberNames,
   OperatorSettingsStore,
@@ -51,6 +51,7 @@ import {
   type RecordingLimits,
 } from '@portfolio/velista/platform';
 import { CommentComposer, CommentRow, SheetShell } from '@portfolio/velista/ui';
+import { rowCommentErrorKey } from '../basket-error-copy';
 import { basketRowName } from '../basket-labels';
 import { basketPath } from '../basket-paths';
 import { rowCommentsPath } from './row-comments-path';
@@ -204,20 +205,18 @@ export class RowCommentsSheet {
   /** A guest participant: comments need an account (target state 2). */
   protected readonly guest = computed(() => this._store.me()?.kind === 'GUEST');
 
-  private _lastName = '';
-
   /** The title's name: the row as the basket draws it, kept when the row goes. */
-  protected readonly rowName = computed(() => {
-    const row = this.row();
-    if (row !== null) {
-      this._lastName = basketRowName(
-        row,
-        this._store.products(),
-        this._translator,
-        this._locale()
-      );
-    }
-    return this._lastName;
+  protected readonly rowName = linkedSignal<BasketRow | null, string>({
+    source: this.row,
+    computation: (row, previous) =>
+      row === null
+        ? (previous?.value ?? '')
+        : basketRowName(
+            row,
+            this._store.products(),
+            this._translator,
+            this._locale()
+          ),
   });
 
   /** Every readable line the sheet has seen, in the order the groups are drawn. */
@@ -345,7 +344,7 @@ export class RowCommentsSheet {
 
   private _left = false;
   private readonly _following = signal(false);
-  private _focusedChoice = false;
+  private _focusDecided = false;
 
   /** The zone rooms this sheet holds, by zone id, with their leave. */
   private readonly _rooms = new Map<string, () => void>();
@@ -418,20 +417,31 @@ export class RowCommentsSheet {
       }
     });
 
-    // With several lists and none chosen, focus lands on the choice, once. After
-    // the shell's own focus on the panel, which it takes on its first render.
+    // Where focus goes is decided once, at the first render after the sheet is
+    // ready, whatever the hint is then: a second list that appears later never
+    // moves focus. With several lists and none chosen it goes to the choice, after
+    // the shell's own focus on the panel, and only while nothing else holds it.
     afterRenderEffect(() => {
-      if (this._focusedChoice || this.blockedHint() === null) {
+      if (this._focusDecided || !this.ready()) {
         return;
       }
-      this._focusedChoice = true;
+      this._focusDecided = true;
+      if (untracked(this.blockedHint) === null) {
+        return;
+      }
       setTimeout(() => {
-        const doc = this._host.nativeElement.ownerDocument;
-        const active = doc.activeElement;
-        if (this._left || active instanceof HTMLTextAreaElement) {
+        const host = this._host.nativeElement;
+        const active = host.ownerDocument.activeElement;
+        const panel = host.querySelector('[role="dialog"]');
+        if (
+          this._left ||
+          (active !== null &&
+            active !== host.ownerDocument.body &&
+            active !== panel)
+        ) {
           return;
         }
-        this._host.nativeElement
+        host
           .querySelector<HTMLElement>('[role="radio"][tabindex="0"]')
           ?.focus();
       });
@@ -835,21 +845,4 @@ function keepLanded(
     ...landed.filter((comment) => !answered.has(comment.id)),
     ...read.map((comment) => byId.get(comment.id) ?? comment),
   ];
-}
-
-/** The sentence for a comment read or write that failed, from the list's copy. */
-function rowCommentErrorKey(error: unknown): string {
-  if (!(error instanceof GatewayError)) {
-    return 'list.error.failed';
-  }
-  switch (error.code) {
-    case 'not_found':
-      return 'list.error.notAvailable';
-    case 'forbidden':
-      return 'list.error.readOnly';
-    case 'rate_limited':
-      return 'list.error.tooFast';
-    default:
-      return 'list.error.failed';
-  }
 }

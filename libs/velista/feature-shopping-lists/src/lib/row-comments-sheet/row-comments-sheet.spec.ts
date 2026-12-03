@@ -162,6 +162,12 @@ function comment(id: string, lineId: string, minutesAgo: number): Comment {
 interface World {
   readonly entries?: readonly BasketRowEntry[];
   readonly meKind?: ParticipantKind;
+  /** The basket's state when the sheet opens; ready unless the world says so. */
+  readonly state?: 'loading' | 'ready';
+  /** Lines whose first read fails once, then answers. */
+  readonly failFirstOnce?: readonly string[];
+  /** What a voice comment's upload does; it fails unless the world says so. */
+  readonly voice?: (lineId: string) => Promise<Comment>;
   /** The pages of each line, by line id: the first, then each by its cursor. */
   readonly pages?: Readonly<
     Record<string, Readonly<Record<string, Page<Comment>>>>
@@ -207,7 +213,7 @@ function storeDouble(world: World) {
     basket: signal({ commentLists: COMMENT_LISTS }),
     products: signal(new Map()),
     me: signal(me),
-    state: signal('ready'),
+    state: signal<string>(world.state ?? 'ready'),
     address: signal({ basketId: BASKET_ID }),
   };
 }
@@ -218,9 +224,13 @@ async function render(world: World = {}) {
   const realtime = new RealtimeMemory();
   const reads: { lineId: string; cursor?: string }[] = [];
   const sent: { lineId: string; body: string }[] = [];
+  const failing = new Set(world.failFirstOnce ?? []);
   const comments: CommentServiceI = {
     listComments: async (lineId, options) => {
       reads.push({ lineId, cursor: options?.cursor });
+      if (failing.delete(lineId)) {
+        throw new Error('offline');
+      }
       return pageFor(world, lineId, options?.cursor);
     },
     addComment: async (lineId, body) => {
@@ -231,8 +241,11 @@ async function render(world: World = {}) {
         body,
       };
     },
-    addVoiceComment: async () => {
-      throw new Error('not in these specs');
+    addVoiceComment: async (lineId) => {
+      if (world.voice === undefined) {
+        throw new Error('not in these specs');
+      }
+      return world.voice(lineId);
     },
     commentAudioUrl: async (id) => `blob:${id}`,
   };
@@ -299,6 +312,7 @@ async function render(world: World = {}) {
     lines: TestBed.inject(LineStore),
     sheets: TestBed.inject(SheetNavigation) as unknown as {
       dismiss: jest.Mock;
+      leaveTo: jest.Mock;
     },
   };
 }
@@ -506,8 +520,8 @@ describe('RowCommentsSheet', () => {
   });
 
   it('reads that line\'s next page only for "Earlier comments", above, and leaves the counts', async () => {
-    const { fixture, reads, store, lines } = await render({
-      entries: [{ ...WEEKLY, commentCount: 4 }, OFFICE],
+    const { fixture, reads, lines } = await render({
+      entries: [{ ...WEEKLY, commentCount: 6 }, OFFICE],
       pages: {
         'ln-weekly': {
           first: {
@@ -527,12 +541,11 @@ describe('RowCommentsSheet', () => {
         },
       },
     });
-    const rowsBefore = store.rows();
-
     const weekly = group(fixture, 'Weekly shop');
     expect(weekly.querySelector('.earlier')).not.toBeNull();
     expect(group(fixture, 'Office').querySelector('.earlier')).toBeNull();
     expect(bodiesIn(weekly)).toEqual(['said w-3', 'said w-4']);
+    expect(headings(fixture)[0]).toBe('Weekly shop · 6');
 
     weekly.querySelector<HTMLButtonElement>('.earlier')?.click();
     await settle(fixture);
@@ -545,10 +558,9 @@ describe('RowCommentsSheet', () => {
       'said w-4',
     ]);
     expect(group(fixture, 'Weekly shop').querySelector('.earlier')).toBeNull();
-    // The row's count is the basket's, untouched; the line store keeps the first page.
-    expect(store.rows()).toBe(rowsBefore);
+    // The group's number is the one it drew before; the line store keeps the first page.
+    expect(headings(fixture)[0]).toBe('Weekly shop · 6');
     expect(lines.commentsOf('ln-weekly')?.length).toBe(2);
-    expect(headings(fixture)[0]).toBe('Weekly shop · 4');
   });
 
   it('puts a comment.added for a row line in its group, holds the zones while open, and rereads on a reconnect', async () => {
@@ -632,7 +644,7 @@ describe('RowCommentsSheet', () => {
     });
 
     expect(html(fixture).querySelector('.body')?.textContent).toContain(
-      'basket.rowComments.needAccount'
+      'basket.defaultRow.commentsGuest'
     );
     expect(html(fixture).querySelector('section.group')).toBeNull();
     expect(html(fixture).querySelector('lib-comment-composer')).toBeNull();
@@ -642,5 +654,317 @@ describe('RowCommentsSheet', () => {
     expect(reads).toEqual([]);
     expect([...realtime.rooms]).toEqual([]);
     expect(names.asked).toEqual([]);
+  });
+
+  it("draws the sender's own comment once when it also arrives as comment.added", async () => {
+    const { fixture, realtime, sent } = await render();
+
+    type(fixture, 'Two packs, please');
+    sendButton(fixture).click();
+    await settle(fixture);
+    expect(sent).toEqual([{ lineId: 'ln-weekly', body: 'Two packs, please' }]);
+
+    realtime.emit('comment.added', {
+      id: 'new-1',
+      lineId: 'ln-weekly',
+      authorUserId: 'u-me',
+      body: 'Two packs, please',
+      createdAt: new Date(Date.UTC(2026, 11, 2, 12, 0)).toISOString(),
+    });
+    await settle(fixture);
+
+    expect(
+      bodiesIn(group(fixture, 'Weekly shop')).filter(
+        (body) => body === 'Two packs, please'
+      )
+    ).toHaveLength(1);
+    expect(headings(fixture)).toEqual(['Weekly shop · 3']);
+  });
+
+  it('joins a zone once for two lines in it', async () => {
+    const subscribe = jest.spyOn(RealtimeMemory.prototype, 'subscribeZone');
+    try {
+      const { realtime } = await render({ entries: [WEEKLY, HOUSE] });
+
+      expect(
+        subscribe.mock.calls.filter(([zoneId]) => zoneId === 'z1')
+      ).toHaveLength(1);
+      expect([...realtime.rooms]).toEqual(['zone:z1']);
+    } finally {
+      subscribe.mockRestore();
+    }
+  });
+
+  it('moves the choice and the tab stop with the arrow keys, Home and End', async () => {
+    const { fixture } = await render({ entries: [WEEKLY, OFFICE, HOUSE] });
+
+    const press = (name: string, key: string) => {
+      chip(fixture, name).dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      );
+      fixture.detectChanges();
+    };
+    const state = () =>
+      chips(fixture).map((one) => [
+        one.textContent?.trim(),
+        one.getAttribute('aria-checked'),
+        one.getAttribute('tabindex'),
+      ]);
+
+    press('Weekly shop', 'ArrowRight');
+    expect(state()).toEqual([
+      ['Weekly shop', 'false', '-1'],
+      ['Office', 'true', '0'],
+      ['House', 'false', '-1'],
+    ]);
+    expect(document.activeElement).toBe(chip(fixture, 'Office'));
+
+    press('Office', 'End');
+    expect(chip(fixture, 'House').getAttribute('tabindex')).toBe('0');
+    expect(document.activeElement).toBe(chip(fixture, 'House'));
+
+    press('House', 'Home');
+    expect(chip(fixture, 'Weekly shop').getAttribute('aria-checked')).toBe(
+      'true'
+    );
+    expect(document.activeElement).toBe(chip(fixture, 'Weekly shop'));
+
+    press('Weekly shop', 'ArrowLeft');
+    expect(chip(fixture, 'House').getAttribute('aria-checked')).toBe('true');
+
+    press('House', 'ArrowUp');
+    expect(chip(fixture, 'Office').getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement).toBe(chip(fixture, 'Office'));
+  });
+
+  it('puts a transcript from comment.updated on a voice comment already drawn', async () => {
+    const voiced: Comment = {
+      ...comment('v-1', 'ln-weekly', 2),
+      body: '',
+      recording: {
+        contentType: 'audio/webm',
+        byteLength: 10,
+        durationSeconds: 4,
+      },
+      transcription: 'PENDING',
+    };
+    const { fixture, realtime } = await render({
+      entries: [{ ...WEEKLY, commentCount: 1 }],
+      pages: { 'ln-weekly': { first: { items: [voiced], nextCursor: null } } },
+    });
+    expect(bodiesIn(group(fixture, 'Weekly shop'))).not.toContain(
+      'Two of the big ones'
+    );
+
+    realtime.emit('comment.updated', {
+      id: 'v-1',
+      lineId: 'ln-weekly',
+      authorUserId: 'user-ana',
+      body: 'Two of the big ones',
+      recording: {
+        contentType: 'audio/webm',
+        byteLength: 10,
+        durationSeconds: 4,
+      },
+      transcription: 'READY',
+      createdAt: voiced.createdAt.toISOString(),
+    });
+    await settle(fixture);
+
+    const weekly = group(fixture, 'Weekly shop');
+    expect(bodiesIn(weekly)).toEqual(['Two of the big ones']);
+    expect(weekly.querySelector('.source')).not.toBeNull();
+    expect(headings(fixture)).toEqual(['Weekly shop · 1']);
+  });
+
+  it('keeps the earlier pages already loaded across a reconnect', async () => {
+    const { fixture, realtime, reads } = await render({
+      entries: [{ ...WEEKLY, commentCount: 4 }],
+      pages: {
+        'ln-weekly': {
+          first: {
+            items: [
+              comment('w-4', 'ln-weekly', 1),
+              comment('w-3', 'ln-weekly', 2),
+            ],
+            nextCursor: 'p2',
+          },
+          p2: {
+            items: [
+              comment('w-2', 'ln-weekly', 3),
+              comment('w-1', 'ln-weekly', 4),
+            ],
+            nextCursor: null,
+          },
+        },
+      },
+    });
+    group(fixture, 'Weekly shop')
+      .querySelector<HTMLButtonElement>('.earlier')
+      ?.click();
+    await settle(fixture);
+    const before = reads.length;
+
+    realtime.setReconnects(1);
+    await settle(fixture);
+
+    expect(reads.slice(before)).toEqual([
+      { lineId: 'ln-weekly', cursor: undefined },
+    ]);
+    expect(bodiesIn(group(fixture, 'Weekly shop'))).toEqual([
+      'said w-1',
+      'said w-2',
+      'said w-3',
+      'said w-4',
+    ]);
+    expect(group(fixture, 'Weekly shop').querySelector('.earlier')).toBeNull();
+  });
+
+  it('shows a failed first read with Try again, and reads again on it', async () => {
+    const { fixture, reads } = await render({ failFirstOnce: ['ln-weekly'] });
+
+    const weekly = group(fixture, 'Weekly shop');
+    expect(weekly.querySelector('.error')?.textContent).toContain(
+      'list.error.failed'
+    );
+    const retry = weekly.querySelector<HTMLButtonElement>('.quiet-action');
+    expect(retry?.textContent).toContain('basket.retry');
+    expect(bodiesIn(weekly)).toEqual([]);
+
+    retry?.click();
+    await settle(fixture);
+
+    expect(reads.map((read) => read.lineId)).toEqual([
+      'ln-weekly',
+      'ln-weekly',
+    ]);
+    expect(group(fixture, 'Weekly shop').querySelector('.error')).toBeNull();
+    expect(bodiesIn(group(fixture, 'Weekly shop'))).toEqual([
+      'said ln-weekly-1',
+      'said ln-weekly-2',
+    ]);
+  });
+
+  it('goes back to the basket on Cancel', async () => {
+    const { fixture, sheets } = await render();
+
+    html(fixture).querySelector<HTMLButtonElement>('.cancel')?.click();
+    await settle(fixture);
+
+    expect(sheets.dismiss).toHaveBeenCalledWith(
+      `/velista/en/shopping-lists/${BASKET_ID}`
+    );
+  });
+
+  it('goes back to the basket on Escape', async () => {
+    const { fixture, sheets } = await render();
+
+    html(fixture)
+      .querySelector('[role="dialog"]')
+      ?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    await settle(fixture);
+
+    expect(sheets.dismiss).toHaveBeenCalledWith(
+      `/velista/en/shopping-lists/${BASKET_ID}`
+    );
+  });
+
+  it('draws a pending bubble in the chosen group while a voice comment uploads', async () => {
+    let land: (said: Comment) => void = () => undefined;
+    const { fixture } = await render({
+      voice: () =>
+        new Promise<Comment>((resolve) => {
+          land = resolve;
+        }),
+    });
+
+    const sending = fixture.componentInstance.sendVoice({
+      blob: new Blob(['audio'], { type: 'audio/webm' }),
+      mimeType: 'audio/webm',
+      durationSeconds: 3,
+    });
+    await settle(fixture);
+    expect(bodiesIn(group(fixture, 'Weekly shop')).at(-1)).toBe(
+      'list.comments.sending'
+    );
+
+    land({
+      ...comment('v-new', 'ln-weekly', 0),
+      authorUserId: 'u-me',
+      body: 'Bring two',
+      recording: {
+        contentType: 'audio/webm',
+        byteLength: 5,
+        durationSeconds: 3,
+      },
+      transcription: 'READY',
+    });
+    await sending;
+    await settle(fixture);
+
+    const bodies = bodiesIn(group(fixture, 'Weekly shop'));
+    expect(bodies).not.toContain('list.comments.sending');
+    expect(bodies.at(-1)).toBe('Bring two');
+  });
+
+  it('follows a row whose key moved with leaveTo, to the same sheet on the new key', async () => {
+    const { fixture, store, sheets } = await render();
+    // Held in flight: the route the navigation brings never comes in a spec.
+    sheets.leaveTo.mockReturnValue(new Promise(() => undefined));
+
+    store.rows.set([{ ...row([WEEKLY]), rowKey: 'pr-olive' }]);
+    await settle(fixture);
+
+    expect(sheets.leaveTo).toHaveBeenCalledTimes(1);
+    expect(sheets.leaveTo).toHaveBeenCalledWith(
+      `/velista/en/shopping-lists/${BASKET_ID}/sheet/rows/pr-olive/comments`
+    );
+    expect(sheets.dismiss).not.toHaveBeenCalled();
+  });
+
+  it('leaves focus on another control when the sheet becomes ready', async () => {
+    const { fixture, store } = await render({
+      state: 'loading',
+      entries: [WEEKLY, OFFICE],
+    });
+    const cancel = html(fixture).querySelector<HTMLButtonElement>('.cancel');
+    cancel?.focus();
+    expect(document.activeElement).toBe(cancel);
+
+    store.state.set('ready');
+    await settle(fixture);
+
+    expect(chips(fixture)).toHaveLength(2);
+    expect(document.activeElement).toBe(cancel);
+  });
+
+  it('moves no focus when a second list appears after the sheet opened', async () => {
+    const { fixture, store } = await render();
+    const before = document.activeElement;
+
+    store.rows.set([row([WEEKLY, OFFICE])]);
+    await settle(fixture);
+
+    expect(chips(fixture)).toHaveLength(2);
+    expect(document.activeElement).toBe(before);
+    expect(
+      html(fixture)
+        .querySelector('[role="radiogroup"]')
+        ?.contains(document.activeElement)
+    ).toBe(false);
+  });
+
+  it('draws no read only note for a row whose entries have neither id', async () => {
+    const { fixture, reads } = await render({ entries: [HIDDEN] });
+
+    expect(html(fixture).querySelector('section.group')).toBeNull();
+    expect(reads).toEqual([]);
+    expect(html(fixture).querySelector('.others')?.textContent).toContain(
+      'basket.rowComments.others'
+    );
+    expect(html(fixture).querySelector('.read-only')).toBeNull();
+    expect(html(fixture).querySelector('lib-comment-composer')).toBeNull();
   });
 });

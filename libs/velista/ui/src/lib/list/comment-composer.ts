@@ -150,8 +150,8 @@ type ComposerButton = 'record' | 'send';
         -->
         <button
           (click)="press()"
-          [attr.aria-describedby]="blockedHint() === null ? null : hintId"
-          [attr.aria-disabled]="blockedHint() === null ? null : 'true'"
+          [attr.aria-describedby]="hint() === null ? null : hintId"
+          [attr.aria-disabled]="hint() === null ? null : 'true'"
           [attr.aria-label]="buttonLabel() | rokuT"
           [disabled]="busy() || (!voice() && body().trim() === '')"
           class="send"
@@ -165,8 +165,8 @@ type ComposerButton = 'record' | 'send';
         </button>
       </form>
 
-      @if (blockedHint(); as hint) {
-        <p [id]="hintId" class="hint">{{ hint }}</p>
+      @if (hint(); as said) {
+        <p [id]="hintId" class="hint">{{ said }}</p>
       }
     }
 
@@ -222,6 +222,13 @@ export class CommentComposer {
    * did: no attribute, no line, the same native `disabled`.
    */
   readonly blockedHint = input<string | null>(null);
+
+  /**
+   * {@link blockedHint} as every part of the composer reads it, with an empty
+   * string taken as no hint: the attributes, the line and the guards on a press
+   * agree in this one place, so a button never names a line that is not drawn.
+   */
+  protected readonly hint = computed(() => this.blockedHint() || null);
 
   /** The id of the line {@link blockedHint} is drawn in, unique per composer. */
   protected readonly hintId = `comment-composer-hint-${++composerCount}`;
@@ -297,7 +304,7 @@ export class CommentComposer {
   /** The one button, pressed. */
   press(): void {
     // A blocked button ignores the press, and the hint under the field says why.
-    if (this.blockedHint() !== null) {
+    if (this.hint() !== null) {
       return;
     }
 
@@ -396,10 +403,10 @@ export class CommentComposer {
     this.errorKey.set(null);
   }
 
-  /** Send the held recording again, after a failure. */
+  /** Send the held recording again, after a failure. A blocked composer sends nothing. */
   retry(): void {
     const held = this._held();
-    if (held === null) {
+    if (held === null || this.hint() !== null) {
       return;
     }
 

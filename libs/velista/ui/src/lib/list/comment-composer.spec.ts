@@ -461,5 +461,47 @@ describe('CommentComposer', () => {
 
       expect(sent).toEqual(['Two packs']);
     });
+
+    it('takes an empty hint as no hint: no attribute names a line that is not drawn', async () => {
+      const fixture = await render();
+      fixture.componentRef.setInput('blockedHint', '');
+      fixture.detectChanges();
+      const sent: string[] = [];
+      fixture.componentInstance.submitted.subscribe((body) => sent.push(body));
+
+      expect(host(fixture).querySelector('.hint')).toBeNull();
+      expect(action(fixture).hasAttribute('aria-disabled')).toBe(false);
+      expect(action(fixture).hasAttribute('aria-describedby')).toBe(false);
+
+      type(fixture, 'Get the big one');
+      await press(fixture);
+
+      expect(sent).toEqual(['Get the big one']);
+    });
+
+    it('sends nothing on a retry while blocked, and sends the held bytes once unblocked', async () => {
+      const fixture = await render();
+      const recorded: RecordedAudio[] = [];
+      fixture.componentInstance.recorded.subscribe((one) => recorded.push(one));
+
+      await press(fixture);
+      await press(fixture);
+      expect(recorded).toHaveLength(1);
+      fixture.componentInstance.reportError('list.error.failed');
+      fixture.componentRef.setInput('blockedHint', 'Choose a list first');
+      fixture.detectChanges();
+
+      host(fixture).querySelector<HTMLButtonElement>('.retry')?.click();
+      fixture.componentInstance.retry();
+      fixture.detectChanges();
+      expect(recorded).toHaveLength(1);
+
+      fixture.componentRef.setInput('blockedHint', null);
+      fixture.detectChanges();
+      fixture.componentInstance.retry();
+
+      expect(recorded).toHaveLength(2);
+      expect(recorded[1]).toBe(recorded[0]);
+    });
   });
 });

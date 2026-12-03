@@ -10,7 +10,7 @@
 
   @if (guest()) {
     <!-- A typed URL only: the row draws its comments part off for a guest. -->
-    <p class="body">{{ 'basket.rowComments.needAccount' | rokuT }}</p>
+    <p class="body">{{ 'basket.defaultRow.commentsGuest' | rokuT }}</p>
   } @else if (!ready()) {
     <p class="body">{{ 'list.comments.loading' | rokuT }}</p>
   } @else {
@@ -90,7 +90,10 @@
   <div class="footer" sheetFooter>
     @if (ready() && !guest()) {
       @if (options().length === 0) {
-        <p class="read-only">{{ 'list.comments.readOnly' | rokuT }}</p>
+        <!-- Only over a group to read: a row of hidden lists has none. -->
+        @if (groups().length > 0) {
+          <p class="read-only">{{ 'list.comments.readOnly' | rokuT }}</p>
+        }
       } @else {
         @if (options().length === 1) {
           <p class="comment-on">
