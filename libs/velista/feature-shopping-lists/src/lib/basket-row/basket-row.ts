@@ -7,8 +7,8 @@ import {
   ElementRef,
   inject,
   input,
+  linkedSignal,
   output,
-  signal,
   viewChild,
 } from '@angular/core';
 import {
@@ -40,7 +40,11 @@ import {
   type ListRowLayout,
   type PriceWords,
 } from '@portfolio/velista/models';
-import { exactAmount, formatMoney } from '@portfolio/velista/platform';
+import {
+  exactAmount,
+  formatAmount,
+  formatMoney,
+} from '@portfolio/velista/platform';
 import {
   AmountFigure,
   ChainLogo,
@@ -61,7 +65,7 @@ import {
 } from '@portfolio/velista/ui';
 import {
   basketRowName,
-  buyerCaption,
+  buyerLine,
   crossedOutNoteKey,
   listsCaption,
   participantName,
@@ -1054,18 +1058,22 @@ export class BasketRow {
 
   /**
    * Who got the row on the default row's second line, named only from a `BOUGHT`
-   * act (velista `0211`, target state 4); see {@link buyerCaption}.
+   * act (velista `0211`, target state 4); see {@link buyerLine}. Under a list
+   * heading the entry answers for itself, as {@link progressCaption} does.
    */
-  protected readonly buyer = computed(() =>
-    buyerCaption(
+  private readonly _buyerLine = computed(() =>
+    buyerLine(
       this.row(),
       this.people(),
       this._translator,
       this._locale(),
       this.meId(),
-      this.ownName()
+      this.ownName(),
+      this.entry()
     )
   );
+
+  protected readonly buyer = computed(() => this._buyerLine()?.text ?? null);
 
   protected readonly touched = computed(() =>
     touchedCaption(
@@ -1104,6 +1112,7 @@ export class BasketRow {
    * who hears the row and one who sees it are told the same thing.
    */
   protected readonly label = computed(() => {
+    const isDefault = this.layout() === 'default';
     const parts = [
       this.name(),
       this._translator.t(
@@ -1112,7 +1121,11 @@ export class BasketRow {
         this._locale(),
         { name: this.name() }
       ),
-      this.progressCaption(),
+      // Said once: in the default layout a buyer sentence that carries "1 of 3"
+      // already says it, further on.
+      isDefault && this._buyerLine()?.saysProgress === true
+        ? ''
+        : this.progressCaption(),
       // The price, the lists and what the row says about the shop, each a
       // sentence of its own, in the order the caption draws them: a mark is words
       // beside a number and a reader who hears the row hears it (velista `0078`,
@@ -1125,7 +1138,7 @@ export class BasketRow {
       this.groupCaption() ?? '',
       // What the shop is known not to have, said as it is drawn (velista `0102`).
       this._shelfLabel(),
-      (this.layout() === 'default' ? this.buyer() : this.touched()) ?? '',
+      (isDefault ? this.buyer() : this.touched()) ?? '',
       // How often it was bought here, said as it is drawn (velista `0104`).
       this.usualCaption() ?? '',
       // Said with the rest of the row, because a reader moving by button hears
@@ -1616,8 +1629,6 @@ export class BasketRow {
     )
   );
 
-  protected readonly pricesOpen = signal(false);
-
   private readonly _priceButton = viewChild<string, ElementRef<HTMLElement>>(
     'priceButton',
     { read: ElementRef }
@@ -1626,6 +1637,16 @@ export class BasketRow {
   protected readonly priceOrigin = computed(
     () => this._priceButton()?.nativeElement ?? null
   );
+
+  /**
+   * Whether the prices popover is open. **Closed again whenever its button goes or
+   * comes back**: a row that is crossed out, or loses its price options, destroys
+   * the button, and a popover left open would return open with it and take focus.
+   */
+  protected readonly pricesOpen = linkedSignal({
+    source: this.priceOrigin,
+    computation: () => false,
+  });
 
   protected togglePrices(): void {
     this.pricesOpen.update((open) => !open);
@@ -1755,8 +1776,9 @@ export class BasketRow {
         label: fixed
           ? t(STATES_ON_STATUS.partly)
           : t('basket.defaultRow.boughtPart', {
-              bought: entry.bought,
-              asked: entry.asked,
+              // "Bought 500 g of 1 kg" for a weight, "Bought 1 of 3" for packs.
+              bought: formatAmount(entry.bought, entry.unit, locale),
+              asked: formatAmount(entry.asked, entry.unit, locale),
             }),
       };
     }

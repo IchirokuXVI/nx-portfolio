@@ -242,8 +242,11 @@ $app-landing-short: 700px;
   --app-basket-row-name-leading: 1.5;
   --app-basket-row-facts-size: var(--app-text-sm);
   --app-basket-row-facts-leading: calc(20 / 14);
-  --app-basket-row-price-size: var(--app-text-base);
-  --app-basket-row-price-leading: calc(20 / 16);
+  // The price line in the small type the boards draw, one step under the name,
+  // so the price, the chain and the chevron fit beside the right column at 360
+  // px with larger text, where the name's type cut the chain.
+  --app-basket-row-price-size: var(--app-text-sm);
+  --app-basket-row-price-leading: calc(20 / 14);
   // The gap between the block and the bar, and the bar's inset on both sides,
   // which is the photo's own inset from the row's edge.
   --app-basket-row-bar-gap: 16px;

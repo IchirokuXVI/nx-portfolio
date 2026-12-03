@@ -516,6 +516,45 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
     expect(heard).toEqual(['settle', 'skip']);
   });
 
+  it('says the amounts of a part bought as words, a weight in its unit and a pack as a number', async () => {
+    const weighed = await render(
+      row({
+        state: 'PARTLY',
+        unit: 'GRAM',
+        bought: 500,
+        left: 500,
+        asked: 1000,
+        entries: [
+          entry('l-1', 'list-a', {
+            state: 'PARTLY',
+            unit: 'GRAM',
+            bought: 500,
+            left: 500,
+            asked: 1000,
+          }),
+        ],
+      }),
+      { echoValues: true }
+    );
+    const label = (fixture: ComponentFixture<BasketRowComponent>) =>
+      part(fixture, 'bought').getAttribute('aria-label')?.replace(/\s/g, ' ');
+
+    expect(label(weighed)).toContain('bought=500 g|asked=1 kg');
+
+    const packs = await render(
+      row({
+        state: 'PARTLY',
+        bought: 1,
+        left: 2,
+        entries: [
+          entry('l-1', 'list-a', { state: 'PARTLY', bought: 1, left: 2 }),
+        ],
+      }),
+      { echoValues: true }
+    );
+    expect(label(packs)).toContain('bought=1|asked=3');
+  });
+
   it('bought by me: Bought is pressed and takes my buy back; Not today takes it back and skips', async () => {
     const fixture = await render(boughtBy(ME));
     const heard = listen(fixture);
@@ -679,6 +718,166 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
 
     expect(part(fixture, 'bought').getAttribute('aria-label')).toContain(
       'who=Ana'
+    );
+  });
+});
+
+describe('BasketRow: the second line (velista 0211, target state 4)', () => {
+  const bought = (who: string) =>
+    ({
+      participantId: who,
+      outcome: 'BOUGHT',
+      at: '2026-12-01T10:00:00Z',
+    }) as BasketRowEntry['act'];
+
+  // A row asking 6 over two lists, 3 each: A bought out by Ana, B 1 of 3 by me.
+  const listA = entry('l-1', 'list-a', {
+    left: 0,
+    bought: 3,
+    state: 'DONE',
+    act: bought(ANA),
+  });
+  const listB = entry('l-2', 'list-b', {
+    left: 2,
+    bought: 1,
+    state: 'PARTLY',
+    act: bought(ME),
+  });
+  const both = row({
+    left: 2,
+    bought: 4,
+    asked: 6,
+    state: 'PARTLY',
+    touchedBy: ME,
+    entries: [listA, listB],
+  });
+
+  const status = (fixture: ComponentFixture<BasketRowComponent>) =>
+    host(fixture).querySelector('.facts-status')?.textContent?.trim() ?? '';
+  const label = (fixture: ComponentFixture<BasketRowComponent>) =>
+    host(fixture).querySelector('.block')?.getAttribute('aria-label') ?? '';
+
+  it('answers for the entry under a list heading, as the bar does', async () => {
+    const underB = await render(both, { entry: listB, echoValues: true });
+    expect(status(underB)).toContain(
+      'basket.defaultRow.gotSomeOf(name=Me|bought=1|asked=3)'
+    );
+    expect(part(underB, 'bought').getAttribute('aria-label')).toContain(
+      'bought=1|asked=3'
+    );
+
+    const underA = await render(both, { entry: listA, echoValues: true });
+    expect(status(underA)).toContain('basket.touched.got(name=Ana)');
+    expect(status(underA)).not.toContain('asked=6');
+  });
+
+  it('keeps the row’s totals with no list heading', async () => {
+    const fixture = await render(both, { echoValues: true });
+    expect(status(fixture)).toContain(
+      'basket.defaultRow.gotCountOf(count=4|bought=4|asked=6)'
+    );
+  });
+
+  it('says the progress once in the row’s name when the buyer sentence carries it', async () => {
+    const partly = row({
+      left: 2,
+      bought: 1,
+      state: 'PARTLY',
+      touchedBy: ANA,
+      entries: [
+        entry('l-1', 'list-a', {
+          left: 2,
+          bought: 1,
+          state: 'PARTLY',
+          act: bought(ANA),
+        }),
+      ],
+    });
+
+    const named = label(await render(partly));
+    expect(named).toContain('basket.defaultRow.gotSomeOf');
+    expect(named).not.toContain('basket.row.boughtOf');
+
+    // The compact row's name is as it was: the progress, then who touched it.
+    const button =
+      host(await render(partly, { layout: 'compact' }))
+        .querySelector('button.body')
+        ?.getAttribute('aria-label') ?? '';
+    expect(button).toContain('basket.row.boughtOf');
+    expect(button).toContain('basket.touched.gotSome');
+  });
+
+  it('keeps the progress in the row’s name when the buyer sentence has no "of"', async () => {
+    const done = row({
+      left: 0,
+      bought: 3,
+      state: 'DONE',
+      entries: [
+        entry('l-1', 'list-a', {
+          left: 0,
+          bought: 3,
+          state: 'DONE',
+          act: bought(ANA),
+        }),
+      ],
+    });
+    const fixture = await render(done, { echoValues: true });
+
+    expect(status(fixture)).toContain('basket.touched.got(name=Ana)');
+    expect(status(fixture)).not.toContain('asked=');
+    expect(label(fixture)).toContain('basket.row.boughtOf(bought=3|asked=3)');
+  });
+
+  it('keeps the over buy in the row’s name when another list still asks', async () => {
+    // List A asked 3 and was bought 4; list B asks 3 and holds none. The row
+    // reads 4 of 6, and only the bare progress says the 1 more.
+    const mixed = row({
+      left: 3,
+      bought: 4,
+      asked: 6,
+      state: 'PARTLY',
+      entries: [
+        entry('l-1', 'list-a', {
+          left: 0,
+          bought: 4,
+          state: 'DONE',
+          act: bought(ANA),
+        }),
+        entry('l-2', 'list-b', { left: 3, bought: 0, state: 'WANTED' }),
+      ],
+    });
+    const fixture = await render(mixed, { echoValues: true });
+
+    expect(status(fixture)).toContain(
+      'basket.touched.gotSome(name=Ana|count=4)'
+    );
+    expect(status(fixture)).not.toContain('asked=6');
+    expect(label(fixture)).toContain(
+      'basket.row.boughtOfOver(bought=4|asked=6|over=1)'
+    );
+  });
+
+  it('keeps the progress in the row’s name on a list bought above its ask', async () => {
+    const over = row({
+      left: 0,
+      bought: 4,
+      state: 'PARTLY',
+      entries: [
+        entry('l-1', 'list-a', {
+          left: 0,
+          bought: 4,
+          state: 'PARTLY',
+          act: bought(ANA),
+        }),
+      ],
+    });
+    const fixture = await render(over, { echoValues: true });
+
+    expect(status(fixture)).toContain(
+      'basket.touched.gotSome(name=Ana|count=4)'
+    );
+    expect(label(fixture)).toContain(
+      'basket.row.boughtOfOver(bought=4|asked=3|over=1)'
     );
   });
 });
@@ -859,6 +1058,50 @@ describe('BasketRow: the price line and its popover (velista 0211, specs 5 to 7)
     );
   });
 
+  it.each([
+    [
+      'its price options empty',
+      (fixture: ComponentFixture<BasketRowComponent>) =>
+        fixture.componentRef.setInput('products', new Map()),
+      (fixture: ComponentFixture<BasketRowComponent>) =>
+        fixture.componentRef.setInput(
+          'products',
+          new Map([['p-yogurt', yogurt()]])
+        ),
+    ],
+    [
+      'crossed',
+      (fixture: ComponentFixture<BasketRowComponent>) =>
+        fixture.componentRef.setInput(
+          'row',
+          row({ state: 'BOUGHT_ELSEWHERE', left: 0 })
+        ),
+      (fixture: ComponentFixture<BasketRowComponent>) =>
+        fixture.componentRef.setInput('row', row()),
+    ],
+  ] as const)(
+    'comes back closed after the row was %s while it was open',
+    async (_how, lose, restore) => {
+      const fixture = await open(row());
+      expect(popover()).not.toBeNull();
+
+      lose(fixture);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(host(fixture).querySelector('.price-button')).toBeNull();
+
+      restore(fixture);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const button = host(fixture).querySelector('.price-button');
+      expect(button).not.toBeNull();
+      expect(button?.getAttribute('aria-expanded')).toBe('false');
+      expect(popover()).toBeNull();
+    }
+  );
+
   it('is a plain list with no line under it when any entry may not choose, focused on itself', async () => {
     await open(
       row({
@@ -969,6 +1212,17 @@ describe('BasketRow: the supermarket notice (velista 0211, spec 7)', () => {
 
     host(fixture).querySelector<HTMLButtonElement>('.notice-undo')?.click();
     expect(heard).toEqual(['undo:null:l-1']);
+  });
+
+  it('underlines Undo, as velista underlines an action inside a sentence', () => {
+    const scss = readFileSync(
+      resolve(__dirname, 'basket-row.scss'),
+      'utf8'
+    ).replace(/\r\n/g, '\n');
+    const undo = /\n\.notice-undo \{([^}]*)/.exec(scss)?.[1] ?? '';
+
+    expect(undo).toMatch(/text-decoration: underline;/);
+    expect(undo).toMatch(/text-underline-offset: var\(--app-space-2\);/);
   });
 
   it('has no Undo after a choice on lines that disagreed, nor on a refusal', async () => {

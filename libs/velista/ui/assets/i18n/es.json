@@ -2234,7 +2234,11 @@
       "productPage": "Ficha del producto",
       "gotCount": "Se consiguió {{amount}}",
       "gotCount_one": "Se consiguió {{amount}}",
-      "gotCount_other": "Se consiguieron {{amount}}"
+      "gotCount_other": "Se consiguieron {{amount}}",
+      "gotCountOf": "Se consiguió {{bought}} de {{asked}}",
+      "gotCountOf_one": "Se consiguió {{bought}} de {{asked}}",
+      "gotCountOf_other": "Se consiguieron {{bought}} de {{asked}}",
+      "gotSomeOf": "{{- name}} consiguió {{bought}} de {{asked}}"
     },
     "rowComments": {
       "close": "Cerrar",

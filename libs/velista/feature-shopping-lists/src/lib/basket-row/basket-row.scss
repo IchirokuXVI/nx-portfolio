@@ -522,12 +522,13 @@
 
 // The photo beside the three lines, and the right column beside them. The rows
 // of the grid are the lines' own heights, so a larger text size grows them and
-// the photo stays a minimum.
+// the photo stays a minimum. The 8 px between the columns is the boards' own,
+// the gap the compact row keeps between its photo and its words.
 .block {
   display: grid;
   grid-template-columns: var(--app-basket-row-picture-size) minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
-  column-gap: var(--app-space-4);
+  column-gap: var(--app-space-3);
   min-block-size: var(--app-basket-row-picture-size);
 }
 
@@ -881,6 +882,9 @@
   color: var(--app-action-quiet-fg);
   font: inherit;
   font-weight: 600;
+  // An action inside a sentence is underlined, as the shop pick's Change is.
+  text-decoration: underline;
+  text-underline-offset: var(--app-space-2);
   cursor: pointer;
 
   &:focus-visible {
