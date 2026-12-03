@@ -128,6 +128,16 @@ export class SettleBasketRowDto {
   from!: number;
 
   @ApiPropertyOptional({
+    minimum: 1,
+    description:
+      'Read on NOT_AVAILABLE only: the sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say they had none on a row you bought: when the row has nothing left (`from` is 0) and every unit bought on those lines in this trip was bought through this basket by you, your buys are taken back and the close is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. A unit bought by another participant answers 409 `basket_row_bought_by_other` with nothing written: open the row to take their buy back. Leave it out for an ordinary close. Ignored on BOUGHT.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  bought?: number;
+
+  @ApiPropertyOptional({
     format: 'uuid',
     description:
       'The product of the row as you drew it: its `productId`, or another product chosen for this trip only, which does not have to be a product of any of the lines. An id the catalog does not know answers 400 `validation_failed` on `itemId`. Left out, the settle records the product the named lines count as when they agree on one, and none otherwise. Leave it out for lines that hold no product.',
@@ -480,6 +490,16 @@ export class SkipBasketRowDto {
     'The list lines to put off. The `rowKey` of the path must be one of them.'
   )
   lineIds!: string[];
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    description:
+      'The sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say not today on a row you bought: when the row has nothing left and every unit bought on those lines in this trip was bought through this basket by you, your buys are taken back and a fresh skip is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. A unit bought by another participant answers 409 `basket_row_bought_by_other` with nothing written: open the row to take their buy back. Leave it out for an ordinary skip.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  bought?: number;
 }
 
 /**

@@ -252,6 +252,12 @@ export const ERROR_CODES = [
    */
   'basket_product_has_no_name',
   /**
+   * Not today or they had none on a bought row that somebody else bought some
+   * of in this trip (backend `0282`), as a 409. Nothing was written: the row
+   * sheet takes their buy back with their name in view (velista `0211`).
+   */
+  'basket_row_bought_by_other',
+  /**
    * The catalog did not answer while a buy for another list had to make a line
    * (backend `0273`), as a 503. Nothing was written, and trying again is right.
    */
