@@ -821,12 +821,15 @@ describeIntegration(
       // 0201, section 3).
       expect(asMember.entries[0].canWrite).toBe(true);
       expect(asGuest.entries[0].canWrite).toBe(false);
+      // Nor are they told how many comments a line has (plan 0281).
+      expect(asGuest.entries[0].commentCount).toBeNull();
       expect({
         ...asGuest,
         entries: asGuest.entries.map((entry) => ({
           ...entry,
           listId,
           canWrite: true,
+          commentCount: asMember.entries[0].commentCount,
         })),
       }).toEqual(asMember);
 

@@ -518,6 +518,9 @@ describeIntegration(
         content: _content,
         itemIds: _itemIds,
         favoriteItemId: _favorite,
+        // Per reader, so never on a patch (plan 0281).
+        commentCount: _comments,
+        commentListId: _commentList,
         ...patch
       } = entry;
       return patch;
