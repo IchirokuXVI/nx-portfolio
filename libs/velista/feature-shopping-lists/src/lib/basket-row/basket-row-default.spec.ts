@@ -516,6 +516,45 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
     expect(heard).toEqual(['settle', 'skip']);
   });
 
+  it('says the amounts of a part bought as words, a weight in its unit and a pack as a number', async () => {
+    const weighed = await render(
+      row({
+        state: 'PARTLY',
+        unit: 'GRAM',
+        bought: 500,
+        left: 500,
+        asked: 1000,
+        entries: [
+          entry('l-1', 'list-a', {
+            state: 'PARTLY',
+            unit: 'GRAM',
+            bought: 500,
+            left: 500,
+            asked: 1000,
+          }),
+        ],
+      }),
+      { echoValues: true }
+    );
+    const label = (fixture: ComponentFixture<BasketRowComponent>) =>
+      part(fixture, 'bought').getAttribute('aria-label')?.replace(/\s/g, ' ');
+
+    expect(label(weighed)).toContain('bought=500 g|asked=1 kg');
+
+    const packs = await render(
+      row({
+        state: 'PARTLY',
+        bought: 1,
+        left: 2,
+        entries: [
+          entry('l-1', 'list-a', { state: 'PARTLY', bought: 1, left: 2 }),
+        ],
+      }),
+      { echoValues: true }
+    );
+    expect(label(packs)).toContain('bought=1|asked=3');
+  });
+
   it('bought by me: Bought is pressed and takes my buy back; Not today takes it back and skips', async () => {
     const fixture = await render(boughtBy(ME));
     const heard = listen(fixture);
@@ -859,6 +898,50 @@ describe('BasketRow: the price line and its popover (velista 0211, specs 5 to 7)
     );
   });
 
+  it.each([
+    [
+      'its price options empty',
+      (fixture: ComponentFixture<BasketRowComponent>) =>
+        fixture.componentRef.setInput('products', new Map()),
+      (fixture: ComponentFixture<BasketRowComponent>) =>
+        fixture.componentRef.setInput(
+          'products',
+          new Map([['p-yogurt', yogurt()]])
+        ),
+    ],
+    [
+      'crossed',
+      (fixture: ComponentFixture<BasketRowComponent>) =>
+        fixture.componentRef.setInput(
+          'row',
+          row({ state: 'BOUGHT_ELSEWHERE', left: 0 })
+        ),
+      (fixture: ComponentFixture<BasketRowComponent>) =>
+        fixture.componentRef.setInput('row', row()),
+    ],
+  ] as const)(
+    'comes back closed after the row was %s while it was open',
+    async (_how, lose, restore) => {
+      const fixture = await open(row());
+      expect(popover()).not.toBeNull();
+
+      lose(fixture);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(host(fixture).querySelector('.price-button')).toBeNull();
+
+      restore(fixture);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const button = host(fixture).querySelector('.price-button');
+      expect(button).not.toBeNull();
+      expect(button?.getAttribute('aria-expanded')).toBe('false');
+      expect(popover()).toBeNull();
+    }
+  );
+
   it('is a plain list with no line under it when any entry may not choose, focused on itself', async () => {
     await open(
       row({
@@ -969,6 +1052,17 @@ describe('BasketRow: the supermarket notice (velista 0211, spec 7)', () => {
 
     host(fixture).querySelector<HTMLButtonElement>('.notice-undo')?.click();
     expect(heard).toEqual(['undo:null:l-1']);
+  });
+
+  it('underlines Undo, as velista underlines an action inside a sentence', () => {
+    const scss = readFileSync(
+      resolve(__dirname, 'basket-row.scss'),
+      'utf8'
+    ).replace(/\r\n/g, '\n');
+    const undo = /\n\.notice-undo \{([^}]*)/.exec(scss)?.[1] ?? '';
+
+    expect(undo).toMatch(/text-decoration: underline;/);
+    expect(undo).toMatch(/text-underline-offset: var\(--app-space-2\);/);
   });
 
   it('has no Undo after a choice on lines that disagreed, nor on a refusal', async () => {

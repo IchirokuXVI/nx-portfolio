@@ -986,7 +986,9 @@ describe('buyerCaption', () => {
     });
 
     const said = buyerCaption(skipped, people, translator, 'en', null);
-    expect(said).toBe('basket.defaultRow.gotCount:{"count":1,"amount":1}');
+    expect(said).toBe(
+      'basket.defaultRow.gotCountOf:{"count":1,"bought":"1","asked":"3"}'
+    );
     expect(said).not.toContain('Dana');
   });
 
@@ -1007,7 +1009,7 @@ describe('buyerCaption', () => {
     });
 
     expect(buyerCaption(partly, people, translator, 'en', null)).toBe(
-      'basket.touched.gotSome:{"name":"Alice","count":1}'
+      'basket.defaultRow.gotSomeOf:{"name":"Alice","bought":"1","asked":"3"}'
     );
   });
 
@@ -1016,6 +1018,7 @@ describe('buyerCaption', () => {
       state: 'PARTLY',
       bought: 2,
       left: 4,
+      asked: 6,
       entries: [
         entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
         entry('list-b', { bought: 1, act: act(dana.id, 'BOUGHT') }),
@@ -1025,6 +1028,7 @@ describe('buyerCaption', () => {
       state: 'PARTLY',
       bought: 2,
       left: 4,
+      asked: 6,
       entries: [
         entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
         entry('list-b', { bought: 1, act: act(dana.id, 'SKIPPED') }),
@@ -1033,43 +1037,51 @@ describe('buyerCaption', () => {
 
     for (const held of [two, mixed]) {
       expect(buyerCaption(held, people, translator, 'en', null)).toBe(
-        'basket.defaultRow.gotCount:{"count":2,"amount":2}'
+        'basket.defaultRow.gotCountOf:{"count":2,"bought":"2","asked":"6"}'
       );
     }
   });
 
+  /** A translator over the app's own copy, because the testing one echoes keys. */
+  async function realTranslator(lng: string): Promise<RokuTranslatorService> {
+    const { readFileSync } = await import('fs');
+    const { resolve } = await import('path');
+    const i18next = (await import('i18next')).default;
+    const file = resolve(__dirname, `../../../ui/assets/i18n/${lng}.json`);
+    const instance = i18next.createInstance();
+    await instance.init({
+      lng,
+      resources: {
+        [lng]: { translation: JSON.parse(readFileSync(file, 'utf8')) },
+      },
+    });
+    return {
+      t: (key: string, _ns?: string, _locale?: string, values?: object) =>
+        instance.t(key, { ...values }),
+    } as unknown as RokuTranslatorService;
+  }
+
   /**
-   * The copy through a real i18next, because the testing translator echoes keys:
-   * the plural follows the plain number, and a measured amount is drawn formatted.
+   * The copy through a real i18next: the plural follows the number drawn, so
+   * 1000 g is "1 kg" and singular, and both amounts are drawn formatted.
    */
   it.each([
-    ['es', 'GRAM', 250, 'Se consiguieron 250 g'],
-    ['es', undefined, 1, 'Se consiguió 1'],
-    ['es', undefined, 2, 'Se consiguieron 2'],
-    ['en', 'GRAM', 250, 'Got 250 g'],
-    ['en', undefined, 1, 'Got 1'],
+    ['es', 'GRAM', 250, 1000, 'Se consiguieron 250 g de 1 kg'],
+    ['es', 'GRAM', 1000, 2000, 'Se consiguió 1 kg de 2 kg'],
+    ['es', 'MILLILITER', 1000, 2000, 'Se consiguió 1 l de 2 l'],
+    ['es', 'GRAM', 1500, 2000, 'Se consiguieron 1,5 kg de 2 kg'],
+    ['es', undefined, 1, 3, 'Se consiguió 1 de 3'],
+    ['es', undefined, 2, 3, 'Se consiguieron 2 de 3'],
+    ['en', 'GRAM', 250, 1000, 'Got 250 g of 1 kg'],
+    ['en', undefined, 1, 3, 'Got 1 of 3'],
   ] as const)(
-    'reads in %s for a %s amount of %i got by nobody named',
-    async (lng, unit, bought, said) => {
-      const { readFileSync } = await import('fs');
-      const { resolve } = await import('path');
-      const i18next = (await import('i18next')).default;
-      const file = resolve(__dirname, `../../../ui/assets/i18n/${lng}.json`);
-      const instance = i18next.createInstance();
-      await instance.init({
-        lng,
-        resources: {
-          [lng]: { translation: JSON.parse(readFileSync(file, 'utf8')) },
-        },
-      });
-      const real = {
-        t: (key: string, _ns?: string, _locale?: string, values?: object) =>
-          instance.t(key, { ...values }),
-      } as unknown as RokuTranslatorService;
+    'reads in %s for a %s row bought in part, %i of %i, by nobody named',
+    async (lng, unit, bought, asked, said) => {
       const got = row({
         state: 'PARTLY',
         bought,
-        left: 1,
+        left: asked - bought,
+        asked,
         ...(unit ? { unit } : {}),
         entries: [
           entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
@@ -1079,7 +1091,76 @@ describe('buyerCaption', () => {
 
       // Intl may join the number and its unit with a no break space.
       expect(
-        buyerCaption(got, people, real, lng, null)?.replace(/\s/g, ' ')
+        buyerCaption(
+          got,
+          people,
+          await realTranslator(lng),
+          lng,
+          null
+        )?.replace(/\s/g, ' ')
+      ).toBe(said);
+    }
+  );
+
+  it.each([
+    ['es', 'GRAM', 1000, 'Se consiguió 1 kg'],
+    ['es', 'MILLILITER', 1000, 'Se consiguió 1 l'],
+    ['es', 'GRAM', 1500, 'Se consiguieron 1,5 kg'],
+    ['es', 'GRAM', 250, 'Se consiguieron 250 g'],
+    ['es', undefined, 1, 'Se consiguió 1'],
+    ['en', 'GRAM', 250, 'Got 250 g'],
+  ] as const)(
+    'reads in %s for a %s row bought out, %i, by nobody named',
+    async (lng, unit, bought, said) => {
+      const got = row({
+        state: 'DONE',
+        bought,
+        left: 0,
+        asked: bought,
+        ...(unit ? { unit } : {}),
+        entries: [
+          entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
+          entry('list-b', { bought: 1, act: act(dana.id, 'BOUGHT') }),
+        ],
+      });
+
+      expect(
+        buyerCaption(
+          got,
+          people,
+          await realTranslator(lng),
+          lng,
+          null
+        )?.replace(/\s/g, ' ')
+      ).toBe(said);
+    }
+  );
+
+  it.each([
+    ['es', 'GRAM', 250, 1000, 'Alice consiguió 250 g de 1 kg'],
+    ['es', undefined, 1, 3, 'Alice consiguió 1 de 3'],
+    ['en', 'GRAM', 1000, 2000, 'Alice got 1 kg of 2 kg'],
+    ['en', undefined, 1, 3, 'Alice got 1 of 3'],
+  ] as const)(
+    'reads in %s for a %s row bought in part, %i of %i, by one named buyer',
+    async (lng, unit, bought, asked, said) => {
+      const got = row({
+        state: 'PARTLY',
+        bought,
+        left: asked - bought,
+        asked,
+        ...(unit ? { unit } : {}),
+        entries: [entry('list-a', { bought, act: act(alice.id, 'BOUGHT') })],
+      });
+
+      expect(
+        buyerCaption(
+          got,
+          people,
+          await realTranslator(lng),
+          lng,
+          null
+        )?.replace(/\s/g, ' ')
       ).toBe(said);
     }
   );

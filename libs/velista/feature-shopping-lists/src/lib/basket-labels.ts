@@ -6,12 +6,14 @@ import {
   catalogName,
   formatVisitMoment,
   isMeasured,
+  QUANTITY_COARSE_FROM,
   rowBoughtOver,
   type BasketListRef,
   type BasketParticipant,
   type BasketProduct,
   type BasketRow,
   type BasketRowState,
+  type LineUnit,
 } from '@portfolio/velista/models';
 import { formatAmount, formatQuantity } from '@portfolio/velista/platform';
 import { productSizeText, type ListPickerRow } from '@portfolio/velista/ui';
@@ -309,24 +311,42 @@ export function buyerCaption(
           ownName: only === meId ? ownName : null,
         })
       : '';
-  const count = isMeasured(row.unit)
-    ? formatAmount(row.bought, row.unit, locale)
-    : row.bought;
+  const say = (amount: number): string =>
+    formatAmount(amount, row.unit, locale);
 
-  if (name === '') {
-    // The plain number picks the plural: i18next skips plurals when `count` is a
-    // string, and a measured amount arrives formatted ("250 g").
-    return translator.t('basket.defaultRow.gotCount', undefined, locale, {
-      count: row.bought,
-      amount: count,
-    });
+  if (row.state === 'DONE') {
+    return name === ''
+      ? translator.t('basket.defaultRow.gotCount', undefined, locale, {
+          count: drawnCount(row.bought, row.unit),
+          amount: say(row.bought),
+        })
+      : translator.t('basket.touched.got', undefined, locale, { name });
   }
-  return row.state === 'DONE'
-    ? translator.t('basket.touched.got', undefined, locale, { name })
-    : translator.t('basket.touched.gotSome', undefined, locale, {
+  // Bought in part: what was got of what the row asks, "Ana got 1 of 3", with
+  // the row's totals over all its lists.
+  return name === ''
+    ? translator.t('basket.defaultRow.gotCountOf', undefined, locale, {
+        count: drawnCount(row.bought, row.unit),
+        bought: say(row.bought),
+        asked: say(row.asked),
+      })
+    : translator.t('basket.defaultRow.gotSomeOf', undefined, locale, {
         name,
-        count,
+        bought: say(row.bought),
+        asked: say(row.asked),
       });
+}
+
+/**
+ * The number an amount is drawn with, for the plural of its sentence: i18next
+ * skips plurals when `count` is a string, and a measured amount arrives
+ * formatted. 1000 g is drawn "1 kg" and is singular; 1500 g ("1,5 kg") and
+ * 250 g are plural.
+ */
+function drawnCount(amount: number, unit: LineUnit | undefined): number {
+  return isMeasured(unit) && amount >= QUANTITY_COARSE_FROM
+    ? amount / 1000
+    : amount;
 }
 
 export function quantityCaption(

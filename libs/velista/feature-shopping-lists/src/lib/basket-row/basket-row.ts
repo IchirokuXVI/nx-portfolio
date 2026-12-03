@@ -7,8 +7,8 @@ import {
   ElementRef,
   inject,
   input,
+  linkedSignal,
   output,
-  signal,
   viewChild,
 } from '@angular/core';
 import {
@@ -40,7 +40,11 @@ import {
   type ListRowLayout,
   type PriceWords,
 } from '@portfolio/velista/models';
-import { exactAmount, formatMoney } from '@portfolio/velista/platform';
+import {
+  exactAmount,
+  formatAmount,
+  formatMoney,
+} from '@portfolio/velista/platform';
 import {
   AmountFigure,
   ChainLogo,
@@ -1616,8 +1620,6 @@ export class BasketRow {
     )
   );
 
-  protected readonly pricesOpen = signal(false);
-
   private readonly _priceButton = viewChild<string, ElementRef<HTMLElement>>(
     'priceButton',
     { read: ElementRef }
@@ -1626,6 +1628,16 @@ export class BasketRow {
   protected readonly priceOrigin = computed(
     () => this._priceButton()?.nativeElement ?? null
   );
+
+  /**
+   * Whether the prices popover is open. **Closed again whenever its button goes or
+   * comes back**: a row that is crossed out, or loses its price options, destroys
+   * the button, and a popover left open would return open with it and take focus.
+   */
+  protected readonly pricesOpen = linkedSignal({
+    source: this.priceOrigin,
+    computation: () => false,
+  });
 
   protected togglePrices(): void {
     this.pricesOpen.update((open) => !open);
@@ -1755,8 +1767,9 @@ export class BasketRow {
         label: fixed
           ? t(STATES_ON_STATUS.partly)
           : t('basket.defaultRow.boughtPart', {
-              bought: entry.bought,
-              asked: entry.asked,
+              // "Bought 500 g of 1 kg" for a weight, "Bought 1 of 3" for packs.
+              bought: formatAmount(entry.bought, entry.unit, locale),
+              asked: formatAmount(entry.asked, entry.unit, locale),
             }),
       };
     }

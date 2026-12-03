@@ -2233,7 +2233,11 @@
       "productPage": "Product page",
       "gotCount": "Got {{amount}}",
       "gotCount_one": "Got {{amount}}",
-      "gotCount_other": "Got {{amount}}"
+      "gotCount_other": "Got {{amount}}",
+      "gotCountOf": "Got {{bought}} of {{asked}}",
+      "gotCountOf_one": "Got {{bought}} of {{asked}}",
+      "gotCountOf_other": "Got {{bought}} of {{asked}}",
+      "gotSomeOf": "{{- name}} got {{bought}} of {{asked}}"
     }
   },
   "getList": {

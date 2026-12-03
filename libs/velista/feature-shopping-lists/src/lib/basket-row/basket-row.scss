@@ -882,6 +882,9 @@
   color: var(--app-action-quiet-fg);
   font: inherit;
   font-weight: 600;
+  // An action inside a sentence is underlined, as the shop pick's Change is.
+  text-decoration: underline;
+  text-underline-offset: var(--app-space-2);
   cursor: pointer;
 
   &:focus-visible {
