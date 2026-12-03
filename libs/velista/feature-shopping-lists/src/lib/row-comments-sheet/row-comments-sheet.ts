@@ -666,8 +666,9 @@ export class RowCommentsSheet {
     const lineId = this.chosen();
     if (lineId === null) {
       // Never sent anywhere by itself: the recording stays in the composer, and
-      // Send again sends it once a list is chosen.
-      this._composer()?.reportError(this._blockedKey());
+      // Send again sends it once a list is chosen. The composer's hint already
+      // says why, so no error says it a second time.
+      this._composer()?.keepUnsent();
       return;
     }
     this.sending.set(true);
@@ -830,7 +831,11 @@ export class RowCommentsSheet {
    * whatever landed meanwhile. On a reread, comments the new page no longer holds
    * move to the earlier pages, so nothing read leaves the screen.
    */
-  private async _readFirst(lineId: string, quiet = false): Promise<void> {
+  private async _readFirst(
+    lineId: string,
+    quiet = false,
+    reveal: string | null = null
+  ): Promise<void> {
     const prior = this._pages().get(lineId);
     if (!quiet) {
       this._setPages(lineId, {
@@ -865,17 +870,20 @@ export class RowCommentsSheet {
           countAtRead: entry?.commentCount ?? null,
           cursor: now.readEarlier ? now.cursor : page.nextCursor,
         });
-        return;
+      } else {
+        const kept = new Set(recorded.map((comment) => comment.id));
+        const dropped = held.filter((comment) => !kept.has(comment.id));
+        this._setPages(lineId, {
+          ...now,
+          status: 'ready',
+          errorKey: null,
+          earlier: uniqueById([...dropped, ...now.earlier]),
+          cursor: now.readEarlier ? now.cursor : page.nextCursor,
+        });
       }
-      const kept = new Set(recorded.map((comment) => comment.id));
-      const dropped = held.filter((comment) => !kept.has(comment.id));
-      this._setPages(lineId, {
-        ...now,
-        status: 'ready',
-        errorKey: null,
-        earlier: uniqueById([...dropped, ...now.earlier]),
-        cursor: now.readEarlier ? now.cursor : page.nextCursor,
-      });
+      if (reveal !== null) {
+        this._bringIntoView(reveal);
+      }
     } catch (error) {
       if (quiet || this._left) {
         return;
@@ -914,10 +922,19 @@ export class RowCommentsSheet {
     this._lines.addComment(comment);
     if (this._lines.commentsOf(comment.lineId) === undefined) {
       // The group's first read failed, so the line store holds nothing to add
-      // to: the group is read again, which brings the comment with it.
-      void this._readFirst(comment.lineId);
+      // to: the group is read again, which brings the comment with it, and it
+      // is brought into view once that read is drawn.
+      void this._readFirst(comment.lineId, false, comment.id);
       return;
     }
+    this._bringIntoView(comment.id);
+  }
+
+  /**
+   * After the next render: to the end for a person at the newest, then the
+   * comment into view, then the position read, as {@link _landed} explains.
+   */
+  private _bringIntoView(commentId: string): void {
     afterNextRender(
       () => {
         if (this._left) {
@@ -928,7 +945,7 @@ export class RowCommentsSheet {
           body.scrollTop = body.scrollHeight;
         }
         this._host.nativeElement
-          .querySelector<HTMLElement>(`[data-comment-id="${comment.id}"]`)
+          .querySelector<HTMLElement>(`[data-comment-id="${commentId}"]`)
           ?.scrollIntoView?.({ block: 'nearest' });
         this.trackPosition();
       },

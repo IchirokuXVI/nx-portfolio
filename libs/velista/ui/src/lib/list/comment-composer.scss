@@ -112,7 +112,8 @@
   font-weight: 600;
   cursor: pointer;
 
-  &:disabled {
+  &:disabled,
+  &[aria-disabled='true'] {
     opacity: 0.4;
     cursor: default;
   }
@@ -120,6 +121,17 @@
   &:focus-visible {
     outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
     outline-offset: var(--app-focus-ring-offset);
+  }
+}
+
+// A recording kept unsent with no error (velista 0212): the hint says why, so its
+// Send again is drawn in the quiet colours rather than the danger ones.
+.held {
+  margin: var(--app-space-2) 0 0;
+
+  .retry {
+    border-color: var(--app-border-subtle);
+    color: var(--app-text-primary);
   }
 }
 

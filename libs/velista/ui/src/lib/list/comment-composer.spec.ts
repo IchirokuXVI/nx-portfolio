@@ -446,6 +446,67 @@ describe('CommentComposer', () => {
       );
     });
 
+    it('keeps the region through a recording, empty while it runs, so the hint after it is said', async () => {
+      const fixture = await render();
+      const region =
+        host(fixture).querySelector<HTMLElement>('[role="status"]');
+      expect(region).not.toBeNull();
+
+      await press(fixture);
+      expect(host(fixture).querySelector('lib-recording-row')).not.toBeNull();
+      expect(host(fixture).querySelector('[role="status"]')).toBe(region);
+
+      // A hint that comes while the recording runs is held back until it ends.
+      fixture.componentRef.setInput('blockedHint', 'Choose a list first');
+      fixture.detectChanges();
+      expect(region?.textContent?.trim()).toBe('');
+
+      fixture.componentInstance.discard();
+      fixture.detectChanges();
+
+      expect(host(fixture).querySelector('[role="status"]')).toBe(region);
+      expect(region?.isConnected).toBe(true);
+      expect(region?.querySelector('.hint')?.textContent?.trim()).toBe(
+        'Choose a list first'
+      );
+      expect(action(fixture).getAttribute('aria-describedby')).toBe(
+        region?.querySelector('.hint')?.id
+      );
+    });
+
+    it('keeps a recording unsent with no error, and its Send again sends it once unblocked', async () => {
+      const fixture = await render();
+      const recorded: RecordedAudio[] = [];
+      fixture.componentInstance.recorded.subscribe((one) => recorded.push(one));
+
+      await press(fixture);
+      fixture.componentRef.setInput('blockedHint', 'Choose a list first');
+      await press(fixture);
+      fixture.componentInstance.keepUnsent();
+      fixture.detectChanges();
+
+      expect(host(fixture).querySelector('.error')).toBeNull();
+      expect(
+        host(fixture).textContent?.split('Choose a list first')
+      ).toHaveLength(2);
+      const again = host(fixture).querySelector<HTMLButtonElement>('.retry');
+      expect(again?.textContent).toContain('list.comments.sendAgain');
+      expect(again?.getAttribute('aria-disabled')).toBe('true');
+      again?.click();
+      expect(recorded).toHaveLength(1);
+
+      fixture.componentRef.setInput('blockedHint', null);
+      fixture.detectChanges();
+      expect(again?.hasAttribute('aria-disabled')).toBe(false);
+      again?.click();
+      fixture.detectChanges();
+
+      expect(recorded).toHaveLength(2);
+      expect(recorded[1]).toBe(recorded[0]);
+      // On its way: no second Send again while it uploads.
+      expect(host(fixture).querySelector('.retry')).toBeNull();
+    });
+
     it('ignores a press on an empty field, and starts no recording', async () => {
       const open = jest.fn(fakeCapture().open);
       const fixture = await render(fakeCapture({ open }));

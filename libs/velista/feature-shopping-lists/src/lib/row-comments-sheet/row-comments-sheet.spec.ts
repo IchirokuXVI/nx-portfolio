@@ -169,6 +169,8 @@ interface World {
   readonly failFirstOnce?: readonly string[];
   /** What a voice comment's upload does; it fails unless the world says so. */
   readonly voice?: (lineId: string) => Promise<Comment>;
+  /** What happens before a typed comment's answer comes back, such as its socket copy. */
+  readonly beforeAnswer?: (sent: Comment) => Promise<void>;
   /** A microphone that records; none unless the world says so. */
   readonly capture?: AudioCaptureI;
   /** The pages of each line, by line id: the first, then each by its cursor. */
@@ -238,11 +240,13 @@ async function render(world: World = {}) {
     },
     addComment: async (lineId, body) => {
       sent.push({ lineId, body });
-      return {
+      const answer = {
         ...comment(`new-${sent.length}`, lineId, 0),
         authorUserId: 'u-me',
         body,
       };
+      await world.beforeAnswer?.(answer);
+      return answer;
     },
     addVoiceComment: async (lineId) => {
       if (world.voice === undefined) {
@@ -452,6 +456,23 @@ function composerHint(
   return html(fixture)
     .querySelector('lib-comment-composer .hint')
     ?.textContent?.trim();
+}
+
+/** How many times a sentence is drawn anywhere in the sheet, error lines included. */
+function timesSaid(
+  fixture: ComponentFixture<RowCommentsSheet>,
+  key: string
+): number {
+  return (html(fixture).textContent ?? '').split(key).length - 1;
+}
+
+/** The composer's "Send again", for a recording it kept. */
+function sendAgain(
+  fixture: ComponentFixture<RowCommentsSheet>
+): HTMLButtonElement | null {
+  return html(fixture).querySelector<HTMLButtonElement>(
+    'lib-comment-composer .retry'
+  );
 }
 
 function type(fixture: ComponentFixture<RowCommentsSheet>, text: string) {
@@ -899,9 +920,12 @@ describe('RowCommentsSheet', () => {
       await settle(fixture);
 
       expect(voiced).toEqual([]);
-      expect(
-        html(fixture).querySelector('lib-comment-composer .error')?.textContent
-      ).toContain('basket.rowComments.chooseFirst');
+      // Said once, by the hint, and never again in an error line.
+      expect(composerHint(fixture)).toContain('basket.rowComments.chooseFirst');
+      expect(timesSaid(fixture, 'basket.rowComments.chooseFirst')).toBe(1);
+      expect(html(fixture).querySelector('lib-comment-composer .error')).toBe(
+        null
+      );
     });
 
     it('keeps a recording when the chosen list goes during it, and sends it after a chip press', async () => {
@@ -937,16 +961,21 @@ describe('RowCommentsSheet', () => {
       await settle(fixture);
 
       expect(voiced).toEqual([]);
-      const error = html(fixture).querySelector('lib-comment-composer .error');
-      expect(error?.textContent).toContain('basket.rowComments.chooseFirst');
-      const again = html(fixture).querySelector<HTMLButtonElement>(
-        'lib-comment-composer .retry'
+      // The reason is said once, and the kept recording shows with its retry.
+      expect(timesSaid(fixture, 'basket.rowComments.chooseFirst')).toBe(1);
+      expect(html(fixture).querySelector('lib-comment-composer .error')).toBe(
+        null
       );
-      expect(again).not.toBeNull();
+      expect(sendAgain(fixture)).not.toBeNull();
 
       chip(fixture, 'Weekly shop').click();
-      fixture.detectChanges();
-      again?.click();
+      await settle(fixture);
+      // A list is chosen: nothing says to choose one, and the retry is still there.
+      expect(timesSaid(fixture, 'basket.rowComments.chooseFirst')).toBe(0);
+      expect(sendAgain(fixture)?.textContent).toContain(
+        'list.comments.sendAgain'
+      );
+      sendAgain(fixture)?.click();
       await settle(fixture);
 
       expect(voiced).toEqual(['ln-weekly']);
@@ -1007,6 +1036,11 @@ describe('RowCommentsSheet', () => {
       await settle(fixture);
 
       expect(field(fixture)?.value).toBe('Any brand');
+      // The list came back unchosen, so its chip is unchecked and the hint says why.
+      expect(chip(fixture, 'Weekly shop').getAttribute('aria-checked')).toBe(
+        'false'
+      );
+      expect(composerHint(fixture)).toContain('basket.rowComments.chooseFirst');
       sendButton(fixture).click();
       await settle(fixture);
       expect(sent).toEqual([]);
@@ -1036,9 +1070,11 @@ describe('RowCommentsSheet', () => {
       await settle(fixture);
 
       expect(voiced).toEqual([]);
-      expect(
-        html(fixture).querySelector('lib-comment-composer .error')?.textContent
-      ).toContain('list.comments.readOnly');
+      expect(timesSaid(fixture, 'list.comments.readOnly')).toBe(1);
+      expect(html(fixture).querySelector('lib-comment-composer .error')).toBe(
+        null
+      );
+      expect(sendAgain(fixture)).not.toBeNull();
     });
   });
 
@@ -1186,17 +1222,37 @@ describe('RowCommentsSheet', () => {
         };
       }
 
+      /** A world whose typed sends come back on the socket before their answer. */
+      function echoedFirst(world: World) {
+        const echo: { emit: (sent: Comment) => Promise<void> } = {
+          emit: async () => undefined,
+        };
+        return {
+          world: {
+            ...world,
+            beforeAnswer: (sent: Comment) => echo.emit(sent),
+          },
+          echo,
+        };
+      }
+
       it('keeps following the newest comments after a send to the last group', async () => {
         const { fixture, realtime, body } = await atNewestOf({
           entries: [WEEKLY, OFFICE],
         });
+        // The person went up, then came back to the end, and the browser has not
+        // yet fired the scroll event that says so.
+        metrics.scrollTop = 100;
+        body.dispatchEvent(new Event('scroll'));
+        metrics.scrollTop = 800;
         chip(fixture, 'Office').click();
         fixture.detectChanges();
         type(fixture, 'Any brand');
         metrics.scrollHeight = 1060;
+        intoView = { 'new-1': 860 };
         sendButton(fixture).click();
         await settle(fixture);
-        expect(body.scrollTop).toBe(1060);
+        expect(body.scrollTop).toBeGreaterThanOrEqual(860);
 
         metrics.scrollHeight = 1120;
         realtime.emit('comment.added', said('ln-office', 'live-1', 5));
@@ -1206,9 +1262,21 @@ describe('RowCommentsSheet', () => {
       });
 
       it('keeps following when the sent comment in an upper group is shown with the end still in view', async () => {
-        const { fixture, realtime, body } = await atNewestOf({
-          entries: [WEEKLY, OFFICE],
-        });
+        const { world, echo } = echoedFirst({ entries: [WEEKLY, OFFICE] });
+        const { fixture, realtime, body } = await atNewestOf(world);
+        // Back at the end before the browser said so, as in the spec above.
+        metrics.scrollTop = 100;
+        body.dispatchEvent(new Event('scroll'));
+        metrics.scrollTop = 800;
+        // The socket copy lands before the answer, so the answer changes no group.
+        echo.emit = async (sent) => {
+          realtime.emit('comment.added', {
+            ...said('ln-weekly', sent.id, 0),
+            authorUserId: 'u-me',
+            body: sent.body,
+          });
+          await settle(fixture);
+        };
         chip(fixture, 'Weekly shop').click();
         fixture.detectChanges();
         type(fixture, 'Any brand');
@@ -1223,6 +1291,73 @@ describe('RowCommentsSheet', () => {
         await settle(fixture);
 
         expect(body.scrollTop).toBe(1100);
+      });
+
+      it('shows the sent comment when its socket copy arrives before the answer', async () => {
+        const { world, echo } = echoedFirst({ entries: [WEEKLY, OFFICE] });
+        const { fixture, realtime, body } = await atNewestOf(world);
+        echo.emit = async (sent) => {
+          realtime.emit('comment.added', {
+            ...said('ln-weekly', sent.id, 0),
+            authorUserId: 'u-me',
+            body: sent.body,
+          });
+          await settle(fixture);
+        };
+        chip(fixture, 'Weekly shop').click();
+        fixture.detectChanges();
+        type(fixture, 'Any brand');
+        intoView = { 'new-1': 300 };
+        sendButton(fixture).click();
+        await settle(fixture);
+
+        expect(body.scrollTop).toBe(300);
+        expect(bodiesIn(group(fixture, 'Weekly shop')).at(-1)).toBe(
+          'Any brand'
+        );
+
+        realtime.emit('comment.added', said('ln-office', 'live-1', 5));
+        await settle(fixture);
+        expect(body.scrollTop).toBe(300);
+      });
+
+      it('shows the sent comment once a group whose first read failed reads it', async () => {
+        const { fixture, body, reads } = await atNewestOf({
+          entries: [WEEKLY, OFFICE],
+          failFirstOnce: ['ln-weekly'],
+          pages: {
+            'ln-weekly': {
+              first: {
+                items: [
+                  {
+                    ...comment('new-1', 'ln-weekly', 0),
+                    authorUserId: 'u-me',
+                    body: 'Any brand',
+                  },
+                  comment('ln-weekly-1', 'ln-weekly', 5),
+                ],
+                nextCursor: null,
+              },
+            },
+          },
+        });
+        expect(group(fixture, 'Weekly shop').querySelector('.error')).not.toBe(
+          null
+        );
+        chip(fixture, 'Weekly shop').click();
+        fixture.detectChanges();
+        type(fixture, 'Any brand');
+        intoView = { 'new-1': 300 };
+        sendButton(fixture).click();
+        await settle(fixture);
+
+        expect(
+          reads.filter((read) => read.lineId === 'ln-weekly')
+        ).toHaveLength(2);
+        expect(bodiesIn(group(fixture, 'Weekly shop')).at(-1)).toBe(
+          'Any brand'
+        );
+        expect(body.scrollTop).toBe(300);
       });
 
       it('shows the sent comment in an upper group and stops following when that leaves the end', async () => {

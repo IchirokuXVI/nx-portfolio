@@ -164,16 +164,39 @@ type ComposerButton = 'record' | 'send';
           }
         </button>
       </form>
+    }
 
-      <!--
-        A polite region drawn empty, so a hint that appears later is said where
-        the person is typing. A composer that never gets a hint says nothing.
-      -->
-      <div aria-live="polite" role="status">
+    <!--
+      A polite region drawn empty, so a hint that appears later is said where
+      the person is typing. A composer that never gets a hint says nothing. It
+      lives as long as the composer and is only emptied while a recording runs,
+      so the hint drawn again when the recording ends is said, once.
+    -->
+    <div aria-live="polite" role="status">
+      @if (!recorder?.active()) {
         @if (hint(); as said) {
           <p [id]="hintId" class="hint">{{ said }}</p>
         }
-      </div>
+      }
+    </div>
+
+    <!--
+      A recording the container kept unsent (velista 0212): the hint above says
+      why, so no error repeats it, and Send again sends it once the hint is gone.
+    -->
+    @if (errorKey() === null && unsent() && hasHeldRecording()) {
+      <p class="held">
+        <button
+          (click)="retry()"
+          [attr.aria-describedby]="hint() === null ? null : hintId"
+          [attr.aria-disabled]="hint() === null ? null : 'true'"
+          [disabled]="busy()"
+          class="retry"
+          type="button"
+        >
+          {{ 'list.comments.sendAgain' | rokuT }}
+        </button>
+      </p>
     }
 
     @if (errorKey(); as key) {
@@ -275,6 +298,9 @@ export class CommentComposer {
 
   readonly hasHeldRecording = computed(() => this._held() !== null);
 
+  /** The held recording was kept unsent by {@link keepUnsent}, with no error. */
+  protected readonly unsent = signal(false);
+
   readonly button = computed<ComposerButton>(() =>
     this.body().trim() === '' && this.voice() ? 'record' : 'send'
   );
@@ -351,6 +377,7 @@ export class CommentComposer {
     // A new recording replaces a held one. Two recordings in one composer is a
     // state with no control to resolve it, and the person just started speaking.
     this._held.set(null);
+    this.unsent.set(false);
 
     await recorder.start();
 
@@ -406,6 +433,7 @@ export class CommentComposer {
   discard(): void {
     this.recorder?.cancel();
     this._held.set(null);
+    this.unsent.set(false);
     this.errorKey.set(null);
   }
 
@@ -417,7 +445,19 @@ export class CommentComposer {
     }
 
     this.errorKey.set(null);
+    this.unsent.set(false);
     this.recorded.emit(held);
+  }
+
+  /**
+   * Keep the recording just emitted without sending it, and without an error
+   * (velista `0212`): the container sent it nowhere because the button is
+   * blocked, and {@link blockedHint} already says why. The recording stays with
+   * a Send again of its own, which sends it once the hint is gone.
+   */
+  keepUnsent(): void {
+    this.errorKey.set(null);
+    this.unsent.set(true);
   }
 
   /**
@@ -430,6 +470,7 @@ export class CommentComposer {
   clear(): void {
     this.body.set('');
     this._held.set(null);
+    this.unsent.set(false);
     this.errorKey.set(null);
   }
 
