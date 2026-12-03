@@ -181,7 +181,8 @@ describeIntegration('skipping a basket row (real Postgres)', () => {
       dataSource,
       context,
       claims,
-      events as never
+      events as never,
+      new LineChangeRecorder()
     );
     settleService = new BasketSettleService(
       dataSource,

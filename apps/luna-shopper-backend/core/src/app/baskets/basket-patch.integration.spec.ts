@@ -238,7 +238,8 @@ describeIntegration(
         dataSource,
         context,
         claims as never,
-        events as never
+        events as never,
+        new LineChangeRecorder()
       );
       lines = new LineService(
         dataSource,

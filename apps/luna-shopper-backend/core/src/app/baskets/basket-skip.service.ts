@@ -14,12 +14,20 @@ import { LineClaimService } from '../baskets/line-claim.service';
 import type { ZoneLineClaimRef } from '../baskets/line-claim.sql';
 import { BasketLineSkip } from '../entities';
 import { CoreEventsPublisher } from '../events/core-events.publisher';
+import { LineChangeRecorder } from '../lists/changes/line-change.recorder';
 import {
   REVERT_SKIPS_SQL,
   STANDING_SKIP_LINES_SQL,
   UNREVERTED_SKIP_LINES_SQL,
   type BasketSkipLineRow,
 } from './basket-read.sql';
+import {
+  emitLineSettled,
+  fillClaims,
+  ownBuysOfFinishedRow,
+  revertUnitsIn,
+  type ZoneAnnouncement,
+} from './basket-revert.step';
 import { lockEntries } from './basket-row-resolver';
 import {
   BasketWriteContext,
@@ -65,7 +73,11 @@ export class BasketSkipService {
     private readonly dataSource: DataSource,
     private readonly context: BasketWriteContext,
     private readonly claims: LineClaimService,
-    private readonly events: CoreEventsPublisher
+    private readonly events: CoreEventsPublisher,
+    // "Not today" over the caller's own buy takes the buy back through the
+    // revert's step, which records a change row for each line it raises (plan
+    // 0282). Last, so no positional construction has to shift.
+    private readonly changes: LineChangeRecorder
   ) {}
 
   /**
@@ -76,6 +88,13 @@ export class BasketSkipService {
    * either: to skip again for another twelve hours the shopper takes it back and
    * skips again, which is two gestures for a rare wish and keeps the table
    * append only.
+   *
+   * **With `bought`, over the caller's own buy** (plan 0282, item 4). On a row
+   * with nothing left whose buys in this trip are all the caller's, the buys
+   * are taken back through the revert's step and a fresh skip is written, in
+   * one transaction: an older skip the revert would leave standing is marked
+   * taken back first, so the twelve hours of a `LIVE` basket start at the
+   * press.
    */
   async skip(req: SkipBasketRowRequest): Promise<BasketRowResult> {
     const opened = await this.openOpen(req);
@@ -86,10 +105,32 @@ export class BasketSkipService {
     // which claims to ask about. A second call marks none.
     const inserted: SkippedEntry[] = [];
     let touched: string[] = [];
+    // The lines the buys were taken back from (plan 0282), announced first.
+    let reverted: ZoneAnnouncement[] = [];
+    let recorded: ReadonlySet<string> = new Set<string>();
 
     await this.dataSource.transaction(async (manager) => {
       const locked = await lockEntries(manager, row);
       touched = [...locked.keys()];
+      if (req.bought !== undefined) {
+        const own = await ownBuysOfFinishedRow(
+          manager,
+          opened,
+          row,
+          locked,
+          req.bought
+        );
+        const step = await revertUnitsIn(
+          manager,
+          this.changes,
+          opened,
+          locked,
+          own,
+          { target: 'UNITS', units: req.bought }
+        );
+        reverted = step.announcements;
+        recorded = step.recorded;
+      }
       const held = [...locked.values()].reduce(
         (sum, line) => sum + line.quantity,
         0
@@ -106,6 +147,17 @@ export class BasketSkipService {
       const asking = row.entries.filter(
         (entry) => (locked.get(entry.lineId)?.quantity ?? 0) > 0
       );
+      if (req.bought !== undefined) {
+        // A fresh skip (plan 0282, item 4). Taking the buy back put back any
+        // skip it had ended, so every skip of this basket on these lines is
+        // marked taken back first, standing or not, as the `DELETE` marks
+        // them, and the loop below then inserts one for each.
+        await manager.query(REVERT_SKIPS_SQL, [
+          opened.basket.id,
+          asking.map((entry) => entry.lineId),
+          opened.participant.id,
+        ]);
+      }
       const standing = await standingSkipsAmong(
         manager,
         opened.basket.id,
@@ -134,7 +186,16 @@ export class BasketSkipService {
         );
         inserted.push({ lineId: entry.lineId, listId: entry.listId });
       }
+      // After the skip is written, so a claim reads the line as this write
+      // leaves it.
+      await fillClaims(this.claims, manager, reverted);
     });
+
+    // The buys taken back, as the revert announces them, and only after the
+    // commit (plan 0282, item 9): the households hear the line is asked for
+    // again, and every basket that covers it reads it again.
+    emitLineSettled(this.events, reverted);
+    this.announceLinesMovedBack(opened, reverted, recorded);
 
     // This basket alone (plan 0139, section 3). A skip is one trip's "not today"
     // on a line the trip still covers, so the line did not move and no other
@@ -191,6 +252,27 @@ export class BasketSkipService {
     await this.announceClaimed(opened, reverted);
 
     return opened.result(touched);
+  }
+
+  /**
+   * Every basket that covers a line the skip took a buy back from reads it
+   * again, as after a revert: the line moved, which a skip alone never does.
+   */
+  private announceLinesMovedBack(
+    opened: OpenBasketWrite,
+    reverted: readonly ZoneAnnouncement[],
+    recorded: ReadonlySet<string>
+  ): void {
+    if (reverted.length === 0) {
+      return;
+    }
+    opened.announceLinesMoved(
+      reverted.map((entry) => ({
+        listId: entry.listId,
+        lineId: entry.line.id,
+        recorded: recorded.has(entry.line.id),
+      }))
+    );
   }
 
   /**
