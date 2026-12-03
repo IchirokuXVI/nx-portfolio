@@ -2231,9 +2231,9 @@
       "commentsGuest": "Comments need an account",
       "edit": "Edit {{- name}}",
       "productPage": "Product page",
-      "gotCount": "Got {{count}}",
-      "gotCount_one": "Got {{count}}",
-      "gotCount_other": "Got {{count}}"
+      "gotCount": "Got {{amount}}",
+      "gotCount_one": "Got {{amount}}",
+      "gotCount_other": "Got {{amount}}"
     },
     "rowComments": {
       "close": "Close",

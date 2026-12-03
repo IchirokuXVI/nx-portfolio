@@ -684,10 +684,13 @@
   }
 }
 
-// The cheaper marks after the price, cut first when the line is short: a shrink
-// far above the chain name's, so the name keeps its room until they are gone.
+// The cheaper marks after the price, cut first when the line is short. A zero
+// basis gives them only the room the rest leaves, so the line overflows into the
+// chain's name only once they are at nothing. A shrink weight would share every
+// overflow, and a fraction of a pixel off the name already draws its ellipsis.
+// The button is as wide as its content, so with room they sit as before.
 .price-marks {
-  flex: 0 1000 auto;
+  flex: 1 1 0;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;

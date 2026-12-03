@@ -314,8 +314,11 @@ export function buyerCaption(
     : row.bought;
 
   if (name === '') {
+    // The plain number picks the plural: i18next skips plurals when `count` is a
+    // string, and a measured amount arrives formatted ("250 g").
     return translator.t('basket.defaultRow.gotCount', undefined, locale, {
-      count,
+      count: row.bought,
+      amount: count,
     });
   }
   return row.state === 'DONE'

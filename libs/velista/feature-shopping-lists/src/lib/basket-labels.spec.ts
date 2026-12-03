@@ -986,7 +986,7 @@ describe('buyerCaption', () => {
     });
 
     const said = buyerCaption(skipped, people, translator, 'en', null);
-    expect(said).toBe('basket.defaultRow.gotCount:{"count":1}');
+    expect(said).toBe('basket.defaultRow.gotCount:{"count":1,"amount":1}');
     expect(said).not.toContain('Dana');
   });
 
@@ -1033,10 +1033,56 @@ describe('buyerCaption', () => {
 
     for (const held of [two, mixed]) {
       expect(buyerCaption(held, people, translator, 'en', null)).toBe(
-        'basket.defaultRow.gotCount:{"count":2}'
+        'basket.defaultRow.gotCount:{"count":2,"amount":2}'
       );
     }
   });
+
+  /**
+   * The copy through a real i18next, because the testing translator echoes keys:
+   * the plural follows the plain number, and a measured amount is drawn formatted.
+   */
+  it.each([
+    ['es', 'GRAM', 250, 'Se consiguieron 250 g'],
+    ['es', undefined, 1, 'Se consiguió 1'],
+    ['es', undefined, 2, 'Se consiguieron 2'],
+    ['en', 'GRAM', 250, 'Got 250 g'],
+    ['en', undefined, 1, 'Got 1'],
+  ] as const)(
+    'reads in %s for a %s amount of %i got by nobody named',
+    async (lng, unit, bought, said) => {
+      const { readFileSync } = await import('fs');
+      const { resolve } = await import('path');
+      const i18next = (await import('i18next')).default;
+      const file = resolve(__dirname, `../../../ui/assets/i18n/${lng}.json`);
+      const instance = i18next.createInstance();
+      await instance.init({
+        lng,
+        resources: {
+          [lng]: { translation: JSON.parse(readFileSync(file, 'utf8')) },
+        },
+      });
+      const real = {
+        t: (key: string, _ns?: string, _locale?: string, values?: object) =>
+          instance.t(key, { ...values }),
+      } as unknown as RokuTranslatorService;
+      const got = row({
+        state: 'PARTLY',
+        bought,
+        left: 1,
+        ...(unit ? { unit } : {}),
+        entries: [
+          entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
+          entry('list-b', { bought: 1, act: act(dana.id, 'BOUGHT') }),
+        ],
+      });
+
+      // Intl may join the number and its unit with a no break space.
+      expect(
+        buyerCaption(got, people, real, lng, null)?.replace(/\s/g, ' ')
+      ).toBe(said);
+    }
+  );
 
   it('says nothing when nothing was bought, and keeps who said they had none', () => {
     expect(buyerCaption(row(), people, translator, 'en', null)).toBeNull();
