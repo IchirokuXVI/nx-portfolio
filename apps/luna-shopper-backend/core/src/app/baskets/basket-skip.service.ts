@@ -108,6 +108,9 @@ export class BasketSkipService {
     // The lines the buys were taken back from (plan 0282), announced first.
     let reverted: ZoneAnnouncement[] = [];
     let recorded: ReadonlySet<string> = new Set<string>();
+    // Buys taken back on lines deleted since the resolve, which got no units
+    // back: the caller is told, as a revert tells it.
+    let missing = 0;
 
     await this.dataSource.transaction(async (manager) => {
       const locked = await lockEntries(manager, row);
@@ -130,6 +133,7 @@ export class BasketSkipService {
         );
         reverted = step.announcements;
         recorded = step.recorded;
+        missing = step.missing;
       }
       const held = [...locked.values()].reduce(
         (sum, line) => sum + line.quantity,
@@ -207,7 +211,8 @@ export class BasketSkipService {
     // assumed, because another open basket may still be carrying it.
     await this.claims.announceReleased(this.refs(opened, inserted));
 
-    return opened.result(touched);
+    const result = await opened.result(touched);
+    return missing > 0 ? { ...result, skippedCount: missing } : result;
   }
 
   /**

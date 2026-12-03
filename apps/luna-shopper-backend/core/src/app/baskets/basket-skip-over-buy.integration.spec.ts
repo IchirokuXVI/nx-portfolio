@@ -3,6 +3,7 @@ import {
   BasketRowState,
   BasketStatus,
   LineApprovalStatus,
+  LineChangeKind,
   ListPermission,
   MembershipStatus,
   ParticipantKind,
@@ -16,7 +17,7 @@ import {
   requiredEnv,
 } from '@portfolio/luna-shopper/test-fixtures/jest';
 import { randomUUID } from 'node:crypto';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, In, IsNull, type QueryRunner } from 'typeorm';
 import { LineClaimService } from '../baskets/line-claim.service';
 import {
   Basket,
@@ -26,6 +27,7 @@ import {
   CORE_ENTITIES,
   LineSettlement,
   ListLine,
+  ListLineChange,
   ShoppingList,
   Zone,
   ZoneMembership,
@@ -64,14 +66,30 @@ describeIntegration(
 
     /** Every event the writes emit, in order. */
     const emitted: { event: string; payload: unknown }[] = [];
+    /**
+     * A test sets this to read the database at the moment an event is emitted,
+     * through {@link probeRunner}: a connection of its own, open before the
+     * write starts, so the read is sent at the emit and sees only what was
+     * committed by then.
+     */
+    let probe: ((event: string, payload: unknown) => Promise<unknown>) | null =
+      null;
+    const probed: Promise<unknown>[] = [];
+    const record = (event: string, payload: unknown) => {
+      emitted.push({ event, payload });
+      if (probe) {
+        probed.push(probe(event, payload));
+      }
+    };
     const events = {
       emit: (event: string, _zoneId: string, payload: unknown) =>
-        emitted.push({ event, payload }),
+        record(event, payload),
       emitTo: (event: string, _audience: unknown, payload: unknown) =>
-        emitted.push({ event, payload }),
+        record(event, payload),
       emitToUsers: (event: string, _users: string[], payload: unknown) =>
-        emitted.push({ event, payload }),
+        record(event, payload),
     };
+    let probeRunner: QueryRunner;
 
     beforeAll(async () => {
       dataSource = new DataSource({
@@ -81,6 +99,8 @@ describeIntegration(
         synchronize: false,
       });
       await dataSource.initialize();
+      probeRunner = dataSource.createQueryRunner();
+      await probeRunner.connect();
 
       const baskets = dataSource.getRepository(Basket);
       const coverage = new BasketCoverageService(baskets);
@@ -190,9 +210,12 @@ describeIntegration(
 
     beforeEach(() => {
       emitted.length = 0;
+      probe = null;
+      probed.length = 0;
     });
 
     afterAll(async () => {
+      await probeRunner?.release();
       if (ids.zone) {
         await dataSource.getRepository(Zone).delete({ id: ids.zone });
       }
@@ -361,6 +384,39 @@ describeIntegration(
       };
     }
 
+    // --- reads through the probe's own connection ------------------------------
+
+    async function settlementRevertedAt(id: string): Promise<Date | null> {
+      const [found] = (await probeRunner.query(
+        `SELECT "revertedAt" FROM "line_settlements" WHERE id = $1::uuid`,
+        [id]
+      )) as { revertedAt: Date | null }[];
+      return found.revertedAt;
+    }
+
+    async function standingSkipCount(
+      basketId: string,
+      lineId: string
+    ): Promise<number> {
+      const [found] = (await probeRunner.query(
+        `SELECT count(*)::int AS "count" FROM "basket_line_skips"
+          WHERE "basketId" = $1::uuid AND "lineId" = $2::uuid
+            AND "revertedAt" IS NULL`,
+        [basketId, lineId]
+      )) as { count: number }[];
+      return found.count;
+    }
+
+    async function standingOutcomes(lineId: string): Promise<string[]> {
+      const rows = (await probeRunner.query(
+        `SELECT "outcome" FROM "line_settlements"
+          WHERE "lineId" = $1::uuid AND "revertedAt" IS NULL
+          ORDER BY "settledAt", id`,
+        [lineId]
+      )) as { outcome: string }[];
+      return rows.map((row) => row.outcome);
+    }
+
     // --- not today over a buy ---------------------------------------------------
 
     describe('not today over the caller’s own buy', () => {
@@ -471,6 +527,56 @@ describeIntegration(
         expect(skip.skippedByParticipantId).toBe(marta);
       });
 
+      it('on a row of two lines on two lists, raises each, records each once and skips each afresh', async () => {
+        const flat = await list('Two lists flat');
+        const parents = await list('Two lists parents');
+        const { basket: held, participantId } = await basket(
+          BasketKind.GENERATED,
+          flat,
+          parents
+        );
+        const first = await line(flat, 'Yogurt', 2);
+        const second = await line(parents, 'Yogurt', 1);
+        const lineIds = [first.id, second.id];
+        await settleService.settle({
+          basketId: held.id,
+          participantId,
+          rowKey: first.id,
+          lineIds,
+          outcome: SettlementOutcome.BOUGHT,
+          unit: 'UNIT',
+          quantity: 3,
+          from: 3,
+        });
+        expect(await quantityOf(first.id)).toBe(0);
+        expect(await quantityOf(second.id)).toBe(0);
+
+        await skipService.skip({
+          basketId: held.id,
+          participantId,
+          rowKey: first.id,
+          lineIds,
+          bought: 3,
+        });
+
+        expect(await quantityOf(first.id)).toBe(2);
+        expect(await quantityOf(second.id)).toBe(1);
+        const changes = await dataSource.getRepository(ListLineChange).find({
+          where: { lineId: In(lineIds), kind: LineChangeKind.BUY_REVERTED },
+        });
+        expect(changes.map((change) => change.lineId).sort()).toEqual(
+          [...lineIds].sort()
+        );
+        const skips = await skipsOf(held.id);
+        expect(skips.map((skip) => skip.lineId).sort()).toEqual(
+          [...lineIds].sort()
+        );
+        expect(skips.every((skip) => skip.revertedAt === null)).toBe(true);
+        expect((await rowOf(held, first.id))?.state).toBe(
+          BasketRowState.SKIPPED
+        );
+      });
+
       it('announces the taken back line before the skip, all after the commit', async () => {
         const listId = await list('Announce skip');
         const { basket: held, participantId } = await basket(
@@ -480,6 +586,18 @@ describeIntegration(
         const row = await line(listId, 'Rice', 2);
         await buy(held.id, participantId, row, 2, 2);
         emitted.length = 0;
+        // What another connection sees as the taken back line is announced:
+        // the buy already marked and the fresh skip already there, so the
+        // whole write was committed before anyone heard of it.
+        probe = async (event, payload) =>
+          event === RealtimeEvent.LineSettled
+            ? {
+                buy: await settlementRevertedAt(
+                  (payload as { settlement: { id: string } }).settlement.id
+                ),
+                skips: await standingSkipCount(held.id, row.id),
+              }
+            : null;
 
         await skipService.skip({
           basketId: held.id,
@@ -506,6 +624,12 @@ describeIntegration(
         expect(payload.settlement.revertedAt).not.toBeNull();
         expect(payload.line.quantity).toBe(2);
         expect(names.slice(1)).toContain(RealtimeEvent.BasketLinesChanged);
+        const [seen] = (await Promise.all(probed)) as {
+          buy: Date | null;
+          skips: number;
+        }[];
+        expect(seen.buy).not.toBeNull();
+        expect(seen.skips).toBe(1);
       });
     });
 
@@ -521,6 +645,10 @@ describeIntegration(
         const row = await line(listId, 'Butter', 2);
         await buy(held.id, participantId, row, 2, 2);
         emitted.length = 0;
+        // What another connection sees at each settled event: the buy already
+        // marked and the close already written, from the first event on.
+        probe = async (event) =>
+          event === RealtimeEvent.LineSettled ? standingOutcomes(row.id) : null;
 
         const result = await settleService.settle({
           basketId: held.id,
@@ -557,6 +685,13 @@ describeIntegration(
         expect(settled).toEqual([
           SettlementOutcome.BOUGHT,
           SettlementOutcome.NOT_AVAILABLE,
+        ]);
+        const seen = (await Promise.all(probed)).filter(
+          (entry) => entry !== null
+        );
+        expect(seen).toEqual([
+          [SettlementOutcome.NOT_AVAILABLE],
+          [SettlementOutcome.NOT_AVAILABLE],
         ]);
       });
     });
@@ -623,6 +758,69 @@ describeIntegration(
         expect(await snapshot(held.id, row.id)).toEqual(before);
       });
 
+      it('refuses they had none on a row bought by both', async () => {
+        const listId = await list('Both bought close');
+        const { basket: held, participantId } = await basket(
+          BasketKind.GENERATED,
+          listId
+        );
+        const marta = await guest(held.id);
+        const row = await line(listId, 'Cocoa', 2);
+        await buy(held.id, participantId, row, 1, 2);
+        await buy(held.id, marta, row, 1, 1);
+        const before = await snapshot(held.id, row.id);
+
+        await expect(
+          settleService.settle({
+            basketId: held.id,
+            participantId,
+            rowKey: row.id,
+            lineIds: [row.id],
+            outcome: SettlementOutcome.NOT_AVAILABLE,
+            unit: 'UNIT',
+            from: 0,
+            bought: 2,
+          })
+        ).rejects.toMatchObject({ code: 'basket_row_bought_by_other' });
+        expect(await snapshot(held.id, row.id)).toEqual(before);
+      });
+
+      it('refuses a skip with bought on a row closed through another basket', async () => {
+        const listId = await list('Closed elsewhere');
+        const { basket: mine, participantId } = await basket(
+          BasketKind.GENERATED,
+          listId
+        );
+        const { basket: theirs, participantId: them } = await basket(
+          BasketKind.GENERATED,
+          listId
+        );
+        const row = await line(listId, 'Capers', 1);
+        await settleService.settle({
+          basketId: theirs.id,
+          participantId: them,
+          rowKey: row.id,
+          lineIds: [row.id],
+          outcome: SettlementOutcome.NOT_AVAILABLE,
+          unit: 'UNIT',
+          from: 1,
+        });
+        const before = await snapshot(theirs.id, row.id);
+        const mineBefore = await skipsOf(mine.id);
+
+        await expect(
+          skipService.skip({
+            basketId: mine.id,
+            participantId,
+            rowKey: row.id,
+            lineIds: [row.id],
+            bought: 1,
+          })
+        ).rejects.toMatchObject({ code: 'stale_quantity' });
+        expect(await snapshot(theirs.id, row.id)).toEqual(before);
+        expect(await skipsOf(mine.id)).toEqual(mineBefore);
+      });
+
       it('refuses a bought that no longer matches, and one on a row with units left', async () => {
         const listId = await list('Stale bought');
         const { basket: held, participantId } = await basket(
@@ -641,7 +839,11 @@ describeIntegration(
             lineIds: [row.id],
             bought: 1,
           })
-        ).rejects.toMatchObject({ code: 'stale_quantity' });
+        ).rejects.toMatchObject({
+          code: 'stale_quantity',
+          // The current numbers: nothing left, two bought.
+          messageArgs: { current: 0, bought: 2 },
+        });
         await expect(
           settleService.settle({
             basketId: held.id,

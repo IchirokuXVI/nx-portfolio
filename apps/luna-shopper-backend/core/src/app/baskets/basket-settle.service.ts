@@ -119,6 +119,9 @@ export class BasketSettleService {
     const released: BasketEntry[] = [];
     // The lines this buy lowered, each of which got a change row (plan 0203).
     const recorded = new Set<string>();
+    // Buys taken back on lines deleted since the resolve, which got no units
+    // back: the caller is told, as a revert tells it.
+    let missing = 0;
     const actor = actorOf({ via: opened.via() });
 
     await this.dataSource.transaction(async (manager) => {
@@ -170,6 +173,7 @@ export class BasketSettleService {
           { target: 'UNITS', units: req.bought }
         );
         reverted = step.announcements;
+        missing = step.missing;
         for (const lineId of step.recorded) {
           recorded.add(lineId);
         }
@@ -354,7 +358,10 @@ export class BasketSettleService {
 
     // Every named line, and not only the ones this settle wrote on: a buy of
     // one unit over two lines writes on one of them, and the client holds both.
-    return opened.result(row.entries.map((entry) => entry.lineId));
+    const result = await opened.result(
+      row.entries.map((entry) => entry.lineId)
+    );
+    return missing > 0 ? { ...result, skippedCount: missing } : result;
   }
 
   /**

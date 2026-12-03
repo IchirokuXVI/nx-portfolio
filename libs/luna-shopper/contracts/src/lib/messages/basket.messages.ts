@@ -1278,7 +1278,10 @@ export interface BasketRowResult {
   entries: BasketRowEntryView[];
   /** Counted by core alone. See {@link BasketProgress}. */
   progress: BasketProgress;
-  /** Set by a revert: entries whose line was deleted since, so no units went back. */
+  /**
+   * Set by a revert, and by a skip or a settle that took a buy back (plan
+   * 0282): entries whose line was deleted since, so no units went back.
+   */
   skippedCount?: number;
   /**
    * What the add did (plan 0260, section 2). Set by the line add alone and

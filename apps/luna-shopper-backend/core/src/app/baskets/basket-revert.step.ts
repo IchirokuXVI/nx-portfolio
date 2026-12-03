@@ -314,10 +314,15 @@ export async function ownBuysOfFinishedRow(
     (sum, line) => sum + line.quantity,
     0
   );
-  const stale = () =>
+  const stale = (counted?: number) =>
     new StaleQuantityException(
       'Somebody else changed this while you were looking at it',
-      { messageArgs: { current: held } }
+      {
+        messageArgs:
+          counted === undefined
+            ? { current: held }
+            : { current: held, bought: counted },
+      }
     );
   if (held !== 0) {
     // A `bought` on a row that still has units left is stale (item 2): the
@@ -345,7 +350,9 @@ export async function ownBuysOfFinishedRow(
   const units = own.reduce((sum, settlement) => sum + settlement.quantity, 0);
   const applied = own.reduce((sum, settlement) => sum + settlement.applied, 0);
   if (units !== bought || applied === 0) {
-    throw stale();
+    // The current numbers (item 2): what the row has left, and the units this
+    // basket bought on it in the trip. The catalog text names only `current`.
+    throw stale(units);
   }
   // From the row a person only takes back their own buy (velista 0151). The
   // participant, always, including for the owner, is who bought.
