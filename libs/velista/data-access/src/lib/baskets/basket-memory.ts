@@ -16,6 +16,7 @@ import {
   type BasketChangeMark,
   type BasketChangeOrigin,
   type BasketChangePage,
+  type BasketCommentListRef,
   type BasketCountExtraRequest,
   type BasketDemandRequest,
   type BasketEntryAct,
@@ -352,6 +353,18 @@ const LISTS: readonly BasketListRef[] = [
 const UNSERVED_LIST_ID = 'list-office';
 
 /**
+ * The unserved list, as a list the reader reads and does not write (backend
+ * `0281`), for {@link BasketMemory.readsUnservedList}.
+ */
+const READ_ONLY_LIST: BasketCommentListRef = {
+  listId: UNSERVED_LIST_ID,
+  name: 'Office',
+  zoneId: 'zone-office',
+  zoneName: 'Office',
+  canComment: false,
+};
+
+/**
  * How long a skip stands before the row is ordinary again (backend `0137`).
  *
  * Twelve hours, by the **server's** clock. It is here because this class stands
@@ -468,6 +481,10 @@ interface StoredLine {
   approved: boolean;
   /** Whether the basket's owner may change what this list asks for. */
   demandEditable: boolean;
+  /** The line's preferred chain (velista `0135`). Absent is any. */
+  preferredSupermarketId?: string | null;
+  /** How many comments the line has (backend `0281`). Absent is none. */
+  comments?: number;
   /** Set when the line leaves the coverage, which is what makes a row `REMOVED`. */
   deleted: boolean;
   /**
@@ -630,6 +647,20 @@ export class BasketMemory implements BasketServiceI {
   status = 'OPEN';
 
   /**
+   * Whether the reader holds `DECIDE` or `MANAGE` on the served lists (backend
+   * `0283`). True for the owner. False makes the reader a plain writer, whose
+   * choice of a chain on an approved line would send it back for approval, so the
+   * basket refuses it and the prices popover is read only.
+   */
+  managesLists = true;
+
+  /**
+   * Whether the reader reads the unserved list without writing it (backend
+   * `0281`). False by default, which is the reader who cannot read it at all.
+   */
+  readsUnservedList = false;
+
+  /**
    * What this fake believes the time is.
    *
    * A knob rather than `Date.now`, because the one thing a skip does that no
@@ -667,6 +698,8 @@ export class BasketMemory implements BasketServiceI {
       ],
       approved: true,
       demandEditable: true,
+      // So the comments part of the row draws a number (backend `0281`).
+      comments: 2,
       deleted: false,
       skippedAt: null,
     },
@@ -1158,6 +1191,7 @@ export class BasketMemory implements BasketServiceI {
       // Empty for a reader served none, which is what makes every entry
       // unplaceable rather than what hides a caption behind a flag.
       lists: this.servesLists ? LISTS : [],
+      commentLists: this._readsUnserved() ? [READ_ONLY_LIST] : [],
       participants: this._participants.map((person) =>
         this.servesLists ? person : this._withoutDevice(person)
       ),
@@ -1271,6 +1305,11 @@ export class BasketMemory implements BasketServiceI {
     this._requireFrom(body.from, row.left);
 
     if (body.outcome === 'NOT_AVAILABLE') {
+      // They had none over the caller's own buy (backend `0282`): the buy goes
+      // back first, in the same write.
+      if (body.bought !== undefined) {
+        this._takeOwnBuyBack(row, body.bought);
+      }
       // A close holds no units and names no entry: the shop had none of it, for
       // everybody who asked.
       this._write(row.entries[0]?.lineId ?? target.rowKey, 'NOT_AVAILABLE', 0);
@@ -1395,10 +1434,17 @@ export class BasketMemory implements BasketServiceI {
    */
   async skip(
     _basketId: string,
-    target: BasketRowTarget
+    target: BasketRowTarget,
+    bought?: number
   ): Promise<BasketRowResult> {
     this._requireLive();
-    const row = this._requireLines(target);
+    let row = this._requireLines(target);
+    // Not today over the caller's own buy (backend `0282`): the buy goes back,
+    // which leaves the row something to skip.
+    if (bought !== undefined) {
+      this._takeOwnBuyBack(row, bought);
+      row = this._requireLines(target);
+    }
     if (row.left === 0) {
       throw this._refuse(
         'conflict',
@@ -1412,8 +1458,97 @@ export class BasketMemory implements BasketServiceI {
       line.skippedAt = at;
     }
 
-    // A skip moves no version (backend `0204`, review point 1).
-    this._announce(target.lineIds, false);
+    // A skip moves no version (backend `0204`, review point 1). A buy taken back
+    // with it does.
+    this._announce(target.lineIds, bought !== undefined);
+    return this._result(target.lineIds);
+  }
+
+  /**
+   * Take the caller's own buy off a row with nothing left (backend `0282`), for
+   * not today and they had none over it. Refused as the server refuses: a row
+   * with units left, or a `bought` that is not the row's, is `stale_quantity`;
+   * a unit somebody else bought is `basket_row_bought_by_other`. Nothing is
+   * written on a refusal.
+   */
+  private _takeOwnBuyBack(row: BasketRow, bought: number): void {
+    if (row.left !== 0 || bought !== row.bought || bought <= 0) {
+      throw this._refuse(
+        'stale_quantity',
+        409,
+        'Somebody else changed this line'
+      );
+    }
+    const lineIds = new Set(row.entries.map((entry) => entry.lineId));
+    const buys = this._standing().filter(
+      (act) => lineIds.has(act.lineId) && act.outcome === 'BOUGHT'
+    );
+    if (buys.some((act) => act.by !== this.me.id)) {
+      throw this._refuse(
+        'basket_row_bought_by_other',
+        409,
+        'Somebody else bought some of this'
+      );
+    }
+    for (const act of buys) {
+      const line = this._lines.find((held) => held.id === act.lineId);
+      if (line !== undefined) {
+        line.quantity += this._appliedOf(act);
+      }
+      act.reverted = true;
+      this._moved(act.lineId);
+    }
+  }
+
+  /**
+   * Set or clear the chain of every named line (backend `0283`).
+   *
+   * Refused as the server refuses, before anything is written: a guest, or a
+   * line on a list the reader does not write, is `forbidden`; a line whose edit
+   * would send it back for approval is `basket_row_supermarket_locked`; a chain
+   * none of this fake's scopes names is `validation_failed`. A line that already
+   * holds the value is not written, and a write that changes nothing announces
+   * nothing. The room hears the ids alone, as after a change of product.
+   */
+  async setRowSupermarket(
+    _basketId: string,
+    target: BasketRowTarget,
+    supermarketId: string | null
+  ): Promise<BasketRowResult> {
+    this._requireLive();
+    if (this.me.kind === 'GUEST') {
+      throw this._refuse('forbidden', 403, 'A guest cannot choose this');
+    }
+    const row = this._requireLines(target);
+    if (row.entries.some((entry) => entry.listId === null)) {
+      throw this._refuse('forbidden', 403, 'You do not write this list');
+    }
+    const lines = this._livesOf(row);
+    if (lines.some((line) => !this._mayChooseChain(line))) {
+      throw this._refuse(
+        'basket_row_supermarket_locked',
+        409,
+        'This line needs approval again if it changes'
+      );
+    }
+    if (
+      supermarketId !== null &&
+      !SCOPES.some((scope) => scope.supermarketId === supermarketId)
+    ) {
+      throw this._refuse('validation_failed', 400, 'No such supermarket');
+    }
+
+    const changed: string[] = [];
+    for (const line of lines) {
+      if ((line.preferredSupermarketId ?? null) !== supermarketId) {
+        line.preferredSupermarketId = supermarketId;
+        this._moved(line.id);
+        changed.push(line.id);
+      }
+    }
+    if (changed.length > 0) {
+      this._announce(changed, true, false);
+    }
     return this._result(target.lineIds);
   }
 
@@ -2629,7 +2764,51 @@ export class BasketMemory implements BasketServiceI {
       state: this._entryState(line, bought, boughtElsewhere),
       awaitingApproval: !line.approved,
       demandEditable: line.demandEditable,
+      ...this._commentsOf(line, listId),
+      // A chain, never a person, so every reader gets it (backend `0283`).
+      preferredSupermarketId: line.preferredSupermarketId ?? null,
+      canChooseSupermarket: listId !== null && this._mayChooseChain(line),
     };
+  }
+
+  /**
+   * The count and the read only list of one line (backend `0281`): a count for
+   * a reader who reads the list, which is a served list or the unserved one when
+   * {@link readsUnservedList}, and null for anybody else, a guest always.
+   */
+  private _commentsOf(
+    line: StoredLine,
+    listId: string | null
+  ): Pick<BasketRowEntry, 'commentCount' | 'commentListId'> {
+    if (listId !== null && this.me.kind !== 'GUEST') {
+      return { commentCount: line.comments ?? 0, commentListId: null };
+    }
+    if (line.listId === UNSERVED_LIST_ID && this._readsUnserved()) {
+      return {
+        commentCount: line.comments ?? 0,
+        commentListId: UNSERVED_LIST_ID,
+      };
+    }
+    return { commentCount: null, commentListId: null };
+  }
+
+  /** Whether the reader is served the unserved list as read only. */
+  private _readsUnserved(): boolean {
+    return this.readsUnservedList && this.me.kind !== 'GUEST';
+  }
+
+  /**
+   * Whether the reader may set the chain of a line they write (backend `0283`):
+   * an account, on an open basket, whose edit would not send the line back for
+   * approval. This fake's line is pending or approved, and an approved one
+   * reopens unless the reader holds `DECIDE` or `MANAGE`.
+   */
+  private _mayChooseChain(line: StoredLine): boolean {
+    return (
+      this.me.kind !== 'GUEST' &&
+      isOpenBasket(this.status) &&
+      (!line.approved || this.managesLists)
+    );
   }
 
   /** The newest act of this basket on a line: a skip, or a settlement. */

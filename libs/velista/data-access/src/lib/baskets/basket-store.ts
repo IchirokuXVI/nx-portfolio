@@ -1292,9 +1292,11 @@ export class BasketStore {
    * settle's is, so whether the row came back `SKIPPED` or `WANTED` with a note
    * is the server's answer rather than this side's arithmetic.
    */
-  async skip(rowKey: string): Promise<BasketRowResult | null> {
+  async skip(rowKey: string, bought?: number): Promise<BasketRowResult | null> {
+    // `bought` is not today over the person's own buy (backend `0282`): the
+    // units they saw bought, which the server checks as it checks a `from`.
     return this._rowWrite(rowKey, (id, target) =>
-      this._service.skip(id, target)
+      this._service.skip(id, target, bought)
     );
   }
 
@@ -1303,6 +1305,59 @@ export class BasketStore {
     return this._rowWrite(rowKey, (id, target) =>
       this._service.unskip(id, target)
     );
+  }
+
+  /**
+   * Make one chain the preferred supermarket of every line of a row, or clear it
+   * with null (backend `0283`; velista `0211`).
+   *
+   * Every line of the row, also when the row is drawn under one list's heading:
+   * the choice is the row's. The answer carries the new preference, which a
+   * patch does not, so it is folded whole and the rows are read after it.
+   *
+   * @param lineIds The lines to write, by default every line of the row. Undo
+   *   names the lines the choice was made on, which can differ from the row's
+   *   lines by then.
+   */
+  async chooseRowSupermarket(
+    rowKey: string,
+    supermarketId: string | null,
+    lineIds?: readonly string[]
+  ): Promise<BasketRowResult | null> {
+    const whole = this.targetOf(rowKey);
+    if (whole === null) {
+      return null;
+    }
+    const target =
+      lineIds === undefined ? whole : this._narrowed(whole, lineIds);
+    return this._write(whole.rowKey, async (id) => {
+      const result = await this._service.setRowSupermarket(
+        id,
+        target,
+        supermarketId
+      );
+      // Not patchable: a patch carries no preference.
+      this._fold(result, target.lineIds, false);
+      return result;
+    });
+  }
+
+  /**
+   * A row's target cut to the named lines that are still on it. The key stays
+   * one of the lines, as every row write needs.
+   */
+  private _narrowed(
+    target: BasketRowTarget,
+    lineIds: readonly string[]
+  ): BasketRowTarget {
+    const kept = target.lineIds.filter((lineId) => lineIds.includes(lineId));
+    if (kept.length === 0) {
+      return target;
+    }
+    return {
+      rowKey: kept.includes(target.rowKey) ? target.rowKey : kept[0],
+      lineIds: kept,
+    };
   }
 
   /**
@@ -1885,7 +1940,12 @@ export class BasketStore {
       error instanceof GatewayError &&
       (error.code === 'stale_quantity' ||
         error.code === 'basket_finished' ||
-        error.code === 'basket_shop_locked')
+        error.code === 'basket_shop_locked' ||
+        // Somebody else bought some of the row (backend `0282`), or a line's
+        // approval moved under a choice of chain (backend `0283`): the row as
+        // drawn is not the row any more, for the same reason as a stale number.
+        error.code === 'basket_row_bought_by_other' ||
+        error.code === 'basket_row_supermarket_locked')
     ) {
       await this.refresh();
       this._error.set(error);

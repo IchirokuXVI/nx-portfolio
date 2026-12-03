@@ -632,6 +632,30 @@ export interface BasketRowEntry {
    * control this gates; until then it is carried and not read.
    */
   readonly demandEditable: boolean;
+  /**
+   * How many comments the line has, all of them (backend `0281`), or null when
+   * the reader cannot read the line's list: every entry of a guest, and every
+   * entry of an older server. Per reader, so a room patch never carries it and
+   * both fold paths keep the last value a read or a write answered.
+   */
+  readonly commentCount: number | null;
+  /**
+   * The line's list when the reader reads it and does not write it (backend
+   * `0281`), named in {@link Basket.commentLists}, or null. Null on a served
+   * entry, whose list is {@link listId}, and on an entry the reader cannot read.
+   */
+  readonly commentListId: string | null;
+  /**
+   * The chain the line prefers (velista `0135`; backend `0283`), or null for any.
+   * It names a chain and never a person, so every reader gets it, a guest too.
+   */
+  readonly preferredSupermarketId: string | null;
+  /**
+   * Whether this reader may set the chain of this line from the basket (backend
+   * `0283`): they write its list, the edit would not send the line back for
+   * approval, and the basket is open. False for a guest and for an older server.
+   */
+  readonly canChooseSupermarket: boolean;
 }
 
 /**
@@ -773,6 +797,16 @@ export interface BasketListRef {
   readonly name: string;
   readonly zoneId: string;
   readonly zoneName: string;
+}
+
+/**
+ * A covered list this reader reads and does not write (backend `0281`), named
+ * for the comments of its lines alone. Never one of {@link Basket.lists}, which
+ * keeps meaning "served".
+ */
+export interface BasketCommentListRef extends BasketListRef {
+  /** The reader holds `DECIDE` on the list, which lets them comment. */
+  readonly canComment: boolean;
 }
 
 /**
@@ -1087,6 +1121,11 @@ export interface Basket {
    * this ref's `name`. One collection answers all three, so they cannot disagree.
    */
   readonly lists: readonly BasketListRef[];
+  /**
+   * The covered lists this reader reads and does not write (backend `0281`), for
+   * the comments of their lines. Empty for a guest and for an older server.
+   */
+  readonly commentLists: readonly BasketCommentListRef[];
   readonly participants: readonly BasketParticipant[];
   /** The reader's own row, so the screen can tell "you" from everybody else. */
   readonly me: BasketParticipant;
@@ -1262,6 +1301,13 @@ export interface BasketSettleRequest {
   readonly from: number;
   /** The unit {@link quantity} and {@link from} are in: the row's (velista `0182`). */
   readonly unit: LineUnit;
+  /**
+   * On a `NOT_AVAILABLE` only: the units the person saw bought on the row, to say
+   * they had none on a row they bought (backend `0282`). The server takes the buy
+   * back and writes the close in one write, or answers `stale_quantity` when the
+   * number moved and `basket_row_bought_by_other` when somebody else bought some.
+   */
+  readonly bought?: number;
   /**
    * The product of the row as it was drawn (backend `0201`, section 4). Absent for
    * a row with no product, and on every `NOT_AVAILABLE`.

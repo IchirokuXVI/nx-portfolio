@@ -14,6 +14,7 @@ import {
   PARTICIPANT_KINDS,
   type Basket,
   type BasketChangeMark,
+  type BasketCommentListRef,
   type BasketEntryAct,
   type BasketEntryPatch,
   type BasketLinkPreview,
@@ -241,7 +242,26 @@ function toBasketRowEntry(
     // it of the basket's owner, so a value this client cannot read means it has
     // not been told the control is allowed, and velista `0092` draws none.
     demandEditable: raw['demandEditable'] === true,
+    // Backend `0281`. A whole number from zero, else null, which is what the
+    // server sends a reader who cannot read the list and what an older server
+    // means by sending nothing: the comments part then draws no number.
+    commentCount: wholeOrNull(raw['commentCount']),
+    // Backend `0281`. Kept only when `commentLists` names it, which
+    // `restrictRowToServedLists` checks as it checks `listId`.
+    commentListId: str(raw['commentListId']),
+    // Backend `0283`. Null for any chain, and for an older server.
+    preferredSupermarketId: str(raw['preferredSupermarketId']),
+    // Backend `0283`. Only an explicit true lets the reader choose, for
+    // `demandEditable`'s reason.
+    canChooseSupermarket: raw['canChooseSupermarket'] === true,
   };
+}
+
+/** A whole number from zero, or null for anything else. */
+function wholeOrNull(raw: unknown): number | null {
+  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0
+    ? raw
+    : null;
 }
 
 /**
@@ -382,10 +402,19 @@ function toBasketRowUsual(raw: unknown): BasketRowUsual | null {
  */
 export function restrictRowToServedLists(
   row: BasketRow,
-  served: ReadonlySet<string>
+  served: ReadonlySet<string>,
+  readOnly?: ReadonlySet<string>
 ): BasketRow {
+  // A list read and not written is named by `commentLists` (backend `0281`), so
+  // an id it has no ref for is dropped by the same rule. Without the set, as on
+  // a write's answer, the id is kept as the server sent it.
+  const unread = (entry: BasketRowEntry): boolean =>
+    readOnly !== undefined &&
+    entry.commentListId !== null &&
+    !readOnly.has(entry.commentListId);
   const unserved = row.entries.some(
-    (entry) => entry.listId !== null && !served.has(entry.listId)
+    (entry) =>
+      (entry.listId !== null && !served.has(entry.listId)) || unread(entry)
   );
   if (!unserved) {
     return row;
@@ -393,11 +422,16 @@ export function restrictRowToServedLists(
 
   return {
     ...row,
-    entries: row.entries.map((entry) =>
-      entry.listId !== null && !served.has(entry.listId)
-        ? { ...entry, listId: null }
-        : entry
-    ),
+    entries: row.entries.map((entry) => {
+      const listId =
+        entry.listId !== null && !served.has(entry.listId)
+          ? null
+          : entry.listId;
+      const commentListId = unread(entry) ? null : entry.commentListId;
+      return listId === entry.listId && commentListId === entry.commentListId
+        ? entry
+        : { ...entry, listId, commentListId };
+    }),
   };
 }
 
@@ -421,6 +455,18 @@ function toBasketListRef(raw: unknown): BasketListRef | null {
   }
 
   return { listId, name, zoneId, zoneName };
+}
+
+/**
+ * From `BasketCommentListRef` (backend `0281`): a covered list the reader reads
+ * and does not write. Required as a list ref is, and `canComment` false unless
+ * the server says true.
+ */
+function toBasketCommentListRef(raw: unknown): BasketCommentListRef | null {
+  const ref = toBasketListRef(raw);
+  return ref === null || !isRecord(raw)
+    ? null
+    : { ...ref, canComment: raw['canComment'] === true };
 }
 
 /**
@@ -800,6 +846,9 @@ export function toBasket(raw: unknown): Basket | null {
 
   const lists = mapArray(raw['lists'], toBasketListRef);
   const served = new Set(lists.map((list) => list.listId));
+  // Empty when absent, which is a server before backend `0281`.
+  const commentLists = mapArray(raw['commentLists'], toBasketCommentListRef);
+  const readOnly = new Set(commentLists.map((list) => list.listId));
   // The lock is core's fact and arrives even when catalog could not name the
   // shop, which is why it is read apart from `shop` (velista `0102`).
   const lockedShopId = str(raw['supermarketLocationId']);
@@ -812,9 +861,12 @@ export function toBasket(raw: unknown): Basket | null {
     createdAt: date(raw['createdAt']),
     rows: mapArray(raw['rows'], (row) => {
       const mapped = toBasketRow(row);
-      return mapped === null ? null : restrictRowToServedLists(mapped, served);
+      return mapped === null
+        ? null
+        : restrictRowToServedLists(mapped, served, readOnly);
     }),
     lists,
+    commentLists,
     participants: mapArray(raw['participants'], toBasketParticipant),
     me,
     products: new Map(

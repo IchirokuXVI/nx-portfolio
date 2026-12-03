@@ -256,6 +256,10 @@ export class BasketApi implements BasketServiceI {
     if (body.quantity !== undefined) {
       request['quantity'] = body.quantity;
     }
+    // They had none over the caller's own buy (backend `0282`), on a close only.
+    if (body.bought !== undefined && body.outcome === 'NOT_AVAILABLE') {
+      request['bought'] = body.bought;
+    }
     if (body.itemId !== undefined) {
       request['itemId'] = body.itemId;
     }
@@ -337,12 +341,19 @@ export class BasketApi implements BasketServiceI {
    */
   async skip(
     basketId: string,
-    target: BasketRowTarget
+    target: BasketRowTarget,
+    bought?: number
   ): Promise<BasketRowResult> {
+    // `bought` only over the caller's own buy (backend `0282`); absent, the skip
+    // is the ordinary one.
+    const body: Record<string, unknown> = { lineIds: [...target.lineIds] };
+    if (bought !== undefined) {
+      body['bought'] = bought;
+    }
     const answer = await firstValueFrom(
       this._http.put<unknown>(
         `${this._row(basketId, target.rowKey)}/skip`,
-        { lineIds: [...target.lineIds] },
+        body,
         this._participantOptions(basketId, 'basket.skip')
       )
     );
@@ -363,6 +374,35 @@ export class BasketApi implements BasketServiceI {
     );
 
     return required(toBasketRowResult(answer), 'basket.skip');
+  }
+
+  /**
+   * Set or clear the preferred chain of every named line (backend `0283`).
+   *
+   * The `DELETE` names its lines in the query string, as the skip's does, because
+   * a body on a `DELETE` is not delivered reliably.
+   */
+  async setRowSupermarket(
+    basketId: string,
+    target: BasketRowTarget,
+    supermarketId: string | null
+  ): Promise<BasketRowResult> {
+    const url = `${this._row(basketId, target.rowKey)}/supermarket`;
+    const options = this._participantOptions(basketId, 'basket.supermarket');
+    const answer = await firstValueFrom(
+      supermarketId === null
+        ? this._http.delete<unknown>(url, {
+            ...options,
+            params: new HttpParams().set('lineIds', target.lineIds.join(',')),
+          })
+        : this._http.put<unknown>(
+            url,
+            { lineIds: [...target.lineIds], supermarketId },
+            options
+          )
+    );
+
+    return required(toBasketRowResult(answer), 'basket.supermarket');
   }
 
   /**
