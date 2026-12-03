@@ -386,4 +386,80 @@ describe('CommentComposer', () => {
       expect(field(fixture)).not.toBeNull();
     });
   });
+
+  describe('a blocked button (velista 0212)', () => {
+    it('with no hint draws and behaves as it always did', async () => {
+      const fixture = await render();
+
+      expect(action(fixture).hasAttribute('aria-disabled')).toBe(false);
+      expect(action(fixture).hasAttribute('aria-describedby')).toBe(false);
+      expect(action(fixture).disabled).toBe(false);
+      expect(host(fixture).querySelector('.hint')).toBeNull();
+
+      const sent: string[] = [];
+      fixture.componentInstance.submitted.subscribe((body) => sent.push(body));
+      type(fixture, 'Get the big one');
+      await press(fixture);
+
+      expect(sent).toEqual(['Get the big one']);
+    });
+
+    it('with no hint keeps the native disabled of an empty field without voice', async () => {
+      const fixture = await render();
+      fixture.componentRef.setInput('voice', false);
+      fixture.detectChanges();
+
+      expect(action(fixture).disabled).toBe(true);
+      expect(action(fixture).hasAttribute('aria-disabled')).toBe(false);
+    });
+
+    it('is off with aria-disabled and names the hint drawn under the field', async () => {
+      const fixture = await render();
+      fixture.componentRef.setInput('blockedHint', 'Choose a list first');
+      fixture.detectChanges();
+
+      const hint = host(fixture).querySelector<HTMLElement>('.hint');
+      expect(hint?.textContent?.trim()).toBe('Choose a list first');
+      expect(action(fixture).getAttribute('aria-disabled')).toBe('true');
+      expect(action(fixture).getAttribute('aria-describedby')).toBe(hint?.id);
+      expect(hint?.id).not.toBe('');
+      // In the tab order still, so the hint is heard on the button.
+      expect(action(fixture).disabled).toBe(false);
+    });
+
+    it('ignores a press on an empty field, and starts no recording', async () => {
+      const open = jest.fn(fakeCapture().open);
+      const fixture = await render(fakeCapture({ open }));
+      fixture.componentRef.setInput('blockedHint', 'Choose a list first');
+      fixture.detectChanges();
+
+      await press(fixture);
+
+      expect(open).not.toHaveBeenCalled();
+      expect(TestBed.inject(AudioRecorder).state()).toBe('idle');
+      expect(field(fixture)).not.toBeNull();
+    });
+
+    it('ignores a press with text typed, keeps the text, and sends it once unblocked', async () => {
+      const fixture = await render();
+      fixture.componentRef.setInput('blockedHint', 'Choose a list first');
+      fixture.detectChanges();
+      const sent: string[] = [];
+      fixture.componentInstance.submitted.subscribe((body) => sent.push(body));
+
+      type(fixture, 'Two packs');
+      await press(fixture);
+
+      expect(sent).toEqual([]);
+      expect(field(fixture)?.value).toBe('Two packs');
+
+      fixture.componentRef.setInput('blockedHint', null);
+      fixture.detectChanges();
+      expect(action(fixture).hasAttribute('aria-disabled')).toBe(false);
+      expect(host(fixture).querySelector('.hint')).toBeNull();
+      await press(fixture);
+
+      expect(sent).toEqual(['Two packs']);
+    });
+  });
 });

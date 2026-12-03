@@ -2194,6 +2194,16 @@
       "notInGroup": "This list belongs to a group you are not in. Only its members can change what it asks for.",
       "ownGroup": "What this list asks for cannot be changed from this shopping list. Change it on the list itself.",
       "changeProduct": "Change product"
+    },
+    "rowComments": {
+      "needAccount": "Comments need an account",
+      "close": "Close",
+      "earlier": "Earlier comments",
+      "gone": "This list no longer asks for it",
+      "others_one": "{{count}} more list on this row. Only its members see its comments here.",
+      "others_other": "{{count}} more lists on this row. Only their members see their comments here.",
+      "commentOn": "Comment on",
+      "chooseFirst": "Choose a list first"
     }
   },
   "getList": {

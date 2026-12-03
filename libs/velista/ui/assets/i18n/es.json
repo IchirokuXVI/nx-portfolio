@@ -2194,6 +2194,16 @@
       "notInGroup": "Esta lista es de un grupo del que no formas parte. Solo sus miembros pueden cambiar lo que pide.",
       "ownGroup": "Lo que pide esta lista no se puede cambiar desde esta lista de la compra. Cámbialo en la propia lista.",
       "changeProduct": "Cambiar producto"
+    },
+    "rowComments": {
+      "needAccount": "Los comentarios necesitan una cuenta",
+      "close": "Cerrar",
+      "earlier": "Comentarios anteriores",
+      "gone": "Esta lista ya no lo pide",
+      "others_one": "{{count}} lista más en esta fila. Solo sus miembros ven aquí sus comentarios.",
+      "others_other": "{{count}} listas más en esta fila. Solo sus miembros ven aquí sus comentarios.",
+      "commentOn": "Comentar en",
+      "chooseFirst": "Elige primero una lista"
     }
   },
   "getList": {

@@ -24,6 +24,8 @@ export * from './lib/finish-sheet/finish-sheet';
 export * from './lib/join-page/join-page';
 export * from './lib/more-sheet/more-sheet';
 export * from './lib/people-sheet/people-sheet';
+export * from './lib/row-comments-sheet/row-comments-path';
+export * from './lib/row-comments-sheet/row-comments-sheet';
 export * from './lib/row-entries/row-entries';
 export * from './lib/row-lists-sheet/row-lists-sheet';
 export * from './lib/settle-sheet/settle-sheet';

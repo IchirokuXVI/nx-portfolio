@@ -51,7 +51,8 @@
   color: var(--app-text-on-action);
   cursor: pointer;
 
-  &:disabled {
+  &:disabled,
+  &[aria-disabled='true'] {
     opacity: 0.4;
     cursor: default;
   }
@@ -60,6 +61,15 @@
     outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
     outline-offset: var(--app-focus-ring-offset);
   }
+}
+
+// Why the button is off (velista 0212), under the field in the muted text, as
+// quiet as the helper text it is.
+.hint {
+  margin: var(--app-space-2) 0 0;
+  font-size: var(--app-text-xs);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-muted);
 }
 
 // The warning and the cap message. They grow the composer rather than overlaying

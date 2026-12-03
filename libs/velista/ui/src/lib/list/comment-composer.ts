@@ -20,6 +20,9 @@ import { MicIcon, SendIcon } from '../icons/icons';
 import { RecordingElapsed } from '../recording/recording-elapsed';
 import { RecordingRow } from '../recording/recording-row';
 
+/** How many composers were drawn, so each hint line has an id of its own. */
+let composerCount = 0;
+
 /** What the one button at the end of the row is currently for. */
 type ComposerButton = 'record' | 'send';
 
@@ -140,8 +143,15 @@ type ComposerButton = 'record' | 'send';
           rows="2"
         ></textarea>
 
+        <!--
+          A blocked button (velista 0212) stays in the tab order with aria-disabled,
+          so the hint it names is heard where the person is. The native disabled
+          below is unchanged, and with no hint neither attribute is drawn.
+        -->
         <button
           (click)="press()"
+          [attr.aria-describedby]="blockedHint() === null ? null : hintId"
+          [attr.aria-disabled]="blockedHint() === null ? null : 'true'"
           [attr.aria-label]="buttonLabel() | rokuT"
           [disabled]="busy() || (!voice() && body().trim() === '')"
           class="send"
@@ -154,6 +164,10 @@ type ComposerButton = 'record' | 'send';
           }
         </button>
       </form>
+
+      @if (blockedHint(); as hint) {
+        <p [id]="hintId" class="hint">{{ hint }}</p>
+      }
     }
 
     @if (errorKey(); as key) {
@@ -196,6 +210,21 @@ export class CommentComposer {
    * that cannot be pressed asks a question nobody here can answer.
    */
   readonly voice = input(true);
+
+  /**
+   * Why the button may not be pressed yet, already translated, or null (velista
+   * `0212`, target state 9): "Choose a list first" on a row's comments sheet
+   * before a list is chosen.
+   *
+   * Set, the button is off with `aria-disabled`, ignores a press, and names this
+   * sentence, which is drawn under the field. Whatever is typed stays in the field.
+   * Null by default, and with null the composer draws and behaves as it always
+   * did: no attribute, no line, the same native `disabled`.
+   */
+  readonly blockedHint = input<string | null>(null);
+
+  /** The id of the line {@link blockedHint} is drawn in, unique per composer. */
+  protected readonly hintId = `comment-composer-hint-${++composerCount}`;
 
   readonly submitted = output<string>();
 
@@ -267,6 +296,11 @@ export class CommentComposer {
 
   /** The one button, pressed. */
   press(): void {
+    // A blocked button ignores the press, and the hint under the field says why.
+    if (this.blockedHint() !== null) {
+      return;
+    }
+
     if (this.button() === 'send') {
       this._submitTyped();
       return;

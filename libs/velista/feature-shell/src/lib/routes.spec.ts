@@ -1118,7 +1118,7 @@ describe('AppShellRoutes', () => {
       expect(joinPath.startsWith('shopping-lists')).toBe(false);
     });
 
-    it('offers the thirteen sheets over the basket, and no units sheet', () => {
+    it('offers the fourteen sheets over the basket, and no units sheet', () => {
       // Velista `0073`, test 11, `0075`, test 10, and `0078`, test 13. There were
       // six, then four: `lines/:lineId/list` went with the send sheet it drew
       // (`0068`), which folded every list into the units sheet; `lines/:lineId/units`
@@ -1134,6 +1134,8 @@ describe('AppShellRoutes', () => {
           'sheet/rows/:rowKey/settle',
           // The detailed view of a row's lists (velista `0200`).
           'sheet/rows/:rowKey/lists',
+          // The comments of a row's lines, grouped by list (velista `0212`).
+          'sheet/rows/:rowKey/comments',
           // Take another product for one list of a row, or for all of them
           // (velista `0140`, section 2). The swap sheet went with it.
           'sheet/rows/:rowKey/change/:lineId',
@@ -1295,7 +1297,7 @@ describe('AppShellRoutes', () => {
       // else, which is a property of the page rather than of the route.
       const sheets = routeAt(basketPath)?.children ?? [];
 
-      expect(sheets).toHaveLength(13);
+      expect(sheets).toHaveLength(14);
       for (const entry of sheets.filter((one) => one.path !== 'sheet/get')) {
         expect(entry.canActivate).toBeUndefined();
       }
@@ -1519,7 +1521,9 @@ describe('the sheets and their exit animation', () => {
     // cheapest mark can name different products.
     //
     // `0200` added the detailed view of a row's lists, over both baskets: two more.
-    expect(sheets).toHaveLength(75);
+    //
+    // `0212` added a row's comments, over both baskets: two more.
+    expect(sheets).toHaveLength(77);
   });
 
   it('holds the navigation off every sheet until the panel has fallen', () => {

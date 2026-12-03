@@ -1,0 +1,141 @@
+<lib-sheet-shell
+  (dismiss)="dismiss()"
+  [hasFooter]="true"
+  #shell
+  labelledBy="row-comments-title"
+>
+  <h2 class="title" id="row-comments-title">
+    {{ 'list.comments.title' | rokuT: { name: rowName() } }}
+  </h2>
+
+  @if (guest()) {
+    <!-- A typed URL only: the row draws its comments part off for a guest. -->
+    <p class="body">{{ 'basket.rowComments.needAccount' | rokuT }}</p>
+  } @else if (!ready()) {
+    <p class="body">{{ 'list.comments.loading' | rokuT }}</p>
+  } @else {
+    <!-- One section per readable line, each named by its heading. -->
+    <ul class="groups">
+      @for (group of groups(); track group.lineId) {
+        <li class="group-item">
+          <section [attr.aria-labelledby]="group.headingId" class="group">
+            <h3 [id]="group.headingId" class="heading">
+              <span class="list-name">{{ group.name }}</span>
+              @if (group.count !== null) {
+                <span class="count"> · {{ group.count }}</span>
+              }
+            </h3>
+
+            @if (group.gone) {
+              <p class="gone">{{ 'basket.rowComments.gone' | rokuT }}</p>
+            } @else if (group.status === 'loading') {
+              <p class="note">{{ 'list.comments.loading' | rokuT }}</p>
+            } @else if (group.status === 'failed') {
+              <p class="error" role="alert">
+                {{ group.errorKey ?? 'list.error.failed' | rokuT }}
+              </p>
+              <button
+                (click)="retry(group.lineId)"
+                class="quiet-action"
+                type="button"
+              >
+                {{ 'basket.retry' | rokuT }}
+              </button>
+            } @else {
+              @if (group.hasEarlier) {
+                <button
+                  (click)="earlier(group.lineId)"
+                  [disabled]="group.loadingEarlier"
+                  class="quiet-action earlier"
+                  type="button"
+                >
+                  {{ 'basket.rowComments.earlier' | rokuT }}
+                </button>
+              }
+              @if (group.errorKey; as key) {
+                <p class="error" role="alert">{{ key | rokuT }}</p>
+              }
+              @if (group.comments.length === 0) {
+                <p class="note">{{ 'list.comments.empty' | rokuT }}</p>
+              } @else {
+                <ul class="comments">
+                  @for (comment of group.comments; track comment.id) {
+                    <li [attr.data-comment-id]="comment.id" class="comment">
+                      <lib-comment-row
+                        [comment]="comment"
+                        [loadAudio]="loadAudio"
+                      />
+                    </li>
+                  }
+                </ul>
+              }
+            }
+          </section>
+        </li>
+      }
+    </ul>
+
+    @if (others() > 0) {
+      <!-- The row's other lists: a number, never a name. -->
+      <p class="others">
+        {{ 'basket.rowComments.others' | rokuT: { count: others() } }}
+      </p>
+    }
+
+    @if (errorKey(); as key) {
+      <p class="error" role="alert">{{ key | rokuT }}</p>
+    }
+  }
+
+  <div class="footer" sheetFooter>
+    @if (ready() && !guest()) {
+      @if (options().length === 0) {
+        <p class="read-only">{{ 'list.comments.readOnly' | rokuT }}</p>
+      } @else {
+        @if (options().length === 1) {
+          <p class="comment-on">
+            {{ 'basket.rowComments.commentOn' | rokuT }}
+            <strong class="chosen-list">{{ options()[0].name }}</strong>
+          </p>
+        } @else {
+          <div class="choice">
+            <span class="comment-on" id="row-comments-on">
+              {{ 'basket.rowComments.commentOn' | rokuT }}
+            </span>
+            <div
+              aria-labelledby="row-comments-on"
+              class="chips"
+              role="radiogroup"
+            >
+              @for (option of options(); track option.lineId) {
+                <button
+                  (click)="choose(option.lineId)"
+                  (keydown)="onChipKeydown($event, option.lineId)"
+                  [attr.aria-checked]="option.lineId === chosen()"
+                  [attr.data-chip-line]="option.lineId"
+                  [attr.tabindex]="tabStop(option.lineId) ? 0 : -1"
+                  class="chip"
+                  role="radio"
+                  type="button"
+                >
+                  {{ option.name }}
+                </button>
+              }
+            </div>
+          </div>
+        }
+        <lib-comment-composer
+          (recorded)="sendVoice($event)"
+          (submitted)="send($event)"
+          [blockedHint]="blockedHint()"
+          [busy]="sending()"
+          [voice]="voiceOffered()"
+        />
+      }
+    }
+
+    <button (click)="shell.requestDismiss()" class="cancel" type="button">
+      {{ (guest() ? 'basket.rowComments.close' : 'entry.cancel') | rokuT }}
+    </button>
+  </div>
+</lib-sheet-shell>
