@@ -2231,9 +2231,9 @@
       "commentsGuest": "Los comentarios necesitan una cuenta",
       "edit": "Editar {{- name}}",
       "productPage": "Ficha del producto",
-      "gotCount": "Se consiguió {{count}}",
-      "gotCount_one": "Se consiguió {{count}}",
-      "gotCount_other": "Se consiguieron {{count}}"
+      "gotCount": "Se consiguió {{amount}}",
+      "gotCount_one": "Se consiguió {{amount}}",
+      "gotCount_other": "Se consiguieron {{amount}}"
     }
   },
   "getList": {

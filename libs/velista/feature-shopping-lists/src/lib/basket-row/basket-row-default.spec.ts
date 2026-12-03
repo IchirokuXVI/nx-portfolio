@@ -366,6 +366,32 @@ describe('BasketRow: the two views (velista 0211, specs 1 and 2)', () => {
     expect(rule('.facts-status')).toMatch(/text-overflow: ellipsis;/);
   });
 
+  it('cuts the price marks to nothing before the chain name loses a letter (item 6)', () => {
+    // jsdom lays nothing out, so the rules are read from the stylesheet. The
+    // marks take a zero basis and only the room left: a shrink weight shared the
+    // overflow with the name, and a fraction of a pixel drew its ellipsis while
+    // the marks still showed (measured in Chromium). The price and the chevron
+    // never shrink; the name is the one part of the words that can.
+    const scss = readFileSync(
+      resolve(__dirname, 'basket-row.scss'),
+      'utf8'
+    ).replace(/\r\n/g, '\n');
+    const rule = (selector: string) => {
+      const at = scss.indexOf(`\n${selector} {`);
+      expect(at).toBeGreaterThanOrEqual(0);
+      return scss.slice(at, scss.indexOf('\n}', at));
+    };
+    expect(rule('.price-marks')).toMatch(/flex: 1 1 0;/);
+    expect(rule('.price-marks')).toMatch(/min-inline-size: 0;/);
+    expect(rule('.price-marks')).toMatch(/overflow: hidden;/);
+    expect(rule('.price-marks')).toMatch(/text-overflow: ellipsis;/);
+    expect(rule('.price-words')).toMatch(/flex: 0 1 auto;/);
+    expect(rule('.price-words')).toMatch(/min-inline-size: 0;/);
+    expect(rule('.price-chain')).toMatch(/text-overflow: ellipsis;/);
+    expect(rule('.price-chevron')).toMatch(/flex: none;/);
+    expect(rule('.price-logo')).toMatch(/flex: none;/);
+  });
+
   it('cuts the name to one line with an ellipsis on every default row, a row with no product included', () => {
     const scss = readFileSync(
       resolve(__dirname, 'basket-row.scss'),
