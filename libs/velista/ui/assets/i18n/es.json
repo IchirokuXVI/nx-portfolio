@@ -957,6 +957,7 @@
       "pause": "Pausar",
       "playFailed": "Esa grabación no se ha podido reproducir",
       "discardRecording": "Descartar esta grabación",
+      "notSent": "Grabación sin enviar",
       "sendAgain": "Enviar otra vez",
       "autoTranscript": "Escrito automáticamente a partir de la grabación",
       "limit": {

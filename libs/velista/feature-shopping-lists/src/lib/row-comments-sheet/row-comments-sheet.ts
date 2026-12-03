@@ -432,6 +432,12 @@ export class RowCommentsSheet {
    */
   private _atNewest = true;
 
+  /**
+   * A sent comment to bring into view, by line id, for a line the line store
+   * held nothing for: kept until a read of that line answers with it.
+   */
+  private readonly _reveal = new Map<string, string>();
+
   /** The zone rooms this sheet holds, by zone id, with their leave. */
   private readonly _rooms = new Map<string, () => void>();
 
@@ -831,11 +837,7 @@ export class RowCommentsSheet {
    * whatever landed meanwhile. On a reread, comments the new page no longer holds
    * move to the earlier pages, so nothing read leaves the screen.
    */
-  private async _readFirst(
-    lineId: string,
-    quiet = false,
-    reveal: string | null = null
-  ): Promise<void> {
+  private async _readFirst(lineId: string, quiet = false): Promise<void> {
     const prior = this._pages().get(lineId);
     if (!quiet) {
       this._setPages(lineId, {
@@ -881,7 +883,14 @@ export class RowCommentsSheet {
           cursor: now.readEarlier ? now.cursor : page.nextCursor,
         });
       }
-      if (reveal !== null) {
+      // A read that started before the send can answer without the comment;
+      // the reread the send started still brings it.
+      const reveal = this._reveal.get(lineId);
+      if (
+        reveal !== undefined &&
+        recorded.some((comment) => comment.id === reveal)
+      ) {
+        this._reveal.delete(lineId);
         this._bringIntoView(reveal);
       }
     } catch (error) {
@@ -921,10 +930,12 @@ export class RowCommentsSheet {
     // The same upsert `comment.added` makes, since the comment arrives twice.
     this._lines.addComment(comment);
     if (this._lines.commentsOf(comment.lineId) === undefined) {
-      // The group's first read failed, so the line store holds nothing to add
-      // to: the group is read again, which brings the comment with it, and it
-      // is brought into view once that read is drawn.
-      void this._readFirst(comment.lineId, false, comment.id);
+      // The line store holds nothing for the line, because its first read
+      // failed or has not answered yet: the group is read again, which brings
+      // the comment with it, and the comment is brought into view once a read
+      // of the line answers, this one or a later Try again.
+      this._reveal.set(comment.lineId, comment.id);
+      void this._readFirst(comment.lineId);
       return;
     }
     this._bringIntoView(comment.id);

@@ -124,14 +124,33 @@
   }
 }
 
-// A recording kept unsent with no error (velista 0212): the hint says why, so its
-// Send again is drawn in the quiet colours rather than the danger ones.
+// A recording kept unsent with no error (velista 0212): laid out as the error line,
+// in the secondary ink, and its Send again in the quiet action colours rather than
+// the danger ones, since the hint already says why.
 .held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-3);
   margin: var(--app-space-2) 0 0;
+  font-size: var(--app-text-xs);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
 
   .retry {
-    border-color: var(--app-border-subtle);
-    color: var(--app-text-primary);
+    border-color: var(--app-action-quiet-border);
+    background: var(--app-action-quiet-bg);
+    color: var(--app-action-quiet-fg);
+
+    // Off as the house draws an unavailable button: the sunken surface and the
+    // secondary ink keep their contrast where a faded one loses it.
+    &:disabled,
+    &[aria-disabled='true'] {
+      opacity: 1;
+      border-color: var(--app-border-strong);
+      background: var(--app-surface-sunken);
+      color: var(--app-text-secondary);
+    }
   }
 }
 

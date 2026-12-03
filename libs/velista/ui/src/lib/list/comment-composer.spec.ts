@@ -276,6 +276,10 @@ describe('CommentComposer', () => {
 
       const retry = host(fixture).querySelector<HTMLButtonElement>('.retry');
       expect(retry).not.toBeNull();
+      // With no hint, as it always was (velista 0212): nothing added.
+      expect(retry?.hasAttribute('aria-disabled')).toBe(false);
+      expect(retry?.hasAttribute('aria-describedby')).toBe(false);
+      expect(retry?.disabled).toBe(false);
 
       retry?.click();
       fixture.detectChanges();
@@ -492,12 +496,20 @@ describe('CommentComposer', () => {
       const again = host(fixture).querySelector<HTMLButtonElement>('.retry');
       expect(again?.textContent).toContain('list.comments.sendAgain');
       expect(again?.getAttribute('aria-disabled')).toBe('true');
+      // The line says what is held, and the button names it and the hint.
+      const said = host(fixture).querySelector<HTMLElement>('.held span');
+      expect(said?.textContent?.trim()).toBe('list.comments.notSent');
+      const hintId = host(fixture).querySelector<HTMLElement>('.hint')?.id;
+      expect(again?.getAttribute('aria-describedby')).toBe(
+        `${said?.id} ${hintId}`
+      );
       again?.click();
       expect(recorded).toHaveLength(1);
 
       fixture.componentRef.setInput('blockedHint', null);
       fixture.detectChanges();
       expect(again?.hasAttribute('aria-disabled')).toBe(false);
+      expect(again?.getAttribute('aria-describedby')).toBe(said?.id);
       again?.click();
       fixture.detectChanges();
 
@@ -571,13 +583,22 @@ describe('CommentComposer', () => {
       fixture.componentRef.setInput('blockedHint', 'Choose a list first');
       fixture.detectChanges();
 
-      host(fixture).querySelector<HTMLButtonElement>('.retry')?.click();
+      // Off as the held line's Send again is, naming the hint, still focusable.
+      const retry = host(fixture).querySelector<HTMLButtonElement>('.retry');
+      const hint = host(fixture).querySelector<HTMLElement>('.hint');
+      expect(retry?.getAttribute('aria-disabled')).toBe('true');
+      expect(retry?.getAttribute('aria-describedby')).toBe(hint?.id);
+      expect(retry?.disabled).toBe(false);
+
+      retry?.click();
       fixture.componentInstance.retry();
       fixture.detectChanges();
       expect(recorded).toHaveLength(1);
 
       fixture.componentRef.setInput('blockedHint', null);
       fixture.detectChanges();
+      expect(retry?.hasAttribute('aria-disabled')).toBe(false);
+      expect(retry?.hasAttribute('aria-describedby')).toBe(false);
       fixture.componentInstance.retry();
 
       expect(recorded).toHaveLength(2);

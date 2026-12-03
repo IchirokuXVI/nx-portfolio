@@ -165,8 +165,8 @@ interface World {
   readonly meKind?: ParticipantKind;
   /** The basket's state when the sheet opens; ready unless the world says so. */
   readonly state?: 'loading' | 'ready';
-  /** Lines whose first read fails once, then answers. */
-  readonly failFirstOnce?: readonly string[];
+  /** Lines whose reads fail once for each time they are named, then answer. */
+  readonly failFirst?: readonly string[];
   /** What a voice comment's upload does; it fails unless the world says so. */
   readonly voice?: (lineId: string) => Promise<Comment>;
   /** What happens before a typed comment's answer comes back, such as its socket copy. */
@@ -229,11 +229,13 @@ async function render(world: World = {}) {
   const realtime = new RealtimeMemory();
   const reads: { lineId: string; cursor?: string }[] = [];
   const sent: { lineId: string; body: string }[] = [];
-  const failing = new Set(world.failFirstOnce ?? []);
+  const failing = [...(world.failFirst ?? [])];
   const comments: CommentServiceI = {
     listComments: async (lineId, options) => {
       reads.push({ lineId, cursor: options?.cursor });
-      if (failing.delete(lineId)) {
+      const failure = failing.indexOf(lineId);
+      if (failure !== -1) {
+        failing.splice(failure, 1);
         throw new Error('offline');
       }
       return pageFor(world, lineId, options?.cursor);
@@ -1252,7 +1254,7 @@ describe('RowCommentsSheet', () => {
         intoView = { 'new-1': 860 };
         sendButton(fixture).click();
         await settle(fixture);
-        expect(body.scrollTop).toBeGreaterThanOrEqual(860);
+        expect(body.scrollTop).toBe(860);
 
         metrics.scrollHeight = 1120;
         realtime.emit('comment.added', said('ln-office', 'live-1', 5));
@@ -1324,7 +1326,7 @@ describe('RowCommentsSheet', () => {
       it('shows the sent comment once a group whose first read failed reads it', async () => {
         const { fixture, body, reads } = await atNewestOf({
           entries: [WEEKLY, OFFICE],
-          failFirstOnce: ['ln-weekly'],
+          failFirst: ['ln-weekly'],
           pages: {
             'ln-weekly': {
               first: {
@@ -1354,6 +1356,49 @@ describe('RowCommentsSheet', () => {
         expect(
           reads.filter((read) => read.lineId === 'ln-weekly')
         ).toHaveLength(2);
+        expect(bodiesIn(group(fixture, 'Weekly shop')).at(-1)).toBe(
+          'Any brand'
+        );
+        expect(body.scrollTop).toBe(300);
+      });
+
+      it('shows the sent comment after Try again when the reread after the send failed too', async () => {
+        const { fixture, body, reads } = await atNewestOf({
+          entries: [WEEKLY, OFFICE],
+          failFirst: ['ln-weekly', 'ln-weekly'],
+          pages: {
+            'ln-weekly': {
+              first: {
+                items: [
+                  {
+                    ...comment('new-1', 'ln-weekly', 0),
+                    authorUserId: 'u-me',
+                    body: 'Any brand',
+                  },
+                  comment('ln-weekly-1', 'ln-weekly', 5),
+                ],
+                nextCursor: null,
+              },
+            },
+          },
+        });
+        chip(fixture, 'Weekly shop').click();
+        fixture.detectChanges();
+        type(fixture, 'Any brand');
+        intoView = { 'new-1': 300 };
+        sendButton(fixture).click();
+        await settle(fixture);
+        // The reread failed: the comment is not drawn, the view stays at the end.
+        expect(body.scrollTop).toBe(1000);
+
+        group(fixture, 'Weekly shop')
+          .querySelector<HTMLButtonElement>('.quiet-action')
+          ?.click();
+        await settle(fixture);
+
+        expect(
+          reads.filter((read) => read.lineId === 'ln-weekly')
+        ).toHaveLength(3);
         expect(bodiesIn(group(fixture, 'Weekly shop')).at(-1)).toBe(
           'Any brand'
         );
@@ -1636,7 +1681,7 @@ describe('RowCommentsSheet', () => {
   });
 
   it('shows a failed first read with Try again, and reads again on it', async () => {
-    const { fixture, reads } = await render({ failFirstOnce: ['ln-weekly'] });
+    const { fixture, reads } = await render({ failFirst: ['ln-weekly'] });
 
     const weekly = group(fixture, 'Weekly shop');
     expect(weekly.querySelector('.error')?.textContent).toContain(
@@ -1838,7 +1883,7 @@ describe('RowCommentsSheet', () => {
   });
 
   it('puts focus on the panel when Try again removes itself', async () => {
-    const { fixture } = await render({ failFirstOnce: ['ln-weekly'] });
+    const { fixture } = await render({ failFirst: ['ln-weekly'] });
     const retry = group(fixture, 'Weekly shop').querySelector<HTMLElement>(
       '.quiet-action'
     );

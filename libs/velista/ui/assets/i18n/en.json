@@ -957,6 +957,7 @@
       "pause": "Pause",
       "playFailed": "That recording would not play",
       "discardRecording": "Throw this recording away",
+      "notSent": "Recording not sent",
       "sendAgain": "Send again",
       "autoTranscript": "Written automatically from the recording",
       "limit": {

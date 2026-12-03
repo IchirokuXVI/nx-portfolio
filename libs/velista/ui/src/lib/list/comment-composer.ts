@@ -183,12 +183,16 @@ type ComposerButton = 'record' | 'send';
     <!--
       A recording the container kept unsent (velista 0212): the hint above says
       why, so no error repeats it, and Send again sends it once the hint is gone.
+      The line says what is held, and the button names that line.
     -->
     @if (errorKey() === null && unsent() && hasHeldRecording()) {
       <p class="held">
+        <span [id]="heldId">{{ 'list.comments.notSent' | rokuT }}</span>
         <button
           (click)="retry()"
-          [attr.aria-describedby]="hint() === null ? null : hintId"
+          [attr.aria-describedby]="
+            hint() === null ? heldId : heldId + ' ' + hintId
+          "
           [attr.aria-disabled]="hint() === null ? null : 'true'"
           [disabled]="busy()"
           class="retry"
@@ -211,6 +215,8 @@ type ComposerButton = 'record' | 'send';
         @if (hasHeldRecording()) {
           <button
             (click)="retry()"
+            [attr.aria-describedby]="hint() === null ? null : hintId"
+            [attr.aria-disabled]="hint() === null ? null : 'true'"
             [disabled]="busy()"
             class="retry"
             type="button"
@@ -261,6 +267,9 @@ export class CommentComposer {
 
   /** The id of the line {@link blockedHint} is drawn in, unique per composer. */
   protected readonly hintId = `comment-composer-hint-${++composerCount}`;
+
+  /** The id of the line that says a recording is held unsent. */
+  protected readonly heldId = `${this.hintId}-held`;
 
   readonly submitted = output<string>();
 
