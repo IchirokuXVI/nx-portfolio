@@ -1,4 +1,5 @@
 <lib-sheet-shell
+  (bodyScroll)="trackPosition()"
   (dismiss)="dismiss()"
   [hasFooter]="true"
   #shell
@@ -95,7 +96,7 @@
           <p class="read-only">{{ 'list.comments.readOnly' | rokuT }}</p>
         }
       } @else {
-        @if (options().length === 1) {
+        @if (choiceAsWords()) {
           <p class="comment-on">
             {{ 'basket.rowComments.commentOn' | rokuT }}
             <strong class="chosen-list">{{ options()[0].name }}</strong>

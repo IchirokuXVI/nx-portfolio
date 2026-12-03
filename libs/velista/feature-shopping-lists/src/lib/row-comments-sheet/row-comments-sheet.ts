@@ -59,6 +59,9 @@ import { rowCommentsPath } from './row-comments-path';
 /** How many comments one read asks for, as `CommentsSheet` asks. */
 const PAGE_SIZE = 50;
 
+/** How far from the bottom still counts as at the newest comment, as in `CommentsSheet`. */
+const AT_NEWEST_SLACK_PX = 32;
+
 /**
  * The bubble that stands in for a voice comment while it uploads, as
  * `CommentsSheet` draws it: it never guesses at the words.
@@ -83,6 +86,13 @@ interface GroupMeta {
   readonly zoneId: string;
   /** The reader may add a comment to this line. */
   readonly canComment: boolean;
+}
+
+/** The list a comment goes to, and whether the sheet may still choose it by itself. */
+interface Choice {
+  readonly lineId: string | null;
+  /** No second list was offered and no chosen list went, so far. */
+  readonly auto: boolean;
 }
 
 /** What the sheet has read of one line's comments. */
@@ -342,21 +352,51 @@ export class RowCommentsSheet {
     );
   });
 
-  private readonly _chosen = signal<string | null>(null);
-
-  /** The chosen line: the only list there is, or the chip the person pressed. */
-  protected readonly chosen = computed<string | null>(() => {
-    const options = this.options();
-    if (options.length === 1) {
-      return options[0].lineId;
-    }
-    const chosen = this._chosen();
-    return options.some((meta) => meta.lineId === chosen) ? chosen : null;
+  /**
+   * The list a comment goes to, and whether the sheet may still choose it by
+   * itself. A comment never goes to a list the person did not see named as the
+   * target (target state 11):
+   *
+   * - A row that has offered one list and never more chooses it with no press,
+   *   and draws it as words.
+   * - A chosen list that goes clears the choice, and nothing is chosen in its
+   *   place, even when one list is left: the person presses its chip.
+   * - Once a second list was offered, the sheet never chooses by itself again.
+   *   Two lists that drop to one before any press leave nothing chosen, since
+   *   the one left was never named as the target.
+   * - A list that goes and was not the chosen one leaves the choice as it was.
+   */
+  private readonly _choice = linkedSignal<readonly GroupMeta[], Choice>({
+    source: this.options,
+    computation: (options, previous) => {
+      const held = previous?.value ?? { lineId: null, auto: true };
+      const auto = held.auto && options.length <= 1;
+      if (held.lineId !== null) {
+        return options.some((meta) => meta.lineId === held.lineId)
+          ? { lineId: held.lineId, auto }
+          : { lineId: null, auto: false };
+      }
+      return auto && options.length === 1
+        ? { lineId: options[0].lineId, auto }
+        : { lineId: null, auto };
+    },
   });
 
-  /** "Choose a list first", while several lists are offered and none is chosen. */
+  /** The chosen line, or null while Send waits for a press. */
+  protected readonly chosen = computed(() => this._choice().lineId);
+
+  /**
+   * The one list chosen by itself, drawn as words. Otherwise every list is a
+   * chip, also a single one, so the person can choose it and the chip they
+   * pressed stays where their focus is.
+   */
+  protected readonly choiceAsWords = computed(
+    () => this._choice().auto && this.options().length === 1
+  );
+
+  /** "Choose a list first", while lists are offered and none is chosen. */
   protected readonly blockedHint = computed<string | null>(() =>
-    this.options().length > 1 && this.chosen() === null
+    this.options().length > 0 && this.chosen() === null
       ? this._translator.t(
           'basket.rowComments.chooseFirst',
           undefined,
@@ -371,6 +411,16 @@ export class RowCommentsSheet {
   private _left = false;
   private readonly _following = signal(false);
   private _focusDecided = false;
+
+  /** The lines whose chips the last render drew. */
+  private _chipsDrawn: readonly string[] = [];
+
+  /**
+   * Whether the person is at the newest comment. A plain field, as in
+   * `CommentsSheet`: a signal would run the scroll effect on every scroll and
+   * pull a person reading further up back down.
+   */
+  private _atNewest = true;
 
   /** The zone rooms this sheet holds, by zone id, with their leave. */
   private readonly _rooms = new Map<string, () => void>();
@@ -394,18 +444,47 @@ export class RowCommentsSheet {
       untracked(() => this._absorb(live));
     });
 
-    // A choice whose list went is cleared, and Send is off again.
-    effect(() => {
-      const options = this.options();
-      untracked(() => {
-        const chosen = this._chosen();
-        if (
-          chosen !== null &&
-          !options.some((meta) => meta.lineId === chosen)
-        ) {
-          this._chosen.set(null);
-        }
-      });
+    // A chip that went while it held focus takes the focus with it, and the
+    // page would get it. Focus goes to the chip that takes the tab, else to the
+    // panel, and never to the field: typing is the person's to start.
+    afterRenderEffect(() => {
+      const drawn = this.choiceAsWords()
+        ? []
+        : this.options().map((meta) => meta.lineId);
+      const went = this._chipsDrawn.some((lineId) => !drawn.includes(lineId));
+      this._chipsDrawn = drawn;
+      if (!went) {
+        return;
+      }
+      const doc = this._host.nativeElement.ownerDocument;
+      const active = doc.activeElement;
+      if (
+        this._left ||
+        (active !== null && active !== doc.body && active.isConnected)
+      ) {
+        return;
+      }
+      const stop = this._host.nativeElement.querySelector<HTMLElement>(
+        '[role="radio"][tabindex="0"]'
+      );
+      if (stop === null) {
+        this._keepFocus();
+      } else {
+        stop.focus();
+      }
+    });
+
+    // The sheet opens at the newest comments and stays there while comments
+    // arrive, unless the person scrolled up to read older ones, as
+    // `CommentsSheet` does. The groups are read so the effect runs again when a
+    // read answers or somebody says something.
+    afterRenderEffect(() => {
+      this.groups();
+      if (!this.ready() || !this._atNewest) {
+        return;
+      }
+      const body = this._shell().body().nativeElement;
+      body.scrollTop = body.scrollHeight;
     });
 
     // A row whose key moved is followed in place, as the row's other sheets do.
@@ -478,9 +557,19 @@ export class RowCommentsSheet {
   readonly loadAudio = (commentId: string): Promise<string> =>
     this._comments.commentAudioUrl(commentId);
 
+  /**
+   * Follow the scrollbar, so a person who went up to read an older comment is
+   * not pulled back down when the next one lands.
+   */
+  trackPosition(): void {
+    const body = this._shell().body().nativeElement;
+    const fromBottom = body.scrollHeight - body.scrollTop - body.clientHeight;
+    this._atNewest = fromBottom <= AT_NEWEST_SLACK_PX;
+  }
+
   /** A chip pressed, or reached by the arrow keys. */
   protected choose(lineId: string): void {
-    this._chosen.set(lineId);
+    this._choice.set({ lineId, auto: false });
   }
 
   /** The arrow keys, Home and End move along the chips and choose, as a radio group. */

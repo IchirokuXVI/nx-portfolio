@@ -386,6 +386,40 @@ function sendButton(
   return button;
 }
 
+/** The shell's scrolling body, the one element the sheet measures. */
+function scroller(fixture: ComponentFixture<RowCommentsSheet>): HTMLElement {
+  const body = html(fixture).querySelector<HTMLElement>('.sheet-body');
+  if (body === null) {
+    throw new Error('no sheet body');
+  }
+  return body;
+}
+
+/**
+ * Give an element a scroll position, which jsdom reports as zero on everything.
+ * The metrics are read live, so a spec can grow the content while it reads.
+ */
+function fakeScroll(
+  element: HTMLElement,
+  metrics: { scrollHeight: number; clientHeight: number; scrollTop: number }
+): void {
+  Object.defineProperty(element, 'scrollHeight', {
+    configurable: true,
+    get: () => metrics.scrollHeight,
+  });
+  Object.defineProperty(element, 'clientHeight', {
+    configurable: true,
+    get: () => metrics.clientHeight,
+  });
+  Object.defineProperty(element, 'scrollTop', {
+    configurable: true,
+    get: () => metrics.scrollTop,
+    set: (value: number) => {
+      metrics.scrollTop = value;
+    },
+  });
+}
+
 function type(fixture: ComponentFixture<RowCommentsSheet>, text: string) {
   const field = html(fixture).querySelector<HTMLTextAreaElement>(
     'lib-comment-composer textarea'
@@ -624,6 +658,265 @@ describe('RowCommentsSheet', () => {
       'House',
     ]);
     expect(sendButton(fixture).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  describe('a comment goes only to the list the person chose', () => {
+    const field = (fixture: ComponentFixture<RowCommentsSheet>) =>
+      html(fixture).querySelector<HTMLTextAreaElement>(
+        'lib-comment-composer textarea'
+      );
+    const hint = (fixture: ComponentFixture<RowCommentsSheet>) =>
+      html(fixture).querySelector('lib-comment-composer .hint');
+
+    it('chooses nothing in its place when the chosen list goes and one is left', async () => {
+      const { fixture, store, sent } = await render({
+        entries: [WEEKLY, OFFICE],
+      });
+      chip(fixture, 'Office').click();
+      fixture.detectChanges();
+      type(fixture, 'Bring the green ones');
+
+      store.rows.set([row([WEEKLY])]);
+      await settle(fixture);
+
+      sendButton(fixture).click();
+      await settle(fixture);
+      expect(sent).toEqual([]);
+      expect(field(fixture)?.value).toBe('Bring the green ones');
+
+      expect(sendButton(fixture).getAttribute('aria-disabled')).toBe('true');
+      expect(hint(fixture)?.textContent).toContain(
+        'basket.rowComments.chooseFirst'
+      );
+      // The one list left is a chip to press, never words that say it is chosen.
+      expect(html(fixture).querySelector('.chosen-list')).toBeNull();
+      expect(
+        chips(fixture).map((one) => [
+          one.textContent?.trim(),
+          one.getAttribute('aria-checked'),
+          one.getAttribute('tabindex'),
+        ])
+      ).toEqual([['Weekly shop', 'false', '0']]);
+
+      chip(fixture, 'Weekly shop').click();
+      fixture.detectChanges();
+      expect(sendButton(fixture).hasAttribute('aria-disabled')).toBe(false);
+      // The chip stays a chip once pressed, so the focus on it stays too.
+      expect(chip(fixture, 'Weekly shop').getAttribute('aria-checked')).toBe(
+        'true'
+      );
+      sendButton(fixture).click();
+      await settle(fixture);
+      expect(sent).toEqual([
+        { lineId: 'ln-weekly', body: 'Bring the green ones' },
+      ]);
+    });
+
+    it('chooses nothing when two lists drop to one before any choice', async () => {
+      const { fixture, store, sent } = await render({
+        entries: [WEEKLY, OFFICE],
+      });
+      type(fixture, 'Any brand');
+
+      store.rows.set([row([WEEKLY])]);
+      await settle(fixture);
+
+      expect(sendButton(fixture).getAttribute('aria-disabled')).toBe('true');
+      expect(chip(fixture, 'Weekly shop').getAttribute('aria-checked')).toBe(
+        'false'
+      );
+      sendButton(fixture).click();
+      await settle(fixture);
+      expect(sent).toEqual([]);
+    });
+
+    it('chooses nothing when the one list it chose by itself goes and another comes', async () => {
+      const { fixture, store, sent } = await render();
+      type(fixture, 'Two packs');
+
+      store.rows.set([row([OFFICE])]);
+      await settle(fixture);
+
+      expect(sendButton(fixture).getAttribute('aria-disabled')).toBe('true');
+      expect(chip(fixture, 'Office').getAttribute('aria-checked')).toBe(
+        'false'
+      );
+      sendButton(fixture).click();
+      await settle(fixture);
+      expect(sent).toEqual([]);
+    });
+
+    it('keeps the choice when another list goes', async () => {
+      const { fixture, store, sent } = await render({
+        entries: [WEEKLY, OFFICE],
+      });
+      chip(fixture, 'Office').click();
+      fixture.detectChanges();
+      type(fixture, 'Any brand');
+
+      store.rows.set([row([OFFICE])]);
+      await settle(fixture);
+
+      expect(chip(fixture, 'Office').getAttribute('aria-checked')).toBe('true');
+      expect(sendButton(fixture).hasAttribute('aria-disabled')).toBe(false);
+      sendButton(fixture).click();
+      await settle(fixture);
+      expect(sent).toEqual([{ lineId: 'ln-office', body: 'Any brand' }]);
+    });
+
+    it('moves focus from a chip that went to the chip that takes the tab', async () => {
+      const { fixture, store } = await render({
+        entries: [WEEKLY, OFFICE, HOUSE],
+      });
+      chip(fixture, 'Office').focus();
+      chip(fixture, 'Office').click();
+      fixture.detectChanges();
+      expect(document.activeElement).toBe(chip(fixture, 'Office'));
+
+      store.rows.set([row([WEEKLY, HOUSE])]);
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(chip(fixture, 'Weekly shop'));
+      expect(
+        chips(fixture).filter((one) => one.getAttribute('tabindex') === '0')
+      ).toHaveLength(1);
+
+      chip(fixture, 'House').focus();
+      chip(fixture, 'House').click();
+      fixture.detectChanges();
+      store.rows.set([row([WEEKLY])]);
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(chip(fixture, 'Weekly shop'));
+    });
+
+    it('moves focus to the panel when the last chip goes', async () => {
+      const { fixture, store } = await render({
+        entries: [WEEKLY, OFFICE, CLUB],
+      });
+      chip(fixture, 'Office').focus();
+      chip(fixture, 'Office').click();
+      fixture.detectChanges();
+
+      // The row holds only a list the reader reads: no chip, no composer.
+      store.rows.set([row([CLUB])]);
+      await settle(fixture);
+
+      expect(chips(fixture)).toEqual([]);
+      expect(document.activeElement).toBe(
+        html(fixture).querySelector('[role="dialog"]')
+      );
+    });
+  });
+
+  describe('opens at the newest comments, as CommentsSheet does', () => {
+    const EARLIER_PAGES = {
+      'ln-weekly': {
+        first: {
+          items: [
+            comment('w-4', 'ln-weekly', 1),
+            comment('w-3', 'ln-weekly', 2),
+          ],
+          nextCursor: 'p2',
+        },
+        p2: {
+          items: [
+            comment('w-2', 'ln-weekly', 3),
+            comment('w-1', 'ln-weekly', 4),
+          ],
+          nextCursor: null,
+        },
+      },
+    };
+
+    it('puts the scroll at the end when the comments arrive', async () => {
+      const { fixture, store } = await render({
+        state: 'loading',
+        entries: [WEEKLY, OFFICE],
+      });
+      const body = scroller(fixture);
+      fakeScroll(body, { scrollHeight: 1000, clientHeight: 200, scrollTop: 0 });
+
+      store.state.set('ready');
+      await settle(fixture);
+
+      expect(body.scrollTop).toBe(1000);
+      // Each group still reads oldest to newest.
+      expect(bodiesIn(group(fixture, 'Office'))).toEqual([
+        'said ln-office-1',
+        'said ln-office-2',
+      ]);
+    });
+
+    it('stays at the newest comment when a comment lands there', async () => {
+      const { fixture, realtime } = await render({ entries: [WEEKLY, OFFICE] });
+      const body = scroller(fixture);
+      fakeScroll(body, {
+        scrollHeight: 1000,
+        clientHeight: 200,
+        scrollTop: 800,
+      });
+      body.dispatchEvent(new Event('scroll'));
+
+      realtime.emit('comment.added', {
+        id: 'live-1',
+        lineId: 'ln-office',
+        authorUserId: 'user-ana',
+        body: 'Any brand is fine.',
+        createdAt: new Date(Date.UTC(2026, 11, 2, 12, 5)).toISOString(),
+      });
+      await settle(fixture);
+
+      expect(body.scrollTop).toBe(1000);
+    });
+
+    it('leaves a person who scrolled up where they were when a comment lands', async () => {
+      const { fixture, realtime } = await render({ entries: [WEEKLY, OFFICE] });
+      const body = scroller(fixture);
+      fakeScroll(body, {
+        scrollHeight: 1000,
+        clientHeight: 200,
+        scrollTop: 100,
+      });
+      body.dispatchEvent(new Event('scroll'));
+
+      realtime.emit('comment.added', {
+        id: 'live-1',
+        lineId: 'ln-office',
+        authorUserId: 'user-ana',
+        body: 'Any brand is fine.',
+        createdAt: new Date(Date.UTC(2026, 11, 2, 12, 5)).toISOString(),
+      });
+      await settle(fixture);
+
+      expect(body.scrollTop).toBe(100);
+    });
+
+    it('keeps what the person reads in place when earlier comments load above it', async () => {
+      const { fixture } = await render({
+        entries: [{ ...WEEKLY, commentCount: 4 }],
+        pages: EARLIER_PAGES,
+      });
+      const body = scroller(fixture);
+      const metrics = { scrollHeight: 1000, clientHeight: 200, scrollTop: 100 };
+      fakeScroll(body, metrics);
+      body.dispatchEvent(new Event('scroll'));
+
+      group(fixture, 'Weekly shop')
+        .querySelector<HTMLButtonElement>('.earlier')
+        ?.click();
+      // The page above grows by what the earlier comments take.
+      metrics.scrollHeight = 1400;
+      await settle(fixture);
+
+      expect(bodiesIn(group(fixture, 'Weekly shop'))).toEqual([
+        'said w-1',
+        'said w-2',
+        'said w-3',
+        'said w-4',
+      ]);
+      expect(body.scrollTop).toBe(500);
+    });
   });
 
   it('follows the row and draws the inline message when the line its key names is deleted', async () => {

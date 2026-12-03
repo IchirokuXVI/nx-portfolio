@@ -96,7 +96,9 @@ Route it under the basket's sheet routes so that `0211`'s comments part can open
    state; it does not call `recordComments` with a merged list, because `recordComments`
    replaces the page and records its length as the line's count, and a count from a partial
    read must never lower the row's count. The first page is recorded as `CommentsSheet`
-   records it.
+   records it. The sheet opens at the newest comments, at the end just above the composer,
+   as `CommentsSheet` opens, and stays there while comments arrive unless the person scrolled
+   up.
 6. **The other lists of the row.** An entry with neither id gets no group and no request.
    When the row has such entries, one quiet line closes the sheet's body: "{{count}} more
    list on this row. Only its members see its comments here." / "{{count}} lista más en esta
@@ -136,7 +138,9 @@ Route it under the basket's sheet routes so that `0211`'s comments part can open
     readable entry leaves the row while the sheet is open (its line left the list or was
     deleted, so a basket read or patch no longer names it), its group's comments are replaced
     by an inline message, "This list no longer asks for it" ("Esta lista ya no lo pide"). If
-    it was the chosen list, the choice is cleared and Send is off again with the hint. When
+    it was the chosen list, the choice is cleared and Send is off again with the hint. No
+    other list is chosen in its place: when one list is left, it is drawn as a chip the person
+    presses, and a row that once offered two lists never chooses by itself again. When
     the row itself leaves the basket, the sheet closes to its fallback.
 12. **Accessible names.** The groups are a list of sections, each named by its heading. The
     chips are a `radiogroup` named "Comment on". The hint is tied to the off button with
