@@ -10895,7 +10895,7 @@
             }
           },
           "409": {
-            "description": "`stale_quantity` — Somebody else changed this while you were looking at it. It is {current} now.\n\n`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_shop_locked` — This basket was started at a shop, and that shop cannot be changed.\n\n`basket_row_bought_by_other` — Somebody else bought this. Open the row to take their buy back\n\n`line_unit_mismatch` — This line counts in another unit now. Look at it again and change the amount there.",
+            "description": "`stale_quantity` — Somebody else changed this while you were looking at it. It is {current} now.\n\n`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_shop_locked` — This basket was started at a shop, and that shop cannot be changed.\n\n`basket_row_bought_by_other` — Somebody else bought this. Open the row to take their buy back.\n\n`line_unit_mismatch` — This line counts in another unit now. Look at it again and change the amount there.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11713,7 +11713,7 @@
             }
           },
           "409": {
-            "description": "`conflict` — That request conflicts with the current state.\n\n`stale_quantity` — Somebody else changed this while you were looking at it. It is {current} now.\n\n`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_row_bought_by_other` — Somebody else bought this. Open the row to take their buy back",
+            "description": "`conflict` — That request conflicts with the current state.\n\n`stale_quantity` — Somebody else changed this while you were looking at it. It is {current} now.\n\n`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_row_bought_by_other` — Somebody else bought this. Open the row to take their buy back.",
             "content": {
               "application/problem+json": {
                 "schema": {

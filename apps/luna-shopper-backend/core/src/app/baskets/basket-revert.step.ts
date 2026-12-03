@@ -363,7 +363,7 @@ export async function ownBuysOfFinishedRow(
     )
   ) {
     throw new BasketRowBoughtByOtherException(
-      'Somebody else bought this, so it can only be taken back from the row sheet'
+      'Somebody else bought this, so it can only be taken back from the row sheet.'
     );
   }
   return own;
