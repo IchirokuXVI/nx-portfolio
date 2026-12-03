@@ -553,11 +553,18 @@
   line-height: var(--app-basket-row-name-leading);
 }
 
+// Before each `1lh`, the same height from the tokens: `lh` needs Chromium 109,
+// and the Android WebView this app accepts starts at 94, which drops the `1lh`
+// line and keeps this one.
+//
 // The list names, then what happened, on one line. The status gives way first;
 // the list names are cut only when they alone do not fit.
 .facts {
   display: flex;
   min-inline-size: 0;
+  min-block-size: calc(
+    var(--app-basket-row-facts-leading) * var(--app-basket-row-facts-size)
+  );
   min-block-size: 1lh;
   font-size: var(--app-basket-row-facts-size);
   line-height: var(--app-basket-row-facts-leading);
@@ -592,6 +599,9 @@
   grid-column: 2;
   align-items: center;
   min-inline-size: 0;
+  min-block-size: calc(
+    var(--app-basket-row-price-leading) * var(--app-basket-row-price-size)
+  );
   min-block-size: 1lh;
   font-size: var(--app-basket-row-price-size);
   line-height: var(--app-basket-row-price-leading);
@@ -624,6 +634,13 @@
     content: '';
     position: absolute;
     inset-inline: 0;
+    inset-block: calc(
+      (
+          var(--app-touch-target) - var(--app-basket-row-price-leading) *
+            var(--app-basket-row-price-size)
+        ) /
+        -2
+    );
     inset-block: calc((var(--app-touch-target) - 1lh) / -2);
   }
 
@@ -634,11 +651,23 @@
   }
 }
 
+// The line stays inside its column at any text size (target states 4 and 6):
+// the price and the chevron are whole, the marks give way first, then the
+// chain's name, with an ellipsis. The words around the chain are text that does
+// not shrink, so only the name can.
 .price-words {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
   gap: var(--app-space-2);
+  min-inline-size: 0;
+}
+
+.price-chain {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .price-logo {
@@ -655,9 +684,10 @@
   }
 }
 
-// The cheaper marks after the price, cut first when the line is short.
+// The cheaper marks after the price, cut first when the line is short: a shrink
+// far above the chain name's, so the name keeps its room until they are gone.
 .price-marks {
-  flex: 0 1 auto;
+  flex: 0 1000 auto;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -665,20 +695,26 @@
   color: var(--app-status-attention-fg);
 }
 
-// The amount as text at the top, the pencil at the bottom.
+// The amount as text at the top, the pencil at the bottom, on one vertical axis
+// as the boards draw them: both centred in the column, which is the pencil's
+// box or the amount, whichever is wider.
 .side {
   display: flex;
   flex-direction: column;
   grid-row: 1 / span 2;
   grid-column: 3;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
+  min-inline-size: var(--app-basket-row-pencil-box);
 }
 
 .amount-text {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
+  min-block-size: calc(
+    var(--app-basket-row-name-leading) * var(--app-basket-row-name-size)
+  );
   min-block-size: 1lh;
   font-size: var(--app-basket-row-name-size);
   line-height: var(--app-basket-row-name-leading);
@@ -692,7 +728,8 @@
 }
 
 // Its visible box is the column under the amount; its 44 px target reaches 4 px
-// below the block, into the gap above the bar.
+// below the block, into the gap above the bar, and 2 px past the box on each
+// side, so its centre is the column's.
 .pencil {
   display: flex;
   align-items: center;
@@ -702,7 +739,7 @@
   margin-block-end: calc(
     var(--app-basket-row-pencil-box) - var(--app-touch-target)
   );
-  margin-inline-end: calc(
+  margin-inline: calc(
     (var(--app-touch-target) - var(--app-basket-row-pencil-box)) / -2
   );
   padding: 0;

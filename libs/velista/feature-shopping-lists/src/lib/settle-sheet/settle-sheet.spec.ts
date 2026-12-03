@@ -3416,6 +3416,70 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       expect(body).not.toHaveProperty('priceScopeId');
     });
 
+    /**
+     * Velista `0211`, D4: the preferred chain is read only with no shop chosen.
+     * While a chosen shop has not been read (here one the read cannot name), a
+     * buy records the cheapest, as the row draws it.
+     */
+    it('records the preferred chain with no shop, and the cheapest while a chosen shop is not read', async () => {
+      const merca = {
+        ...(AT_SHOP.offer as NonNullable<BasketProduct['offer']>),
+        price: 0.99,
+        priceScopeId: 's-merca',
+      };
+      const preferred: BasketProduct = {
+        ...AT_SHOP,
+        atShop: null,
+        offers: [AT_SHOP.offer as NonNullable<BasketProduct['offer']>, merca],
+      };
+      const chained = new Map([
+        [
+          's-dia',
+          {
+            priceScopeId: 's-dia',
+            supermarketId: 'chain-dia',
+            supermarketName: { en: 'Dia', es: 'Dia' },
+            locations: [],
+          },
+        ],
+        [
+          's-merca',
+          {
+            priceScopeId: 's-merca',
+            supermarketId: 'chain-merca',
+            supermarketName: { en: 'Mercadona', es: 'Mercadona' },
+            locations: [],
+          },
+        ],
+      ]);
+      const buy = async (readAt?: string) => {
+        const { fixture, store } = await render({
+          lines: [
+            line({
+              productId: preferred.id,
+              left: 3,
+              asked: 3,
+              entries: [
+                entry('l1', 'zl1', 3, {
+                  preferredSupermarketId: 'chain-merca',
+                }),
+              ],
+            }),
+          ],
+          products: new Map([[preferred.id, preferred]]),
+          scopes: chained as unknown as ReadonlyMap<string, BasketPriceScope>,
+          ...(readAt === undefined ? {} : { readAt }),
+        });
+        await gotOne(fixture);
+        return (store.settle as unknown as jest.Mock).mock.calls[0][1];
+      };
+
+      expect((await buy())['priceScopeId']).toBe('s-merca');
+      const windowed = await buy('loc-gone');
+      expect(windowed['priceScopeId']).toBe('s-dia');
+      expect(windowed['supermarketLocationId']).toBe('loc-gone');
+    });
+
     it('names the shop on "they had none" too, and no scope', async () => {
       const body = await press('loc-merca', (button) =>
         (button.textContent ?? '').includes('basket.settle.none')

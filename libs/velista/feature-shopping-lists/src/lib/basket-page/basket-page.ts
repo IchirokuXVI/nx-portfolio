@@ -129,7 +129,7 @@ import { basketErrorKey, type BasketOperation } from '../basket-error-copy';
 import {
   basketRowName,
   listPickerRows,
-  listsCaption,
+  listsSentence,
   participantInitials,
   visitTime,
 } from '../basket-labels';
@@ -1632,7 +1632,7 @@ export class BasketPage {
     this._clearNotices();
     const locale = this._locale();
     const lists =
-      listsCaption(row, this.lists(), this._translator, locale) ?? '';
+      listsSentence(row, this.lists(), this._translator, locale) ?? '';
     const result = await this._store.chooseRowSupermarket(
       row.rowKey,
       supermarketId,
@@ -2270,6 +2270,12 @@ export class BasketPage {
    * and never the cheapest at another chain under the shop's chip.
    */
   protected readonly readAtShop = this._view.readAtShop;
+
+  /**
+   * Whether a shop is chosen, read or not, which keeps a row off its preferred
+   * chain until the read at the shop answers (velista `0211`, D4).
+   */
+  protected readonly shopChosen = computed(() => this._view.shop() !== null);
 
   /** How many of the five properties are on, for the filter button's badge. */
   protected readonly activeCount = this._view.activeCount;

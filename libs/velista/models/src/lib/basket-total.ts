@@ -55,6 +55,12 @@ export interface BasketTotalContext {
    * Without them every row is summed at the cheapest.
    */
   readonly scopes?: ReadonlyMap<string, BasketPriceScope>;
+  /**
+   * Whether a shop is chosen, read or not, which the page hands each row too.
+   * True sums no row at a preferred chain: the shop's price once its read
+   * answers, the cheapest until then (velista `0211`, D4). False when absent.
+   */
+  readonly shopChosen?: boolean;
 }
 
 export const EMPTY_BASKET_TOTAL: BasketTotal = {
@@ -126,7 +132,7 @@ export function basketTotal(
   rows: readonly BasketRow[],
   context: BasketTotalContext
 ): BasketTotal {
-  const { products, readAtShop, scopes } = context;
+  const { products, readAtShop, scopes, shopChosen = false } = context;
 
   let lines = 0;
   let withProduct = 0;
@@ -155,6 +161,7 @@ export function basketTotal(
     const offer = shownOffer(product, readAtShop, {
       entries: row.entries,
       scopes,
+      shopChosen,
     });
     if (offer === null) {
       continue;

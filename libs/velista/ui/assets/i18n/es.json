@@ -2202,9 +2202,10 @@
       "forCount": "{{- total}} por {{count}}",
       "everyone": "Todos los que usan {{- lists}} ven tu elección",
       "priceLabel": "Precio: {{- price}}",
-      "hereAt": "{{- words}} en {{- chain}}",
-      "chosen": "{{- chain}} para todos en {{- lists}}",
-      "cleared": "El más barato para todos en {{- lists}}",
+      "notSoldAt": "No lo venden en este {{- chain}}",
+      "noPriceAtShop": "No tiene precio en este {{- chain}}",
+      "chosen": "{{- chain}} para todos en {{- lists}}.",
+      "cleared": "El más barato para todos en {{- lists}}.",
       "undo": "Deshacer",
       "locked": "El supermercado de esta línea no se puede elegir desde aquí. Elígelo en la lista",
       "invalid": "Ese supermercado no se puede elegir. Prueba con otro",
@@ -2218,8 +2219,8 @@
       "notToday": "Hoy no, {{- name}}",
       "notTodayOn": "Hoy no, {{- name}}. Volver a ponerlo",
       "notTodayOff": "No se puede marcar Hoy no: comprado por {{- who}}",
-      "skippedState": "{{- name}} se saltó por ahora",
-      "notSkippedState": "{{- name}} no se saltó",
+      "skippedState": "{{- name}}, saltado por ahora",
+      "notSkippedState": "{{- name}}, no saltado",
       "none": "No había, {{- name}}. Quitarlo",
       "noneBy": "No había, lo dijo {{- who}}, {{- name}}. Ver detalles",
       "somebody": "otra persona",
@@ -2229,7 +2230,10 @@
       "commentsNone": "Comentarios de {{- name}}",
       "commentsGuest": "Los comentarios necesitan una cuenta",
       "edit": "Editar {{- name}}",
-      "productPage": "Ficha del producto"
+      "productPage": "Ficha del producto",
+      "gotCount": "Se consiguió {{count}}",
+      "gotCount_one": "Se consiguió {{count}}",
+      "gotCount_other": "Se consiguieron {{count}}"
     }
   },
   "getList": {

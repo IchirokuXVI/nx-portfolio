@@ -946,18 +946,29 @@ export function shownOffer(
   atShop: boolean,
   chain?: RowChain
 ): ShownPrice | null {
-  return rowPrice(product, chain?.entries ?? [], chain?.scopes, atShop).shown;
+  return rowPrice(
+    product,
+    chain?.entries ?? [],
+    chain?.scopes,
+    atShop,
+    chain?.shopChosen ?? false
+  ).shown;
 }
 
 /**
  * What the price rule needs beyond the product to read a row's preferred chain
  * (velista `0211`, target state 2): the row's entries, whose
- * `preferredSupermarketId` say which chain the lines prefer, and the read's
- * scopes, which name each offer's chain.
+ * `preferredSupermarketId` say which chain the lines prefer, the read's
+ * scopes, which name each offer's chain, and whether a shop is chosen.
  */
 export interface RowChain {
   readonly entries: readonly Pick<BasketRowEntry, 'preferredSupermarketId'>[];
   readonly scopes: ReadonlyMap<string, BasketPriceScope> | undefined;
+  /**
+   * Whether a shop is chosen, also while the read at it has not answered. The
+   * preferred chain is read only with no shop chosen (velista `0211`, D4).
+   */
+  readonly shopChosen: boolean;
 }
 
 /** Where a row's price comes from (velista `0211`, target state 2). */
@@ -999,12 +1010,14 @@ export function rowPreferredChain(
  *
  * 1. The shop the basket is read at (`atShop`): the product's `atShop`, which the
  *    server decided from that shop's stack, or no price when it has none.
- * 2. Else the preferred chain of the row's lines, when every line names the same
- *    one and one of its scopes lists the product: the lowest price among those
- *    scopes, or no price when it lists it without one ("No price at Deza").
+ * 2. Else, **with no shop chosen**, the preferred chain of the row's lines, when
+ *    every line names the same one and one of its scopes lists the product: the
+ *    lowest price among those scopes, or no price when it lists it without one
+ *    ("No price at Deza").
  * 3. Else the cheapest at the run's scopes, the product's `offer`. Lines that
- *    disagree, lines that name none, and a preferred chain that does not list the
- *    product all land here.
+ *    disagree, lines that name none, a preferred chain that does not list the
+ *    product, and a chosen shop whose read has not answered (still loading, failed,
+ *    or a shop the read cannot name) all land here, as before velista `0211`.
  *
  * **The piece price at a shop is read off {@link BasketProduct.offers}** (velista
  * `0179`, section 2): the wire's at shop view carries no piece price, and the
@@ -1017,12 +1030,16 @@ export function rowPreferredChain(
  *   them no preferred chain can be found, and the rule falls to the cheapest.
  * @param atShop Whether the rows are read at a chosen shop, which is
  *   `basketReadAtShop` and never a test of this product alone.
+ * @param shopChosen Whether a shop is chosen at all, read or not. True skips the
+ *   preferred chain, so the window before the read at the shop answers draws the
+ *   cheapest, which is what a buy records there.
  */
 export function rowPrice(
   product: BasketProduct | null | undefined,
   entries: readonly Pick<BasketRowEntry, 'preferredSupermarketId'>[],
   scopes: ReadonlyMap<string, BasketPriceScope> | undefined,
-  atShop: boolean
+  atShop: boolean,
+  shopChosen: boolean
 ): RowPrice {
   if (product === null || product === undefined) {
     return {
@@ -1055,7 +1072,7 @@ export function rowPrice(
     };
   }
 
-  const preferred = rowPreferredChain(entries);
+  const preferred = shopChosen ? null : rowPreferredChain(entries);
   if (preferred !== null && scopes !== undefined) {
     const listed = product.offers.filter(
       (offer) => scopes.get(offer.priceScopeId)?.supermarketId === preferred
@@ -1130,10 +1147,9 @@ export function shownPriceScope(
  * @param shop The chosen shop's id, the basket's own on a basket started at one, or
  *   null for any of your shops.
  * @param atShop Whether the rows are read at that shop (`basketReadAtShop`).
- * @param chain The row's entries and the read's scopes, so a buy with no shop
- *   records the preferred chain's price when the row shows it (velista `0211`, D4).
- *   Read **only with no shop chosen**, the one case D4 decided: with a shop chosen,
- *   also while the read at it is still out, a buy records what it recorded before.
+ * @param chain The row's entries, the read's scopes and whether a shop is chosen,
+ *   the same the row draws from, so a buy records the scope of the price the row
+ *   shows (velista `0211`, D4): the preferred chain's only with no shop chosen.
  */
 export function basketSettleShop(
   product: BasketProduct | null | undefined,
@@ -1141,11 +1157,7 @@ export function basketSettleShop(
   atShop: boolean,
   chain?: RowChain
 ): { readonly priceScopeId?: string; readonly supermarketLocationId?: string } {
-  const priceScopeId = shownPriceScope(
-    product,
-    shop !== null && atShop,
-    shop === null ? chain : undefined
-  );
+  const priceScopeId = shownPriceScope(product, shop !== null && atShop, chain);
   return {
     ...(priceScopeId === undefined ? {} : { priceScopeId }),
     ...(shop === null ? {} : { supermarketLocationId: shop }),

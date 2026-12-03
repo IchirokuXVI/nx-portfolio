@@ -110,6 +110,7 @@ describe('rowPrice', () => {
       nocilla(atShop),
       prefer('chain-jamon'),
       SCOPES,
+      true,
       true
     );
 
@@ -119,7 +120,13 @@ describe('rowPrice', () => {
   });
 
   it('draws no price at a shop that has none, and never falls to another chain', () => {
-    const answer = rowPrice(nocilla(null), prefer('chain-jamon'), SCOPES, true);
+    const answer = rowPrice(
+      nocilla(null),
+      prefer('chain-jamon'),
+      SCOPES,
+      true,
+      true
+    );
 
     expect(answer).toEqual({
       shown: null,
@@ -133,6 +140,7 @@ describe('rowPrice', () => {
       nocilla(),
       prefer('chain-jamon', 'chain-jamon'),
       SCOPES,
+      false,
       false
     );
 
@@ -143,7 +151,13 @@ describe('rowPrice', () => {
   });
 
   it('says no price at a preferred chain that lists it without one', () => {
-    const answer = rowPrice(nocilla(), prefer('chain-deza'), SCOPES, false);
+    const answer = rowPrice(
+      nocilla(),
+      prefer('chain-deza'),
+      SCOPES,
+      false,
+      false
+    );
 
     expect(answer).toEqual({
       shown: null,
@@ -158,7 +172,7 @@ describe('rowPrice', () => {
       prefer(null),
       prefer('chain-elsewhere'),
     ]) {
-      const answer = rowPrice(nocilla(), entries, SCOPES, false);
+      const answer = rowPrice(nocilla(), entries, SCOPES, false, false);
       expect(answer.source).toBe('cheapest');
       expect(answer.shown?.price).toBe(2.95);
       expect(answer.supermarketId).toBe('chain-merca');
@@ -167,8 +181,25 @@ describe('rowPrice', () => {
 
   it('takes the cheapest without the scopes, which cannot name a chain', () => {
     expect(
-      rowPrice(nocilla(), prefer('chain-jamon'), undefined, false).shown?.price
+      rowPrice(nocilla(), prefer('chain-jamon'), undefined, false, false).shown
+        ?.price
     ).toBe(2.95);
+  });
+
+  it('takes the cheapest with a shop chosen whose read has not answered, whatever the lines prefer', () => {
+    // Loading after a pick, a remembered shop on open, a failed read, a shop the
+    // read cannot name: `atShop` is false and a shop is chosen, as on `origin/dev`.
+    for (const entries of [
+      prefer('chain-jamon'),
+      prefer('chain-jamon', 'chain-jamon'),
+      prefer('chain-deza'),
+    ]) {
+      const answer = rowPrice(nocilla(), entries, SCOPES, false, true);
+      expect(answer.source).toBe('cheapest');
+      expect(answer.shown?.price).toBe(2.95);
+      expect(answer.shown?.priceScopeId).toBe('s-merca');
+      expect(answer.supermarketId).toBe('chain-merca');
+    }
   });
 
   it('carries the piece price of a kilo piece at the preferred chain', () => {
@@ -178,7 +209,13 @@ describe('rowPrice', () => {
       approxWeight: 900,
       offers: [offer('s-merca', 8, 7.2), offer('s-jamon-a', 9, 8.1)],
     };
-    const answer = rowPrice(product, prefer('chain-jamon'), SCOPES, false);
+    const answer = rowPrice(
+      product,
+      prefer('chain-jamon'),
+      SCOPES,
+      false,
+      false
+    );
 
     expect(answer.shown).toEqual(
       expect.objectContaining({ price: 9, piecePrice: 8.1 })
@@ -191,6 +228,7 @@ describe('rowPrice', () => {
       shownOffer(nocilla(), false, {
         entries: prefer('chain-jamon'),
         scopes: SCOPES,
+        shopChosen: false,
       })?.price
     ).toBe(3.99);
   });
@@ -202,6 +240,7 @@ describe('what a buy records and the total follow the row (velista 0211, D4)', (
       basketSettleShop(nocilla(), null, false, {
         entries: prefer('chain-jamon'),
         scopes: SCOPES,
+        shopChosen: false,
       })
     ).toEqual({ priceScopeId: 's-jamon-b' });
     expect(basketSettleShop(nocilla(), null, false)).toEqual({
@@ -214,12 +253,14 @@ describe('what a buy records and the total follow the row (velista 0211, D4)', (
       basketSettleShop(nocilla(), null, false, {
         entries: prefer('chain-jamon', 'chain-jamon'),
         scopes: SCOPES,
+        shopChosen: false,
       })
     ).toEqual({ priceScopeId: 's-jamon-b' });
     expect(
       basketSettleShop(nocilla(), null, false, {
         entries: prefer('chain-jamon', 'chain-merca'),
         scopes: SCOPES,
+        shopChosen: false,
       })
     ).toEqual({ priceScopeId: 's-merca' });
   });
@@ -235,8 +276,28 @@ describe('what a buy records and the total follow the row (velista 0211, D4)', (
       basketSettleShop(nocilla(), 'loc-merca', false, {
         entries: prefer('chain-jamon'),
         scopes: SCOPES,
+        shopChosen: true,
       })
     ).toEqual(before);
+  });
+
+  it('records the scope the row shows in that window, the cheapest', () => {
+    const chain = {
+      entries: prefer('chain-jamon'),
+      scopes: SCOPES,
+      shopChosen: true,
+    };
+    const shown = rowPrice(
+      nocilla(),
+      chain.entries,
+      chain.scopes,
+      false,
+      chain.shopChosen
+    ).shown;
+    expect(
+      basketSettleShop(nocilla(), 'loc-merca', false, chain).priceScopeId
+    ).toBe(shown?.priceScopeId);
+    expect(shown?.priceScopeId).toBe('s-merca');
   });
 
   it('records the shop’s scope with a shop chosen and read, whatever the lines prefer', () => {
@@ -250,6 +311,7 @@ describe('what a buy records and the total follow the row (velista 0211, D4)', (
       basketSettleShop(nocilla(atShop), 'loc-jamon', true, {
         entries: prefer('chain-merca'),
         scopes: SCOPES,
+        shopChosen: true,
       })
     ).toEqual({
       priceScopeId: 's-jamon-a',
@@ -286,5 +348,37 @@ describe('what a buy records and the total follow the row (velista 0211, D4)', (
     expect(basketTotal([row], { products, readAtShop: false }).totalCents).toBe(
       590
     );
+  });
+
+  it('sums the cheapest with a shop chosen whose read has not answered, as the row shows it', () => {
+    const row = {
+      rowKey: 'r-1',
+      productId: 'p-nocilla',
+      content: 'Nocilla',
+      unit: 'UNIT',
+      left: 2,
+      bought: 0,
+      asked: 2,
+      boughtElsewhere: 0,
+      state: 'WANTED',
+      note: null,
+      noteAt: null,
+      mark: null,
+      awaitingApproval: false,
+      touchedBy: null,
+      touchedAt: null,
+      entries: prefer('chain-jamon'),
+      usual: null,
+    } as unknown as BasketRow;
+    const products = new Map([['p-nocilla', nocilla()]]);
+
+    expect(
+      basketTotal([row], {
+        products,
+        readAtShop: false,
+        scopes: SCOPES,
+        shopChosen: true,
+      }).totalCents
+    ).toBe(590);
   });
 });

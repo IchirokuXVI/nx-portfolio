@@ -270,6 +270,62 @@ export function touchedCaption(
       });
 }
 
+/**
+ * Who got the row, for the default row's second line (velista `0211`, target
+ * state 4), or how much was got with no name.
+ *
+ * **Only a `BOUGHT` act names a buyer.** An entry carries its newest act alone,
+ * and `touchedBy` is the newest act of the row: after Ana bought 1 of 3 and Dana
+ * pressed Not today, both say Dana, who bought nothing. So a name is drawn only
+ * when every entry that holds a buy has a `BOUGHT` act, all by one person;
+ * otherwise the line says how much was got and names nobody. "They had none"
+ * stays {@link touchedCaption}'s: that act is the newest one by its nature.
+ */
+export function buyerCaption(
+  row: BasketRow,
+  people: ReadonlyMap<string, BasketParticipant>,
+  translator: RokuTranslatorService,
+  locale: string,
+  meId: string | null,
+  ownName: string | null = null
+): string | null {
+  if (row.state === 'NOT_AVAILABLE') {
+    return touchedCaption(row, people, translator, locale, meId, ownName);
+  }
+  if (row.bought === 0) {
+    return null;
+  }
+
+  const holding = (row.entries ?? []).filter((entry) => entry.bought > 0);
+  const buyers = new Set(
+    holding.map((entry) =>
+      entry.act?.outcome === 'BOUGHT' ? entry.act.participantId : null
+    )
+  );
+  const [only] = buyers;
+  const name =
+    buyers.size === 1 && only !== null && only !== undefined
+      ? participantName(people.get(only), translator, locale, {
+          ownName: only === meId ? ownName : null,
+        })
+      : '';
+  const count = isMeasured(row.unit)
+    ? formatAmount(row.bought, row.unit, locale)
+    : row.bought;
+
+  if (name === '') {
+    return translator.t('basket.defaultRow.gotCount', undefined, locale, {
+      count,
+    });
+  }
+  return row.state === 'DONE'
+    ? translator.t('basket.touched.got', undefined, locale, { name })
+    : translator.t('basket.touched.gotSome', undefined, locale, {
+        name,
+        count,
+      });
+}
+
 export function quantityCaption(
   row: Pick<BasketRow, 'state' | 'bought' | 'asked' | 'left' | 'unit'> & {
     /** A row's entries; absent on an entry, which answers for itself. */
@@ -437,6 +493,42 @@ export function listsCaption(
         names: named,
         count: others,
       });
+}
+
+/** `Intl.ListFormat`, which the TypeScript library of this workspace does not declare. */
+type ListFormatConstructor = new (
+  locale: string,
+  options: { readonly style: 'long'; readonly type: 'conjunction' }
+) => { format(items: readonly string[]): string };
+
+/**
+ * The row's lists as a sentence reads them, "Weekly shop and Office" or "Compra
+ * semanal y Oficina", for the supermarket notice (velista `0211`, target state
+ * 7, as its boards draw it). Joined by `Intl.ListFormat` in the reader's
+ * language. A row with lists this reader was not served says them as
+ * {@link listsCaption} does, "Weekly shop and 1 more list".
+ */
+export function listsSentence(
+  row: BasketRow,
+  lists: ReadonlyMap<string, BasketListRef>,
+  translator: RokuTranslatorService,
+  locale: string
+): string | null {
+  const { names, others } = basketRowLists(row, lists);
+  if (others > 0 || names.length < 2) {
+    return listsCaption(row, lists, translator, locale);
+  }
+  const ListFormat = (Intl as unknown as { ListFormat?: ListFormatConstructor })
+    .ListFormat;
+  try {
+    return ListFormat === undefined
+      ? names.join(', ')
+      : new ListFormat(locale, { style: 'long', type: 'conjunction' }).format(
+          names
+        );
+  } catch {
+    return names.join(', ');
+  }
 }
 
 /**
