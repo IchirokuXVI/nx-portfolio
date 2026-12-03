@@ -3240,6 +3240,31 @@ export class LineService {
   }
 
   /**
+   * {@link announceKept} for several lines of one list, after the caller's
+   * commit (plan 0283).
+   *
+   * The zone hears `line.updated` for each line, as from {@link announceKept},
+   * and the baskets that cover the list are told once with every line, as a
+   * batch add tells them: a basket reads again whatever it is told, so one
+   * nudge per line would be one read of the same basket per line. Nothing
+   * written tells nobody.
+   */
+  announceKeptOnList(
+    list: ShoppingList,
+    written: readonly WrittenLine[]
+  ): void {
+    for (const line of written) {
+      this.announce(list, line, 'caller');
+    }
+    if (written.length > 0) {
+      void this.baskets.linesChanged(
+        list.id,
+        written.map((line) => line.line.id)
+      );
+    }
+  }
+
+  /**
    * An edit that gives a line another name (plan 0112, sections 2 and 3).
    *
    * ## Under the list lock, and decided again once it is held
@@ -4512,13 +4537,15 @@ export class LineService {
    *
    * It answers null when the line already holds the value: nothing is saved
    * and no version moves. Otherwise the line is saved through the caller's
-   * manager with its version bumped, and the caller announces after its commit.
+   * manager with its version bumped, through {@link writeEdit} with no product
+   * set, which reads what the announcement carries through the same manager.
+   * The caller announces with {@link announceKeptOnList} after its commit.
    */
   async setPreferredSupermarketWithin(
     manager: EntityManager,
     line: ListLine,
     supermarketId: string | null
-  ): Promise<ListLine | null> {
+  ): Promise<WrittenLine | null> {
     const value = this.validateReference(
       supermarketId,
       'preferredSupermarketId'
@@ -4528,7 +4555,7 @@ export class LineService {
     }
     line.preferredSupermarketId = value ?? null;
     line.version += 1;
-    return manager.getRepository(ListLine).save(line);
+    return this.writeEdit(manager, line);
   }
 
   /**

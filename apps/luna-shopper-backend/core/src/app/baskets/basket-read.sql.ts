@@ -289,11 +289,8 @@ export interface CoveredLineRow {
   itemSetHash: string | null;
   /** The favourite of the line (plan 0199), which a basket row follows (0201). */
   favoriteItemId: string | null;
-  /**
-   * The chain the line prefers (velista 0135), or null for any (plan 0283).
-   * Optional, because a statement written before the column answers none.
-   */
-  preferredSupermarketId?: string | null;
+  /** The chain the line prefers (velista 0135), or null for any (plan 0283). */
+  preferredSupermarketId: string | null;
   approvalStatus: LineApprovalStatus;
   createdAt: Date;
 }

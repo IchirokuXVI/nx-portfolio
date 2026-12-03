@@ -128,11 +128,8 @@ export interface BasketEntry {
   itemSetHash: string | null;
   /** The favourite of the line (plan 0199), or null. */
   favoriteItemId: string | null;
-  /**
-   * The chain the line prefers, or null for any (plan 0283). Optional, so an
-   * entry built without it reads as null.
-   */
-  preferredSupermarketId?: string | null;
+  /** The chain the line prefers, or null for any (plan 0283). */
+  preferredSupermarketId: string | null;
   approvalStatus: LineApprovalStatus;
   createdAt: Date;
   /** The line's product set, in attachment order. */
@@ -647,7 +644,7 @@ export function toEntryView(
     favoriteItemId: entry.favoriteItemId,
     // A chain, never a list or a person, so every reader is told it (plan
     // 0283), guests included.
-    preferredSupermarketId: entry.preferredSupermarketId ?? null,
+    preferredSupermarketId: entry.preferredSupermarketId,
     canWrite: served,
     canChooseSupermarket: canChooseSupermarketOf(entry, served, context.reader),
     demandEditable: context.demandEditable(entry),

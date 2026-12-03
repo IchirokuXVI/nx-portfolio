@@ -5,10 +5,12 @@ import {
   ListPermission,
   MembershipStatus,
   ParticipantKind,
+  RealtimeEvent,
   ZoneRole,
   ZoneStatus,
   type BasketRowEntryView,
   type BasketView,
+  type LineView,
 } from '@portfolio/luna-shopper/contracts';
 import {
   BasketFinishedException,
@@ -22,19 +24,25 @@ import {
 } from '@portfolio/luna-shopper/test-fixtures/jest';
 import { randomUUID } from 'node:crypto';
 import { DataSource, In, Repository } from 'typeorm';
+import { CoreAuditService } from '../audit/core-audit.service';
 import {
   Basket,
   BasketParticipant,
   BasketShareLink,
   BasketSource,
   CORE_ENTITIES,
+  LineSettlement,
   ListAccess,
   ListLine,
+  ListLineGroupRemoval,
+  ListLineItem,
   ShoppingList,
   Zone,
   ZoneMembership,
 } from '../entities';
 import type { CoreEventsPublisher } from '../events/core-events.publisher';
+import { LineChangeRecorder } from '../lists/changes/line-change.recorder';
+import { LineMergeService } from '../lists/line-merge.service';
 import { LineService } from '../lists/line.service';
 import { ListAccessService } from '../lists/list-access.service';
 import { ZoneAuthzService } from '../zones/zone-authz.service';
@@ -49,6 +57,7 @@ import { BasketRowSupermarketService } from './basket-row-supermarket.service';
 import { BasketSharingService } from './basket-sharing.service';
 import { BasketWriteContext } from './basket-write.context';
 import { fakeBasketMarks } from './changes/basket-marks.fake';
+import { fakeLineClaims } from './line-claims.fake';
 
 /**
  * A basket row reads and sets its lines' preferred supermarket (plan 0283).
@@ -56,8 +65,9 @@ import { fakeBasketMarks } from './changes/basket-marks.fake';
  * Against Postgres, because the refusal is decided on rows the transaction
  * locked, and the flag on the read is decided from the reader's permissions,
  * a join through `zone_memberships` and `list_access`. The access read, the
- * sharing service, the read, the write context and the announcer are the real
- * ones; the announcer's `linesChangedAcross` is watched.
+ * sharing service, the read, the write context, the line service and the
+ * announcer are the real ones; the zone events and the announcer's
+ * `linesChanged` are watched.
  *
  * One zone for the file. Its owner holds every permission on every list. The
  * member writes the plain list, writes the list that approves by itself, and
@@ -71,6 +81,7 @@ describeIntegration(
     let lineRepo: Repository<ListLine>;
     let read: BasketReadService;
     let announcer: BasketAnnouncer;
+    let listAccess: ListAccessService;
     let service: BasketRowSupermarketService;
 
     const CHAIN = randomUUID();
@@ -106,7 +117,7 @@ describeIntegration(
         new BasketMembersService(dataSource, events as never),
         fakeCoreConfig()
       );
-      const listAccess = new ListAccessService(
+      listAccess = new ListAccessService(
         dataSource.getRepository(ShoppingList),
         dataSource.getRepository(ListAccess),
         dataSource.getRepository(ListLine),
@@ -135,15 +146,27 @@ describeIntegration(
         read,
         announcer
       );
-      // The one method this write calls reads no dependency of the service, so
-      // the real code runs on an instance with none.
-      const lines = Object.create(LineService.prototype) as LineService;
+      // The real line service, because the write reads what the zone event
+      // carries through it and announces through it.
+      const lines = new LineService(
+        dataSource,
+        lineRepo,
+        dataSource.getRepository(ListLineItem),
+        dataSource.getRepository(ListLineGroupRemoval),
+        dataSource.getRepository(LineSettlement),
+        listAccess,
+        fakeLineClaims().service,
+        events as unknown as CoreEventsPublisher,
+        new CoreAuditService(dataSource),
+        new LineMergeService(new LineChangeRecorder()),
+        new LineChangeRecorder(),
+        announcer
+      );
       service = new BasketRowSupermarketService(
         dataSource,
         context,
         lines,
-        listAccess,
-        announcer
+        listAccess
       );
 
       const zone = await dataSource.getRepository(Zone).save(
@@ -221,6 +244,7 @@ describeIntegration(
 
     beforeEach(() => {
       jest.restoreAllMocks();
+      events.emit.mockClear();
     });
 
     // --- fixtures ------------------------------------------------------------
@@ -322,6 +346,16 @@ describeIntegration(
 
     const reload = (id: string) => lineRepo.findOneByOrFail({ id });
 
+    /** The `line.updated` events the zone heard since the last clear. */
+    const zoneUpdates = () =>
+      events.emit.mock.calls
+        .filter(([event]) => event === RealtimeEvent.LineUpdated)
+        .map(([, zoneId, view, listId]) => ({
+          zoneId: zoneId as string,
+          listId: listId as string,
+          line: view as LineView,
+        }));
+
     const setAs = (
       basketId: string,
       participantId: string,
@@ -396,6 +430,8 @@ describeIntegration(
         expect(now.version).toBe(saved.version);
         expect(now.approvalStatus).toBe(LineApprovalStatus.APPROVED);
       }
+      // A refused write tells no zone.
+      expect(zoneUpdates()).toEqual([]);
     });
 
     it('a list that approves by itself: the flag is true and the write passes', async () => {
@@ -463,15 +499,28 @@ describeIntegration(
       const view = await readAs(held.id, member);
       expect(entryOf(view, pending.id).canChooseSupermarket).toBe(true);
 
-      await lineRepo.update(
-        { id: pending.id },
-        { approvalStatus: LineApprovalStatus.APPROVED }
-      );
+      // The approval lands inside the write: after the row was resolved, while
+      // the caller's permissions are read, and before the lines are locked. So
+      // only the check against the locked rows can see it.
+      const real = listAccess.permissionsAmong.bind(listAccess);
+      const asked = jest
+        .spyOn(listAccess, 'permissionsAmong')
+        .mockImplementationOnce(async (userId, listIds) => {
+          await lineRepo.update(
+            { id: pending.id },
+            { approvalStatus: LineApprovalStatus.APPROVED }
+          );
+          return real(userId, listIds);
+        });
 
       await expect(setAs(held.id, member, [pending.id])).rejects.toBeInstanceOf(
         BasketRowSupermarketLockedException
       );
-      expect((await reload(pending.id)).preferredSupermarketId).toBeNull();
+      expect(asked).toHaveBeenCalledTimes(1);
+      const now = await reload(pending.id);
+      expect(now.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+      expect(now.preferredSupermarketId).toBeNull();
+      expect(zoneUpdates()).toEqual([]);
     });
 
     it('a guest reads every preference and no choice, and is refused the write', async () => {
@@ -535,7 +584,7 @@ describeIntegration(
       const held1 = await line(ids.auto, 'Oil', undefined, CHAIN);
       const held2 = await line(ids.plain, 'Oil', undefined, CHAIN);
       const { basket: held, member } = await basket(ids.auto, ids.plain);
-      const announced = jest.spyOn(announcer, 'linesChangedAcross');
+      const told = jest.spyOn(announcer, 'linesChanged');
 
       // The plain list's approved line would refuse a change, and a write that
       // changes nothing is still asked the rule: so the owner of the value is
@@ -545,34 +594,69 @@ describeIntegration(
       const now = await reload(held1.id);
       expect(now.version).toBe(held1.version);
       expect(now.preferredSupermarketId).toBe(CHAIN);
-      expect(announced).not.toHaveBeenCalled();
+      expect(zoneUpdates()).toEqual([]);
+      expect(told).not.toHaveBeenCalled();
       expect((await reload(held2.id)).version).toBe(held2.version);
     });
 
-    it('announces once, with the changed lines only', async () => {
+    it('the zone hears each changed line, and each covering list is told once', async () => {
       const holds = await line(ids.auto, 'Flour', undefined, CHAIN);
       const moves = await line(ids.decided, 'Flour');
+      const alsoMoves = await line(ids.decided, 'Flour');
       const { basket: held, member } = await basket(ids.auto, ids.decided);
-      const announced = jest.spyOn(announcer, 'linesChangedAcross');
+      const told = jest.spyOn(announcer, 'linesChanged');
 
-      await setAs(held.id, member, [holds.id, moves.id], CHAIN);
+      await setAs(held.id, member, [holds.id, moves.id, alsoMoves.id], CHAIN);
 
-      expect(announced).toHaveBeenCalledTimes(1);
-      expect(announced).toHaveBeenCalledWith([
-        { listId: ids.decided, lineId: moves.id },
-      ]);
+      // `line.updated` for the two lines that changed, as the write left them,
+      // and none for the line that already held the chain.
+      const first = zoneUpdates();
+      expect(first.map((update) => update.line.id).sort()).toEqual(
+        [moves.id, alsoMoves.id].sort()
+      );
+      for (const update of first) {
+        expect(update).toMatchObject({ zoneId: ids.zone, listId: ids.decided });
+        expect(update.line.preferredSupermarketId).toBe(CHAIN);
+        expect(update.line.version).toBe(moves.version + 1);
+      }
+      // The baskets that cover the list are told once, with both lines.
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(told.mock.calls[0][0]).toBe(ids.decided);
+      expect([...told.mock.calls[0][1]].sort()).toEqual(
+        [moves.id, alsoMoves.id].sort()
+      );
       expect((await reload(holds.id)).version).toBe(holds.version);
-      expect((await reload(moves.id)).version).toBe(moves.version + 1);
 
-      // A second chain moves both, and both are announced in the one call.
-      announced.mockClear();
-      await setAs(held.id, member, [holds.id, moves.id], OTHER_CHAIN);
-      expect(announced).toHaveBeenCalledTimes(1);
-      expect(
-        (announced.mock.calls[0][0] as { lineId: string }[])
-          .map((changed) => changed.lineId)
-          .sort()
-      ).toEqual([holds.id, moves.id].sort());
+      // A second chain moves all three: one zone event each, and each list
+      // told once with its own lines.
+      events.emit.mockClear();
+      told.mockClear();
+      await setAs(
+        held.id,
+        member,
+        [holds.id, moves.id, alsoMoves.id],
+        OTHER_CHAIN
+      );
+      const second = zoneUpdates();
+      expect(second.map((update) => update.line.id).sort()).toEqual(
+        [holds.id, moves.id, alsoMoves.id].sort()
+      );
+      for (const update of second) {
+        expect(update.line.preferredSupermarketId).toBe(OTHER_CHAIN);
+      }
+      expect(told).toHaveBeenCalledTimes(2);
+      const byList = new Map(
+        told.mock.calls.map(([listId, lineIds]) => [
+          listId,
+          [...lineIds].sort(),
+        ])
+      );
+      expect(byList).toEqual(
+        new Map([
+          [ids.auto, [holds.id]],
+          [ids.decided, [moves.id, alsoMoves.id].sort()],
+        ])
+      );
     });
   }
 );

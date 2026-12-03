@@ -15,11 +15,10 @@ import {
   ValidationException,
 } from '@portfolio/luna-shopper/platform';
 import { DataSource, In } from 'typeorm';
-import { ShoppingList, type ListLine } from '../entities';
-import { LineService } from '../lists/line.service';
+import { ShoppingList } from '../entities';
+import { LineService, type WrittenLine } from '../lists/line.service';
 import { ListAccessService } from '../lists/list-access.service';
 import { editReopensApproval } from '../lists/list-acts';
-import { BasketAnnouncer } from './basket-announcer.service';
 import { lockEntries } from './basket-row-resolver';
 import { BasketWriteContext } from './basket-write.context';
 
@@ -58,8 +57,7 @@ export class BasketRowSupermarketService {
     private readonly dataSource: DataSource,
     private readonly context: BasketWriteContext,
     private readonly lines: LineService,
-    private readonly listAccess: ListAccessService,
-    private readonly announcer: BasketAnnouncer
+    private readonly listAccess: ListAccessService
   ) {}
 
   /** Make one chain the preferred one of every named line. */
@@ -121,7 +119,7 @@ export class BasketRowSupermarketService {
         where: {
           id: In([...new Set([...locked.values()].map((l) => l.listId))]),
         },
-        select: { id: true, autoApproveLines: true },
+        select: { id: true, zoneId: true, autoApproveLines: true },
       });
       const autoApproves = new Map(
         lists.map((list) => [list.id, list.autoApproveLines === true])
@@ -141,7 +139,13 @@ export class BasketRowSupermarketService {
           );
         }
       }
-      const written: ListLine[] = [];
+      // The lines that changed, by list, each with the list the zone event
+      // names. Built through this manager, so the announcement carries the
+      // line as the write left it.
+      const written = new Map<
+        string,
+        { list: ShoppingList; lines: WrittenLine[] }
+      >();
       // In the order the lock took them, which is the id.
       for (const line of locked.values()) {
         const saved = await this.lines.setPreferredSupermarketWithin(
@@ -149,21 +153,24 @@ export class BasketRowSupermarketService {
           line,
           supermarketId
         );
-        if (saved) {
-          written.push(saved);
+        const list = lists.find((candidate) => candidate.id === line.listId);
+        if (saved && list) {
+          const group = written.get(list.id) ?? { list, lines: [] };
+          group.lines.push(saved);
+          written.set(list.id, group);
         }
       }
-      return written;
+      return [...written.values()];
     });
 
     // After the commit, and only the lines that changed: a line that already
     // held the value was not saved, and a write where every line held it
-    // announces nothing. The room patch carries no chain, so each covering
-    // basket reads the row again, as after a change of product.
-    if (changed.length > 0) {
-      await this.announcer.linesChangedAcross(
-        changed.map((line) => ({ listId: line.listId, lineId: line.id }))
-      );
+    // announces nothing. As a change of product announces a kept line: the
+    // zone hears `line.updated` with each line, which carries the chain, and
+    // the baskets that cover the list are told once with its changed lines.
+    // The room patch carries no chain, so each of them reads the row again.
+    for (const { list, lines } of changed) {
+      this.lines.announceKeptOnList(list, lines);
     }
 
     return opened.result(row.entries.map((entry) => entry.lineId));

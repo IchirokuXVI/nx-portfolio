@@ -70,6 +70,7 @@ function entry(over: Partial<BasketEntry> = {}): BasketEntry {
     version: 1,
     itemSetHash: null,
     favoriteItemId: null,
+    preferredSupermarketId: null,
     approvalStatus: LineApprovalStatus.APPROVED,
     // Distinct and increasing, so `(createdAt, id)` has one answer.
     createdAt: new Date(2026, 0, 1, 0, 0, seq),
