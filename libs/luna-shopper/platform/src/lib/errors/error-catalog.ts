@@ -99,8 +99,8 @@ export const ERROR_CATALOG: Record<
   // Says where the change can be made, because the basket never reopens an
   // approval (plan 0283).
   [ERROR_CODES.BASKET_ROW_SUPERMARKET_LOCKED]: {
-    en: 'This line needs approval again if it changes. Change the supermarket from the list',
-    es: 'Si cambia, esta línea necesita aprobarse otra vez. Cambia el supermercado desde la lista',
+    en: 'This line needs approval again if it changes. Change the supermarket from the list.',
+    es: 'Si cambia, esta línea necesita aprobarse otra vez. Cambia el supermercado desde la lista.',
   },
   // Says what to do, because the person did nothing wrong and the same tap a
   // moment later is the fix (plan 0273, amended on 2026-11-22).

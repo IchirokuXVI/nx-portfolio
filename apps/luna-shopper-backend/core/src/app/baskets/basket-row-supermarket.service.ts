@@ -135,7 +135,7 @@ export class BasketRowSupermarketService {
           )
         ) {
           throw new BasketRowSupermarketLockedException(
-            'This line needs approval again if it changes. Change the supermarket from the list'
+            'This line needs approval again if it changes. Change the supermarket from the list.'
           );
         }
       }

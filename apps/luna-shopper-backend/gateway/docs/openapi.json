@@ -11943,7 +11943,7 @@
             }
           },
           "409": {
-            "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_row_supermarket_locked` — This line needs approval again if it changes. Change the supermarket from the list",
+            "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_row_supermarket_locked` — This line needs approval again if it changes. Change the supermarket from the list.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12075,7 +12075,7 @@
             }
           },
           "409": {
-            "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_row_supermarket_locked` — This line needs approval again if it changes. Change the supermarket from the list",
+            "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_row_supermarket_locked` — This line needs approval again if it changes. Change the supermarket from the list.",
             "content": {
               "application/problem+json": {
                 "schema": {
