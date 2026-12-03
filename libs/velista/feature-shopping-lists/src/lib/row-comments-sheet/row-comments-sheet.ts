@@ -155,7 +155,7 @@ interface DrawnGroup {
   templateUrl: './row-comments-sheet.html',
   styleUrl: './row-comments-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:keydown.escape)': 'onDocumentEscape()' },
+  host: { '(document:keydown.escape)': 'onDocumentEscape($event)' },
   // The composer's recorder with the comment cap on it, as `CommentsSheet`
   // provides it: leaving the sheet releases the microphone.
   providers: [
@@ -598,15 +598,9 @@ export class RowCommentsSheet {
         () => {
           body.scrollTop = Math.max(0, body.scrollHeight - fromBottom);
           // The last page took the button away, and its focus with it: focus
-          // goes to the newest comment the page added, which sits where the
-          // button was, so Escape and Tab still reach the sheet.
+          // goes back to the panel, so Escape and Tab still reach the sheet.
           if (pressedWithFocus) {
-            this._keepFocus(
-              lineId,
-              page.items.length > 0
-                ? `[data-comment-id="${page.items[0].id}"]`
-                : null
-            );
+            this._keepFocus();
           }
         },
         { injector: this._injector }
@@ -623,9 +617,9 @@ export class RowCommentsSheet {
 
   /** A group whose first read failed, read again. */
   protected retry(lineId: string): void {
-    // Try again removes itself while the group reads, so focus goes to the
-    // group's heading rather than to the page.
-    afterNextRender(() => this._keepFocus(lineId, null), {
+    // Try again removes itself while the group reads, so focus goes back to the
+    // panel rather than to the page.
+    afterNextRender(() => this._keepFocus(), {
       injector: this._injector,
     });
     void this._readFirst(lineId);
@@ -637,7 +631,11 @@ export class RowCommentsSheet {
    * focus would leave the sheet deaf to it; the sheet puts focus back where it
    * can, and this answers the cases it cannot foresee.
    */
-  protected onDocumentEscape(): void {
+  protected onDocumentEscape(event: Event): void {
+    // An overlay that already answered Escape keeps the sheet open.
+    if (event.defaultPrevented) {
+      return;
+    }
     const doc = this._host.nativeElement.ownerDocument;
     const active = doc.activeElement;
     if (active === null || active === doc.body) {
@@ -646,13 +644,13 @@ export class RowCommentsSheet {
   }
 
   /**
-   * Put focus inside the group when the control that held it went: on the
-   * element `selector` names, else on the group's heading. Only while focus is
-   * on nothing, so a person who moved on keeps where they went.
+   * Put focus on the panel when the control that held it went. The shell's trap
+   * answers Tab and Shift+Tab from the panel, which it does not from an element
+   * outside its list of controls. Only while focus is on nothing, so a person who
+   * moved on keeps where they went.
    */
-  private _keepFocus(lineId: string, selector: string | null): void {
-    const host = this._host.nativeElement;
-    const doc = host.ownerDocument;
+  private _keepFocus(): void {
+    const doc = this._host.nativeElement.ownerDocument;
     const active = doc.activeElement;
     if (
       this._left ||
@@ -660,10 +658,13 @@ export class RowCommentsSheet {
     ) {
       return;
     }
-    const target =
-      (selector === null ? null : host.querySelector<HTMLElement>(selector)) ??
-      doc.getElementById(`row-comments-group-${lineId}`);
-    target?.focus({ preventScroll: true });
+    // `focusPanel` focuses without `preventScroll`. The scrolling body sits
+    // inside the panel, so the panel's focus cannot move it, but the position is
+    // put back anyway so what the person was reading stays in place.
+    const body = this._shell().body().nativeElement;
+    const top = body.scrollTop;
+    this._shell().focusPanel();
+    body.scrollTop = top;
   }
 
   /** Cancel, Close, Escape, the scrim and the back button: back to the basket. */

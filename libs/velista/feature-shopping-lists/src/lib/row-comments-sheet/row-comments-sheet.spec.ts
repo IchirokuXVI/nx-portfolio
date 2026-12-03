@@ -1021,11 +1021,10 @@ describe('RowCommentsSheet', () => {
     await settle(fixture);
 
     expect(group(fixture, 'Weekly shop').querySelector('.earlier')).toBeNull();
+    // Focus is back on the panel, the one element outside its controls that the
+    // shell's trap answers Tab and Shift+Tab from.
     const focused = document.activeElement as HTMLElement;
-    expect(focused.getAttribute('data-comment-id')).toBe('w-2');
-    expect(
-      html(fixture).querySelector('[role="dialog"]')?.contains(focused)
-    ).toBe(true);
+    expect(focused).toBe(html(fixture).querySelector('[role="dialog"]'));
 
     focused.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
@@ -1050,7 +1049,7 @@ describe('RowCommentsSheet', () => {
     expect(sheets.dismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('puts focus on the group heading when Try again removes itself', async () => {
+  it('puts focus on the panel when Try again removes itself', async () => {
     const { fixture } = await render({ failFirstOnce: ['ln-weekly'] });
     const retry = group(fixture, 'Weekly shop').querySelector<HTMLElement>(
       '.quiet-action'
@@ -1061,8 +1060,80 @@ describe('RowCommentsSheet', () => {
     await settle(fixture);
 
     expect(document.activeElement).toBe(
-      group(fixture, 'Weekly shop').querySelector('.heading')
+      html(fixture).querySelector('[role="dialog"]')
     );
+  });
+
+  it('keeps Tab and Shift+Tab inside the dialog after "Earlier comments" removes itself', async () => {
+    const { fixture } = await render({
+      entries: [{ ...WEEKLY, commentCount: 3 }],
+      pages: {
+        'ln-weekly': {
+          first: {
+            items: [comment('w-3', 'ln-weekly', 1)],
+            nextCursor: 'p2',
+          },
+          p2: {
+            items: [
+              comment('w-2', 'ln-weekly', 2),
+              comment('w-1', 'ln-weekly', 3),
+            ],
+            nextCursor: null,
+          },
+        },
+      },
+    });
+    const dialog = html(fixture).querySelector<HTMLElement>('[role="dialog"]');
+    const button = group(fixture, 'Weekly shop').querySelector<HTMLElement>(
+      '.earlier'
+    );
+    button?.focus();
+    button?.click();
+    await settle(fixture);
+    expect(document.activeElement).toBe(dialog);
+
+    // The shell's own keydown handler hears the event bubble from the panel.
+    // jsdom moves no focus by itself, so what is proven is the trap's answer:
+    // Shift+Tab goes to the last control, Tab to the first, both in the dialog.
+    const back = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    dialog?.dispatchEvent(back);
+    expect(back.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(html(fixture).querySelector('.cancel'));
+
+    dialog?.focus();
+    const forward = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    });
+    dialog?.dispatchEvent(forward);
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement).not.toBe(dialog);
+    expect(dialog?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('stays open on an Escape an overlay already handled', async () => {
+    const { fixture, sheets } = await render({ entries: [WEEKLY, OFFICE] });
+    (document.activeElement as HTMLElement | null)?.blur();
+    const handled = (event: Event) => event.preventDefault();
+    document.body.addEventListener('keydown', handled);
+
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    await settle(fixture);
+    document.body.removeEventListener('keydown', handled);
+
+    expect(sheets.dismiss).not.toHaveBeenCalled();
   });
 
   it('moves no focus when a second list appears after the sheet opened', async () => {

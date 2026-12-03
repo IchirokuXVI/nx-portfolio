@@ -19,7 +19,7 @@
       @for (group of groups(); track group.lineId) {
         <li class="group-item">
           <section [attr.aria-labelledby]="group.headingId" class="group">
-            <h3 [id]="group.headingId" class="heading" tabindex="-1">
+            <h3 [id]="group.headingId" class="heading">
               <span class="list-name">{{ group.name }}</span>
               @if (group.count !== null) {
                 <span class="count"> · {{ group.count }}</span>
@@ -60,11 +60,7 @@
               } @else {
                 <ul class="comments">
                   @for (comment of group.comments; track comment.id) {
-                    <li
-                      [attr.data-comment-id]="comment.id"
-                      class="comment"
-                      tabindex="-1"
-                    >
+                    <li [attr.data-comment-id]="comment.id" class="comment">
                       <lib-comment-row
                         [comment]="comment"
                         [loadAudio]="loadAudio"

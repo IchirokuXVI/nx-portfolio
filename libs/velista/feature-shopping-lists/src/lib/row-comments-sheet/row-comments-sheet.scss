@@ -43,9 +43,6 @@
   font-weight: 600;
   line-height: var(--app-leading-heading);
   color: var(--app-text-primary);
-
-  // Focus lands here when the control under it removes itself.
-  @include focus-ring;
 }
 
 // The number is the quiet half of the heading.
@@ -65,9 +62,6 @@
 
 .comment {
   display: block;
-
-  // Focus lands on the newest comment "Earlier comments" added, once it is gone.
-  @include focus-ring;
 }
 
 .note {
