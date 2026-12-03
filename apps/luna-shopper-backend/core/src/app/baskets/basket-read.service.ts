@@ -5,7 +5,9 @@ import {
   BASKET_LIMITS,
   BASKET_USUAL_WINDOW,
   isOpenBasket,
+  ListPermission,
   PURCHASE_SESSION_GAP_MS,
+  type BasketCommentListRef,
   type BasketListRef,
   type BasketProgress,
   type BasketRowView,
@@ -20,6 +22,7 @@ import { Repository } from 'typeorm';
 import { BasketSharingService } from '../baskets/basket-sharing.service';
 import type { CoreConfig } from '../config/app-config';
 import { Basket, BasketParticipant } from '../entities';
+import { readLineCommentCounts } from '../lists/line-comment-counts';
 import { ListAccessService } from '../lists/list-access.service';
 import { canChangeDemand } from '../lists/list-acts';
 import { BasketCoverageService } from './basket-coverage.service';
@@ -80,6 +83,21 @@ import { NO_PICKS, type BasketPicks } from './line-dedup';
 export { toEntries };
 
 /**
+ * The account reading a basket, with its own permissions on the covered lists
+ * (plan 0281). One `permissionsAmong` per read answers it.
+ */
+export interface BasketReader {
+  userId: string;
+  permissions: ReadonlyMap<string, ReadonlySet<ListPermission>>;
+}
+
+/** No permission on any list: a guest, or a read that asks none. */
+const NO_PERMISSIONS: ReadonlyMap<
+  string,
+  ReadonlySet<ListPermission>
+> = new Map();
+
+/**
  * The basket, read from the lists it covers (plan 0136, section 3).
  *
  * A basket stores nothing about its rows. Every number on this screen is
@@ -120,7 +138,8 @@ export class BasketReadService {
     private readonly coverage: BasketCoverageService,
     private readonly sharing: BasketSharingService,
     // For the **owner's** permissions on each covered list, which is what
-    // `demandEditable` answers (plan 0131). Never the actor's.
+    // `demandEditable` answers (plan 0131), and the reader's own, which decide
+    // whose comments are counted (plan 0281). The two are never mixed.
     private readonly listAccess: ListAccessService,
     private readonly order: BasketOrderService,
     // What changed since this viewer last looked (plan 0138). Last but for the
@@ -292,25 +311,50 @@ export class BasketReadService {
 
     // Before the rows, and before any transaction: a reader with no account
     // costs no access query at all.
+    //
+    // The reader's own permissions (plan 0281) beside the lists they write,
+    // one query for every covered list. None for a guest, none for a basket
+    // that covers nothing, and none for a finished trip, whose entries count
+    // no comments.
+    const [writable, permissions] = participant.userId
+      ? await Promise.all([
+          this.sharing.writableAmong(participant.userId, coveredListIds),
+          isFrozenBasket(basket)
+            ? Promise.resolve(NO_PERMISSIONS)
+            : this.listAccess.permissionsAmong(
+                participant.userId,
+                coveredListIds
+              ),
+        ])
+      : [new Set<string>(), NO_PERMISSIONS];
     const redaction = participant.userId
-      ? BasketRedaction.of(
-          participant,
-          await this.sharing.writableAmong(participant.userId, coveredListIds)
-        )
+      ? BasketRedaction.of(participant, writable)
       : BasketRedaction.none(participant);
+    const reader: BasketReader | undefined =
+      participant.userId && permissions.size > 0
+        ? { userId: participant.userId, permissions }
+        : undefined;
 
-    const [{ rows: drawn, truncated, marks }, people, lists] =
-      await Promise.all([
+    const [{ rows: drawn, truncated, marks }, people, refs] = await Promise.all(
+      [
         // The marks are read for **this** viewer, which is why they are asked for
         // here and not by the callers that have no reader to measure (plan 0138,
         // section 7).
-        this.rowsOf(basket, coveredListIds, redaction, participant.id, picks),
+        this.rowsOf(
+          basket,
+          coveredListIds,
+          redaction,
+          participant.id,
+          picks,
+          reader
+        ),
         this.sharing.listParticipants({
           basketId: basket.id,
           asParticipantId: participant.id,
         }),
-        this.listRefs(redaction),
-      ]);
+        this.listRefs(redaction, permissions),
+      ]
+    );
 
     const me = people.participants.find((row) => row.id === participant.id);
     if (!me) {
@@ -330,7 +374,8 @@ export class BasketReadService {
       status: basket.status,
       createdAt: basket.generatedAt.toISOString(),
       rows,
-      lists,
+      lists: refs.lists,
+      commentLists: refs.commentLists,
       participants: people.participants,
       me,
       progress: progressOf(rows),
@@ -461,7 +506,13 @@ export class BasketReadService {
      */
     participantId?: string,
     /** What the gateway chose by price. Empty for every caller but the read. */
-    picks: BasketPicks = NO_PICKS
+    picks: BasketPicks = NO_PICKS,
+    /**
+     * The account reading, with its permissions on the covered lists (plan
+     * 0281). Absent for a guest and for every caller that is not a reader, and
+     * then no entry counts comments.
+     */
+    reader?: BasketReader
   ): Promise<{
     rows: BasketRowView[];
     groups: BasketGroup[];
@@ -539,7 +590,19 @@ export class BasketReadService {
     }
 
     const lineIds = lines.map((line) => line.id);
-    const [items, settlements, elsewhere, skips, permissions] =
+    // The lines whose comments this reader may read (plan 0281). One count for
+    // all of them, and none when there are none.
+    const readableListIds = new Set(
+      reader
+        ? [...reader.permissions]
+            .filter(([, granted]) => granted.has(ListPermission.READ))
+            .map(([listId]) => listId)
+        : []
+    );
+    const readableLineIds = lines
+      .filter((line) => readableListIds.has(line.listId))
+      .map((line) => line.id);
+    const [items, settlements, elsewhere, skips, permissions, commentCounts] =
       await Promise.all([
         // The product sets of the covered lines and of the lines that left, in
         // one statement: both are keyed below.
@@ -567,7 +630,18 @@ export class BasketReadService {
         this.skipsOf(basket),
         // The **owner's** permissions, never the actor's (plan 0131). A reader
         // never learns them, which is why `demandEditable` is served at all.
-        this.listAccess.permissionsAmong(basket.ownerUserId, coveredListIds),
+        // When the reader is the owner the answer is already in hand: the same
+        // question about the same lists (plan 0281).
+        reader?.userId === basket.ownerUserId
+          ? Promise.resolve(reader.permissions)
+          : this.listAccess.permissionsAmong(
+              basket.ownerUserId,
+              coveredListIds
+            ),
+        readLineCommentCounts(
+          (sql, parameters) => this.baskets.query(sql, parameters),
+          readableLineIds
+        ),
       ]);
 
     const entries = toEntries(lines, items, settlements, elsewhere);
@@ -590,6 +664,9 @@ export class BasketReadService {
       // What changed about each row since this viewer last looked, by the key
       // of the row (plan 0138, section 7). Empty for a caller with no viewer.
       marks: marks.byKey,
+      // The comments this reader may read (plan 0281). Absent for a guest and
+      // for every caller that is not a reader.
+      reader: reader ? { readableListIds, commentCounts } : undefined,
     };
 
     // The covered rows and the ones that went (plan 0138) are ordered
@@ -706,17 +783,50 @@ export class BasketReadService {
     return basketScopeOf(this.baskets, basket);
   }
 
-  /** The names behind the lists this reader was served. */
-  private async listRefs(redaction: BasketRedaction): Promise<BasketListRef[]> {
-    const listIds = [...redaction.servedListIds];
+  /**
+   * The names behind the lists this reader was served, and behind the covered
+   * lists they read and do not write (plan 0281), in one query.
+   *
+   * The second set is decided from the reader's own permissions, which hold
+   * the covered lists alone, so it never names a list the basket does not
+   * cover. `served` is untouched by it: a list in `lists` is never in
+   * `commentLists`.
+   */
+  private async listRefs(
+    redaction: BasketRedaction,
+    permissions: ReadonlyMap<string, ReadonlySet<ListPermission>>
+  ): Promise<{
+    lists: BasketListRef[];
+    commentLists: BasketCommentListRef[];
+  }> {
+    const served = redaction.servedListIds;
+    const readOnly = [...permissions]
+      .filter(
+        ([listId, granted]) =>
+          !served.has(listId) && granted.has(ListPermission.READ)
+      )
+      .map(([listId]) => listId);
+    const listIds = [...served, ...readOnly];
     if (listIds.length === 0) {
-      // A guest, and every reader who writes none of the covered lists. No
+      // A guest, and every reader who reads none of the covered lists. No
       // query at all, which is the difference between a rule and a filter.
-      return [];
+      return { lists: [], commentLists: [] };
     }
-    return this.baskets.query<BasketListRefRow[]>(BASKET_LIST_REFS_SQL, [
-      listIds,
-    ]);
+    const rows = await this.baskets.query<BasketListRefRow[]>(
+      BASKET_LIST_REFS_SQL,
+      [listIds]
+    );
+    return {
+      lists: rows.filter((row) => served.has(row.listId)),
+      commentLists: rows
+        .filter((row) => !served.has(row.listId))
+        .map((row) => ({
+          ...row,
+          // `DECIDE` lets a reader comment without `WRITE` (plan 0281).
+          canComment:
+            permissions.get(row.listId)?.has(ListPermission.DECIDE) === true,
+        })),
+    };
   }
 
   /** The basket and the live participant asking for it. */

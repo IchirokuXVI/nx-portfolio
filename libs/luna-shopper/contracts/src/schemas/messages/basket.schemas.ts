@@ -397,7 +397,7 @@ const viewProperties = {
   // The covered lists this reader reads and does not write (plan 0281).
   // Required and possibly empty, which it is for a guest.
   commentLists: array(ref(BASKET_SCHEMA_IDS.commentListRef)),
-  participants:array(ref(BASKET_SHARING_SCHEMA_IDS.participantView)),
+  participants: array(ref(BASKET_SHARING_SCHEMA_IDS.participantView)),
   me: ref(BASKET_SHARING_SCHEMA_IDS.participantView),
   progress: ref(BASKET_SCHEMA_IDS.progress),
   truncated: boolean(),
