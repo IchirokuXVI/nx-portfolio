@@ -626,6 +626,33 @@ describe('RowCommentsSheet', () => {
     expect(sendButton(fixture).getAttribute('aria-disabled')).toBe('true');
   });
 
+  it('follows the row and draws the inline message when the line its key names is deleted', async () => {
+    const { fixture, store, sheets } = await render({
+      entries: [WEEKLY, OFFICE, HOUSE],
+    });
+    // Held in flight: the route the navigation brings never comes in a spec.
+    sheets.leaveTo.mockReturnValue(new Promise(() => undefined));
+    chip(fixture, 'Weekly shop').click();
+    fixture.detectChanges();
+
+    // The anchor went: the row stays, under the key of its next line.
+    store.rows.set([{ ...row([OFFICE, HOUSE]), rowKey: 'ln-office' }]);
+    await settle(fixture);
+
+    expect(sheets.dismiss).not.toHaveBeenCalled();
+    expect(sheets.leaveTo).toHaveBeenCalledWith(
+      `/velista/en/shopping-lists/${BASKET_ID}/sheet/rows/ln-office/comments`
+    );
+    expect(
+      group(fixture, 'Weekly shop').querySelector('.gone')?.textContent
+    ).toContain('basket.rowComments.gone');
+    expect(chips(fixture).map((one) => one.textContent?.trim())).toEqual([
+      'Office',
+      'House',
+    ]);
+    expect(sendButton(fixture).getAttribute('aria-disabled')).toBe('true');
+  });
+
   it('closes to the basket when the row leaves it', async () => {
     const { fixture, store, sheets } = await render();
 

@@ -193,10 +193,35 @@ export class RowCommentsSheet {
     () => this._operator.settings()?.features.transcription === true
   );
 
-  /** The row, read live, by its key and then by any entry's line id. */
-  protected readonly row = computed<BasketRow | null>(() =>
-    this._store.rowFor(this._rowKey())
-  );
+  /**
+   * The row, read live, by its key and then by any entry's line id. When the
+   * key's own line was deleted, no row names it any more, but the row is still
+   * there under the key of its next line: it is found by the lines it held a
+   * moment ago, so the sheet follows it and draws the gone line's message
+   * rather than closing over a row that stayed.
+   */
+  protected readonly row = linkedSignal<
+    { byKey: BasketRow | null; rows: readonly BasketRow[] },
+    BasketRow | null
+  >({
+    // The rows too, so a later change while the key finds nothing is seen.
+    source: () => ({
+      byKey: this._store.rowFor(this._rowKey()),
+      rows: this._store.rows(),
+    }),
+    computation: ({ byKey }, previous) => {
+      if (byKey !== null || previous?.value == null) {
+        return byKey;
+      }
+      for (const entry of previous.value.entries) {
+        const moved = this._store.rowFor(entry.lineId);
+        if (moved !== null) {
+          return moved;
+        }
+      }
+      return null;
+    },
+  });
 
   /** The basket is read and the reader is known, so the sheet can decide. */
   protected readonly ready = computed(
@@ -636,9 +661,7 @@ export class RowCommentsSheet {
       return;
     }
     const target =
-      (selector === null
-        ? null
-        : host.querySelector<HTMLElement>(selector)) ??
+      (selector === null ? null : host.querySelector<HTMLElement>(selector)) ??
       doc.getElementById(`row-comments-group-${lineId}`);
     target?.focus({ preventScroll: true });
   }
