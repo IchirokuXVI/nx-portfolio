@@ -940,6 +940,104 @@ describe('RowCommentsSheet', () => {
     expect(document.activeElement).toBe(cancel);
   });
 
+  it('puts focus on the choice when the basket becomes ready under it (a reload on the sheet URL)', async () => {
+    const { fixture, store } = await render({
+      state: 'loading',
+      entries: [WEEKLY, OFFICE],
+    });
+    expect(chips(fixture)).toHaveLength(0);
+
+    store.state.set('ready');
+    await settle(fixture);
+
+    expect(chips(fixture)).toHaveLength(2);
+    expect(
+      html(fixture)
+        .querySelector('[role="radiogroup"]')
+        ?.contains(document.activeElement)
+    ).toBe(true);
+  });
+
+  it('keeps focus in the sheet when the last "Earlier comments" page takes the button away, and Escape still closes it', async () => {
+    const { fixture, sheets } = await render({
+      entries: [{ ...WEEKLY, commentCount: 4 }],
+      pages: {
+        'ln-weekly': {
+          first: {
+            items: [
+              comment('w-4', 'ln-weekly', 1),
+              comment('w-3', 'ln-weekly', 2),
+            ],
+            nextCursor: 'p2',
+          },
+          p2: {
+            items: [
+              comment('w-2', 'ln-weekly', 3),
+              comment('w-1', 'ln-weekly', 4),
+            ],
+            nextCursor: null,
+          },
+        },
+      },
+    });
+    const button = group(fixture, 'Weekly shop').querySelector<HTMLElement>(
+      '.earlier'
+    );
+    button?.focus();
+    expect(document.activeElement).toBe(button);
+
+    button?.click();
+    // While it reads, the button keeps its focus: off by aria, not natively.
+    fixture.detectChanges();
+    expect(button?.getAttribute('aria-disabled')).toBe('true');
+    expect(button?.hasAttribute('disabled')).toBe(false);
+    await settle(fixture);
+
+    expect(group(fixture, 'Weekly shop').querySelector('.earlier')).toBeNull();
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.getAttribute('data-comment-id')).toBe('w-2');
+    expect(
+      html(fixture).querySelector('[role="dialog"]')?.contains(focused)
+    ).toBe(true);
+
+    focused.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
+    await settle(fixture);
+
+    expect(sheets.dismiss).toHaveBeenCalledWith(
+      `/velista/en/shopping-lists/${BASKET_ID}`
+    );
+  });
+
+  it('closes on Escape when focus fell out of the panel to the page', async () => {
+    const { fixture, sheets } = await render({ entries: [WEEKLY, OFFICE] });
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
+    await settle(fixture);
+
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts focus on the group heading when Try again removes itself', async () => {
+    const { fixture } = await render({ failFirstOnce: ['ln-weekly'] });
+    const retry = group(fixture, 'Weekly shop').querySelector<HTMLElement>(
+      '.quiet-action'
+    );
+    retry?.focus();
+
+    retry?.click();
+    await settle(fixture);
+
+    expect(document.activeElement).toBe(
+      group(fixture, 'Weekly shop').querySelector('.heading')
+    );
+  });
+
   it('moves no focus when a second list appears after the sheet opened', async () => {
     const { fixture, store } = await render();
     const before = document.activeElement;
