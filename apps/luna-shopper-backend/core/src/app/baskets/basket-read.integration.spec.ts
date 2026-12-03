@@ -3,7 +3,6 @@ import {
   BasketRowState,
   BasketStatus,
   LineApprovalStatus,
-  ListPermission,
   MembershipStatus,
   PURCHASE_SESSION_GAP_MS,
   SettlementOutcome,
@@ -17,9 +16,9 @@ import {
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import {
+  Basket,
   BasketSource,
   CORE_ENTITIES,
-  Basket,
   LineSettlement,
   ListLine,
   ShoppingList,
@@ -27,10 +26,11 @@ import {
   ZoneMembership,
 } from '../entities';
 import { fakeCoreConfig } from './basket-config.fake';
-import { fakeBasketMarks } from './changes/basket-marks.fake';
 import { BasketCoverageService } from './basket-coverage.service';
 import { BasketReadService } from './basket-read.service';
 import { BasketRedaction } from './basket-redaction';
+import { fakeBasketMarks } from './changes/basket-marks.fake';
+import { fakeOwnerListAccess } from './list-access.fake';
 
 /**
  * The basket, read from the lists it covers (plan 0136, section 13, tests 5 to
@@ -53,6 +53,8 @@ describeIntegration('the basket, read from its lists (real Postgres)', () => {
   const ids = { zone: '', shopper: randomUUID(), other: randomUUID() };
   /** One zone per `LIVE` test, torn down together. */
   const liveZones: string[] = [];
+  /** Every basket owner of the file, the only accounts holding a grant. */
+  const owners = new Set([ids.shopper]);
   let position = 0;
 
   beforeAll(async () => {
@@ -75,22 +77,10 @@ describeIntegration('the basket, read from its lists (real Postgres)', () => {
         listParticipants: async () => ({ participants: [] }),
         liveParticipantById: async () => null,
       } as never,
-      // The **owner's** permissions on each covered list (plan 0131). Every
-      // list here is the owner's own zone, so they hold all four.
-      {
-        permissionsAmong: async (_userId: string, listIds: readonly string[]) =>
-          new Map(
-            listIds.map((listId) => [
-              listId,
-              new Set([
-                ListPermission.READ,
-                ListPermission.WRITE,
-                ListPermission.DECIDE,
-                ListPermission.MANAGE,
-              ]),
-            ])
-          ),
-      } as never,
+      // The permissions on each covered list (plans 0131 and 0281). Every list
+      // here is in a zone its basket's owner owns, so an owner holds all four;
+      // nobody else holds a grant in this file.
+      fakeOwnerListAccess(owners) as never,
       // The walk order learns from the owner's past sessions (plan 0141), and
       // none of these tests has one, so it answers what it was given. Its own
       // file owns the rule.
@@ -256,6 +246,7 @@ describeIntegration('the basket, read from its lists (real Postgres)', () => {
     name: string
   ): Promise<{ basket: Basket; listId: string; zoneId: string }> {
     const owner = randomUUID();
+    owners.add(owner);
     const zones = dataSource.getRepository(Zone);
     const zone = await zones.save(
       zones.create({

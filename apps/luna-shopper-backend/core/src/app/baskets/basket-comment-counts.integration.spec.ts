@@ -35,6 +35,7 @@ import type { CoreEventsPublisher } from '../events/core-events.publisher';
 import { LineChangeRecorder } from '../lists/changes/line-change.recorder';
 import { LINE_COMMENT_COUNTS_SQL } from '../lists/line-comment-counts';
 import { ListAccessService } from '../lists/list-access.service';
+import { LIST_PERMISSIONS_AMONG_SQL } from '../lists/list-permissions.sql';
 import { ZoneAuthzService } from '../zones/zone-authz.service';
 import { BasketAnnouncer } from './basket-announcer.service';
 import { fakeCoreConfig } from './basket-config.fake';
@@ -423,6 +424,7 @@ describeIntegration('a basket row counts comments (real Postgres)', () => {
     const hidden = await line(ids.hidden, 'Cake');
     await comment(hidden.id, 4);
     const { basket: held, member } = await basket(ids.hidden);
+    const queries = countCalls();
 
     const view = await readAs(held.id, member);
 
@@ -431,6 +433,28 @@ describeIntegration('a basket row counts comments (real Postgres)', () => {
     expect(entry.commentListId).toBeUndefined();
     expect(entry.listId).toBeUndefined();
     expect(view.commentLists).toEqual([]);
+    // No readable line, so nothing is counted.
+    expect(countsOf(queries)).toBe(0);
+  });
+
+  it('a basket that covers nothing asks no permissions and counts nothing', async () => {
+    const { basket: held, member } = await basket();
+    const permissionQueries = jest.spyOn(
+      dataSource.getRepository(ShoppingList),
+      'query'
+    );
+    const queries = countCalls();
+
+    const view = await readAs(held.id, member);
+
+    expect(view.rows).toEqual([]);
+    expect(view.commentLists).toEqual([]);
+    expect(
+      permissionQueries.mock.calls.filter(
+        ([sql]) => sql === LIST_PERMISSIONS_AMONG_SQL
+      )
+    ).toHaveLength(0);
+    expect(countsOf(queries)).toBe(0);
   });
 
   it('a guest reads null on every entry and no commentLists', async () => {
@@ -489,27 +513,40 @@ describeIntegration('a basket row counts comments (real Postgres)', () => {
 
   it('a settle answers its entries with the count, as the read does', async () => {
     const milk = await line(ids.weekly, 'Oat milk');
+    // The same name on a list the member only reads: one row, two entries.
+    const partyMilk = await line(ids.party, 'Oat milk');
     await comment(milk.id, 2);
-    const { basket: held, member } = await basket(ids.weekly);
+    await comment(partyMilk.id, 3);
+    const { basket: held, member } = await basket(ids.weekly, ids.party);
 
     const result = await settle.settle({
       basketId: held.id,
       participantId: member,
       rowKey: milk.id,
-      lineIds: [milk.id],
+      lineIds: [milk.id, partyMilk.id],
       outcome: SettlementOutcome.BOUGHT,
       unit: 'UNIT',
       quantity: 1,
-      from: 2,
+      // Both lines ask for two.
+      from: 4,
     });
 
-    expect(result.entries).toHaveLength(1);
-    expect(result.entries[0]).toMatchObject({
-      lineId: milk.id,
+    expect(result.entries).toHaveLength(2);
+    const served = result.entries.find((entry) => entry.lineId === milk.id);
+    expect(served).toMatchObject({
       listId: ids.weekly,
       commentCount: 2,
     });
-    expect(result.entries[0].commentListId).toBeUndefined();
+    expect(served?.commentListId).toBeUndefined();
+    const readOnly = result.entries.find(
+      (entry) => entry.lineId === partyMilk.id
+    );
+    expect(readOnly).toMatchObject({
+      commentListId: ids.party,
+      commentCount: 3,
+      canWrite: false,
+    });
+    expect(readOnly?.listId).toBeUndefined();
   });
 
   it('a finished trip counts no comments', async () => {

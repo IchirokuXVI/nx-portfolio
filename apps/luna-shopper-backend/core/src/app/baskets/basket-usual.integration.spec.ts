@@ -4,7 +4,6 @@ import {
   BasketRowUsualState,
   BasketStatus,
   LineApprovalStatus,
-  ListPermission,
   MembershipStatus,
   ParticipantKind,
   SettlementOutcome,
@@ -33,6 +32,7 @@ import { BasketCoverageService } from './basket-coverage.service';
 import { BasketReadService } from './basket-read.service';
 import { USUAL_WINDOWS_SQL } from './basket-usual.sql';
 import { fakeBasketMarks } from './changes/basket-marks.fake';
+import { fakeOwnerListAccess } from './list-access.fake';
 
 /**
  * Where a row is usually bought, against Postgres (plan 0165).
@@ -78,15 +78,9 @@ describeIntegration('where a row is usually bought (real Postgres)', () => {
         listParticipants: async () => ({ participants: [{ id: READER }] }),
         liveParticipantById: async () => null,
       } as never,
-      {
-        permissionsAmong: async (_userId: string, listIds: readonly string[]) =>
-          new Map(
-            listIds.map((listId) => [
-              listId,
-              new Set([ListPermission.READ, ListPermission.WRITE]),
-            ])
-          ),
-      } as never,
+      // The shopper owns the zone and the basket, so holds all four on each
+      // list; nobody else holds a grant (plans 0131 and 0281).
+      fakeOwnerListAccess(new Set([shopper])) as never,
       // The walk order is not what this file proves.
       { order: async <T>(_userId: string, rows: T[]) => rows } as never,
       fakeBasketMarks(),
