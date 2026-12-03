@@ -799,6 +799,7 @@ describe('contract schemas', () => {
         favoriteItemId: null,
         canWrite: true,
         demandEditable: true,
+        commentCount: null,
       };
       expect(
         elsewhere({
@@ -842,6 +843,8 @@ describe('contract schemas', () => {
         favoriteItemId: null,
         canWrite: false,
         demandEditable: true,
+        commentCount: 3,
+        commentListId: 'list-1',
       };
       const row = {
         rowKey: 'l-1',
@@ -881,11 +884,27 @@ describe('contract schemas', () => {
         'favoriteItemId',
         'canWrite',
         'tripItemId',
+        'commentCount',
       ]) {
         expect(rowValid({ entries: [{ ...entry, [field]: undefined }] })).toBe(
           false
         );
       }
+      // A count of zero or more, or null for a reader who cannot read the
+      // list; a list read and not written is optional and never null (0281).
+      expect(rowValid({ entries: [{ ...entry, commentCount: 0 }] })).toBe(true);
+      expect(rowValid({ entries: [{ ...entry, commentCount: null }] })).toBe(
+        true
+      );
+      expect(rowValid({ entries: [{ ...entry, commentCount: -1 }] })).toBe(
+        false
+      );
+      expect(
+        rowValid({ entries: [{ ...entry, commentListId: undefined }] })
+      ).toBe(true);
+      expect(rowValid({ entries: [{ ...entry, commentListId: null }] })).toBe(
+        false
+      );
       // Redaction by absence: only an entry on a served list names it.
       expect(rowValid({ entries: [{ ...entry, listId: 'list-1' }] })).toBe(
         true
@@ -1166,6 +1185,9 @@ describe('contract schemas', () => {
         { canWrite: true },
         { itemIds: ['i-1'] },
         { favoriteItemId: 'i-1' },
+        // Per reader since plan 0281.
+        { commentCount: 2 },
+        { commentListId: 'list-1' },
       ]) {
         expect(
           event({ lineIds: ['l-1'], entries: [{ ...patch, ...leaked }] })

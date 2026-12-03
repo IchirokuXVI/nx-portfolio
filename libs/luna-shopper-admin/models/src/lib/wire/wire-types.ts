@@ -2372,6 +2372,17 @@ export type BasketBasketChangesAcknowledged = {
 };
 
 /**
+ * `basket.BasketCommentListRef` in the gateway's OpenAPI document.
+ */
+export type BasketBasketCommentListRef = {
+  listId: string;
+  name: string;
+  zoneId: string;
+  zoneName: string;
+  canComment: boolean;
+};
+
+/**
  * `basket.BasketEntryAct` in the gateway's OpenAPI document.
  */
 export type BasketBasketEntryAct = {
@@ -2548,6 +2559,7 @@ export type BasketBasketResult = {
   createdAt: string;
   rows: BasketBasketRowView[];
   lists: BasketBasketListRef[];
+  commentLists: BasketBasketCommentListRef[];
   participants: BasketSharingParticipantView[];
   me: BasketSharingParticipantView;
   progress: BasketBasketProgress;
@@ -2584,6 +2596,8 @@ export type BasketBasketRowEntryView = {
   favoriteItemId: string | null;
   canWrite: boolean;
   demandEditable: boolean;
+  commentCount: number | null;
+  commentListId?: string;
 };
 
 /**
@@ -2694,6 +2708,7 @@ export type BasketBasketView = {
   createdAt: string;
   rows: BasketBasketRowView[];
   lists: BasketBasketListRef[];
+  commentLists: BasketBasketCommentListRef[];
   participants: BasketSharingParticipantView[];
   me: BasketSharingParticipantView;
   progress: BasketBasketProgress;

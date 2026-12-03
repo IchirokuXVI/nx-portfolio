@@ -38034,6 +38034,36 @@
         ],
         "additionalProperties": false
       },
+      "basket.BasketCommentListRef": {
+        "type": "object",
+        "properties": {
+          "listId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "zoneName": {
+            "type": "string"
+          },
+          "canComment": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "listId",
+          "name",
+          "zoneId",
+          "zoneName",
+          "canComment"
+        ],
+        "additionalProperties": false
+      },
       "basket.BasketEntryAct": {
         "type": "object",
         "properties": {
@@ -38684,6 +38714,12 @@
               "$ref": "#/components/schemas/basket.BasketListRef"
             }
           },
+          "commentLists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/basket.BasketCommentListRef"
+            }
+          },
           "participants": {
             "type": "array",
             "items": {
@@ -38752,6 +38788,7 @@
           "createdAt",
           "rows",
           "lists",
+          "commentLists",
           "participants",
           "me",
           "progress",
@@ -38846,6 +38883,17 @@
           },
           "demandEditable": {
             "type": "boolean"
+          },
+          "commentCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "commentListId": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -38865,7 +38913,8 @@
           "itemIds",
           "favoriteItemId",
           "canWrite",
-          "demandEditable"
+          "demandEditable",
+          "commentCount"
         ],
         "additionalProperties": false
       },
@@ -39261,6 +39310,12 @@
               "$ref": "#/components/schemas/basket.BasketListRef"
             }
           },
+          "commentLists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/basket.BasketCommentListRef"
+            }
+          },
           "participants": {
             "type": "array",
             "items": {
@@ -39304,6 +39359,7 @@
           "createdAt",
           "rows",
           "lists",
+          "commentLists",
           "participants",
           "me",
           "progress",

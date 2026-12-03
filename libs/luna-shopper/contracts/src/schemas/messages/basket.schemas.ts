@@ -52,6 +52,8 @@ export const BASKET_SCHEMA_IDS = {
   rowNote: schemaId('enums/BasketRowNote'),
   rowMark: schemaId('enums/BasketRowMark'),
   listRef: schemaId('basket/BasketListRef'),
+  // A list the reader reads and does not write, for its comments (plan 0281).
+  commentListRef: schemaId('basket/BasketCommentListRef'),
   rowEntryView: schemaId('basket/BasketRowEntryView'),
   // What `basket.linesChanged` carries since plan 0204, and the act both it and
   // the entry view name.
@@ -163,6 +165,23 @@ const listRef = object(
   ['listId', 'name', 'zoneId', 'zoneName']
 );
 
+/**
+ * A covered list the reader reads and does not write, named so a client can
+ * group the comments of its lines (plan 0281). Never a list of `lists`.
+ */
+const commentListRef = object(
+  BASKET_SCHEMA_IDS.commentListRef,
+  {
+    listId: nonEmptyString(),
+    name: string(),
+    zoneId: nonEmptyString(),
+    zoneName: string(),
+    // The reader holds `DECIDE`, which lets them comment without `WRITE`.
+    canComment: boolean(),
+  },
+  ['listId', 'name', 'zoneId', 'zoneName', 'canComment']
+);
+
 const entryActOutcome = enumOf(BASKET_SCHEMA_IDS.entryActOutcome, [
   ...Object.values(SettlementOutcome),
   BASKET_ACT_SKIPPED,
@@ -247,6 +266,12 @@ const rowEntryView = object(
     favoriteItemId: nullableString(),
     canWrite: boolean(),
     demandEditable: boolean(),
+    // The comments on the line now, for a reader who holds `READ` on its list,
+    // and null for any other reader (plan 0281). Per reader, so never on a patch.
+    commentCount: { type: ['integer', 'null'], minimum: 0 },
+    // The list of a line the reader reads and does not write, named in
+    // `commentLists` (plan 0281). Optional and never null, as `listId` is.
+    commentListId: nonEmptyString(),
   },
   [
     ...entryNumbersRequired,
@@ -255,6 +280,7 @@ const rowEntryView = object(
     'favoriteItemId',
     'canWrite',
     'demandEditable',
+    'commentCount',
   ]
 );
 
@@ -368,7 +394,10 @@ const viewProperties = {
   createdAt: nonEmptyString(),
   rows: array(ref(BASKET_SCHEMA_IDS.rowView)),
   lists: array(ref(BASKET_SCHEMA_IDS.listRef)),
-  participants: array(ref(BASKET_SHARING_SCHEMA_IDS.participantView)),
+  // The covered lists this reader reads and does not write (plan 0281).
+  // Required and possibly empty, which it is for a guest.
+  commentLists: array(ref(BASKET_SCHEMA_IDS.commentListRef)),
+  participants:array(ref(BASKET_SHARING_SCHEMA_IDS.participantView)),
   me: ref(BASKET_SHARING_SCHEMA_IDS.participantView),
   progress: ref(BASKET_SCHEMA_IDS.progress),
   truncated: boolean(),
@@ -390,6 +419,7 @@ const viewRequired = [
   'createdAt',
   'rows',
   'lists',
+  'commentLists',
   'participants',
   'me',
   'progress',
@@ -1106,6 +1136,7 @@ export const basketSchemas: JsonSchema[] = [
   rowUsualState,
   rowUsualView,
   listRef,
+  commentListRef,
   entryActOutcome,
   entryAct,
   rowEntryView,
