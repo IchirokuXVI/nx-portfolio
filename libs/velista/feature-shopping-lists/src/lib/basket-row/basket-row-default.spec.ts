@@ -722,6 +722,138 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
   });
 });
 
+describe('BasketRow: the second line (velista 0211, target state 4)', () => {
+  const bought = (who: string) =>
+    ({
+      participantId: who,
+      outcome: 'BOUGHT',
+      at: '2026-12-01T10:00:00Z',
+    }) as BasketRowEntry['act'];
+
+  // A row asking 6 over two lists, 3 each: A bought out by Ana, B 1 of 3 by me.
+  const listA = entry('l-1', 'list-a', {
+    left: 0,
+    bought: 3,
+    state: 'DONE',
+    act: bought(ANA),
+  });
+  const listB = entry('l-2', 'list-b', {
+    left: 2,
+    bought: 1,
+    state: 'PARTLY',
+    act: bought(ME),
+  });
+  const both = row({
+    left: 2,
+    bought: 4,
+    asked: 6,
+    state: 'PARTLY',
+    touchedBy: ME,
+    entries: [listA, listB],
+  });
+
+  const status = (fixture: ComponentFixture<BasketRowComponent>) =>
+    host(fixture).querySelector('.facts-status')?.textContent?.trim() ?? '';
+  const label = (fixture: ComponentFixture<BasketRowComponent>) =>
+    host(fixture).querySelector('.block')?.getAttribute('aria-label') ?? '';
+
+  it('answers for the entry under a list heading, as the bar does', async () => {
+    const underB = await render(both, { entry: listB, echoValues: true });
+    expect(status(underB)).toContain(
+      'basket.defaultRow.gotSomeOf(name=Me|bought=1|asked=3)'
+    );
+    expect(part(underB, 'bought').getAttribute('aria-label')).toContain(
+      'bought=1|asked=3'
+    );
+
+    const underA = await render(both, { entry: listA, echoValues: true });
+    expect(status(underA)).toContain('basket.touched.got(name=Ana)');
+    expect(status(underA)).not.toContain('asked=6');
+  });
+
+  it('keeps the row’s totals with no list heading', async () => {
+    const fixture = await render(both, { echoValues: true });
+    expect(status(fixture)).toContain(
+      'basket.defaultRow.gotCountOf(count=4|bought=4|asked=6)'
+    );
+  });
+
+  it('says the progress once in the row’s name when the buyer sentence carries it', async () => {
+    const partly = row({
+      left: 2,
+      bought: 1,
+      state: 'PARTLY',
+      touchedBy: ANA,
+      entries: [
+        entry('l-1', 'list-a', {
+          left: 2,
+          bought: 1,
+          state: 'PARTLY',
+          act: bought(ANA),
+        }),
+      ],
+    });
+
+    const named = label(await render(partly));
+    expect(named).toContain('basket.defaultRow.gotSomeOf');
+    expect(named).not.toContain('basket.row.boughtOf');
+
+    // The compact row's name is as it was: the progress, then who touched it.
+    const button =
+      host(await render(partly, { layout: 'compact' }))
+        .querySelector('button.body')
+        ?.getAttribute('aria-label') ?? '';
+    expect(button).toContain('basket.row.boughtOf');
+    expect(button).toContain('basket.touched.gotSome');
+  });
+
+  it('keeps the progress in the row’s name when the buyer sentence has no "of"', async () => {
+    const skipped = row({
+      left: 0,
+      bought: 3,
+      state: 'SKIPPED',
+      entries: [
+        entry('l-1', 'list-a', {
+          left: 0,
+          bought: 3,
+          state: 'SKIPPED',
+          act: bought(ANA),
+        }),
+      ],
+    });
+    const fixture = await render(skipped, { echoValues: true });
+
+    expect(status(fixture)).toContain(
+      'basket.touched.gotSome(name=Ana|count=3)'
+    );
+    expect(status(fixture)).not.toContain('asked=');
+  });
+
+  it('keeps the progress in the row’s name on a list bought above its ask', async () => {
+    const over = row({
+      left: 0,
+      bought: 4,
+      state: 'PARTLY',
+      entries: [
+        entry('l-1', 'list-a', {
+          left: 0,
+          bought: 4,
+          state: 'PARTLY',
+          act: bought(ANA),
+        }),
+      ],
+    });
+    const fixture = await render(over, { echoValues: true });
+
+    expect(status(fixture)).toContain(
+      'basket.touched.gotSome(name=Ana|count=4)'
+    );
+    expect(label(fixture)).toContain(
+      'basket.row.boughtOfOver(bought=4|asked=3|over=1)'
+    );
+  });
+});
+
 describe('BasketRow: comments (velista 0211, spec 11)', () => {
   it('sums the counts that are not null, and opens the comments sheet', async () => {
     const fixture = await render(

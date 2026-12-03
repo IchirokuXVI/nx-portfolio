@@ -9,6 +9,7 @@ import type {
 import {
   basketRowName,
   buyerCaption,
+  buyerLine,
   crossedOutNoteKey,
   listPickerRows,
   listsCaption,
@@ -1164,6 +1165,179 @@ describe('buyerCaption', () => {
       ).toBe(said);
     }
   );
+
+  /**
+   * A row asking 6 over two lists, 3 each: list A bought out by Alice, list B
+   * bought 1 of 3 by Dana. Under a list heading the line answers for that list.
+   */
+  describe('under a list heading', () => {
+    const listA = entry('list-a', {
+      state: 'DONE',
+      bought: 3,
+      left: 0,
+      act: act(alice.id, 'BOUGHT'),
+    });
+    const listB = entry('list-b', {
+      state: 'PARTLY',
+      bought: 1,
+      left: 2,
+      act: act(dana.id, 'BOUGHT'),
+    });
+    const both = row({
+      state: 'PARTLY',
+      bought: 4,
+      left: 2,
+      asked: 6,
+      touchedBy: dana.id,
+      entries: [listA, listB],
+    });
+
+    it('says the entry’s own figures and its own buyer', () => {
+      expect(
+        buyerCaption(both, people, translator, 'en', null, null, listB)
+      ).toBe(
+        'basket.defaultRow.gotSomeOf:{"name":"Dana","bought":"1","asked":"3"}'
+      );
+    });
+
+    it('says a list bought out is got, by its own buyer', () => {
+      expect(
+        buyerCaption(both, people, translator, 'en', null, null, listA)
+      ).toBe('basket.touched.got:{"name":"Alice"}');
+    });
+
+    it('keeps the row’s totals with no entry', () => {
+      expect(buyerCaption(both, people, translator, 'en', null)).toBe(
+        'basket.defaultRow.gotCountOf:{"count":4,"bought":"4","asked":"6"}'
+      );
+    });
+
+    it('names who said a list had none from the entry’s act', () => {
+      const none = entry('list-b', {
+        state: 'NOT_AVAILABLE',
+        act: act(dana.id, 'NOT_AVAILABLE'),
+      });
+      expect(
+        buyerCaption(
+          row({ touchedBy: alice.id, entries: [listA, none] }),
+          people,
+          translator,
+          'en',
+          null,
+          null,
+          none
+        )
+      ).toBe('basket.touched.none:{"name":"Dana"}');
+    });
+  });
+
+  it('says whether the sentence carries what was got of what was asked', () => {
+    const partly = row({
+      state: 'PARTLY',
+      bought: 1,
+      left: 2,
+      entries: [
+        entry('list-a', {
+          state: 'PARTLY',
+          bought: 1,
+          left: 2,
+          act: act(alice.id, 'BOUGHT'),
+        }),
+      ],
+    });
+    expect(
+      buyerLine(partly, people, translator, 'en', null)?.saysProgress
+    ).toBe(true);
+    expect(
+      buyerLine(
+        row({ ...partly, state: 'DONE', bought: 3, left: 0 }),
+        people,
+        translator,
+        'en',
+        null
+      )?.saysProgress
+    ).toBe(false);
+  });
+
+  /**
+   * "Got 2 of 0" and "Got 3 of 3" on a row that is not done: the line says only
+   * what was got.
+   */
+  describe('with figures an "of" would misstate', () => {
+    const held = (
+      over: Partial<BasketRow>,
+      buyers: readonly string[]
+    ): BasketRow =>
+      row({
+        ...over,
+        entries: buyers.map((buyer, at) =>
+          entry(`list-${at}`, { bought: 1, act: act(buyer, 'BOUGHT') })
+        ),
+      });
+
+    it.each([
+      ['asks nothing', { state: 'SKIPPED', bought: 2, asked: 0, left: 0 }],
+      ['holds all it asks', { state: 'SKIPPED', bought: 3, asked: 3, left: 0 }],
+      ['holds more than it asks', { state: 'PARTLY', bought: 4, asked: 3 }],
+    ] as const)('names the buyer and no "of" on a row that %s', (_, over) => {
+      const line = buyerLine(
+        held(over, [alice.id]),
+        people,
+        translator,
+        'en',
+        null
+      );
+      expect(line).toEqual({
+        text: `basket.touched.gotSome:{"name":"Alice","count":"${over.bought}"}`,
+        saysProgress: false,
+      });
+    });
+
+    it.each([
+      ['asks nothing', { state: 'SKIPPED', bought: 2, asked: 0, left: 0 }],
+      ['holds all it asks', { state: 'SKIPPED', bought: 3, asked: 3, left: 0 }],
+    ] as const)('names nobody and no "of" on a row that %s', (_, over) => {
+      expect(
+        buyerCaption(
+          held(over, [alice.id, dana.id]),
+          people,
+          translator,
+          'en',
+          null
+        )
+      ).toBe(
+        `basket.defaultRow.gotCount:{"count":${over.bought},"amount":"${over.bought}"}`
+      );
+    });
+
+    it.each([
+      ['es', 'GRAM', 1000, 'Se consiguió 1 kg'],
+      ['es', undefined, 2, 'Se consiguieron 2'],
+      ['en', undefined, 3, 'Got 3'],
+    ] as const)(
+      'reads in %s for a %s row skipped holding all it asked, %i',
+      async (lng, unit, bought, said) => {
+        expect(
+          buyerCaption(
+            held(
+              {
+                state: 'SKIPPED',
+                bought,
+                asked: bought,
+                left: 0,
+                ...(unit ? { unit } : {}),
+              },
+              [alice.id, dana.id]
+            ),
+            people,
+            await realTranslator(lng),
+            lng,
+            null
+          )?.replace(/\s/g, ' ')
+        ).toBe(said);
+      }
+    );
+  });
 
   it('says nothing when nothing was bought, and keeps who said they had none', () => {
     expect(buyerCaption(row(), people, translator, 'en', null)).toBeNull();

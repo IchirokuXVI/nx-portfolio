@@ -12,6 +12,7 @@ import {
   type BasketParticipant,
   type BasketProduct,
   type BasketRow,
+  type BasketRowEntry,
   type BasketRowState,
   type LineUnit,
 } from '@portfolio/velista/models';
@@ -282,6 +283,10 @@ export function touchedCaption(
  * when every entry that holds a buy has a `BOUGHT` act, all by one person;
  * otherwise the line says how much was got and names nobody. "They had none"
  * stays {@link touchedCaption}'s: that act is the newest one by its nature.
+ *
+ * **Under a list heading the entry answers for itself**, as the state and the
+ * bar do: its own bought, asked and state, and its own act for the buyer. Pass
+ * the entry as `entry`; the row's figures are used everywhere else.
  */
 export function buyerCaption(
   row: BasketRow,
@@ -289,19 +294,61 @@ export function buyerCaption(
   translator: RokuTranslatorService,
   locale: string,
   meId: string | null,
-  ownName: string | null = null
+  ownName: string | null = null,
+  entry: BasketRowEntry | null = null
 ): string | null {
+  return (
+    buyerLine(row, people, translator, locale, meId, ownName, entry)?.text ??
+    null
+  );
+}
+
+/** The default row's second line, and whether it says what was got of what was asked. */
+export interface BuyerLine {
+  readonly text: string;
+  /**
+   * The sentence carries both figures, "Ana got 1 of 3", so a reader who hears
+   * it needs no bare "1 of 3" beside it.
+   */
+  readonly saysProgress: boolean;
+}
+
+/** {@link buyerCaption}, with whether the sentence says the progress. */
+export function buyerLine(
+  whole: BasketRow,
+  people: ReadonlyMap<string, BasketParticipant>,
+  translator: RokuTranslatorService,
+  locale: string,
+  meId: string | null,
+  ownName: string | null = null,
+  entry: BasketRowEntry | null = null
+): BuyerLine | null {
+  // Under a list heading, the entry seen as a row of one: its numbers, its
+  // state and its act.
+  const row: BasketRow =
+    entry === null
+      ? whole
+      : {
+          ...whole,
+          state: entry.state,
+          bought: entry.bought,
+          asked: entry.asked,
+          left: entry.left,
+          touchedBy: entry.act?.participantId ?? null,
+          entries: [entry],
+        };
   if (row.state === 'NOT_AVAILABLE') {
-    return touchedCaption(row, people, translator, locale, meId, ownName);
+    const text = touchedCaption(row, people, translator, locale, meId, ownName);
+    return text === null ? null : { text, saysProgress: false };
   }
   if (row.bought === 0) {
     return null;
   }
 
-  const holding = (row.entries ?? []).filter((entry) => entry.bought > 0);
+  const holding = (row.entries ?? []).filter((held) => held.bought > 0);
   const buyers = new Set(
-    holding.map((entry) =>
-      entry.act?.outcome === 'BOUGHT' ? entry.act.participantId : null
+    holding.map((held) =>
+      held.act?.outcome === 'BOUGHT' ? held.act.participantId : null
     )
   );
   const [only] = buyers;
@@ -315,26 +362,52 @@ export function buyerCaption(
     formatAmount(amount, row.unit, locale);
 
   if (row.state === 'DONE') {
-    return name === ''
-      ? translator.t('basket.defaultRow.gotCount', undefined, locale, {
-          count: drawnCount(row.bought, row.unit),
-          amount: say(row.bought),
-        })
-      : translator.t('basket.touched.got', undefined, locale, { name });
+    return {
+      saysProgress: false,
+      text:
+        name === ''
+          ? translator.t('basket.defaultRow.gotCount', undefined, locale, {
+              count: drawnCount(row.bought, row.unit),
+              amount: say(row.bought),
+            })
+          : translator.t('basket.touched.got', undefined, locale, { name }),
+    };
   }
-  // Bought in part: what was got of what the row asks, "Ana got 1 of 3", with
-  // the row's totals over all its lists.
-  return name === ''
-    ? translator.t('basket.defaultRow.gotCountOf', undefined, locale, {
-        count: drawnCount(row.bought, row.unit),
-        bought: say(row.bought),
-        asked: say(row.asked),
-      })
-    : translator.t('basket.defaultRow.gotSomeOf', undefined, locale, {
-        name,
-        bought: say(row.bought),
-        asked: say(row.asked),
-      });
+  // A row that is not done but asks nothing, or holds all it asks or more
+  // (skipped after buys, or one list bought above its ask): "Got 2 of 0" and
+  // "Got 3 of 3" would mislead, so the line says only what was got.
+  if (row.asked <= 0 || row.bought >= row.asked) {
+    return {
+      saysProgress: false,
+      text:
+        name === ''
+          ? translator.t('basket.defaultRow.gotCount', undefined, locale, {
+              count: drawnCount(row.bought, row.unit),
+              amount: say(row.bought),
+            })
+          : translator.t('basket.touched.gotSome', undefined, locale, {
+              name,
+              count: say(row.bought),
+            }),
+    };
+  }
+  // Bought in part: what was got of what the row asks, "Ana got 1 of 3": the
+  // row's totals over all its lists, or the entry's under its list heading.
+  return {
+    saysProgress: true,
+    text:
+      name === ''
+        ? translator.t('basket.defaultRow.gotCountOf', undefined, locale, {
+            count: drawnCount(row.bought, row.unit),
+            bought: say(row.bought),
+            asked: say(row.asked),
+          })
+        : translator.t('basket.defaultRow.gotSomeOf', undefined, locale, {
+            name,
+            bought: say(row.bought),
+            asked: say(row.asked),
+          }),
+  };
 }
 
 /**
