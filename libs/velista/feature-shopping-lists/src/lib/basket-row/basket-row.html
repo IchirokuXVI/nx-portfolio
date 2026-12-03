@@ -509,7 +509,13 @@
               }
             </button>
           } @else {
-            <span class="price-text">
+            <!--
+              Plain text: the logo is decorative and the chain's name may not be
+              drawn, so the same sentence as the button is read from a hidden
+              span, and the drawn words are hidden from assistive tech.
+            -->
+            <span class="visually-hidden">{{ priceTextLabel() }}</span>
+            <span aria-hidden="true" class="price-text">
               <ng-container
                 [ngTemplateOutlet]="priceWordsTpl"
                 [ngTemplateOutletContext]="{ $implicit: line }"

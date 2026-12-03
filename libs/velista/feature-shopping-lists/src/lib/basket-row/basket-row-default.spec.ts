@@ -173,11 +173,15 @@ async function render(
     finished?: boolean;
     guest?: boolean;
     products?: boolean;
+    /** The row's product in place of the yogurt with its three offers. */
+    product?: BasketProduct;
     supermarketNotice?: unknown;
     /** The entry of one list, for a row drawn under that list's heading. */
     entry?: BasketRowEntry;
     /** Whether the rows are read at a chosen shop. */
     atShop?: boolean;
+    /** Whether a shop is chosen, read or not. */
+    shopChosen?: boolean;
     priceMark?: unknown;
     shopChain?: unknown;
     /**
@@ -234,7 +238,9 @@ async function render(
   );
   set(
     'products',
-    options.products === false ? new Map() : new Map([['p-yogurt', yogurt()]])
+    options.products === false
+      ? new Map()
+      : new Map([['p-yogurt', options.product ?? yogurt()]])
   );
   set(
     'lists',
@@ -253,6 +259,7 @@ async function render(
   set('supermarketNotice', options.supermarketNotice ?? null);
   set('entry', options.entry ?? null);
   set('atShop', options.atShop ?? false);
+  set('shopChosen', options.shopChosen ?? options.atShop ?? false);
   set('priceMark', options.priceMark ?? null);
   set('shopChain', options.shopChain ?? null);
   fixture.detectChanges();
@@ -341,7 +348,10 @@ describe('BasketRow: the two views (velista 0211, specs 1 and 2)', () => {
     // jsdom lays nothing out, so the rules that decide which gives way are read
     // from the stylesheet: one line; the list names do not shrink while they fit;
     // the status shrinks to nothing and is cut with an ellipsis.
-    const scss = readFileSync(resolve(__dirname, 'basket-row.scss'), 'utf8');
+    const scss = readFileSync(
+      resolve(__dirname, 'basket-row.scss'),
+      'utf8'
+    ).replace(/\r\n/g, '\n');
     const rule = (selector: string) => {
       const at = scss.indexOf(`\n${selector} {`);
       expect(at).toBeGreaterThanOrEqual(0);
@@ -357,7 +367,10 @@ describe('BasketRow: the two views (velista 0211, specs 1 and 2)', () => {
   });
 
   it('cuts the name to one line with an ellipsis on every default row, a row with no product included', () => {
-    const scss = readFileSync(resolve(__dirname, 'basket-row.scss'), 'utf8');
+    const scss = readFileSync(
+      resolve(__dirname, 'basket-row.scss'),
+      'utf8'
+    ).replace(/\r\n/g, '\n');
     const at = scss.indexOf('.content.is-product,\n.is-default .content {');
     expect(at).toBeGreaterThanOrEqual(0);
     const rule = scss.slice(at, scss.indexOf('\n}', at));
@@ -377,7 +390,10 @@ describe('BasketRow: the two views (velista 0211, specs 1 and 2)', () => {
   });
 
   it('sizes the three lines in the type they hold, so larger text grows them (spec 3)', () => {
-    const scss = readFileSync(resolve(__dirname, 'basket-row.scss'), 'utf8');
+    const scss = readFileSync(
+      resolve(__dirname, 'basket-row.scss'),
+      'utf8'
+    ).replace(/\r\n/g, '\n');
     for (const token of [
       '--app-basket-row-name-leading',
       '--app-basket-row-facts-leading',
@@ -395,19 +411,39 @@ describe('BasketRow: the two views (velista 0211, specs 1 and 2)', () => {
     expect(semantic).toMatch(/--app-basket-row-bar-height: calc\(44em/);
 
     // Each reserved line is one line of its own type, `1lh`, so it grows with the
-    // text, the empty third line included; never a product of pixel tokens.
+    // text, the empty third line included. `lh` needs Chromium 109 and the
+    // WebView floor is 94 (`minWebViewVersion`), so the same height from the
+    // line's own tokens comes just before it, and a WebView that drops `1lh`
+    // keeps that.
     const rule = (selector: string) => {
       const at = scss.indexOf(`\n${selector} {`);
       expect(at).toBeGreaterThanOrEqual(0);
       return scss.slice(at, scss.indexOf('\n}', at));
     };
-    for (const selector of ['.facts', '.price-line', '.amount-text']) {
-      expect(rule(selector)).toMatch(/min-block-size: 1lh;/);
-      expect(rule(selector)).toMatch(/line-height: var\(--app-basket-row-/);
+    const squash = (text: string) => text.replace(/\s+/g, ' ');
+    for (const [selector, line] of [
+      ['.facts', 'facts'],
+      ['.price-line', 'price'],
+      ['.amount-text', 'name'],
+    ]) {
+      const body = squash(rule(selector));
+      const fallback = body.indexOf(
+        `min-block-size: calc( var(--app-basket-row-${line}-leading) * var(--app-basket-row-${line}-size) );`
+      );
+      expect(fallback).toBeGreaterThanOrEqual(0);
+      expect(body.indexOf('min-block-size: 1lh;')).toBeGreaterThan(fallback);
+      expect(body).toMatch(/line-height: var\(--app-basket-row-/);
     }
-    expect(scss).not.toMatch(
-      /leading\) \* var\(--app-basket-row-[a-z]+-size\)/
+
+    // The price line's 44 px target, the same way round.
+    const target = squash(scss.slice(scss.indexOf('\n.price-button {')));
+    const tokens = target.indexOf(
+      'inset-block: calc( ( var(--app-touch-target) - var(--app-basket-row-price-leading) * var(--app-basket-row-price-size) ) / -2 );'
     );
+    expect(tokens).toBeGreaterThanOrEqual(0);
+    expect(
+      target.indexOf('inset-block: calc((var(--app-touch-target) - 1lh) / -2);')
+    ).toBeGreaterThan(tokens);
   });
 });
 
@@ -689,7 +725,10 @@ describe('BasketRow: the tint (velista 0211, specs 12 and 13)', () => {
   }
 
   it('no longer fades a done row’s caption', () => {
-    const scss = readFileSync(resolve(__dirname, 'basket-row.scss'), 'utf8');
+    const scss = readFileSync(
+      resolve(__dirname, 'basket-row.scss'),
+      'utf8'
+    ).replace(/\r\n/g, '\n');
     expect(scss).not.toMatch(/opacity:\s*0\.7/);
   });
 });
@@ -810,9 +849,13 @@ describe('BasketRow: the price line and its popover (velista 0211, specs 5 to 7)
     expect(document.activeElement).toBe(popover());
   });
 
-  for (const [kind, words] of [
-    ['unlisted', 'basket.row.notSoldHere'],
-    ['noPriceHere', 'basket.row.noPriceHere'],
+  for (const [kind, words, sentence] of [
+    ['unlisted', 'basket.row.notSoldHere', 'basket.defaultRow.notSoldAt'],
+    [
+      'noPriceHere',
+      'basket.row.noPriceHere',
+      'basket.defaultRow.noPriceAtShop',
+    ],
   ] as const) {
     it(`draws the shop's logo and the words, not the chain's name, for ${kind}, and names it in a sentence`, async () => {
       const fixture = await render(row(), {
@@ -834,7 +877,26 @@ describe('BasketRow: the price line and its popover (velista 0211, specs 5 to 7)
       expect(
         line?.querySelector('.price-button')?.getAttribute('aria-label')
       ).toBe(
-        `basket.defaultRow.priceLabel(price=basket.defaultRow.hereAt(words=${words}|chain=Mercadona)). catalog.product.pricesTitle`
+        `basket.defaultRow.priceLabel(price=${sentence}(chain=Mercadona)). catalog.product.pricesTitle`
+      );
+    });
+
+    it(`says the same sentence for ${kind} when the line is plain text, and hides the drawn words`, async () => {
+      const fixture = await render(row(), {
+        atShop: true,
+        priceMark: { kind, chain: 'Mercadona', elsewhere: null },
+        shopChain: { logoUrl: null, name: 'Mercadona', store: false },
+        echoValues: true,
+        product: { ...yogurt(), offer: null, offers: [] },
+      });
+      const line = host(fixture).querySelector('.price-line');
+
+      expect(line?.querySelector('.price-button')).toBeNull();
+      expect(
+        line?.querySelector('.price-text')?.getAttribute('aria-hidden')
+      ).toBe('true');
+      expect(line?.querySelector('.visually-hidden')?.textContent?.trim()).toBe(
+        `basket.defaultRow.priceLabel(price=${sentence}(chain=Mercadona))`
       );
     });
   }
@@ -851,6 +913,19 @@ describe('BasketRow: the price line and its popover (velista 0211, specs 5 to 7)
     expect(host(fixture).querySelector('.price-words')?.textContent).toContain(
       'basket.defaultRow.noPriceAt'
     );
+  });
+
+  it('draws the preferred chain with no shop chosen, and the cheapest while a chosen shop has not been read (D4)', async () => {
+    const jamon = row({
+      entries: [
+        entry('l-1', 'list-a', { preferredSupermarketId: 'chain-jamon' }),
+      ],
+    });
+    const chain = (fixture: ComponentFixture<BasketRowComponent>) =>
+      host(fixture).querySelector('.price-chain')?.textContent?.trim();
+
+    expect(chain(await render(jamon))).toBe('El Jamon');
+    expect(chain(await render(jamon, { shopChosen: true }))).toBe('Mercadona');
   });
 });
 

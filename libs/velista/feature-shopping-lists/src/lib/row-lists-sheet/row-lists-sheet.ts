@@ -300,6 +300,7 @@ export class RowListsSheet {
     const offer = shownOffer(product, this._view.readAtShop(), {
       entries: row.entries,
       scopes: this._store.basket()?.scopes,
+      shopChosen: this._view.shop() !== null,
     });
     const translate = (key: string, args?: Record<string, unknown>) =>
       this._translator.t(key, undefined, locale, args);

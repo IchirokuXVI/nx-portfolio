@@ -470,6 +470,7 @@ export class BasketViewStore {
       products: this._basket.products(),
       readAtShop: this.readAtShop(),
       scopes: this._basket.basket()?.scopes,
+      shopChosen: this.shop() !== null,
     })
   );
 
@@ -513,9 +514,11 @@ export class BasketViewStore {
     readonly priceScopeId?: string;
     readonly supermarketLocationId?: string;
   } {
-    return basketSettleShop(product, this.shop(), this.readAtShop(), {
+    const shop = this.shop();
+    return basketSettleShop(product, shop, this.readAtShop(), {
       entries,
       scopes: this._basket.basket()?.scopes,
+      shopChosen: shop !== null,
     });
   }
 

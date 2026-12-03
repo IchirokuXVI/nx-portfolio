@@ -61,6 +61,7 @@ import {
 } from '@portfolio/velista/ui';
 import {
   basketRowName,
+  buyerCaption,
   crossedOutNoteKey,
   listsCaption,
   participantName,
@@ -299,6 +300,14 @@ export class BasketRow {
    * number is the product's `atShop` price, which the server decided.
    */
   readonly atShop = input(false);
+
+  /**
+   * Whether a shop is chosen, also while the read at it has not answered. True
+   * keeps the price off the lines' preferred chain (velista `0211`, D4): the shop's
+   * price once {@link atShop}, the cheapest until then, which is what a buy
+   * records in that window.
+   */
+  readonly shopChosen = input(false);
 
   /**
    * The section of the shop the basket is read at that holds this row's product,
@@ -1043,6 +1052,21 @@ export class BasketRow {
     )
   );
 
+  /**
+   * Who got the row on the default row's second line, named only from a `BOUGHT`
+   * act (velista `0211`, target state 4); see {@link buyerCaption}.
+   */
+  protected readonly buyer = computed(() =>
+    buyerCaption(
+      this.row(),
+      this.people(),
+      this._translator,
+      this._locale(),
+      this.meId(),
+      this.ownName()
+    )
+  );
+
   protected readonly touched = computed(() =>
     touchedCaption(
       this.row(),
@@ -1101,7 +1125,7 @@ export class BasketRow {
       this.groupCaption() ?? '',
       // What the shop is known not to have, said as it is drawn (velista `0102`).
       this._shelfLabel(),
-      this.touched() ?? '',
+      (this.layout() === 'default' ? this.buyer() : this.touched()) ?? '',
       // How often it was bought here, said as it is drawn (velista `0104`).
       this.usualCaption() ?? '',
       // Said with the rest of the row, because a reader moving by button hears
@@ -1234,7 +1258,8 @@ export class BasketRow {
       this._product(),
       this.row().entries ?? [],
       this.scopes(),
-      this.atShop()
+      this.atShop(),
+      this.shopChosen()
     )
   );
 
@@ -1312,13 +1337,12 @@ export class BasketRow {
           chain === null
             ? words
             : this._translator.t(
-                'basket.defaultRow.hereAt',
+                mark.kind === 'noPriceHere'
+                  ? 'basket.defaultRow.noPriceAtShop'
+                  : 'basket.defaultRow.notSoldAt',
                 undefined,
                 locale,
-                {
-                  words,
-                  chain: chain.name,
-                }
+                { chain: chain.name }
               ),
         marks,
         choosable,
@@ -1435,17 +1459,34 @@ export class BasketRow {
    * supermarkets", with its marks whole.
    */
   protected readonly priceLineLabel = computed(() => {
+    const said = this.priceTextLabel();
+    return said === ''
+      ? ''
+      : `${said}. ${this._translator.t(
+          'catalog.product.pricesTitle',
+          undefined,
+          this._locale()
+        )}`;
+  });
+
+  /**
+   * What the price line says when it is plain text, with no popover behind it:
+   * the button's sentence without the popover's name, so the chain the logo
+   * stands for is heard on both paths.
+   */
+  protected readonly priceTextLabel = computed(() => {
     const line = this.priceLine();
     if (line === null) {
       return '';
     }
-    const locale = this._locale();
     return [
-      this._translator.t('basket.defaultRow.priceLabel', undefined, locale, {
-        price: line.said,
-      }),
+      this._translator.t(
+        'basket.defaultRow.priceLabel',
+        undefined,
+        this._locale(),
+        { price: line.said }
+      ),
       line.marks,
-      this._translator.t('catalog.product.pricesTitle', undefined, locale),
     ]
       .filter((part) => part !== '')
       .join('. ');
@@ -1625,7 +1666,7 @@ export class BasketRow {
   protected readonly statusParts = computed(() => {
     const locale = this._locale();
     return [
-      this.touched(),
+      this.buyer(),
       this.skipCaption(),
       this.row().awaitingApproval
         ? this._translator.t('basket.units.pending', undefined, locale)

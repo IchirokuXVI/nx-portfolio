@@ -434,6 +434,7 @@ export class SettleSheet {
     return {
       entries: this.row()?.entries ?? [],
       scopes: this._store.basket()?.scopes,
+      shopChosen: this._view.shop() !== null,
     };
   }
 

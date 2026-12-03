@@ -8,9 +8,11 @@ import type {
 } from '@portfolio/velista/models';
 import {
   basketRowName,
+  buyerCaption,
   crossedOutNoteKey,
   listPickerRows,
   listsCaption,
+  listsSentence,
   participantInitials,
   participantName,
   quantityCaption,
@@ -946,6 +948,146 @@ describe('a row bought outside this shopping list (velista 0142)', () => {
   it('keeps "No longer on the list" for a REMOVED row', () => {
     expect(crossedOutNoteKey({ state: 'REMOVED', note: null })).toBe(
       'basket.line.removed'
+    );
+  });
+});
+
+/**
+ * The default row's second line names a buyer only from a `BOUGHT` act (velista
+ * `0211`, target state 4): an entry carries its newest act alone.
+ */
+describe('buyerCaption', () => {
+  const alice = person({ id: 'p-alice', kind: 'MEMBER', displayName: 'Alice' });
+  const dana = person({ id: 'p-dana', kind: 'MEMBER', displayName: 'Dana' });
+  const people = new Map([
+    [alice.id, alice],
+    [dana.id, dana],
+  ]);
+  const act = (participantId: string, outcome: string) => ({
+    participantId,
+    outcome,
+    at: '2026-12-01T10:00:00Z',
+  });
+
+  it('names nobody after somebody else skipped a row another person bought part of', () => {
+    const skipped = row({
+      state: 'SKIPPED',
+      bought: 1,
+      left: 2,
+      touchedBy: dana.id,
+      entries: [
+        entry('list-a', {
+          state: 'SKIPPED',
+          bought: 1,
+          left: 2,
+          act: act(dana.id, 'SKIPPED'),
+        }),
+      ],
+    });
+
+    const said = buyerCaption(skipped, people, translator, 'en', null);
+    expect(said).toBe('basket.defaultRow.gotCount:{"count":1}');
+    expect(said).not.toContain('Dana');
+  });
+
+  it('names the buyer when every entry holding a buy has a BOUGHT act by them', () => {
+    const partly = row({
+      state: 'PARTLY',
+      bought: 1,
+      left: 2,
+      touchedBy: alice.id,
+      entries: [
+        entry('list-a', {
+          state: 'PARTLY',
+          bought: 1,
+          left: 2,
+          act: act(alice.id, 'BOUGHT'),
+        }),
+      ],
+    });
+
+    expect(buyerCaption(partly, people, translator, 'en', null)).toBe(
+      'basket.touched.gotSome:{"name":"Alice","count":1}'
+    );
+  });
+
+  it('names nobody when two people bought, or one entry holding a buy has another act', () => {
+    const two = row({
+      state: 'PARTLY',
+      bought: 2,
+      left: 4,
+      entries: [
+        entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
+        entry('list-b', { bought: 1, act: act(dana.id, 'BOUGHT') }),
+      ],
+    });
+    const mixed = row({
+      state: 'PARTLY',
+      bought: 2,
+      left: 4,
+      entries: [
+        entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
+        entry('list-b', { bought: 1, act: act(dana.id, 'SKIPPED') }),
+      ],
+    });
+
+    for (const held of [two, mixed]) {
+      expect(buyerCaption(held, people, translator, 'en', null)).toBe(
+        'basket.defaultRow.gotCount:{"count":2}'
+      );
+    }
+  });
+
+  it('says nothing when nothing was bought, and keeps who said they had none', () => {
+    expect(buyerCaption(row(), people, translator, 'en', null)).toBeNull();
+    const none = row({
+      state: 'NOT_AVAILABLE',
+      touchedBy: dana.id,
+      entries: [entry('list-a', { act: act(dana.id, 'NOT_AVAILABLE') })],
+    });
+    expect(buyerCaption(none, people, translator, 'en', null)).toBe(
+      'basket.touched.none:{"name":"Dana"}'
+    );
+  });
+});
+
+/** The supermarket notice joins the lists as a sentence (velista `0211`). */
+describe('listsSentence', () => {
+  const lists = new Map([
+    ['list-a', ref('list-a', 'Weekly shop')],
+    ['list-b', ref('list-b', 'Office')],
+    ['list-c', ref('list-c', 'Groceries')],
+  ]);
+
+  it('joins the list names with the language’s own word, in English and Spanish', () => {
+    const two = row({ entries: [entry('list-a'), entry('list-b')] });
+    const three = row({
+      entries: [entry('list-a'), entry('list-b'), entry('list-c')],
+    });
+
+    expect(listsSentence(two, lists, translator, 'en')).toBe(
+      'Weekly shop and Office'
+    );
+    expect(listsSentence(two, lists, translator, 'es')).toBe(
+      'Weekly shop y Office'
+    );
+    expect(listsSentence(three, lists, translator, 'en')).toBe(
+      'Weekly shop, Office, and Groceries'
+    );
+  });
+
+  it('says one list as it is, and a list the reader was not served as the caption does', () => {
+    expect(
+      listsSentence(
+        row({ entries: [entry('list-a')] }),
+        lists,
+        translator,
+        'en'
+      )
+    ).toBe('Weekly shop');
+    const more = row({ entries: [entry('list-a'), entry(null)] });
+    expect(listsSentence(more, lists, translator, 'en')).toBe(
+      listsCaption(more, lists, translator, 'en')
     );
   });
 });
