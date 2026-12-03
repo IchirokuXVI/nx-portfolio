@@ -3,6 +3,7 @@ import {
   basketShelfMark,
   countableBasketRows,
   shownOffer,
+  type BasketPriceScope,
   type BasketProduct,
   type BasketRow,
 } from './basket-view';
@@ -48,6 +49,12 @@ export interface BasketTotalContext {
    * false.
    */
   readonly readAtShop: boolean;
+  /**
+   * The read's scopes by id, so a row whose lines prefer one chain is summed at
+   * that chain's price, as the row shows it (velista `0211`, target state 2).
+   * Without them every row is summed at the cheapest.
+   */
+  readonly scopes?: ReadonlyMap<string, BasketPriceScope>;
 }
 
 export const EMPTY_BASKET_TOTAL: BasketTotal = {
@@ -119,7 +126,7 @@ export function basketTotal(
   rows: readonly BasketRow[],
   context: BasketTotalContext
 ): BasketTotal {
-  const { products, readAtShop } = context;
+  const { products, readAtShop, scopes } = context;
 
   let lines = 0;
   let withProduct = 0;
@@ -143,7 +150,12 @@ export function basketTotal(
       continue;
     }
 
-    const offer = shownOffer(product, readAtShop);
+    // The row's own rule (velista `0211`, target state 2), so the total sums the
+    // price each row shows, the preferred chain's included.
+    const offer = shownOffer(product, readAtShop, {
+      entries: row.entries,
+      scopes,
+    });
     if (offer === null) {
       continue;
     }

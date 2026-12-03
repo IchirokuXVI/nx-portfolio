@@ -1797,7 +1797,7 @@
     "shopAsk": {
       "title": "¿Estás comprando aquí?",
       "noShop": "Sin tienda",
-      "noShopHint": "Se guarda el precio más barato",
+      "noShopHint": "Se guarda el precio que ves",
       "note": "También puedes elegir la tienda en el filtro de tu lista de la compra.",
       "never": "No volver a preguntar",
       "close": "Cerrar"
@@ -2194,6 +2194,38 @@
       "notInGroup": "Esta lista es de un grupo del que no formas parte. Solo sus miembros pueden cambiar lo que pide.",
       "ownGroup": "Lo que pide esta lista no se puede cambiar desde esta lista de la compra. Cámbialo en la propia lista.",
       "changeProduct": "Cambiar producto"
+    },
+    "defaultRow": {
+      "noPriceAt": "Sin precio en {{- chain}}",
+      "selected": "Elegido",
+      "cheapest": "Más barato",
+      "forCount": "{{- total}} por {{count}}",
+      "everyone": "Todos los que usan {{- lists}} ven tu elección",
+      "priceLabel": "Precio: {{- price}}",
+      "chosen": "{{- chain}} para todos en {{- lists}}",
+      "cleared": "El más barato para todos en {{- lists}}",
+      "undo": "Deshacer",
+      "locked": "El supermercado de esta línea no se puede elegir desde aquí. Elígelo en la lista",
+      "invalid": "Ese supermercado no se puede elegir. Prueba con otro",
+      "skippedOverBuy": "Se quitó tu compra. Hoy no",
+      "noneOverBuy": "Se quitó tu compra. No había",
+      "bought": "Comprado, {{- name}}",
+      "boughtPart": "Comprado {{bought}} de {{asked}}, {{- name}}. Comprar el resto",
+      "boughtMine": "Comprado, {{- name}}. Quitar mi compra",
+      "boughtBy": "Comprado por {{- who}}, {{- name}}. Ver detalles",
+      "notToday": "Hoy no, {{- name}}",
+      "notTodayOn": "Hoy no, {{- name}}. Volver a ponerlo",
+      "notTodayOff": "No se puede marcar Hoy no: lo compró {{- who}}",
+      "none": "No había, {{- name}}. Quitarlo",
+      "noneBy": "No había, lo dijo {{- who}}, {{- name}}. Ver detalles",
+      "somebody": "otra persona",
+      "others": "otras personas",
+      "comments_one": "1 comentario en {{- name}}",
+      "comments_other": "{{count}} comentarios en {{- name}}",
+      "commentsNone": "Comentarios de {{- name}}",
+      "commentsGuest": "Los comentarios necesitan una cuenta",
+      "edit": "Editar {{- name}}",
+      "productPage": "Ficha del producto"
     }
   },
   "getList": {

@@ -115,6 +115,7 @@ async function render(
 
   const fixture = TestBed.createComponent(BasketRowComponent);
   fixture.componentRef.setInput('row', row);
+  fixture.componentRef.setInput('layout', 'compact');
   fixture.componentRef.setInput('entry', options.entry ?? null);
   fixture.componentRef.setInput(
     'people',
@@ -1201,6 +1202,7 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
     const seen = acts(fixture);
 
     fixture.componentRef.setInput('row', bought());
+    fixture.componentRef.setInput('layout', 'compact');
     fixture.detectChanges();
     (status(fixture) as HTMLButtonElement).click();
     expect(seen).toEqual([]);
@@ -1217,6 +1219,7 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
 
     // The change is in, and no frame has drawn it yet.
     fixture.componentRef.setInput('row', bought());
+    fixture.componentRef.setInput('layout', 'compact');
     (status(fixture) as HTMLButtonElement).click();
 
     expect(seen).toEqual([]);
@@ -1228,6 +1231,7 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
     const seen = acts(fixture);
 
     fixture.componentRef.setInput('row', bought());
+    fixture.componentRef.setInput('layout', 'compact');
     fixture.detectChanges();
     (status(fixture) as HTMLButtonElement).click();
 
@@ -1246,6 +1250,7 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
 
       (status(fixture) as HTMLButtonElement).click();
       fixture.componentRef.setInput('row', line({ touchedBy }));
+      fixture.componentRef.setInput('layout', 'compact');
       fixture.detectChanges();
       (status(fixture) as HTMLButtonElement).click();
 
@@ -1260,6 +1265,7 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
 
     (status(fixture) as HTMLButtonElement).click();
     fixture.componentRef.setInput('row', line({ touchedBy: 'p-2' }));
+    fixture.componentRef.setInput('layout', 'compact');
     fixture.detectChanges();
     fixture.componentRef.setInput(
       'row',

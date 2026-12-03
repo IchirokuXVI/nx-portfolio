@@ -1,0 +1,116 @@
+<!--
+  The prices of a row's product (velista 0211, target state 7). A dialog named
+  "Price at your supermarkets", with no visible title: the price line it hangs
+  under already says what it is.
+-->
+@if (open()) {
+  <lib-anchored-popover
+    (closed)="close($event)"
+    [labelledBy]="titleId"
+    [open]="true"
+    [origin]="origin()"
+    [push]="true"
+    align="start"
+    frame="choice"
+    side="below"
+  >
+    <div
+      (keydown)="onKey($event)"
+      [attr.data-row-prices]="id"
+      class="prices"
+      tabindex="-1"
+    >
+      <span [id]="titleId" class="visually-hidden">{{
+        'catalog.product.pricesTitle' | rokuT
+      }}</span>
+      @if (choosable()) {
+        <div [attr.aria-labelledby]="titleId" class="options" role="radiogroup">
+          @for (
+            option of options();
+            track option.supermarketId;
+            let i = $index
+          ) {
+            <button
+              (click)="choose(option)"
+              [attr.aria-checked]="option.selected"
+              [attr.data-chain]="option.supermarketId"
+              [attr.tabindex]="isTabStop(option, i) ? 0 : -1"
+              [class.is-on]="option.selected"
+              class="option is-choice"
+              role="radio"
+              type="button"
+            >
+              <ng-container
+                [ngTemplateOutlet]="body"
+                [ngTemplateOutletContext]="{ $implicit: option }"
+              />
+            </button>
+          }
+        </div>
+        <p class="everyone">{{ everyone() }}</p>
+      } @else {
+        <ul class="options" role="list">
+          @for (option of options(); track option.supermarketId) {
+            <li [class.is-on]="option.selected" class="option">
+              <ng-container
+                [ngTemplateOutlet]="body"
+                [ngTemplateOutletContext]="{ $implicit: option }"
+              />
+            </li>
+          }
+        </ul>
+      }
+    </div>
+  </lib-anchored-popover>
+}
+
+<!--
+  One chain: its logo, its name, the price per kilo or litre and the marks under
+  the name; the pack price on the right, and the total for the amount under it.
+-->
+<ng-template #body let-option>
+  <lib-chain-logo [logo]="option.logo" class="logo" size="xs" />
+  <span class="words">
+    <span class="name">{{ option.name }}</span>
+    @if (option.unitPrice; as unit) {
+      <span class="unit"
+        >{{ unit.amount }}
+        @if (unit.per; as per) {
+          <span class="per">{{ per }}</span>
+        }
+      </span>
+    }
+    @if (option.selected || option.cheapest) {
+      <span class="marks">
+        @if (option.selected) {
+          <span class="is-selected">{{
+            'basket.defaultRow.selected' | rokuT
+          }}</span>
+        }
+        @if (option.selected && option.cheapest) {
+          <span aria-hidden="true"> · </span>
+        }
+        @if (option.cheapest) {
+          <span class="is-cheapest">{{
+            'basket.defaultRow.cheapest' | rokuT
+          }}</span>
+        }
+      </span>
+    }
+  </span>
+  <span class="figures">
+    @if (option.price; as price) {
+      <span class="price"
+        >{{ price.amount }}
+        @if (price.per; as per) {
+          <span class="per">{{ per }}</span>
+        }
+      </span>
+      @if (option.total; as total) {
+        <span class="total">{{ total }}</span>
+      }
+    } @else {
+      <span class="no-price">{{ 'list.row.noPrice' | rokuT }}</span>
+    }
+  </span>
+</ng-template>

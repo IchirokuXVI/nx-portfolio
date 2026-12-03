@@ -1,0 +1,133 @@
+@use '../basket-shared' as shared;
+
+// The prices popover of a basket row (velista 0211, target state 7), as the board
+// `compact-basket-row/PricesSelected.dc.html` draws it: the choice frame without
+// hairlines and without a tick column.
+:host {
+  display: contents;
+}
+
+.prices {
+  display: flex;
+  flex-direction: column;
+  padding-inline: var(--app-space-3);
+
+  &:focus-visible {
+    outline: none;
+  }
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-4);
+  inline-size: 100%;
+  min-block-size: var(--app-touch-target);
+  padding: var(--app-space-3) var(--app-space-4);
+  border: none;
+  border-radius: var(--app-radius-md);
+  background: transparent;
+  color: var(--app-text-primary);
+  font: inherit;
+  font-size: var(--app-text-base);
+  text-align: start;
+}
+
+// A choice takes the neutral grey on hover and press, and the focus ring inside.
+.option.is-choice {
+  cursor: pointer;
+
+  &:hover,
+  &:active {
+    background: var(--app-surface-sunken);
+  }
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: calc(var(--app-focus-ring-width) * -1);
+  }
+}
+
+// The chosen chain: the quiet amber ground and its name in the amber words, so the
+// choice is told by word, weight and colour. No tick.
+.option.is-on,
+.option.is-on.is-choice:hover,
+.option.is-on.is-choice:active {
+  background: var(--app-action-quiet-bg);
+}
+
+.option.is-on .name {
+  font-weight: 600;
+  color: var(--app-action-quiet-fg);
+}
+
+.logo {
+  flex: none;
+}
+
+.words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+  line-height: var(--app-leading-body);
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+.unit,
+.total,
+.no-price {
+  font-size: var(--app-text-sm);
+  color: var(--app-text-secondary);
+}
+
+.marks {
+  font-size: var(--app-text-sm);
+}
+
+.is-selected {
+  font-weight: 600;
+  color: var(--app-action-quiet-fg);
+}
+
+.is-cheapest {
+  font-weight: 600;
+  color: var(--app-status-success-fg);
+}
+
+.figures {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: var(--app-leading-body);
+  text-align: end;
+}
+
+.per {
+  color: var(--app-text-muted);
+  font-size: var(--app-text-2xs);
+}
+
+// Who sees the choice, under the rows.
+.everyone {
+  margin: 0;
+  padding: var(--app-space-3) var(--app-space-4) var(--app-space-2);
+  font-size: var(--app-text-sm);
+  color: var(--app-text-secondary);
+}
+
+.visually-hidden {
+  @include shared.visually-hidden;
+}

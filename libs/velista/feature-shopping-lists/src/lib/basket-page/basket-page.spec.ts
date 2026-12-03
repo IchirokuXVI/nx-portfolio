@@ -113,6 +113,10 @@ import { ExtraAskHandoff } from './extra-ask-handoff';
 
 /** A store whose live half a spec drives by hand. The connection is `BasketSocket`'s. */
 interface FakeStore {
+  /** Not today, which the default row's bar sends (velista `0211`). */
+  readonly skip: jest.Mock;
+  /** A chain for every line of a row (velista `0211`, backend `0283`). */
+  readonly chooseRowSupermarket: jest.Mock;
   readonly live: WritableSignal<boolean>;
   readonly revoked: WritableSignal<boolean>;
   /**
@@ -495,6 +499,14 @@ async function render(options: Options = {}): Promise<{
   const readAt = signal<string | null>(options.readAtShop?.id ?? null);
 
   const store: FakeStore = {
+    skip: jest.fn(
+      (rowKey: string): Promise<BasketRowResult | null> =>
+        Promise.resolve(rowResult(line(rowKey)))
+    ),
+    chooseRowSupermarket: jest.fn(
+      (rowKey: string): Promise<BasketRowResult | null> =>
+        Promise.resolve(rowResult(line(rowKey)))
+    ),
     live: signal(options.live ?? true),
     revoked: signal(options.revoked ?? false),
     accessEnded: signal<BasketAccessEnded | null>(options.accessEnded ?? null),
@@ -695,7 +707,8 @@ async function render(options: Options = {}): Promise<{
           addLine: store.addLine,
           countExtra: store.countExtra,
           itemIdFor: () => undefined,
-          skip: jest.fn().mockResolvedValue(null),
+          skip: store.skip,
+          chooseRowSupermarket: store.chooseRowSupermarket,
           unskip: jest.fn().mockResolvedValue(null),
           setDemand: jest.fn().mockResolvedValue(null),
           lineLeft: (result: BasketRowResult, lineId: string) =>
@@ -1299,6 +1312,9 @@ describe('the controls on a row', () => {
 
   it('opens the settle sheet from the amount, as the words do', async () => {
     const { fixture, store } = await render({ lines: [milk()] });
+    // The compact row (velista `0211`): the default one opens it from the pencil.
+    TestBed.inject(ListRowsStore).setLayout('compact');
+    fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
 
     host.querySelector<HTMLButtonElement>('lib-basket-row .body')?.click();
@@ -3906,7 +3922,7 @@ describe('the composer and the list it adds to', () => {
 
         expect(
           (fixture.nativeElement as HTMLElement).querySelector(
-            'lib-basket-row .amount.took'
+            'lib-basket-row .amount-text.took'
           )
         ).not.toBeNull();
         expect(query(fixture, '.said')?.textContent).toContain(
@@ -5629,9 +5645,9 @@ describe('BasketPage: the map of the shop you are in', () => {
     TestBed.inject(BasketViewStore).setGrouping('none');
     fixture.detectChanges();
 
-    expect(query(fixture, 'lib-basket-row .section')?.textContent).toContain(
-      'Dairy'
-    );
+    expect(
+      query(fixture, 'lib-basket-row .facts-status')?.textContent
+    ).toContain('Dairy');
   });
 
   it('leaves it to the heading while the basket is grouped by aisle', async () => {
@@ -5690,8 +5706,8 @@ describe('a row bought outside this shopping list (velista 0142)', () => {
     const page = fixture.nativeElement as HTMLElement;
 
     expect(page.querySelector('lib-basket-row .row.is-removed')).toBeNull();
-    expect(page.querySelector('lib-basket-row button.status')).not.toBeNull();
-    expect(page.querySelector('lib-basket-row .amount')).not.toBeNull();
+    expect(page.querySelector('lib-basket-row .bar')).not.toBeNull();
+    expect(page.querySelector('lib-basket-row .amount-text')).not.toBeNull();
     expect(text(fixture)).not.toContain('basket.line.alreadyBought');
   });
 });
@@ -6735,6 +6751,205 @@ describe('BasketPage: the basket asks about the extra (velista 0208)', () => {
         sheetSegments('rows', 'row-milk', 'lists'),
         expect.anything()
       );
+    });
+  });
+});
+
+describe('BasketPage: the default row (velista 0211, specs 9 and 14)', () => {
+  async function settle(fixture: ComponentFixture<BasketPage>): Promise<void> {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+  }
+
+  /** Milk, bought out by the owner, whose act stands on its entry. */
+  const boughtByMe = () =>
+    line('Milk', {
+      left: 0,
+      bought: 2,
+      state: 'DONE',
+      touchedBy: 'p-owner',
+      entries: [
+        entry(null, 'zl-Milk', 0, {
+          content: 'Milk',
+          bought: 2,
+          asked: 2,
+          state: 'DONE',
+          act: {
+            participantId: 'p-owner',
+            outcome: 'BOUGHT',
+            at: '2026-12-01T10:00:00Z',
+          },
+        } as Partial<BasketRowEntry>),
+      ],
+    });
+
+  const pressSecond = (fixture: ComponentFixture<BasketPage>) =>
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('lib-basket-row .part-second')
+      ?.click();
+
+  it('draws the main list in the store’s layout, and a choice changes those rows', async () => {
+    const { fixture } = await render({ lines: [line('Milk')] });
+    const host = fixture.nativeElement as HTMLElement;
+
+    expect(host.querySelector('lib-basket-row .bar')).not.toBeNull();
+    TestBed.inject(ListRowsStore).setLayout('compact');
+    fixture.detectChanges();
+    expect(host.querySelector('lib-basket-row .bar')).toBeNull();
+    expect(host.querySelector('lib-basket-row button.status')).not.toBeNull();
+  });
+
+  it('keeps the typing results compact whatever the picker says', () => {
+    const html = readFileSync(join(__dirname, 'basket-page.html'), 'utf8');
+
+    expect(html.match(/layout="compact"/g)).toHaveLength(1);
+    // The view picker's and the main list's.
+    expect(html.match(/\[layout\]="listRows\.layout\(\)"/g)).toHaveLength(2);
+  });
+
+  it('sends Not today over my buy with the units drawn, and says the buy was taken back', async () => {
+    const { fixture, store } = await render({ lines: [boughtByMe()] });
+
+    pressSecond(fixture);
+    await settle(fixture);
+
+    expect(store.skip).toHaveBeenCalledWith('row-Milk', 2);
+    expect(
+      query(fixture, 'lib-basket-row .line-notice')?.textContent
+    ).toContain('basket.defaultRow.skippedOverBuy');
+  });
+
+  it('says the stale sentence when the numbers moved', async () => {
+    const { fixture, store } = await render({ lines: [boughtByMe()] });
+    store.skip.mockResolvedValueOnce(null);
+    store.error.set(
+      new GatewayError({
+        code: 'stale_quantity',
+        status: 409,
+        correlationId: 'ref',
+      })
+    );
+
+    pressSecond(fixture);
+    await settle(fixture);
+
+    expect(
+      query(fixture, 'lib-basket-row .line-notice')?.textContent
+    ).toContain('basket.error.staleLine');
+  });
+
+  it('opens the row sheet when somebody else bought some of it meanwhile', async () => {
+    const { fixture, store } = await render({ lines: [boughtByMe()] });
+    store.skip.mockResolvedValueOnce(null);
+    store.error.set(
+      new GatewayError({
+        code: 'basket_row_bought_by_other',
+        status: 409,
+        correlationId: 'ref',
+      })
+    );
+
+    pressSecond(fixture);
+    await settle(fixture);
+
+    expect(store.navigate).toHaveBeenLastCalledWith(
+      ['sheet', 'rows', 'row-Milk', 'settle'],
+      expect.anything()
+    );
+  });
+
+  it('opens the comments sheet of the row', async () => {
+    const { fixture, store } = await render({ lines: [line('Milk')] });
+
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('lib-basket-row .part-comments')
+      ?.click();
+
+    expect(store.navigate).toHaveBeenLastCalledWith(
+      ['sheet', 'rows', 'row-Milk', 'comments'],
+      expect.anything()
+    );
+  });
+
+  describe('a supermarket chosen from the row (velista 0211, target state 7)', () => {
+    const choose = (
+      fixture: ComponentFixture<BasketPage>,
+      row: BasketRow,
+      id: string | null
+    ) =>
+      (
+        fixture.componentInstance as unknown as {
+          chooseSupermarket(row: BasketRow, id: string | null): Promise<void>;
+        }
+      ).chooseSupermarket(row, id);
+
+    const two = (a: string | null, b: string | null) =>
+      line('Milk', {
+        entries: [
+          entry(null, 'zl-a', 1, { preferredSupermarketId: a }),
+          entry(null, 'zl-b', 1, { preferredSupermarketId: b }),
+        ],
+      });
+
+    it('writes it on every line, and offers Undo of the one value they had', async () => {
+      const milk = two(null, null);
+      const { fixture, store } = await render({ lines: [milk] });
+
+      await choose(fixture, milk, 'chain-dia');
+      fixture.detectChanges();
+
+      expect(store.chooseRowSupermarket).toHaveBeenCalledWith(
+        'row-Milk',
+        'chain-dia',
+        undefined
+      );
+      expect(
+        query(fixture, 'lib-basket-row .supermarket-notice')?.textContent
+      ).toContain('basket.defaultRow.chosen');
+
+      query(fixture, 'lib-basket-row .notice-undo')?.click();
+      await settle(fixture);
+      expect(store.chooseRowSupermarket).toHaveBeenLastCalledWith(
+        'row-Milk',
+        null,
+        ['zl-a', 'zl-b']
+      );
+    });
+
+    it('offers no Undo when the lines disagreed before', async () => {
+      const milk = two('chain-dia', 'chain-merca');
+      const { fixture } = await render({ lines: [milk] });
+
+      await choose(fixture, milk, 'chain-dia');
+      fixture.detectChanges();
+
+      expect(
+        query(fixture, 'lib-basket-row .supermarket-notice')
+      ).not.toBeNull();
+      expect(query(fixture, 'lib-basket-row .notice-undo')).toBeNull();
+    });
+
+    it('says a refusal in the same place, with no Undo', async () => {
+      const milk = two(null, null);
+      const { fixture, store } = await render({ lines: [milk] });
+      store.chooseRowSupermarket.mockResolvedValueOnce(null);
+      store.error.set(
+        new GatewayError({
+          code: 'basket_row_supermarket_locked',
+          status: 409,
+          correlationId: 'ref',
+        })
+      );
+
+      await choose(fixture, milk, 'chain-dia');
+      fixture.detectChanges();
+
+      expect(
+        query(fixture, 'lib-basket-row .supermarket-notice')?.textContent
+      ).toContain('basket.defaultRow.locked');
+      expect(query(fixture, 'lib-basket-row .notice-undo')).toBeNull();
     });
   });
 });

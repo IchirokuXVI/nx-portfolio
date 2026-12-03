@@ -1,0 +1,242 @@
+import { basketTotal } from './basket-total';
+import {
+  basketSettleShop,
+  rowPreferredChain,
+  rowPrice,
+  shownOffer,
+  type BasketPriceScope,
+  type BasketProduct,
+  type BasketProductAtShop,
+  type BasketRow,
+} from './basket-view';
+import type { ProductOffer } from './domain';
+
+/**
+ * The one price rule (velista `0211`, target state 2): the shop, else the
+ * preferred chain when the lines agree, else the cheapest. The row, the total and
+ * the scope a buy records all read it.
+ */
+
+function offer(
+  scope: string,
+  price: number | null,
+  piecePrice: number | null = null
+): ProductOffer {
+  return {
+    price,
+    currency: 'EUR',
+    unitPrice: null,
+    unitPriceLabel: null,
+    comparablePrice: null,
+    comparableBasis: null,
+    piecePrice,
+    observedAt: null,
+    sourceKind: 'OFFICIAL_WEB',
+    stale: false,
+    priceScopeId: scope,
+  };
+}
+
+function scope(id: string, chain: string): BasketPriceScope {
+  return {
+    priceScopeId: id,
+    supermarketId: chain,
+    logoUrl: null,
+    supermarketName: { en: chain, es: chain },
+    locations: [],
+    quotesBasket: true,
+  };
+}
+
+const SCOPES = new Map<string, BasketPriceScope>([
+  ['s-merca', scope('s-merca', 'chain-merca')],
+  ['s-jamon-a', scope('s-jamon-a', 'chain-jamon')],
+  ['s-jamon-b', scope('s-jamon-b', 'chain-jamon')],
+  ['s-deza', scope('s-deza', 'chain-deza')],
+]);
+
+/** Nocilla: cheapest at Mercadona, two scopes at El Jamón, Deza without a price. */
+function nocilla(atShop: BasketProductAtShop | null = null): BasketProduct {
+  const offers = [
+    offer('s-merca', 2.95),
+    offer('s-jamon-b', 3.99),
+    offer('s-jamon-a', 4.2),
+    offer('s-deza', null),
+  ];
+  return {
+    id: 'p-nocilla',
+    packCount: null,
+    pieceCount: null,
+    quantityStep: null,
+    name: { en: 'Nocilla', es: 'Nocilla' },
+    brand: null,
+    imageUrl: null,
+    productGroupId: null,
+    size: null,
+    unit: null,
+    approxWeight: null,
+    offer: offers[0],
+    offers,
+    atShop,
+    categories: [],
+    sectionIds: null,
+  };
+}
+
+const prefer = (...chains: (string | null)[]) =>
+  chains.map((preferredSupermarketId) => ({ preferredSupermarketId }));
+
+describe('rowPreferredChain', () => {
+  it('names the chain every line names, and null when they disagree or none does', () => {
+    expect(rowPreferredChain(prefer('chain-jamon', 'chain-jamon'))).toBe(
+      'chain-jamon'
+    );
+    expect(rowPreferredChain(prefer('chain-jamon', 'chain-merca'))).toBeNull();
+    expect(rowPreferredChain(prefer('chain-jamon', null))).toBeNull();
+    expect(rowPreferredChain(prefer(null, null))).toBeNull();
+    expect(rowPreferredChain([])).toBeNull();
+  });
+});
+
+describe('rowPrice', () => {
+  it('takes the shop the basket is read at, whatever the lines prefer', () => {
+    const atShop = {
+      priceScopeId: 's-merca',
+      price: 3.1,
+      currency: 'EUR',
+      available: null,
+    };
+    const answer = rowPrice(
+      nocilla(atShop),
+      prefer('chain-jamon'),
+      SCOPES,
+      true
+    );
+
+    expect(answer.source).toBe('shop');
+    expect(answer.shown?.price).toBe(3.1);
+    expect(answer.supermarketId).toBe('chain-merca');
+  });
+
+  it('draws no price at a shop that has none, and never falls to another chain', () => {
+    const answer = rowPrice(nocilla(null), prefer('chain-jamon'), SCOPES, true);
+
+    expect(answer).toEqual({
+      shown: null,
+      source: 'shop',
+      supermarketId: null,
+    });
+  });
+
+  it('takes the lowest price of the preferred chain when every line names it', () => {
+    const answer = rowPrice(
+      nocilla(),
+      prefer('chain-jamon', 'chain-jamon'),
+      SCOPES,
+      false
+    );
+
+    expect(answer.source).toBe('preferred');
+    expect(answer.supermarketId).toBe('chain-jamon');
+    expect(answer.shown?.price).toBe(3.99);
+    expect(answer.shown?.priceScopeId).toBe('s-jamon-b');
+  });
+
+  it('says no price at a preferred chain that lists it without one', () => {
+    const answer = rowPrice(nocilla(), prefer('chain-deza'), SCOPES, false);
+
+    expect(answer).toEqual({
+      shown: null,
+      source: 'preferred',
+      supermarketId: 'chain-deza',
+    });
+  });
+
+  it('takes the cheapest when the lines disagree, name none, or prefer a chain that does not list it', () => {
+    for (const entries of [
+      prefer('chain-jamon', 'chain-merca'),
+      prefer(null),
+      prefer('chain-elsewhere'),
+    ]) {
+      const answer = rowPrice(nocilla(), entries, SCOPES, false);
+      expect(answer.source).toBe('cheapest');
+      expect(answer.shown?.price).toBe(2.95);
+      expect(answer.supermarketId).toBe('chain-merca');
+    }
+  });
+
+  it('takes the cheapest without the scopes, which cannot name a chain', () => {
+    expect(
+      rowPrice(nocilla(), prefer('chain-jamon'), undefined, false).shown?.price
+    ).toBe(2.95);
+  });
+
+  it('carries the piece price of a kilo piece at the preferred chain', () => {
+    const product: BasketProduct = {
+      ...nocilla(),
+      unit: 'KILOGRAM',
+      approxWeight: 900,
+      offers: [offer('s-merca', 8, 7.2), offer('s-jamon-a', 9, 8.1)],
+    };
+    const answer = rowPrice(product, prefer('chain-jamon'), SCOPES, false);
+
+    expect(answer.shown).toEqual(
+      expect.objectContaining({ price: 9, piecePrice: 8.1 })
+    );
+  });
+
+  it('is what shownOffer answers, with and without the chain', () => {
+    expect(shownOffer(nocilla(), false)?.price).toBe(2.95);
+    expect(
+      shownOffer(nocilla(), false, {
+        entries: prefer('chain-jamon'),
+        scopes: SCOPES,
+      })?.price
+    ).toBe(3.99);
+  });
+});
+
+describe('what a buy records and the total follow the row (velista 0211, D4)', () => {
+  it('records the preferred chain’s scope with no shop chosen', () => {
+    expect(
+      basketSettleShop(nocilla(), null, false, {
+        entries: prefer('chain-jamon'),
+        scopes: SCOPES,
+      })
+    ).toEqual({ priceScopeId: 's-jamon-b' });
+    expect(basketSettleShop(nocilla(), null, false)).toEqual({
+      priceScopeId: 's-merca',
+    });
+  });
+
+  it('sums the preferred chain’s price for a row whose lines agree', () => {
+    const row = {
+      rowKey: 'r-1',
+      productId: 'p-nocilla',
+      content: 'Nocilla',
+      unit: 'UNIT',
+      left: 2,
+      bought: 0,
+      asked: 2,
+      boughtElsewhere: 0,
+      state: 'WANTED',
+      note: null,
+      noteAt: null,
+      mark: null,
+      awaitingApproval: false,
+      touchedBy: null,
+      touchedAt: null,
+      entries: prefer('chain-jamon'),
+      usual: null,
+    } as unknown as BasketRow;
+    const products = new Map([['p-nocilla', nocilla()]]);
+
+    expect(
+      basketTotal([row], { products, readAtShop: false, scopes: SCOPES })
+        .totalCents
+    ).toBe(798);
+    expect(basketTotal([row], { products, readAtShop: false }).totalCents).toBe(
+      590
+    );
+  });
+});

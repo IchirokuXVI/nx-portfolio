@@ -1797,7 +1797,7 @@
     "shopAsk": {
       "title": "Are you buying here?",
       "noShop": "No shop",
-      "noShopHint": "The cheapest price is recorded",
+      "noShopHint": "The price shown is recorded",
       "note": "You can also choose the shop from the filter of your shopping list.",
       "never": "Don't ask again",
       "close": "Close"
@@ -2194,6 +2194,38 @@
       "notInGroup": "This list belongs to a group you are not in. Only its members can change what it asks for.",
       "ownGroup": "What this list asks for cannot be changed from this shopping list. Change it on the list itself.",
       "changeProduct": "Change product"
+    },
+    "defaultRow": {
+      "noPriceAt": "No price at {{- chain}}",
+      "selected": "Selected",
+      "cheapest": "Cheapest",
+      "forCount": "{{- total}} for {{count}}",
+      "everyone": "Everyone on {{- lists}} sees your choice",
+      "priceLabel": "Price: {{- price}}",
+      "chosen": "{{- chain}} for everyone on {{- lists}}",
+      "cleared": "The cheapest for everyone on {{- lists}}",
+      "undo": "Undo",
+      "locked": "The supermarket of this line cannot be chosen from here. Choose it on the list",
+      "invalid": "That supermarket cannot be chosen. Try another one",
+      "skippedOverBuy": "Your buy was taken back. Skipped for now",
+      "noneOverBuy": "Your buy was taken back. They had none",
+      "bought": "Bought, {{- name}}",
+      "boughtPart": "Bought {{bought}} of {{asked}}, {{- name}}. Buy the rest",
+      "boughtMine": "Bought, {{- name}}. Take my buy back",
+      "boughtBy": "Bought by {{- who}}, {{- name}}. Details",
+      "notToday": "Not today, {{- name}}",
+      "notTodayOn": "Not today, {{- name}}. Put it back on the list",
+      "notTodayOff": "Not today is off: {{- who}} bought it",
+      "none": "They had none, {{- name}}. Take it back",
+      "noneBy": "They had none, said by {{- who}}, {{- name}}. Details",
+      "somebody": "somebody else",
+      "others": "other people",
+      "comments_one": "1 comment on {{- name}}",
+      "comments_other": "{{count}} comments on {{- name}}",
+      "commentsNone": "Comments on {{- name}}",
+      "commentsGuest": "Comments need an account",
+      "edit": "Edit {{- name}}",
+      "productPage": "Product page"
     }
   },
   "getList": {
