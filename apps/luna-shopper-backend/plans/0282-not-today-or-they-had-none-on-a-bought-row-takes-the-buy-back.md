@@ -1,3 +1,5 @@
+> **PR:** [#1150](https://github.com/IchirokuXVI/nx-portfolio/pull/1150)
+
 # 0282 Not today or they had none on a bought row takes the buy back
 
 > Decided on 2026-12-02 for velista `0211`. The default view of a basket row puts Bought and
