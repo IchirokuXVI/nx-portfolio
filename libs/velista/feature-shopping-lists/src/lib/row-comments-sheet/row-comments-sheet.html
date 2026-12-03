@@ -90,43 +90,50 @@
 
   <div class="footer" sheetFooter>
     @if (ready() && !guest()) {
-      @if (options().length === 0) {
+      @if (!composerKept()) {
         <!-- Only over a group to read: a row of hidden lists has none. -->
         @if (groups().length > 0) {
           <p class="read-only">{{ 'list.comments.readOnly' | rokuT }}</p>
         }
       } @else {
-        @if (choiceAsWords()) {
-          <p class="comment-on">
-            {{ 'basket.rowComments.commentOn' | rokuT }}
-            <strong class="chosen-list">{{ options()[0].name }}</strong>
-          </p>
-        } @else {
-          <div class="choice">
-            <span class="comment-on" id="row-comments-on">
+        <!--
+          Once drawn, the composer stays while the sheet lives, so the words and a
+          running recording outlive a list that goes. With no list left it is
+          blocked, no choice is drawn, and its hint is the read only sentence.
+        -->
+        @if (options().length > 0) {
+          @if (choiceAsWords()) {
+            <p class="comment-on">
               {{ 'basket.rowComments.commentOn' | rokuT }}
-            </span>
-            <div
-              aria-labelledby="row-comments-on"
-              class="chips"
-              role="radiogroup"
-            >
-              @for (option of options(); track option.lineId) {
-                <button
-                  (click)="choose(option.lineId)"
-                  (keydown)="onChipKeydown($event, option.lineId)"
-                  [attr.aria-checked]="option.lineId === chosen()"
-                  [attr.data-chip-line]="option.lineId"
-                  [attr.tabindex]="tabStop(option.lineId) ? 0 : -1"
-                  class="chip"
-                  role="radio"
-                  type="button"
-                >
-                  {{ option.name }}
-                </button>
-              }
+              <strong class="chosen-list">{{ options()[0].name }}</strong>
+            </p>
+          } @else {
+            <div class="choice">
+              <span class="comment-on" id="row-comments-on">
+                {{ 'basket.rowComments.commentOn' | rokuT }}
+              </span>
+              <div
+                aria-labelledby="row-comments-on"
+                class="chips"
+                role="radiogroup"
+              >
+                @for (option of options(); track option.lineId) {
+                  <button
+                    (click)="choose(option.lineId)"
+                    (keydown)="onChipKeydown($event, option.lineId)"
+                    [attr.aria-checked]="option.lineId === chosen()"
+                    [attr.data-chip-line]="option.lineId"
+                    [attr.tabindex]="tabStop(option.lineId) ? 0 : -1"
+                    class="chip"
+                    role="radio"
+                    type="button"
+                  >
+                    {{ option.name }}
+                  </button>
+                }
+              </div>
             </div>
-          </div>
+          }
         }
         <lib-comment-composer
           (recorded)="sendVoice($event)"

@@ -394,14 +394,24 @@ export class RowCommentsSheet {
     () => this._choice().auto && this.options().length === 1
   );
 
-  /** "Choose a list first", while lists are offered and none is chosen. */
+  /**
+   * The composer, once drawn, stays drawn while the sheet lives, so a list that
+   * goes and comes back, or a right to comment that is lost and regained, never
+   * throws away the words typed or the recording running. A sheet that never had
+   * a list to comment on draws none.
+   */
+  protected readonly composerKept = linkedSignal<boolean, boolean>({
+    source: () => this.options().length > 0,
+    computation: (offered, previous) => offered || (previous?.value ?? false),
+  });
+
+  /**
+   * Why Send is off, or null when a list is chosen: "Choose a list first" while
+   * lists are offered, and the read only sentence once none is left.
+   */
   protected readonly blockedHint = computed<string | null>(() =>
-    this.options().length > 0 && this.chosen() === null
-      ? this._translator.t(
-          'basket.rowComments.chooseFirst',
-          undefined,
-          this._locale()
-        )
+    this.chosen() === null
+      ? this._translator.t(this._blockedKey(), undefined, this._locale())
       : null
   );
 
@@ -412,8 +422,8 @@ export class RowCommentsSheet {
   private readonly _following = signal(false);
   private _focusDecided = false;
 
-  /** The lines whose chips the last render drew. */
-  private _chipsDrawn: readonly string[] = [];
+  /** The line of the chip that held focus just before the chips last changed. */
+  private _focusedChip: string | null = null;
 
   /**
    * Whether the person is at the newest comment. A plain field, as in
@@ -444,18 +454,35 @@ export class RowCommentsSheet {
       untracked(() => this._absorb(live));
     });
 
+    // Which chip holds focus, read when the chips change and before the render
+    // removes any: a component's effect runs ahead of its template.
+    effect(() => {
+      this.options();
+      this.choiceAsWords();
+      untracked(() => {
+        const active = this._host.nativeElement.ownerDocument.activeElement;
+        this._focusedChip =
+          active instanceof HTMLElement &&
+          this._host.nativeElement.contains(active)
+            ? active.getAttribute('data-chip-line')
+            : null;
+      });
+    });
+
     // A chip that went while it held focus takes the focus with it, and the
     // page would get it. Focus goes to the chip that takes the tab, else to the
-    // panel, and never to the field: typing is the person's to start.
+    // panel, and never to the field: typing is the person's to start. A chip
+    // that went without the focus moves nothing, so a person whose focus is on
+    // nothing after a tap on a comment's words keeps it there.
     afterRenderEffect(() => {
       const drawn = this.choiceAsWords()
         ? []
         : this.options().map((meta) => meta.lineId);
-      const went = this._chipsDrawn.some((lineId) => !drawn.includes(lineId));
-      this._chipsDrawn = drawn;
-      if (!went) {
+      const focused = this._focusedChip;
+      if (focused === null || drawn.includes(focused)) {
         return;
       }
+      this._focusedChip = null;
       const doc = this._host.nativeElement.ownerDocument;
       const active = doc.activeElement;
       if (
@@ -531,7 +558,10 @@ export class RowCommentsSheet {
         return;
       }
       this._focusDecided = true;
-      if (untracked(this.blockedHint) === null) {
+      if (
+        untracked(this.options).length === 0 ||
+        untracked(this.chosen) !== null
+      ) {
         return;
       }
       setTimeout(() => {
@@ -635,7 +665,9 @@ export class RowCommentsSheet {
   async sendVoice(recording: RecordedAudio): Promise<void> {
     const lineId = this.chosen();
     if (lineId === null) {
-      this._composer()?.reportError('list.error.failed');
+      // Never sent anywhere by itself: the recording stays in the composer, and
+      // Send again sends it once a list is chosen.
+      this._composer()?.reportError(this._blockedKey());
       return;
     }
     this.sending.set(true);
@@ -857,7 +889,26 @@ export class RowCommentsSheet {
     }
   }
 
-  /** A comment the reader sent: into its group, which is scrolled to it. */
+  /** Why Send is off with no list chosen, as a key. */
+  private _blockedKey(): string {
+    return this.options().length > 0
+      ? 'basket.rowComments.chooseFirst'
+      : 'list.comments.readOnly';
+  }
+
+  /**
+   * A comment the reader sent: into its group, and into view.
+   *
+   * The sent comment is shown, which wins over staying at the end. A person at
+   * the newest first goes to the end, then the comment is brought into view, and
+   * where that leaves the view decides whether the sheet still follows: a
+   * comment in the last group, or one shown with the end still in view, keeps
+   * it following; one in an upper group that moves the view away from the end
+   * stops it, as a scroll up would. Decided here and not by the scroll event a
+   * browser fires a frame later, so a comment that lands before that event,
+   * the sender's own one on the socket included, never pulls the view back to
+   * the end over the comment just sent.
+   */
   private _landed(comment: Comment): void {
     // The same upsert `comment.added` makes, since the comment arrives twice.
     this._lines.addComment(comment);
@@ -869,9 +920,17 @@ export class RowCommentsSheet {
     }
     afterNextRender(
       () => {
+        if (this._left) {
+          return;
+        }
+        const body = this._shell().body().nativeElement;
+        if (this._atNewest) {
+          body.scrollTop = body.scrollHeight;
+        }
         this._host.nativeElement
           .querySelector<HTMLElement>(`[data-comment-id="${comment.id}"]`)
           ?.scrollIntoView?.({ block: 'nearest' });
+        this.trackPosition();
       },
       { injector: this._injector }
     );

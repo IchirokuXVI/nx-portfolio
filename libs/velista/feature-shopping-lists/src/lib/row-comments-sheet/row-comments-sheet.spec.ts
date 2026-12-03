@@ -35,6 +35,7 @@ import {
   provideVelistaTesting,
   SheetNavigation,
   type AudioCaptureI,
+  type AudioCaptureSession,
 } from '@portfolio/velista/platform';
 import { of } from 'rxjs';
 import { RowCommentsSheet } from './row-comments-sheet';
@@ -168,6 +169,8 @@ interface World {
   readonly failFirstOnce?: readonly string[];
   /** What a voice comment's upload does; it fails unless the world says so. */
   readonly voice?: (lineId: string) => Promise<Comment>;
+  /** A microphone that records; none unless the world says so. */
+  readonly capture?: AudioCaptureI;
   /** The pages of each line, by line id: the first, then each by its cursor. */
   readonly pages?: Readonly<
     Record<string, Readonly<Record<string, Page<Comment>>>>
@@ -267,10 +270,12 @@ async function render(world: World = {}) {
       provideFakeOperatorSettingsStore(fakeOperatorSettingsStore()),
       {
         provide: AUDIO_CAPTURE,
-        useValue: {
-          supported: () => false,
-          open: () => Promise.reject(new Error('no microphone')),
-        } satisfies AudioCaptureI,
+        useValue:
+          world.capture ??
+          ({
+            supported: () => false,
+            open: () => Promise.reject(new Error('no microphone')),
+          } satisfies AudioCaptureI),
       },
       { provide: BasketStore, useValue: store },
       {
@@ -418,6 +423,35 @@ function fakeScroll(
       metrics.scrollTop = value;
     },
   });
+}
+
+/** A microphone that records and hands back a few bytes on stop. */
+function workingCapture(): AudioCaptureI {
+  const session: AudioCaptureSession = {
+    pause: jest.fn(),
+    resume: jest.fn(),
+    stop: jest
+      .fn()
+      .mockResolvedValue(new Blob(['audio'], { type: 'audio/webm' })),
+    close: jest.fn(),
+  };
+  return { supported: () => true, open: () => Promise.resolve(session) };
+}
+
+function field(
+  fixture: ComponentFixture<RowCommentsSheet>
+): HTMLTextAreaElement | null {
+  return html(fixture).querySelector<HTMLTextAreaElement>(
+    'lib-comment-composer textarea'
+  );
+}
+
+function composerHint(
+  fixture: ComponentFixture<RowCommentsSheet>
+): string | undefined {
+  return html(fixture)
+    .querySelector('lib-comment-composer .hint')
+    ?.textContent?.trim();
 }
 
 function type(fixture: ComponentFixture<RowCommentsSheet>, text: string) {
@@ -661,10 +695,6 @@ describe('RowCommentsSheet', () => {
   });
 
   describe('a comment goes only to the list the person chose', () => {
-    const field = (fixture: ComponentFixture<RowCommentsSheet>) =>
-      html(fixture).querySelector<HTMLTextAreaElement>(
-        'lib-comment-composer textarea'
-      );
     const hint = (fixture: ComponentFixture<RowCommentsSheet>) =>
       html(fixture).querySelector('lib-comment-composer .hint');
 
@@ -798,7 +828,8 @@ describe('RowCommentsSheet', () => {
       chip(fixture, 'Office').click();
       fixture.detectChanges();
 
-      // The row holds only a list the reader reads: no chip, no composer.
+      // The row holds only a list the reader reads: no chip, and the composer
+      // stays, blocked, with the read only sentence as its hint.
       store.rows.set([row([CLUB])]);
       await settle(fixture);
 
@@ -806,6 +837,208 @@ describe('RowCommentsSheet', () => {
       expect(document.activeElement).toBe(
         html(fixture).querySelector('[role="dialog"]')
       );
+      expect(sendButton(fixture).getAttribute('aria-disabled')).toBe('true');
+      expect(composerHint(fixture)).toContain('list.comments.readOnly');
+    });
+
+    it('leaves focus on nothing when a chip goes that never held it', async () => {
+      const { fixture, store } = await render({
+        entries: [WEEKLY, OFFICE, HOUSE],
+      });
+      chip(fixture, 'Office').click();
+      fixture.detectChanges();
+      // A tap on a comment's words on a phone: focus is on nothing.
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(document.activeElement).toBe(document.body);
+
+      store.rows.set([row([WEEKLY, HOUSE])]);
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('keeps a chosen list it chose by itself when a second list joins, as a checked chip', async () => {
+      const { fixture, store, sent } = await render();
+
+      store.rows.set([row([WEEKLY, OFFICE])]);
+      await settle(fixture);
+
+      expect(html(fixture).querySelector('.chosen-list')).toBeNull();
+      expect(
+        chips(fixture).map((one) => [
+          one.textContent?.trim(),
+          one.getAttribute('aria-checked'),
+          one.getAttribute('tabindex'),
+        ])
+      ).toEqual([
+        ['Weekly shop', 'true', '0'],
+        ['Office', 'false', '-1'],
+      ]);
+      expect(sendButton(fixture).hasAttribute('aria-disabled')).toBe(false);
+      type(fixture, 'Two packs');
+      sendButton(fixture).click();
+      await settle(fixture);
+      expect(sent).toEqual([{ lineId: 'ln-weekly', body: 'Two packs' }]);
+    });
+
+    it('says "Choose a list first" for a recording with nothing chosen, and sends nothing', async () => {
+      const voiced: string[] = [];
+      const { fixture } = await render({
+        entries: [WEEKLY, OFFICE],
+        voice: async (lineId) => {
+          voiced.push(lineId);
+          return comment('v-new', lineId, 0);
+        },
+      });
+
+      await fixture.componentInstance.sendVoice({
+        blob: new Blob(['audio'], { type: 'audio/webm' }),
+        mimeType: 'audio/webm',
+        durationSeconds: 3,
+      });
+      await settle(fixture);
+
+      expect(voiced).toEqual([]);
+      expect(
+        html(fixture).querySelector('lib-comment-composer .error')?.textContent
+      ).toContain('basket.rowComments.chooseFirst');
+    });
+
+    it('keeps a recording when the chosen list goes during it, and sends it after a chip press', async () => {
+      const voiced: string[] = [];
+      const { fixture, store } = await render({
+        entries: [WEEKLY, OFFICE],
+        capture: workingCapture(),
+        voice: async (lineId) => {
+          voiced.push(lineId);
+          return {
+            ...comment('v-new', lineId, 0),
+            authorUserId: 'u-me',
+            body: 'Bring two',
+          };
+        },
+      });
+      chip(fixture, 'Office').click();
+      fixture.detectChanges();
+      sendButton(fixture).click();
+      await settle(fixture);
+      expect(
+        html(fixture).querySelector('lib-comment-composer .stop')
+      ).not.toBe(null);
+
+      store.rows.set([row([WEEKLY])]);
+      await settle(fixture);
+
+      const stop = html(fixture).querySelector<HTMLButtonElement>(
+        'lib-comment-composer .stop'
+      );
+      expect(stop).not.toBeNull();
+      stop?.click();
+      await settle(fixture);
+
+      expect(voiced).toEqual([]);
+      const error = html(fixture).querySelector('lib-comment-composer .error');
+      expect(error?.textContent).toContain('basket.rowComments.chooseFirst');
+      const again = html(fixture).querySelector<HTMLButtonElement>(
+        'lib-comment-composer .retry'
+      );
+      expect(again).not.toBeNull();
+
+      chip(fixture, 'Weekly shop').click();
+      fixture.detectChanges();
+      again?.click();
+      await settle(fixture);
+
+      expect(voiced).toEqual(['ln-weekly']);
+      expect(bodiesIn(group(fixture, 'Weekly shop')).at(-1)).toBe('Bring two');
+    });
+  });
+
+  describe('keeps the composer and its draft while the sheet lives', () => {
+    it('keeps the words when the only list to comment on goes and comes back', async () => {
+      const { fixture, store, sent } = await render({
+        entries: [WEEKLY, CLUB],
+      });
+      type(fixture, 'Bring the green ones');
+
+      store.rows.set([row([CLUB])]);
+      await settle(fixture);
+
+      expect(field(fixture)?.value).toBe('Bring the green ones');
+      expect(sendButton(fixture).getAttribute('aria-disabled')).toBe('true');
+      expect(composerHint(fixture)).toContain('list.comments.readOnly');
+      sendButton(fixture).click();
+      await settle(fixture);
+      await fixture.componentInstance.send('Bring the green ones');
+      expect(sent).toEqual([]);
+
+      store.rows.set([row([WEEKLY, CLUB])]);
+      await settle(fixture);
+
+      expect(field(fixture)?.value).toBe('Bring the green ones');
+      // It went, so it is never chosen by itself again.
+      expect(chip(fixture, 'Weekly shop').getAttribute('aria-checked')).toBe(
+        'false'
+      );
+      chip(fixture, 'Weekly shop').click();
+      fixture.detectChanges();
+      sendButton(fixture).click();
+      await settle(fixture);
+      expect(sent).toEqual([
+        { lineId: 'ln-weekly', body: 'Bring the green ones' },
+      ]);
+    });
+
+    it('keeps the words when the reader loses the right to comment and regains it', async () => {
+      const { fixture, store, sent } = await render({
+        entries: [WEEKLY, CLUB],
+      });
+      type(fixture, 'Any brand');
+
+      store.rows.set([row([{ ...WEEKLY, canWrite: false }, CLUB])]);
+      await settle(fixture);
+
+      expect(field(fixture)?.value).toBe('Any brand');
+      expect(sendButton(fixture).getAttribute('aria-disabled')).toBe('true');
+      expect(html(fixture).querySelector('.read-only')).toBeNull();
+      expect(composerHint(fixture)).toContain('list.comments.readOnly');
+
+      store.rows.set([row([WEEKLY, CLUB])]);
+      await settle(fixture);
+
+      expect(field(fixture)?.value).toBe('Any brand');
+      sendButton(fixture).click();
+      await settle(fixture);
+      expect(sent).toEqual([]);
+    });
+
+    it('keeps the stop control of a recording when the only list to comment on goes', async () => {
+      const voiced: string[] = [];
+      const { fixture, store } = await render({
+        entries: [WEEKLY, CLUB],
+        capture: workingCapture(),
+        voice: async (lineId) => {
+          voiced.push(lineId);
+          return comment('v-new', lineId, 0);
+        },
+      });
+      sendButton(fixture).click();
+      await settle(fixture);
+
+      store.rows.set([row([CLUB])]);
+      await settle(fixture);
+
+      const stop = html(fixture).querySelector<HTMLButtonElement>(
+        'lib-comment-composer .stop'
+      );
+      expect(stop).not.toBeNull();
+      stop?.click();
+      await settle(fixture);
+
+      expect(voiced).toEqual([]);
+      expect(
+        html(fixture).querySelector('lib-comment-composer .error')?.textContent
+      ).toContain('list.comments.readOnly');
     });
   });
 
@@ -890,6 +1123,133 @@ describe('RowCommentsSheet', () => {
       await settle(fixture);
 
       expect(body.scrollTop).toBe(100);
+    });
+
+    it('leaves a person who scrolled up where they were when only a count changes', async () => {
+      const { fixture, store } = await render({ entries: [WEEKLY, OFFICE] });
+      const body = scroller(fixture);
+      fakeScroll(body, {
+        scrollHeight: 1000,
+        clientHeight: 200,
+        scrollTop: 100,
+      });
+      body.dispatchEvent(new Event('scroll'));
+
+      store.rows.set([row([{ ...WEEKLY, commentCount: 5 }, OFFICE])]);
+      await settle(fixture);
+
+      expect(headings(fixture)[0]).toBe('Weekly shop · 5');
+      expect(body.scrollTop).toBe(100);
+    });
+
+    describe('after a send', () => {
+      /** Where `scrollIntoView` puts the view, by comment id; unnamed ones stay. */
+      let intoView: Record<string, number> = {};
+      let metrics: {
+        scrollHeight: number;
+        clientHeight: number;
+        scrollTop: number;
+      };
+
+      beforeEach(() => {
+        intoView = {};
+        // jsdom has no `scrollIntoView`. A browser fires its scroll event a frame
+        // later, so this one fires none, as the sheet must not wait for it.
+        Element.prototype.scrollIntoView = function (this: Element) {
+          const id = this.getAttribute('data-comment-id');
+          if (id !== null && id in intoView) {
+            metrics.scrollTop = intoView[id];
+          }
+        };
+      });
+
+      afterEach(() => {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+      });
+
+      async function atNewestOf(world: World) {
+        const rendered = await render(world);
+        const body = scroller(rendered.fixture);
+        metrics = { scrollHeight: 1000, clientHeight: 200, scrollTop: 800 };
+        fakeScroll(body, metrics);
+        body.dispatchEvent(new Event('scroll'));
+        return { ...rendered, body };
+      }
+
+      function said(lineId: string, id: string, minute: number) {
+        return {
+          id,
+          lineId,
+          authorUserId: 'user-ana',
+          body: `said ${id}`,
+          createdAt: new Date(Date.UTC(2026, 11, 2, 12, minute)).toISOString(),
+        };
+      }
+
+      it('keeps following the newest comments after a send to the last group', async () => {
+        const { fixture, realtime, body } = await atNewestOf({
+          entries: [WEEKLY, OFFICE],
+        });
+        chip(fixture, 'Office').click();
+        fixture.detectChanges();
+        type(fixture, 'Any brand');
+        metrics.scrollHeight = 1060;
+        sendButton(fixture).click();
+        await settle(fixture);
+        expect(body.scrollTop).toBe(1060);
+
+        metrics.scrollHeight = 1120;
+        realtime.emit('comment.added', said('ln-office', 'live-1', 5));
+        await settle(fixture);
+
+        expect(body.scrollTop).toBe(1120);
+      });
+
+      it('keeps following when the sent comment in an upper group is shown with the end still in view', async () => {
+        const { fixture, realtime, body } = await atNewestOf({
+          entries: [WEEKLY, OFFICE],
+        });
+        chip(fixture, 'Weekly shop').click();
+        fixture.detectChanges();
+        type(fixture, 'Any brand');
+        // Showing it moves the view by less than the slack: the end is in view.
+        intoView = { 'new-1': 780 };
+        sendButton(fixture).click();
+        await settle(fixture);
+        expect(body.scrollTop).toBe(780);
+
+        metrics.scrollHeight = 1100;
+        realtime.emit('comment.added', said('ln-office', 'live-1', 5));
+        await settle(fixture);
+
+        expect(body.scrollTop).toBe(1100);
+      });
+
+      it('shows the sent comment in an upper group and stops following when that leaves the end', async () => {
+        const { fixture, realtime, body } = await atNewestOf({
+          entries: [WEEKLY, OFFICE],
+        });
+        chip(fixture, 'Weekly shop').click();
+        fixture.detectChanges();
+        type(fixture, 'Any brand');
+        intoView = { 'new-1': 300 };
+        sendButton(fixture).click();
+        await settle(fixture);
+        expect(body.scrollTop).toBe(300);
+
+        // The sender's own comment comes back on the socket, then somebody
+        // says something in the last group. The sent comment stays in view.
+        realtime.emit('comment.added', {
+          ...said('ln-weekly', 'new-1', 0),
+          authorUserId: 'u-me',
+          body: 'Any brand',
+        });
+        await settle(fixture);
+        realtime.emit('comment.added', said('ln-office', 'live-1', 5));
+        await settle(fixture);
+
+        expect(body.scrollTop).toBe(300);
+      });
     });
 
     it('keeps what the person reads in place when earlier comments load above it', async () => {

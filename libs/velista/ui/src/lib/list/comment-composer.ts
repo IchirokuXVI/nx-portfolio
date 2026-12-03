@@ -165,9 +165,15 @@ type ComposerButton = 'record' | 'send';
         </button>
       </form>
 
-      @if (hint(); as said) {
-        <p [id]="hintId" class="hint">{{ said }}</p>
-      }
+      <!--
+        A polite region drawn empty, so a hint that appears later is said where
+        the person is typing. A composer that never gets a hint says nothing.
+      -->
+      <div aria-live="polite" role="status">
+        @if (hint(); as said) {
+          <p [id]="hintId" class="hint">{{ said }}</p>
+        }
+      </div>
     }
 
     @if (errorKey(); as key) {

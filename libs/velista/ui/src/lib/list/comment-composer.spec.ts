@@ -427,6 +427,25 @@ describe('CommentComposer', () => {
       expect(action(fixture).disabled).toBe(false);
     });
 
+    it('says a hint that appears in a polite region that was there, empty, before it', async () => {
+      const fixture = await render();
+
+      // Drawn with no hint, so a composer that never gets one announces nothing.
+      const region =
+        host(fixture).querySelector<HTMLElement>('[role="status"]');
+      expect(region).not.toBeNull();
+      expect(region?.getAttribute('aria-live')).toBe('polite');
+      expect(region?.textContent?.trim()).toBe('');
+
+      fixture.componentRef.setInput('blockedHint', 'Choose a list first');
+      fixture.detectChanges();
+
+      expect(host(fixture).querySelector('[role="status"]')).toBe(region);
+      expect(region?.querySelector('.hint')?.textContent?.trim()).toBe(
+        'Choose a list first'
+      );
+    });
+
     it('ignores a press on an empty field, and starts no recording', async () => {
       const open = jest.fn(fakeCapture().open);
       const fixture = await render(fakeCapture({ open }));
