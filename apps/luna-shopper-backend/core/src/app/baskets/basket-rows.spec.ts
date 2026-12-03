@@ -32,6 +32,8 @@ import {
   type BasketFacts,
   type BasketSettlementFact,
   type BasketSkipFact,
+  type EntryContext,
+  type EntryReader,
 } from './basket-rows';
 import { NO_PICKS, type BasketPicks } from './line-dedup';
 
@@ -1366,6 +1368,121 @@ describe('what a patch and an entry both state (plan 0204)', () => {
       listId: only.listId,
       // A read with no reader counts no comments (plan 0281).
       commentCount: null,
+      // Every reader is told the chain, and a read with no reader may choose
+      // none (plan 0283).
+      preferredSupermarketId: null,
+      canChooseSupermarket: false,
+    });
+  });
+
+  describe('the supermarket of an entry (plan 0283)', () => {
+    const reader = (
+      granted: ListPermission[],
+      overrides: Partial<EntryReader> = {}
+    ): EntryReader => ({
+      readableListIds: new Set(['list-a']),
+      commentCounts: new Map(),
+      permissions: new Map([['list-a', new Set(granted)]]),
+      autoApproveListIds: new Set(),
+      open: true,
+      ...overrides,
+    });
+    const served = (entryReader: EntryReader | undefined): EntryContext => ({
+      ...OPEN_CONTEXT,
+      servedListIds: new Set(['list-a']),
+      reader: entryReader,
+    });
+    const line = (approvalStatus: LineApprovalStatus) =>
+      entry({
+        listId: 'list-a',
+        approvalStatus,
+        preferredSupermarketId: 'chain-1',
+      });
+
+    it('tells every reader the chain, a guest included', () => {
+      const view = toEntryView(line(LineApprovalStatus.APPROVED), {
+        ...OPEN_CONTEXT,
+        servedListIds: new Set<string>(),
+      });
+
+      expect(view.preferredSupermarketId).toBe('chain-1');
+      expect(view.canChooseSupermarket).toBe(false);
+    });
+
+    it('lets a writer choose on a pending line', () => {
+      const view = toEntryView(
+        line(LineApprovalStatus.PENDING),
+        served(reader([ListPermission.READ, ListPermission.WRITE]))
+      );
+
+      expect(view.canChooseSupermarket).toBe(true);
+    });
+
+    it('refuses a plain writer an approved line, where an edit reopens it', () => {
+      const view = toEntryView(
+        line(LineApprovalStatus.APPROVED),
+        served(reader([ListPermission.READ, ListPermission.WRITE]))
+      );
+
+      expect(view.canChooseSupermarket).toBe(false);
+    });
+
+    it('lets a writer choose on an approved line of a list that approves by itself', () => {
+      const view = toEntryView(
+        line(LineApprovalStatus.APPROVED),
+        served(
+          reader([ListPermission.READ, ListPermission.WRITE], {
+            autoApproveListIds: new Set(['list-a']),
+          })
+        )
+      );
+
+      expect(view.canChooseSupermarket).toBe(true);
+    });
+
+    it('lets a decider or a manager choose on an approved line', () => {
+      for (const extra of [ListPermission.DECIDE, ListPermission.MANAGE]) {
+        const view = toEntryView(
+          line(LineApprovalStatus.APPROVED),
+          served(reader([ListPermission.READ, ListPermission.WRITE, extra]))
+        );
+
+        expect(view.canChooseSupermarket).toBe(true);
+      }
+    });
+
+    it('never offers a choice on a rejected line', () => {
+      const view = toEntryView(
+        line(LineApprovalStatus.REJECTED),
+        served(
+          reader(
+            [ListPermission.READ, ListPermission.WRITE, ListPermission.MANAGE],
+            { autoApproveListIds: new Set(['list-a']) }
+          )
+        )
+      );
+
+      expect(view.canChooseSupermarket).toBe(false);
+    });
+
+    it('offers no choice on a basket that is not open', () => {
+      const view = toEntryView(
+        line(LineApprovalStatus.PENDING),
+        served(
+          reader([ListPermission.READ, ListPermission.WRITE], { open: false })
+        )
+      );
+
+      expect(view.canChooseSupermarket).toBe(false);
+    });
+
+    it('offers no choice on a list that is not served', () => {
+      const view = toEntryView(line(LineApprovalStatus.PENDING), {
+        ...served(reader([ListPermission.READ, ListPermission.WRITE])),
+        servedListIds: new Set<string>(),
+      });
+
+      expect(view.canChooseSupermarket).toBe(false);
     });
   });
 

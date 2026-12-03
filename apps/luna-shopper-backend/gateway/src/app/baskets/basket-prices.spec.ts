@@ -123,6 +123,8 @@ const row = (
       tripItemId: null,
       demandEditable: true,
       commentCount: null,
+      preferredSupermarketId: null,
+      canChooseSupermarket: false,
     },
   ],
   usual: null,

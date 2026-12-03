@@ -33,6 +33,7 @@ import { BasketReadService } from './basket-read.service';
 import { BasketRevertService } from './basket-revert.service';
 import { BasketRowRenameService } from './basket-row-rename.service';
 import { BasketRowResolver } from './basket-row-resolver';
+import { BasketRowSupermarketService } from './basket-row-supermarket.service';
 import { BasketSettleService } from './basket-settle.service';
 import { BasketSharingController } from './basket-sharing.controller';
 import { BasketSharingService } from './basket-sharing.service';
@@ -147,6 +148,9 @@ import { LineClaimModule } from './line-claim.module';
     BasketCountExtraService,
     BasketLineAddService,
     BasketRowRenameService,
+    // The preferred supermarket of a row's lines, set from the basket without
+    // reopening any approval (plan 0283).
+    BasketRowSupermarketService,
     // The product of basket lines, changed from the basket (plan 0202). It
     // rewrites the buys of the trip, and writes the line when the change is
     // kept.

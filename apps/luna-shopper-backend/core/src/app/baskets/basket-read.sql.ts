@@ -167,6 +167,7 @@ export function coveredLinesSql(narrow: CoveredLineNarrowing): string {
     ll.version AS "version",
     ll."itemSetHash" AS "itemSetHash",
     ll."favoriteItemId" AS "favoriteItemId",
+    ll."preferredSupermarketId" AS "preferredSupermarketId",
     ll."approvalStatus" AS "approvalStatus",
     ll."createdAt" AS "createdAt"
   FROM "list_lines" ll
@@ -258,6 +259,7 @@ export const FROZEN_LINES_SQL = `
     ll.version AS "version",
     ll."itemSetHash" AS "itemSetHash",
     ll."favoriteItemId" AS "favoriteItemId",
+    ll."preferredSupermarketId" AS "preferredSupermarketId",
     ll."approvalStatus" AS "approvalStatus",
     ll."createdAt" AS "createdAt"
   FROM "basket_trip_rows" r
@@ -287,6 +289,11 @@ export interface CoveredLineRow {
   itemSetHash: string | null;
   /** The favourite of the line (plan 0199), which a basket row follows (0201). */
   favoriteItemId: string | null;
+  /**
+   * The chain the line prefers (velista 0135), or null for any (plan 0283).
+   * Optional, because a statement written before the column answers none.
+   */
+  preferredSupermarketId?: string | null;
   approvalStatus: LineApprovalStatus;
   createdAt: Date;
 }
@@ -710,7 +717,8 @@ export const BASKET_LIST_REFS_SQL = `
   SELECT sl.id AS "listId",
          sl.name AS "name",
          sl."zoneId" AS "zoneId",
-         z.name AS "zoneName"
+         z.name AS "zoneName",
+         sl."autoApproveLines" AS "autoApproveLines"
   FROM "shopping_lists" sl
   JOIN "zones" z ON z.id = sl."zoneId"
   WHERE sl.id = ANY($1::uuid[])
@@ -760,4 +768,9 @@ export interface BasketListRefRow {
   name: string;
   zoneId: string;
   zoneName: string;
+  /**
+   * Whether the list approves its lines by itself, which decides whether an
+   * edit reopens approval (plan 0283). Read here and never put on the wire.
+   */
+  autoApproveLines: boolean;
 }
