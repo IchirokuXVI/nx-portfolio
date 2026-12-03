@@ -1268,6 +1268,10 @@ export class BasketRow {
     readonly before: string;
     readonly chain: ChainLogoView | null;
     readonly after: string;
+    /** Whether the chain's name is drawn beside its logo; false draws the logo alone. */
+    readonly named: boolean;
+    /** What the line says, for its accessible name. */
+    readonly said: string;
     readonly marks: string;
     readonly choosable: boolean;
     readonly opens: boolean;
@@ -1289,16 +1293,33 @@ export class BasketRow {
       price.source === 'shop' &&
       (mark?.kind === 'unlisted' || mark?.kind === 'noPriceHere')
     ) {
+      // The shop's chain logo and the words, with no chain name drawn (target
+      // state 6); the accessible name says the chain in a sentence.
+      const chain = this.shopChain();
+      const words = this._translator.t(
+        mark.kind === 'noPriceHere'
+          ? 'basket.row.noPriceHere'
+          : 'basket.row.notSoldHere',
+        undefined,
+        locale
+      );
       return {
         before: '',
-        chain: this.shopChain(),
-        after: this._translator.t(
-          mark.kind === 'noPriceHere'
-            ? 'basket.row.noPriceHere'
-            : 'basket.row.notSoldHere',
-          undefined,
-          locale
-        ),
+        chain,
+        after: words,
+        named: false,
+        said:
+          chain === null
+            ? words
+            : this._translator.t(
+                'basket.defaultRow.hereAt',
+                undefined,
+                locale,
+                {
+                  words,
+                  chain: chain.name,
+                }
+              ),
         marks,
         choosable,
         opens,
@@ -1313,15 +1334,19 @@ export class BasketRow {
       if (price.source === 'preferred' && chain !== null) {
         return {
           ...this._around('basket.defaultRow.noPriceAt', {}, chain),
+          named: true,
           marks,
           choosable,
           opens,
         };
       }
+      const none = this._translator.t('list.row.noPrice', undefined, locale);
       return {
-        before: this._translator.t('list.row.noPrice', undefined, locale),
+        before: none,
         chain: null,
         after: '',
+        named: true,
+        said: none,
         marks,
         choosable,
         opens,
@@ -1333,10 +1358,20 @@ export class BasketRow {
     const shown =
       unit === null ? amount : `${amount} · ${priceWordsText(unit)}`;
     if (chain === null) {
-      return { before: shown, chain: null, after: '', marks, choosable, opens };
+      return {
+        before: shown,
+        chain: null,
+        after: '',
+        named: true,
+        said: shown,
+        marks,
+        choosable,
+        opens,
+      };
     }
     return {
       ...this._around('catalog.row.priceAt', { price: shown }, chain),
+      named: true,
       marks,
       choosable,
       opens,
@@ -1348,19 +1383,25 @@ export class BasketRow {
     key: string,
     args: Record<string, unknown>,
     chain: ChainLogoView
-  ): { before: string; chain: ChainLogoView; after: string } {
+  ): { before: string; chain: ChainLogoView; after: string; said: string } {
     const marker = '\u0000';
-    const said = this._translator.t(key, undefined, this._locale(), {
+    const locale = this._locale();
+    const said = this._translator.t(key, undefined, locale, {
       ...args,
       chain: marker,
     });
+    const whole = this._translator.t(key, undefined, locale, {
+      ...args,
+      chain: chain.name,
+    });
     const at = said.indexOf(marker);
     return at < 0
-      ? { before: said, chain, after: '' }
+      ? { before: said, chain, after: '', said: whole }
       : {
           before: said.slice(0, at),
           chain,
           after: said.slice(at + marker.length),
+          said: whole,
         };
   }
 
@@ -1399,10 +1440,9 @@ export class BasketRow {
       return '';
     }
     const locale = this._locale();
-    const said = `${line.before}${line.chain?.name ?? ''}${line.after}`.trim();
     return [
       this._translator.t('basket.defaultRow.priceLabel', undefined, locale, {
-        price: said,
+        price: line.said,
       }),
       line.marks,
       this._translator.t('catalog.product.pricesTitle', undefined, locale),
@@ -1621,7 +1661,8 @@ export class BasketRow {
     if (actors.size > 1) {
       return this._translator.t('basket.defaultRow.others', undefined, locale);
     }
-    const id = this._actor() ?? row.touchedBy;
+    const [only] = actors;
+    const id = only ?? this._actor() ?? row.touchedBy;
     const name =
       id === null
         ? ''
@@ -1657,7 +1698,7 @@ export class BasketRow {
             ? ('revert' as const)
             : ('open' as const),
         label: fixed
-          ? t('basket.defaultRow.bought')
+          ? t(STATES_ON_STATUS.bought)
           : mine
             ? t('basket.defaultRow.boughtMine')
             : t('basket.defaultRow.boughtBy', { who: this._who() }),
@@ -1670,10 +1711,12 @@ export class BasketRow {
         pressed: fixed ? null : ('mixed' as const),
         filled: false,
         press: fixed ? ('none' as const) : ('settle' as const),
-        label: t('basket.defaultRow.boughtPart', {
-          bought: entry.bought,
-          asked: entry.asked,
-        }),
+        label: fixed
+          ? t(STATES_ON_STATUS.partly)
+          : t('basket.defaultRow.boughtPart', {
+              bought: entry.bought,
+              asked: entry.asked,
+            }),
       };
     }
     return {
@@ -1681,7 +1724,7 @@ export class BasketRow {
       pressed: fixed ? null : ('false' as const),
       filled: false,
       press: fixed ? ('none' as const) : ('settle' as const),
-      label: t('basket.defaultRow.bought'),
+      label: fixed ? t(STATES_ON_STATUS.wanted) : t('basket.defaultRow.bought'),
     };
   });
 
@@ -1707,7 +1750,7 @@ export class BasketRow {
             ? ('revert' as const)
             : ('open' as const),
         label: fixed
-          ? t('basket.settle.none')
+          ? t(STATES_ON_STATUS.unavailable)
           : mine
             ? t('basket.defaultRow.none')
             : t('basket.defaultRow.noneBy', { who: this._who() }),
@@ -1721,7 +1764,7 @@ export class BasketRow {
         off: false,
         press: fixed ? ('none' as const) : ('unskip' as const),
         label: fixed
-          ? t('basket.skip.action')
+          ? t('basket.defaultRow.skippedState')
           : t('basket.defaultRow.notTodayOn'),
       };
     }
@@ -1740,6 +1783,12 @@ export class BasketRow {
         ),
       };
     }
+    // Over my buy only when the whole row has nothing left: under a list heading
+    // the entry can be done while another list still asks, and backend `0282`
+    // refuses `bought` on such a row. There an ordinary skip skips only what is
+    // left (question O2).
+    const overMyBuy =
+      state === 'DONE' && this.row().left === 0 && this.boughtByMe();
     return {
       kind: 'skip' as const,
       pressed: fixed ? null : ('false' as const),
@@ -1747,10 +1796,14 @@ export class BasketRow {
       off: false,
       press: fixed
         ? ('none' as const)
-        : state === 'DONE'
+        : overMyBuy
           ? ('skipOverBuy' as const)
           : ('skip' as const),
-      label: t('basket.defaultRow.notToday'),
+      // On a finished trip the part is a statement, named by state as the
+      // compact row's static glyph is, and never as an act it cannot do.
+      label: fixed
+        ? t('basket.defaultRow.notSkippedState')
+        : t('basket.defaultRow.notToday'),
     };
   });
 
@@ -1849,7 +1902,7 @@ export class BasketRow {
   }
 
   protected onComments(): void {
-    if (this.guest()) {
+    if (this.guest() || this.busy()) {
       return;
     }
     this.openComments.emit();

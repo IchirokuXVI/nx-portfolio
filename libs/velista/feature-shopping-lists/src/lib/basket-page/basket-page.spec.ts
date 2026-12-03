@@ -182,7 +182,11 @@ interface FakeStore {
    * Writable, because what a spec is asserting is that the page **says** it: the
    * sheet that composed it is gone by then, so a spec stands in for it.
    */
-  readonly handedOver: WritableSignal<{ text: string; seq: number } | null>;
+  readonly handedOver: WritableSignal<{
+    text: string;
+    seq: number;
+    notice?: { rowKey: string; key: string };
+  } | null>;
   readonly handOver: jest.Mock;
   /** Whether an add is out, which the composer's button waits on. */
   readonly adding: WritableSignal<boolean>;
@@ -547,7 +551,11 @@ async function render(options: Options = {}): Promise<{
       new Map((options.served ?? []).map((held) => [held.listId, held]))
     ),
     progress: signal(options.progress ?? { done: 0, unavailable: 0, total: 0 }),
-    handedOver: signal<{ text: string; seq: number } | null>(null),
+    handedOver: signal<{
+      text: string;
+      seq: number;
+      notice?: { rowKey: string; key: string };
+    } | null>(null),
     handOver: jest.fn(),
     adding: signal(false),
     // An add answers the line it made or raised, which the store folds into the
@@ -6819,6 +6827,26 @@ describe('BasketPage: the default row (velista 0211, specs 9 and 14)', () => {
     expect(
       query(fixture, 'lib-basket-row .line-notice')?.textContent
     ).toContain('basket.defaultRow.skippedOverBuy');
+  });
+
+  it('draws the sheet’s They had none over my buy under the row, and says it', async () => {
+    // Velista `0211`, target state 9: the notice says it, as Not today over a
+    // buy does, and the page's live region says it too.
+    const { fixture, store } = await render({ lines: [boughtByMe()] });
+
+    store.handedOver.set({
+      text: 'Your buy was taken back. They had none',
+      seq: 1,
+      notice: { rowKey: 'row-Milk', key: 'basket.defaultRow.noneOverBuy' },
+    });
+    fixture.detectChanges();
+
+    expect(
+      query(fixture, 'lib-basket-row .line-notice')?.textContent
+    ).toContain('basket.defaultRow.noneOverBuy');
+    expect(query(fixture, '.said')?.textContent).toContain(
+      'Your buy was taken back. They had none'
+    );
   });
 
   it('says the stale sentence when the numbers moved', async () => {

@@ -262,6 +262,11 @@ export function basketErrorKey(
       // and is stepped there.
       return 'basket.entries.buyAlreadyInRow';
 
+    case 'basket_row_bought_by_other':
+      // They had none or Not today over a buy, refused because somebody else
+      // bought some of the row meanwhile (backend `0282`). Nothing moved.
+      return 'basket.defaultRow.boughtByOther';
+
     case 'basket_row_has_no_product':
       return 'basket.entries.buyNoProduct';
 

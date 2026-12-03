@@ -606,7 +606,7 @@
 
       <button
         (click)="onComments()"
-        [attr.aria-disabled]="guest() ? 'true' : null"
+        [attr.aria-disabled]="guest() || busy() ? 'true' : null"
         [attr.aria-label]="commentsLabel()"
         [class.is-off]="guest()"
         class="part part-comments"
@@ -643,7 +643,9 @@
     >{{ line.before }}
     @if (line.chain; as chain) {
       <lib-chain-logo [logo]="chain" class="price-logo" size="2xs" />
-      <span class="price-chain">{{ chain.name }}</span>
+      @if (line.named) {
+        <span class="price-chain">{{ chain.name }}</span>
+      }
     }
     {{ line.after }}</span
   >

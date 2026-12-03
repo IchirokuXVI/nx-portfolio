@@ -61,6 +61,7 @@ import {
 import {
   formatAmount,
   formatMoney,
+  ListSearchNavigation,
   productPagePath,
   quantityRuns,
   rowKeyOf,
@@ -1685,11 +1686,11 @@ export class SettleSheet {
 
   // --- Velista `0211`, target state 9 ----------------------------------------
 
-  /**
-   * Optional, so a sheet mounted without the catalog's group reads (a spec, a
-   * host that never priced groups) draws no Change product rather than failing.
-   */
-  private readonly _groupMembers = inject(GroupMembers, { optional: true });
+  /** The catalog's group reads, for whether Change product is drawn. */
+  private readonly _groupMembers = inject(GroupMembers);
+
+  /** The search kept open under the sheet, which Change product carries. */
+  private readonly _search = inject(ListSearchNavigation);
 
   /**
    * Whether They had none is drawn over the person's own buy (backend `0282`):
@@ -1720,11 +1721,8 @@ export class SettleSheet {
       return;
     }
     const shop = this._view.shop();
-    const said = this._translator.t(
-      'basket.defaultRow.noneOverBuy',
-      undefined,
-      this._locale()
-    );
+    const key = 'basket.defaultRow.noneOverBuy';
+    const said = this._translator.t(key, undefined, this._locale());
     await this._run(async () => {
       const result = await this._store.settle(this._rowKey, {
         outcome: 'NOT_AVAILABLE',
@@ -1733,7 +1731,9 @@ export class SettleSheet {
         ...(shop === null ? {} : { supermarketLocationId: shop }),
       });
       if (result !== null) {
-        this._store.handOver(said);
+        // Said in the page's live region and drawn under the row, as the bar's
+        // Not today over a buy is (target state 9).
+        this._store.handOver(said, { rowKey: row.rowKey, key });
       }
       return result;
     });
@@ -1752,13 +1752,12 @@ export class SettleSheet {
     if (row === null || product === null || groupId === null) {
       return false;
     }
-    const members = this._groupMembers?.membersOf(
+    const members = this._groupMembers.membersOf(
       groupId,
       basketGroupScope(this._store.basket()?.scopes)
     );
     return (
       members !== null &&
-      members !== undefined &&
       cheaperForLineInGroup(
         { quantity: row.asked, unit: row.unit },
         product.id,
@@ -1775,13 +1774,17 @@ export class SettleSheet {
     if (row === null) {
       return;
     }
-    void this._router.navigateByUrl(
+    // With the search kept open under the page, as the page's own openChange
+    // passes it, so closing the change sheet comes back to that search.
+    const url = this._router.parseUrl(
       `${basketPath(this._locale(), this._basePath, this._address())}/${sheetSegments(
         'rows',
         row.rowKey,
         'change'
       ).join('/')}`
     );
+    url.queryParams = this._search.kept(this._route);
+    void this._router.navigateByUrl(url);
   }
 
   /** The product page of the row's product, or null for a guest or no product. */

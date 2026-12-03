@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import {
   RokuLocaleStore,
+  RokuTranslatorService,
   RokuTranslatorTestingModule,
 } from '@portfolio/localization/rokutranslator-angular';
 import type {
@@ -173,6 +174,17 @@ async function render(
     guest?: boolean;
     products?: boolean;
     supermarketNotice?: unknown;
+    /** The entry of one list, for a row drawn under that list's heading. */
+    entry?: BasketRowEntry;
+    /** Whether the rows are read at a chosen shop. */
+    atShop?: boolean;
+    priceMark?: unknown;
+    shopChain?: unknown;
+    /**
+     * A translator that says the values a sentence was given, for a test about
+     * how a sentence is put together rather than which key was chosen.
+     */
+    echoValues?: boolean;
   } = {}
 ): Promise<ComponentFixture<BasketRowComponent>> {
   TestBed.resetTestingModule();
@@ -181,6 +193,30 @@ async function render(
     providers: [
       provideVelistaTesting({ basePath: '/velista' }),
       { provide: RokuLocaleStore, useValue: { locale: signal('en') } },
+      // Listed after the testing module's own, which is what makes it win.
+      ...(options.echoValues === true
+        ? [
+            {
+              provide: RokuTranslatorService,
+              useValue: {
+                loaded: signal(true),
+                locale: signal('en'),
+                getLocale: () => 'en',
+                t: (
+                  key: string,
+                  _ns?: string,
+                  _l?: string,
+                  values?: Record<string, unknown>
+                ) =>
+                  values === undefined
+                    ? key
+                    : `${key}(${Object.entries(values)
+                        .map(([name, value]) => `${name}=${String(value)}`)
+                        .join('|')})`,
+              },
+            },
+          ]
+        : []),
     ],
   }).compileComponents();
 
@@ -215,6 +251,10 @@ async function render(
   set('finished', options.finished ?? false);
   set('guest', options.guest ?? false);
   set('supermarketNotice', options.supermarketNotice ?? null);
+  set('entry', options.entry ?? null);
+  set('atShop', options.atShop ?? false);
+  set('priceMark', options.priceMark ?? null);
+  set('shopChain', options.shopChain ?? null);
   fixture.detectChanges();
   return fixture;
 }
@@ -291,12 +331,39 @@ describe('BasketRow: the two views (velista 0211, specs 1 and 2)', () => {
     expect(heard).toEqual(['open']);
   });
 
-  it('keeps the list names before the status on the second line', async () => {
+  it('keeps the list names before the status on the second line, and cuts the status first', async () => {
     const fixture = await render(row({ state: 'SKIPPED' }));
     const facts = host(fixture).querySelector('.facts');
 
     expect(facts?.firstElementChild?.className).toContain('facts-lists');
     expect(facts?.lastElementChild?.className).toContain('facts-status');
+
+    // jsdom lays nothing out, so the rules that decide which gives way are read
+    // from the stylesheet: one line; the list names do not shrink while they fit;
+    // the status shrinks to nothing and is cut with an ellipsis.
+    const scss = readFileSync(resolve(__dirname, 'basket-row.scss'), 'utf8');
+    const rule = (selector: string) => {
+      const at = scss.indexOf(`\n${selector} {`);
+      expect(at).toBeGreaterThanOrEqual(0);
+      return scss.slice(at, scss.indexOf('\n}', at));
+    };
+    expect(rule('.facts')).toMatch(/white-space: nowrap;/);
+    expect(rule('.facts-lists')).toMatch(/flex: 0 0 auto;/);
+    expect(rule('.facts-lists')).toMatch(/max-inline-size: 100%;/);
+    expect(rule('.facts-status')).toMatch(/flex: 0 1 auto;/);
+    expect(rule('.facts-status')).toMatch(/min-inline-size: 0;/);
+    expect(rule('.facts-status')).toMatch(/overflow: hidden;/);
+    expect(rule('.facts-status')).toMatch(/text-overflow: ellipsis;/);
+  });
+
+  it('cuts the name to one line with an ellipsis on every default row, a row with no product included', () => {
+    const scss = readFileSync(resolve(__dirname, 'basket-row.scss'), 'utf8');
+    const at = scss.indexOf('.content.is-product,\n.is-default .content {');
+    expect(at).toBeGreaterThanOrEqual(0);
+    const rule = scss.slice(at, scss.indexOf('\n}', at));
+    expect(rule).toMatch(/white-space: nowrap;/);
+    expect(rule).toMatch(/overflow: hidden;/);
+    expect(rule).toMatch(/text-overflow: ellipsis;/);
   });
 
   it('keeps the third line on a row with no product, at the price line’s height', async () => {
@@ -326,6 +393,21 @@ describe('BasketRow: the two views (velista 0211, specs 1 and 2)', () => {
     // Ratios and em, never pixels, for the line heights and the bar.
     expect(semantic).toMatch(/--app-basket-row-name-leading: 1\.5;/);
     expect(semantic).toMatch(/--app-basket-row-bar-height: calc\(44em/);
+
+    // Each reserved line is one line of its own type, `1lh`, so it grows with the
+    // text, the empty third line included; never a product of pixel tokens.
+    const rule = (selector: string) => {
+      const at = scss.indexOf(`\n${selector} {`);
+      expect(at).toBeGreaterThanOrEqual(0);
+      return scss.slice(at, scss.indexOf('\n}', at));
+    };
+    for (const selector of ['.facts', '.price-line', '.amount-text']) {
+      expect(rule(selector)).toMatch(/min-block-size: 1lh;/);
+      expect(rule(selector)).toMatch(/line-height: var\(--app-basket-row-/);
+    }
+    expect(scss).not.toMatch(
+      /leading\) \* var\(--app-basket-row-[a-z]+-size\)/
+    );
   });
 });
 
@@ -467,6 +549,16 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
 
     expect(part(fixture, 'bought').classList).toContain('is-static');
     expect(part(fixture, 'bought').hasAttribute('aria-pressed')).toBe(false);
+    // Named by state, as the compact row's static glyph is, and not operable.
+    expect(part(fixture, 'bought').getAttribute('aria-label')).toBe(
+      'basket.status.isGot'
+    );
+    expect(part(fixture, 'second').getAttribute('aria-label')).toBe(
+      'basket.defaultRow.notSkippedState'
+    );
+    for (const which of ['bought', 'second'] as const) {
+      expect(part(fixture, which).getAttribute('aria-disabled')).toBe('true');
+    }
     part(fixture, 'bought').click();
     part(fixture, 'second').click();
     part(fixture, 'comments').click();
@@ -481,11 +573,51 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
     expect(host(fixture).querySelector('.bar')?.getAttribute('aria-busy')).toBe(
       'true'
     );
-    expect(part(fixture, 'bought').getAttribute('aria-disabled')).toBe('true');
-    expect(part(fixture, 'bought').disabled).toBe(false);
-    part(fixture, 'bought').click();
-    part(fixture, 'second').click();
+    for (const which of ['bought', 'second', 'comments'] as const) {
+      expect(part(fixture, which).getAttribute('aria-disabled')).toBe('true');
+      expect(part(fixture, which).disabled).toBe(false);
+      part(fixture, which).click();
+    }
     expect(heard).toEqual([]);
+  });
+
+  it('under a list heading, a done entry on a row with units left skips only what is left', async () => {
+    // Backend `0282` refuses `bought` on a row that still has units left, so the
+    // bar sends an ordinary skip there (question O2).
+    const mine = entry('l-1', 'list-a', {
+      left: 0,
+      bought: 3,
+      state: 'DONE',
+      act: {
+        participantId: ME,
+        outcome: 'BOUGHT',
+        at: '2026-12-01T10:00:00Z',
+      } as BasketRowEntry['act'],
+    });
+    const fixture = await render(
+      row({
+        left: 2,
+        bought: 3,
+        asked: 5,
+        state: 'PARTLY',
+        entries: [mine, entry('l-2', 'list-b', { left: 2, asked: 2 })],
+      }),
+      { entry: mine }
+    );
+    const heard = listen(fixture);
+
+    part(fixture, 'second').click();
+    expect(heard).toEqual(['skip']);
+  });
+
+  it('names the one buyer it found, not the last actor', async () => {
+    const fixture = await render(boughtBy(ANA, { touchedBy: ME }), {
+      echoValues: true,
+    });
+
+    expect(part(fixture, 'bought').getAttribute('aria-label')).toContain(
+      'who=Ana'
+    );
   });
 });
 
@@ -508,14 +640,20 @@ describe('BasketRow: comments (velista 0211, spec 11)', () => {
   });
 
   it('draws no number at 0 or when every count is null', async () => {
-    const fixture = await render(
-      row({ entries: [entry('l-1', 'list-a', { commentCount: 0 })] })
-    );
+    for (const counts of [[0], [null, null]]) {
+      const fixture = await render(
+        row({
+          entries: counts.map((commentCount, at) =>
+            entry(`l-${at}`, 'list-a', { commentCount })
+          ),
+        })
+      );
 
-    expect(part(fixture, 'comments').textContent?.trim()).toBe('');
-    expect(part(fixture, 'comments').getAttribute('aria-label')).toBe(
-      'basket.defaultRow.commentsNone'
-    );
+      expect(part(fixture, 'comments').textContent?.trim()).toBe('');
+      expect(part(fixture, 'comments').getAttribute('aria-label')).toBe(
+        'basket.defaultRow.commentsNone'
+      );
+    }
   });
 
   it('is off for a guest, with its name, and a press does nothing', async () => {
@@ -671,6 +809,35 @@ describe('BasketRow: the price line and its popover (velista 0211, specs 5 to 7)
     expect(popover()?.querySelector('.everyone')).toBeNull();
     expect(document.activeElement).toBe(popover());
   });
+
+  for (const [kind, words] of [
+    ['unlisted', 'basket.row.notSoldHere'],
+    ['noPriceHere', 'basket.row.noPriceHere'],
+  ] as const) {
+    it(`draws the shop's logo and the words, not the chain's name, for ${kind}, and names it in a sentence`, async () => {
+      const fixture = await render(row(), {
+        atShop: true,
+        priceMark: { kind, chain: 'Mercadona', elsewhere: null },
+        shopChain: { logoUrl: null, name: 'Mercadona', store: false },
+        echoValues: true,
+      });
+      const line = host(fixture).querySelector('.price-line');
+
+      const logo = line?.querySelector('lib-chain-logo');
+      expect(logo).not.toBeNull();
+      expect(line?.querySelector('.price-chain')).toBeNull();
+      // The words after the logo, whose own initial stands in for a missing
+      // picture; the chain's name is not drawn.
+      const said = line?.querySelector('.price-words')?.textContent ?? '';
+      expect(said).not.toContain('Mercadona');
+      expect(said.replace(logo?.textContent ?? '', '').trim()).toBe(words);
+      expect(
+        line?.querySelector('.price-button')?.getAttribute('aria-label')
+      ).toBe(
+        `basket.defaultRow.priceLabel(price=basket.defaultRow.hereAt(words=${words}|chain=Mercadona)). catalog.product.pricesTitle`
+      );
+    });
+  }
 
   it('shows "No price at" a preferred chain that lists it without a price', async () => {
     const fixture = await render(
