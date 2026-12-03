@@ -503,6 +503,42 @@ export class UnskipBasketRowQueryDto {
   lineIds!: string[];
 }
 
+/**
+ * Make one chain the preferred supermarket of every named line (plan 0283).
+ *
+ * The chain must be one catalog knows; an unknown one answers 400
+ * `validation_failed` naming `supermarketId`. It need not list the product.
+ */
+export class SetBasketRowSupermarketDto {
+  @LineIds(
+    'The list lines whose preferred supermarket is set. The `rowKey` of the path must be one of them.'
+  )
+  lineIds!: string[];
+
+  @ApiProperty({
+    format: 'uuid',
+    description: 'The chain, by its catalog id.',
+  })
+  @IsUUID()
+  supermarketId!: string;
+}
+
+/**
+ * Clear the preferred supermarket of the named lines (plan 0283).
+ *
+ * A query and not a body, for the reason {@link UnskipBasketRowQueryDto}
+ * gives: `?lineIds=a,b`.
+ */
+export class ClearBasketRowSupermarketQueryDto {
+  @LineIds(
+    'The list lines whose preferred supermarket is cleared, comma separated. The `rowKey` of the path must be one of them.'
+  )
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.split(',') : value
+  )
+  lineIds!: string[];
+}
+
 export class RenameBasketRowDto {
   @LineIds(
     'The list lines to rename, each on its own list. The `rowKey` of the path must be one of them. A line that has a product answers 400 `validation_failed`: a row with a product is named by the catalog.'

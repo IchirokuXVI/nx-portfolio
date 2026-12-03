@@ -184,6 +184,14 @@ export class BasketProductHasNoNameException extends DomainException {
 }
 
 /**
+ * A row write would set the preferred supermarket of a line whose approval
+ * that edit would reopen (plan 0283). Renders as 409, and nothing is written.
+ */
+export class BasketRowSupermarketLockedException extends DomainException {
+  readonly code = ERROR_CODES.BASKET_ROW_SUPERMARKET_LOCKED;
+}
+
+/**
  * A write needed an answer of catalog, and catalog did not give one in time
  * or failed (plan 0273, amended on 2026-11-22). Renders as 503, nothing is
  * written, and the client sends the same request again.

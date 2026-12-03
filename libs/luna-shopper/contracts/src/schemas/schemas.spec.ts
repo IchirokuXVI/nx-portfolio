@@ -800,6 +800,8 @@ describe('contract schemas', () => {
         canWrite: true,
         demandEditable: true,
         commentCount: null,
+        preferredSupermarketId: null,
+        canChooseSupermarket: false,
       };
       expect(
         elsewhere({
@@ -845,6 +847,8 @@ describe('contract schemas', () => {
         demandEditable: true,
         commentCount: 3,
         commentListId: 'list-1',
+        preferredSupermarketId: 'sm-1',
+        canChooseSupermarket: true,
       };
       const row = {
         rowKey: 'l-1',
@@ -885,6 +889,8 @@ describe('contract schemas', () => {
         'canWrite',
         'tripItemId',
         'commentCount',
+        'preferredSupermarketId',
+        'canChooseSupermarket',
       ]) {
         expect(rowValid({ entries: [{ ...entry, [field]: undefined }] })).toBe(
           false
@@ -976,6 +982,34 @@ describe('contract schemas', () => {
         ).toBe(true);
         expect(validateMessageRequest(pattern, { ...named }).valid).toBe(false);
       }
+      // The preferred chain of a row's lines, set and cleared (plan 0283).
+      const chain = '3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13';
+      expect(
+        validateMessageRequest('basket.row.supermarket.set', {
+          ...named,
+          lineIds: ['l-1'],
+          supermarketId: chain,
+        }).valid
+      ).toBe(true);
+      expect(
+        validateMessageRequest('basket.row.supermarket.set', {
+          ...named,
+          lineIds: ['l-1'],
+        }).valid
+      ).toBe(false);
+      expect(
+        validateMessageRequest('basket.row.supermarket.clear', {
+          ...named,
+          lineIds: ['l-1'],
+        }).valid
+      ).toBe(true);
+      expect(
+        validateMessageRequest('basket.row.supermarket.clear', {
+          ...named,
+          lineIds: ['l-1'],
+          supermarketId: chain,
+        }).valid
+      ).toBe(false);
       expect(
         validateMessageRequest('basket.row.rename', {
           ...named,
@@ -1188,6 +1222,9 @@ describe('contract schemas', () => {
         // Per reader since plan 0281.
         { commentCount: 2 },
         { commentListId: 'list-1' },
+        // Read again with the row since plan 0283, never patched.
+        { preferredSupermarketId: 'sm-1' },
+        { canChooseSupermarket: true },
       ]) {
         expect(
           event({ lineIds: ['l-1'], entries: [{ ...patch, ...leaked }] })
