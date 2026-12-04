@@ -8,10 +8,12 @@ import {
   type BasketSearchScopeRequest,
   type BuyForListBasketRequest,
   type ChangeBasketLinesProductRequest,
+  type ClearBasketRowSupermarketRequest,
   type CountBasketRowExtraRequest,
   type RenameBasketRowRequest,
   type RevertBasketRowRequest,
   type SetBasketRowDemandRequest,
+  type SetBasketRowSupermarketRequest,
   type SettleBasketRowRequest,
   type SkipBasketRowRequest,
 } from '@portfolio/luna-shopper/contracts';
@@ -22,6 +24,7 @@ import { BasketLineAddService } from './basket-line-add.service';
 import { BasketProductChangeService } from './basket-product-change.service';
 import { BasketRevertService } from './basket-revert.service';
 import { BasketRowRenameService } from './basket-row-rename.service';
+import { BasketRowSupermarketService } from './basket-row-supermarket.service';
 import { BasketSettleService } from './basket-settle.service';
 import { BasketSkipService } from './basket-skip.service';
 
@@ -50,7 +53,10 @@ export class BasketWriteController {
     // construction has to shift an argument.
     private readonly buyForListService: BasketBuyForListService,
     // "Count the extra" on a row (plan 0276). Last, for the same reason.
-    private readonly countExtraService: BasketCountExtraService
+    private readonly countExtraService: BasketCountExtraService,
+    // The preferred supermarket of a row's lines (plan 0283). Last, for the
+    // same reason.
+    private readonly supermarketService: BasketRowSupermarketService
   ) {}
 
   @MessagePattern(BASKET_PATTERNS.rowSettle)
@@ -87,6 +93,22 @@ export class BasketWriteController {
   @MessagePattern(BASKET_PATTERNS.rowRename)
   rename(@Payload() req: RenameBasketRowRequest): Promise<BasketRowResult> {
     return this.renameService.rename(req);
+  }
+
+  /** The preferred supermarket of every line of a row, set (plan 0283). */
+  @MessagePattern(BASKET_PATTERNS.rowSupermarketSet)
+  setSupermarket(
+    @Payload() req: SetBasketRowSupermarketRequest
+  ): Promise<BasketRowResult> {
+    return this.supermarketService.set(req);
+  }
+
+  /** And cleared, so the lines prefer no chain (plan 0283). */
+  @MessagePattern(BASKET_PATTERNS.rowSupermarketClear)
+  clearSupermarket(
+    @Payload() req: ClearBasketRowSupermarketRequest
+  ): Promise<BasketRowResult> {
+    return this.supermarketService.clear(req);
   }
 
   /** Put a row off for now, and take that back (plan 0137). */

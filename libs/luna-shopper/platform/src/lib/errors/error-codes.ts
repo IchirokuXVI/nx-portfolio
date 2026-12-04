@@ -104,6 +104,13 @@ export const ERROR_CODES = {
    */
   BASKET_PRODUCT_HAS_NO_NAME: 'basket_product_has_no_name',
   /**
+   * A row write would set the preferred supermarket of a line whose approval
+   * that edit would reopen (plan 0283). The basket never reopens approval, so
+   * nothing is written, and the chain is changed from the line page of the
+   * zone list, where the approval rules apply.
+   */
+  BASKET_ROW_SUPERMARKET_LOCKED: 'basket_row_supermarket_locked',
+  /**
    * A write needed something only catalog can say, and catalog did not answer
    * in time or failed (plan 0273, amended on 2026-11-22). The first case is a
    * buy for a list that does not ask, which had to make the list's line and
@@ -741,6 +748,8 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   // by what catalog holds of the product (plan 0273).
   [ERROR_CODES.BASKET_ROW_HAS_NO_PRODUCT]: HttpStatus.CONFLICT,
   [ERROR_CODES.BASKET_PRODUCT_HAS_NO_NAME]: HttpStatus.CONFLICT,
+  // 409: well formed, and refused by the approval of a line (plan 0283).
+  [ERROR_CODES.BASKET_ROW_SUPERMARKET_LOCKED]: HttpStatus.CONFLICT,
   // 503, which is "try again later": the request was well formed and nothing
   // about the state refuses it, and what failed is a service this one depends
   // on. Never 409, which would say the state is at fault (plan 0273).

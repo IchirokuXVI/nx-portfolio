@@ -165,6 +165,36 @@ const WRITES: Record<Reader, string[]> = {
   guest: [],
 };
 
+/**
+ * The lists each reader reads (plan 0281): the member reads the party list
+ * and does not write it, so its lines count comments under `commentListId`.
+ */
+const READS: Record<Reader, string[]> = {
+  owner: [LIST_A, LIST_B],
+  member: [LIST_A, LIST_B],
+  guest: [],
+};
+
+/** The comments of each line. A line absent here has none. */
+const COMMENTS: Record<string, number> = { 'l-milk': 3, 'l-text': 1 };
+
+/**
+ * The chain each line prefers (plan 0283), told to every reader. A line absent
+ * here prefers none.
+ */
+const PREFERS: Record<string, string> = { 'l-milk': 'mercadona' };
+
+/**
+ * Who may choose the chain of a line they write (plan 0283). Every line here is
+ * approved on a list that does not approve by itself, so the owner, who
+ * decides, may, and the member, a plain writer, may not.
+ */
+const CHOOSES: Record<Reader, boolean> = {
+  owner: true,
+  member: false,
+  guest: false,
+};
+
 const participantOf = (reader: Reader): BasketParticipantContext => ({
   participantId: PEOPLE[reader].id,
   basketId: BASKET_ID,
@@ -200,6 +230,7 @@ function rowOf(
     touchedAt: null,
     entries: lines.map((line) => {
       const canWrite = WRITES[reader].includes(line.listId);
+      const canRead = READS[reader].includes(line.listId);
       return {
         lineId: line.lineId,
         ...(canWrite ? { listId: line.listId } : {}),
@@ -219,6 +250,10 @@ function rowOf(
         act: null,
         tripItemId: null,
         demandEditable: true,
+        commentCount: canRead ? (COMMENTS[line.lineId] ?? 0) : null,
+        ...(canRead && !canWrite ? { commentListId: line.listId } : {}),
+        preferredSupermarketId: PREFERS[line.lineId] ?? null,
+        canChooseSupermarket: canWrite && CHOOSES[reader],
       };
     }),
     usual: usual ? { state: BasketRowUsualState.HERE, bought: 2, of: 3 } : null,
@@ -266,6 +301,15 @@ function viewOf(
       { listId: LIST_A, name: 'Weekly', zoneId: 'zone-1', zoneName: 'Home' },
       { listId: LIST_B, name: 'Party', zoneId: 'zone-1', zoneName: 'Home' },
     ].filter((list) => WRITES[reader].includes(list.listId)),
+    commentLists: [
+      { listId: LIST_B, name: 'Party', zoneId: 'zone-1', zoneName: 'Home' },
+    ]
+      .filter(
+        (list) =>
+          READS[reader].includes(list.listId) &&
+          !WRITES[reader].includes(list.listId)
+      )
+      .map((list) => ({ ...list, canComment: false })),
     participants: [PEOPLE.owner, PEOPLE.member, PEOPLE.guest],
     me: PEOPLE[reader],
     progress: { done: 0, unavailable: 0, total: rows.length, pending: 4 },

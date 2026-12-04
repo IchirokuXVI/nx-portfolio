@@ -22,10 +22,14 @@ export class TurnMeter {
   private responseTokens = 0;
   private cachedPromptTokens = 0;
 
-  /** One reply, priced at `model`'s row. */
-  add(model: string, usage: ModelUsage | null | undefined): void {
+  /** One reply, priced at `model`'s row, of `provider` when it is known. */
+  add(
+    model: string,
+    usage: ModelUsage | null | undefined,
+    provider?: string
+  ): void {
     this.calls += 1;
-    const cost = costMicroUsd(model, usage);
+    const cost = costMicroUsd(model, usage, provider);
     if (cost === null) {
       this.unknown = true;
     } else {
@@ -60,6 +64,16 @@ export class TurnMeter {
     return this.unknown
       ? Math.max(this.knownMicroUsd, reservedMicroUsd)
       : this.knownMicroUsd;
+  }
+
+  /**
+   * What the calls so far cost, for the record (plan 0226, section 5): the sum
+   * of each reply at the model that answered it and each failed call's worst
+   * case, or `null` when any call's cost is unknown. The same number the
+   * settle charges, before it is raised to the reservation.
+   */
+  get costMicroUsd(): number | null {
+    return this.unknown ? null : this.knownMicroUsd;
   }
 
   tokens(): {

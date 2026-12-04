@@ -252,8 +252,9 @@ export const ERROR_CODES = [
    */
   'basket_product_has_no_name',
   /**
-   * A supermarket chosen from the basket on a line whose edit would send it back
-   * for approval (backend `0283`), as a 409. Nothing was written.
+   * Choosing a supermarket on a basket row would send a line back for approval
+   * (backend `0283`), as a 409. Nothing was written: the chain is changed from
+   * the line page of the list.
    */
   'basket_row_supermarket_locked',
   /**

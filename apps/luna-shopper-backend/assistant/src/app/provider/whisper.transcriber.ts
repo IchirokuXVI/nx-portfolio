@@ -1,53 +1,37 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Logger } from '@nestjs/common';
 import { ValidationException } from '@portfolio/luna-shopper/platform';
-import type { AssistantConfig } from '../config/app-config';
 import {
   ProviderRateLimitedError,
   ProviderUnavailableError,
-  type ModelProvider,
-  type ModelReply,
-  type Transcription,
-  type TranscriptionRequest,
 } from './model-provider';
+import type {
+  Transcriber,
+  TranscriberInstanceOptions,
+  Transcription,
+  TranscriptionRequest,
+} from './transcriber';
 
 /**
  * The deployment's own transcriber, over HTTP (plan 0235, section 7).
  *
- * A provider that only hears. It is the hearing half of the split the module
- * always binds, so no recording leaves the cluster: the transcriber is a pod
+ * It only hears. No recording leaves the cluster: the transcriber is a pod
  * beside this one, with no route from outside, and it answers `{ text,
  * audioSeconds }` for a multipart upload.
  *
- * `configured` and `transcriptionSupported` are one fact, `TRANSCRIBER_URL` is
- * set, because the chart writes that value exactly when it runs the transcriber
- * (section 9). That is also what makes `hears` follow the same switch.
+ * Whether the deployment hears at all is the `whisper` provider row's
+ * `configured`, which is `TRANSCRIBER_URL` set (plan 0226, section 2.2),
+ * because the chart writes that value exactly when it runs the transcriber
+ * (plan 0235, section 9). That is also what makes `hears` follow the same
+ * switch.
  *
  * Nothing about a recording is logged here, and neither is the body of an error:
  * it could echo nothing useful, and the rule is no audio near a log line (plan
  * 0041, section 6). An unexpected status is logged as a number.
  */
-@Injectable()
-export class WhisperProvider implements ModelProvider {
-  private readonly logger = new Logger(WhisperProvider.name);
-  private readonly config: AssistantConfig;
+export class WhisperTranscriber implements Transcriber {
+  private readonly logger = new Logger(WhisperTranscriber.name);
 
-  constructor(@Inject(ConfigService) configService: ConfigService) {
-    this.config = configService.getOrThrow<AssistantConfig>('assistant');
-  }
-
-  get configured(): boolean {
-    return this.config.transcriberUrl.length > 0;
-  }
-
-  get transcriptionSupported(): boolean {
-    return this.configured;
-  }
-
-  /** Never reached: the split sends a turn to the text provider. */
-  async generate(): Promise<ModelReply> {
-    throw new ProviderUnavailableError('the transcriber does not answer turns');
-  }
+  constructor(private readonly options: TranscriberInstanceOptions) {}
 
   /**
    * One upload, with the caller's patience on it.
@@ -59,8 +43,8 @@ export class WhisperProvider implements ModelProvider {
   async transcribe(request: TranscriptionRequest): Promise<Transcription> {
     const timeoutMs =
       request.purpose === 'comment'
-        ? this.config.transcriberCommentTimeoutMs
-        : this.config.transcriberTurnTimeoutMs;
+        ? this.options.commentTimeoutMs
+        : this.options.turnTimeoutMs;
 
     const form = new FormData();
     form.append(
@@ -78,18 +62,20 @@ export class WhisperProvider implements ModelProvider {
     // hold the caller past its own timeout.
     const abort = new AbortController();
     const deadline = setTimeout(() => abort.abort(), timeoutMs);
+    // A broken body reads as `network`: the exchange failed before a whole
+    // answer arrived, as a dropped connection does (plan 0227, section 1).
     const unavailable = (error: unknown, otherwise: string) =>
       new ProviderUnavailableError(
         abort.signal.aborted
           ? `the transcriber did not answer within ${timeoutMs}ms`
           : otherwise,
-        { cause: error }
+        { cause: error, kind: abort.signal.aborted ? 'timeout' : 'network' }
       );
 
     try {
       let response: Response;
       try {
-        response = await fetch(`${this.config.transcriberUrl}/v1/transcribe`, {
+        response = await fetch(`${this.options.baseUrl}/v1/transcribe`, {
           method: 'POST',
           signal: abort.signal,
           headers: { 'x-deadline-ms': String(timeoutMs) },
@@ -152,7 +138,13 @@ export class WhisperProvider implements ModelProvider {
 
     this.logger.warn(`the transcriber responded ${response.status}`);
     return new ProviderUnavailableError(
-      `the transcriber answered ${response.status}`
+      `the transcriber answered ${response.status}`,
+      {
+        kind:
+          response.status >= 400 && response.status < 500
+            ? 'request'
+            : 'server',
+      }
     );
   }
 }

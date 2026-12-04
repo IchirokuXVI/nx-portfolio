@@ -31,11 +31,18 @@ export const LOG_LEVELS = [
 ] as const;
 
 /**
- * Claude answers every turn (plan 0236). There is no provider switch any more:
- * the only other provider this service had does not allow a service that minors
- * use, and Velista is for every age. A stale `ASSISTANT_PROVIDER` or old
- * provider key in an environment is ignored, because the schema allows unknown
- * keys and nothing reads them (section 1).
+ * Which model does each job is a chain of model names, one key per job (plan
+ * 0226, section 3): `ASSISTANT_MODEL` for the turn and
+ * `ASSISTANT_MODERATION_MODEL` for the moderation check, each a comma separated
+ * list of `[provider:]model` read in order, the first usable entry serving.
+ * Empty is the job's default chain, which `provider/jobs.ts` holds. There is no
+ * provider switch: the provider follows from the model named. Transcription has
+ * no key at all, because it runs on the deployment's own transcriber (plan
+ * 0235).
+ *
+ * A stale `ASSISTANT_PROVIDER`, `GEMINI_API_KEY` or
+ * `ASSISTANT_TRANSCRIPTION_MODEL` in an environment is ignored, because the
+ * schema allows unknown keys and nothing reads them (plan 0236, section 1).
  */
 
 /** `output_config.effort` on a Claude request (plan 0224, section 10). */
@@ -50,24 +57,6 @@ export const CLAUDE_EFFORTS = ['low', 'medium', 'high'] as const;
  * 400.
  */
 export const CLAUDE_THINKING_MODES = ['adaptive', 'off'] as const;
-
-/**
- * The Claude model, effort and thinking that the evaluation of 2026-10-22 chose
- * (plan 0224, section 10): Sonnet scored one point more for seventeen times the
- * cost, and effort `medium` scored the same as `low` and was slower. The model
- * is a config value rather than a literal, so changing it is an env edit and a
- * restart.
- */
-export const DEFAULT_CLAUDE_MODEL = 'claude-haiku-5-5';
-export const DEFAULT_CLAUDE_EFFORT: (typeof CLAUDE_EFFORTS)[number] = 'low';
-export const DEFAULT_CLAUDE_THINKING: (typeof CLAUDE_THINKING_MODES)[number] =
-  'adaptive';
-
-/**
- * The model that checks each reply before it leaves (plan 0236, section 4.1).
- * One word of output with thinking off, so the smallest model is the right one.
- */
-export const DEFAULT_MODERATION_MODEL = 'claude-haiku-5-5';
 
 /**
  * Whether each reply is checked (plan 0236, section 4.3). `off` is for a self
@@ -260,6 +249,11 @@ export const assistantValidationSchema = Joi.object({
    * at boot on the ordinary configuration, the trap `TRANSCRIBER_URL`'s comment
    * below describes.
    *
+   * The effort and the thinking have **no Joi default**: empty or absent means
+   * "no operator override", and the Claude provider row's defaults and each
+   * model row's own settings apply (plan 0226, section 2.3). A default here
+   * would turn an absent key into an override of every row.
+   *
    * An empty `ANTHROPIC_API_KEY` is a supported deployment, not a
    * misconfiguration: every turn answers 501 not_configured. See the file
    * comment, and `OPTIONAL_EMPTY_KEYS` in provision-release.sh.
@@ -268,19 +262,22 @@ export const assistantValidationSchema = Joi.object({
   ANTHROPIC_BASE_URL: Joi.string().allow('').default(''),
   ASSISTANT_CLAUDE_EFFORT: Joi.string()
     .valid(...CLAUDE_EFFORTS)
-    .allow('')
-    .default(DEFAULT_CLAUDE_EFFORT),
+    .allow(''),
   ASSISTANT_CLAUDE_THINKING: Joi.string()
     .valid(...CLAUDE_THINKING_MODES)
-    .allow('')
-    .default(DEFAULT_CLAUDE_THINKING),
+    .allow(''),
 
-  /** The model that answers a turn. Empty means {@link DEFAULT_CLAUDE_MODEL}. */
+  /**
+   * The turn job's chain (plan 0226, section 3.2). Empty means the job's
+   * default chain, `claude-haiku-5-5`.
+   */
   ASSISTANT_MODEL: Joi.string().allow('').default(''),
 
   /**
    * The moderation pass after each turn (plan 0236, section 4). All three allow
    * `''`, which means the shipped default, because the chart writes them empty.
+   * `ASSISTANT_MODERATION_MODEL` is the moderation job's chain (plan 0226,
+   * section 3), empty meaning `claude-haiku-5-5`.
    */
   ASSISTANT_MODERATION: Joi.string()
     .valid(...MODERATION_SWITCH)
@@ -437,14 +434,23 @@ export interface AssistantConfig {
   gatewayInternalUrl: string;
   anthropicApiKey: string;
   anthropicBaseUrl: string;
-  claudeEffort: (typeof CLAUDE_EFFORTS)[number];
-  claudeThinking: (typeof CLAUDE_THINKING_MODES)[number];
-  /** The model that answers a turn, already resolved to the default. */
-  model: string;
+  /**
+   * The operator's override of every Claude row's effort and thinking (plan
+   * 0226, section 2.3), or `null` when the key is empty: no override, so the
+   * provider default and the row decide.
+   */
+  claudeEffort: (typeof CLAUDE_EFFORTS)[number] | null;
+  claudeThinking: (typeof CLAUDE_THINKING_MODES)[number] | null;
+  /**
+   * The turn job's chain as written in `ASSISTANT_MODEL`, trimmed. `''` means
+   * the job's default chain; `resolveJobs` reads and checks it (plan 0226,
+   * section 3).
+   */
+  modelChain: string;
   /** Whether each reply is checked before it leaves (plan 0236, section 4). */
   moderation: boolean;
-  /** The model that checks it, already resolved to the default. */
-  moderationModel: string;
+  /** The moderation job's chain, from `ASSISTANT_MODERATION_MODEL`, the same way. */
+  moderationModelChain: string;
   /** The number the distress sentence names (plan 0236, section 3.2). */
   emergencyNumber: string;
   /** Whether the turn record logs the words of a turn (k8s plan 0018, D3). */
@@ -475,24 +481,10 @@ function trimmed(raw: string | undefined, fallback: string): string {
   return value.length > 0 ? value : fallback;
 }
 
-/**
- * The model names, from the raw keys (plan 0224, section 5; plan 0236).
- *
- * An empty `ASSISTANT_MODEL` is {@link DEFAULT_CLAUDE_MODEL}, and an empty
- * `ASSISTANT_MODERATION_MODEL` is {@link DEFAULT_MODERATION_MODEL}. There is no
- * name for transcription: no model provider hears since plan 0235, and the
- * transcriber names its own models.
- *
- * Exported for its own spec.
- */
-export function resolveAssistantModels(env: {
-  model?: string;
-  moderationModel?: string;
-}): { model: string; moderationModel: string } {
-  return {
-    model: trimmed(env.model, DEFAULT_CLAUDE_MODEL),
-    moderationModel: trimmed(env.moderationModel, DEFAULT_MODERATION_MODEL),
-  };
+/** An empty or absent key as `null`, so "no override" is not a value. */
+function overrideOf<T extends string>(raw: string | undefined): T | null {
+  const value = (raw ?? '').trim();
+  return value.length > 0 ? (value as T) : null;
 }
 
 /**
@@ -539,18 +531,16 @@ export const assistantConfiguration = registerAs(
         process.env.ANTHROPIC_BASE_URL,
         DEFAULT_ANTHROPIC_BASE_URL
       ).replace(/\/+$/, ''),
-      claudeEffort: trimmed(
-        process.env.ASSISTANT_CLAUDE_EFFORT,
-        DEFAULT_CLAUDE_EFFORT
-      ) as AssistantConfig['claudeEffort'],
-      claudeThinking: trimmed(
-        process.env.ASSISTANT_CLAUDE_THINKING,
-        DEFAULT_CLAUDE_THINKING
-      ) as AssistantConfig['claudeThinking'],
-      ...resolveAssistantModels({
-        model: process.env.ASSISTANT_MODEL,
-        moderationModel: process.env.ASSISTANT_MODERATION_MODEL,
-      }),
+      claudeEffort: overrideOf<(typeof CLAUDE_EFFORTS)[number]>(
+        process.env.ASSISTANT_CLAUDE_EFFORT
+      ),
+      claudeThinking: overrideOf<(typeof CLAUDE_THINKING_MODES)[number]>(
+        process.env.ASSISTANT_CLAUDE_THINKING
+      ),
+      modelChain: (process.env.ASSISTANT_MODEL ?? '').trim(),
+      moderationModelChain: (
+        process.env.ASSISTANT_MODERATION_MODEL ?? ''
+      ).trim(),
       moderation: trimmed(process.env.ASSISTANT_MODERATION, 'on') !== 'off',
       emergencyNumber: trimmed(
         process.env.ASSISTANT_EMERGENCY_NUMBER,

@@ -6,6 +6,7 @@ import {
   PRICE_TABLE,
   priceRowFor,
 } from './prices';
+import { MODELS } from './registry';
 
 /** The price table and the cost formula (plan 0234, section 2.2). */
 describe('costMicroUsd', () => {
@@ -65,6 +66,47 @@ describe('costMicroUsd', () => {
     }
   });
 
+  it('reads its rows from the registry, the transcriber free and never the dearest', () => {
+    // Plan 0226, section 2.3: one row per model holds its price. The
+    // transcriber is our own pod (plan 0235), so it costs nothing per call.
+    expect(PRICE_TABLE.map((row) => row.model)).toEqual(
+      MODELS.map((row) => row.id)
+    );
+    expect(hasPriceRow('whisper')).toBe(true);
+    expect(
+      costMicroUsd('whisper', {
+        promptTokens: 1000,
+        responseTokens: 1000,
+        totalTokens: 2000,
+        cachedPromptTokens: 0,
+      })
+    ).toBe(0);
+    expect(DEAREST_ROW.model).toBe('claude-fable-5-2');
+  });
+
+  it("never prices a text call at another provider's row, the transcriber's zero row included", () => {
+    // The chain entry `claude:whisper` is a text call on Claude.
+    const usage = {
+      promptTokens: 1000,
+      responseTokens: 1000,
+      totalTokens: 2000,
+      cachedPromptTokens: 0,
+    };
+    expect(hasPriceRow('whisper', 'claude')).toBe(false);
+    expect(hasPriceRow('whisper', 'whisper')).toBe(true);
+    expect(priceRowFor('whisper', 'claude')).toBe(DEAREST_ROW);
+    expect(costMicroUsd('whisper', usage, 'claude')).toBe(
+      costMicroUsd(DEAREST_ROW.model, usage)
+    );
+    expect(costMicroUsd('claude-haiku-5-5', usage, 'claude')).toBe(
+      costMicroUsd('claude-haiku-5-5', usage)
+    );
+
+    const meter = new TurnMeter();
+    meter.add('whisper', usage, 'claude');
+    expect(meter.costMicroUsd).toBeGreaterThan(0);
+  });
+
   it('holds integers only, each row dated', () => {
     for (const row of PRICE_TABLE) {
       expect(Number.isSafeInteger(row.inputMicroUsdPerMTok)).toBe(true);
@@ -92,8 +134,8 @@ describe('TurnMeter', () => {
     const meter = new TurnMeter();
     meter.add('claude-haiku-5-5', usage);
     meter.add('claude-sonnet-5-5', usage);
-    // Haiku 313; Sonnet 4,200 + 860 + 1,200.
-    expect(meter.microUsd(20_000)).toBe(313 + 6260);
+    // Haiku 313; Sonnet 4,200 + 430 + 1,200.
+    expect(meter.microUsd(20_000)).toBe(313 + 5830);
     expect(meter.tokens()).toEqual({
       promptTokens: 4200,
       responseTokens: 240,

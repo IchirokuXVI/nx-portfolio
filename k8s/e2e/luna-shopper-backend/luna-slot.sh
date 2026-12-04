@@ -1583,8 +1583,10 @@ EOF
   # the service boots and /v1/assistant answers 501 not_configured (plan 0026).
   # The suite never needs a key either, because rule A4 forbids any test here
   # from reaching a model provider. Paste your own key in by hand when you want
-  # to talk to it. Claude is the only provider (plan 0236). A slot written
-  # before that keeps its old provider keys, which nothing reads.
+  # to talk to it. Claude is the only text provider (plan 0236), and the key
+  # serves whenever a Claude model is in a chain (plan 0226), which the default
+  # chains are. A slot written before plan 0236 keeps its old provider keys,
+  # which nothing reads.
   #
   # TRANSCRIBER_URL is derived: this slot's transcriber with --voice, empty
   # without, which is voice off (plan 0235).
@@ -1602,11 +1604,15 @@ ANTHROPIC_BASE_URL=
 # Empty means the defaults: low and adaptive.
 ASSISTANT_CLAUDE_EFFORT=
 ASSISTANT_CLAUDE_THINKING=
-# Empty means claude-haiku-5-5. A slot written before plan 0236 may keep another
-# vendor's model here, and the service warns at boot: blank it.
+# The turn job's chain (plan 0226): ids in order of preference, comma separated,
+# each [provider:]model. Empty means claude-haiku-5-5 alone, so a pasted
+# ANTHROPIC_API_KEY is all a slot needs to answer. A slot written before plan
+# 0236 may keep another vendor's model here; the boot log says it was skipped
+# and the turn answers 501: blank it.
 ASSISTANT_MODEL=
 # The safety check of every reply (plan 0236). Empty means on, with Haiku, and
-# 112 as the emergency number.
+# 112 as the emergency number. ASSISTANT_MODERATION_MODEL is the moderation
+# job's chain, written like ASSISTANT_MODEL.
 ASSISTANT_MODERATION=
 ASSISTANT_MODERATION_MODEL=
 ASSISTANT_EMERGENCY_NUMBER=

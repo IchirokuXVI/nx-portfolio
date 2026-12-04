@@ -799,6 +799,9 @@ describe('contract schemas', () => {
         favoriteItemId: null,
         canWrite: true,
         demandEditable: true,
+        commentCount: null,
+        preferredSupermarketId: null,
+        canChooseSupermarket: false,
       };
       expect(
         elsewhere({
@@ -842,6 +845,10 @@ describe('contract schemas', () => {
         favoriteItemId: null,
         canWrite: false,
         demandEditable: true,
+        commentCount: 3,
+        commentListId: 'list-1',
+        preferredSupermarketId: 'sm-1',
+        canChooseSupermarket: true,
       };
       const row = {
         rowKey: 'l-1',
@@ -881,11 +888,29 @@ describe('contract schemas', () => {
         'favoriteItemId',
         'canWrite',
         'tripItemId',
+        'commentCount',
+        'preferredSupermarketId',
+        'canChooseSupermarket',
       ]) {
         expect(rowValid({ entries: [{ ...entry, [field]: undefined }] })).toBe(
           false
         );
       }
+      // A count of zero or more, or null for a reader who cannot read the
+      // list; a list read and not written is optional and never null (0281).
+      expect(rowValid({ entries: [{ ...entry, commentCount: 0 }] })).toBe(true);
+      expect(rowValid({ entries: [{ ...entry, commentCount: null }] })).toBe(
+        true
+      );
+      expect(rowValid({ entries: [{ ...entry, commentCount: -1 }] })).toBe(
+        false
+      );
+      expect(
+        rowValid({ entries: [{ ...entry, commentListId: undefined }] })
+      ).toBe(true);
+      expect(rowValid({ entries: [{ ...entry, commentListId: null }] })).toBe(
+        false
+      );
       // Redaction by absence: only an entry on a served list names it.
       expect(rowValid({ entries: [{ ...entry, listId: 'list-1' }] })).toBe(
         true
@@ -957,6 +982,34 @@ describe('contract schemas', () => {
         ).toBe(true);
         expect(validateMessageRequest(pattern, { ...named }).valid).toBe(false);
       }
+      // The preferred chain of a row's lines, set and cleared (plan 0283).
+      const chain = '3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13';
+      expect(
+        validateMessageRequest('basket.row.supermarket.set', {
+          ...named,
+          lineIds: ['l-1'],
+          supermarketId: chain,
+        }).valid
+      ).toBe(true);
+      expect(
+        validateMessageRequest('basket.row.supermarket.set', {
+          ...named,
+          lineIds: ['l-1'],
+        }).valid
+      ).toBe(false);
+      expect(
+        validateMessageRequest('basket.row.supermarket.clear', {
+          ...named,
+          lineIds: ['l-1'],
+        }).valid
+      ).toBe(true);
+      expect(
+        validateMessageRequest('basket.row.supermarket.clear', {
+          ...named,
+          lineIds: ['l-1'],
+          supermarketId: chain,
+        }).valid
+      ).toBe(false);
       expect(
         validateMessageRequest('basket.row.rename', {
           ...named,
@@ -1166,6 +1219,12 @@ describe('contract schemas', () => {
         { canWrite: true },
         { itemIds: ['i-1'] },
         { favoriteItemId: 'i-1' },
+        // Per reader since plan 0281.
+        { commentCount: 2 },
+        { commentListId: 'list-1' },
+        // Read again with the row since plan 0283, never patched.
+        { preferredSupermarketId: 'sm-1' },
+        { canChooseSupermarket: true },
       ]) {
         expect(
           event({ lineIds: ['l-1'], entries: [{ ...patch, ...leaked }] })
