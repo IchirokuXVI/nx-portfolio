@@ -153,12 +153,13 @@ operation, nothing more is needed. If it maps codes by name, add the new one bes
 - A piece count field on the queue screen of the back office.
 - A count the chain stated, recorded on the source entry (plan `0278`, O1 option B).
 
-## Open decisions for the owner
+## Decisions
 
-**O1. Does a curator's create count as "a person sets it" under plan `0278` O1?** Plan `0278`
-left O1 open and recommended that only a person sets a piece count.
+**D1 (owner, answered 2026-12-04, was O1): a curator's create counts as "a person sets it"
+under plan `0278` O1.** "Yes, it counts." Option A below is the answer. Plan `0278` left its O1
+open and recommended that only a person sets a piece count.
 
-- **A. Yes (recommended, and what this plan builds).** The curator decides with the admin
+- **A. Yes (chosen, and what this plan builds).** The curator decides with the admin
   credential, its decision is recorded and audited like a person's, and the owner's rule of
   2026-11-11 makes it the judge of what a printed count means. Example: the curator creates a
   bag of candies from "35 g, 50 ud" as 35 g with `pieceCount` 50.
