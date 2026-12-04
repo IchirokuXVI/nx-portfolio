@@ -36,6 +36,7 @@ import {
   type BasketAddress,
   type BasketListRef,
   type BasketParticipant,
+  type BasketPriceScope,
   type BasketProduct,
   type BasketRow,
   type BasketRowEntry,
@@ -194,6 +195,10 @@ interface World {
   readonly depth?: number;
   /** The basket is read at a shop. */
   readonly atShop?: boolean;
+  /** A shop is chosen, read or not; follows `atShop` when absent. */
+  readonly shopChosen?: boolean;
+  /** The read's scopes, which name each offer's chain. */
+  readonly scopes?: ReadonlyMap<string, BasketPriceScope>;
   /** Names of the members of a group, by user id. */
   readonly names?: Readonly<Record<string, string>>;
   /** The basket page's handoff (velista `0208`, target state 19). */
@@ -234,7 +239,9 @@ function storeDouble(world: World) {
     state: signal('ready'),
     error: signal<unknown>(null),
     address: signal({ basketId: BASKET_ID }),
-    basket: signal(null),
+    basket: signal(
+      world.scopes === undefined ? null : { scopes: world.scopes }
+    ),
     shopRead: signal(null),
     readAt: signal(null),
     lineLeft: jest.fn(() => false),
@@ -258,7 +265,12 @@ async function render(world: World = {}) {
       { provide: BasketStore, useValue: store },
       {
         provide: BasketViewStore,
-        useValue: { readAtShop: signal(world.atShop === true) },
+        useValue: {
+          readAtShop: signal(world.atShop === true),
+          shop: signal(
+            (world.shopChosen ?? world.atShop === true) ? 'loc-shop' : null
+          ),
+        },
       },
       ChangeLandingStore,
       { provide: ItemNames, useValue: { nameOf: () => null } },
@@ -441,6 +453,45 @@ describe('RowListsSheet (velista 0200)', () => {
         {}
       );
     }
+
+    /**
+     * Velista `0211`, D4: the preferred chain's price with no shop chosen, and
+     * the cheapest while a chosen shop has not been read, as the row draws it.
+     */
+    it('draws the preferred chain with no shop, and the cheapest while a chosen shop is not read', async () => {
+      const scope = (id: string, chain: string) =>
+        ({
+          priceScopeId: id,
+          supermarketId: chain,
+          logoUrl: null,
+          supermarketName: { en: chain, es: chain },
+          locations: [],
+          quotesBasket: true,
+        }) as BasketPriceScope;
+      const scopes = new Map([
+        ['s1', scope('s1', 'chain-dia')],
+        ['s2', scope('s2', 'chain-merca')],
+      ]);
+      const products = priced(
+        {
+          offers: [
+            wireOffer({ priceScopeId: 's1', price: 0.92 }),
+            wireOffer({ priceScopeId: 's2', price: 1.15 }),
+          ],
+        },
+        { priceScopeId: 's1', price: 0.92 }
+      );
+      const prefers = row([entry({ preferredSupermarketId: 'chain-merca' })]);
+      const drawn = async (shopChosen: boolean) =>
+        texts(
+          (await render({ row: prefers, products, scopes, shopChosen }))
+            .fixture,
+          '.product-amount'
+        )[0];
+
+      expect(await drawn(false)).toContain('1.15');
+      expect(await drawn(true)).toContain('0.92');
+    });
 
     const unitLine = (fixture: ComponentFixture<RowListsSheet>) =>
       html(fixture).querySelector('.product-price .product-unit');
@@ -1305,7 +1356,10 @@ describe('RowListsSheet (velista 0200)', () => {
           provideFakeBrowserFacade(new Map()),
           provideEnvironmentInitializer(() => inject(AppHistory).watch()),
           { provide: BasketStore, useValue: storeDouble({ row: rowOf }) },
-          { provide: BasketViewStore, useValue: { readAtShop: signal(false) } },
+          {
+            provide: BasketViewStore,
+            useValue: { readAtShop: signal(false), shop: signal(null) },
+          },
           ChangeLandingStore,
           { provide: ItemNames, useValue: { nameOf: () => null } },
           {

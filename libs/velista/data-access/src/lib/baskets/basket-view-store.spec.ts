@@ -1882,6 +1882,69 @@ describe('BasketViewStore: the estimated total', () => {
     ).toEqual({ supermarketLocationId: 'loc-deza' });
   });
 
+  /**
+   * Velista `0211`, D4: the preferred chain is read only with no shop chosen. A
+   * shop chosen whose read has not answered (here a shop the read cannot name)
+   * sums and records the cheapest, as before the plan.
+   */
+  it('sums and records the preferred chain with no shop, and the cheapest while a chosen shop is not read', () => {
+    const offer = (scope: string, price: number) => ({
+      price,
+      currency: 'EUR',
+      unitPrice: null,
+      unitPriceLabel: null,
+      comparablePrice: null,
+      comparableBasis: null,
+      observedAt: null,
+      sourceKind: 'OFFICIAL_WEB' as const,
+      stale: false,
+      priceScopeId: scope,
+      piecePrice: null,
+    });
+    const milk: BasketProduct = {
+      ...product('item-milk', 'Whole milk', 'Leche'),
+      offer: offer('scope-dia', 1.35),
+      offers: [offer('scope-dia', 1.35), offer('scope-mercadona', 1.49)],
+    };
+    const prefers: BasketRowEntry = {
+      ...entry('l-groceries', 'zl-1'),
+      preferredSupermarketId: 'sm-mercadona',
+    };
+    const harnessed = withLists(
+      harness(
+        [row('l-1', 'Milk', 'item-milk', [prefers])],
+        new Map([['item-milk', milk]])
+      )
+    );
+    const scope = (id: string, chain: string) => ({
+      priceScopeId: id,
+      supermarketId: chain,
+      logoUrl: null,
+      supermarketName: { en: chain, es: chain },
+      locations: [],
+    });
+    harnessed.scopes.set(
+      new Map([
+        ['scope-dia', scope('scope-dia', 'sm-dia')],
+        ['scope-mercadona', scope('scope-mercadona', 'sm-mercadona')],
+      ])
+    );
+
+    expect(harnessed.view.total().totalCents).toBe(149);
+    expect(harnessed.view.settleShop(milk, [prefers])).toEqual({
+      priceScopeId: 'scope-mercadona',
+    });
+
+    harnessed.view.setShop('loc-gone');
+
+    expect(harnessed.view.readAtShop()).toBe(false);
+    expect(harnessed.view.total().totalCents).toBe(135);
+    expect(harnessed.view.settleShop(milk, [prefers])).toEqual({
+      priceScopeId: 'scope-dia',
+      supermarketLocationId: 'loc-gone',
+    });
+  });
+
   it('moves when a row is settled, with nothing subscribed', () => {
     const harnessed = withLists(harness(basket, products));
 

@@ -354,6 +354,60 @@ describe('BasketApi, the writes on a row', () => {
     await done;
   });
 
+  it('sends bought with a skip over a buy, whoever made it (backend 0282)', async () => {
+    const done = api.skip(BASKET, TARGET, 3);
+    const req = httpMock.expectOne(skipUrl);
+
+    expect(req.request.body).toEqual({ lineIds: ['zl-1', 'zl-2'], bought: 3 });
+    req.flush(ANSWER);
+    await done;
+  });
+
+  it('sends bought on a close and never on a buy (backend 0282)', async () => {
+    const close = api.settle(BASKET, TARGET, {
+      outcome: 'NOT_AVAILABLE',
+      from: 0,
+      bought: 2,
+      unit: 'UNIT',
+    });
+    const closeReq = httpMock.expectOne(`${rowUrl}/settle`);
+    expect(closeReq.request.body).toMatchObject({ bought: 2 });
+    closeReq.flush(ANSWER);
+    await close;
+
+    const buy = api.settle(BASKET, TARGET, {
+      outcome: 'BOUGHT',
+      quantity: 1,
+      from: 1,
+      bought: 2,
+      unit: 'UNIT',
+    });
+    const buyReq = httpMock.expectOne(`${rowUrl}/settle`);
+    expect(buyReq.request.body).not.toHaveProperty('bought');
+    buyReq.flush(ANSWER);
+    await buy;
+  });
+
+  it('puts a chain on the row’s supermarket route, and clears it with DELETE (backend 0283)', async () => {
+    const url = `${rowUrl}/supermarket`;
+    const set = api.setRowSupermarket(BASKET, TARGET, 'chain-1');
+    const setReq = httpMock.expectOne(url);
+    expect(setReq.request.method).toBe('PUT');
+    expect(setReq.request.body).toEqual({
+      lineIds: ['zl-1', 'zl-2'],
+      supermarketId: 'chain-1',
+    });
+    setReq.flush(ANSWER);
+    await set;
+
+    const clear = api.setRowSupermarket(BASKET, TARGET, null);
+    const clearReq = httpMock.expectOne((candidate) => candidate.url === url);
+    expect(clearReq.request.method).toBe('DELETE');
+    expect(clearReq.request.params.get('lineIds')).toBe('zl-1,zl-2');
+    clearReq.flush(ANSWER);
+    await clear;
+  });
+
   it('posts a demand under its own line, with lineId, quantity and from', async () => {
     const done = api.setDemand(BASKET, {
       lineId: 'zl-8',

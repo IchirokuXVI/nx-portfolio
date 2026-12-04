@@ -47,6 +47,7 @@ import {
   addUnitRefusalKey,
   APP_BASE_PATH,
   type BasketParticipant,
+  type BasketPriceScope,
   type BasketProduct,
   type BasketProgressSentence,
   type BasketRow as BasketRowModel,
@@ -58,6 +59,7 @@ import {
   type CatalogSuggestion,
   cheaperForLineInGroup,
   countableBasketRows,
+  inLocale,
   isLinkVisitor,
   lineMemberOf,
   type LineUnit,
@@ -92,6 +94,7 @@ import {
   type AnchoredPopoverSide,
   BasketIcon,
   BasketTotalNumber,
+  type ChainLogoView,
   ChangesBanner,
   ChipRow,
   type ChipRowItem,
@@ -126,13 +129,14 @@ import { basketErrorKey, type BasketOperation } from '../basket-error-copy';
 import {
   basketRowName,
   listPickerRows,
+  listsSentence,
   participantInitials,
   visitTime,
 } from '../basket-labels';
 import { basketLineStep, unreadLineProducts } from '../basket-line-step';
 import { basketDoors, basketMenuEntries, hasFinishSheet } from '../basket-menu';
 import { basketPath, SHOP_ASK_SEGMENTS } from '../basket-paths';
-import { BasketRow, ownBoughtUnits } from '../basket-row/basket-row';
+import { BasketRow } from '../basket-row/basket-row';
 import {
   basketGroupScope,
   changeableLineIds,
@@ -194,6 +198,9 @@ interface BasketPageReturn {
 function basketReturnKey(live: boolean, id: string): string {
   return `basket:${live ? 'live' : id}`;
 }
+
+/** The scopes of a basket not read yet. */
+const NO_SCOPES: ReadonlyMap<string, BasketPriceScope> = new Map();
 
 /**
  * The basket: a list of lines with quantities, which whoever is holding the
@@ -1457,7 +1464,7 @@ export class BasketPage {
   } {
     return {
       ...(row.productId === null ? {} : { itemId: row.productId }),
-      ...this._view.settleShop(this._rowProduct(row)),
+      ...this._view.settleShop(this._rowProduct(row), row.entries),
     };
   }
 
@@ -1468,16 +1475,14 @@ export class BasketPage {
    * had none of holds no units to give back, so reverting it takes the close; a row
    * somebody bought gives the units back. Sending the wrong one would be refused,
    * and deciding it here from two numbers is the arithmetic velista `0090` removed.
+   *
+   * **The whole buy, whoever made it** (the owner's change of 2026-12-03, which
+   * replaced velista `0151`): anyone on the basket, guests included, takes back
+   * any buy made through it from the row. The request names the row and no list,
+   * so a row of several lists gives back the units of every entry, and `bought`
+   * is their sum.
    */
   protected revertRow(row: BasketRowModel): void {
-    // Only this person's own units, as far as the row can tell (velista `0151`):
-    // the server takes units back newest first, whoever bought them.
-    const me = this.meId();
-    const units = me === null ? row.bought : ownBoughtUnits(row, me);
-    if (row.state !== 'NOT_AVAILABLE' && units === 0) {
-      this.openRow(row);
-      return;
-    }
     void this._toggle(
       row,
       () =>
@@ -1485,10 +1490,198 @@ export class BasketPage {
           row.rowKey,
           row.state === 'NOT_AVAILABLE'
             ? { target: 'CLOSE' }
-            : { target: 'UNITS', units, from: row.bought }
+            : { target: 'UNITS', units: row.bought, from: row.bought }
         ),
       () => this._reportSettle(row.rowKey, 'basket.reopen')
     );
+  }
+
+  // --- The default row's bar and price line (velista `0211`) -----------------
+
+  /** The read's scopes by id, which name each price's chain on a row. */
+  protected readonly scopes = computed<ReadonlyMap<string, BasketPriceScope>>(
+    () => this._store.basket()?.scopes ?? NO_SCOPES
+  );
+
+  /** The chain of the shop the rows are read at, for its logo on a row, or null. */
+  protected readonly shopChain = computed<ChainLogoView | null>(() => {
+    const chain = this._view.chosenShop()?.chain ?? null;
+    if (chain === null) {
+      return null;
+    }
+    const locale = this._locale();
+    const scope = [...this.scopes().values()].find(
+      (each) => inLocale(each.supermarketName, locale) === chain
+    );
+    return { logoUrl: scope?.logoUrl ?? null, name: chain, store: false };
+  });
+
+  /** Not today, from the bar. */
+  protected skipRow(row: BasketRowModel): void {
+    void this._toggle(row, () => this._store.skip(row.rowKey));
+  }
+
+  /** Not today taken back, from the bar. */
+  protected unskipRow(row: BasketRowModel): void {
+    void this._toggle(row, () => this._store.unskip(row.rowKey));
+  }
+
+  /**
+   * Not today over a buy (backend `0282`), whoever made it: the units the bar
+   * saw bought go as `bought`. A notice says the buy was taken back; a stale
+   * answer says the stale sentence and the row reads again.
+   */
+  protected async skipOverBuy(
+    row: BasketRowModel,
+    bought: number
+  ): Promise<void> {
+    this._clearNotices();
+    const result = await this._store.skip(row.rowKey, bought);
+    if (result !== null) {
+      const key = 'basket.defaultRow.skippedOverBuy';
+      const found = this._store.rowFor(row.rowKey) ?? row;
+      this._notice.set({ rowKey: found.rowKey, key, count: 0 });
+      this._say(this._translator.t(key, undefined, this._locale()));
+      return;
+    }
+    this._reportSettle(row.rowKey);
+  }
+
+  /** The comments sheet of the row (velista `0212`). */
+  protected openComments(row: BasketRowModel): void {
+    void this._router.navigate(sheetSegments('rows', row.rowKey, 'comments'), {
+      relativeTo: this._route,
+      queryParams: this._search.kept(this._route),
+    });
+  }
+
+  /**
+   * The last supermarket choice and which row it was on (velista `0211`, target
+   * state 7). One at a time, as the row notice is.
+   */
+  private readonly _supermarketNotice = signal<{
+    readonly rowKey: string;
+    readonly key: string;
+    readonly chain: string | null;
+    readonly lists: string;
+    readonly undo: {
+      readonly supermarketId: string | null;
+      readonly lineIds: readonly string[];
+    } | null;
+  } | null>(null);
+
+  protected supermarketNoticeFor(row: BasketRowModel) {
+    const notice = this._supermarketNotice();
+    return notice !== null && notice.rowKey === row.rowKey ? notice : null;
+  }
+
+  /**
+   * A chain chosen in the prices popover, for every line of the row (backend
+   * `0283`), or null to clear it. Undo is offered only when the lines had one
+   * value before the choice, null included: lines that disagreed have no one
+   * value to put back.
+   */
+  protected async chooseSupermarket(
+    row: BasketRowModel,
+    supermarketId: string | null
+  ): Promise<void> {
+    const before = new Set(
+      row.entries.map((entry) => entry.preferredSupermarketId ?? null)
+    );
+    const undo =
+      before.size === 1
+        ? {
+            supermarketId: [...before][0] ?? null,
+            lineIds: row.entries.map((entry) => entry.lineId),
+          }
+        : null;
+    await this._writeSupermarket(row, supermarketId, undefined, undo);
+  }
+
+  /** The notice's Undo: the value the lines had, on those lines. */
+  protected async undoSupermarket(
+    row: BasketRowModel,
+    undo: {
+      readonly supermarketId: string | null;
+      readonly lineIds: readonly string[];
+    }
+  ): Promise<void> {
+    await this._writeSupermarket(row, undo.supermarketId, undo.lineIds, null);
+  }
+
+  private async _writeSupermarket(
+    row: BasketRowModel,
+    supermarketId: string | null,
+    lineIds: readonly string[] | undefined,
+    undo: {
+      readonly supermarketId: string | null;
+      readonly lineIds: readonly string[];
+    } | null
+  ): Promise<void> {
+    this._clearNotices();
+    const locale = this._locale();
+    const lists =
+      listsSentence(row, this.lists(), this._translator, locale) ?? '';
+    const result = await this._store.chooseRowSupermarket(
+      row.rowKey,
+      supermarketId,
+      lineIds
+    );
+    const found = this._store.rowFor(row.rowKey) ?? row;
+    if (result === null) {
+      const error = this._store.error();
+      const code = error instanceof GatewayError ? error.code : null;
+      const key =
+        code === 'basket_row_supermarket_locked'
+          ? 'basket.defaultRow.locked'
+          : code === 'validation_failed'
+            ? 'basket.defaultRow.invalid'
+            : basketErrorKey(error, 'basket.settle');
+      this._supermarketNotice.set({
+        rowKey: found.rowKey,
+        key,
+        chain: null,
+        lists,
+        undo: null,
+      });
+      this._say(this._translator.t(key, undefined, locale, { count: 0 }));
+      return;
+    }
+    // An Undo that landed leaves nothing to say.
+    if (lineIds !== undefined) {
+      return;
+    }
+    const chain =
+      supermarketId === null ? null : this._chainName(supermarketId);
+    const key =
+      supermarketId === null
+        ? 'basket.defaultRow.cleared'
+        : 'basket.defaultRow.chosen';
+    this._supermarketNotice.set({
+      rowKey: found.rowKey,
+      key,
+      chain,
+      lists,
+      undo,
+    });
+    this._say(
+      this._translator.t(key, undefined, locale, { chain: chain ?? '', lists })
+    );
+  }
+
+  /** A chain's name in the reader's language, from the read's scopes. */
+  private _chainName(supermarketId: string): string {
+    const scope = [...this.scopes().values()].find(
+      (each) => each.supermarketId === supermarketId
+    );
+    return scope === undefined
+      ? supermarketId
+      : inLocale(scope.supermarketName, this._locale());
+  }
+
+  private _clearNotices(): void {
+    this._notice.set(null);
+    this._supermarketNotice.set(null);
   }
 
   /**
@@ -1512,7 +1705,7 @@ export class BasketPage {
     write: () => Promise<{ skippedCount: number } | null>,
     refused: () => void = () => this._reportSettle(row.rowKey)
   ): Promise<void> {
-    this._notice.set(null);
+    this._clearNotices();
     const result = await write();
     if (result === null) {
       refused();
@@ -1659,7 +1852,21 @@ export class BasketPage {
   private readonly _handOver = effect(() => {
     const said = this._store.handedOver();
     if (said !== null) {
-      untracked(() => this._say(said.text));
+      untracked(() => {
+        // A sentence about one row is also its notice, under the row, as the
+        // bar's Not today over a buy says it (velista `0211`, target state 9).
+        const notice = said.notice;
+        if (notice !== undefined) {
+          this._clearNotices();
+          const found = this._store.rowFor(notice.rowKey);
+          this._notice.set({
+            rowKey: found?.rowKey ?? notice.rowKey,
+            key: notice.key,
+            count: 0,
+          });
+        }
+        this._say(said.text);
+      });
     }
   });
 
@@ -2052,6 +2259,12 @@ export class BasketPage {
    * and never the cheapest at another chain under the shop's chip.
    */
   protected readonly readAtShop = this._view.readAtShop;
+
+  /**
+   * Whether a shop is chosen, read or not, which keeps a row off its preferred
+   * chain until the read at the shop answers (velista `0211`, D4).
+   */
+  protected readonly shopChosen = computed(() => this._view.shop() !== null);
 
   /** How many of the five properties are on, for the filter button's badge. */
   protected readonly activeCount = this._view.activeCount;

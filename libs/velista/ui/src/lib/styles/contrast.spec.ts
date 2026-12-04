@@ -249,6 +249,58 @@ describe('contrast', () => {
       expect(contrast(colour(text, theme), wash)).toBeGreaterThanOrEqual(TEXT);
     });
 
+    // Velista `0211`: the default row lays a done or a held tint over the page's
+    // ground, and its text keeps its colours, so every text and glyph colour of the
+    // row clears the floor on each tint. Named, so a change to a tint names the row.
+    describe.each(['--app-row-done-bg', '--app-row-held-bg'])(
+      'a default row tinted with %s',
+      (tint) => {
+        it.each([
+          '--app-text-primary',
+          '--app-text-secondary',
+          '--app-text-muted',
+          '--app-status-success-fg',
+          '--app-action-quiet-fg',
+          // The price line's cheaper marks.
+          '--app-status-attention-fg',
+        ])(`%s reaches ${TEXT}:1 on the tint`, (text) => {
+          const tinted = over(
+            colour(tint, theme),
+            colour('--app-surface-ground', theme)
+          );
+          expect(contrast(colour(text, theme), tinted)).toBeGreaterThanOrEqual(
+            TEXT
+          );
+        });
+      }
+    );
+
+    // Velista `0211`: the bar's parts sit on the raised surface, which keeps a
+    // pressed fill off the row's tint. Bought pressed is the success fill, the second
+    // part pressed the quiet amber, where They had none takes the danger red.
+    it.each([
+      ['--app-status-success-bg', '--app-text-primary'],
+      ['--app-status-success-bg', '--app-status-success-fg'],
+      ['--app-action-quiet-bg', '--app-text-primary'],
+      ['--app-action-quiet-bg', '--app-action-quiet-fg'],
+      ['--app-action-quiet-bg', '--app-status-danger-fg'],
+    ])(`a pressed part on %s keeps %s at ${TEXT}:1`, (fill, text) => {
+      const pressed = over(
+        colour(fill, theme),
+        colour('--app-surface-raised', theme)
+      );
+      expect(contrast(colour(text, theme), pressed)).toBeGreaterThanOrEqual(
+        TEXT
+      );
+    });
+
+    // Velista `0211`: an off part of the bar, in the muted text on the raised surface.
+    it(`an off part of the bar reaches ${TEXT}:1`, () => {
+      expect(
+        ratio('--app-text-muted', '--app-surface-raised', theme)
+      ).toBeGreaterThanOrEqual(TEXT);
+    });
+
     // Rule T2: never place white or light text on an action fill. `--app-action-fg`
     // exists so this cannot be gotten wrong by accident, and this is what proves
     // it across every state of the button, not just its resting one.

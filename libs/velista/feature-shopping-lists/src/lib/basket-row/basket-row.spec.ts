@@ -18,7 +18,7 @@ import {
 } from '@portfolio/velista/platform';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { BasketRow as BasketRowComponent, ownBoughtUnits } from './basket-row';
+import { BasketRow as BasketRowComponent } from './basket-row';
 
 /**
  * The row's status control (plan 0052, section 6).
@@ -115,6 +115,7 @@ async function render(
 
   const fixture = TestBed.createComponent(BasketRowComponent);
   fixture.componentRef.setInput('row', row);
+  fixture.componentRef.setInput('layout', 'compact');
   fixture.componentRef.setInput('entry', options.entry ?? null);
   fixture.componentRef.setInput(
     'people',
@@ -1103,12 +1104,14 @@ describe('BasketRow: a crossed out row with no mark (velista 0142, section 5)', 
 });
 
 /**
- * The round control undoes only what this person did (velista `0151`).
+ * The round control takes back any buy or close, whoever made it (the owner's
+ * change of 2026-12-03, which replaced velista `0151`). Anyone on the basket,
+ * guests included, reverts from the row, and no sheet opens for it.
  *
- * F6.1 of the e2e report of 2026-10-16: a tap meant to tick landed after the
- * other person's tick arrived, became Undo, and took their buy back.
+ * F6.1 of the e2e report of 2026-10-16 still stands behind the hold: a tap meant
+ * to tick that lands just after somebody else's tick arrived does nothing.
  */
-describe("BasketRow: a tap never undoes another person's buy (velista 0151)", () => {
+describe('BasketRow: the round control reverts whoever finished the row', () => {
   afterEach(() => jest.useRealTimers());
 
   /** Every act the row reported, in order. */
@@ -1120,20 +1123,21 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
     return seen;
   }
 
-  async function renderAs(row: BasketRow, meId: string) {
+  async function renderAs(row: BasketRow, meId: string, guest = false) {
     const fixture = await render(row);
     fixture.componentRef.setInput('meId', meId);
+    fixture.componentRef.setInput('guest', guest);
     fixture.detectChanges();
     return fixture;
   }
 
-  it('opens the sheet on a row somebody else bought', async () => {
+  it('reverts a row Ana bought when Ben presses, and opens no sheet', async () => {
     const fixture = await renderAs(bought(), 'p-2');
     const seen = acts(fixture);
 
     (status(fixture) as HTMLButtonElement).click();
 
-    expect(seen).toEqual(['open']);
+    expect(seen).toEqual(['revert']);
   });
 
   it('undoes a row this person bought', async () => {
@@ -1145,16 +1149,30 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
     expect(seen).toEqual(['revert']);
   });
 
-  it('opens the sheet on a row somebody else said the shop had none of', async () => {
+  it('reverts a row somebody else said the shop had none of', async () => {
     const fixture = await renderAs(unavailable(), 'p-2');
     const seen = acts(fixture);
 
     (status(fixture) as HTMLButtonElement).click();
 
-    expect(seen).toEqual(['open']);
+    expect(seen).toEqual(['revert']);
   });
 
-  it('opens the sheet when the newest units are somebody else, under a heading of mine', async () => {
+  // `guest` is a real input, but it gates only the comments part and the
+  // supermarket choice. Set here, it proves the flag stops no revert.
+  it('reverts with the guest input set, over a buy and a close somebody else made', async () => {
+    const done = await renderAs(bought(), 'p-guest', true);
+    const seenDone = acts(done);
+    (status(done) as HTMLButtonElement).click();
+    expect(seenDone).toEqual(['revert']);
+
+    const none = await renderAs(unavailable(), 'p-guest', true);
+    const seenNone = acts(none);
+    (status(none) as HTMLButtonElement).click();
+    expect(seenNone).toEqual(['revert']);
+  });
+
+  it('reverts when the newest units are somebody else, under a heading of mine', async () => {
     const mine = entry('l-a', {
       bought: 1,
       left: 0,
@@ -1192,7 +1210,7 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
 
     (status(fixture) as HTMLButtonElement).click();
 
-    expect(seen).toEqual(['open']);
+    expect(seen).toEqual(['revert']);
   });
 
   it('holds the control for a beat after somebody else finished the row', async () => {
@@ -1201,13 +1219,14 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
     const seen = acts(fixture);
 
     fixture.componentRef.setInput('row', bought());
+    fixture.componentRef.setInput('layout', 'compact');
     fixture.detectChanges();
     (status(fixture) as HTMLButtonElement).click();
     expect(seen).toEqual([]);
 
     jest.advanceTimersByTime(251);
     (status(fixture) as HTMLButtonElement).click();
-    expect(seen).toEqual(['open']);
+    expect(seen).toEqual(['revert']);
   });
 
   it('holds a tap that lands before the screen caught up', async () => {
@@ -1217,26 +1236,141 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
 
     // The change is in, and no frame has drawn it yet.
     fixture.componentRef.setInput('row', bought());
+    fixture.componentRef.setInput('layout', 'compact');
     (status(fixture) as HTMLButtonElement).click();
 
     expect(seen).toEqual([]);
   });
 
-  it('holds nothing after this person finished the row', async () => {
+  it('holds nothing after this person finished the row from the sheet', async () => {
     jest.useFakeTimers();
     const fixture = await renderAs(line(), 'p-1');
     const seen = acts(fixture);
 
+    // The sheet's write is out on this row, and comes back with the buy.
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
     fixture.componentRef.setInput('row', bought());
+    fixture.componentRef.setInput('busy', false);
     fixture.detectChanges();
     (status(fixture) as HTMLButtonElement).click();
 
     expect(seen).toEqual(['revert']);
   });
 
+  /**
+   * A revert leaves no act of its own, so after somebody else takes a row back
+   * the act left standing can be this person's. The reviewer's case: Ben bought
+   * list A's share and list B's share, and Ana takes the whole row back.
+   */
+  it.each([
+    ['a buy, with my act left standing', bought, 'p-1'],
+    ['a buy, with no act left', bought, null],
+    ['a close, with my act left standing', unavailable, 'p-1'],
+  ] as const)(
+    'holds the control after somebody else took back %s',
+    async (_what, finished, touchedBy) => {
+      jest.useFakeTimers();
+      const fixture = await renderAs(finished(), 'p-1');
+      const seen = acts(fixture);
+
+      fixture.componentRef.setInput('row', line({ touchedBy }));
+      fixture.detectChanges();
+      (status(fixture) as HTMLButtonElement).click();
+      expect(seen).toEqual([]);
+
+      jest.advanceTimersByTime(251);
+      (status(fixture) as HTMLButtonElement).click();
+      expect(seen).toEqual(['settle']);
+    }
+  );
+
+  it('holds the control after somebody else took back the whole row, under a heading whose act is mine', async () => {
+    jest.useFakeTimers();
+    const act = {
+      participantId: 'p-1',
+      at: '2026-12-04T10:00:00Z',
+      outcome: 'BOUGHT' as const,
+    };
+    const shareA = entry('l-a', {
+      bought: 1,
+      left: 0,
+      asked: 1,
+      state: 'DONE',
+      act,
+    });
+    const shareB = entry('l-b', {
+      bought: 1,
+      left: 0,
+      asked: 1,
+      state: 'DONE',
+      act,
+    });
+    const done = line({
+      left: 0,
+      bought: 2,
+      asked: 2,
+      state: 'DONE',
+      touchedBy: 'p-1',
+      entries: [shareA, shareB],
+    });
+    const fixture = await render(done, { entry: shareA });
+    fixture.componentRef.setInput('meId', 'p-1');
+    fixture.detectChanges();
+    const seen = acts(fixture);
+
+    // Ana's revert: both shares open again, and Ben's act still stands on each.
+    const openA = entry('l-a', { bought: 0, left: 1, asked: 1, act });
+    const openB = entry('l-b', { bought: 0, left: 1, asked: 1, act });
+    fixture.componentRef.setInput(
+      'row',
+      line({ left: 2, asked: 2, touchedBy: 'p-1', entries: [openA, openB] })
+    );
+    fixture.componentRef.setInput('entry', openA);
+    fixture.detectChanges();
+    (status(fixture) as HTMLButtonElement).click();
+    expect(seen).toEqual([]);
+
+    jest.advanceTimersByTime(251);
+    (status(fixture) as HTMLButtonElement).click();
+    expect(seen).toEqual(['settle']);
+  });
+
+  it('holds a flip after a press that started no write, such as a buy held for the shop question', async () => {
+    jest.useFakeTimers();
+    const fixture = await renderAs(line(), 'p-1');
+    const seen = acts(fixture);
+
+    (status(fixture) as HTMLButtonElement).click();
+    fixture.detectChanges();
+    // Bought under the question on another phone, so the act reads as mine.
+    fixture.componentRef.setInput('row', bought());
+    fixture.detectChanges();
+    (status(fixture) as HTMLButtonElement).click();
+
+    expect(seen).toEqual(['settle']);
+  });
+
+  it('holds nothing after this person took the row back, while the write was out', async () => {
+    jest.useFakeTimers();
+    const fixture = await renderAs(bought(), 'p-1');
+    const seen = acts(fixture);
+
+    (status(fixture) as HTMLButtonElement).click();
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
+    fixture.componentRef.setInput('row', line({ touchedBy: 'p-1' }));
+    fixture.componentRef.setInput('busy', false);
+    fixture.detectChanges();
+    (status(fixture) as HTMLButtonElement).click();
+
+    expect(seen).toEqual(['revert', 'settle']);
+  });
+
   it.each([
     ['somebody else', 'p-2'],
     ['nobody', null],
+    ['this person', 'p-1'],
   ])(
     "holds nothing after this person's own undo leaves %s's act standing",
     async (_who, touchedBy) => {
@@ -1244,8 +1378,13 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
       const fixture = await renderAs(bought(), 'p-1');
       const seen = acts(fixture);
 
+      // As the page does it: the store marks the row busy as the revert is
+      // sent, then folds the answer and clears busy in one pass.
       (status(fixture) as HTMLButtonElement).click();
+      fixture.componentRef.setInput('busy', true);
+      fixture.detectChanges();
       fixture.componentRef.setInput('row', line({ touchedBy }));
+      fixture.componentRef.setInput('busy', false);
       fixture.detectChanges();
       (status(fixture) as HTMLButtonElement).click();
 
@@ -1259,42 +1398,74 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
     const seen = acts(fixture);
 
     (status(fixture) as HTMLButtonElement).click();
-    fixture.componentRef.setInput('row', line({ touchedBy: 'p-2' }));
+    fixture.componentRef.setInput('busy', true);
     fixture.detectChanges();
+    fixture.componentRef.setInput('row', line({ touchedBy: 'p-1' }));
+    fixture.componentRef.setInput('busy', false);
+    fixture.detectChanges();
+    // A later pass, with no write of mine out: Ana buys the row.
     fixture.componentRef.setInput(
       'row',
       line({ ...bought(), touchedBy: 'p-2' })
     );
     fixture.detectChanges();
     (status(fixture) as HTMLButtonElement).click();
-
     expect(seen).toEqual(['revert']);
-  });
-});
 
-describe('ownBoughtUnits (velista 0151)', () => {
-  const act = (participantId: string, at: string) => ({
-    participantId,
-    at,
-    outcome: 'BOUGHT',
+    jest.advanceTimersByTime(251);
+    (status(fixture) as HTMLButtonElement).click();
+    expect(seen).toEqual(['revert', 'revert']);
   });
 
-  it("counts this person's units from the newest end, and stops at somebody else's", () => {
-    const row = line({
-      bought: 4,
-      entries: [
-        entry('l-a', { bought: 1, act: act('p-1', '2026-10-16T10:00:00Z') }),
-        entry('l-b', { bought: 1, act: act('p-2', '2026-10-16T10:02:00Z') }),
-        entry('l-c', { bought: 2, act: act('p-1', '2026-10-16T10:04:00Z') }),
-      ],
-    });
+  /**
+   * The row tells mine by the request, so a pass that folds my answer cannot
+   * tell my flip from one of somebody else's that landed with it. It counts
+   * the flip as mine and holds nothing: a press in that pass was this person's
+   * to aim, and the act under the finger is the one the answer drew. Here the
+   * row comes back closed, which my buy cannot make: Ana said the shop had
+   * none in the same pass.
+   */
+  it('holds nothing when a remote flip lands in the same pass as my own answer', async () => {
+    jest.useFakeTimers();
+    const fixture = await renderAs(line(), 'p-1');
+    const seen = acts(fixture);
 
-    expect(ownBoughtUnits(row, 'p-1')).toBe(2);
-    expect(ownBoughtUnits(row, 'p-2')).toBe(0);
+    (status(fixture) as HTMLButtonElement).click();
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
+    fixture.componentRef.setInput(
+      'row',
+      line({ state: 'NOT_AVAILABLE', touchedBy: 'p-2' })
+    );
+    fixture.componentRef.setInput('busy', false);
+    fixture.detectChanges();
+    (status(fixture) as HTMLButtonElement).click();
+
+    expect(seen).toEqual(['settle', 'revert']);
   });
 
-  it('answers every unit on a row that cannot tell', () => {
-    expect(ownBoughtUnits(line({ bought: 3 }), 'p-1')).toBe(3);
+  /**
+   * The hold reads the acts of both views whichever is drawn, so a change the
+   * round control's own press does not see still holds it: Ana's Not today
+   * turns the bar's second part into its take back, and the round control,
+   * whose press stays a settle, is deaf for the beat too.
+   */
+  it("holds the round control for a beat after Ana's Not today, though its press stays a settle", async () => {
+    jest.useFakeTimers();
+    const fixture = await renderAs(line(), 'p-1');
+    const seen = acts(fixture);
+
+    fixture.componentRef.setInput(
+      'row',
+      line({ state: 'SKIPPED', touchedBy: 'p-2' })
+    );
+    fixture.detectChanges();
+    (status(fixture) as HTMLButtonElement).click();
+    expect(seen).toEqual([]);
+
+    jest.advanceTimersByTime(251);
+    (status(fixture) as HTMLButtonElement).click();
+    expect(seen).toEqual(['settle']);
   });
 });
 

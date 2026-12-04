@@ -1,3 +1,5 @@
+> **PR:** [#1153](https://github.com/IchirokuXVI/nx-portfolio/pull/1153)
+
 # 0211: the basket's default row has a bar, and today's row is the compact view
 
 > Decided on 2026-12-02. Velista `0202` put the view picker on the basket page (the tools row
@@ -35,13 +37,13 @@
 >   use it.
 > - **A row that is not wanted is tinted**, in both views: 5% green when bought, 5% amber in
 >   any other state. Pressed parts have the 10% fills.
-> - **From the row, a person only takes back their own buy** (velista `0151`). On a row
->   somebody else bought, or bought by two people, Bought opens the sheet and Not today is
->   off.
-> - **Not today on a row I bought removes my buy and marks it skipped. They had none on a
->   row I bought, from the row sheet, removes my buy and marks it not available** (backend
->   `0282`). For the second, the row sheet draws They had none on a row whose every bought
->   unit is mine (target state 9).
+> - **From the row, anyone on the basket takes back any buy** (the owner, 2026-12-03, which
+>   replaced velista `0151`). Guests included: on a row somebody else bought, or bought by
+>   two people, Bought takes the buy back and Not today acts, as on a row I bought.
+> - **Not today on a bought row removes the buy and marks it skipped. They had none on a
+>   bought row, from the row sheet, removes the buy and marks it not available** (backend
+>   `0282`), whoever made the buy. For the second, the row sheet draws They had none on a
+>   bought row with nothing left (target state 9).
 > - **A row they had none of** shows "They had none" in place of Not today, pressed, in red
 >   words on the amber fill. A press takes the close back. Bought stays unpressed there and
 >   buys. "They had none" is still set only from the pencil's sheet.
@@ -66,7 +68,7 @@
 > - velista `0212`: the comments sheet of a row. The comments part opens it.
 > - backend `0281`: a basket row counts each line's comments, on the entries the basket
 >   serves. Without it the comments part has no number.
-> - backend `0282`: Not today and They had none on a row the person bought take the buy back.
+> - backend `0282`: Not today and They had none on a bought row take the buy back, whoever made it.
 >   Without it both are refused on a bought row.
 > - backend `0283`: the basket read carries each line's preferred supermarket and whether
 >   the person may choose it here, and one write sets it on all the lines of a row. Without
@@ -93,11 +95,13 @@ each view has.
   passes neither a layout. Each row sits in an `li` that the page owns.
 - `BasketRow` (`libs/velista/feature-shopping-lists/src/lib/basket-row/`) is plain values in,
   events out (rule D1). It emits `settle`, `revert`, `open`, `changeProduct`. Its status
-  control (`statusIsButton`, `toggle`, `statusLabel`, `statusGlyph`) has three outcomes:
+  control (`statusIsButton`, `toggle`, `statusLabel`, `statusGlyph`) had three outcomes:
   `revert` on a row this person settled, `open` on a row somebody else settled (velista
-  `0151`), `settle` otherwise. `statusGlyph` has five shapes: wanted (`CircleIcon`), partly
+  `0151`), `settle` otherwise. Since the owner's change of 2026-12-03 it has two: `revert`
+  on any `DONE` or `NOT_AVAILABLE` row, whoever settled it, and `settle` otherwise. `statusGlyph` has five shapes: wanted (`CircleIcon`), partly
   (`HalfCircleIcon`), bought (`CheckFilledIcon`), unavailable (`SlashCircleIcon`), skipped
-  (`ClockIcon`). `ownBoughtUnits(row, meId)` counts the bought units that are the person's.
+  (`ClockIcon`). `ownBoughtUnits(row, meId)` counted the bought units that were the person's;
+  it went with the owner's change of 2026-12-03.
 - **Static and crossed rows.** In code, only a finished trip draws the status as a static
   glyph (`role="img"`). A removed row and a row bought elsewhere are crossed rows
   (`isCrossedOutRow`, `BOUGHT_ELSEWHERE`): a crossed name and one note line, no status
@@ -270,9 +274,9 @@ each view has.
    - **What the bar acts on.** The whole row, as today's controls do, also when the row is
      drawn under a list heading (`entry` set): there the state and numbers the bar shows are
      that list's, and a press settles, skips or reverts the row.
-   - **Bought by me** means every bought unit of the row is the person's:
-     `ownBoughtUnits(row, meId)` equals the row's bought units, and it is more than zero. A
-     row bought by two people is "bought by somebody else" for the bar.
+   - **Whoever bought it.** The bar does not tell buyers apart (the owner, 2026-12-03): a
+     row bought by me, by somebody else or by two people acts the same, for every reader
+     who can buy, guests included.
    - **Bought and the second part, by the row's state:**
 
      | Row | Bought shows | A press on Bought | Second part | A press on it |
@@ -280,9 +284,8 @@ each view has.
      | Wanted | circle, "Bought", not pressed | buys all that is left | clock, "Not today" | skips |
      | Skipped | circle, "Bought", not pressed | buys all that is left, which ends the skip | filled clock, "Not today", pressed, amber fill | takes the skip back |
      | Bought in part | half circle, "Bought", `aria-pressed="mixed"` | buys the rest | clock, "Not today" | skips what is left; the part bought stays |
-     | Bought by me | filled tick, "Bought", pressed, success fill | takes my buy back | clock, "Not today" | takes my buy back and skips (backend `0282`), with a notice |
-     | Bought by somebody else, or by two people | filled tick, "Bought", success fill; who bought it is on the second line | opens the row sheet | off | nothing |
-     | They had none | circle, "Bought", not pressed | buys all that is left; the buy replaces the close | slashed circle, "They had none", pressed, amber fill, red glyph and words | takes the close back; on somebody else's close it opens the row sheet (velista `0151`) |
+     | Bought, by anyone | filled tick, "Bought", pressed, success fill; who bought it is on the second line | takes the buy back | clock, "Not today" | takes the buy back and skips (backend `0282`), with a notice |
+     | They had none | circle, "Bought", not pressed | buys all that is left; the buy replaces the close | slashed circle, "They had none", pressed, amber fill, red glyph and words | takes the close back, whoever set it |
      | Trip finished | the state's glyph and word, static | nothing | the skip or the close, static, when the row has one; else static "Not today" | nothing |
 
      On a finished trip the static parts have no fill and are drawn in the muted text
@@ -291,17 +294,18 @@ each view has.
 
      "Bought in part" uses the app's half circle, and its name says how many of how many
      ("Bought 1 of 3, Strawberry yogurt. Buy the rest").
-   - **Off** means `aria-disabled="true"` with a name that says why ("Not today is off: Ana
-     bought it"), drawn in the muted text colour, not the 50% disabled style. A press on an
-     off part does nothing and emits nothing.
+   - **Off** means `aria-disabled="true"`, drawn in the muted text colour, not the 50%
+     disabled style. A press on an off part does nothing and emits nothing. Since the
+     owner's change of 2026-12-03 only the guest's comments part is off; Not today is never
+     off over a buy.
    - **Busy.** While the row is `busy`, the bar carries `aria-busy="true"` and every part is
      `aria-disabled`, not `disabled`, so focus stays where it was; a press does nothing.
    - **Over a buy**, Not today emits `skipOverBuy` with the units the person saw bought, and
      the page sends them as `bought` (backend `0282`). A notice under the row says what
-     happened: "Your buy was taken back. Skipped for now" ("Se quitó tu compra. Hoy no").
+     happened: "The buy was taken back. Skipped for now" ("Se quitó la compra. Hoy no").
      No Undo: Bought buys again. A stale answer shows today's stale notice
-     (`basket.error.staleLine`) and the row reads again; `basket_row_bought_by_other` opens
-     the row sheet.
+     (`basket.error.staleLine`) and the row reads again. Who made the buy changes nothing: anyone on the basket takes back any
+     buy, and no sheet opens for it (the owner, 2026-12-03).
    - **A row bought only above the ask** (backend `0282`, item 6): the row cannot tell this
      from its own numbers, so Not today is drawn by the rule above. If the server refuses
      it, the stale notice is shown and the row reads again.
@@ -315,11 +319,10 @@ each view has.
    - **Spacing**: 12 px above the block, 16 px between the block and the bar (so the price
      line's and the pencil's targets clear the bar), 12 px under the bar.
 9. **The row sheet.**
-   - **They had none over my buy.** `SettleSheet` draws They had none also on a row with
-     nothing left whose every bought unit is the person's (the rule of item 8), and sends
-     `bought` with it (backend `0282`). The notice says "Your buy was taken back. They had
-     none" ("Se quitó tu compra. No había"). On a row with a buy by somebody else it stays
-     undrawn, as today.
+   - **They had none over a buy.** `SettleSheet` draws They had none also on a bought row
+     with nothing left, whoever made the buy (the owner, 2026-12-03), and sends `bought`
+     with it (backend `0282`). The notice says "The buy was taken back. They had none" ("Se
+     quitó la compra. No había").
    - **Change product.** The sheet gains "Change product" at its top level when the page's
      `canChange` is true: it opens the same change sheet as the compact swap, for every list
      at once (`openChange`). The default row draws no swap control; see section 6, D3.
@@ -367,9 +370,10 @@ each view has.
     - Each bar part names the product ("Bought, Strawberry yogurt", "Not today, Strawberry
       yogurt", "They had none, Coffee granita", "3 comments on Strawberry yogurt").
     - A part whose press changes the row carries `aria-pressed` (`mixed` for a part bought).
-      **A part whose press opens a sheet is a plain button without `aria-pressed`**, with
-      its state in its name: "Bought by Ana, Strawberry yogurt. Details", "They had none,
-      said by Ana, Coffee granita. Details".
+      Since the owner's change of 2026-12-03 no part of the bar opens a sheet over somebody
+      else's buy or close, so the names "Bought by Ana, Strawberry yogurt. Details" and
+      "They had none, said by Ana, Coffee granita. Details" are gone. A bought row's part is
+      "Bought, Strawberry yogurt. Take the buy back", whoever bought it.
     - The price line: "Price: €3.99 at El Jamón. Price at your supermarkets".
     - Logos are decorative; the chain's name is read.
 15. **The tests that press the circle move** (the e2e suite gates the staging deploy):
@@ -392,7 +396,7 @@ each view has.
 | A press on the row | opens the row sheet | nothing |
 | The row sheet | the row's body | the pencil |
 | The state and buying | the circle at the leading edge | the Bought part of the bar |
-| Not today | in the row sheet | in the bar, also over my buy |
+| Not today | in the row sheet | in the bar, also over a buy |
 | They had none | in the row sheet; the circle shows it | in the row sheet; the bar shows it |
 | The price | in the caption, by the shared rule, no popover | the price line, by the shared rule, and its popover |
 | Choosing a supermarket | not here | the popover |
@@ -460,7 +464,8 @@ The boards of `apps/velista/plans/mocks/compact-basket-row/`:
    nothing is cut.
 4. `DefaultEs360Large`: Spanish at 360 with the text 40% larger.
 5. `DefaultNight`, `DefaultEsNight`: Night.
-6. `States`: bought by somebody else (Not today off), a row of two lists with the notice and
+6. `States`: bought by somebody else (Not today off until the owner's change of 2026-12-03;
+   since then it acts as over one's own buy), a row of two lists with the notice and
    its Undo after a supermarket was chosen, bought in part ("Ana got 1 of 3", the half
    circle).
 7. `NoticeNoUndo`: a choice on a row whose lists had different supermarkets: the notice
@@ -515,13 +520,13 @@ faded.
    value and the lines; after a choice on lines that disagreed, no Undo; the two refusals
    say their words with no Undo.
 8. Bought and the second part, one spec per row of the table in target state 8, including
-   `aria-pressed` only where the press changes the row, the names of the parts that open the
-   sheet, and the event each press emits; a row bought by two people counts as somebody
-   else's; an off part and a busy bar ignore the press.
-9. Not today over my buy emits `skipOverBuy` with the units drawn; the page sends `bought`;
-   the success notice, the stale notice, and `basket_row_bought_by_other` opening the sheet.
-10. The row sheet: They had none drawn on a row whose every bought unit is mine and not on
-    a row with another person's buy, sending `bought`; "Change product" when `canChange`;
+   `aria-pressed` only where the press changes the row, and the event each press emits; a
+   row bought by somebody else or by two people acts as one bought by me; an off part and a
+   busy bar ignore the press.
+9. Not today over a buy emits `skipOverBuy` with the units drawn, whoever bought it; the
+   page sends `bought`; the success notice and the stale notice.
+10. The row sheet: They had none drawn on a bought row with nothing left, whoever made the
+    buy, sending `bought`; "Change product" when `canChange`;
     the product page link, absent for a guest.
 11. Comments: the sum of the counts that are not null, no number at 0 or all null; a press
     opens velista `0212`'s sheet; off for a guest with its name.
@@ -540,11 +545,11 @@ faded.
 
 - Choosing Compact or Default on the basket visibly changes the rows of the main list.
 - Every default row is one height at the normal text size and grows with larger text.
-- Every action of the bar works from the row without opening the sheet, and no press from
-  the row undoes somebody else's buy.
+- Every action of the bar works from the row without opening the sheet, and a press from
+  the row takes back any buy, whoever made it (the owner, 2026-12-03).
 - Choosing a supermarket in the popover changes the row's price line and the total for
   everyone, and nobody's choice from the basket sends a line back for approval.
-- Not today on a row I bought leaves it skipped, not bought.
+- Not today on a bought row leaves it skipped, not bought.
 - The e2e suite passes in Default, and its Compact cases pass in Compact.
 
 ## 5. Questions the owner answered
@@ -569,6 +574,12 @@ faded.
 - **D4. The recorded price follows the shown price.** With no shop chosen, a buy records the
   scope of the price the row shows, which is now the preferred chain's when the lines agree,
   not always the cheapest. The sheet's hint changes to say so.
+- **2026-12-03, the owner:** "From now on, you can revert the buys of other users, without
+  using the sheet." Anyone on the basket, guests included, takes back any buy from the row,
+  and Not today and They had none over somebody else's buy work as over one's own. This
+  replaces velista `0151` for the basket row.
+- **2026-12-04, the owner:** with the basket drawn by list, a press under one list's heading
+  acts on the whole row, the other lists' units included, as target state 8 says.
 
 ## Not in this plan
 

@@ -1,7 +1,12 @@
 import { signal, type Signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
+import {
+  ActivatedRoute,
+  convertToParamMap,
+  DefaultUrlSerializer,
+  Router,
+} from '@angular/router';
 import {
   RokuLocaleStore,
   RokuTranslatorService,
@@ -10,13 +15,16 @@ import {
 import {
   BasketStore,
   BasketViewStore,
+  fakeGroupMembers,
   GatewayError,
   ItemNames,
   LINE_SERVICE,
   ListRowsStore,
   provideFakeCategoryStore,
+  provideFakeGroupMembers,
   provideFakeShopSectionsStore,
   SessionStore,
+  type FakeGroupMembers,
 } from '@portfolio/velista/data-access';
 import type {
   Basket,
@@ -223,6 +231,10 @@ interface World {
   readonly locale?: string;
   /** The compact view of velista `0202`, in which the buys are reels (velista `0204`). */
   readonly compact?: boolean;
+  /** The catalog's group reads, for Change product (velista `0211`). None by default. */
+  readonly groupMembers?: FakeGroupMembers;
+  /** Whether the page's list search is open under the sheet (`?search=1`). */
+  readonly search?: boolean;
 }
 
 /** Every settlement read the sheet made, so a test can assert it asked both origins. */
@@ -441,6 +453,7 @@ async function render(world: World = {}) {
       HeldBuy,
       provideFakeCategoryStore(),
       provideFakeShopSectionsStore(),
+      provideFakeGroupMembers(world.groupMembers ?? fakeGroupMembers()),
       {
         provide: ItemNames,
         useValue: {
@@ -466,6 +479,7 @@ async function render(world: World = {}) {
         useValue: {
           navigate: jest.fn().mockResolvedValue(true),
           navigateByUrl: jest.fn().mockResolvedValue(true),
+          parseUrl: (url: string) => new DefaultUrlSerializer().parse(url),
         },
       },
       {
@@ -500,6 +514,9 @@ async function render(world: World = {}) {
           paramMap: of(sheetMap),
           snapshot: {
             paramMap: sheetMap,
+            queryParamMap: convertToParamMap(
+              world.search ? { search: '1' } : {}
+            ),
             parent: { paramMap: pageMap, parent: null },
           },
           parent: {
@@ -954,7 +971,13 @@ describe('SettleSheet: a line with nothing left to settle', () => {
     // raising a finished line's contribution is a correction of the record rather
     // than a purchase. What this assertion is about is the settle targets, so it says
     // so rather than counting every group on the pane.
-    expect(control(fixture, '.actions:not(.lists)')).toBeNull();
+    // The one group left is They had none over a buy, whoever made it (velista
+    // `0211`, target state 9), which takes the buy back and closes the row.
+    const groups = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '.actions:not(.lists)'
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0].textContent).toContain('basket.settle.none');
     expect(control(fixture, '.primary')).toBeNull();
   });
 
@@ -3393,6 +3416,70 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       expect(body).not.toHaveProperty('priceScopeId');
     });
 
+    /**
+     * Velista `0211`, D4: the preferred chain is read only with no shop chosen.
+     * While a chosen shop has not been read (here one the read cannot name), a
+     * buy records the cheapest, as the row draws it.
+     */
+    it('records the preferred chain with no shop, and the cheapest while a chosen shop is not read', async () => {
+      const merca = {
+        ...(AT_SHOP.offer as NonNullable<BasketProduct['offer']>),
+        price: 0.99,
+        priceScopeId: 's-merca',
+      };
+      const preferred: BasketProduct = {
+        ...AT_SHOP,
+        atShop: null,
+        offers: [AT_SHOP.offer as NonNullable<BasketProduct['offer']>, merca],
+      };
+      const chained = new Map([
+        [
+          's-dia',
+          {
+            priceScopeId: 's-dia',
+            supermarketId: 'chain-dia',
+            supermarketName: { en: 'Dia', es: 'Dia' },
+            locations: [],
+          },
+        ],
+        [
+          's-merca',
+          {
+            priceScopeId: 's-merca',
+            supermarketId: 'chain-merca',
+            supermarketName: { en: 'Mercadona', es: 'Mercadona' },
+            locations: [],
+          },
+        ],
+      ]);
+      const buy = async (readAt?: string) => {
+        const { fixture, store } = await render({
+          lines: [
+            line({
+              productId: preferred.id,
+              left: 3,
+              asked: 3,
+              entries: [
+                entry('l1', 'zl1', 3, {
+                  preferredSupermarketId: 'chain-merca',
+                }),
+              ],
+            }),
+          ],
+          products: new Map([[preferred.id, preferred]]),
+          scopes: chained as unknown as ReadonlyMap<string, BasketPriceScope>,
+          ...(readAt === undefined ? {} : { readAt }),
+        });
+        await gotOne(fixture);
+        return (store.settle as unknown as jest.Mock).mock.calls[0][1];
+      };
+
+      expect((await buy())['priceScopeId']).toBe('s-merca');
+      const windowed = await buy('loc-gone');
+      expect(windowed['priceScopeId']).toBe('s-dia');
+      expect(windowed['supermarketLocationId']).toBe('loc-gone');
+    });
+
     it('names the shop on "they had none" too, and no scope', async () => {
       const body = await press('loc-merca', (button) =>
         (button.textContent ?? '').includes('basket.settle.none')
@@ -4007,5 +4094,188 @@ describe('SettleSheet: the reels of the compact view (velista 0204)', () => {
     jest.advanceTimersByTime(QUANTITY_REEL_IDLE_MS + QUANTITY_STEP_QUIET_MS);
     await settleWrites();
     expect(buys(store)).toHaveLength(2);
+  });
+});
+
+/**
+ * Velista `0211`, target state 9 (spec 10): They had none over a buy, whoever
+ * made it, Change product at the sheet's top level, and the product page link.
+ */
+describe('SettleSheet: the default row’s sheet (velista 0211, spec 10)', () => {
+  const bought = (participantId: string, at: string) =>
+    ({ participantId, outcome: 'BOUGHT', at }) as BasketRowEntry['act'];
+
+  /** Bought out, three units on one list and one on the other. */
+  const boughtOut = (second: string) =>
+    line({
+      left: 0,
+      bought: 4,
+      state: 'DONE',
+      entries: [
+        entry('l1', 'zl1', 0, {
+          bought: 3,
+          asked: 3,
+          state: 'DONE',
+          act: bought('me', '2026-12-01T10:00:00Z'),
+        }),
+        entry('l2', 'zl2', 0, {
+          bought: 1,
+          asked: 1,
+          state: 'DONE',
+          act: bought(second, '2026-12-01T11:00:00Z'),
+        }),
+      ],
+    });
+
+  const OFFER = {
+    price: 1.2,
+    currency: 'EUR',
+    unitPrice: 1.2,
+    unitPriceLabel: null,
+    comparablePrice: null,
+    comparableBasis: null,
+    observedAt: null,
+    sourceKind: 'OFFICIAL_WEB',
+    stale: false,
+    priceScopeId: 's-dia',
+    piecePrice: null,
+  } as const;
+
+  const GROUPED: BasketProduct = {
+    id: 'i-milk',
+    packCount: null,
+    pieceCount: null,
+    quantityStep: null,
+    name: { en: 'Milk', es: 'Leche' },
+    brand: null,
+    imageUrl: null,
+    size: 1,
+    unit: 'LITER',
+    offer: OFFER,
+    offers: [],
+    atShop: null,
+    productGroupId: 'g-milk',
+    categories: [],
+    sectionIds: null,
+    approxWeight: null,
+  };
+
+  const member = (id: string, unitPrice: number): CatalogItem => ({
+    id,
+    pieceCount: null,
+    quantityStep: null,
+    name: { en: id, es: id },
+    brand: null,
+    size: 1,
+    unit: 'LITER',
+    productGroupId: 'g-milk',
+    categories: [],
+    offer: { ...OFFER, price: unitPrice, unitPrice },
+    chainPrices: [],
+    imageUrl: null,
+    packCount: null,
+    unitBasis: null,
+    approxWeight: null,
+  });
+
+  const cheaper = () =>
+    fakeGroupMembers({
+      members: { 'g-milk': [member('i-milk', 1.2), member('i-oat', 0.9)] },
+    });
+
+  const el = (fixture: ComponentFixture<SettleSheet>) =>
+    fixture.nativeElement as HTMLElement;
+
+  const noneButtons = (fixture: ComponentFixture<SettleSheet>) =>
+    [
+      ...el(fixture).querySelectorAll<HTMLButtonElement>('.actions button'),
+    ].filter((button) =>
+      (button.textContent ?? '').includes('basket.settle.none')
+    );
+
+  it('draws They had none on a bought row with nothing left, and sends `bought` with it', async () => {
+    const { fixture, store } = await render({ lines: [boughtOut('me')] });
+    store.settle.mockResolvedValue({ entries: [], skippedCount: 0 });
+
+    expect(noneButtons(fixture)).toHaveLength(1);
+    await pressNone(fixture);
+
+    expect(store.settle).toHaveBeenCalledWith(
+      LINE_ID,
+      expect.objectContaining({ outcome: 'NOT_AVAILABLE', from: 0, bought: 4 })
+    );
+    // Said in the page's live region and drawn under the row (target state 9).
+    expect(store.handOver).toHaveBeenCalledWith(
+      'basket.defaultRow.noneOverBuy',
+      { rowKey: LINE_ID, key: 'basket.defaultRow.noneOverBuy' }
+    );
+  });
+
+  /** The owner's change of 2026-12-03: whoever made the buy. */
+  it('draws it over another person’s buy too, and sends the whole buy', async () => {
+    const { fixture, store } = await render({ lines: [boughtOut('ana')] });
+    store.settle.mockResolvedValue({ entries: [], skippedCount: 0 });
+
+    expect(noneButtons(fixture)).toHaveLength(1);
+    await pressNone(fixture);
+
+    expect(store.settle).toHaveBeenCalledWith(
+      LINE_ID,
+      expect.objectContaining({ outcome: 'NOT_AVAILABLE', from: 0, bought: 4 })
+    );
+  });
+
+  it('offers Change product when another product of the group is cheaper, and keeps the search open under it', async () => {
+    const { fixture } = await render({
+      lines: [line({ productId: 'i-milk' })],
+      products: new Map([['i-milk', GROUPED]]),
+      groupMembers: cheaper(),
+      search: true,
+    });
+    const change = [
+      ...el(fixture).querySelectorAll<HTMLButtonElement>('.actions button'),
+    ].find((button) =>
+      (button.textContent ?? '').includes('basket.lists.changeProduct')
+    );
+
+    expect(change).toBeDefined();
+    change?.click();
+
+    const router = TestBed.inject(Router) as unknown as {
+      navigateByUrl: jest.Mock;
+    };
+    const url = String(router.navigateByUrl.mock.calls.at(-1)?.[0]);
+    expect(url).toContain(`/sheet/rows/${LINE_ID}/change`);
+    expect(url).toContain('search=1');
+  });
+
+  it('draws no Change product when nothing in the group is cheaper', async () => {
+    const { fixture } = await render({
+      lines: [line({ productId: 'i-milk' })],
+      products: new Map([['i-milk', GROUPED]]),
+      groupMembers: fakeGroupMembers({
+        members: { 'g-milk': [member('i-milk', 1.2), member('i-oat', 1.5)] },
+      }),
+    });
+
+    expect(el(fixture).textContent).not.toContain('basket.lists.changeProduct');
+  });
+
+  it('links the product page under the title, and not for a guest', async () => {
+    const owner = await render({
+      lines: [line({ productId: 'i-milk' })],
+      products: new Map([['i-milk', GROUPED]]),
+    });
+    expect(
+      el(owner.fixture).querySelector('a.product-page')?.textContent
+    ).toContain('basket.defaultRow.productPage');
+
+    const guest = await render({
+      meKind: 'GUEST',
+      served: [],
+      lines: [line({ productId: 'i-milk' })],
+      products: new Map([['i-milk', GROUPED]]),
+    });
+    expect(el(guest.fixture).querySelector('a.product-page')).toBeNull();
   });
 });

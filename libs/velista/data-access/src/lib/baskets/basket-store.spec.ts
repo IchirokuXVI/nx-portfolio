@@ -175,8 +175,10 @@ function build(
     settle: (id, target, body) => memory.settle(id, target, body),
     revert: (id, target, body) => memory.revert(id, target, body),
     renameRow: (id, target, body) => memory.renameRow(id, target, body),
-    skip: (id, target) => memory.skip(id, target),
+    skip: (id, target, bought) => memory.skip(id, target, bought),
     unskip: (id, target) => memory.unskip(id, target),
+    setRowSupermarket: (id, target, supermarketId) =>
+      memory.setRowSupermarket(id, target, supermarketId),
     setDemand: (id, body) => memory.setDemand(id, body),
     countExtra: (id, body) => memory.countExtra(id, body),
     changeProduct: (id, body) => memory.changeProduct(id, body),
@@ -847,6 +849,117 @@ describe('BasketStore', () => {
    * basket at once, whichever of the two it was, and the answer's row is not
    * always the row the rename addressed.
    */
+  describe('the chain of a row and a buy taken back (velista 0211)', () => {
+    it('chooses a chain for every line of the row and folds the answer', async () => {
+      const { store } = build();
+      await store.open('basket-saturday');
+
+      await store.chooseRowSupermarket(
+        rowOf(store, 'Milk').rowKey,
+        'chain-dia'
+      );
+
+      expect(
+        rowOf(store, 'Milk').entries.map(
+          (entry) => entry.preferredSupermarketId
+        )
+      ).toEqual(['chain-dia', 'chain-dia']);
+    });
+
+    it('writes only the named lines on an undo, and clears with null', async () => {
+      const sent: { lineIds: readonly string[]; id: string | null }[] = [];
+      const memory = new BasketMemory();
+      const { store } = build({
+        getBasket: () => memory.getBasket(),
+        setRowSupermarket: async (id, target, supermarketId) => {
+          sent.push({ lineIds: target.lineIds, id: supermarketId });
+          return memory.setRowSupermarket(id, target, supermarketId);
+        },
+      });
+      await store.open('basket-saturday');
+
+      await store.chooseRowSupermarket(rowOf(store, 'Milk').rowKey, null, [
+        'zl-2',
+      ]);
+
+      expect(sent).toEqual([{ lineIds: ['zl-2'], id: null }]);
+      expect(rowOf(store, 'Milk').entries).toHaveLength(2);
+    });
+
+    it('holds a locked refusal and reads the basket again', async () => {
+      const memory = new BasketMemory();
+      memory.managesLists = false;
+      let reads = 0;
+      const { store } = build({
+        getBasket: () => {
+          reads += 1;
+          return memory.getBasket();
+        },
+        setRowSupermarket: (id, target, supermarketId) =>
+          memory.setRowSupermarket(id, target, supermarketId),
+      });
+      await store.open('basket-saturday');
+      const before = reads;
+
+      const result = await store.chooseRowSupermarket(
+        rowOf(store, 'Milk').rowKey,
+        'chain-dia'
+      );
+
+      expect(result).toBeNull();
+      expect(store.error()?.code).toBe('basket_row_supermarket_locked');
+      expect(reads).toBeGreaterThan(before);
+    });
+
+    it('sends the bought units with not today, and the row comes back skipped', async () => {
+      const sent: (number | undefined)[] = [];
+      const memory = new BasketMemory();
+      const { store } = build({
+        getBasket: () => memory.getBasket(),
+        settle: (id, target, body) => memory.settle(id, target, body),
+        skip: (id, target, bought) => {
+          sent.push(bought);
+          return memory.skip(id, target, bought);
+        },
+      });
+      await store.open('basket-saturday');
+      const milk = rowOf(store, 'Milk');
+      await store.settle(milk.rowKey, {
+        outcome: 'BOUGHT',
+        quantity: milk.left,
+        from: milk.left,
+      });
+
+      await store.skip(milk.rowKey, rowOf(store, 'Milk').bought);
+      await flush();
+
+      expect(sent).toEqual([3]);
+      expect(rowOf(store, 'Milk').state).toBe('SKIPPED');
+    });
+
+    it('takes back a buy somebody else made (owner, 2026-12-03)', async () => {
+      const memory = new BasketMemory();
+      const { store } = build({
+        getBasket: () => memory.getBasket(),
+        settle: (id, target, body) => memory.settle(id, target, body),
+        skip: (id, target, bought) => memory.skip(id, target, bought),
+      });
+      await store.open('basket-saturday');
+      const milk = rowOf(store, 'Milk');
+      await store.settle(milk.rowKey, {
+        outcome: 'BOUGHT',
+        quantity: milk.left,
+        from: milk.left,
+      });
+      memory.me = { ...memory.me, id: 'p-somebody-else' };
+
+      expect(await store.skip(milk.rowKey, 3)).not.toBeNull();
+      await flush();
+      expect(store.error()).toBeNull();
+      expect(rowOf(store, 'Milk').state).toBe('SKIPPED');
+    });
+  });
+
   describe('renaming a row', () => {
     it('renames the lines of a row with no product, and keeps its key', async () => {
       const { store } = build();
