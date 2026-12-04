@@ -2,7 +2,6 @@ import {
   BasketKind,
   BasketStatus,
   LineApprovalStatus,
-  ListPermission,
   MembershipStatus,
   ParticipantKind,
   SettlementOutcome,
@@ -49,6 +48,7 @@ import {
 import { BasketService } from './basket.service';
 import { fakeBasketMarks } from './changes/basket-marks.fake';
 import { fakeLineClaims } from './line-claims.fake';
+import { fakeOwnerListAccess } from './list-access.fake';
 
 /**
  * A finished basket holds still, and a quantity typed on the list page waits
@@ -101,20 +101,9 @@ describeIntegration('a finished basket holds still (real Postgres)', () => {
           ],
         }),
       } as never,
-      {
-        permissionsAmong: async (_userId: string, listIds: readonly string[]) =>
-          new Map(
-            listIds.map((listId) => [
-              listId,
-              new Set([
-                ListPermission.READ,
-                ListPermission.WRITE,
-                ListPermission.DECIDE,
-                ListPermission.MANAGE,
-              ]),
-            ])
-          ),
-      } as never,
+      // The owner owns every zone and basket here, so holds all four on each
+      // list; nobody else holds a grant (plans 0131 and 0281).
+      fakeOwnerListAccess(new Set([owner])) as never,
       { order: async <T>(_userId: string, rows: T[]) => rows } as never,
       fakeBasketMarks(),
       fakeCoreConfig()

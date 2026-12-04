@@ -1,3 +1,5 @@
+> **PR:** [#1151](https://github.com/IchirokuXVI/nx-portfolio/pull/1151)
+
 # 0281 A basket row counts each line's comments
 
 > Decided on 2026-12-02 for velista `0211` and `0212`. The default view of a basket row gets

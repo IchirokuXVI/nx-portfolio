@@ -1,19 +1,26 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import type { AssistantConfig } from '../config/app-config';
+import { Logger } from '@nestjs/common';
 import {
-  MODERATION_TIMEOUT_MS,
+  MODERATION_MAX_TOKENS,
   ModelTurnRole,
   ProviderRateLimitedError,
   ProviderUnavailableError,
-  type ModelProvider,
   type ModelReply,
   type ModelRequest,
   type ModelToolCall,
   type ModelTurn,
   type ModelUsage,
-  type Transcription,
+  type ProviderCallOptions,
+  type ProviderFaultKind,
+  type TextProvider,
 } from './model-provider';
+import type { Effort, TextInstanceOptions, Thinking } from './registry';
+
+/**
+ * Kept as an export of this file because the allowance reads it from here; the
+ * number is the moderation job's (plan 0226, section 3.1) and lives beside the
+ * other moderation constant in `model-provider.ts`.
+ */
+export { MODERATION_MAX_TOKENS };
 
 /**
  * The pinned API version. The Messages API changes shape only behind this
@@ -24,93 +31,65 @@ export const ANTHROPIC_VERSION = '2023-06-01';
 /**
  * Enough for the thinking that precedes a tool call as well as the text. A reply
  * is one or two sentences, so the number is a ceiling and not a budget anybody
- * spends (plan 0224, section 2.1).
+ * spends (plan 0224, section 2.1). The Claude provider row's default.
  */
 export const CLAUDE_MAX_TOKENS = 4096;
-
-/**
- * The ceiling on a moderation answer (plan 0236, section 4.1): one word, `ok`
- * or a category, and room for nothing else.
- */
-export const MODERATION_MAX_TOKENS = 16;
 
 /** What {@link toClaudeRequest} needs beyond the neutral request. */
 export interface ClaudeRequestOptions {
   model: string;
-  effort: AssistantConfig['claudeEffort'];
-  thinking: AssistantConfig['claudeThinking'];
+  effort: Effort;
+  thinking: Thinking;
   /** {@link CLAUDE_MAX_TOKENS} when absent. */
   maxTokens?: number;
 }
 
 /**
- * Claude, over the Messages API with Node's global fetch (plan 0224), and the
- * only provider that answers since plan 0236.
+ * Claude, over the Messages API with Node's global fetch (plan 0224).
  *
  * **No SDK**: the repository's third party clients are fetch and fixtures, and
- * the {@link ModelProvider} interface is where a swap happens. This class was the
- * second implementation that interface was written for, and nothing above it
- * changed to admit it.
+ * the {@link TextProvider} interface is where a swap happens.
  *
- * **It checks replies too** (plan 0236, section 4). A request whose `purpose`
- * is `moderation` goes to the moderation model with thinking off, effort low,
- * a ceiling of {@link MODERATION_MAX_TOKENS} and a deadline of
- * {@link MODERATION_TIMEOUT_MS}, through the same request code as a turn.
+ * **One instance is one model with one set of settings** (plan 0226, section
+ * 2.2). The job binding builds it from the registry: the turn job's instance
+ * carries the row's settings and the operator's override, the moderation job's
+ * instance carries thinking off, effort low, a one word ceiling and its own
+ * deadline. So nothing here asks what a request is for.
  *
- * **It cannot hear.** The Messages API has no audio content block, so
- * {@link transcriptionSupported} is false, and the module wraps this class in a
- * `SplitModelProvider` whose hearing is the deployment's own transcriber (plan
- * 0235).
+ * **It cannot hear.** The Messages API has no audio content block, so no
+ * Claude row has the `audio-in` capability and the transcription job never
+ * binds to this class (plan 0235).
  */
-@Injectable()
-export class ClaudeProvider implements ModelProvider {
+export class ClaudeProvider implements TextProvider {
   private readonly logger = new Logger(ClaudeProvider.name);
-  private readonly config: AssistantConfig;
 
-  constructor(@Inject(ConfigService) configService: ConfigService) {
-    this.config = configService.getOrThrow<AssistantConfig>('assistant');
-  }
-
-  get configured(): boolean {
-    return this.config.anthropicApiKey.length > 0;
-  }
+  constructor(private readonly options: TextInstanceOptions) {}
 
   /**
-   * A constant false, which is the case plan 0041 section 3.2 wrote the field
-   * for: the deployment loses the microphone and keeps the assistant.
+   * One call, aborted at `options.timeoutMs` when that is sooner than the
+   * deadline this instance was built with (plan 0227, section 2.6), and at the
+   * built deadline otherwise, which stays the ceiling.
    */
-  get transcriptionSupported(): boolean {
-    return false;
-  }
-
-  async generate(request: ModelRequest): Promise<ModelReply> {
-    if (request.purpose === 'moderation') {
-      return readClaudeReply(
-        await this.post(
-          toClaudeRequest(request, moderationOptions(this.config)),
-          MODERATION_TIMEOUT_MS
-        )
-      );
-    }
+  async generate(
+    request: ModelRequest,
+    options: ProviderCallOptions = {}
+  ): Promise<ModelReply> {
+    const { model, settings } = this.options;
+    const timeoutMs = Math.min(
+      this.options.timeoutMs,
+      options.timeoutMs ?? Number.POSITIVE_INFINITY
+    );
     return readClaudeReply(
       await this.post(
         toClaudeRequest(request, {
-          model: this.config.model,
-          effort: this.config.claudeEffort,
-          thinking: this.config.claudeThinking,
+          model,
+          effort: settings.effort,
+          thinking: settings.thinking,
+          maxTokens: settings.maxTokens,
         }),
-        this.config.providerTimeoutMs
+        timeoutMs
       )
     );
-  }
-
-  /**
-   * Never reached: both callers read {@link transcriptionSupported} first
-   * (plan 0224, section 2.5). It throws rather than answering an empty string,
-   * because empty means "the recording had nothing in it", which would be a lie.
-   */
-  async transcribe(): Promise<Transcription> {
-    throw new ProviderUnavailableError('this provider cannot transcribe');
   }
 
   /**
@@ -129,22 +108,23 @@ export class ClaudeProvider implements ModelProvider {
 
     let response: Response;
     try {
-      response = await fetch(`${this.config.anthropicBaseUrl}/messages`, {
+      response = await fetch(`${this.options.baseUrl}/messages`, {
         method: 'POST',
         signal: abort.signal,
         headers: {
-          'x-api-key': this.config.anthropicApiKey,
+          'x-api-key': this.options.apiKey,
           'anthropic-version': ANTHROPIC_VERSION,
           'content-type': 'application/json',
         },
         body: JSON.stringify(body),
       });
     } catch (error) {
+      const aborted = abort.signal.aborted;
       throw new ProviderUnavailableError(
-        abort.signal.aborted
+        aborted
           ? `the model did not answer within ${timeoutMs}ms`
           : 'the model could not be reached',
-        { cause: error }
+        { cause: error, kind: aborted ? 'timeout' : 'network' }
       );
     } finally {
       clearTimeout(deadline);
@@ -160,8 +140,9 @@ export class ClaudeProvider implements ModelProvider {
   /**
    * A 429 becomes {@link ProviderRateLimitedError} with the provider's own
    * `retry-after` when it gave one, and the service supplies the number when it
-   * did not (rule A5). A 529 (overloaded) and every other status become
-   * {@link ProviderUnavailableError}.
+   * did not (rule A5). Every other status becomes
+   * {@link ProviderUnavailableError} with the kind {@link faultKindOf} reads
+   * from it (plan 0227, section 1).
    */
   private async readError(
     response: Response,
@@ -181,19 +162,51 @@ export class ClaudeProvider implements ModelProvider {
     // carries what a person typed about their groceries. The settings are there
     // because the one 400 an operator can cause is a pairing (thinking `off` on a
     // model that refuses it), and this line has to name it. They are read off the
-    // request that was sent, so a failed moderation call names its own model.
+    // request that was sent, so a failed moderation call names its own settings.
     const thinking = (sent['thinking'] as { type?: unknown } | undefined)?.type;
     const effort = (sent['output_config'] as { effort?: unknown } | undefined)
       ?.effort;
+    const error = readApiError(body);
     this.logger.warn(
-      `claude responded ${response.status} ${readErrorType(body)} ` +
+      `claude responded ${response.status} ${error.type} ` +
         `(model ${String(sent['model'])}, thinking ${String(thinking)}, ` +
         `effort ${String(effort)})`
     );
     return new ProviderUnavailableError(
-      `the model provider answered ${response.status}`
+      `the model provider answered ${response.status}`,
+      { kind: faultKindOf(response.status, error) }
     );
   }
+}
+
+/**
+ * The fault kind of a status Claude answered (plan 0227, section 1).
+ *
+ * The API's `error.message` is read only for the billing check and goes
+ * nowhere else: it can echo the prompt. The sentence the API returns when the
+ * credit balance runs out names it, and it arrives as a 400, which would
+ * otherwise read as our request being wrong. Exported for its own spec.
+ */
+export function faultKindOf(
+  status: number,
+  error: { type: string; message: string }
+): ProviderFaultKind {
+  if (status === 401 || status === 403) {
+    return 'auth';
+  }
+  if (status === 400 && error.message.includes('credit balance')) {
+    return 'billing';
+  }
+  if (status === 404) {
+    return 'not-found';
+  }
+  if (status >= 400 && status < 500) {
+    return 'request';
+  }
+  if (status === 529 || (status === 503 && error.type === 'overloaded_error')) {
+    return 'overloaded';
+  }
+  return 'server';
 }
 
 /**
@@ -236,22 +249,6 @@ export function toClaudeRequest(
     thinking:
       options.thinking === 'off' ? { type: 'disabled' } : { type: 'adaptive' },
     output_config: { effort: options.effort },
-  };
-}
-
-/**
- * The settings of a moderation request (plan 0236, section 4.1): the
- * moderation model, thinking off, effort low and a ceiling of one word. Thinking
- * off is accepted by Haiku at effort `high` or below. Exported for its own spec.
- */
-export function moderationOptions(
-  config: Pick<AssistantConfig, 'moderationModel'>
-): ClaudeRequestOptions {
-  return {
-    model: config.moderationModel,
-    effort: 'low',
-    thinking: 'off',
-    maxTokens: MODERATION_MAX_TOKENS,
   };
 }
 
@@ -415,14 +412,22 @@ export function readRetryAfterSeconds(
   return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
-/** The API's `error.type`, for the log line, or `unknown`. */
-function readErrorType(body: string): string {
+/**
+ * The API's `error.type`, for the log line, or `unknown`, and its
+ * `error.message`, for the billing check only, or empty.
+ */
+function readApiError(body: string): { type: string; message: string } {
   try {
-    const parsed = JSON.parse(body) as { error?: { type?: unknown } };
-    return typeof parsed.error?.type === 'string'
-      ? parsed.error.type
-      : 'unknown';
+    const parsed = JSON.parse(body) as {
+      error?: { type?: unknown; message?: unknown };
+    };
+    return {
+      type:
+        typeof parsed.error?.type === 'string' ? parsed.error.type : 'unknown',
+      message:
+        typeof parsed.error?.message === 'string' ? parsed.error.message : '',
+    };
   } catch {
-    return 'unknown';
+    return { type: 'unknown', message: '' };
   }
 }

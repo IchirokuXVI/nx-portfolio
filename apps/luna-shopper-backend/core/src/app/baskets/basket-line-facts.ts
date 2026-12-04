@@ -229,6 +229,7 @@ export function toEntries(
       version: line.version,
       itemSetHash: line.itemSetHash,
       favoriteItemId: line.favoriteItemId ?? null,
+      preferredSupermarketId: line.preferredSupermarketId ?? null,
       approvalStatus: line.approvalStatus,
       createdAt:
         line.createdAt instanceof Date

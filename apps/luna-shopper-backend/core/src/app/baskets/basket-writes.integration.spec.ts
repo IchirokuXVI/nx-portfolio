@@ -3,7 +3,6 @@ import {
   BasketRowState,
   BasketStatus,
   LineApprovalStatus,
-  ListPermission,
   MembershipStatus,
   ParticipantKind,
   SettlementOutcome,
@@ -39,6 +38,7 @@ import { BasketRowResolver } from './basket-row-resolver';
 import { BasketSettleService } from './basket-settle.service';
 import { BasketWriteContext } from './basket-write.context';
 import { fakeBasketMarks } from './changes/basket-marks.fake';
+import { fakeOwnerListAccess } from './list-access.fake';
 
 /**
  * The **real** announcer, wired to the same publisher fake the rest of this file
@@ -146,20 +146,9 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
       }),
     } as never;
 
-    const listAccess = {
-      permissionsAmong: async (_userId: string, listIds: readonly string[]) =>
-        new Map(
-          listIds.map((listId) => [
-            listId,
-            new Set([
-              ListPermission.READ,
-              ListPermission.WRITE,
-              ListPermission.DECIDE,
-              ListPermission.MANAGE,
-            ]),
-          ])
-        ),
-    } as never;
+    // The shopper owns the zone and every basket here, so holds all four on
+    // each list; nobody else holds a grant (plans 0131 and 0281).
+    const listAccess = fakeOwnerListAccess(new Set([ids.shopper])) as never;
 
     const read = new BasketReadService(
       baskets,
