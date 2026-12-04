@@ -302,7 +302,9 @@ deployment's answer.
 # application data only through the API carrying the caller's own token, and it
 # holds no credential of its own beyond the provider key below.
 #
-# The Claude key (plan 0224), the only provider key since plan 0236. It is in
+# The Claude key (plan 0224), the only provider key since plan 0236. It serves
+# whenever a Claude model is in a chain (ASSISTANT_MODEL or
+# ASSISTANT_MODERATION_MODEL, plan 0226), which the default chains are. It is in
 # `OPTIONAL_EMPTY_KEYS` in provision-release.sh, so an operator with no key gets
 # a service that boots and answers 501 on its one route rather than a pod stuck
 # in CreateContainerConfigError and a cluster that never comes up (plan 0026).

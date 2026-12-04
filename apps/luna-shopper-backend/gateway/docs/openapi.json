@@ -11860,6 +11860,256 @@
         ]
       }
     },
+    "/v1/baskets/{id}/rows/{rowKey}/supermarket": {
+      "put": {
+        "operationId": "BasketController_setSupermarket_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rowKey",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetBasketRowSupermarketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The `basket.row.supermarket.set` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/basket.BasketRowResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed` — Some of the submitted values are invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.\n\n`not_a_participant` — You are no longer part of this shopping list.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_row_supermarket_locked` — This line needs approval again if it changes. Change the supermarket from the list.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`catalog_unavailable` — We could not reach the product catalog just now. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "baskets"
+        ]
+      },
+      "delete": {
+        "operationId": "BasketController_clearSupermarket_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rowKey",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lineIds",
+            "required": true,
+            "in": "query",
+            "description": "The list lines whose preferred supermarket is cleared, comma separated. The `rowKey` of the path must be one of them.",
+            "schema": {
+              "minItems": 1,
+              "maxItems": 100,
+              "uniqueItems": true,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The `basket.row.supermarket.clear` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/basket.BasketRowResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed` — Some of the submitted values are invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.\n\n`not_a_participant` — You are no longer part of this shopping list.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_row_supermarket_locked` — This line needs approval again if it changes. Change the supermarket from the list.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "baskets"
+        ]
+      }
+    },
     "/v1/baskets/{id}/lines": {
       "post": {
         "operationId": "BasketController_addLine_v1",
@@ -32492,6 +32742,31 @@
           "lineIds"
         ]
       },
+      "SetBasketRowSupermarketDto": {
+        "type": "object",
+        "properties": {
+          "lineIds": {
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "description": "The list lines whose preferred supermarket is set. The `rowKey` of the path must be one of them.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "supermarketId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The chain, by its catalog id."
+          }
+        },
+        "required": [
+          "lineIds",
+          "supermarketId"
+        ]
+      },
       "AddBasketLineDto": {
         "type": "object",
         "properties": {
@@ -38044,6 +38319,36 @@
         ],
         "additionalProperties": false
       },
+      "basket.BasketCommentListRef": {
+        "type": "object",
+        "properties": {
+          "listId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "zoneName": {
+            "type": "string"
+          },
+          "canComment": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "listId",
+          "name",
+          "zoneId",
+          "zoneName",
+          "canComment"
+        ],
+        "additionalProperties": false
+      },
       "basket.BasketEntryAct": {
         "type": "object",
         "properties": {
@@ -38694,6 +38999,12 @@
               "$ref": "#/components/schemas/basket.BasketListRef"
             }
           },
+          "commentLists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/basket.BasketCommentListRef"
+            }
+          },
           "participants": {
             "type": "array",
             "items": {
@@ -38762,6 +39073,7 @@
           "createdAt",
           "rows",
           "lists",
+          "commentLists",
           "participants",
           "me",
           "progress",
@@ -38856,6 +39168,26 @@
           },
           "demandEditable": {
             "type": "boolean"
+          },
+          "commentCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "commentListId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "preferredSupermarketId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "canChooseSupermarket": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -38875,7 +39207,10 @@
           "itemIds",
           "favoriteItemId",
           "canWrite",
-          "demandEditable"
+          "demandEditable",
+          "commentCount",
+          "preferredSupermarketId",
+          "canChooseSupermarket"
         ],
         "additionalProperties": false
       },
@@ -39271,6 +39606,12 @@
               "$ref": "#/components/schemas/basket.BasketListRef"
             }
           },
+          "commentLists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/basket.BasketCommentListRef"
+            }
+          },
           "participants": {
             "type": "array",
             "items": {
@@ -39314,6 +39655,7 @@
           "createdAt",
           "rows",
           "lists",
+          "commentLists",
           "participants",
           "me",
           "progress",
@@ -50141,6 +50483,7 @@
               "basket_line_already_in_row",
               "basket_row_has_no_product",
               "basket_product_has_no_name",
+              "basket_row_supermarket_locked",
               "catalog_unavailable",
               "stale_quantity",
               "account_locked",

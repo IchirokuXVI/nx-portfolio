@@ -34,6 +34,7 @@ function line(over: Partial<ChangeLineRow> = {}): ChangeLineRow {
     version: 1,
     itemSetHash: null,
     favoriteItemId: null,
+    preferredSupermarketId: null,
     approvalStatus: LineApprovalStatus.APPROVED,
     createdAt: new Date(2026, 0, seq),
     ...over,

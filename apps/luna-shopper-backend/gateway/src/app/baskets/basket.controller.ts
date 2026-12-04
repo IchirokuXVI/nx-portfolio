@@ -34,6 +34,7 @@ import {
   type BuyForListBasketRequest,
   type CatalogSuggestResponse,
   type ChangeBasketLinesProductRequest,
+  type ClearBasketRowSupermarketRequest,
   type CountBasketRowExtraRequest,
   type GetBasketMarksRequest,
   type GetBasketProductListsRequest,
@@ -44,6 +45,7 @@ import {
   type RenameBasketRowRequest,
   type RevertBasketRowRequest,
   type SetBasketRowDemandRequest,
+  type SetBasketRowSupermarketRequest,
   type SettleBasketRowRequest,
   type SkipBasketRowRequest,
 } from '@portfolio/luna-shopper/contracts';
@@ -82,10 +84,12 @@ import {
   BasketReadQueryDto,
   BuyForListBasketRowDto,
   ChangeBasketLinesProductDto,
+  ClearBasketRowSupermarketQueryDto,
   CountBasketRowExtraDto,
   RenameBasketRowDto,
   RevertBasketRowDto,
   SetBasketRowDemandDto,
+  SetBasketRowSupermarketDto,
   SettleBasketRowDto,
   SkipBasketRowDto,
   UnskipBasketRowQueryDto,
@@ -975,6 +979,95 @@ export class BasketController {
       lineIds: query.lineIds,
     };
     return this.nats.send<BasketRowResult>(BASKET_PATTERNS.rowUnskip, req);
+  }
+
+  /**
+   * Make one chain the preferred supermarket of every line of a row (plan
+   * 0283), for everyone in those lists, in one transaction.
+   *
+   * Refused unless every line allows it: a guest, or a person without `WRITE`
+   * on a line's list, is refused with 403 `forbidden`, and a line whose
+   * approval the edit would reopen with 409 `basket_row_supermarket_locked`.
+   * The basket never reopens an approval; the line page of the list does.
+   *
+   * The chain is checked against catalog first: an unknown one answers 400
+   * `validation_failed` naming `supermarketId`, and a catalog that cannot say
+   * answers 503 `catalog_unavailable`. Neither writes anything. The chain need
+   * not list the product. A line that already prefers it is not written.
+   */
+  @Put(':id/rows/:rowKey/supermarket')
+  @ParticipantThrottle(PARTICIPANT_THROTTLE_LIMITS.write)
+  @UseGuards(ParticipantThrottlerGuard)
+  @ApiContractResponse(BASKET_PATTERNS.rowSupermarketSet)
+  @ApiProblemResponses({
+    auth: true,
+    participant: true,
+    body: true,
+    membership: true,
+    finishedBasket: true,
+    rowSupermarket: 'set',
+  })
+  async setSupermarket(
+    @Participant() participant: BasketParticipantContext,
+    @UuidParam('id') id: string,
+    @Param('rowKey') rowKey: string,
+    @Body() dto: SetBasketRowSupermarketDto
+  ): Promise<BasketRowResult> {
+    // A guest has no account to ask catalog with, and core refuses them
+    // before anything is read, so the check is only for an account.
+    if (participant.userId) {
+      await this.catalog.assertKnownChain(
+        participant.userId,
+        dto.supermarketId
+      );
+    }
+    const req: SetBasketRowSupermarketRequest = {
+      basketId: id,
+      participantId: participant.participantId,
+      rowKey,
+      lineIds: dto.lineIds,
+      supermarketId: dto.supermarketId,
+    };
+    return this.nats.send<BasketRowResult>(
+      BASKET_PATTERNS.rowSupermarketSet,
+      req
+    );
+  }
+
+  /**
+   * Clear the preferred supermarket of every line of a row (plan 0283).
+   *
+   * The lines are named in the query, comma separated (`?lineIds=a,b`). The
+   * refusals are the `PUT`'s, less the catalog.
+   */
+  @Delete(':id/rows/:rowKey/supermarket')
+  @ParticipantThrottle(PARTICIPANT_THROTTLE_LIMITS.write)
+  @UseGuards(ParticipantThrottlerGuard)
+  @ApiContractResponse(BASKET_PATTERNS.rowSupermarketClear)
+  @ApiProblemResponses({
+    auth: true,
+    participant: true,
+    body: true,
+    membership: true,
+    finishedBasket: true,
+    rowSupermarket: 'clear',
+  })
+  clearSupermarket(
+    @Participant() participant: BasketParticipantContext,
+    @UuidParam('id') id: string,
+    @Param('rowKey') rowKey: string,
+    @Query() query: ClearBasketRowSupermarketQueryDto
+  ): Promise<BasketRowResult> {
+    const req: ClearBasketRowSupermarketRequest = {
+      basketId: id,
+      participantId: participant.participantId,
+      rowKey,
+      lineIds: query.lineIds,
+    };
+    return this.nats.send<BasketRowResult>(
+      BASKET_PATTERNS.rowSupermarketClear,
+      req
+    );
   }
 
   /**

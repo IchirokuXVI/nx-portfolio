@@ -1,21 +1,20 @@
-import { ConfigService } from '@nestjs/config';
-import type { AssistantConfig } from '../config/app-config';
 import {
   ClaudeProvider,
   MODERATION_MAX_TOKENS,
-  moderationOptions,
   readClaudeReply,
   readRetryAfterSeconds,
   toClaudeRequest,
   type ClaudeRequestOptions,
 } from './claude.provider';
 import {
-  MODERATION_TIMEOUT_MS,
+  mayHaveBeenBilled,
   ModelTurnRole,
+  MODERATION_TIMEOUT_MS,
   ProviderRateLimitedError,
   ProviderUnavailableError,
   type ModelRequest,
 } from './model-provider';
+import type { TextInstanceOptions } from './registry';
 
 /**
  * The Claude wire mapping (plan 0224, section 9).
@@ -390,23 +389,21 @@ describe('readRetryAfterSeconds', () => {
 
 describe('ClaudeProvider', () => {
   const KEY = 'test-key';
-  const CONFIG = {
-    anthropicApiKey: KEY,
-    anthropicBaseUrl: 'http://provider.invalid/v1',
+  const OPTIONS_OF_INSTANCE: TextInstanceOptions = {
+    apiKey: KEY,
+    baseUrl: 'http://provider.invalid/v1',
     model: 'claude-haiku-5-5',
-    claudeEffort: 'low',
-    claudeThinking: 'adaptive',
-    providerTimeoutMs: 50,
-  } as AssistantConfig;
+    timeoutMs: 50,
+    settings: { effort: 'low', thinking: 'adaptive', maxTokens: 4096 },
+  };
 
   const originalFetch = global.fetch;
   let fetchMock: jest.Mock;
 
-  function provider(overrides: Partial<AssistantConfig> = {}): ClaudeProvider {
-    const config = { ...CONFIG, ...overrides };
-    return new ClaudeProvider({
-      getOrThrow: () => config,
-    } as unknown as ConfigService);
+  function provider(
+    overrides: Partial<TextInstanceOptions> = {}
+  ): ClaudeProvider {
+    return new ClaudeProvider({ ...OPTIONS_OF_INSTANCE, ...overrides });
   }
 
   function respond(status: number, body: unknown, headers = {}): void {
@@ -490,33 +487,99 @@ describe('ClaudeProvider', () => {
     expect(error.message).toContain('50ms');
   });
 
-  it('is configured only with a key', () => {
-    expect(provider().configured).toBe(true);
-    expect(provider({ anthropicApiKey: '' }).configured).toBe(false);
+  // The kind decides whether the next entry of a chain may answer (plan 0227,
+  // section 1).
+  it.each([
+    [
+      401,
+      { type: 'authentication_error', message: 'invalid x-api-key' },
+      'auth',
+    ],
+    [403, { type: 'permission_error', message: 'no access' }, 'auth'],
+    [
+      400,
+      {
+        type: 'invalid_request_error',
+        message: 'Your credit balance is too low to access the Anthropic API.',
+      },
+      'billing',
+    ],
+    [400, { type: 'invalid_request_error', message: 'thinking' }, 'request'],
+    [404, { type: 'not_found_error', message: 'model: x' }, 'not-found'],
+    [413, { type: 'request_too_large', message: 'too large' }, 'request'],
+    [500, { type: 'api_error', message: 'internal' }, 'server'],
+    [503, { type: 'api_error', message: 'unavailable' }, 'server'],
+    [503, { type: 'overloaded_error', message: 'Overloaded' }, 'overloaded'],
+    [529, { type: 'overloaded_error', message: 'Overloaded' }, 'overloaded'],
+  ])('reads a %i with %j as the kind %s', async (status, error, kind) => {
+    respond(status, { type: 'error', error });
+
+    const thrown = await provider()
+      .generate(request())
+      .catch((e) => e);
+
+    expect(thrown).toBeInstanceOf(ProviderUnavailableError);
+    expect(thrown.kind).toBe(kind);
+    expect(mayHaveBeenBilled(thrown)).toBe(false);
   });
 
-  it('cannot transcribe, and says so through the flag first', async () => {
-    const claude = provider();
+  it('reads a thrown fetch as network, which may have been billed', async () => {
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
 
-    expect(claude.transcriptionSupported).toBe(false);
-    await expect(claude.transcribe()).rejects.toBeInstanceOf(
-      ProviderUnavailableError
+    const thrown = await provider()
+      .generate(request())
+      .catch((e) => e);
+
+    expect(thrown).toBeInstanceOf(ProviderUnavailableError);
+    expect(thrown.kind).toBe('network');
+    expect(mayHaveBeenBilled(thrown)).toBe(true);
+  });
+
+  it('reads an abort as timeout, which may have been billed', async () => {
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () =>
+            reject(new Error('aborted'))
+          );
+        })
     );
-    expect(fetchMock).not.toHaveBeenCalled();
+
+    const thrown = await provider()
+      .generate(request())
+      .catch((e) => e);
+
+    expect(thrown.kind).toBe('timeout');
+    expect(mayHaveBeenBilled(thrown)).toBe(true);
   });
 
-  it('sends a moderation request to the moderation model with thinking off and a one word ceiling', async () => {
+  it('reads a 429 as unbilled, and an error of no provider as billed', async () => {
+    respond(429, { type: 'error', error: { type: 'rate_limit_error' } });
+
+    const thrown = await provider()
+      .generate(request())
+      .catch((e) => e);
+
+    expect(mayHaveBeenBilled(thrown)).toBe(false);
+    expect(mayHaveBeenBilled(new SyntaxError('bad json'))).toBe(true);
+  });
+
+  it('sends the model and the settings it was built with, as a moderation instance is', async () => {
+    // A moderation binding is its own instance with the job's fixed settings
+    // (plan 0226, section 3.1); the request itself says nothing about them.
     respond(200, {
       content: [{ type: 'text', text: 'ok' }],
       stop_reason: 'end_turn',
     });
 
     const reply = await provider({
-      moderationModel: 'claude-haiku-5-5',
-      model: 'claude-sonnet-5-5',
-      claudeThinking: 'adaptive',
-      claudeEffort: 'high',
-    }).generate(request({ purpose: 'moderation', system: 'classify' }));
+      model: 'claude-haiku-5-5',
+      settings: {
+        effort: 'low',
+        thinking: 'off',
+        maxTokens: MODERATION_MAX_TOKENS,
+      },
+    }).generate(request({ system: 'classify' }));
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
@@ -528,7 +591,7 @@ describe('ClaudeProvider', () => {
     expect(reply.text).toBe('ok');
   });
 
-  it('gives a moderation request its own eight second deadline', async () => {
+  it('aborts at the deadline it was built with, as the moderation instance does at eight seconds', async () => {
     jest.useFakeTimers();
     try {
       fetchMock.mockImplementation(
@@ -540,8 +603,8 @@ describe('ClaudeProvider', () => {
           })
       );
 
-      const pending = provider({ providerTimeoutMs: 30000 })
-        .generate(request({ purpose: 'moderation' }))
+      const pending = provider({ timeoutMs: MODERATION_TIMEOUT_MS })
+        .generate(request())
         .catch((e) => e);
       await jest.advanceTimersByTimeAsync(MODERATION_TIMEOUT_MS);
 
@@ -552,15 +615,35 @@ describe('ClaudeProvider', () => {
       jest.useRealTimers();
     }
   });
-});
 
-describe('moderationOptions', () => {
-  it('is the moderation model, thinking off, effort low and sixteen tokens', () => {
-    expect(moderationOptions({ moderationModel: 'claude-haiku-5-5' })).toEqual({
-      model: 'claude-haiku-5-5',
-      effort: 'low',
-      thinking: 'off',
-      maxTokens: 16,
-    });
+  it('aborts at a per call timeout sooner than its own, and never later than its own (plan 0227)', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new Error('aborted'))
+            );
+          })
+      );
+
+      const sooner = provider({ timeoutMs: 30_000 })
+        .generate(request(), { timeoutMs: 2000 })
+        .catch((e) => e);
+      await jest.advanceTimersByTimeAsync(2000);
+      const early = await sooner;
+      expect(early).toBeInstanceOf(ProviderUnavailableError);
+      expect(early.kind).toBe('timeout');
+      expect(early.message).toContain('2000ms');
+
+      const later = provider({ timeoutMs: 3000 })
+        .generate(request(), { timeoutMs: 60_000 })
+        .catch((e) => e);
+      await jest.advanceTimersByTimeAsync(3000);
+      expect((await later).message).toContain('3000ms');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

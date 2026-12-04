@@ -5,6 +5,7 @@ import {
   ITEM_PATTERNS,
   SECTION_PATTERNS,
   SUPERMARKET_LOCATION_PATTERNS,
+  SUPERMARKET_PATTERNS,
   type BasketLinePick,
   type BasketPriceChoice,
   type BasketPriceChoicesView,
@@ -27,12 +28,18 @@ import {
   type ShopAvailabilityView,
   type ShopPage,
   type ShopView,
+  type SupermarketIdRequest,
+  type SupermarketView,
 } from '@portfolio/luna-shopper/contracts';
 import {
   BasketShopLockedException,
+  CatalogUnavailableException,
+  ERROR_CODES,
   getRequestContext,
   MAX_PAGE_SIZE,
+  ValidationException,
 } from '@portfolio/luna-shopper/platform';
+import { errorCodeOf } from '../auth/remote-problem';
 import {
   CatalogSuggestService,
   productScopeIds,
@@ -182,6 +189,36 @@ export class BasketCatalogService {
     // for this read and for the dropdown alike.
     private readonly suggestions: CatalogSuggestService
   ) {}
+
+  /**
+   * Refuse a chain catalog does not know, before a row write names it (plan
+   * 0283, section 6).
+   *
+   * An unknown chain is `validation_failed` naming `supermarketId`, the answer
+   * every other unknown reference gets. A catalog that cannot answer is 503
+   * `catalog_unavailable`, the answer a basket write that needs catalog gives
+   * since plan 0273: nothing is written, and the same request again is the fix.
+   * A read can go on without catalog; a write that must not name a chain
+   * nobody knows cannot.
+   */
+  async assertKnownChain(userId: string, supermarketId: string): Promise<void> {
+    const req: SupermarketIdRequest = { userId, supermarketId };
+    try {
+      await this.nats.send<SupermarketView>(SUPERMARKET_PATTERNS.get, req);
+    } catch (error) {
+      if (errorCodeOf(error) === ERROR_CODES.NOT_FOUND) {
+        throw new ValidationException('supermarketId must be a known chain', {
+          messageArgs: { field: 'supermarketId' },
+        });
+      }
+      this.log.warn(
+        `Basket row supermarket: catalog could not say whether chain ${supermarketId} exists (correlation ${correlationId()}): ${(error as Error).message}`
+      );
+      throw new CatalogUnavailableException(
+        'The catalog could not be reached to check the supermarket'
+      );
+    }
+  }
 
   /** The composer's dropdown, priced at the basket's own scopes. */
   suggest(input: SuggestInput): Promise<CatalogSuggestResponse> {

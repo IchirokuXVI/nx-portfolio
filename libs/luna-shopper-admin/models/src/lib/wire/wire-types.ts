@@ -734,6 +734,7 @@ export type ProblemDetails = {
     | 'basket_line_already_in_row'
     | 'basket_row_has_no_product'
     | 'basket_product_has_no_name'
+    | 'basket_row_supermarket_locked'
     | 'catalog_unavailable'
     | 'stale_quantity'
     | 'account_locked'
@@ -1024,6 +1025,14 @@ export type SetBasketRowDemandDto = {
   unit: 'UNIT' | 'GRAM' | 'MILLILITER';
   from: number;
   reportExtra?: boolean;
+};
+
+/**
+ * `SetBasketRowSupermarketDto` in the gateway's OpenAPI document.
+ */
+export type SetBasketRowSupermarketDto = {
+  lineIds: string[];
+  supermarketId: string;
 };
 
 /**
@@ -2374,6 +2383,17 @@ export type BasketBasketChangesAcknowledged = {
 };
 
 /**
+ * `basket.BasketCommentListRef` in the gateway's OpenAPI document.
+ */
+export type BasketBasketCommentListRef = {
+  listId: string;
+  name: string;
+  zoneId: string;
+  zoneName: string;
+  canComment: boolean;
+};
+
+/**
  * `basket.BasketEntryAct` in the gateway's OpenAPI document.
  */
 export type BasketBasketEntryAct = {
@@ -2550,6 +2570,7 @@ export type BasketBasketResult = {
   createdAt: string;
   rows: BasketBasketRowView[];
   lists: BasketBasketListRef[];
+  commentLists: BasketBasketCommentListRef[];
   participants: BasketSharingParticipantView[];
   me: BasketSharingParticipantView;
   progress: BasketBasketProgress;
@@ -2586,6 +2607,10 @@ export type BasketBasketRowEntryView = {
   favoriteItemId: string | null;
   canWrite: boolean;
   demandEditable: boolean;
+  commentCount: number | null;
+  commentListId?: string;
+  preferredSupermarketId: string | null;
+  canChooseSupermarket: boolean;
 };
 
 /**
@@ -2696,6 +2721,7 @@ export type BasketBasketView = {
   createdAt: string;
   rows: BasketBasketRowView[];
   lists: BasketBasketListRef[];
+  commentLists: BasketBasketCommentListRef[];
   participants: BasketSharingParticipantView[];
   me: BasketSharingParticipantView;
   progress: BasketBasketProgress;

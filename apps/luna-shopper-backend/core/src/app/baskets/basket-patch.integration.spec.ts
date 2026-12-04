@@ -519,6 +519,13 @@ describeIntegration(
         content: _content,
         itemIds: _itemIds,
         favoriteItemId: _favorite,
+        // Per reader, so never on a patch (plan 0281).
+        commentCount: _comments,
+        commentListId: _commentList,
+        // The chain names no reader, but a room carries ids and numbers only,
+        // and the choice is per reader (plan 0283).
+        preferredSupermarketId: _chain,
+        canChooseSupermarket: _chooses,
         ...patch
       } = entry;
       return patch;

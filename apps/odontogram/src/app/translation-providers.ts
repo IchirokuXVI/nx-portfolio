@@ -10,6 +10,7 @@ import {
   RokuTranslatorService,
   type TranslationSource,
 } from '@portfolio/localization/rokutranslator-angular';
+import { SHARED_UI_TRANSLATIONS } from '@portfolio/shared/ui';
 import {
   ODONTOGRAM_AVAILABLE_LOCALES,
   ODONTOGRAM_MODELS_TRANSLATIONS,
@@ -27,6 +28,7 @@ import {
 const sources: readonly TranslationSource[] = [
   ODONTOGRAM_UI_TRANSLATIONS,
   ODONTOGRAM_MODELS_TRANSLATIONS,
+  SHARED_UI_TRANSLATIONS,
 ];
 
 /** The namespace a bare `| rokuT` key is looked up in. */

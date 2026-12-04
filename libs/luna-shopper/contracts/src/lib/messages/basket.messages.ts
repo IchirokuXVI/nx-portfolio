@@ -125,6 +125,22 @@ export interface BasketListRef {
   zoneName: string;
 }
 
+/**
+ * A covered list the reader holds `READ` on and does not write, named so a
+ * client can group the comments of its lines (plan 0281).
+ *
+ * It tells the reader nothing new: a person with `READ` on a list is a member
+ * of its zone and sees the list on the zone page. It is never one of
+ * {@link BasketView.lists}, which keeps meaning "served".
+ */
+export interface BasketCommentListRef extends BasketListRef {
+  /**
+   * The reader holds `DECIDE` on the list, which lets them comment without
+   * `WRITE`.
+   */
+  canComment: boolean;
+}
+
 /** One covered list line inside a row (plan 0130, section 4). */
 export interface BasketRowEntryView {
   lineId: string;
@@ -189,6 +205,32 @@ export interface BasketRowEntryView {
    * permissions, and a guest has none of their own to ask about.
    */
   demandEditable: boolean;
+  /**
+   * How many comments the line has now, all of them and not only unread ones
+   * (plan 0281). Null when the reader does not hold `READ` on the line's list,
+   * on every entry for a guest, and on every entry of a read with no reader
+   * (the back office, the history counts, a finished trip).
+   */
+  commentCount: number | null;
+  /**
+   * The line's list, when the reader reads it and does not write it (plan
+   * 0281). It is named in {@link BasketView.commentLists}. Absent on a served
+   * entry, whose list is `listId`, and on an entry the reader cannot read.
+   */
+  commentListId?: string;
+  /**
+   * The chain the line prefers, or null for any (plan 0283; velista `0135`).
+   * Served to every reader, guests included: it names a chain and never a
+   * list or a person.
+   */
+  preferredSupermarketId: string | null;
+  /**
+   * Whether the reader may choose the chain of this line from the basket
+   * (plan 0283): they hold `WRITE` on its list, the basket is open, and the
+   * edit would not send the line back for approval. False for a guest, and on
+   * every entry of a read with no reader.
+   */
+  canChooseSupermarket: boolean;
 }
 
 /** What {@link BasketEntryAct.outcome} says for a skip, which is no settlement. */
@@ -395,6 +437,11 @@ export interface BasketView {
   rows: BasketRowView[];
   /** The covered lists this reader writes themselves, and no others. */
   lists: BasketListRef[];
+  /**
+   * The covered lists this reader reads and does not write (plan 0281), for
+   * the comments of their lines alone. Empty for a guest.
+   */
+  commentLists: BasketCommentListRef[];
   participants: BasketParticipantView[];
   me: BasketParticipantView;
   progress: BasketProgress;
@@ -1157,6 +1204,30 @@ export interface SkipBasketRowRequest {
 }
 
 /**
+ * Set one chain as the preferred supermarket of every named line, in one
+ * transaction (plan 0283). Refused unless every line allows it: a line whose
+ * approval the edit would reopen answers `basket_row_supermarket_locked`.
+ */
+export interface SetBasketRowSupermarketRequest {
+  basketId: string;
+  participantId: string;
+  /** One of {@link lineIds}. */
+  rowKey: string;
+  lineIds: string[];
+  /** A chain catalog knows. The gateway checks it before the write. */
+  supermarketId: string;
+}
+
+/** Clear the preferred supermarket of every named line (plan 0283). */
+export interface ClearBasketRowSupermarketRequest {
+  basketId: string;
+  participantId: string;
+  /** One of {@link lineIds}. */
+  rowKey: string;
+  lineIds: string[];
+}
+
+/**
  * Rename the named lines, on each of their lists (plan 0113's rule).
  *
  * Refused with `validation_failed` for a line that has a product: a row with a
@@ -1327,6 +1398,9 @@ export const BASKET_PATTERNS = {
   /** Put a row off for now, and take that back (plan 0137). */
   rowSkip: 'basket.row.skip',
   rowUnskip: 'basket.row.unskip',
+  /** Set the preferred chain of a row's lines, and clear it (plan 0283). */
+  rowSupermarketSet: 'basket.row.supermarket.set',
+  rowSupermarketClear: 'basket.row.supermarket.clear',
   lineAdd: 'basket.line.add',
   /** Change the product of basket lines (plan 0202, section 3). */
   linesProduct: 'basket.lines.product',

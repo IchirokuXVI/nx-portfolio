@@ -25,9 +25,11 @@ import { SettleLineDto } from '../lists/list.dto';
 import { BasketController } from './basket.controller';
 import {
   ChangeBasketLinesProductDto,
+  ClearBasketRowSupermarketQueryDto,
   RenameBasketRowDto,
   RevertBasketRowDto,
   SetBasketRowDemandDto,
+  SetBasketRowSupermarketDto,
   SettleBasketRowDto,
   SkipBasketRowDto,
   UnskipBasketRowQueryDto,
@@ -1657,6 +1659,13 @@ describe.each([
   ['the rename body', RenameBasketRowDto, { content: 'Oat milk' }],
   ['the skip body', SkipBasketRowDto, {}],
   ['the unskip query', UnskipBasketRowQueryDto, {}],
+  // Plan 0283.
+  [
+    'the row supermarket body',
+    SetBasketRowSupermarketDto,
+    { supermarketId: ITEM },
+  ],
+  ['the row supermarket query', ClearBasketRowSupermarketQueryDto, {}],
   // Plan 0202, section 3.
   [
     'the change of product body',
