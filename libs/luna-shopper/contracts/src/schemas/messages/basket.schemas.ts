@@ -747,7 +747,7 @@ const settleRequest = object(
     unit: ref(ENUM_IDS.lineUnit),
     from: integer({ minimum: 0 }),
     // What the client saw bought on the row (plan 0282): "they had none" over
-    // the caller's own buy. Read on a `NOT_AVAILABLE` only.
+    // a buy, whoever on the basket made it. Read on a `NOT_AVAILABLE` only.
     bought: integer({ minimum: 1 }),
     itemId: nonEmptyString(),
     allocations: array(ref(BASKET_SCHEMA_IDS.allocationEntry)),
@@ -875,8 +875,8 @@ const skipRequest = object(
     participantId: nonEmptyString(),
     rowKey: nonEmptyString(),
     lineIds: writeLineIds,
-    // What the client saw bought on the row (plan 0282): "not today" over the
-    // caller's own buy. Read by the `PUT` only.
+    // What the client saw bought on the row (plan 0282): "not today" over a
+    // buy, whoever on the basket made it. Read by the `PUT` only.
     bought: integer({ minimum: 1 }),
   },
   ['basketId', 'participantId', 'rowKey', 'lineIds']

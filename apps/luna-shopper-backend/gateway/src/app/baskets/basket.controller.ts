@@ -380,8 +380,6 @@ export class BasketController {
     lineUnitMismatch: true,
     // `from` and, since plan 0282, `bought` can be stale.
     staleQuantity: true,
-    // They had none over the caller's own buy (plan 0282).
-    boughtByOther: true,
   })
   async settle(
     @Participant() participant: BasketParticipantContext,
@@ -927,11 +925,10 @@ export class BasketController {
     // A row bought to zero while the sheet was open has nothing left to skip,
     // which is a plain conflict beside the finished basket's own code.
     conflict: true,
-    // Not today over the caller's own buy (plan 0282): a `bought` the row no
-    // longer matches is stale, and a buy by somebody else has its own code.
+    // Not today over a buy (plan 0282): a `bought` the row no longer matches
+    // is stale.
     staleQuantity: true,
     finishedBasket: true,
-    boughtByOther: true,
   })
   skip(
     @Participant() participant: BasketParticipantContext,

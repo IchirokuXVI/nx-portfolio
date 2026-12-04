@@ -184,15 +184,6 @@ export class BasketProductHasNoNameException extends DomainException {
 }
 
 /**
- * "Not today" or "they had none" on a bought row, where somebody other than
- * the caller bought some of it in this trip (plan 0282). Renders as 409, and
- * nothing is written.
- */
-export class BasketRowBoughtByOtherException extends DomainException {
-  readonly code = ERROR_CODES.BASKET_ROW_BOUGHT_BY_OTHER;
-}
-
-/**
  * A write needed an answer of catalog, and catalog did not give one in time
  * or failed (plan 0273, amended on 2026-11-22). Renders as 503, nothing is
  * written, and the client sends the same request again.

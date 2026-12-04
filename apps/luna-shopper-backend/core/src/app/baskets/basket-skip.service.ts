@@ -22,9 +22,9 @@ import {
   type BasketSkipLineRow,
 } from './basket-read.sql';
 import {
+  buysOfFinishedRow,
   emitLineSettled,
   fillClaims,
-  ownBuysOfFinishedRow,
   revertUnitsIn,
   type ZoneAnnouncement,
 } from './basket-revert.step';
@@ -74,7 +74,7 @@ export class BasketSkipService {
     private readonly context: BasketWriteContext,
     private readonly claims: LineClaimService,
     private readonly events: CoreEventsPublisher,
-    // "Not today" over the caller's own buy takes the buy back through the
+    // "Not today" over a buy takes the buy back through the
     // revert's step, which records a change row for each line it raises (plan
     // 0282). Last, so no positional construction has to shift.
     private readonly changes: LineChangeRecorder
@@ -89,9 +89,9 @@ export class BasketSkipService {
    * skips again, which is two gestures for a rare wish and keeps the table
    * append only.
    *
-   * **With `bought`, over the caller's own buy** (plan 0282, item 4). On a row
-   * with nothing left whose buys in this trip are all the caller's, the buys
-   * are taken back through the revert's step and a fresh skip is written, in
+   * **With `bought`, over a buy** (plan 0282, item 4). On a row with nothing
+   * left, the buys this basket made on it in the trip, whoever made them, are
+   * taken back through the revert's step and a fresh skip is written, in
    * one transaction: an older skip the revert would leave standing is marked
    * taken back first, so the twelve hours of a `LIVE` basket start at the
    * press.
@@ -116,7 +116,7 @@ export class BasketSkipService {
       const locked = await lockEntries(manager, row);
       touched = [...locked.keys()];
       if (req.bought !== undefined) {
-        const own = await ownBuysOfFinishedRow(
+        const buys = await buysOfFinishedRow(
           manager,
           opened,
           row,
@@ -128,7 +128,7 @@ export class BasketSkipService {
           this.changes,
           opened,
           locked,
-          own,
+          buys,
           { target: 'UNITS', units: req.bought }
         );
         reverted = step.announcements;

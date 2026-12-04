@@ -85,13 +85,6 @@ export interface ProblemResponseOptions {
    */
   rowProduct?: boolean;
   /**
-   * The route can take the caller's own buy back from a bought row (plan
-   * 0282), so a buy by somebody else answers 409 with a code of its own. The
-   * client opens the row sheet, where that buy is taken back with its buyer in
-   * view.
-   */
-  boughtByOther?: boolean;
-  /**
    * The route renames a line, so a name the list already holds can answer 409
    * with one of the three merge codes (plan 0112, section 7), each told apart
    * from a plain conflict because the client asks, explains, or explains with a
@@ -314,9 +307,6 @@ export function ApiProblemResponses(
       ERROR_CODES.BASKET_PRODUCT_HAS_NO_NAME,
       ERROR_CODES.CATALOG_UNAVAILABLE
     );
-  }
-  if (options.boughtByOther) {
-    codes.push(ERROR_CODES.BASKET_ROW_BOUGHT_BY_OTHER);
   }
   if (options.lineMerge) {
     codes.push(

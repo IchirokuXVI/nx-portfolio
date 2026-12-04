@@ -104,13 +104,6 @@ export const ERROR_CODES = {
    */
   BASKET_PRODUCT_HAS_NO_NAME: 'basket_product_has_no_name',
   /**
-   * "Not today" or "they had none" reached a bought row, and somebody else
-   * bought some of it in this trip (plan 0282). From the row a person only
-   * takes back their own buy, so nothing is written. The client opens the row
-   * sheet, where the other person's buy is taken back with their name in view.
-   */
-  BASKET_ROW_BOUGHT_BY_OTHER: 'basket_row_bought_by_other',
-  /**
    * A write needed something only catalog can say, and catalog did not answer
    * in time or failed (plan 0273, amended on 2026-11-22). The first case is a
    * buy for a list that does not ask, which had to make the list's line and
@@ -748,9 +741,6 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   // by what catalog holds of the product (plan 0273).
   [ERROR_CODES.BASKET_ROW_HAS_NO_PRODUCT]: HttpStatus.CONFLICT,
   [ERROR_CODES.BASKET_PRODUCT_HAS_NO_NAME]: HttpStatus.CONFLICT,
-  // 409 for the same reason: well formed, and refused by whose buy the row
-  // holds (plan 0282).
-  [ERROR_CODES.BASKET_ROW_BOUGHT_BY_OTHER]: HttpStatus.CONFLICT,
   // 503, which is "try again later": the request was well formed and nothing
   // about the state refuses it, and what failed is a service this one depends
   // on. Never 409, which would say the state is at fault (plan 0273).

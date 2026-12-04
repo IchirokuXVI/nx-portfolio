@@ -29,9 +29,9 @@ import {
   paidColumnsFor,
 } from '../lists/settlement-paid';
 import {
+  buysOfFinishedRow,
   emitLineSettled,
   fillClaims,
-  ownBuysOfFinishedRow,
   revertUnitsIn,
   zoneLineItemSet,
   type ZoneAnnouncement,
@@ -111,8 +111,8 @@ export class BasketSettleService {
     const itemSnapshot = itemId === null ? null : snapshot;
 
     const announcements: ZoneAnnouncement[] = [];
-    // The lines "they had none" took the caller's own buys back from (plan
-    // 0282), announced before the close.
+    // The lines "they had none" took the buys back from (plan 0282),
+    // announced before the close.
     let reverted: ZoneAnnouncement[] = [];
     // The entries this call took to zero or closed, which is what decides
     // between a claim that moved and one that ended (plan 0052, section 3.3).
@@ -154,10 +154,10 @@ export class BasketSettleService {
         req.outcome === SettlementOutcome.NOT_AVAILABLE &&
         req.bought !== undefined
       ) {
-        // "They had none" over the caller's own buy (plan 0282, item 5): the
+        // "They had none" over a buy, whoever made it (plan 0282, item 5): the
         // buys go back through the revert's own step, in this transaction,
         // and the close below is written on the lines as it leaves them.
-        const own = await ownBuysOfFinishedRow(
+        const buys = await buysOfFinishedRow(
           manager,
           opened,
           row,
@@ -169,7 +169,7 @@ export class BasketSettleService {
           this.changes,
           opened,
           locked,
-          own,
+          buys,
           { target: 'UNITS', units: req.bought }
         );
         reverted = step.announcements;

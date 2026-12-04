@@ -130,7 +130,7 @@ export class SettleBasketRowDto {
   @ApiPropertyOptional({
     minimum: 1,
     description:
-      'Read on NOT_AVAILABLE only: the sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say they had none on a row you bought: when the row has nothing left (`from` is 0) and every unit bought on those lines in this trip was bought through this basket by you, your buys are taken back and the close is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. A unit bought by another participant answers 409 `basket_row_bought_by_other` with nothing written: open the row to take their buy back. Leave it out for an ordinary close. Ignored on BOUGHT.',
+      'Read on NOT_AVAILABLE only: the sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say they had none on a bought row: when the row has nothing left (`from` is 0), the buys made through this basket on those lines in this trip are taken back, whoever on the basket made them, and the close is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. Leave it out for an ordinary close. Ignored on BOUGHT.',
   })
   @IsOptional()
   @IsInt()
@@ -494,7 +494,7 @@ export class SkipBasketRowDto {
   @ApiPropertyOptional({
     minimum: 1,
     description:
-      'The sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say not today on a row you bought: when the row has nothing left and every unit bought on those lines in this trip was bought through this basket by you, your buys are taken back and a fresh skip is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. A unit bought by another participant answers 409 `basket_row_bought_by_other` with nothing written: open the row to take their buy back. Leave it out for an ordinary skip.',
+      'The sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say not today on a bought row: when the row has nothing left, the buys made through this basket on those lines in this trip are taken back, whoever on the basket made them, and a fresh skip is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. Leave it out for an ordinary skip.',
   })
   @IsOptional()
   @IsInt()

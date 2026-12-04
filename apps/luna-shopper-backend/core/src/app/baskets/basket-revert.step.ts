@@ -5,10 +5,7 @@ import {
   type LineClaim,
   type LineSettlementSummary,
 } from '@portfolio/luna-shopper/contracts';
-import {
-  BasketRowBoughtByOtherException,
-  StaleQuantityException,
-} from '@portfolio/luna-shopper/platform';
+import { StaleQuantityException } from '@portfolio/luna-shopper/platform';
 import { In, IsNull, MoreThanOrEqual, type EntityManager } from 'typeorm';
 import { LineSettlement, ListLine, ListLineItem } from '../entities';
 import type { CoreEventsPublisher } from '../events/core-events.publisher';
@@ -29,7 +26,7 @@ import type { LineClaimService } from './line-claim.service';
  *
  * {@link BasketRevertService.revert} opens a transaction and runs it. The skip
  * and the settle run it inside theirs, after their own lock, so "not today" and
- * "they had none" over the caller's own buy are one write and a reader never
+ * "they had none" over a buy are one write and a reader never
  * sees the row wanted in between. It opens nothing, emits nothing and reads no
  * claim: the caller does each of those when its own write is done.
  */
@@ -286,24 +283,24 @@ export async function revertUnitsIn(
 }
 
 /**
- * The caller's own buys on a row with nothing left, which "not today" and
- * "they had none" take back when the request names `bought` (plan 0282, items
- * 2 and 3). Asked under the caller's lock, before anything is written.
+ * The buys on a row with nothing left, which "not today" and "they had none"
+ * take back when the request names `bought` (plan 0282, items 2 and 3). Asked
+ * under the caller's lock, before anything is written.
  *
- * Counted as the row counts `bought`: this basket's standing `BOUGHT`
+ * Whoever made them: any live participant of the basket, a guest included,
+ * takes back any buy made through it (owner, 2026-12-04), as the plain revert
+ * does. Counted as the row counts `bought`: this basket's standing `BOUGHT`
  * settlements on the named lines in the trip, in each entry's unit. A buy in
  * another unit is not part of what the row drew, so it is neither counted nor
- * taken back.
+ * taken back. A buy made through another basket or on the list page is never
+ * here.
  *
- * Refuses, writing nothing:
- *
- * - `stale_quantity` when the row has units left, when `bought` is not those
- *   units, or when none of them met the ask (item 6): taking back units that
- *   only stood above the ask gives the line nothing, so the row would still
- *   have nothing left to skip or close.
- * - `basket_row_bought_by_other` when any of them is another participant's.
+ * Refuses with `stale_quantity`, writing nothing, when the row has units left,
+ * when `bought` is not those units, or when none of them met the ask (item 6):
+ * taking back units that only stood above the ask gives the line nothing, so
+ * the row would still have nothing left to skip or close.
  */
-export async function ownBuysOfFinishedRow(
+export async function buysOfFinishedRow(
   manager: EntityManager,
   opened: OpenBasketWrite,
   row: BasketRow,
@@ -344,29 +341,17 @@ export async function ownBuysOfFinishedRow(
     row,
     SettlementOutcome.BOUGHT
   );
-  const own = standing.filter(
+  const buys = standing.filter(
     (settlement) => settlement.unit === unitOf.get(settlement.lineId as string)
   );
-  const units = own.reduce((sum, settlement) => sum + settlement.quantity, 0);
-  const applied = own.reduce((sum, settlement) => sum + settlement.applied, 0);
+  const units = buys.reduce((sum, settlement) => sum + settlement.quantity, 0);
+  const applied = buys.reduce((sum, settlement) => sum + settlement.applied, 0);
   if (units !== bought || applied === 0) {
     // The current numbers (item 2): what the row has left, and the units this
     // basket bought on it in the trip. The catalog text names only `current`.
     throw stale(units);
   }
-  // From the row a person only takes back their own buy (velista 0151). The
-  // participant, always, including for the owner, is who bought.
-  if (
-    own.some(
-      (settlement) =>
-        settlement.settledByParticipantId !== opened.participant.id
-    )
-  ) {
-    throw new BasketRowBoughtByOtherException(
-      'Somebody else bought this, so it can only be taken back from the row sheet.'
-    );
-  }
-  return own;
+  return buys;
 }
 
 /**

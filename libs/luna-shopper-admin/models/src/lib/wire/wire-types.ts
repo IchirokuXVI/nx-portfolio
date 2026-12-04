@@ -734,7 +734,6 @@ export type ProblemDetails = {
     | 'basket_line_already_in_row'
     | 'basket_row_has_no_product'
     | 'basket_product_has_no_name'
-    | 'basket_row_bought_by_other'
     | 'catalog_unavailable'
     | 'stale_quantity'
     | 'account_locked'

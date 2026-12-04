@@ -47,7 +47,8 @@ import { BasketWriteContext } from './basket-write.context';
 import { fakeBasketMarks } from './changes/basket-marks.fake';
 
 /**
- * "Not today" and "they had none" over the caller's own buy (plan 0282).
+ * "Not today" and "they had none" over a buy, whoever on the basket made it
+ * (plan 0282).
  *
  * Against Postgres, because the rules are the trip's scope, who a settlement
  * names, a skip that a revert brings back to life and one transaction for the
@@ -696,95 +697,198 @@ describeIntegration(
       });
     });
 
+    // --- over a buy somebody else made -------------------------------------------
+
+    // Anyone live on the basket, guests included, takes back any buy made
+    // through it, whoever made it (owner, 2026-12-04), as the plain revert
+    // does. A buy made through another basket stays out of reach.
+    describe('over a buy somebody else made', () => {
+      it('not today takes back the guest’s buy for the owner and skips', async () => {
+        const listId = await list('Other buyer skip');
+        const { basket: held, participantId: ana } = await basket(
+          BasketKind.GENERATED,
+          listId
+        );
+        const ben = await guest(held.id);
+        const row = await line(listId, 'Tea', 1);
+        await buy(held.id, ben, row, 1, 1);
+
+        const result = await skipService.skip({
+          basketId: held.id,
+          participantId: ana,
+          rowKey: row.id,
+          lineIds: [row.id],
+          bought: 1,
+        });
+
+        expect(result.entries[0].state).toBe(BasketRowState.SKIPPED);
+        expect(await quantityOf(row.id)).toBe(1);
+        const [settlement] = await settlementsOf(row.id);
+        expect(settlement.settledByParticipantId).toBe(ben);
+        expect(settlement.revertedAt).not.toBeNull();
+        expect(settlement.revertedByParticipantId).toBe(ana);
+        const [skip] = await skipsOf(held.id);
+        expect(skip.skippedByParticipantId).toBe(ana);
+        expect((await rowOf(held, row.id))?.state).toBe(BasketRowState.SKIPPED);
+      });
+
+      it('a guest takes back the owner’s buy with not today', async () => {
+        const listId = await list('Guest over owner');
+        const { basket: held, participantId: ana } = await basket(
+          BasketKind.GENERATED,
+          listId
+        );
+        const ben = await guest(held.id);
+        const row = await line(listId, 'Oats', 2);
+        await buy(held.id, ana, row, 2, 2);
+
+        await skipService.skip({
+          basketId: held.id,
+          participantId: ben,
+          rowKey: row.id,
+          lineIds: [row.id],
+          bought: 2,
+        });
+
+        expect(await quantityOf(row.id)).toBe(2);
+        const [settlement] = await settlementsOf(row.id);
+        expect(settlement.settledByParticipantId).toBe(ana);
+        expect(settlement.revertedByParticipantId).toBe(ben);
+        const [skip] = await skipsOf(held.id);
+        expect(skip.skippedByParticipantId).toBe(ben);
+        expect((await rowOf(held, row.id))?.state).toBe(BasketRowState.SKIPPED);
+      });
+
+      it('they had none takes back the owner’s buy for a guest and closes', async () => {
+        const listId = await list('Other buyer close');
+        const { basket: held, participantId: ana } = await basket(
+          BasketKind.GENERATED,
+          listId
+        );
+        const ben = await guest(held.id);
+        const row = await line(listId, 'Cocoa', 2);
+        await buy(held.id, ana, row, 2, 2);
+
+        const result = await settleService.settle({
+          basketId: held.id,
+          participantId: ben,
+          rowKey: row.id,
+          lineIds: [row.id],
+          outcome: SettlementOutcome.NOT_AVAILABLE,
+          unit: 'UNIT',
+          from: 0,
+          bought: 2,
+        });
+
+        expect(result.entries[0].state).toBe(BasketRowState.NOT_AVAILABLE);
+        expect(await quantityOf(row.id)).toBe(2);
+        const [bought, close] = await settlementsOf(row.id);
+        expect(bought.settledByParticipantId).toBe(ana);
+        expect(bought.revertedAt).not.toBeNull();
+        expect(bought.revertedByParticipantId).toBe(ben);
+        expect(close.outcome).toBe(SettlementOutcome.NOT_AVAILABLE);
+        expect(close.revertedAt).toBeNull();
+        expect(close.settledByParticipantId).toBe(ben);
+        expect((await rowOf(held, row.id))?.state).toBe(
+          BasketRowState.NOT_AVAILABLE
+        );
+      });
+
+      it('takes back a row bought by both, with not today and with they had none', async () => {
+        const listId = await list('Both bought');
+        const { basket: held, participantId: ana } = await basket(
+          BasketKind.GENERATED,
+          listId
+        );
+        const ben = await guest(held.id);
+        const skipped = await line(listId, 'Coffee', 2);
+        await buy(held.id, ana, skipped, 1, 2);
+        await buy(held.id, ben, skipped, 1, 1);
+        const closed = await line(listId, 'Capers', 2);
+        await buy(held.id, ana, closed, 1, 2);
+        await buy(held.id, ben, closed, 1, 1);
+
+        await skipService.skip({
+          basketId: held.id,
+          participantId: ben,
+          rowKey: skipped.id,
+          lineIds: [skipped.id],
+          bought: 2,
+        });
+        await settleService.settle({
+          basketId: held.id,
+          participantId: ana,
+          rowKey: closed.id,
+          lineIds: [closed.id],
+          outcome: SettlementOutcome.NOT_AVAILABLE,
+          unit: 'UNIT',
+          from: 0,
+          bought: 2,
+        });
+
+        expect(await quantityOf(skipped.id)).toBe(2);
+        const skippedBuys = await settlementsOf(skipped.id);
+        expect(skippedBuys).toHaveLength(2);
+        expect(
+          skippedBuys.map((settlement) => settlement.revertedByParticipantId)
+        ).toEqual([ben, ben]);
+        expect((await rowOf(held, skipped.id))?.state).toBe(
+          BasketRowState.SKIPPED
+        );
+
+        expect(await quantityOf(closed.id)).toBe(2);
+        const closedBuys = (await settlementsOf(closed.id)).filter(
+          (settlement) => settlement.outcome === SettlementOutcome.BOUGHT
+        );
+        expect(closedBuys).toHaveLength(2);
+        expect(
+          closedBuys.map((settlement) => settlement.revertedByParticipantId)
+        ).toEqual([ana, ana]);
+        expect((await rowOf(held, closed.id))?.state).toBe(
+          BasketRowState.NOT_AVAILABLE
+        );
+      });
+
+      it('takes back this basket’s buy and leaves another basket’s buy on the same line standing', async () => {
+        const listId = await list('Two baskets');
+        const { basket: mine, participantId: ana } = await basket(
+          BasketKind.GENERATED,
+          listId
+        );
+        const ben = await guest(mine.id);
+        const { basket: theirs, participantId: them } = await basket(
+          BasketKind.GENERATED,
+          listId
+        );
+        const row = await line(listId, 'Lentils', 2);
+        await buy(mine.id, ana, row, 1, 2);
+        await buy(theirs.id, them, row, 1, 1);
+
+        await skipService.skip({
+          basketId: mine.id,
+          participantId: ben,
+          rowKey: row.id,
+          lineIds: [row.id],
+          bought: 1,
+        });
+
+        expect(await quantityOf(row.id)).toBe(1);
+        const after = await settlementsOf(row.id);
+        const ours = after.find(
+          (settlement) => settlement.basketId === mine.id
+        );
+        const other = after.find(
+          (settlement) => settlement.basketId === theirs.id
+        );
+        expect(ours?.revertedByParticipantId).toBe(ben);
+        expect(other?.revertedAt).toBeNull();
+        expect(other?.revertedByParticipantId).toBeNull();
+      });
+    });
+
     // --- refusals ---------------------------------------------------------------
 
     describe('what is refused, and leaves everything as it was', () => {
-      it('refuses a row somebody else bought', async () => {
-        const listId = await list('Other buyer');
-        const { basket: held, participantId } = await basket(
-          BasketKind.GENERATED,
-          listId
-        );
-        const marta = await guest(held.id);
-        const row = await line(listId, 'Tea', 1);
-        await buy(held.id, marta, row, 1, 1);
-        const before = await snapshot(held.id, row.id);
-
-        await expect(
-          skipService.skip({
-            basketId: held.id,
-            participantId,
-            rowKey: row.id,
-            lineIds: [row.id],
-            bought: 1,
-          })
-        ).rejects.toMatchObject({ code: 'basket_row_bought_by_other' });
-        await expect(
-          settleService.settle({
-            basketId: held.id,
-            participantId,
-            rowKey: row.id,
-            lineIds: [row.id],
-            outcome: SettlementOutcome.NOT_AVAILABLE,
-            unit: 'UNIT',
-            from: 0,
-            bought: 1,
-          })
-        ).rejects.toMatchObject({ code: 'basket_row_bought_by_other' });
-        expect(await snapshot(held.id, row.id)).toEqual(before);
-      });
-
-      it('refuses a row bought by both', async () => {
-        const listId = await list('Both bought');
-        const { basket: held, participantId } = await basket(
-          BasketKind.GENERATED,
-          listId
-        );
-        const marta = await guest(held.id);
-        const row = await line(listId, 'Coffee', 2);
-        await buy(held.id, participantId, row, 1, 2);
-        await buy(held.id, marta, row, 1, 1);
-        const before = await snapshot(held.id, row.id);
-
-        await expect(
-          skipService.skip({
-            basketId: held.id,
-            participantId,
-            rowKey: row.id,
-            lineIds: [row.id],
-            bought: 2,
-          })
-        ).rejects.toMatchObject({ code: 'basket_row_bought_by_other' });
-        expect(await snapshot(held.id, row.id)).toEqual(before);
-      });
-
-      it('refuses they had none on a row bought by both', async () => {
-        const listId = await list('Both bought close');
-        const { basket: held, participantId } = await basket(
-          BasketKind.GENERATED,
-          listId
-        );
-        const marta = await guest(held.id);
-        const row = await line(listId, 'Cocoa', 2);
-        await buy(held.id, participantId, row, 1, 2);
-        await buy(held.id, marta, row, 1, 1);
-        const before = await snapshot(held.id, row.id);
-
-        await expect(
-          settleService.settle({
-            basketId: held.id,
-            participantId,
-            rowKey: row.id,
-            lineIds: [row.id],
-            outcome: SettlementOutcome.NOT_AVAILABLE,
-            unit: 'UNIT',
-            from: 0,
-            bought: 2,
-          })
-        ).rejects.toMatchObject({ code: 'basket_row_bought_by_other' });
-        expect(await snapshot(held.id, row.id)).toEqual(before);
-      });
-
       it('refuses a skip with bought on a row closed through another basket', async () => {
         const listId = await list('Closed elsewhere');
         const { basket: mine, participantId } = await basket(

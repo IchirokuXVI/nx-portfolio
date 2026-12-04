@@ -803,13 +803,11 @@ export interface SettleBasketRowRequest {
    * named lines as drawn (plan 0282). Read on a `NOT_AVAILABLE` only, and
    * ignored on a `BOUGHT`.
    *
-   * Present, "they had none" over a buy: on a row with nothing left, whose
-   * bought units in this trip are all this basket's and all the caller's, the
-   * buys are taken back and the close is written in one transaction. It must
-   * equal those units and {@link from} must be zero, else `stale_quantity`.
-   * Any of them bought by another participant answers
-   * `basket_row_bought_by_other` and nothing is written. Absent, the settle
-   * behaves as before.
+   * Present, "they had none" over a buy: on a row with nothing left, the
+   * buys this basket made on the named lines in this trip, whoever on the
+   * basket made them, are taken back and the close is written in one
+   * transaction. It must equal those units and {@link from} must be zero,
+   * else `stale_quantity`. Absent, the settle behaves as before.
    */
   bought?: number;
   /**
@@ -1149,13 +1147,11 @@ export interface SkipBasketRowRequest {
    * The units the client saw bought on the row, the sum of `bought` over the
    * named lines as drawn (plan 0282). Read by the `PUT` only.
    *
-   * Present, "not today" over a buy: on a row with nothing left, whose bought
-   * units in this trip are all this basket's and all the caller's, the buys
-   * are taken back and a fresh skip is written in one transaction. It must
-   * equal those units and the row must have nothing left, else
-   * `stale_quantity`. Any of them bought by another participant answers
-   * `basket_row_bought_by_other` and nothing is written. Absent, the skip
-   * behaves as before.
+   * Present, "not today" over a buy: on a row with nothing left, the buys
+   * this basket made on the named lines in this trip, whoever on the basket
+   * made them, are taken back and a fresh skip is written in one transaction.
+   * It must equal those units and the row must have nothing left, else
+   * `stale_quantity`. Absent, the skip behaves as before.
    */
   bought?: number;
 }

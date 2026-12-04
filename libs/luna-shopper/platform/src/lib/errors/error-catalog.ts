@@ -96,12 +96,6 @@ export const ERROR_CATALOG: Record<
     en: 'This product has no name yet, so it cannot be added to that list.',
     es: 'Este producto aún no tiene nombre, así que no se puede añadir a esa lista.',
   },
-  // Says where the buy can be taken back, because the row itself never takes
-  // back another person's buy (plan 0282).
-  [ERROR_CODES.BASKET_ROW_BOUGHT_BY_OTHER]: {
-    en: 'Somebody else bought this. Open the row to take their buy back.',
-    es: 'Lo compró otra persona. Abre la fila para quitar su compra.',
-  },
   // Says what to do, because the person did nothing wrong and the same tap a
   // moment later is the fix (plan 0273, amended on 2026-11-22).
   [ERROR_CODES.CATALOG_UNAVAILABLE]: {
