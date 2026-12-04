@@ -1126,6 +1126,7 @@ export type SettleBasketRowDto = {
   quantity?: number;
   unit: 'UNIT' | 'GRAM' | 'MILLILITER';
   from: number;
+  bought?: number;
   itemId?: string;
   priceScopeId?: string;
   supermarketLocationId?: string;
@@ -1169,6 +1170,7 @@ export type SignInWithGoogleIdTokenDto = {
  */
 export type SkipBasketRowDto = {
   lineIds: string[];
+  bought?: number;
 };
 
 /**

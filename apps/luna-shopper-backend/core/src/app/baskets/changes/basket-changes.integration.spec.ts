@@ -181,7 +181,13 @@ describeIntegration(
         events,
         new LineChangeRecorder()
       );
-      skipService = new BasketSkipService(dataSource, context, claims, events);
+      skipService = new BasketSkipService(
+        dataSource,
+        context,
+        claims,
+        events,
+        new LineChangeRecorder()
+      );
 
       const zones = dataSource.getRepository(Zone);
       const zone = await zones.save(

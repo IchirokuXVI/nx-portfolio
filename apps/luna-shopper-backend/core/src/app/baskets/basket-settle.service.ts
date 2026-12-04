@@ -3,13 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import {
   isOpenBasket,
   LINE_QUANTITY_MAX,
-  NO_LINE_CLAIM,
-  RealtimeEvent,
   SettlementOutcome,
   type BasketAllocationEntry,
   type BasketRowResult,
-  type LineClaim,
-  type LineSettlementSummary,
   type SettleBasketRowRequest,
 } from '@portfolio/luna-shopper/contracts';
 import {
@@ -18,22 +14,28 @@ import {
   StaleQuantityException,
   ValidationException,
 } from '@portfolio/luna-shopper/platform';
-import { DataSource, IsNull, Repository, type EntityManager } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 import { LineClaimService } from '../baskets/line-claim.service';
-import { Basket, LineSettlement, ListLine, ListLineItem } from '../entities';
+import { Basket, LineSettlement, ListLine } from '../entities';
 import { CoreEventsPublisher } from '../events/core-events.publisher';
 import {
   actorOf,
   LineChangeRecorder,
 } from '../lists/changes/line-change.recorder';
-import { toLineItemSet, type LineItemSet } from '../lists/line-item-set';
 import { assertLineUnit, requireLineUnit } from '../lists/line-unit-rules';
-import { toLineSettlementView, toLineView } from '../lists/list.mappers';
 import {
   itemSnapshotColumn,
   paidColumns,
   paidColumnsFor,
 } from '../lists/settlement-paid';
+import {
+  buysOfFinishedRow,
+  emitLineSettled,
+  fillClaims,
+  revertUnitsIn,
+  zoneLineItemSet,
+  type ZoneAnnouncement,
+} from './basket-revert.step';
 import { leftOf, lockEntries, type BasketRow } from './basket-row-resolver';
 import { allocateOldestFirst, type BasketEntry } from './basket-rows';
 import { BasketWriteContext } from './basket-write.context';
@@ -109,11 +111,17 @@ export class BasketSettleService {
     const itemSnapshot = itemId === null ? null : snapshot;
 
     const announcements: ZoneAnnouncement[] = [];
+    // The lines "they had none" took the buys back from (plan 0282),
+    // announced before the close.
+    let reverted: ZoneAnnouncement[] = [];
     // The entries this call took to zero or closed, which is what decides
     // between a claim that moved and one that ended (plan 0052, section 3.3).
     const released: BasketEntry[] = [];
     // The lines this buy lowered, each of which got a change row (plan 0203).
     const recorded = new Set<string>();
+    // Buys taken back on lines deleted since the resolve, which got no units
+    // back: the caller is told, as a revert tells it.
+    let missing = 0;
     const actor = actorOf({ via: opened.via() });
 
     await this.dataSource.transaction(async (manager) => {
@@ -132,7 +140,7 @@ export class BasketSettleService {
       // one before the transaction opened: a gesture whose meaning depends on
       // where it started must be refused rather than reinterpreted when the
       // number moved underneath it.
-      const held = [...locked.values()].reduce(
+      let held = [...locked.values()].reduce(
         (sum, line) => sum + line.quantity,
         0
       );
@@ -140,6 +148,38 @@ export class BasketSettleService {
         throw new StaleQuantityException(
           'Somebody else changed this while you were looking at it',
           { messageArgs: { current: held } }
+        );
+      }
+      if (
+        req.outcome === SettlementOutcome.NOT_AVAILABLE &&
+        req.bought !== undefined
+      ) {
+        // "They had none" over a buy, whoever made it (plan 0282, item 5): the
+        // buys go back through the revert's own step, in this transaction,
+        // and the close below is written on the lines as it leaves them.
+        const buys = await buysOfFinishedRow(
+          manager,
+          opened,
+          row,
+          locked,
+          req.bought
+        );
+        const step = await revertUnitsIn(
+          manager,
+          this.changes,
+          opened,
+          locked,
+          buys,
+          { target: 'UNITS', units: req.bought }
+        );
+        reverted = step.announcements;
+        missing = step.missing;
+        for (const lineId of step.recorded) {
+          recorded.add(lineId);
+        }
+        held = [...locked.values()].reduce(
+          (sum, line) => sum + line.quantity,
+          0
         );
       }
       if (req.outcome === SettlementOutcome.NOT_AVAILABLE && held === 0) {
@@ -286,34 +326,15 @@ export class BasketSettleService {
       // After the lines are saved and still inside the transaction, so the
       // derivation sees the settle that has just happened (plan 0052, section
       // 3.3).
-      const claims = await this.claims.claimsOf(
-        announcements.map((entry) => entry.line.id),
-        manager
-      );
-      for (const entry of announcements) {
-        entry.claim = claims.get(entry.line.id) ?? NO_LINE_CLAIM;
-      }
+      await fillClaims(this.claims, manager, [...reverted, ...announcements]);
     });
 
-    for (const announcement of announcements) {
-      // Each zone list hears the ordinary plan 0047 event, so the household
-      // sees the bread was got without learning which basket got it: the
-      // payload carries no participant and no basket.
-      this.events.emit(
-        RealtimeEvent.LineSettled,
-        announcement.zoneId,
-        {
-          line: toLineView(
-            announcement.line,
-            announcement.items,
-            announcement.settlementSummary,
-            announcement.claim ?? NO_LINE_CLAIM
-          ),
-          settlement: toLineSettlementView(announcement.settlement),
-        },
-        announcement.listId
-      );
-    }
+    // The buys taken back first, as the revert announces them, then the close
+    // (plan 0282, item 9). Each zone list hears the ordinary plan 0047 event,
+    // so the household sees the bread was got without learning which basket
+    // got it: the payload carries no participant and no basket.
+    emitLineSettled(this.events, reverted);
+    emitLineSettled(this.events, announcements);
 
     opened.announceLinesMoved(
       announcements.map((entry) => ({
@@ -337,7 +358,10 @@ export class BasketSettleService {
 
     // Every named line, and not only the ones this settle wrote on: a buy of
     // one unit over two lines writes on one of them, and the client holds both.
-    return opened.result(row.entries.map((entry) => entry.lineId));
+    const result = await opened.result(
+      row.entries.map((entry) => entry.lineId)
+    );
+    return missing > 0 ? { ...result, skippedCount: missing } : result;
   }
 
   /**
@@ -475,25 +499,6 @@ export function resolvePick(
   return only;
 }
 
-/** A zone line's product set, in attachment order (plan 0048, section 1.1). */
-export async function zoneLineItemSet(
-  manager: EntityManager,
-  lineId: string
-): Promise<LineItemSet> {
-  const rows = await manager.getRepository(ListLineItem).find({
-    where: { lineId },
-    order: { position: 'ASC', createdAt: 'ASC' },
-  });
-  return toLineItemSet(rows);
-}
-
-/** One zone list's news, held until the transaction commits. */
-export interface ZoneAnnouncement {
-  zoneId: string;
-  listId: string;
-  line: ListLine;
-  settlement: LineSettlement;
-  items: LineItemSet;
-  settlementSummary: LineSettlementSummary;
-  claim?: LineClaim;
-}
+// Moved beside the revert's step (plan 0282), which needs them and which this
+// service runs. Re-exported so their importers did not move.
+export { zoneLineItemSet, type ZoneAnnouncement } from './basket-revert.step';

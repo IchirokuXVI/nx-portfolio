@@ -1,3 +1,5 @@
+> **PR:** [#1150](https://github.com/IchirokuXVI/nx-portfolio/pull/1150)
+
 # 0282 Not today or they had none on a bought row takes the buy back
 
 > Decided on 2026-12-02 for velista `0211`. The default view of a basket row puts Bought and
@@ -8,12 +10,19 @@
 >   a bought row removes the buy and marks it not available.** Not today comes from the bar.
 >   They had none comes from the row sheet, which velista `0211` makes draw it on a row the
 >   person bought (today the sheet draws it only while something is left).
-> - **From the row, a person only ever takes back their own buy.** On a row somebody else
->   bought, both are off in velista `0211`, and this service refuses them as well. This is
->   velista `0151` ("a tap never undoes another person's buy"), now enforced by the server
->   for these two writes.
+> - **Anyone on the basket takes back anyone's buy.** Any live participant of the basket,
+>   guests included, may take back any buy made through that basket, whoever made it, as the
+>   plain revert already allows (plan `0054`, section 3.5). Not today and they had none over
+>   a bought row take the buy back and record the skip or the close also when somebody else
+>   bought it.
 > - **The write states what the person saw**, so a buy that lands between the drawing and
 >   the press is refused as stale, never undone.
+>
+> **Correction, 2026-12-04.** This plan first said that from the row a person only takes
+> back their own buy, and the first build refused the two writes over somebody else's buy
+> with a code of its own, `basket_row_bought_by_other` (409). The owner decided on
+> 2026-12-04 that anyone on the basket, guests included, takes back anyone's buy. The
+> refusal and its code were removed, and the items below read as the rule now stands.
 >
 > Today both are refused on a row with nothing left. `BasketSkipService` throws "This row
 > has nothing left to skip" when the held quantity is zero
@@ -27,9 +36,9 @@
 ### Objective
 
 When a skip or a `NOT_AVAILABLE` settle names a `bought` and reaches a row whose units this
-basket bought, all of them by the caller in this trip, take those buys back and write the
-skip or the outcome in the same transaction. Refuse it when any of those buys is somebody
-else's, or when the row changed since it was seen.
+basket bought in this trip, whoever on the basket bought them, take those buys back and
+write the skip or the outcome in the same transaction. Refuse it when the row changed since
+it was seen.
 
 ### Context
 
@@ -72,7 +81,7 @@ else's, or when the row changed since it was seen.
    lock are not copied: the caller has made its own under the lock.
 2. **What the person saw.** Both requests gain an optional `bought`: the units the person saw
    bought on the row, the sum over `lineIds` as drawn. Under the lock:
-   - The caller's own buys are counted: unreverted `BOUGHT` settlements of this basket on the
+   - This basket's buys are counted, whoever made them: unreverted `BOUGHT` settlements of this basket on the
      named lines, within this trip (for a LIVE basket, settled since its `startedAt`), in the
      entry's unit.
    - `bought` must equal all this basket's unreverted bought units on the named lines in the
@@ -80,11 +89,11 @@ else's, or when the row changed since it was seen.
      Otherwise `StaleQuantityException` with the current numbers, as the settle answers
      today. **A `bought` on a row that still has units left is stale.**
    - A request with no `bought` behaves exactly as today.
-3. **Only the caller's own buys.** Every one of those settlements must have
-   `settledByParticipantId` equal to the caller's participant. If any is somebody else's,
-   refuse with a new code, `basket_row_bought_by_other` (409), and change nothing. velista
-   `0211` opens the row sheet instead, where a buy by somebody else is taken back with their
-   name in view (velista `0151`).
+3. **Whoever bought, scoped by the basket** (corrected on 2026-12-04). Any live participant
+   of the basket, guests included, takes back every one of those settlements, whoever made
+   it, as `BasketRevertService.revert` does. Each one taken back names the caller in
+   `revertedByParticipantId`. The scope stays the basket's: a buy made through another
+   basket or on the list page is never counted and never taken back.
 4. **Skip over a buy.** With items 2 and 3 passed, take the buys back through the step of
    item 1, then on the lines it returns write a **fresh** skip: an older skip of this basket
    on the line that the revert would leave standing is marked reverted (`revertedAt`,
@@ -115,12 +124,8 @@ else's, or when the row changed since it was seen.
    sees the row wanted in between.
 10. **The trip's spend.** A buy taken back stops counting toward the trip's spend, as a revert
     does today. The owner confirmed this is right.
-11. **The new code, registered everywhere a code is:** `BASKET_ROW_BOUGHT_BY_OTHER:
-    'basket_row_bought_by_other'` in `ERROR_CODES`, status 409, en and es text in the error
-    catalog ("Somebody else bought this. Open the row to take their buy back" / "Lo compró
-    otra persona. Abre la fila para quitar su compra"), an exception class in
-    `domain-exception.ts`, the route's `ApiProblemResponses`, and velista's `ERROR_CODES`
-    list.
+11. **No new error code** (corrected on 2026-12-04). The two routes answer `stale_quantity`
+    for a `bought` the row no longer matches, which their `ApiProblemResponses` name.
 12. **Contracts and documents.** `bought` in `SkipBasketRowRequest`, the settle request and
     their schemas, and in the gateway DTOs. The OpenAPI document and the admin wire types are
     regenerated.
@@ -130,9 +135,9 @@ velista sends `bought` through velista `0211`, which owns the store call.
 ### Scope
 
 - `core/src/app/baskets/` (the skip, settle and revert services and their specs),
-  `libs/luna-shopper/contracts`, `libs/luna-shopper/platform` (the error code), the gateway
-  DTOs and problem responses, `libs/velista/models` (the code's entry), the two generated
-  files.
+  `libs/luna-shopper/contracts`, the gateway DTOs and problem responses, the two generated
+  files. Since the correction of 2026-12-04 no error code is added, so
+  `libs/luna-shopper/platform` and `libs/velista/models` are left as they were.
 
 ### Constraints
 
@@ -147,15 +152,18 @@ velista sends `bought` through velista `0211`, which owns the store call.
 ### Progress evidence
 
 Integration specs against real Postgres:
+
 - a row the caller bought, then a skip with the right `bought`, reads skipped with no buy,
   and an unskip then reads wanted;
 - the same with an older skip under the buy: the old skip is marked reverted and the new
   skip's time is the press;
 - a row the caller bought, then a `NOT_AVAILABLE` with `bought`, reads not available with no
   buy;
-- a row somebody else bought, or bought by both, is refused with `basket_row_bought_by_other`
-  and nothing changes;
-- a guest participant's own buy is taken back by that guest;
+- a row somebody else on the basket bought, or bought by both, is taken back by the caller
+  with Not today and with They had none, each buy naming the caller as who took it back, and
+  the row reads skipped or not available;
+- a guest participant takes back the guest's own buy and the owner's;
+- a buy made through another basket on the same line stays standing;
 - a buy from an older session of a LIVE basket (before `startedAt`) is not counted, so the
   `bought` the client drew for this trip is stale if it counted it;
 - a `bought` that no longer matches, and a `bought` on a row with units left, are refused as
@@ -175,5 +183,6 @@ Integration specs against real Postgres:
   the line, so `from` still matches, and the newer buy becomes the row's act, so the close
   stops standing (`toRuleEntry` in `basket-rows.ts`, backend `0204`). The close stays in the
   history under the buy.
-- A revert from the row scoped to the caller's own units on a row two people bought (the gap
-  velista `0151` names): the row opens the sheet for it.
+- A revert from the row scoped to some of a row's buyers on a row two people bought: since
+  the owner's decision of 2026-12-04, Not today and They had none take back every buy of the
+  basket on the row, whoever made it.

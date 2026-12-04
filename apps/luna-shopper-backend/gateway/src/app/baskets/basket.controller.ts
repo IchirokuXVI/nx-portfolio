@@ -382,6 +382,8 @@ export class BasketController {
     finishedBasket: true,
     shopLocked: true,
     lineUnitMismatch: true,
+    // `from` and, since plan 0282, `bought` can be stale.
+    staleQuantity: true,
   })
   async settle(
     @Participant() participant: BasketParticipantContext,
@@ -424,6 +426,7 @@ export class BasketController {
           : dto.quantity,
       unit: dto.unit,
       from: dto.from,
+      ...(dto.bought === undefined ? {} : { bought: dto.bought }),
       itemId: dto.itemId,
       allocations: dto.allocations,
       paid: chosen.paid ?? undefined,
@@ -926,6 +929,9 @@ export class BasketController {
     // A row bought to zero while the sheet was open has nothing left to skip,
     // which is a plain conflict beside the finished basket's own code.
     conflict: true,
+    // Not today over a buy (plan 0282): a `bought` the row no longer matches
+    // is stale.
+    staleQuantity: true,
     finishedBasket: true,
   })
   skip(
@@ -939,6 +945,7 @@ export class BasketController {
       participantId: participant.participantId,
       rowKey,
       lineIds: dto.lineIds,
+      ...(dto.bought === undefined ? {} : { bought: dto.bought }),
     };
     return this.nats.send<BasketRowResult>(BASKET_PATTERNS.rowSkip, req);
   }

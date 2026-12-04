@@ -10895,7 +10895,7 @@
             }
           },
           "409": {
-            "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_shop_locked` — This basket was started at a shop, and that shop cannot be changed.\n\n`line_unit_mismatch` — This line counts in another unit now. Look at it again and change the amount there.",
+            "description": "`stale_quantity` — Somebody else changed this while you were looking at it. It is {current} now.\n\n`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_shop_locked` — This basket was started at a shop, and that shop cannot be changed.\n\n`line_unit_mismatch` — This line counts in another unit now. Look at it again and change the amount there.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11713,7 +11713,7 @@
             }
           },
           "409": {
-            "description": "`conflict` — That request conflicts with the current state.\n\n`basket_finished` — This basket is finished, so it cannot be changed.",
+            "description": "`conflict` — That request conflicts with the current state.\n\n`stale_quantity` — Somebody else changed this while you were looking at it. It is {current} now.\n\n`basket_finished` — This basket is finished, so it cannot be changed.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -32464,6 +32464,11 @@
             "minimum": 0,
             "description": "The sum of `left` over the lines in `lineIds`, as you drew them. Refused with `stale_quantity` when somebody else moved it first, which is also what catches a double tap. It has no ceiling: it is what the lines hold, a sum of several lines or a line stored above the ceiling (plan 0262), and not what the settle writes."
           },
+          "bought": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Read on NOT_AVAILABLE only: the sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say they had none on a bought row: when the row has nothing left (`from` is 0), the buys made through this basket on those lines in this trip are taken back, whoever on the basket made them, and the close is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. Leave it out for an ordinary close. Ignored on BOUGHT."
+          },
           "itemId": {
             "type": "string",
             "format": "uuid",
@@ -32726,6 +32731,11 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "bought": {
+            "type": "number",
+            "minimum": 1,
+            "description": "The sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say not today on a bought row: when the row has nothing left, the buys made through this basket on those lines in this trip are taken back, whoever on the basket made them, and a fresh skip is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. Leave it out for an ordinary skip."
           }
         },
         "required": [

@@ -787,6 +787,9 @@ const settleRequest = object(
     // 3.5). Required, and refused when a named line counts in another.
     unit: ref(ENUM_IDS.lineUnit),
     from: integer({ minimum: 0 }),
+    // What the client saw bought on the row (plan 0282): "they had none" over
+    // a buy, whoever on the basket made it. Read on a `NOT_AVAILABLE` only.
+    bought: integer({ minimum: 1 }),
     itemId: nonEmptyString(),
     allocations: array(ref(BASKET_SCHEMA_IDS.allocationEntry)),
     // Written by the gateway (plan 0143). A client body has no field for it.
@@ -913,6 +916,9 @@ const skipRequest = object(
     participantId: nonEmptyString(),
     rowKey: nonEmptyString(),
     lineIds: writeLineIds,
+    // What the client saw bought on the row (plan 0282): "not today" over a
+    // buy, whoever on the basket made it. Read by the `PUT` only.
+    bought: integer({ minimum: 1 }),
   },
   ['basketId', 'participantId', 'rowKey', 'lineIds']
 );
