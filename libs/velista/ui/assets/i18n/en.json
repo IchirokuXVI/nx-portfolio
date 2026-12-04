@@ -957,6 +957,7 @@
       "pause": "Pause",
       "playFailed": "That recording would not play",
       "discardRecording": "Throw this recording away",
+      "notSent": "Recording not sent",
       "sendAgain": "Send again",
       "autoTranscript": "Written automatically from the recording",
       "limit": {
@@ -2232,6 +2233,15 @@
       "gotCountOf_one": "Got {{bought}} of {{asked}}",
       "gotCountOf_other": "Got {{bought}} of {{asked}}",
       "gotSomeOf": "{{- name}} got {{bought}} of {{asked}}"
+    },
+    "rowComments": {
+      "close": "Close",
+      "earlier": "Earlier comments",
+      "gone": "This list no longer asks for it",
+      "others_one": "{{count}} more list on this row. Only its members see its comments here.",
+      "others_other": "{{count}} more lists on this row. Only their members see their comments here.",
+      "commentOn": "Comment on",
+      "chooseFirst": "Choose a list first"
     }
   },
   "getList": {

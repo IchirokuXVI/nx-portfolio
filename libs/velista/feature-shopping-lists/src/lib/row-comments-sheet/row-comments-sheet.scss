@@ -1,0 +1,210 @@
+// The row's comments (velista 0212), drawn as the comments sheet draws one line's,
+// one group per list.
+
+@mixin focus-ring {
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: var(--app-focus-ring-offset);
+  }
+}
+
+.title {
+  margin: 0 0 var(--app-space-5);
+  font-family: var(--app-font-display);
+  font-weight: 400;
+  font-size: var(--app-text-xl);
+  line-height: var(--app-leading-heading);
+  color: var(--app-text-primary);
+}
+
+.body {
+  margin: 0 0 var(--app-space-6);
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-7);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group-item {
+  display: block;
+}
+
+.heading {
+  margin: 0 0 var(--app-space-4);
+  font-size: var(--app-text-base);
+  font-weight: 600;
+  line-height: var(--app-leading-heading);
+  color: var(--app-text-primary);
+}
+
+// The number is the quiet half of the heading.
+.count {
+  font-weight: 400;
+  color: var(--app-text-secondary);
+}
+
+.comments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comment {
+  display: block;
+}
+
+.note {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-muted);
+}
+
+// A line that left the row while the sheet was open: an outline where its
+// comments were, so the group reads as ended and not as empty.
+.gone {
+  margin: 0;
+  padding: var(--app-space-5);
+  border: 1px dashed var(--app-border-strong);
+  border-radius: var(--app-card-radius);
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+}
+
+// "Earlier comments", and the retry of a group that did not load: text in the
+// quiet action colour, as tall as a finger.
+.quiet-action {
+  display: block;
+  min-block-size: var(--app-touch-target);
+  padding: 0 var(--app-space-4);
+  border: 0;
+  background: transparent;
+  color: var(--app-action-quiet-fg);
+  font: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+
+  // `aria-disabled` while "Earlier comments" reads: a native `disabled` would
+  // drop the focus it holds to the page, where Escape no longer reaches the sheet.
+  &:disabled,
+  &[aria-disabled='true'] {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  @include focus-ring;
+}
+
+.earlier {
+  margin: 0 auto var(--app-space-3);
+}
+
+.others {
+  margin: var(--app-space-6) 0 0;
+  font-size: var(--app-text-xs);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-muted);
+}
+
+.error {
+  margin: var(--app-space-3) 0 0;
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-status-danger-fg);
+}
+
+.footer {
+  padding-block-start: var(--app-space-4);
+}
+
+.comment-on {
+  margin: 0 0 var(--app-space-3);
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+}
+
+.chosen-list {
+  font-weight: 600;
+  color: var(--app-text-primary);
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-3);
+  margin-block-end: var(--app-space-4);
+
+  .comment-on {
+    margin: 0;
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--app-space-3);
+}
+
+// A radio chip, 44 pixels tall. Chosen, it takes the quiet action colours, as a
+// pressed choice does elsewhere in the app.
+.chip {
+  min-block-size: var(--app-touch-target);
+  padding: 0 var(--app-space-5);
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-chip-radius);
+  background: transparent;
+  color: var(--app-text-primary);
+  font: inherit;
+  font-size: var(--app-text-base);
+  cursor: pointer;
+
+  &[aria-checked='true'] {
+    border-color: var(--app-action-quiet-border);
+    background: var(--app-action-quiet-bg);
+    color: var(--app-action-quiet-fg);
+    font-weight: 600;
+  }
+
+  @include focus-ring;
+}
+
+// Where the composer would be, as the comments sheet draws it.
+.read-only {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--app-touch-target);
+  margin: 0;
+  font-size: var(--app-text-xs);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-muted);
+}
+
+.cancel {
+  inline-size: 100%;
+  min-block-size: var(--app-touch-target);
+  margin-block-start: var(--app-space-2);
+  border: none;
+  background: transparent;
+  color: var(--app-text-secondary);
+  font: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+
+  @include focus-ring;
+}

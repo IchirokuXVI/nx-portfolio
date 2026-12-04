@@ -1,3 +1,5 @@
+> **PR:** [#1152](https://github.com/IchirokuXVI/nx-portfolio/pull/1152)
+
 # 0212: a basket row's comments open in one sheet
 
 > Decided on 2026-12-02 for velista `0211`. The default basket row has a comments part in its
@@ -94,7 +96,10 @@ Route it under the basket's sheet routes so that `0211`'s comments part can open
    state; it does not call `recordComments` with a merged list, because `recordComments`
    replaces the page and records its length as the line's count, and a count from a partial
    read must never lower the row's count. The first page is recorded as `CommentsSheet`
-   records it.
+   records it. The sheet opens at the newest comments, as `CommentsSheet` opens. With
+   several groups the newest comments are the end of the sheet: the last group, just above
+   the composer. The sheet stays at the end while comments arrive, unless the person scrolled
+   up. A send can move the view away from the end; item 8 says when.
 6. **The other lists of the row.** An entry with neither id gets no group and no request.
    When the row has such entries, one quiet line closes the sheet's body: "{{count}} more
    list on this row. Only its members see its comments here." / "{{count}} lista más en esta
@@ -107,20 +112,29 @@ Route it under the basket's sheet routes so that `0211`'s comments part can open
    `commentLists` item has `canComment` (`DECIDE` without `WRITE`). A list the person only
    reads has a group and no chip.
    - One such list: it is chosen, and the choice is drawn as plain text ("Comment on
-     Weekly shop"), not a control.
+     Weekly shop"), not a control. This holds only while no second list was ever offered and
+     the one list never went (item 11).
    - Several: none is chosen when the sheet opens, and focus lands on the radiogroup. Send and
      the record button are off, and a quiet hint under the field says "Choose a list first"
      ("Elige primero una lista"). Text typed before a choice stays in the field. Choosing a
      chip turns them on. The choice is kept while the sheet is open.
    - None (the person only reads the row's lists): `list.comments.readOnly` in the
-     composer's place, as `CommentsSheet` does.
-   - A sent comment appears in its list's group at the place `CommentsSheet` puts it, and the
-     sheet scrolls to it. A voice comment shows the pending bubble in its group while it
-     uploads.
+     composer's place, as `CommentsSheet` does. A sheet that drew the composer keeps it while
+     the sheet lives, so the words typed and a running recording stay. With no list left the
+     composer is blocked, and `list.comments.readOnly` is its hint.
+   - A sent comment appears in its list's group at the place `CommentsSheet` puts it. The
+     sheet shows it, and that wins over staying at the end. A person at the newest goes to
+     the end first, then the comment is brought into view. If it is in the last group, or the
+     end is still in view, the sheet keeps following new comments. If it is in an upper group
+     and showing it moves the view away from the end, the person is no longer at the end, and
+     later comments do not move the view, as after a scroll up. A voice comment shows the
+     pending bubble in its group while it uploads.
 9. **The composer's ui change** (`libs/velista/ui`, `CommentComposer`): an optional
    `blockedHint` input (a string or null). When it is set, the send and record button is off
    with `aria-disabled="true"` and ignores the press, the hint is drawn under the field in
-   the muted text style, and the button's `aria-describedby` names it. The native `disabled`
+   the muted text style, and the button's `aria-describedby` names it. The hint sits in a
+   polite live region (`role="status"`) that is drawn empty, so a hint that appears while the
+   person types is said. A composer that never gets a hint says nothing. The native `disabled`
    for `busy()` and for an empty field without voice stays as it is. With `blockedHint` null
    the composer draws and behaves exactly as today, so `CommentsSheet` and the list page do
    not change.
@@ -134,8 +148,13 @@ Route it under the basket's sheet routes so that `0211`'s comments part can open
     readable entry leaves the row while the sheet is open (its line left the list or was
     deleted, so a basket read or patch no longer names it), its group's comments are replaced
     by an inline message, "This list no longer asks for it" ("Esta lista ya no lo pide"). If
-    it was the chosen list, the choice is cleared and Send is off again with the hint. When
-    the row itself leaves the basket, the sheet closes to its fallback.
+    it was the chosen list, the choice is cleared and Send is off again with the hint. No
+    other list is chosen in its place. When one list is left, it is drawn as a chip the person
+    presses. The sheet also stops choosing by itself once the list it chose by itself went: a
+    list that comes later is a chip too. A row that once offered two lists never chooses by
+    itself again. A recording stopped while nothing is chosen is kept with the hint's reason,
+    and Send again sends it after a chip press. Focus moves only when the chip that went held
+    it. When the row itself leaves the basket, the sheet closes to its fallback.
 12. **Accessible names.** The groups are a list of sections, each named by its heading. The
     chips are a `radiogroup` named "Comment on". The hint is tied to the off button with
     `aria-describedby` (item 9).

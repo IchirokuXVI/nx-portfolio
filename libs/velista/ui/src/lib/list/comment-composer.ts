@@ -20,6 +20,9 @@ import { MicIcon, SendIcon } from '../icons/icons';
 import { RecordingElapsed } from '../recording/recording-elapsed';
 import { RecordingRow } from '../recording/recording-row';
 
+/** How many composers were drawn, so each hint line has an id of its own. */
+let composerCount = 0;
+
 /** What the one button at the end of the row is currently for. */
 type ComposerButton = 'record' | 'send';
 
@@ -140,8 +143,15 @@ type ComposerButton = 'record' | 'send';
           rows="2"
         ></textarea>
 
+        <!--
+          A blocked button (velista 0212) stays in the tab order with aria-disabled,
+          so the hint it names is heard where the person is. The native disabled
+          below is unchanged, and with no hint neither attribute is drawn.
+        -->
         <button
           (click)="press()"
+          [attr.aria-describedby]="hint() === null ? null : hintId"
+          [attr.aria-disabled]="hint() === null ? null : 'true'"
           [attr.aria-label]="buttonLabel() | rokuT"
           [disabled]="busy() || (!voice() && body().trim() === '')"
           class="send"
@@ -156,6 +166,43 @@ type ComposerButton = 'record' | 'send';
       </form>
     }
 
+    <!--
+      A polite region drawn empty, so a hint that appears later is said where
+      the person is typing. A composer that never gets a hint says nothing. It
+      lives as long as the composer and is only emptied while a recording runs,
+      so the hint drawn again when the recording ends is said, once.
+    -->
+    <div aria-live="polite" role="status">
+      @if (!recorder?.active()) {
+        @if (hint(); as said) {
+          <p [id]="hintId" class="hint">{{ said }}</p>
+        }
+      }
+    </div>
+
+    <!--
+      A recording the container kept unsent (velista 0212): the hint above says
+      why, so no error repeats it, and Send again sends it once the hint is gone.
+      The line says what is held, and the button names that line.
+    -->
+    @if (errorKey() === null && unsent() && hasHeldRecording()) {
+      <p class="held">
+        <span [id]="heldId">{{ 'list.comments.notSent' | rokuT }}</span>
+        <button
+          (click)="retry()"
+          [attr.aria-describedby]="
+            hint() === null ? heldId : heldId + ' ' + hintId
+          "
+          [attr.aria-disabled]="hint() === null ? null : 'true'"
+          [disabled]="busy()"
+          class="retry"
+          type="button"
+        >
+          {{ 'list.comments.sendAgain' | rokuT }}
+        </button>
+      </p>
+    }
+
     @if (errorKey(); as key) {
       <p class="error" role="alert">
         {{ key | rokuT: errorArgs() }}
@@ -168,6 +215,8 @@ type ComposerButton = 'record' | 'send';
         @if (hasHeldRecording()) {
           <button
             (click)="retry()"
+            [attr.aria-describedby]="hint() === null ? null : hintId"
+            [attr.aria-disabled]="hint() === null ? null : 'true'"
             [disabled]="busy()"
             class="retry"
             type="button"
@@ -196,6 +245,31 @@ export class CommentComposer {
    * that cannot be pressed asks a question nobody here can answer.
    */
   readonly voice = input(true);
+
+  /**
+   * Why the button may not be pressed yet, already translated, or null (velista
+   * `0212`, target state 9): "Choose a list first" on a row's comments sheet
+   * before a list is chosen.
+   *
+   * Set, the button is off with `aria-disabled`, ignores a press, and names this
+   * sentence, which is drawn under the field. Whatever is typed stays in the field.
+   * Null by default, and with null the composer draws and behaves as it always
+   * did: no attribute, no line, the same native `disabled`.
+   */
+  readonly blockedHint = input<string | null>(null);
+
+  /**
+   * {@link blockedHint} as every part of the composer reads it, with an empty
+   * string taken as no hint: the attributes, the line and the guards on a press
+   * agree in this one place, so a button never names a line that is not drawn.
+   */
+  protected readonly hint = computed(() => this.blockedHint() || null);
+
+  /** The id of the line {@link blockedHint} is drawn in, unique per composer. */
+  protected readonly hintId = `comment-composer-hint-${++composerCount}`;
+
+  /** The id of the line that says a recording is held unsent. */
+  protected readonly heldId = `${this.hintId}-held`;
 
   readonly submitted = output<string>();
 
@@ -233,6 +307,9 @@ export class CommentComposer {
 
   readonly hasHeldRecording = computed(() => this._held() !== null);
 
+  /** The held recording was kept unsent by {@link keepUnsent}, with no error. */
+  protected readonly unsent = signal(false);
+
   readonly button = computed<ComposerButton>(() =>
     this.body().trim() === '' && this.voice() ? 'record' : 'send'
   );
@@ -267,6 +344,11 @@ export class CommentComposer {
 
   /** The one button, pressed. */
   press(): void {
+    // A blocked button ignores the press, and the hint under the field says why.
+    if (this.hint() !== null) {
+      return;
+    }
+
     if (this.button() === 'send') {
       this._submitTyped();
       return;
@@ -304,6 +386,7 @@ export class CommentComposer {
     // A new recording replaces a held one. Two recordings in one composer is a
     // state with no control to resolve it, and the person just started speaking.
     this._held.set(null);
+    this.unsent.set(false);
 
     await recorder.start();
 
@@ -359,18 +442,31 @@ export class CommentComposer {
   discard(): void {
     this.recorder?.cancel();
     this._held.set(null);
+    this.unsent.set(false);
     this.errorKey.set(null);
   }
 
-  /** Send the held recording again, after a failure. */
+  /** Send the held recording again, after a failure. A blocked composer sends nothing. */
   retry(): void {
     const held = this._held();
-    if (held === null) {
+    if (held === null || this.hint() !== null) {
       return;
     }
 
     this.errorKey.set(null);
+    this.unsent.set(false);
     this.recorded.emit(held);
+  }
+
+  /**
+   * Keep the recording just emitted without sending it, and without an error
+   * (velista `0212`): the container sent it nowhere because the button is
+   * blocked, and {@link blockedHint} already says why. The recording stays with
+   * a Send again of its own, which sends it once the hint is gone.
+   */
+  keepUnsent(): void {
+    this.errorKey.set(null);
+    this.unsent.set(true);
   }
 
   /**
@@ -383,6 +479,7 @@ export class CommentComposer {
   clear(): void {
     this.body.set('');
     this._held.set(null);
+    this.unsent.set(false);
     this.errorKey.set(null);
   }
 
