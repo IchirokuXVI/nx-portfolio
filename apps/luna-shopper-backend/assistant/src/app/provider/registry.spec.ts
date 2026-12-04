@@ -55,7 +55,7 @@ describe('the model rows', () => {
     for (const id of [
       'claude-sonnet-5-5',
       'claude-opus-5-5',
-      'claude-fable-5-1',
+      'claude-fable-5-2',
     ]) {
       expect(findModel(id)).toMatchObject({
         accepts: { thinking: ['adaptive'] },

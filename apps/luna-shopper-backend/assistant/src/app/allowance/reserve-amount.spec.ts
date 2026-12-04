@@ -159,7 +159,7 @@ describe('the worst case of one call (plan 0226, section 5)', () => {
       provider: 'claude',
     });
     const fable = turnCallWorstMicroUsd({
-      modelId: 'claude-fable-5-1',
+      modelId: 'claude-fable-5-2',
       provider: 'claude',
     });
 
@@ -169,7 +169,7 @@ describe('the worst case of one call (plan 0226, section 5)', () => {
     expect(
       worstOutputAtTypicalInput(
         shipped,
-        turnOn('claude-haiku-5-5', 'claude-fable-5-1')
+        turnOn('claude-haiku-5-5', 'claude-fable-5-2')
       ).perCallMicroUsd
     ).toBe(fable);
   });
@@ -181,7 +181,7 @@ describe('the worst case of one call (plan 0226, section 5)', () => {
       worstOutputAtTypicalInput(shipped, shippedJobs).moderationMicroUsd
     );
     expect(
-      moderationCallWorstMicroUsd({ modelId: 'claude-fable-5-1' })
+      moderationCallWorstMicroUsd({ modelId: 'claude-fable-5-2' })
     ).toBeGreaterThan(haiku);
   });
 });

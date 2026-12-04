@@ -208,10 +208,11 @@ export type ModelEntry = ClaudeModelEntry | WhisperModelEntry;
 
 /**
  * The Claude rows read their prices from the vendor's list on 2026-10-29 (plan
- * 0234, section 2.2), which moved one number from plan 0226's table: Sonnet 5.5
- * reads its cache at $0.20, not $0.10. Opus 5.5 and Fable 5.1 are here although
- * no cluster runs them, so that an operator who names one is priced at its own
- * row and not at a cheaper one.
+ * 0234, section 2.2). Sonnet 5.5 and Fable 5.2 were read again on 2026-12-04:
+ * Sonnet reads its cache at $0.10, and Fable 5.2 replaced Fable 5.1, so each
+ * of those two rows carries its own date. Opus 5.5 and Fable 5.2 are here
+ * although no cluster runs them, so that an operator who names one is priced
+ * at its own row and not at a cheaper one.
  *
  * `accepts.thinking` was measured for Haiku and Sonnet only (plan 0224, section
  * 10): Haiku takes thinking disabled, Sonnet answers it with a 400. Opus and
@@ -248,8 +249,8 @@ export const MODELS: readonly ModelEntry[] = [
     prices: {
       inputMicroUsdPerMTok: 2_000_000,
       outputMicroUsdPerMTok: 10_000_000,
-      cacheReadMicroUsdPerMTok: 200_000,
-      asOf: '2026-10-29',
+      cacheReadMicroUsdPerMTok: 100_000,
+      asOf: '2026-12-04',
     },
     promptLines: [],
   },
@@ -268,16 +269,16 @@ export const MODELS: readonly ModelEntry[] = [
     promptLines: [],
   },
   {
-    id: 'claude-fable-5-1',
+    id: 'claude-fable-5-2',
     provider: 'claude',
     capabilities: ['tools'],
     settings: CLAUDE_ROW_SETTINGS,
     accepts: { thinking: ['adaptive'] },
     prices: {
-      inputMicroUsdPerMTok: 10_000_000,
-      outputMicroUsdPerMTok: 50_000_000,
-      cacheReadMicroUsdPerMTok: 250_000,
-      asOf: '2026-10-29',
+      inputMicroUsdPerMTok: 8_000_000,
+      outputMicroUsdPerMTok: 40_000_000,
+      cacheReadMicroUsdPerMTok: 200_000,
+      asOf: '2026-12-04',
     },
     promptLines: [],
   },
