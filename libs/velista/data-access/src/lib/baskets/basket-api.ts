@@ -256,7 +256,7 @@ export class BasketApi implements BasketServiceI {
     if (body.quantity !== undefined) {
       request['quantity'] = body.quantity;
     }
-    // They had none over the caller's own buy (backend `0282`), on a close only.
+    // They had none over a buy, whoever made it (backend `0282`), on a close only.
     if (body.bought !== undefined && body.outcome === 'NOT_AVAILABLE') {
       request['bought'] = body.bought;
     }
@@ -344,7 +344,7 @@ export class BasketApi implements BasketServiceI {
     target: BasketRowTarget,
     bought?: number
   ): Promise<BasketRowResult> {
-    // `bought` only over the caller's own buy (backend `0282`); absent, the skip
+    // `bought` only over a buy, whoever made it (backend `0282`); absent, the skip
     // is the ordinary one.
     const body: Record<string, unknown> = { lineIds: [...target.lineIds] };
     if (bought !== undefined) {

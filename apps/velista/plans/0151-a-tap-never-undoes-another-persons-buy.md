@@ -86,7 +86,7 @@ sentence next to the control that sent it.
    state is `DONE` or `NOT_AVAILABLE` and whose `touchedBy` is not `meId` emits `open` (the
    settle sheet) and never `revert`. The sheet already offers
    the undo of another person's buy with the person named.
-2. A revert sent from the row is scoped to the person's own units: the client sends
+2. (Replaced on 2026-12-03, see the correction under Objective.) A revert sent from the row is scoped to the person's own units: the client sends
    `units` equal to the units this person bought on the row when the row can tell, else
    `row.bought` as today. If the row cannot tell, the behaviour of item 1 already keeps
    another person's buy safe in the common case, and the mixed row stays a known gap
@@ -184,6 +184,8 @@ Items 1, 2 and 8 below were replaced on 2026-12-03 (the correction under Objecti
    people's units on **one** entry count as the last person's, and the revert still takes
    the newest units, whoever bought them. The exact answer is a revert scoped to the caller's
    own settlements in `basket-revert.service.ts`. That is a backend rule and the owner's call.
+   Since the owner's change of 2026-12-03 the mixed row is no longer a gap: anyone takes back
+   any buy, so a revert that takes the row's whole buy, whoever made it, is the rule.
 4. **The hold is a second field, not `_deafUntil`.** The status control and the words keep
    separate beats, so a reel that closed itself does not silence the tick. An effect watches
    the press that is drawn. `toggle()` also catches a flip that no frame has drawn yet. A

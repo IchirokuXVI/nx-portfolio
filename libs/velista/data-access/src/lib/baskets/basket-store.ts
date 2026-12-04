@@ -1307,7 +1307,7 @@ export class BasketStore {
    * is the server's answer rather than this side's arithmetic.
    */
   async skip(rowKey: string, bought?: number): Promise<BasketRowResult | null> {
-    // `bought` is not today over the person's own buy (backend `0282`): the
+    // `bought` is not today over a buy, whoever made it (backend `0282`): the
     // units they saw bought, which the server checks as it checks a `from`.
     return this._rowWrite(rowKey, (id, target) =>
       this._service.skip(id, target, bought)

@@ -68,7 +68,7 @@
 > - velista `0212`: the comments sheet of a row. The comments part opens it.
 > - backend `0281`: a basket row counts each line's comments, on the entries the basket
 >   serves. Without it the comments part has no number.
-> - backend `0282`: Not today and They had none on a row the person bought take the buy back.
+> - backend `0282`: Not today and They had none on a bought row take the buy back, whoever made it.
 >   Without it both are refused on a bought row.
 > - backend `0283`: the basket read carries each line's preferred supermarket and whether
 >   the person may choose it here, and one write sets it on all the lines of a row. Without
@@ -304,8 +304,8 @@ each view has.
      the page sends them as `bought` (backend `0282`). A notice under the row says what
      happened: "The buy was taken back. Skipped for now" ("Se quitó la compra. Hoy no").
      No Undo: Bought buys again. A stale answer shows today's stale notice
-     (`basket.error.staleLine`) and the row reads again. The refusal
-     `basket_row_bought_by_other` is gone (the owner, 2026-12-03).
+     (`basket.error.staleLine`) and the row reads again. Who made the buy changes nothing: anyone on the basket takes back any
+     buy, and no sheet opens for it (the owner, 2026-12-03).
    - **A row bought only above the ask** (backend `0282`, item 6): the row cannot tell this
      from its own numbers, so Not today is drawn by the rule above. If the server refuses
      it, the stale notice is shown and the row reads again.
@@ -568,16 +568,16 @@ faded.
 - **D2. They had none over my buy stays.** The newer act wins both ways: a buy removes They
   had none from the line (backend `0204`, as today), and They had none on a row I bought
   removes my buy (backend `0282`). Target state 9 makes the sheet draw it on such a row.
-- **2026-12-03, the owner:** "From now on, you can revert the buys of other users, without
-  using the sheet." Anyone on the basket, guests included, takes back any buy from the row,
-  and Not today and They had none over somebody else's buy work as over one's own. This
-  replaces velista `0151` for the basket row.
 - **D3. Change product** moves from the compact swap to the row sheet's top level in
   Default, one level down, for every list at once. The alternative, a control in the prices
   popover, mixes a sheet into a choice menu.
 - **D4. The recorded price follows the shown price.** With no shop chosen, a buy records the
   scope of the price the row shows, which is now the preferred chain's when the lines agree,
   not always the cheapest. The sheet's hint changes to say so.
+- **2026-12-03, the owner:** "From now on, you can revert the buys of other users, without
+  using the sheet." Anyone on the basket, guests included, takes back any buy from the row,
+  and Not today and They had none over somebody else's buy work as over one's own. This
+  replaces velista `0151` for the basket row.
 
 ## Not in this plan
 

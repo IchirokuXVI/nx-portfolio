@@ -5,8 +5,8 @@ import { BasketMemory } from './basket-memory';
 /**
  * The fake answers the writes and fields of backends `0281`, `0282` and `0283`
  * as the server does (velista `0211`, spec 17): the comment counts, the chain of
- * a row's lines and who may choose it, and not today or they had none over the
- * person's own buy.
+ * a row's lines and who may choose it, and not today or they had none over a
+ * buy, whoever made it.
  */
 
 const BASKET = 'basket-saturday';
