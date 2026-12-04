@@ -795,6 +795,67 @@ describe('BasketRow: the bar after somebody else moved the row', () => {
 
     expect(heard).toEqual(['revert', 'settle']);
   });
+
+  it('holds my second part after Ana’s Not today, and hears it after the beat', async () => {
+    jest.useFakeTimers();
+    const fixture = await render(row());
+    const heard = listen(fixture);
+
+    // Her skip turns my Not today into its take back, with no write of mine out.
+    fixture.componentRef.setInput(
+      'row',
+      row({ state: 'SKIPPED', touchedBy: ANA })
+    );
+    fixture.detectChanges();
+    part(fixture, 'second').click();
+    expect(heard).toEqual([]);
+
+    jest.advanceTimersByTime(251);
+    part(fixture, 'second').click();
+    expect(heard).toEqual(['unskip']);
+  });
+
+  it('holds nothing after my own Not today', async () => {
+    jest.useFakeTimers();
+    const fixture = await render(row());
+    const heard = listen(fixture);
+
+    // As the page does it: the store marks the row busy as the skip is sent,
+    // then folds the answer and clears busy in one pass.
+    part(fixture, 'second').click();
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
+    fixture.componentRef.setInput(
+      'row',
+      row({ state: 'SKIPPED', touchedBy: ME })
+    );
+    fixture.componentRef.setInput('busy', false);
+    fixture.detectChanges();
+    part(fixture, 'second').click();
+
+    expect(heard).toEqual(['skip', 'unskip']);
+  });
+
+  it('holds nothing after somebody else changed only the amount', async () => {
+    jest.useFakeTimers();
+    const fixture = await render(row());
+    const heard = listen(fixture);
+
+    fixture.componentRef.setInput(
+      'row',
+      row({
+        left: 5,
+        asked: 5,
+        touchedBy: ANA,
+        entries: [entry('l-1', 'list-a', { left: 5, asked: 5 })],
+      })
+    );
+    fixture.detectChanges();
+    part(fixture, 'second').click();
+    part(fixture, 'bought').click();
+
+    expect(heard).toEqual(['skip', 'settle']);
+  });
 });
 
 describe('BasketRow: the second line (velista 0211, target state 4)', () => {

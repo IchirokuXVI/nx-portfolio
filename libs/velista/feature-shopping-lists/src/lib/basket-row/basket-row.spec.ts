@@ -1378,9 +1378,13 @@ describe('BasketRow: the round control reverts whoever finished the row', () => 
       const fixture = await renderAs(bought(), 'p-1');
       const seen = acts(fixture);
 
+      // As the page does it: the store marks the row busy as the revert is
+      // sent, then folds the answer and clears busy in one pass.
       (status(fixture) as HTMLButtonElement).click();
+      fixture.componentRef.setInput('busy', true);
+      fixture.detectChanges();
       fixture.componentRef.setInput('row', line({ touchedBy }));
-      fixture.componentRef.setInput('layout', 'compact');
+      fixture.componentRef.setInput('busy', false);
       fixture.detectChanges();
       (status(fixture) as HTMLButtonElement).click();
 
@@ -1394,17 +1398,49 @@ describe('BasketRow: the round control reverts whoever finished the row', () => 
     const seen = acts(fixture);
 
     (status(fixture) as HTMLButtonElement).click();
-    fixture.componentRef.setInput('row', line({ touchedBy: 'p-2' }));
-    fixture.componentRef.setInput('layout', 'compact');
+    fixture.componentRef.setInput('busy', true);
     fixture.detectChanges();
+    fixture.componentRef.setInput('row', line({ touchedBy: 'p-1' }));
+    fixture.componentRef.setInput('busy', false);
+    fixture.detectChanges();
+    // A later pass, with no write of mine out: Ana buys the row.
     fixture.componentRef.setInput(
       'row',
       line({ ...bought(), touchedBy: 'p-2' })
     );
     fixture.detectChanges();
     (status(fixture) as HTMLButtonElement).click();
-
     expect(seen).toEqual(['revert']);
+
+    jest.advanceTimersByTime(251);
+    (status(fixture) as HTMLButtonElement).click();
+    expect(seen).toEqual(['revert', 'revert']);
+  });
+
+  /**
+   * The row tells mine by the request, so a pass that folds my answer cannot
+   * tell my flip from one of somebody else's that landed with it. It counts
+   * the flip as mine and holds nothing: a press in that pass was this person's
+   * to aim, and the act under the finger is the one the answer drew.
+   */
+  it('holds nothing when a remote flip lands in the same pass as my own answer', async () => {
+    jest.useFakeTimers();
+    const fixture = await renderAs(line(), 'p-1');
+    const seen = acts(fixture);
+
+    (status(fixture) as HTMLButtonElement).click();
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
+    // My buy comes back, and Ana's buy of the same row lands with it.
+    fixture.componentRef.setInput(
+      'row',
+      line({ ...bought(), touchedBy: 'p-2' })
+    );
+    fixture.componentRef.setInput('busy', false);
+    fixture.detectChanges();
+    (status(fixture) as HTMLButtonElement).click();
+
+    expect(seen).toEqual(['settle', 'revert']);
   });
 });
 

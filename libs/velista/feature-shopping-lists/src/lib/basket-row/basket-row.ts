@@ -564,8 +564,22 @@ export class BasketRow {
     return state === 'DONE' || state === 'NOT_AVAILABLE' ? 'revert' : 'settle';
   });
 
-  /** The press the control was last drawn for, and until when it is deaf. */
-  private _drawnPress: StatusPress | null = null;
+  /**
+   * What a press on this row would do, on every control that sends one: the
+   * round status control of the compact row, and the Bought part and the second
+   * part of the default row's bar. Read off the same `press` values the
+   * handlers and the template act on, so the hold sees exactly the changes that
+   * alter an act and no other (an amount, a caption, a price or a comment count
+   * changes none of them). Both views are read whichever is drawn, so a switch
+   * between them changes no act and holds nothing.
+   */
+  private readonly _acts = computed(
+    () =>
+      `${this._press()} ${this.boughtPart().press} ${this.secondPart().press}`
+  );
+
+  /** The acts the controls were last drawn for, and until when they are deaf. */
+  private _drawnActs: string | null = null;
   private _flipDeafUntil = 0;
 
   /**
@@ -582,35 +596,39 @@ export class BasketRow {
   private _wasBusy = false;
 
   /**
-   * A change that turns the control into another act holds it deaf for a beat
-   * (velista `0151`), unless this person caused it: a finger already on its
-   * way lands on nothing rather than on the act the change just put under it.
+   * A change that turns any control of the row into another act holds the row
+   * deaf for a beat (velista `0151`), unless this person caused it: a finger
+   * already on its way lands on nothing rather than on the act the change just
+   * put under it. On the bar that includes the second part, which another
+   * person's Not today turns from a skip into its take back.
    *
    * **Mine is told by the request and never by the act left standing.** A
    * revert leaves no act of its own, so after somebody else takes a row back
    * the standing act can be this person's, and after this person's own undo it
    * can be somebody else's. A flip is this person's when it lands while a write
    * of theirs on this row is out, in the same pass the write came back, or
-   * before the watch ran after their press. Any other flip holds, a write from
-   * the settle sheet included, because the sheet's writes mark the row busy too.
+   * before the watch ran after their press. Any other flip holds. A write from
+   * the settle sheet does not hold: the sheet's writes mark the row busy too,
+   * so a flip they cause reads as this person's own.
    */
   private readonly _flipWatch = effect(() => {
     const busy = this.busy();
     this._presses();
-    this._seeFlip(this._press());
+    this._seeFlip();
     if (!busy) {
       this._pressPending = false;
     }
     this._wasBusy = busy;
   });
 
-  /** Take in the press the row now stands for, and hold if somebody else moved it. */
-  private _seeFlip(press: StatusPress): void {
-    const flipped = this._drawnPress !== null && press !== this._drawnPress;
+  /** Take in the acts the row now stands for, and hold if somebody else moved them. */
+  private _seeFlip(): void {
+    const acts = this._acts();
+    const flipped = this._drawnActs !== null && acts !== this._drawnActs;
     if (flipped && !this._ownWrite()) {
       this._flipDeafUntil = Date.now() + STATUS_FLIP_SHIELD_MS;
     }
-    this._drawnPress = press;
+    this._drawnActs = acts;
   }
 
   /** Whether a write of this person on this row is out, or just came back. */
@@ -811,7 +829,7 @@ export class BasketRow {
     // The row can have moved before the screen caught up: the finger aimed at
     // what was drawn, so a flip somebody else made holds this tap too.
     const press = this._press();
-    this._seeFlip(press);
+    this._seeFlip();
     if (Date.now() < this._flipDeafUntil) {
       return;
     }
@@ -1818,7 +1836,7 @@ export class BasketRow {
     if (this.busy()) {
       return false;
     }
-    this._seeFlip(this._press());
+    this._seeFlip();
     return Date.now() >= this._flipDeafUntil;
   }
 
