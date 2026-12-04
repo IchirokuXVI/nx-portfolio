@@ -1,32 +1,21 @@
-import { CommonModule } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
-import {
-  provideRokuTranslator,
-  RokuTranslatorPipe,
-  RokuTranslatorService,
-} from '@portfolio/localization/rokutranslator-angular';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
+import { SHARED_UI_TRANSLATIONS } from '../translations';
 
+/**
+ * The 404 page of a portfolio app, in the language of the app that shows it.
+ *
+ * It provides no translator. The hosting app must compose `SHARED_UI_TRANSLATIONS`
+ * in its `translation-providers.ts`; the route's `translationsReady` resolver has
+ * then loaded the strings before this renders.
+ */
 @Component({
   selector: 'lib-not-found',
-  imports: [CommonModule, RokuTranslatorPipe],
+  imports: [RokuTranslatorPipe],
   templateUrl: './not-found.html',
   styleUrl: './not-found.scss',
-  providers: [
-    provideRokuTranslator({
-      locales: ['en', 'es'],
-      defaultNamespace: 'shared/ui',
-      loader: (locale) => import(`./i18n/${locale}.json`),
-    }),
-  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class NotFoundComponent {
-  compReady = signal(false);
-
-  private _translateServ = inject(RokuTranslatorService);
-
-  constructor() {
-    this._translateServ.loaded$.subscribe(() => {
-      this.compReady.set(true);
-    });
-  }
+  protected readonly namespace = SHARED_UI_TRANSLATIONS.namespace;
 }
