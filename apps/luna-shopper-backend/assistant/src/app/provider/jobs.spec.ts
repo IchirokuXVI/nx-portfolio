@@ -3,12 +3,14 @@ import { DEFAULT_ALLOWANCE, type AssistantConfig } from '../config/app-config';
 import { ClaudeProvider } from './claude.provider';
 import { fakeJobs } from './fake-jobs';
 import { FakeModelProvider } from './fake-model.provider';
+import { FallbackBinding } from './fallback';
 import {
   jobSpec,
   parseChain,
   resolveJob,
   resolveJobs,
   type JobSpec,
+  type ResolveJobsOptions,
 } from './jobs';
 import {
   MODERATION_MAX_TOKENS,
@@ -65,12 +67,15 @@ function recorder() {
   };
 }
 
+// No boot probe unless a case asks for one: a probe is a call, and a chain of
+// real rows would send it to the network (plan 0227, section 2.4).
 function resolve(
   overrides: Partial<AssistantConfig> = {},
-  registry?: Registry
+  registry?: Registry,
+  options: ResolveJobsOptions = { probeAtBoot: false }
 ) {
   const { lines, logger } = recorder();
-  const jobs = resolveJobs(configOf(overrides), logger, registry);
+  const jobs = resolveJobs(configOf(overrides), logger, registry, options);
   return { jobs, lines };
 }
 
@@ -442,6 +447,75 @@ describe('resolveJobs (plan 0226, section 3.4)', () => {
       usage: null,
       servedBy: { provider: 'vetted', model: 'model-x' },
     });
+  });
+});
+
+describe('resolveJobs and the fallback binding (plan 0227, section 2)', () => {
+  /** Two entries of a provider of the spec's own, which counts its calls. */
+  function counted() {
+    const calls: ModelRequest[] = [];
+    const registry: Registry = {
+      providers: [
+        ...PROVIDERS,
+        testProvider('vetted', {
+          create: (): TextProvider => ({
+            generate: async (request) => {
+              calls.push(request);
+              return FakeModelProvider.says('OK');
+            },
+          }),
+        }),
+      ],
+      models: MODELS,
+    };
+    return { calls, registry, modelChain: 'vetted:model-a,vetted:model-b' };
+  }
+
+  it('binds a text job with two usable entries to a fallback binding', () => {
+    const { jobs } = resolve({
+      modelChain: 'claude-haiku-5-5,claude-sonnet-5-5',
+    });
+
+    expect(jobs.turn).toBeInstanceOf(FallbackBinding);
+    expect(jobs.turn.usable.map((entry) => entry.modelId)).toEqual([
+      'claude-haiku-5-5',
+      'claude-sonnet-5-5',
+    ]);
+  });
+
+  it('binds a text job with one usable entry to the plain binding', () => {
+    const { jobs } = resolve();
+
+    expect(jobs.turn).not.toBeInstanceOf(FallbackBinding);
+    expect(jobs.moderation).not.toBeInstanceOf(FallbackBinding);
+  });
+
+  it('falls the moderation job back too, over its own chain', () => {
+    const { jobs } = resolve({
+      moderationModelChain: 'claude-haiku-5-5,claude:claude-haiku-6',
+    });
+
+    expect(jobs.moderation).toBeInstanceOf(FallbackBinding);
+  });
+
+  it('keeps transcription a plain binding', () => {
+    const { jobs } = resolve();
+
+    expect(jobs.transcription).not.toBeInstanceOf(FallbackBinding);
+    expect(jobs.transcription.usable).toHaveLength(1);
+  });
+
+  it('probes each entry once at boot by default, and never when turned off', async () => {
+    const off = counted();
+    resolve({ modelChain: off.modelChain }, off.registry);
+    await Promise.resolve();
+    expect(off.calls).toHaveLength(0);
+
+    const on = counted();
+    resolve({ modelChain: on.modelChain }, on.registry, {});
+    await Promise.resolve();
+    expect(on.calls).toHaveLength(2);
+    expect(on.calls[0].system).toBe('Answer with the single word OK.');
   });
 });
 

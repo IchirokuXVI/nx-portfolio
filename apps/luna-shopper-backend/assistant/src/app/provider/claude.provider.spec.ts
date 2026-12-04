@@ -7,8 +7,9 @@ import {
   type ClaudeRequestOptions,
 } from './claude.provider';
 import {
-  MODERATION_TIMEOUT_MS,
+  mayHaveBeenBilled,
   ModelTurnRole,
+  MODERATION_TIMEOUT_MS,
   ProviderRateLimitedError,
   ProviderUnavailableError,
   type ModelRequest,
@@ -484,6 +485,83 @@ describe('ClaudeProvider', () => {
 
     expect(error).toBeInstanceOf(ProviderUnavailableError);
     expect(error.message).toContain('50ms');
+  });
+
+  // The kind decides whether the next entry of a chain may answer (plan 0227,
+  // section 1).
+  it.each([
+    [
+      401,
+      { type: 'authentication_error', message: 'invalid x-api-key' },
+      'auth',
+    ],
+    [403, { type: 'permission_error', message: 'no access' }, 'auth'],
+    [
+      400,
+      {
+        type: 'invalid_request_error',
+        message: 'Your credit balance is too low to access the Anthropic API.',
+      },
+      'billing',
+    ],
+    [400, { type: 'invalid_request_error', message: 'thinking' }, 'request'],
+    [404, { type: 'not_found_error', message: 'model: x' }, 'not-found'],
+    [413, { type: 'request_too_large', message: 'too large' }, 'request'],
+    [500, { type: 'api_error', message: 'internal' }, 'server'],
+    [503, { type: 'api_error', message: 'unavailable' }, 'server'],
+    [503, { type: 'overloaded_error', message: 'Overloaded' }, 'overloaded'],
+    [529, { type: 'overloaded_error', message: 'Overloaded' }, 'overloaded'],
+  ])('reads a %i with %j as the kind %s', async (status, error, kind) => {
+    respond(status, { type: 'error', error });
+
+    const thrown = await provider()
+      .generate(request())
+      .catch((e) => e);
+
+    expect(thrown).toBeInstanceOf(ProviderUnavailableError);
+    expect(thrown.kind).toBe(kind);
+    expect(mayHaveBeenBilled(thrown)).toBe(false);
+  });
+
+  it('reads a thrown fetch as network, which may have been billed', async () => {
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+
+    const thrown = await provider()
+      .generate(request())
+      .catch((e) => e);
+
+    expect(thrown).toBeInstanceOf(ProviderUnavailableError);
+    expect(thrown.kind).toBe('network');
+    expect(mayHaveBeenBilled(thrown)).toBe(true);
+  });
+
+  it('reads an abort as timeout, which may have been billed', async () => {
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () =>
+            reject(new Error('aborted'))
+          );
+        })
+    );
+
+    const thrown = await provider()
+      .generate(request())
+      .catch((e) => e);
+
+    expect(thrown.kind).toBe('timeout');
+    expect(mayHaveBeenBilled(thrown)).toBe(true);
+  });
+
+  it('reads a 429 as unbilled, and an error of no provider as billed', async () => {
+    respond(429, { type: 'error', error: { type: 'rate_limit_error' } });
+
+    const thrown = await provider()
+      .generate(request())
+      .catch((e) => e);
+
+    expect(mayHaveBeenBilled(thrown)).toBe(false);
+    expect(mayHaveBeenBilled(new SyntaxError('bad json'))).toBe(true);
   });
 
   it('sends the model and the settings it was built with, as a moderation instance is', async () => {
