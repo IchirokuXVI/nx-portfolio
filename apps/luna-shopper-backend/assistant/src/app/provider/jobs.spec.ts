@@ -298,6 +298,38 @@ describe('resolveJobs (plan 0226, section 3.4)', () => {
     ]);
   });
 
+  it('skips an entry named twice, also when once with its prefix and once without', () => {
+    const twice = resolve({
+      modelChain: 'claude-haiku-5-5, claude-haiku-5-5',
+    });
+    expect(twice.jobs.turn.usable).toHaveLength(1);
+    expect(twice.lines.warn).toEqual([
+      'turn: skipped claude-haiku-5-5, named twice',
+    ]);
+
+    const prefixed = resolve({
+      modelChain: 'claude-haiku-5-5,claude:claude-haiku-5-5',
+    });
+    expect(prefixed.jobs.turn.usable).toHaveLength(1);
+    expect(prefixed.lines.warn).toEqual([
+      'turn: skipped claude:claude-haiku-5-5, named twice',
+    ]);
+  });
+
+  it('skips a prefix entry with no model id or no provider, and says which', () => {
+    const { jobs, lines } = resolve({
+      modelChain: 'claude:, :claude-haiku-5-5, claude-haiku-5-5',
+    });
+
+    expect(jobs.turn.usable.map((entry) => entry.modelId)).toEqual([
+      'claude-haiku-5-5',
+    ]);
+    expect(lines.warn).toEqual([
+      'turn: skipped claude:, no model id after the colon',
+      'turn: skipped :claude-haiku-5-5, no provider before the colon',
+    ]);
+  });
+
   it('skips Sonnet when the operator turns thinking off, and the next entry serves', () => {
     const { jobs, lines } = resolve({
       modelChain: 'claude-sonnet-5-5,claude-haiku-5-5',

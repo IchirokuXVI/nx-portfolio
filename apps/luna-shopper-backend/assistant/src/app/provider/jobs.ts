@@ -271,6 +271,16 @@ export function resolveJob(
     const outcome = resolveEntry(job, named, config, registry);
     if (typeof outcome === 'string') {
       resolved.skipped.push({ entry: named.raw, reason: outcome });
+    } else if (
+      // Compared after resolution, so `claude:claude-haiku-5-5` and
+      // `claude-haiku-5-5` are one entry.
+      resolved.usable.some(
+        (earlier) =>
+          earlier.provider === outcome.provider &&
+          earlier.modelId === outcome.modelId
+      )
+    ) {
+      resolved.skipped.push({ entry: named.raw, reason: 'named twice' });
     } else {
       resolved.usable.push(outcome);
     }
@@ -306,6 +316,12 @@ function resolveEntry(
       return 'unknown provider';
     }
   } else {
+    if (named.provider === '') {
+      return 'no provider before the colon';
+    }
+    if (named.modelId === '') {
+      return 'no model id after the colon';
+    }
     provider = findProvider(named.provider, registry);
     if (!provider) {
       return 'unknown provider';

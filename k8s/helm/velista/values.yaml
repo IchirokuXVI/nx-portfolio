@@ -500,8 +500,9 @@ lunaShopperBackend:
     # assistant's registry; `claude:<id>` runs a model the registry does not
     # list yet on the provider's defaults. Empty means the default chain,
     # `claude-haiku-5-5` alone. The first usable entry serves and the boot log
-    # names it. A second entry only serves once plan 0227 adds the fallback;
-    # until then it is logged and priced into the reserve, nothing more.
+    # names it. A second entry only serves once plan 0227 adds the fallback.
+    # Until then it is logged, and the boot warning compares the turn reserve
+    # against the dearest usable entry; nothing else uses it.
     model: ''
 
     # Empty means the defaults the evaluation chose (plan 0224, section 10):

@@ -20,13 +20,14 @@ import {
   runWithRequestContext,
 } from '@portfolio/luna-shopper/platform';
 import { FakeAllowance } from '../allowance/allowance.fake';
+import { moderationCallWorstMicroUsd } from '../allowance/reserve-amount';
 import { DEFAULT_ALLOWANCE, type AssistantConfig } from '../config/app-config';
 import { fakeJobs } from '../provider/fake-jobs';
 import {
   FAKE_AUDIO_SECONDS,
   FakeModelProvider,
 } from '../provider/fake-model.provider';
-import type { ModelJobs } from '../provider/jobs';
+import { textBinding, type ModelJobs } from '../provider/jobs';
 import {
   ProviderRateLimitedError,
   ProviderUnavailableError,
@@ -446,6 +447,63 @@ describe('a turn and the allowance (plan 0234)', () => {
 
     expect(allowance.settles).toHaveLength(1);
     expect(allowance.settles[0]).toMatchObject({ turns: 1, microUsd: 2688 });
+  });
+
+  it('charges a failed call at the entry that was tried, not the dearest entry of the chain', async () => {
+    // ASSISTANT_MODEL=claude-haiku-5-5,claude-fable-5-1, and Haiku times out.
+    const provider = new FakeModelProvider([
+      new ProviderUnavailableError('the model did not answer within 30000ms', {
+        cause: new Error('aborted'),
+      }),
+    ]);
+    const jobs = fakeJobs(provider);
+    const { service, allowance } = build(
+      provider,
+      {},
+      {
+        ...jobs,
+        turn: textBinding('turn', [
+          ...jobs.turn.usable,
+          ...fakeJobs(provider, { turn: { modelId: 'claude-fable-5-1' } }).turn
+            .usable,
+        ]),
+      }
+    );
+    expect(jobs.turn.entry?.modelId).toBe('claude-haiku-5-5');
+
+    await quietly(() => service.turn(turn())).catch(() => undefined);
+
+    expect(allowance.settles[0]).toMatchObject({ turns: 1, microUsd: 2688 });
+  });
+
+  it('charges a failed check at the moderation entry that was tried', async () => {
+    const settleWith = async (jobsOf: (p: FakeModelProvider) => ModelJobs) => {
+      const provider = new FakeModelProvider([says('Hola.')]).willModerate(
+        new Error('socket hang up')
+      );
+      const { service, allowance } = build(provider, {}, jobsOf(provider));
+      await quietly(() => service.turn(turn())).catch(() => undefined);
+      return allowance.settles[0].microUsd;
+    };
+
+    const haikuAlone = await settleWith((p) => fakeJobs(p));
+    const haikuThenFable = await settleWith((p) => {
+      const jobs = fakeJobs(p);
+      return {
+        ...jobs,
+        moderation: textBinding('moderation', [
+          ...jobs.moderation.usable,
+          ...fakeJobs(p, { moderation: { modelId: 'claude-fable-5-1' } })
+            .moderation.usable,
+        ]),
+      };
+    });
+
+    // The turn on Haiku, 313, and the failed check at Haiku's worst case.
+    expect(haikuAlone).toBe(
+      313 + moderationCallWorstMicroUsd({ modelId: 'claude-haiku-5-5' })
+    );
+    expect(haikuThenFable).toBe(haikuAlone);
   });
 
   it('settles zero for a provider that refused with a status or a 429', async () => {

@@ -12,6 +12,8 @@ import { MODELS, type ModelPrices } from './registry';
  */
 export interface PriceRow extends ModelPrices {
   model: string;
+  /** The provider the row belongs to, so another provider's id never prices. */
+  provider: string;
 }
 
 /**
@@ -29,6 +31,7 @@ export interface PriceRow extends ModelPrices {
  */
 export const PRICE_TABLE: readonly PriceRow[] = MODELS.map((row) => ({
   model: row.id,
+  provider: row.provider,
   ...row.prices,
 }));
 
@@ -45,14 +48,26 @@ export const DEAREST_ROW: PriceRow = PRICE_TABLE.reduce((dearest, row) =>
  * The row of `model`, or the dearest row when the table has none: counting
  * too much is the safe error (plan 0234, constraints). The boot log names a
  * configured model that has no row.
+ *
+ * With `provider`, a row of another provider is not the model's row: the
+ * entry `claude:whisper` is a text call on Claude and is never priced at the
+ * transcriber's zero row. Without it the id alone decides, as before.
  */
-export function priceRowFor(model: string): PriceRow {
-  return PRICE_TABLE.find((row) => row.model === model) ?? DEAREST_ROW;
+export function priceRowFor(model: string, provider?: string): PriceRow {
+  return findRow(model, provider) ?? DEAREST_ROW;
 }
 
-/** Whether `model` has a row of its own. */
-export function hasPriceRow(model: string): boolean {
-  return PRICE_TABLE.some((row) => row.model === model);
+/** Whether `model` has a row of its own, of `provider` when one is named. */
+export function hasPriceRow(model: string, provider?: string): boolean {
+  return findRow(model, provider) !== undefined;
+}
+
+function findRow(model: string, provider?: string): PriceRow | undefined {
+  return PRICE_TABLE.find(
+    (row) =>
+      row.model === model &&
+      (provider === undefined || row.provider === provider)
+  );
 }
 
 /**
@@ -69,12 +84,13 @@ export function hasPriceRow(model: string): boolean {
  */
 export function costMicroUsd(
   model: string,
-  usage: ModelUsage | null | undefined
+  usage: ModelUsage | null | undefined,
+  provider?: string
 ): number | null {
   if (!usage || usage.promptTokens === null || usage.responseTokens === null) {
     return null;
   }
-  const row = priceRowFor(model);
+  const row = priceRowFor(model, provider);
   const cached = usage.cachedPromptTokens ?? 0;
   const perMillion =
     usage.promptTokens * row.inputMicroUsdPerMTok +

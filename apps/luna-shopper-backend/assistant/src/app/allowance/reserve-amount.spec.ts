@@ -5,7 +5,10 @@ import { FakeModelProvider } from '../provider/fake-model.provider';
 import { textBinding, type ModelJobs } from '../provider/jobs';
 import { DEAREST_ROW, priceRowFor } from '../provider/prices';
 import {
+  moderationCallWorstMicroUsd,
+  reserveShortfall,
   TURN_INPUT_TOKENS_PER_CALL,
+  turnCallWorstMicroUsd,
   worstOutputAtTypicalInput,
 } from './reserve-amount';
 
@@ -127,20 +130,81 @@ describe('the chain a call is priced at (plan 0226, section 5)', () => {
     );
   });
 
-  it('prices a job with no usable entry at the dearest row', () => {
+  it('counts nothing for a job with no usable entry, which makes no call', () => {
     const none = fakeJobs(new FakeModelProvider(), {
       turn: { available: false },
       moderation: { available: false },
     });
     const worst = worstOutputAtTypicalInput(shipped, none);
-    const dearest = worstOutputAtTypicalInput(
-      shipped,
-      turnOn(DEAREST_ROW.model)
-    );
 
-    expect(worst.perCallMicroUsd).toBe(dearest.perCallMicroUsd);
-    expect(worst.moderationMicroUsd).toBeGreaterThan(
+    expect(worst.perCallMicroUsd).toBe(0);
+    expect(worst.moderationMicroUsd).toBe(0);
+  });
+
+  it('prices a usable entry with no row of its own at the dearest row', () => {
+    expect(
+      worstOutputAtTypicalInput(shipped, turnOn('claude-somebody-9'))
+        .perCallMicroUsd
+    ).toBe(
+      worstOutputAtTypicalInput(shipped, turnOn(DEAREST_ROW.model))
+        .perCallMicroUsd
+    );
+  });
+});
+
+describe('the worst case of one call (plan 0226, section 5)', () => {
+  it('prices a failed call at the model that was tried, not the dearest of the chain', () => {
+    const haiku = turnCallWorstMicroUsd({
+      modelId: 'claude-haiku-5-5',
+      provider: 'claude',
+    });
+    const fable = turnCallWorstMicroUsd({
+      modelId: 'claude-fable-5-1',
+      provider: 'claude',
+    });
+
+    expect(haiku).toBe(2688);
+    expect(fable).toBeGreaterThan(haiku);
+    // The chain's dearest entry is the reserve's business and nothing else.
+    expect(
+      worstOutputAtTypicalInput(
+        shipped,
+        turnOn('claude-haiku-5-5', 'claude-fable-5-1')
+      ).perCallMicroUsd
+    ).toBe(fable);
+  });
+
+  it('prices a failed check at the model that was tried', () => {
+    const haiku = moderationCallWorstMicroUsd({ modelId: 'claude-haiku-5-5' });
+
+    expect(haiku).toBe(
       worstOutputAtTypicalInput(shipped, shippedJobs).moderationMicroUsd
     );
+    expect(
+      moderationCallWorstMicroUsd({ modelId: 'claude-fable-5-1' })
+    ).toBeGreaterThan(haiku);
+  });
+});
+
+describe('the boot warning about the reserve', () => {
+  const config = { ...shipped, allowance: DEFAULT_ALLOWANCE };
+
+  it('says nothing on a deployment whose turn job is unavailable', () => {
+    const none = fakeJobs(new FakeModelProvider(), {
+      turn: { available: false },
+      moderation: { available: false },
+    });
+
+    expect(reserveShortfall(config, none)).toBeNull();
+  });
+
+  it('says nothing when the shipped chains fit the reserve', () => {
+    expect(reserveShortfall(config, shippedJobs)).toBeNull();
+  });
+
+  it('names the worst case when the turn chain outruns the reserve', () => {
+    expect(
+      reserveShortfall(config, turnOn('claude-sonnet-5-5'))?.totalMicroUsd
+    ).toBeGreaterThan(DEFAULT_ALLOWANCE.turnReserveMicroUsd);
   });
 });

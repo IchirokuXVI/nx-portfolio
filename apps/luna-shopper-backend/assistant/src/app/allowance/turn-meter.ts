@@ -22,10 +22,14 @@ export class TurnMeter {
   private responseTokens = 0;
   private cachedPromptTokens = 0;
 
-  /** One reply, priced at `model`'s row. */
-  add(model: string, usage: ModelUsage | null | undefined): void {
+  /** One reply, priced at `model`'s row, of `provider` when it is known. */
+  add(
+    model: string,
+    usage: ModelUsage | null | undefined,
+    provider?: string
+  ): void {
     this.calls += 1;
-    const cost = costMicroUsd(model, usage);
+    const cost = costMicroUsd(model, usage, provider);
     if (cost === null) {
       this.unknown = true;
     } else {

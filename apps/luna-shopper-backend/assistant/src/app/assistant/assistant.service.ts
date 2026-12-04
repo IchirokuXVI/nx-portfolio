@@ -37,8 +37,8 @@ import {
   AllowanceUnavailableError,
 } from '../allowance/allowance.client';
 import {
-  worstOutputAtTypicalInput,
-  type TypicalWorstTurn,
+  moderationCallWorstMicroUsd,
+  turnCallWorstMicroUsd,
 } from '../allowance/reserve-amount';
 import { TurnMeter } from '../allowance/turn-meter';
 import { normalizeMimeType, type AssistantConfig } from '../config/app-config';
@@ -181,11 +181,6 @@ export class AssistantService {
   private readonly config: AssistantConfig;
   private readonly limiter: TurnLimiter;
   private readonly gate: ConcurrencyGate;
-  /**
-   * The worst output at the typical input, call by call (plan 0234, section
-   * 5.2): what a call that failed after it may have run is charged.
-   */
-  private readonly worst: TypicalWorstTurn;
 
   constructor(
     @Inject(ConfigService) configService: ConfigService,
@@ -199,7 +194,6 @@ export class AssistantService {
     this.config = configService.getOrThrow<AssistantConfig>('assistant');
     this.limiter = new TurnLimiter(this.config.turnsPerMinute);
     this.gate = new ConcurrencyGate(this.config.concurrency);
-    this.worst = worstOutputAtTypicalInput(this.config, jobs);
   }
 
   /**
@@ -948,15 +942,20 @@ export class AssistantService {
 
     // The check is a provider call and is counted inside the turn (plan 0234,
     // section 12), priced at the model that answered it. A check that threw
-    // reports no usage, and may still have been billed, so it is charged its
-    // own worst case.
+    // reports no usage, and may still have been billed, so it is charged the
+    // worst case of the model it went to, never the dearest of the chain.
     let servedBy: Served | undefined;
     if (binding.available) {
       servedBy = checked.servedBy ?? this.servedOf('moderation');
       if (usage === undefined) {
-        meter.addWorstCase(this.worst.moderationMicroUsd);
+        meter.addWorstCase(
+          moderationCallWorstMicroUsd({
+            modelId: servedBy.model,
+            provider: servedBy.provider,
+          })
+        );
       } else {
-        meter.add(servedBy.model, usage);
+        meter.add(servedBy.model, usage, servedBy.provider);
       }
     }
 
@@ -1108,14 +1107,21 @@ export class AssistantService {
       );
       // Priced at the model that answered (plan 0226, section 5), which after
       // plan 0227 need not be the first entry of the chain.
-      meter.add(
-        reply.servedBy?.model ?? this.servedOf('turn').model,
-        reply.usage
-      );
+      const served = reply.servedBy ?? this.servedOf('turn');
+      meter.add(served.model, reply.usage, served.provider);
       return reply;
     } catch (error) {
+      // Charged at the entry that was tried, never at the dearest entry of
+      // the chain (plan 0226, section 5). Plan 0227 passes the entry its
+      // fallback tried.
       if (!answeredUnbilled(error)) {
-        meter.addWorstCase(this.worst.perCallMicroUsd);
+        const tried = this.servedOf('turn');
+        meter.addWorstCase(
+          turnCallWorstMicroUsd({
+            modelId: tried.model,
+            provider: tried.provider,
+          })
+        );
       }
       throw error;
     }

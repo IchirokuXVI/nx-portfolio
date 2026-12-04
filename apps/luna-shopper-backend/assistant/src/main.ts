@@ -10,7 +10,7 @@ import { NestFactory } from '@nestjs/core';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { bootstrapPlatform } from '@portfolio/luna-shopper/platform';
 import { Logger } from 'nestjs-pino';
-import { worstOutputAtTypicalInput } from './app/allowance/reserve-amount';
+import { reserveShortfall } from './app/allowance/reserve-amount';
 import { AppModule } from './app/app.module';
 import type { AssistantConfig } from './app/config/app-config';
 import { MODEL_JOBS, type ModelJobs } from './app/provider/jobs';
@@ -85,7 +85,7 @@ async function bootstrap() {
   // here.
   for (const binding of Object.values(jobs) as ModelJobs[keyof ModelJobs][]) {
     for (const entry of binding.usable) {
-      if (!hasPriceRow(entry.modelId)) {
+      if (!hasPriceRow(entry.modelId, entry.provider)) {
         logger.warn(
           `${binding.job}: ${entry.modelId} has no row in the assistant's ` +
             'price table, so every reply it writes is priced at the dearest ' +
@@ -96,9 +96,10 @@ async function bootstrap() {
   }
   // A reserve below the worst output at the typical input lets an ordinary
   // long turn run past a person's limit before the settle charges it in full
-  // (plan 0234, section 5.2).
-  const worst = worstOutputAtTypicalInput(config, jobs);
-  if (worst.totalMicroUsd > config.allowance.turnReserveMicroUsd) {
+  // (plan 0234, section 5.2). A deployment whose turn job is unavailable makes
+  // no turn call and is never warned.
+  const worst = reserveShortfall(config, jobs);
+  if (worst) {
     logger.warn(
       `ASSISTANT_TURN_RESERVE_MICRO_USD is ${config.allowance.turnReserveMicroUsd}, ` +
         `below the worst output at the typical input, ${worst.totalMicroUsd} ` +

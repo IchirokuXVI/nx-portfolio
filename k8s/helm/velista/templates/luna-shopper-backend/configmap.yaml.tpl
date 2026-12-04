@@ -234,10 +234,10 @@ part of the render and would trip that very check.
   # The safety check on each reply (plan 0236, section 4).
   # ASSISTANT_MODERATION_MODEL is the moderation job's chain, written the same
   # way. Empty means the service's defaults: on, with Haiku, and 112 as the
-  # emergency number the
-  # assistant names to a person in danger. YAML reads an unquoted on or off as a
-  # boolean, so a boolean is written back as the word the service accepts:
-  # without that, `moderation: off` would arrive empty and mean on.
+  # emergency number the assistant names to a person in danger. YAML reads an
+  # unquoted on or off as a boolean, so a boolean is written back as the word
+  # the service accepts: without that, `moderation: off` would arrive empty
+  # and mean on.
   ASSISTANT_MODERATION: {{ if kindIs "bool" $assistant.moderation }}{{ ternary "on" "off" $assistant.moderation | quote }}{{ else }}{{ $assistant.moderation | default "" | quote }}{{ end }}
   ASSISTANT_MODERATION_MODEL: {{ $assistant.moderationModel | default "" | quote }}
   ASSISTANT_EMERGENCY_NUMBER: {{ $assistant.emergencyNumber | default "" | quote }}

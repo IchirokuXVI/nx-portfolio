@@ -295,7 +295,12 @@ A chain is a comma separated list, each entry `[provider:]model`. `claude-haiku-
 row. `claude:claude-haiku-6` is not a row: it runs on the provider's defaults with the
 provider's `assumedCapabilities`, so a model released tomorrow can be tried with an env edit
 and a restart. An entry with no prefix that matches no row is skipped with a warning that
-shows the prefix form. Whitespace around entries is trimmed; an empty value is the default
+shows the prefix form. So an unprefixed id with no row, a dated snapshot id for example, is
+skipped and its job answers 501 when nothing else in the chain serves; before this plan it
+was sent and priced at the dearest row. An entry named twice (also once with its prefix and
+once without) is skipped as `named twice`, and an entry with nothing before or after its
+colon is skipped with a reason that names the missing part. Whitespace around entries is
+trimmed; an empty value is the default
 chain. `AssistantConfig` holds the raw chains, `modelChain` and `moderationModelChain`, and
 `claudeEffort` and `claudeThinking` are `null` when empty.
 
@@ -344,7 +349,8 @@ The defaults with a key and a transcriber, and no warning; the operator override
 turn instance and the fixed settings on the moderation instance; both text jobs unavailable
 with no key while hearing follows the url; transcription unavailable with no url and
 nothing else; a prefixed id with no row on provider defaults; a prefixed id that has a row
-read as that row; an unprefixed unknown id skipped with the prefix hint; a model of a removed provider left
+read as that row; an unprefixed unknown id skipped with the prefix hint; an entry named
+twice skipped; a prefix entry with no model id or no provider skipped; a model of a removed provider left
 in an old environment skipped; Sonnet skipped when the operator turns thinking off, and the
 next entry serves; the third of a chain serving when the first two cannot; every usable
 entry kept in order; moderation refused on Sonnet; the transcriber named in the turn chain
@@ -390,9 +396,18 @@ the chain, and the allowance still counts what was spent.
 **The reserve prices the dearest usable entry.** `worstOutputAtTypicalInput(config, jobs)`
 prices each turn call at the usable entry of the turn chain whose call costs most, and the
 check at the dearest of the moderation chain. Every usable entry counts, not only the one
-that serves, so a fallback cannot outrun the reserve. A job with no usable entry is priced
-at the dearest row. For the default chains the numbers are those of `0234`: 2,688 micro
-dollars a call, seven calls, and the check.
+that serves, so a fallback cannot outrun the reserve. A job with no usable entry makes no
+call and counts 0, and `main.ts` prints no reserve warning when the turn job is
+unavailable; only a usable entry with no price row of its own is priced at the dearest row.
+For the default chains the numbers are those of `0234`: 2,688 micro dollars a call, seven
+calls, and the check.
+
+**A failed call is charged at the model it went to, not at the dearest entry.** The dearest
+usable entry is only what the boot warning compares the reserve against. A call that failed
+after it may have run is charged `turnCallWorstMicroUsd` or `moderationCallWorstMicroUsd` of
+the entry that was tried (`jobs.turn.entry` or `jobs.moderation.entry` here; plan `0227`
+passes the entry its fallback tried). A price row is looked up by model id and provider, so
+a text entry such as `claude:whisper` is never priced at the transcriber's zero row.
 
 **The `assistant.turn` record** gains `job: 'turn'`, `provider` and `model` (the model that
 served the turn's last answered call; when no call answered, the binding's first entry),
@@ -431,7 +446,8 @@ No key is added or removed. The comments change:
 - `_env.tpl`, the `ANTHROPIC_API_KEY` comment: the key serves whenever a Claude model is in
   a chain, which the default chains are.
 - The assistant's `.env.example` and the assistant block of `luna-slot.sh`: the chain
-  syntax, and that a pasted `ANTHROPIC_API_KEY` is all a slot needs to answer.
+  syntax. The `luna-slot.sh` block also says that a pasted `ANTHROPIC_API_KEY` is all a slot
+  needs to answer.
   `DERIVED_KEYS` does not change: no chain depends on the slot.
 - `compose.apps.yml` names no model key and needs no change.
 

@@ -84,6 +84,29 @@ describe('costMicroUsd', () => {
     expect(DEAREST_ROW.model).toBe('claude-fable-5-1');
   });
 
+  it("never prices a text call at another provider's row, the transcriber's zero row included", () => {
+    // The chain entry `claude:whisper` is a text call on Claude.
+    const usage = {
+      promptTokens: 1000,
+      responseTokens: 1000,
+      totalTokens: 2000,
+      cachedPromptTokens: 0,
+    };
+    expect(hasPriceRow('whisper', 'claude')).toBe(false);
+    expect(hasPriceRow('whisper', 'whisper')).toBe(true);
+    expect(priceRowFor('whisper', 'claude')).toBe(DEAREST_ROW);
+    expect(costMicroUsd('whisper', usage, 'claude')).toBe(
+      costMicroUsd(DEAREST_ROW.model, usage)
+    );
+    expect(costMicroUsd('claude-haiku-5-5', usage, 'claude')).toBe(
+      costMicroUsd('claude-haiku-5-5', usage)
+    );
+
+    const meter = new TurnMeter();
+    meter.add('whisper', usage, 'claude');
+    expect(meter.costMicroUsd).toBeGreaterThan(0);
+  });
+
   it('holds integers only, each row dated', () => {
     for (const row of PRICE_TABLE) {
       expect(Number.isSafeInteger(row.inputMicroUsdPerMTok)).toBe(true);
