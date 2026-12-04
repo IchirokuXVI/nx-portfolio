@@ -565,17 +565,26 @@ export class BasketRow {
   });
 
   /**
-   * What a press on this row would do, on every control that sends one: the
-   * round status control of the compact row, and the Bought part and the second
-   * part of the default row's bar. Read off the same `press` values the
-   * handlers and the template act on, so the hold sees exactly the changes that
-   * alter an act and no other (an amount, a caption, a price or a comment count
-   * changes none of them). Both views are read whichever is drawn, so a switch
-   * between them changes no act and holds nothing.
+   * What a press on this row would do on an open trip, on every control that
+   * sends one: the round status control of the compact row, and the Bought part
+   * and the second part of the default row's bar. Read off the same values the
+   * handlers act on, so an amount, a caption, a price or a comment count holds
+   * nothing.
+   *
+   * **The key holds the acts of both views, whichever is drawn.** So a switch
+   * between the views changes nothing and holds nothing, and the price of that
+   * is a hold wider than the drawn view: another person's Not today changes the
+   * bar's second part, and so holds the compact round control too, though its
+   * own press stays a settle.
+   *
+   * **A trip that finishes or reopens holds nothing**, whoever did it. The
+   * parts read `none` on a finished trip, so the key is built from what they do
+   * on an open one: the page writes a Finish or a Reopen with no busy row, and
+   * a key that saw it would hold every row after this person's own Reopen.
    */
   private readonly _acts = computed(
     () =>
-      `${this._press()} ${this.boughtPart().press} ${this.secondPart().press}`
+      `${this._press()} ${this._boughtOpenPress()} ${this._secondOpenPress()}`
   );
 
   /** The acts the controls were last drawn for, and until when they are deaf. */
@@ -1682,6 +1691,29 @@ export class BasketRow {
 
   // --- The bar (velista `0211`, target state 8) -------------------------------
 
+  /** What the Bought part does on an open trip, read by the part and the hold. */
+  private readonly _boughtOpenPress = computed(() =>
+    this.state() === 'DONE' ? ('revert' as const) : ('settle' as const)
+  );
+
+  /** What the second part does on an open trip, read by the part and the hold. */
+  private readonly _secondOpenPress = computed(() => {
+    const state = this.state();
+    if (state === 'NOT_AVAILABLE') {
+      return 'revert' as const;
+    }
+    if (state === 'SKIPPED') {
+      return 'unskip' as const;
+    }
+    // Over the buy only when the whole row has nothing left: under a list
+    // heading the entry can be done while another list still asks, and backend
+    // `0282` refuses `bought` on such a row. There an ordinary skip skips only
+    // what is left (question O2).
+    return state === 'DONE' && this.row().left === 0
+      ? ('skipOverBuy' as const)
+      : ('skip' as const);
+  });
+
   /**
    * The Bought part: its glyph, whether it is pressed, what a press does and its
    * name. A static part on a finished trip carries no `aria-pressed`.
@@ -1697,13 +1729,14 @@ export class BasketRow {
     const t = (key: string, args: Record<string, unknown> = {}) =>
       this._translator.t(key, undefined, locale, { name, ...args });
     const fixed = this.finished();
+    const press = fixed ? ('none' as const) : this._boughtOpenPress();
 
     if (state === 'DONE') {
       return {
         glyph: 'bought' as const,
         pressed: fixed ? null : ('true' as const),
         filled: !fixed,
-        press: fixed ? ('none' as const) : ('revert' as const),
+        press,
         label: fixed
           ? t(STATES_ON_STATUS.bought)
           : t('basket.defaultRow.boughtTakeBack'),
@@ -1715,7 +1748,7 @@ export class BasketRow {
         glyph: 'partly' as const,
         pressed: fixed ? null : ('mixed' as const),
         filled: false,
-        press: fixed ? ('none' as const) : ('settle' as const),
+        press,
         label: fixed
           ? t(STATES_ON_STATUS.partly)
           : t('basket.defaultRow.boughtPart', {
@@ -1729,7 +1762,7 @@ export class BasketRow {
       glyph: 'wanted' as const,
       pressed: fixed ? null : ('false' as const),
       filled: false,
-      press: fixed ? ('none' as const) : ('settle' as const),
+      press,
       label: fixed ? t(STATES_ON_STATUS.wanted) : t('basket.defaultRow.bought'),
     };
   });
@@ -1746,13 +1779,14 @@ export class BasketRow {
     const t = (key: string) =>
       this._translator.t(key, undefined, locale, { name });
     const fixed = this.finished();
+    const press = fixed ? ('none' as const) : this._secondOpenPress();
 
     if (state === 'NOT_AVAILABLE') {
       return {
         kind: 'none' as const,
         pressed: fixed ? null : ('true' as const),
         filled: !fixed,
-        press: fixed ? ('none' as const) : ('revert' as const),
+        press,
         label: fixed
           ? t(STATES_ON_STATUS.unavailable)
           : t('basket.defaultRow.none'),
@@ -1763,26 +1797,17 @@ export class BasketRow {
         kind: 'skipped' as const,
         pressed: fixed ? null : ('true' as const),
         filled: !fixed,
-        press: fixed ? ('none' as const) : ('unskip' as const),
+        press,
         label: fixed
           ? t('basket.defaultRow.skippedState')
           : t('basket.defaultRow.notTodayOn'),
       };
     }
-    // Over the buy only when the whole row has nothing left: under a list
-    // heading the entry can be done while another list still asks, and backend
-    // `0282` refuses `bought` on such a row. There an ordinary skip skips only
-    // what is left (question O2).
-    const overBuy = state === 'DONE' && this.row().left === 0;
     return {
       kind: 'skip' as const,
       pressed: fixed ? null : ('false' as const),
       filled: false,
-      press: fixed
-        ? ('none' as const)
-        : overBuy
-          ? ('skipOverBuy' as const)
-          : ('skip' as const),
+      press,
       // On a finished trip the part is a statement, named by state as the
       // compact row's static glyph is, and never as an act it cannot do.
       label: fixed
