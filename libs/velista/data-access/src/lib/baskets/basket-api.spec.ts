@@ -354,7 +354,7 @@ describe('BasketApi, the writes on a row', () => {
     await done;
   });
 
-  it('sends bought with a skip over the person’s own buy (backend 0282)', async () => {
+  it('sends bought with a skip over a buy, whoever made it (backend 0282)', async () => {
     const done = api.skip(BASKET, TARGET, 3);
     const req = httpMock.expectOne(skipUrl);
 

@@ -971,7 +971,7 @@ describe('SettleSheet: a line with nothing left to settle', () => {
     // raising a finished line's contribution is a correction of the record rather
     // than a purchase. What this assertion is about is the settle targets, so it says
     // so rather than counting every group on the pane.
-    // The one group left is They had none over the person's own buy (velista
+    // The one group left is They had none over a buy, whoever made it (velista
     // `0211`, target state 9), which takes the buy back and closes the row.
     const groups = (fixture.nativeElement as HTMLElement).querySelectorAll(
       '.actions:not(.lists)'

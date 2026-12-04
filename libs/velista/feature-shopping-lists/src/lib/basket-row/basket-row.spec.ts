@@ -1158,7 +1158,9 @@ describe('BasketRow: the round control reverts whoever finished the row', () => 
     expect(seen).toEqual(['revert']);
   });
 
-  it('reverts for a guest too, over a buy and a close somebody else made', async () => {
+  // `guest` is a real input, but it gates only the comments part and the
+  // supermarket choice. Set here, it proves the flag stops no revert.
+  it('reverts with the guest input set, over a buy and a close somebody else made', async () => {
     const done = await renderAs(bought(), 'p-guest', true);
     const seenDone = acts(done);
     (status(done) as HTMLButtonElement).click();
