@@ -1,3 +1,5 @@
+> **PR:** [#1155](https://github.com/IchirokuXVI/nx-portfolio/pull/1155), built by Claude Opus 5.5
+
 # 0226: a registry of providers, models and jobs
 
 > The assistant chose its model with an `if` on a provider name in the module factory, and
