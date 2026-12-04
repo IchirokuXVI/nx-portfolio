@@ -9,6 +9,7 @@ import {
   input,
   linkedSignal,
   output,
+  signal,
   viewChild,
 } from '@angular/core';
 import {
@@ -552,18 +553,6 @@ export class BasketRow {
   });
 
   /**
-   * Who stands behind the state the control is drawn from: the entry's last act
-   * under a list heading, the row's everywhere else (velista `0151`). It decides
-   * only whether a flip was somebody else's, which holds the control deaf.
-   */
-  private readonly _actor = computed(() => {
-    const entry = this.entry();
-    return entry === null
-      ? this.row().touchedBy
-      : (entry.act?.participantId ?? null);
-  });
-
-  /**
    * What a press on the status control does, from the row as it now stands.
    *
    * **A finished row reverts, whoever finished it** (the owner's change of
@@ -575,41 +564,82 @@ export class BasketRow {
     return state === 'DONE' || state === 'NOT_AVAILABLE' ? 'revert' : 'settle';
   });
 
-  /** The press the control was last drawn for, and until when it is deaf. */
-  private _drawnPress: StatusPress | null = null;
+  /**
+   * What a press on this row would do, on every control that sends one: the
+   * round status control of the compact row, and the Bought part and the second
+   * part of the default row's bar. Read off the same `press` values the
+   * handlers and the template act on, so the hold sees exactly the changes that
+   * alter an act and no other (an amount, a caption, a price or a comment count
+   * changes none of them). Both views are read whichever is drawn, so a switch
+   * between them changes no act and holds nothing.
+   */
+  private readonly _acts = computed(
+    () =>
+      `${this._press()} ${this.boughtPart().press} ${this.secondPart().press}`
+  );
+
+  /** The acts the controls were last drawn for, and until when they are deaf. */
+  private _drawnActs: string | null = null;
   private _flipDeafUntil = 0;
 
   /**
-   * Whether this person's own settle or revert is still on its way back. The
-   * store is not optimistic, so the flip it causes arrives later, and after an
-   * undo it arrives with somebody else's act (or none) standing on the entry.
-   * The next flip clears it and starts no hold.
+   * Whether a press of this person on this row has not yet been seen to start
+   * its write. Counted in {@link _presses} so the watch runs after every press.
+   * The store marks the row busy as the press is sent, so the watch that runs
+   * next either sees the write out, which {@link busy} then carries, or sees no
+   * write at all (a buy held for the shop question) and lets the press go.
    */
-  private _ownPress = false;
+  private _pressPending = false;
+  private readonly _presses = signal(0);
+
+  /** Whether a write of this person on this row was out when the watch last ran. */
+  private _wasBusy = false;
 
   /**
-   * A change somebody else made that turns the control into another act holds
-   * it deaf for a beat (velista `0151`): a finger already on its way
-   * lands on nothing rather than on the act the change just put under it. The
-   * person's own press moves the control too, and holds nothing, also when it
-   * was an undo that leaves somebody else's act standing.
+   * A change that turns any control of the row into another act holds the row
+   * deaf for a beat (velista `0151`), unless this person caused it: a finger
+   * already on its way lands on nothing rather than on the act the change just
+   * put under it. On the bar that includes the second part, which another
+   * person's Not today turns from a skip into its take back.
+   *
+   * **Mine is told by the request and never by the act left standing.** A
+   * revert leaves no act of its own, so after somebody else takes a row back
+   * the standing act can be this person's, and after this person's own undo it
+   * can be somebody else's. A flip is this person's when it lands while a write
+   * of theirs on this row is out, in the same pass the write came back, or
+   * before the watch ran after their press. Any other flip holds. A write from
+   * the settle sheet does not hold: the sheet's writes mark the row busy too,
+   * so a flip they cause reads as this person's own.
    */
   private readonly _flipWatch = effect(() => {
-    const press = this._press();
-    if (this._drawnPress !== null && press !== this._drawnPress) {
-      this._holdIfRemote();
+    const busy = this.busy();
+    this._presses();
+    this._seeFlip();
+    if (!busy) {
+      this._pressPending = false;
     }
-    this._drawnPress = press;
+    this._wasBusy = busy;
   });
 
-  private _holdIfRemote(): void {
-    if (this._ownPress) {
-      this._ownPress = false;
-      return;
-    }
-    if (this._actor() !== this.meId()) {
+  /** Take in the acts the row now stands for, and hold if somebody else moved them. */
+  private _seeFlip(): void {
+    const acts = this._acts();
+    const flipped = this._drawnActs !== null && acts !== this._drawnActs;
+    if (flipped && !this._ownWrite()) {
       this._flipDeafUntil = Date.now() + STATUS_FLIP_SHIELD_MS;
     }
+    this._drawnActs = acts;
+  }
+
+  /** Whether a write of this person on this row is out, or just came back. */
+  private _ownWrite(): boolean {
+    return this._pressPending || this.busy() || this._wasBusy;
+  }
+
+  /** A press of this person that sends a write on this row. */
+  private _markPress(): void {
+    this._pressPending = true;
+    this._presses.update((count) => count + 1);
   }
 
   /** A press on the words, which opens the sheet. */
@@ -796,21 +826,17 @@ export class BasketRow {
    * 2026-12-03). A tap inside the hold after a remote change does nothing.
    */
   protected toggle(): void {
+    // The row can have moved before the screen caught up: the finger aimed at
+    // what was drawn, so a flip somebody else made holds this tap too.
     const press = this._press();
-    if (this._drawnPress !== null && press !== this._drawnPress) {
-      // The row moved and the screen has not caught up: the finger aimed at
-      // what was drawn, so this tap starts the hold.
-      this._holdIfRemote();
-      this._drawnPress = press;
-    }
+    this._seeFlip();
     if (Date.now() < this._flipDeafUntil) {
       return;
     }
+    this._markPress();
     if (press === 'revert') {
-      this._ownPress = true;
       this.revert.emit();
     } else {
-      this._ownPress = true;
       this.settle.emit();
     }
   }
@@ -1810,11 +1836,7 @@ export class BasketRow {
     if (this.busy()) {
       return false;
     }
-    const press = this._press();
-    if (this._drawnPress !== null && press !== this._drawnPress) {
-      this._holdIfRemote();
-      this._drawnPress = press;
-    }
+    this._seeFlip();
     return Date.now() >= this._flipDeafUntil;
   }
 
@@ -1823,11 +1845,10 @@ export class BasketRow {
     if (part.press === 'none' || !this._heard()) {
       return;
     }
+    this._markPress();
     if (part.press === 'revert') {
-      this._ownPress = true;
       this.revert.emit();
     } else {
-      this._ownPress = true;
       this.settle.emit();
     }
   }
@@ -1837,16 +1858,15 @@ export class BasketRow {
     if (part.press === 'none' || !this._heard()) {
       return;
     }
+    this._markPress();
     switch (part.press) {
       case 'revert':
-        this._ownPress = true;
         this.revert.emit();
         return;
       case 'unskip':
         this.unskip.emit();
         return;
       case 'skipOverBuy':
-        this._ownPress = true;
         this.skipOverBuy.emit(this.row().bought);
         return;
       default:
