@@ -529,6 +529,24 @@ export interface EntryContext {
    * admin and history reads are.
    */
   marks: ReadonlyMap<string, BasketRowMark>;
+  /**
+   * What the read knows about the account reading it, beyond the lists it
+   * writes (plan 0281). Absent for a read with no such reader: a guest, the
+   * admin and history reads, and a finished trip. Every entry of those reads
+   * answers `commentCount` null and names no `commentListId`.
+   */
+  reader?: EntryReader;
+}
+
+/** The reader's own answers that an entry carries (plan 0281). */
+export interface EntryReader {
+  /** The covered lists the reader holds `READ` on. */
+  readableListIds: ReadonlySet<string>;
+  /**
+   * The comments of each line on a readable list. A line on a readable list
+   * that is absent here has none.
+   */
+  commentCounts: ReadonlyMap<string, number>;
 }
 
 /**
@@ -579,6 +597,9 @@ export function toEntryView(
   // (plan 0136, section 3.4), so being served the list and being allowed to
   // edit its lines are one fact.
   const served = context.servedListIds.has(entry.listId);
+  // Whoever can see a line's comments on the zone list sees them, and their
+  // count, here too (plan 0281). `READ` on the list, asked of this reader.
+  const readable = context.reader?.readableListIds.has(entry.listId) === true;
   const view: BasketRowEntryView = {
     ...toEntryPatch(entry, context.facts),
     // The line itself (plan 0201, section 3). Its name and its products are
@@ -588,6 +609,9 @@ export function toEntryView(
     favoriteItemId: entry.favoriteItemId,
     canWrite: served,
     demandEditable: context.demandEditable(entry),
+    commentCount: readable
+      ? (context.reader?.commentCounts.get(entry.lineId) ?? 0)
+      : null,
   };
   // Redaction by absence (plan 0130, section 6). The field is omitted rather
   // than nulled, so a reader cannot tell "a list you may not see" from "no
@@ -596,6 +620,11 @@ export function toEntryView(
   // id, so an entry on a list that is not served gains none of them.
   if (served) {
     view.listId = entry.listId;
+  } else if (readable) {
+    // A list the reader reads and does not write is named apart, for its
+    // comments alone (plan 0281), so `listId` keeps meaning "served". It tells
+    // the reader nothing new: `READ` on a list makes them a member of its zone.
+    view.commentListId = entry.listId;
   }
   return view;
 }

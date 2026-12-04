@@ -41,7 +41,8 @@
               "closed": false,
               "act": null,
               "tripItemId": null,
-              "demandEditable": true
+              "demandEditable": true,
+              "commentCount": 3
             }
           ],
           "usual": null
@@ -80,7 +81,8 @@
               "closed": false,
               "act": null,
               "tripItemId": null,
-              "demandEditable": true
+              "demandEditable": true,
+              "commentCount": 0
             }
           ],
           "usual": null
@@ -119,7 +121,8 @@
               "closed": false,
               "act": null,
               "tripItemId": null,
-              "demandEditable": true
+              "demandEditable": true,
+              "commentCount": 1
             }
           ],
           "usual": null
@@ -158,7 +161,8 @@
               "closed": false,
               "act": null,
               "tripItemId": null,
-              "demandEditable": true
+              "demandEditable": true,
+              "commentCount": 0
             },
             {
               "lineId": "l-bread-b",
@@ -178,7 +182,8 @@
               "closed": false,
               "act": null,
               "tripItemId": null,
-              "demandEditable": true
+              "demandEditable": true,
+              "commentCount": 0
             }
           ],
           "usual": null
@@ -198,6 +203,7 @@
           "zoneName": "Home"
         }
       ],
+      "commentLists": [],
       "participants": [
         {
           "id": "p-owner",
@@ -497,7 +503,8 @@
               "closed": false,
               "act": null,
               "tripItemId": null,
-              "demandEditable": true
+              "demandEditable": true,
+              "commentCount": 3
             }
           ],
           "usual": {
@@ -540,7 +547,8 @@
               "closed": false,
               "act": null,
               "tripItemId": null,
-              "demandEditable": true
+              "demandEditable": true,
+              "commentCount": 0
             }
           ],
           "usual": {
@@ -583,7 +591,8 @@
               "closed": false,
               "act": null,
               "tripItemId": null,
-              "demandEditable": true
+              "demandEditable": true,
+              "commentCount": 1
             }
           ],
           "usual": {
@@ -626,7 +635,8 @@
               "closed": false,
               "act": null,
               "tripItemId": null,
-              "demandEditable": true
+              "demandEditable": true,
+              "commentCount": 0
             },
             {
               "lineId": "l-bread-b",
@@ -646,7 +656,8 @@
               "closed": false,
               "act": null,
               "tripItemId": null,
-              "demandEditable": true
+              "demandEditable": true,
+              "commentCount": 0
             }
           ],
           "usual": {
@@ -670,6 +681,7 @@
           "zoneName": "Home"
         }
       ],
+      "commentLists": [],
       "participants": [
         {
           "id": "p-owner",
@@ -991,14 +1003,25 @@
     "at": {
       "answer.rows[2].entries[0].listId": "(absent)",
       "answer.rows[2].entries[0].canWrite": false,
+      "answer.rows[2].entries[0].commentListId": "list-b",
       "answer.rows[3].entries[1].listId": "(absent)",
       "answer.rows[3].entries[1].canWrite": false,
+      "answer.rows[3].entries[1].commentListId": "list-b",
       "answer.lists": [
         {
           "listId": "list-a",
           "name": "Weekly",
           "zoneId": "zone-1",
           "zoneName": "Home"
+        }
+      ],
+      "answer.commentLists": [
+        {
+          "listId": "list-b",
+          "name": "Party",
+          "zoneId": "zone-1",
+          "zoneName": "Home",
+          "canComment": false
         }
       ],
       "answer.me.id": "p-member",
@@ -1014,14 +1037,25 @@
     "at": {
       "answer.rows[2].entries[0].listId": "(absent)",
       "answer.rows[2].entries[0].canWrite": false,
+      "answer.rows[2].entries[0].commentListId": "list-b",
       "answer.rows[3].entries[1].listId": "(absent)",
       "answer.rows[3].entries[1].canWrite": false,
+      "answer.rows[3].entries[1].commentListId": "list-b",
       "answer.lists": [
         {
           "listId": "list-a",
           "name": "Weekly",
           "zoneId": "zone-1",
           "zoneName": "Home"
+        }
+      ],
+      "answer.commentLists": [
+        {
+          "listId": "list-b",
+          "name": "Party",
+          "zoneId": "zone-1",
+          "zoneName": "Home",
+          "canComment": false
         }
       ],
       "answer.me.id": "p-member",
@@ -1037,14 +1071,19 @@
     "at": {
       "answer.rows[0].entries[0].listId": "(absent)",
       "answer.rows[0].entries[0].canWrite": false,
+      "answer.rows[0].entries[0].commentCount": null,
       "answer.rows[1].entries[0].listId": "(absent)",
       "answer.rows[1].entries[0].canWrite": false,
+      "answer.rows[1].entries[0].commentCount": null,
       "answer.rows[2].entries[0].listId": "(absent)",
       "answer.rows[2].entries[0].canWrite": false,
+      "answer.rows[2].entries[0].commentCount": null,
       "answer.rows[3].entries[0].listId": "(absent)",
       "answer.rows[3].entries[0].canWrite": false,
+      "answer.rows[3].entries[0].commentCount": null,
       "answer.rows[3].entries[1].listId": "(absent)",
       "answer.rows[3].entries[1].canWrite": false,
+      "answer.rows[3].entries[1].commentCount": null,
       "answer.lists": [],
       "answer.me.id": "p-guest",
       "answer.me.kind": "GUEST",
@@ -1061,14 +1100,19 @@
     "at": {
       "answer.rows[0].entries[0].listId": "(absent)",
       "answer.rows[0].entries[0].canWrite": false,
+      "answer.rows[0].entries[0].commentCount": null,
       "answer.rows[1].entries[0].listId": "(absent)",
       "answer.rows[1].entries[0].canWrite": false,
+      "answer.rows[1].entries[0].commentCount": null,
       "answer.rows[2].entries[0].listId": "(absent)",
       "answer.rows[2].entries[0].canWrite": false,
+      "answer.rows[2].entries[0].commentCount": null,
       "answer.rows[3].entries[0].listId": "(absent)",
       "answer.rows[3].entries[0].canWrite": false,
+      "answer.rows[3].entries[0].commentCount": null,
       "answer.rows[3].entries[1].listId": "(absent)",
       "answer.rows[3].entries[1].canWrite": false,
+      "answer.rows[3].entries[1].commentCount": null,
       "answer.lists": [],
       "answer.me.id": "p-guest",
       "answer.me.kind": "GUEST",
@@ -1140,14 +1184,19 @@
     "at": {
       "answer.rows[0].entries[0].listId": "(absent)",
       "answer.rows[0].entries[0].canWrite": false,
+      "answer.rows[0].entries[0].commentCount": null,
       "answer.rows[1].entries[0].listId": "(absent)",
       "answer.rows[1].entries[0].canWrite": false,
+      "answer.rows[1].entries[0].commentCount": null,
       "answer.rows[2].entries[0].listId": "(absent)",
       "answer.rows[2].entries[0].canWrite": false,
+      "answer.rows[2].entries[0].commentCount": null,
       "answer.rows[3].entries[0].listId": "(absent)",
       "answer.rows[3].entries[0].canWrite": false,
+      "answer.rows[3].entries[0].commentCount": null,
       "answer.rows[3].entries[1].listId": "(absent)",
       "answer.rows[3].entries[1].canWrite": false,
+      "answer.rows[3].entries[1].commentCount": null,
       "answer.lists": [],
       "answer.me.id": "p-guest",
       "answer.me.kind": "GUEST",

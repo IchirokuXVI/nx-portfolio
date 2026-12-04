@@ -125,6 +125,22 @@ export interface BasketListRef {
   zoneName: string;
 }
 
+/**
+ * A covered list the reader holds `READ` on and does not write, named so a
+ * client can group the comments of its lines (plan 0281).
+ *
+ * It tells the reader nothing new: a person with `READ` on a list is a member
+ * of its zone and sees the list on the zone page. It is never one of
+ * {@link BasketView.lists}, which keeps meaning "served".
+ */
+export interface BasketCommentListRef extends BasketListRef {
+  /**
+   * The reader holds `DECIDE` on the list, which lets them comment without
+   * `WRITE`.
+   */
+  canComment: boolean;
+}
+
 /** One covered list line inside a row (plan 0130, section 4). */
 export interface BasketRowEntryView {
   lineId: string;
@@ -189,6 +205,19 @@ export interface BasketRowEntryView {
    * permissions, and a guest has none of their own to ask about.
    */
   demandEditable: boolean;
+  /**
+   * How many comments the line has now, all of them and not only unread ones
+   * (plan 0281). Null when the reader does not hold `READ` on the line's list,
+   * on every entry for a guest, and on every entry of a read with no reader
+   * (the back office, the history counts, a finished trip).
+   */
+  commentCount: number | null;
+  /**
+   * The line's list, when the reader reads it and does not write it (plan
+   * 0281). It is named in {@link BasketView.commentLists}. Absent on a served
+   * entry, whose list is `listId`, and on an entry the reader cannot read.
+   */
+  commentListId?: string;
 }
 
 /** What {@link BasketEntryAct.outcome} says for a skip, which is no settlement. */
@@ -395,6 +424,11 @@ export interface BasketView {
   rows: BasketRowView[];
   /** The covered lists this reader writes themselves, and no others. */
   lists: BasketListRef[];
+  /**
+   * The covered lists this reader reads and does not write (plan 0281), for
+   * the comments of their lines alone. Empty for a guest.
+   */
+  commentLists: BasketCommentListRef[];
   participants: BasketParticipantView[];
   me: BasketParticipantView;
   progress: BasketProgress;

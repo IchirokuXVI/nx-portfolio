@@ -645,6 +645,45 @@ describe('demandEditable is the owner’s answer (plan 0131)', () => {
   });
 });
 
+describe('the comments of an entry are the reader’s (plan 0281)', () => {
+  const served = entry({ content: 'Milk', listId: 'list-a' });
+  const readOnly = entry({ content: 'Milk', listId: 'list-b' });
+  const hidden = entry({ content: 'Milk', listId: 'list-c' });
+  const group = groupEntries([served, readOnly, hidden])[0];
+
+  it('counts a readable line, names a list read and not written apart', () => {
+    const entries = toRowView(group, {
+      ...OPEN_CONTEXT,
+      servedListIds: new Set(['list-a']),
+      reader: {
+        readableListIds: new Set(['list-a', 'list-b']),
+        commentCounts: new Map([[readOnly.lineId, 3]]),
+      },
+    }).entries;
+
+    // Served: its list in `listId`, and a line with no comment reads 0.
+    expect(entries[0]).toMatchObject({ listId: 'list-a', commentCount: 0 });
+    expect(entries[0]).not.toHaveProperty('commentListId');
+    // Read, not written: `commentListId` and never `listId`.
+    expect(entries[1]).toMatchObject({
+      commentListId: 'list-b',
+      commentCount: 3,
+    });
+    expect(entries[1]).not.toHaveProperty('listId');
+    // Not readable: null, and neither list field.
+    expect(entries[2].commentCount).toBeNull();
+    expect(entries[2]).not.toHaveProperty('listId');
+    expect(entries[2]).not.toHaveProperty('commentListId');
+  });
+
+  it('a read with no reader counts nothing', () => {
+    for (const view of toRowView(group, OPEN_CONTEXT).entries) {
+      expect(view.commentCount).toBeNull();
+      expect(view).not.toHaveProperty('commentListId');
+    }
+  });
+});
+
 describe('what the row says about who touched it', () => {
   it('names the newest standing act and when', () => {
     const at = new Date(2026, 0, 1, 18, 30, 0);
@@ -1325,6 +1364,8 @@ describe('what a patch and an entry both state (plan 0204)', () => {
       canWrite: true,
       demandEditable: true,
       listId: only.listId,
+      // A read with no reader counts no comments (plan 0281).
+      commentCount: null,
     });
   });
 

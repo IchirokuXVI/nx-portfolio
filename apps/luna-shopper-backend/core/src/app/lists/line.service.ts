@@ -108,6 +108,7 @@ import {
   type ListRef,
 } from './changes/line-change.recorder';
 import { itemSetHash } from './item-set-hash';
+import { readLineCommentCounts } from './line-comment-counts';
 import { lineIdentities, normalizeContent } from './line-content';
 import {
   EMPTY_LINE_ITEM_SET,
@@ -868,28 +869,16 @@ export class LineService {
   }
 
   /**
-   * How many comments each line of a page has, in one query over
-   * `ix_comments_line` (plan 0214, section 2).
-   *
-   * A line with no comment has no row here, and the caller's default of 0 is
-   * the answer for it. A plain count is right because a comment is never
-   * deleted on its own: it goes with its line, by the cascade.
+   * How many comments each line of a page has (plan 0214, section 2), through
+   * the reader the basket read counts with too (plan 0281).
    */
   private async commentCountsOfMany(
     lineIds: string[]
   ): Promise<Map<string, number>> {
-    if (lineIds.length === 0) {
-      return new Map();
-    }
-    const rows: { lineId: string; count: number }[] =
-      await this.dataSource.query(
-        `SELECT c."lineId" AS "lineId", count(*)::int AS "count"
-           FROM "line_comments" c
-          WHERE c."lineId" = ANY($1::uuid[])
-          GROUP BY 1`,
-        [lineIds]
-      );
-    return new Map(rows.map((row) => [row.lineId, row.count]));
+    return readLineCommentCounts(
+      (sql, parameters) => this.dataSource.query(sql, parameters),
+      lineIds
+    );
   }
 
   /**

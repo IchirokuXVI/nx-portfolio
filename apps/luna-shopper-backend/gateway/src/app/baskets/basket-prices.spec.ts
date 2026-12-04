@@ -122,6 +122,7 @@ const row = (
       act: null,
       tripItemId: null,
       demandEditable: true,
+      commentCount: null,
     },
   ],
   usual: null,
@@ -149,6 +150,7 @@ const basketView = (
   createdAt: '2026-09-01T08:00:00.000Z',
   rows,
   lists: [],
+  commentLists: [],
   participants: [],
   me,
   progress: {
