@@ -10,9 +10,20 @@ import { probeDueAttempt, type NewestProbe } from './source-probe.due';
 import type {
   ClaimedProbe,
   LatestProbe,
+  RememberedProduct,
   SourceProbeFinish,
   SourceProbeStore,
 } from './source-probe.store';
+
+/** One stored product, as {@link FakeSourceProbeStore.entries} holds it. */
+export interface FakeCatalogEntry {
+  supermarketId: string;
+  externalId: string;
+  ean: string | null;
+  url: string | null;
+  lastSeenAt: Date;
+  delistedAt: Date | null;
+}
 
 /**
  * An in memory `source_probes` that answers as the real store does, for the
@@ -221,6 +232,34 @@ export class FakeSourceProbeStore {
       )
       .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
     return finished[0]?.status ?? null;
+  }
+
+  /**
+   * The stored products of each chain, as `source_catalog_entries` holds
+   * them. Only the columns the real read filters on.
+   */
+  entries: FakeCatalogEntry[] = [];
+  /** Each `rememberedProducts` call, as `[supermarketId, limit]`. */
+  readonly rememberedReads: Array<[string, number]> = [];
+
+  async rememberedProducts(
+    supermarketId: string,
+    limit: number
+  ): Promise<RememberedProduct[]> {
+    this.rememberedReads.push([supermarketId, limit]);
+    return this.entries
+      .filter(
+        (entry) =>
+          entry.supermarketId === supermarketId &&
+          entry.ean !== null &&
+          /^[0-9]{13}$/.test(entry.ean) &&
+          entry.url !== null &&
+          entry.url !== '' &&
+          entry.delistedAt === null
+      )
+      .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime())
+      .slice(0, limit)
+      .map((entry) => ({ externalId: entry.externalId, url: entry.url ?? '' }));
   }
 
   async list(sourceId: string, limit: number): Promise<SourceProbe[]> {

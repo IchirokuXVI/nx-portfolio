@@ -357,4 +357,59 @@ describeIntegration('source probes (real Postgres)', () => {
       expect.objectContaining({ status: 'SHAPE_CHANGED', changed: true })
     );
   });
+  it('reads the remembered products of a chain, most recently seen first', async () => {
+    const OTHER_CHAIN = '02190219-0000-4000-8000-222222222222';
+    const rows: Array<[string, string, string | null, string | null, number]> =
+      [
+        // [chain, externalId, ean, url, minutes ago]
+        [CHAIN, 'r-old', '8400000000001', 'https://x.test/p/old/p1', 60],
+        [CHAIN, 'r-new', '8400000000002', 'https://x.test/p/new/p2', 5],
+        [CHAIN, 'r-short', '20575014', 'https://x.test/p/short/p3', 1],
+        [CHAIN, 'r-noean', null, 'https://x.test/p/noean/p4', 1],
+        [CHAIN, 'r-nourl', '8400000000005', null, 1],
+        [CHAIN, 'r-blank', '8400000000006', '', 1],
+        [OTHER_CHAIN, 'r-other', '8400000000007', 'https://x.test/p/o/p7', 1],
+      ];
+    const ids = rows.map((row) => row[1]);
+    try {
+      for (const [chain, externalId, ean, url, minutes] of rows) {
+        await one.dataSource.query(
+          `INSERT INTO "source_catalog_entries"
+             ("supermarketId", "externalId", "sourceKind", "name", "status",
+              "ean", "url", "lastSeenAt")
+           VALUES ($1, $2, 'OFFICIAL_API', $2, 'CANDIDATE', $3, $4, $5)`,
+          [
+            chain,
+            externalId,
+            ean,
+            url,
+            new Date(NOW.getTime() - minutes * 60_000),
+          ]
+        );
+      }
+      await one.dataSource.query(
+        `INSERT INTO "source_catalog_entries"
+           ("supermarketId", "externalId", "sourceKind", "name", "status",
+            "ean", "url", "lastSeenAt", "delistedAt")
+         VALUES ($1, 'r-delisted', 'OFFICIAL_API', 'r-delisted', 'CANDIDATE',
+                 '8400000000008', 'https://x.test/p/d/p8', $2, $2)`,
+        [CHAIN, NOW]
+      );
+      ids.push('r-delisted');
+
+      expect(await one.store.rememberedProducts(CHAIN, 50)).toEqual([
+        { externalId: 'r-new', url: 'https://x.test/p/new/p2' },
+        { externalId: 'r-old', url: 'https://x.test/p/old/p1' },
+      ]);
+      expect(await one.store.rememberedProducts(CHAIN, 1)).toEqual([
+        { externalId: 'r-new', url: 'https://x.test/p/new/p2' },
+      ]);
+    } finally {
+      await one.dataSource.query(
+        `DELETE FROM "source_catalog_entries"
+          WHERE "supermarketId" = ANY($1) AND "externalId" = ANY($2)`,
+        [[CHAIN, OTHER_CHAIN], ids]
+      );
+    }
+  });
 });

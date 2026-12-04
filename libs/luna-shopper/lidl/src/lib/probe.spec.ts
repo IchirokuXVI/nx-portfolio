@@ -1,7 +1,12 @@
+import productShortCode from './__fixtures__/product-short-code.json';
 import productTwoRegions from './__fixtures__/product-two-region-prices.json';
 import searchPage from './__fixtures__/search-page.json';
 import storePage from './__fixtures__/store-page.json';
-import { LIDL_PROBE_NO_GROCERY_NOTE, probeLidl } from './probe';
+import {
+  LIDL_PROBE_NO_GROCERY_NOTE,
+  probeLidl,
+  type LidlKnownProduct,
+} from './probe';
 
 /**
  * The LIDL probe against the committed fixtures and a fake fetch (plan 0219,
@@ -79,7 +84,7 @@ const byOffset =
 
 interface Routes {
   search?: (url: string) => Response;
-  product?: () => Response;
+  product?: (url: string) => Response;
   stores?: () => Response;
 }
 
@@ -103,7 +108,7 @@ function fakeFetch(routes: Routes = {}) {
       return (
         routes.product ??
         (() => new Response(productHtml(productTwoRegions), { status: 200 }))
-      )();
+      )(url);
     }
     if (url.includes('stores.example')) {
       return (routes.stores ?? json(storePage))();
@@ -113,13 +118,50 @@ function fakeFetch(routes: Routes = {}) {
   return { fetchImpl, calls };
 }
 
-const run = (fetchImpl: typeof fetch) =>
+const run = (
+  fetchImpl: typeof fetch,
+  knownProducts?: readonly LidlKnownProduct[]
+) =>
   probeLidl({
     userAgent: 'LunaShopperTest/1.0',
     storesUrl: 'https://stores.example/v2/stores',
     fetchImpl,
     sleepImpl: async () => undefined,
+    knownProducts,
   });
+
+/** The two region product: an EAN-13 and two region prices, so it passes. */
+const PASSING_ID = '11096990';
+/** A product with only LIDL's eight digit code in `eans`, and so no ean. */
+const SHORT_CODE_ID = '11029954';
+
+/** A remembered product, its path named after its id. */
+const known = (id: string, slug = 'producto'): LidlKnownProduct => ({
+  externalId: id,
+  path: `/p/${slug}/p${id}`,
+});
+
+/**
+ * Product pages by path: a fixture payload, or a status the page answers.
+ * A path not named here is a failure of the spec, not a 404.
+ */
+const productPages =
+  (pages: Record<string, unknown>) =>
+  (url: string): Response => {
+    const path = new URL(url).pathname;
+    if (!(path in pages)) {
+      throw new Error(`Unexpected product page ${path}`);
+    }
+    const page = pages[path];
+    return typeof page === 'number'
+      ? new Response('', { status: page })
+      : new Response(productHtml(page), { status: 200 });
+  };
+
+const productCalls = (calls: string[]) =>
+  calls
+    .filter((url) => url.includes('/p/'))
+    .map((url) => new URL(url).pathname);
 
 describe('probeLidl', () => {
   it('passes every step over the fixtures, in three requests', async () => {
@@ -379,5 +421,250 @@ describe('probeLidl', () => {
     expect(result.steps[2].problems).toEqual([
       '1 of 5 shops named no offer region',
     ]);
+  });
+  describe('the product stage', () => {
+    const names = (result: { steps: { name: string; ok: boolean }[] }) =>
+      result.steps.map((step) => [step.name, step.ok]);
+
+    it('reads one remembered product when it passes, in three requests', async () => {
+      const { fetchImpl, calls } = fakeFetch({
+        product: productPages({
+          [known(PASSING_ID).path]: productTwoRegions,
+        }),
+      });
+
+      const result = await run(fetchImpl, [
+        known(PASSING_ID),
+        known(SHORT_CODE_ID),
+      ]);
+
+      expect(names(result)).toEqual([
+        ['listing', true],
+        ['product', true],
+        ['shops', true],
+      ]);
+      expect(result.requests).toBe(3);
+      expect(productCalls(calls)).toEqual([known(PASSING_ID).path]);
+      expect(result.steps[1].sample).toEqual(
+        expect.objectContaining({
+          from: 'remembered',
+          id: PASSING_ID,
+          prices: 2,
+        })
+      );
+    });
+
+    it('reads a second remembered product when the first carried no ean', async () => {
+      const { fetchImpl, calls } = fakeFetch({
+        product: productPages({
+          [known(SHORT_CODE_ID).path]: productShortCode,
+          [known(PASSING_ID).path]: productTwoRegions,
+        }),
+      });
+
+      const result = await run(fetchImpl, [
+        known(SHORT_CODE_ID),
+        known(PASSING_ID),
+        known('11671605'),
+      ]);
+
+      expect(names(result)).toEqual([
+        ['listing', true],
+        ['product', true],
+        ['product 2', true],
+        ['shops', true],
+      ]);
+      // A person reading the history sees why the first did not pass.
+      expect(result.steps[1].sample).toEqual(
+        expect.objectContaining({
+          id: SHORT_CODE_ID,
+          ean: null,
+          shortCode: '40881959',
+        })
+      );
+      expect(productCalls(calls)).toEqual([
+        known(SHORT_CODE_ID).path,
+        known(PASSING_ID).path,
+      ]);
+    });
+
+    it('passes over a remembered product that is gone', async () => {
+      const { fetchImpl } = fakeFetch({
+        product: productPages({
+          '/p/gone/p1': 404,
+          '/p/gone/p2': 410,
+          // A page that answers, with no payload for the id asked for.
+          '/p/gone/p3': productTwoRegions,
+          [known(PASSING_ID).path]: productTwoRegions,
+        }),
+      });
+
+      const result = await run(fetchImpl, [
+        known('1', 'gone'),
+        known('2', 'gone'),
+        known('3', 'gone'),
+        known(PASSING_ID),
+      ]);
+
+      expect(names(result)).toEqual([
+        ['listing', true],
+        ['product', true],
+        ['product 2', true],
+        ['product 3', true],
+        ['product 4', true],
+        ['shops', true],
+      ]);
+      expect(result.steps[1].sample['note']).toBe(
+        'gone: answered 404, not checked'
+      );
+      expect(result.steps[2].sample['note']).toBe(
+        'gone: answered 410, not checked'
+      );
+      expect(result.steps[3].sample['note']).toBe(
+        'gone: no payload for this id, not checked'
+      );
+    });
+
+    it('fails when every remembered product that answered lacked an ean, and reads no shop', async () => {
+      const remembered = Array.from({ length: 9 }, () => known(SHORT_CODE_ID));
+      const { fetchImpl, calls } = fakeFetch({
+        product: productPages({
+          [known(SHORT_CODE_ID).path]: productShortCode,
+        }),
+      });
+
+      const result = await run(fetchImpl, remembered);
+
+      // Seven at most, each an ok step, then the one that judges them.
+      expect(names(result)).toEqual([
+        ['listing', true],
+        ['product', true],
+        ['product 2', true],
+        ['product 3', true],
+        ['product 4', true],
+        ['product 5', true],
+        ['product 6', true],
+        ['product 7', true],
+        ['products', false],
+      ]);
+      // No status and no exception: the harvester reads it as SHAPE_CHANGED.
+      expect(result.steps[8]).toEqual(
+        expect.objectContaining({
+          httpStatus: null,
+          error: null,
+          problems: ['none of 7 products read carried an ean'],
+        })
+      );
+      expect(result.failure).toBeUndefined();
+      expect(productCalls(calls)).toHaveLength(7);
+      expect(calls.some((url) => url.includes('stores.example'))).toBe(false);
+      // Products answered, so the listing is not read as a fallback.
+      expect(calls.filter((url) => url.includes('/q/api/search'))).toHaveLength(
+        1
+      );
+    });
+
+    it('falls back to the listing when every remembered product is gone', async () => {
+      const { fetchImpl, calls } = fakeFetch({
+        product: productPages({
+          '/p/gone/p1': 404,
+          '/p/gone/p2': 404,
+          [`/p/producto/p${PRODUCT_ID}`]: productTwoRegions,
+        }),
+      });
+
+      const result = await run(fetchImpl, [
+        known('1', 'gone'),
+        known('2', 'gone'),
+      ]);
+
+      expect(names(result)).toEqual([
+        ['listing', true],
+        ['product', true],
+        ['product 2', true],
+        ['product 3', true],
+        ['shops', true],
+      ]);
+      expect(result.steps[3].sample['from']).toBe('listing');
+      expect(productCalls(calls)[2]).toBe(`/p/producto/p${PRODUCT_ID}`);
+    });
+
+    it('reads the listing when no product is remembered', async () => {
+      const { fetchImpl, calls } = fakeFetch();
+
+      const result = await run(fetchImpl, []);
+
+      expect(names(result)).toEqual([
+        ['listing', true],
+        ['product', true],
+        ['shops', true],
+      ]);
+      expect(result.steps[1].sample['from']).toBe('listing');
+      expect(calls).toHaveLength(3);
+    });
+
+    it('stops at a 403 on a product with no later request', async () => {
+      const { fetchImpl, calls } = fakeFetch({
+        product: productPages({ [known(PASSING_ID).path]: 403 }),
+      });
+
+      const result = await run(fetchImpl, [
+        known(PASSING_ID),
+        known(SHORT_CODE_ID),
+      ]);
+
+      expect(names(result)).toEqual([
+        ['listing', true],
+        ['product', false],
+      ]);
+      expect(result.steps[1].httpStatus).toBe(403);
+      expect(calls).toHaveLength(2);
+    });
+
+    it('passes on the second grocery row when the first carries only a short code', async () => {
+      // The favorina case: the first priced grocery row names only LIDL's
+      // eight digit codes, and the next one carries an EAN-13.
+      const listing = index((items) => {
+        items[0].gridbox.data['productId'] = Number(SHORT_CODE_ID);
+        items[0].gridbox.data['canonicalPath'] =
+          `/p/favorina/p${SHORT_CODE_ID}`;
+        items[3].gridbox.data['productId'] = PRODUCT_ID;
+        items[3].gridbox.data['canonicalPath'] = `/p/producto/p${PRODUCT_ID}`;
+      });
+      const { fetchImpl, calls } = fakeFetch({
+        search: json(listing),
+        product: productPages({
+          [`/p/favorina/p${SHORT_CODE_ID}`]: productShortCode,
+          [`/p/producto/p${PRODUCT_ID}`]: productTwoRegions,
+        }),
+      });
+
+      const result = await run(fetchImpl);
+
+      expect(names(result)).toEqual([
+        ['listing', true],
+        ['product', true],
+        ['product 2', true],
+        ['shops', true],
+      ]);
+      expect(result.steps[1].sample['ean']).toBeNull();
+      expect(productCalls(calls)).toEqual([
+        `/p/favorina/p${SHORT_CODE_ID}`,
+        `/p/producto/p${PRODUCT_ID}`,
+      ]);
+    });
+
+    it('fails when every listing row read answered no payload', async () => {
+      const { fetchImpl } = fakeFetch({
+        product: () => new Response(productHtml([]), { status: 200 }),
+      });
+
+      const result = await run(fetchImpl);
+
+      expect(names(result).at(-1)).toEqual(['products', false]);
+      expect(result.steps.at(-1)?.problems).toEqual([
+        'none of 3 products read carried a payload',
+      ]);
+    });
   });
 });
