@@ -23,20 +23,16 @@ import {
   runWithRequestContext,
 } from '@portfolio/luna-shopper/platform';
 import { FakeAllowance } from '../allowance/allowance.fake';
+import { DEFAULT_ALLOWANCE, type AssistantConfig } from '../config/app-config';
+import { fakeJobs, type FakeJobsOptions } from '../provider/fake-jobs';
 import {
-  DEFAULT_ALLOWANCE,
-  DEFAULT_CLAUDE_MODEL,
-  DEFAULT_MODERATION_MODEL,
-  type AssistantConfig,
-} from '../config/app-config';
-import { FakeModelProvider } from '../provider/fake-model.provider';
+  FAKE_AUDIO_SECONDS,
+  FakeModelProvider,
+} from '../provider/fake-model.provider';
 import {
   ModelTurnRole,
   ProviderRateLimitedError,
-  type ModelProvider,
 } from '../provider/model-provider';
-import { NoHearing } from '../provider/no-hearing.provider';
-import { SplitModelProvider } from '../provider/split.provider';
 import {
   ANSWERED_WITHOUT_WORDS,
   AssistantService,
@@ -304,11 +300,11 @@ const CONFIG: AssistantConfig = {
   gatewayInternalUrl: 'http://gateway.invalid',
   anthropicApiKey: 'not-used-by-the-fake',
   anthropicBaseUrl: 'http://provider.invalid',
-  claudeEffort: 'low',
-  claudeThinking: 'adaptive',
-  model: DEFAULT_CLAUDE_MODEL,
+  claudeEffort: null,
+  claudeThinking: null,
+  modelChain: '',
   moderation: true,
-  moderationModel: DEFAULT_MODERATION_MODEL,
+  moderationModelChain: '',
   emergencyNumber: '112',
   logTurnText: true,
   transcriberUrl: 'http://transcriber.invalid',
@@ -328,9 +324,11 @@ const CONFIG: AssistantConfig = {
 };
 
 function build(
-  provider: ModelProvider,
+  provider: FakeModelProvider,
   api: RecordingApi,
-  overrides: Partial<AssistantConfig> = {}
+  overrides: Partial<AssistantConfig> = {},
+  /** Which jobs can serve and with which model (plan 0226, section 4). */
+  jobs: FakeJobsOptions = {}
 ): AssistantService {
   const config = { ...CONFIG, ...overrides };
   const configService = {
@@ -339,7 +337,7 @@ function build(
 
   return new AssistantService(
     configService,
-    provider,
+    fakeJobs(provider, jobs),
     new TurnContextFactory(api.asClient()),
     api.asClient(),
     new FakeAllowance().asClient()
@@ -2713,9 +2711,13 @@ describe('AssistantService', () => {
     it('answers not_configured rather than pretending', async () => {
       const api = new RecordingApi();
       const provider = new FakeModelProvider([]);
-      provider.configured = false;
 
-      const error = await build(provider, api)
+      const error = await build(
+        provider,
+        api,
+        {},
+        { turn: { available: false } }
+      )
         .turn(turnRequest('hola'))
         .catch((e) => e);
 
@@ -2980,8 +2982,12 @@ describe('AssistantService', () => {
         [FakeModelProvider.says('¡Hola!')],
         ['hola']
       );
-      provider.transcriptionSupported = false;
-      const service = build(provider, api);
+      const service = build(
+        provider,
+        api,
+        {},
+        { transcription: { available: false } }
+      );
 
       const error = await service.voice(voiceRequest(1024)).catch((e) => e);
 
@@ -3117,9 +3123,13 @@ describe('AssistantService', () => {
     it('answers not_configured with no key, before anything else', async () => {
       const api = new RecordingApi();
       const provider = new FakeModelProvider([], ['never reached']);
-      provider.configured = false;
 
-      const error = await build(provider, api)
+      const error = await build(
+        provider,
+        api,
+        {},
+        { turn: { available: false } }
+      )
         .voice(voiceRequest(1024))
         .catch((e) => e);
 
@@ -3258,8 +3268,12 @@ describe('AssistantService.transcribe', () => {
 
   it('answers not_configured where the deployment has no provider', async () => {
     const provider = new FakeModelProvider();
-    provider.configured = false;
-    const service = build(provider, new RecordingApi());
+    const service = build(
+      provider,
+      new RecordingApi(),
+      {},
+      { turn: { available: false } }
+    );
 
     // A statement about the server: nothing the caller changes makes it work, so
     // the voice comment settles as UNAVAILABLE rather than waiting for a
@@ -3279,8 +3293,12 @@ describe('AssistantService.transcribe', () => {
 
   it('answers not_configured where the provider cannot take audio', async () => {
     const provider = new FakeModelProvider();
-    provider.transcriptionSupported = false;
-    const service = build(provider, new RecordingApi());
+    const service = build(
+      provider,
+      new RecordingApi(),
+      {},
+      { transcription: { available: false } }
+    );
 
     // The distinction the field exists for: a provider that will never transcribe
     // says so in a field rather than by throwing, so the two are told apart at the
@@ -3389,18 +3407,20 @@ describe('AssistantService.transcribe', () => {
 });
 
 /**
- * A deployment with no transcriber (plan 0235, section 7): the module binds a
- * split whose hearing is {@link NoHearing}. Voice is off and says so the way it
- * always could, a 501 on both paths, while a typed turn still answers.
+ * A deployment with no transcriber (plan 0235, section 7): the transcription
+ * job has no usable entry (plan 0226, section 3.3). Voice is off and says so
+ * the way it always could, a 501 on both paths, while a typed turn still
+ * answers.
  */
 describe('a deployment with no transcriber', () => {
   const AUDIO = Buffer.from('not really audio').toString('base64');
 
   function deaf(turns: FakeModelProvider): AssistantService {
     return build(
-      new SplitModelProvider(turns, new NoHearing()),
+      turns,
       new RecordingApi(),
-      { transcriberUrl: '' }
+      { transcriberUrl: '' },
+      { transcription: { available: false } }
     );
   }
 
@@ -4652,5 +4672,205 @@ describe('the words of a turn in its record (k8s plan 0018, D3)', () => {
     expect(record?.['replied']).toBe('Hola, Ana.');
     expect(record).not.toHaveProperty('saidChars');
     expect(record).not.toHaveProperty('repliedChars');
+  });
+});
+
+/**
+ * The record names the job, the provider and the model, and what the turn
+ * cost (plan 0226, section 5).
+ */
+describe('what the record says about the models (plan 0226, section 5)', () => {
+  const AUDIO = Buffer.from('not really audio').toString('base64');
+
+  /** 2,100 in, 120 out and 4,300 cached: 313 micro dollars on Haiku. */
+  const TURN_USAGE = {
+    promptTokens: 2100,
+    responseTokens: 120,
+    totalTokens: 2220,
+    cachedPromptTokens: 4300,
+  };
+
+  /** A check that reports 610 in and 4 out: 63 micro dollars on Haiku. */
+  const CHECK = {
+    text: 'ok',
+    toolCalls: [],
+    usage: {
+      promptTokens: 610,
+      responseTokens: 4,
+      totalTokens: 614,
+      cachedPromptTokens: 0,
+    },
+  };
+
+  /** Every JSON record the service logged while `run` ran. */
+  async function recordsOf(
+    run: () => Promise<unknown>
+  ): Promise<Record<string, unknown>[]> {
+    const logged: string[] = [];
+    const spies = (['log', 'warn'] as const).map((level) =>
+      jest
+        .spyOn(Logger.prototype, level)
+        .mockImplementation((message: unknown) => {
+          logged.push(String(message));
+        })
+    );
+    try {
+      await run();
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+    return logged
+      .filter((entry) => entry.startsWith('{'))
+      .map((entry) => JSON.parse(entry) as Record<string, unknown>);
+  }
+
+  function eventOf(
+    records: Record<string, unknown>[],
+    event: string
+  ): Record<string, unknown> | undefined {
+    return records.find((entry) => entry['event'] === event);
+  }
+
+  it('names the turn job, the model that answered and the cost in micro dollars', async () => {
+    const provider = new FakeModelProvider([
+      { text: 'Hola.', toolCalls: [], usage: TURN_USAGE },
+    ]).willModerate(CHECK);
+
+    const records = await recordsOf(() =>
+      build(provider, new RecordingApi()).turn(turnRequest('hola'))
+    );
+
+    const record = eventOf(records, 'assistant.turn');
+    expect(record).toMatchObject({
+      job: 'turn',
+      provider: 'claude',
+      model: 'claude-haiku-5-5',
+      // The turn's call and the check: 313 + 63, an integer.
+      costMicroUsd: 313 + 63,
+      moderatedBy: { provider: 'claude', model: 'claude-haiku-5-5' },
+    });
+    expect(record).not.toHaveProperty('transcription');
+  });
+
+  it('names the model of the chain that served, and prices the turn at it', async () => {
+    const provider = new FakeModelProvider([
+      { text: 'Hola.', toolCalls: [], usage: TURN_USAGE },
+    ]).willModerate(CHECK);
+
+    const records = await recordsOf(() =>
+      build(
+        provider,
+        new RecordingApi(),
+        {},
+        { turn: { modelId: 'claude-sonnet-5-5' } }
+      ).turn(turnRequest('hola'))
+    );
+
+    // 4,200 + 860 + 1,200 on Sonnet, and the check still on Haiku.
+    expect(eventOf(records, 'assistant.turn')).toMatchObject({
+      model: 'claude-sonnet-5-5',
+      costMicroUsd: 6260 + 63,
+    });
+  });
+
+  it('writes a null cost when a call reported no usage', async () => {
+    // The fake's default verdict reports no usage, and neither does the reply.
+    const provider = new FakeModelProvider([FakeModelProvider.says('Hola.')]);
+
+    const records = await recordsOf(() =>
+      build(provider, new RecordingApi()).turn(turnRequest('hola'))
+    );
+
+    expect(eventOf(records, 'assistant.turn')?.['costMicroUsd']).toBeNull();
+  });
+
+  it('names the transcriber of a spoken turn beside its latency', async () => {
+    const provider = new FakeModelProvider(
+      [FakeModelProvider.says('Hecho.')],
+      ['añade leche']
+    );
+
+    const records = await recordsOf(() =>
+      build(provider, new RecordingApi()).voice(voiceRequest(1024))
+    );
+
+    const record = eventOf(records, 'assistant.turn');
+    expect(record?.['transcription']).toEqual({
+      provider: 'whisper',
+      model: 'whisper',
+    });
+    expect(
+      typeof (record?.['latencyMs'] as Record<string, unknown>)['transcription']
+    ).toBe('number');
+  });
+
+  it('names the transcriber of a spoken turn that heard nothing, and the turn model it never called', async () => {
+    const provider = new FakeModelProvider([], ['']);
+
+    const records = await recordsOf(() =>
+      build(provider, new RecordingApi()).voice(voiceRequest(1024))
+    );
+
+    expect(eventOf(records, 'assistant.turn')).toMatchObject({
+      job: 'turn',
+      provider: 'claude',
+      model: 'claude-haiku-5-5',
+      costMicroUsd: 0,
+      transcription: { provider: 'whisper', model: 'whisper' },
+    });
+  });
+
+  it('writes an assistant.transcription record for a voice comment, with no word of it', async () => {
+    const provider = new FakeModelProvider().willHear('Trae la grande');
+
+    const records = await recordsOf(() =>
+      build(provider, new RecordingApi(), { logTurnText: true }).transcribe({
+        userId: 'user-1',
+        audio: AUDIO,
+        mimeType: 'audio/webm',
+        locale: 'es',
+        purpose: 'comment',
+      })
+    );
+
+    const record = eventOf(records, 'assistant.transcription');
+    expect(record).toEqual({
+      event: 'assistant.transcription',
+      job: 'transcription',
+      provider: 'whisper',
+      model: 'whisper',
+      costMicroUsd: 0,
+      userId: 'user-1',
+      purpose: 'comment',
+      outcome: 'heard',
+      // The transcriber's measure, rounded up as the allowance counts it.
+      audioSeconds: Math.ceil(FAKE_AUDIO_SECONDS),
+      latencyMs: { total: expect.any(Number) },
+    });
+    // No turn ran, and nothing of the recording is logged, even with the
+    // words of a turn switched on.
+    expect(eventOf(records, 'assistant.turn')).toBeUndefined();
+    expect(JSON.stringify(records)).not.toContain('Trae la grande');
+  });
+
+  it('records a voice comment the transcriber could not hear as failed', async () => {
+    const provider = new FakeModelProvider().willHear(new Error('down'));
+
+    const records = await recordsOf(() =>
+      build(provider, new RecordingApi())
+        .transcribe({
+          userId: 'user-1',
+          audio: AUDIO,
+          mimeType: 'audio/webm',
+          locale: 'es',
+          purpose: 'comment',
+        })
+        .catch(() => undefined)
+    );
+
+    expect(eventOf(records, 'assistant.transcription')).toMatchObject({
+      outcome: 'failed',
+      purpose: 'comment',
+    });
   });
 });

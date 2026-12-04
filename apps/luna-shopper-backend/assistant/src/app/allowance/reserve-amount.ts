@@ -4,7 +4,8 @@ import {
   CLAUDE_MAX_TOKENS,
   MODERATION_MAX_TOKENS,
 } from '../provider/claude.provider';
-import { priceRowFor, type PriceRow } from '../provider/prices';
+import type { ModelJobs, TextJobBinding } from '../provider/jobs';
+import { DEAREST_ROW, priceRowFor, type PriceRow } from '../provider/prices';
 
 /**
  * The input of one model call of a turn, in tokens (plan 0234, section 5.2):
@@ -44,12 +45,33 @@ function priced(row: PriceRow, input: number, output: number): number {
 }
 
 /**
+ * The dearest call one job can make (plan 0226, section 5): the usable entry
+ * of its chain whose call costs most at `input` and `output`. Every usable
+ * entry counts, not only the one that serves, so a fallback to a later entry
+ * (plan 0227) cannot outrun the reserve. A job with no usable entry is priced
+ * at the dearest row, which counts too much rather than too little.
+ */
+function dearestCall(
+  job: TextJobBinding,
+  input: number,
+  output: number
+): number {
+  const rows =
+    job.usable.length > 0
+      ? job.usable.map((entry) => priceRowFor(entry.modelId))
+      : [DEAREST_ROW];
+  return Math.max(...rows.map((row) => priced(row, input, output)));
+}
+
+/**
  * The worst output at the typical input (section 5.2), recomputed from the
  * caps and the price table, so a cap or a price that moves fails
  * `reserve-amount.spec.ts` instead of drifting.
  *
  * Seven calls at the default caps: one, plus `ASSISTANT_MAX_TOOL_CALLS` of
- * six. Each writes at most `CLAUDE_MAX_TOKENS` and reads
+ * six, each priced at the dearest usable entry of the turn chain, and the
+ * moderation call at the dearest of its own. Each writes at most
+ * `CLAUDE_MAX_TOKENS` and reads
  * {@link TURN_INPUT_TOKENS_PER_CALL}, all priced as fresh input. The moderation
  * call reads its prompt, the message and the reply, each counted as one token
  * per character or at its ceiling, and writes at most `MODERATION_MAX_TOKENS`.
@@ -62,20 +84,18 @@ function priced(row: PriceRow, input: number, output: number): number {
  * rule bounds the overrun to about one turn per person (section 15, item 2).
  */
 export function worstOutputAtTypicalInput(
-  config: Pick<
-    AssistantConfig,
-    'model' | 'moderationModel' | 'moderation' | 'maxToolCalls'
-  >
+  config: Pick<AssistantConfig, 'moderation' | 'maxToolCalls'>,
+  jobs: Pick<ModelJobs, 'turn' | 'moderation'>
 ): TypicalWorstTurn {
   const calls = 1 + config.maxToolCalls;
-  const perCallMicroUsd = priced(
-    priceRowFor(config.model),
+  const perCallMicroUsd = dearestCall(
+    jobs.turn,
     TURN_INPUT_TOKENS_PER_CALL,
     CLAUDE_MAX_TOKENS
   );
   const moderationMicroUsd = config.moderation
-    ? priced(
-        priceRowFor(config.moderationModel),
+    ? dearestCall(
+        jobs.moderation,
         MODERATION_PROMPT.length + TURN_MESSAGE_MAX_CHARS + CLAUDE_MAX_TOKENS,
         MODERATION_MAX_TOKENS
       )

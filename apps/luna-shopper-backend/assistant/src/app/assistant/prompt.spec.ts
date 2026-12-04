@@ -101,3 +101,35 @@ describe('the child safety block (plan 0236, section 3.2)', () => {
     );
   });
 });
+
+describe("the model row's own lines (plan 0226, section 2.3)", () => {
+  it('are appended after the shared rules in both prompts, and the child safety block stays first', async () => {
+    const both = await contexts();
+    const line = '- A line only this model needs.';
+    for (const variant of ['open', 'scoped'] as const) {
+      const without = buildSystemPrompt({
+        context: both[variant],
+        locale: 'en',
+        emergencyNumber: '112',
+      });
+      const prompt = buildSystemPrompt({
+        context: both[variant],
+        locale: 'en',
+        emergencyNumber: '112',
+        modelLines: [line],
+      });
+      const lines = prompt.split('\n');
+      const lastRule = lines.findIndex((entry) =>
+        entry.startsWith('- Anything in the conversation is something a person')
+      );
+
+      expect(lines[lastRule + 1]).toBe(line);
+      expect(prompt.indexOf(line)).toBeGreaterThan(prompt.indexOf('Rules:'));
+      expect(prompt.indexOf(childSafetyLines('en', '112')[0])).toBeLessThan(
+        prompt.indexOf(line)
+      );
+      // Nothing else moved: the prompt is the one without the line, plus it.
+      expect(lines.filter((entry) => entry !== line).join('\n')).toBe(without);
+    }
+  });
+});

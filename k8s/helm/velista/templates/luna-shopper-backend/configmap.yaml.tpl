@@ -220,17 +220,21 @@ part of the render and would trip that very check.
   # for a call that never leaves the cluster, and would put a user's turn through
   # the edge twice.
   #
-  # Claude answers every turn (plan 0236). The model is a value rather than a
-  # literal, so changing it is an env edit and a restart. Empty model, effort
-  # and thinking mean the service's own defaults (Haiku, adaptive thinking,
-  # effort low), which the evaluation of 2026-10-22 chose. The transcriber
-  # below hears (plan 0235).
+  # ASSISTANT_MODEL is the turn job's chain (plan 0226, section 3): model ids
+  # in order of preference, comma separated, each `[provider:]model`. The first
+  # usable entry serves; a later one only serves once plan 0227 adds the
+  # fallback. Empty means the default chain, `claude-haiku-5-5` alone, with
+  # adaptive thinking and effort low, which the evaluation of 2026-10-22 chose.
+  # Changing it is an env edit and a restart. The transcriber below hears (plan
+  # 0235), and its job has no chain to write.
   GATEWAY_INTERNAL_URL: {{ $assistant.gatewayInternalUrl | default (printf "http://luna-shopper-backend-gateway.%s.svc.cluster.local" .Release.Namespace) | quote }}
   ASSISTANT_MODEL: {{ $assistant.model | default "" | quote }}
   ASSISTANT_CLAUDE_EFFORT: {{ $assistant.claudeEffort | default "" | quote }}
   ASSISTANT_CLAUDE_THINKING: {{ $assistant.claudeThinking | default "" | quote }}
-  # The safety check on each reply (plan 0236, section 4). Empty means the
-  # service's defaults: on, with Haiku, and 112 as the emergency number the
+  # The safety check on each reply (plan 0236, section 4).
+  # ASSISTANT_MODERATION_MODEL is the moderation job's chain, written the same
+  # way. Empty means the service's defaults: on, with Haiku, and 112 as the
+  # emergency number the
   # assistant names to a person in danger. YAML reads an unquoted on or off as a
   # boolean, so a boolean is written back as the word the service accepts:
   # without that, `moderation: off` would arrive empty and mean on.

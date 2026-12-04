@@ -1,24 +1,16 @@
 import type { ConfigService } from '@nestjs/config';
 import { AiTextProvider } from '@portfolio/luna-shopper/contracts';
-import {
-  DEFAULT_ALLOWANCE,
-  DEFAULT_CLAUDE_MODEL,
-  DEFAULT_MODERATION_MODEL,
-  type AssistantConfig,
-} from '../config/app-config';
+import { DEFAULT_ALLOWANCE, type AssistantConfig } from '../config/app-config';
 import { ClaudeProvider } from '../provider/claude.provider';
-import { NoHearing } from '../provider/no-hearing.provider';
-import { SplitModelProvider } from '../provider/split.provider';
-import { WhisperProvider } from '../provider/whisper.provider';
-import { buildModelProvider } from './assistant.module';
+import { resolveJobs } from '../provider/jobs';
+import { WhisperTranscriber } from '../provider/whisper.transcriber';
 import { AssistantService } from './assistant.service';
 
 /**
  * What the assistant says it can do (plan 0231, section 3), with and without
- * its key and with and without a transcriber (plan 0235). Claude is the only
- * text provider since plan 0236. The providers come from the module's own
- * factory, so the answer is computed from the same objects that decide the
- * 501s.
+ * its key and with and without a transcriber (plan 0235). The jobs come from
+ * `resolveJobs`, as the module builds them (plan 0226, section 4), so the
+ * answer is computed from the same bindings that decide the 501s.
  */
 
 const BASE: AssistantConfig = {
@@ -28,11 +20,11 @@ const BASE: AssistantConfig = {
   gatewayInternalUrl: 'http://gateway.invalid',
   anthropicApiKey: '',
   anthropicBaseUrl: 'http://provider.invalid',
-  claudeEffort: 'low',
-  claudeThinking: 'adaptive',
-  model: DEFAULT_CLAUDE_MODEL,
+  claudeEffort: null,
+  claudeThinking: null,
+  modelChain: '',
   moderation: true,
-  moderationModel: DEFAULT_MODERATION_MODEL,
+  moderationModelChain: '',
   emergencyNumber: '112',
   logTurnText: true,
   transcriberUrl: '',
@@ -53,55 +45,46 @@ const BASE: AssistantConfig = {
 
 const TRANSCRIBER = 'http://luna-shopper-backend-transcriber:3007';
 
-function configOf(overrides: Partial<AssistantConfig>): ConfigService {
-  const config = { ...BASE, ...overrides };
-  return {
-    getOrThrow: () => config,
-  } as unknown as ConfigService;
+const SILENT = { log: () => undefined, warn: () => undefined };
+
+/** The jobs, resolved exactly as the module's factory resolves them. */
+function jobsOf(overrides: Partial<AssistantConfig>) {
+  return resolveJobs({ ...BASE, ...overrides }, SILENT);
 }
 
 function capabilitiesOf(overrides: Partial<AssistantConfig>) {
-  const configService = configOf(overrides);
+  const config = { ...BASE, ...overrides };
   return new AssistantService(
-    configService,
-    buildModelProvider(configService),
+    { getOrThrow: () => config } as unknown as ConfigService,
+    resolveJobs(config, SILENT),
     {} as never,
     {} as never,
     {} as never
   ).capabilities();
 }
 
-describe('buildModelProvider (plan 0236, section 2)', () => {
-  /** The two halves of the split, read the way the module wired them. */
-  function halves(overrides: Partial<AssistantConfig>) {
-    const provider = buildModelProvider(configOf(overrides));
-    const split = provider as unknown as {
-      turns: unknown;
-      hearing: unknown;
-    };
-    return { provider, turns: split.turns, hearing: split.hearing };
-  }
-
-  it('is always a split whose text half is Claude', () => {
+describe('resolveJobs, as the module wires it (plan 0226, section 4)', () => {
+  it('answers every turn with Claude whenever its key is set', () => {
     for (const overrides of [
-      {},
       { anthropicApiKey: 'a' },
-      { transcriberUrl: TRANSCRIBER },
+      { anthropicApiKey: 'a', transcriberUrl: TRANSCRIBER },
     ]) {
-      const { provider, turns } = halves(overrides);
-      expect(provider).toBeInstanceOf(SplitModelProvider);
-      expect(turns).toBeInstanceOf(ClaudeProvider);
+      const { turn, moderation } = jobsOf(overrides);
+      expect(turn.entry?.instance).toBeInstanceOf(ClaudeProvider);
+      expect(moderation.entry?.instance).toBeInstanceOf(ClaudeProvider);
     }
   });
 
-  it('hears with NoHearing when no transcriber runs', () => {
-    expect(halves({ anthropicApiKey: 'a' }).hearing).toBeInstanceOf(NoHearing);
+  it('hears with nothing when no transcriber runs', () => {
+    expect(jobsOf({ anthropicApiKey: 'a' }).transcription.available).toBe(
+      false
+    );
   });
 
   it('hears with the transcriber when one runs', () => {
-    expect(halves({ transcriberUrl: TRANSCRIBER }).hearing).toBeInstanceOf(
-      WhisperProvider
-    );
+    expect(
+      jobsOf({ transcriberUrl: TRANSCRIBER }).transcription.entry?.instance
+    ).toBeInstanceOf(WhisperTranscriber);
   });
 });
 

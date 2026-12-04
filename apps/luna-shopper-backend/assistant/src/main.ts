@@ -13,6 +13,7 @@ import { Logger } from 'nestjs-pino';
 import { worstOutputAtTypicalInput } from './app/allowance/reserve-amount';
 import { AppModule } from './app/app.module';
 import type { AssistantConfig } from './app/config/app-config';
+import { MODEL_JOBS, type ModelJobs } from './app/provider/jobs';
 import { hasPriceRow } from './app/provider/prices';
 
 /**
@@ -65,23 +66,11 @@ async function bootstrap() {
   logger.log(
     `luna-shopper-backend-assistant bound to NATS; health on http://localhost:${config.port}/health/live`
   );
-  // Claude answers every turn (plan 0236, section 1), so its key is the one
-  // that decides whether there is an assistant at all.
-  if (config.anthropicApiKey.length === 0) {
-    logger.warn(
-      'ANTHROPIC_API_KEY is empty: the service is up and healthy, and every turn ' +
-        'answers 501 not_configured. This is a supported deployment (plan 0026).'
-    );
-  }
-  // Voice is one value (plan 0235, section 9): the chart writes TRANSCRIBER_URL
-  // exactly where it runs the transcriber, and no model provider hears.
-  if (config.transcriberUrl.length === 0) {
-    logger.warn(
-      'TRANSCRIBER_URL is empty: the assistant answers and cannot hear. The ' +
-        'voice route answers 501 and a voice comment settles UNAVAILABLE, which ' +
-        'is a supported deployment (plan 0235, section 7).'
-    );
-  }
+  // Which model serves each job, and every chain entry skipped with its
+  // reason, are logged by resolveJobs when the module builds the bindings
+  // (plan 0226, section 3.3). An unavailable job is a supported deployment
+  // (plan 0026): the pod is up and healthy and that route answers 501.
+  const jobs = app.get<ModelJobs>(MODEL_JOBS);
   // Off is for a deployment no minor uses (plan 0236, section 4.3), and it is
   // said at boot so nobody runs it that way by accident.
   if (!config.moderation) {
@@ -90,36 +79,31 @@ async function bootstrap() {
         'Run it on wherever a minor may use the app (plan 0236, section 4).'
     );
   }
-  // The allowance prices every reply (plan 0234, section 2.2). A model with no
-  // row of its own is priced at the dearest row, which counts too much rather
-  // than too little, and is named here.
-  for (const model of new Set([config.model, config.moderationModel])) {
-    if (!hasPriceRow(model)) {
-      logger.warn(
-        `${model} has no row in the assistant's price table: every reply it ` +
-          'writes is priced at the dearest row (plan 0234, section 2.2).'
-      );
+  // The allowance prices every reply (plan 0234, section 2.2). A usable
+  // entry with no row of its own (a `provider:model` entry) is priced at the
+  // dearest row, which counts too much rather than too little, and is named
+  // here.
+  for (const binding of Object.values(jobs) as ModelJobs[keyof ModelJobs][]) {
+    for (const entry of binding.usable) {
+      if (!hasPriceRow(entry.modelId)) {
+        logger.warn(
+          `${binding.job}: ${entry.modelId} has no row in the assistant's ` +
+            'price table, so every reply it writes is priced at the dearest ' +
+            'row (plan 0234, section 2.2).'
+        );
+      }
     }
   }
   // A reserve below the worst output at the typical input lets an ordinary
   // long turn run past a person's limit before the settle charges it in full
   // (plan 0234, section 5.2).
-  const worst = worstOutputAtTypicalInput(config);
+  const worst = worstOutputAtTypicalInput(config, jobs);
   if (worst.totalMicroUsd > config.allowance.turnReserveMicroUsd) {
     logger.warn(
       `ASSISTANT_TURN_RESERVE_MICRO_USD is ${config.allowance.turnReserveMicroUsd}, ` +
         `below the worst output at the typical input, ${worst.totalMicroUsd} ` +
-        `micro dollars on ${config.model} (plan 0234, section 5.2).`
-    );
-  }
-  // A slot or deployment configured before plan 0236 can keep an ASSISTANT_MODEL
-  // that names another vendor's model, and the Messages API fails every turn
-  // with it.
-  if (!config.model.startsWith('claude-')) {
-    logger.warn(
-      `ASSISTANT_MODEL is ${config.model}, which is not a Claude model: every ` +
-        'turn will fail. Blank ASSISTANT_MODEL to use the default (plan 0236, ' +
-        'section 1).'
+        'micro dollars at the dearest usable entry of the turn chain (plan ' +
+        '0234, section 5.2; plan 0226, section 5).'
     );
   }
 }

@@ -62,6 +62,16 @@ export class TurnMeter {
       : this.knownMicroUsd;
   }
 
+  /**
+   * What the calls so far cost, for the record (plan 0226, section 5): the sum
+   * of each reply at the model that answered it and each failed call's worst
+   * case, or `null` when any call's cost is unknown. The same number the
+   * settle charges, before it is raised to the reservation.
+   */
+  get costMicroUsd(): number | null {
+    return this.unknown ? null : this.knownMicroUsd;
+  }
+
   tokens(): {
     promptTokens: number;
     responseTokens: number;

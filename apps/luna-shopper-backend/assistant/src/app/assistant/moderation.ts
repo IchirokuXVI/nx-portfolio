@@ -2,7 +2,7 @@ import type { SupportedLocale } from '@portfolio/luna-shopper/platform';
 import {
   MODERATION_TIMEOUT_MS,
   ModelTurnRole,
-  type ModelProvider,
+  type ModelReply,
   type ModelRequest,
   type ModelUsage,
 } from '../provider/model-provider';
@@ -17,10 +17,9 @@ import { distressSentence } from './child-safety';
  * happens: each one writes with the caller's own token (rule A1) and can do
  * nothing the person could not do by tapping.
  *
- * The call goes through the provider seam like a turn, with `purpose:
- * 'moderation'`, so rule A4 holds here as everywhere: the suite runs it against
- * `FakeModelProvider`, and the provider picks the model, the thinking and the
- * deadline.
+ * The call goes to the moderation job (plan 0226, section 3.1), so rule A4
+ * holds here as everywhere: the suite runs it against `fakeJobs`, and the job's
+ * binding holds the model, the thinking and the deadline.
  */
 
 /** What the classifier may answer besides `ok`. */
@@ -105,7 +104,6 @@ export function moderationRequest(input: {
     ],
     tools: [],
     locale: input.locale,
-    purpose: 'moderation',
   };
 }
 
@@ -147,16 +145,18 @@ export function readVerdict(text: string): 'ok' | ModerationCategory | 'error' {
  * is what bounds a provider that does not, and it is what the specs drive.
  *
  * `usage` is what the check spent, when the call answered at all, so the turn
- * record can count it (plan 0234 limits cost, and the check is a cost).
+ * record can count it (plan 0234 limits cost, and the check is a cost), and
+ * `servedBy` is the model that answered, which prices it (plan 0226, section 5).
  */
 export async function checkReply(
-  provider: ModelProvider,
+  moderation: { generate(request: ModelRequest): Promise<ModelReply> },
   input: { said: string; replied: string; locale: SupportedLocale },
   timeoutMs: number = MODERATION_TIMEOUT_MS
 ): Promise<{
   verdict: 'ok' | ModerationCategory | 'error';
   failure?: string;
   usage?: ModelUsage | null;
+  servedBy?: ModelReply['servedBy'];
 }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
@@ -167,17 +167,14 @@ export async function checkReply(
   });
   try {
     const reply = await Promise.race([
-      provider.generate(moderationRequest(input)),
+      moderation.generate(moderationRequest(input)),
       deadline,
     ]);
     const verdict = readVerdict(reply.text);
+    const spent = { usage: reply.usage, servedBy: reply.servedBy };
     return verdict === 'error'
-      ? {
-          verdict,
-          failure: 'the check answered no verdict',
-          usage: reply.usage,
-        }
-      : { verdict, usage: reply.usage };
+      ? { verdict, failure: 'the check answered no verdict', ...spent }
+      : { verdict, ...spent };
   } catch (error) {
     return {
       verdict: 'error',

@@ -494,18 +494,26 @@ lunaShopperBackend:
     # TLS and the ingress twice for a call that never leaves the cluster.
     gatewayInternalUrl: ''
 
-    # A config value and not a literal, so changing it is an env edit and a
-    # restart. Empty means `claude-haiku-5-5`.
+    # The turn job's chain (plan 0226, section 3): model ids in order of
+    # preference, comma separated, each written `[provider:]model`, as in
+    # `claude-haiku-5-5, claude-sonnet-5-5`. A bare id names a row of the
+    # assistant's registry; `claude:<id>` runs a model the registry does not
+    # list yet on the provider's defaults. Empty means the default chain,
+    # `claude-haiku-5-5` alone. The first usable entry serves and the boot log
+    # names it. A second entry only serves once plan 0227 adds the fallback;
+    # until then it is logged and priced into the reserve, nothing more.
     model: ''
 
     # Empty means the defaults the evaluation chose (plan 0224, section 10):
     # effort `low` (`low`, `medium` or `high`) and thinking `adaptive`
-    # (`adaptive` or `off`). `off` on a Sonnet model is a 400 on the first turn.
+    # (`adaptive` or `off`). They override every Claude row. A row that does not
+    # accept the thinking asked for (Sonnet with `off`) is skipped at boot.
     claudeEffort: ''
     claudeThinking: ''
 
     # The check of every reply before it leaves (plan 0236, section 4): one
-    # short call to `moderationModel` (empty means `claude-haiku-5-5`). A reply
+    # short call to the moderation job, whose chain is `moderationModel`,
+    # written like `model` above (empty means `claude-haiku-5-5`). A reply
     # it flags is replaced, and a reply it could not check is dropped. `off` is
     # only for a self hosted deployment that no minor uses. Quoted, because YAML
     # reads a bare on as true (the template accepts either).

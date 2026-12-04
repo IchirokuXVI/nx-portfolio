@@ -1,10 +1,9 @@
-import {
-  DEFAULT_ALLOWANCE,
-  DEFAULT_CLAUDE_MODEL,
-  DEFAULT_MODERATION_MODEL,
-} from '../config/app-config';
+import { DEFAULT_ALLOWANCE } from '../config/app-config';
 import { CLAUDE_MAX_TOKENS } from '../provider/claude.provider';
-import { priceRowFor } from '../provider/prices';
+import { fakeJobs } from '../provider/fake-jobs';
+import { FakeModelProvider } from '../provider/fake-model.provider';
+import { textBinding, type ModelJobs } from '../provider/jobs';
+import { DEAREST_ROW, priceRowFor } from '../provider/prices';
 import {
   TURN_INPUT_TOKENS_PER_CALL,
   worstOutputAtTypicalInput,
@@ -20,12 +19,27 @@ import {
  * measured average, and the settle charges what a turn really cost.
  */
 const shipped = {
-  model: DEFAULT_CLAUDE_MODEL,
-  moderationModel: DEFAULT_MODERATION_MODEL,
   moderation: true,
   // ASSISTANT_MAX_TOOL_CALLS, as app-config defaults it.
   maxToolCalls: 6,
 };
+
+/** The shipped chains: Haiku alone for the turn and for the check. */
+const shippedJobs = fakeJobs(new FakeModelProvider());
+
+/** The jobs with the turn on `modelIds`, in chain order, all usable. */
+function turnOn(...modelIds: string[]): ModelJobs {
+  const fake = new FakeModelProvider();
+  return {
+    ...shippedJobs,
+    turn: textBinding(
+      'turn',
+      modelIds.flatMap(
+        (modelId) => fakeJobs(fake, { turn: { modelId } }).turn.usable
+      )
+    ),
+  };
+}
 
 /**
  * Informational, asserted only to be finite: the same turn when call `k`
@@ -36,8 +50,8 @@ const shipped = {
  * (section 15, item 2).
  */
 function withGrowingInput(): number {
-  const worst = worstOutputAtTypicalInput(shipped);
-  const row = priceRowFor(shipped.model);
+  const worst = worstOutputAtTypicalInput(shipped, shippedJobs);
+  const row = priceRowFor('claude-haiku-5-5');
   let input = 0;
   for (let k = 0; k < worst.calls; k += 1) {
     input += TURN_INPUT_TOKENS_PER_CALL + k * CLAUDE_MAX_TOKENS;
@@ -53,7 +67,7 @@ function withGrowingInput(): number {
 
 describe('the worst output at the typical input', () => {
   it('fits the default turn reserve', () => {
-    const worst = worstOutputAtTypicalInput(shipped);
+    const worst = worstOutputAtTypicalInput(shipped, shippedJobs);
 
     expect(worst.calls).toBe(7);
     // 6,400 input at $0.10 and 4,096 output at $0.50 per million.
@@ -76,21 +90,57 @@ describe('the worst output at the typical input', () => {
 
   it('counts the moderation call only when it runs', () => {
     expect(
-      worstOutputAtTypicalInput(shipped).moderationMicroUsd
+      worstOutputAtTypicalInput(shipped, shippedJobs).moderationMicroUsd
     ).toBeGreaterThan(0);
     expect(
-      worstOutputAtTypicalInput({ ...shipped, moderation: false })
+      worstOutputAtTypicalInput({ ...shipped, moderation: false }, shippedJobs)
         .moderationMicroUsd
     ).toBe(0);
   });
 
   it('grows with the caps and the model, so a move shows here', () => {
     expect(
-      worstOutputAtTypicalInput({ ...shipped, maxToolCalls: 8 }).totalMicroUsd
-    ).toBeGreaterThan(DEFAULT_ALLOWANCE.turnReserveMicroUsd);
-    expect(
-      worstOutputAtTypicalInput({ ...shipped, model: 'claude-sonnet-5-5' })
+      worstOutputAtTypicalInput({ ...shipped, maxToolCalls: 8 }, shippedJobs)
         .totalMicroUsd
     ).toBeGreaterThan(DEFAULT_ALLOWANCE.turnReserveMicroUsd);
+    expect(
+      worstOutputAtTypicalInput(shipped, turnOn('claude-sonnet-5-5'))
+        .totalMicroUsd
+    ).toBeGreaterThan(DEFAULT_ALLOWANCE.turnReserveMicroUsd);
+  });
+});
+
+describe('the chain a call is priced at (plan 0226, section 5)', () => {
+  it('prices a turn at the dearest usable entry, wherever it sits in the chain', () => {
+    const sonnetFirst = worstOutputAtTypicalInput(
+      shipped,
+      turnOn('claude-sonnet-5-5')
+    );
+    const sonnetSecond = worstOutputAtTypicalInput(
+      shipped,
+      turnOn('claude-haiku-5-5', 'claude-sonnet-5-5')
+    );
+
+    expect(sonnetSecond.perCallMicroUsd).toBe(sonnetFirst.perCallMicroUsd);
+    expect(sonnetSecond.perCallMicroUsd).toBeGreaterThan(
+      worstOutputAtTypicalInput(shipped, shippedJobs).perCallMicroUsd
+    );
+  });
+
+  it('prices a job with no usable entry at the dearest row', () => {
+    const none = fakeJobs(new FakeModelProvider(), {
+      turn: { available: false },
+      moderation: { available: false },
+    });
+    const worst = worstOutputAtTypicalInput(shipped, none);
+    const dearest = worstOutputAtTypicalInput(
+      shipped,
+      turnOn(DEAREST_ROW.model)
+    );
+
+    expect(worst.perCallMicroUsd).toBe(dearest.perCallMicroUsd);
+    expect(worst.moderationMicroUsd).toBeGreaterThan(
+      worstOutputAtTypicalInput(shipped, shippedJobs).moderationMicroUsd
+    );
   });
 });
