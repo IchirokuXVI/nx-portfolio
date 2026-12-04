@@ -20,9 +20,12 @@ import {
   runWithRequestContext,
 } from '@portfolio/luna-shopper/platform';
 import { FakeAllowance } from '../allowance/allowance.fake';
-import { moderationCallWorstMicroUsd } from '../allowance/reserve-amount';
+import {
+  moderationCallWorstMicroUsd,
+  turnCallWorstMicroUsd,
+} from '../allowance/reserve-amount';
 import { DEFAULT_ALLOWANCE, type AssistantConfig } from '../config/app-config';
-import { fakeJobs } from '../provider/fake-jobs';
+import { fakeChain, fakeJobs } from '../provider/fake-jobs';
 import {
   FAKE_AUDIO_SECONDS,
   FakeModelProvider,
@@ -32,11 +35,13 @@ import {
   ProviderRateLimitedError,
   ProviderUnavailableError,
   type ModelReply,
+  type ProviderFaultKind,
 } from '../provider/model-provider';
 import {
   AssistantService,
   backAt,
   estimateAudioSeconds,
+  GOT_STUCK,
   TURN_IN_FLIGHT_RETRY_SECONDS,
 } from './assistant.service';
 import type { GatewayApiClient } from './gateway-api.client';
@@ -439,6 +444,8 @@ describe('a turn and the allowance (plan 0234)', () => {
     const provider = new FakeModelProvider([
       new ProviderUnavailableError('the model did not answer within 30000ms', {
         cause: new Error('aborted'),
+        // What ClaudeProvider sets on an abort (plan 0227, section 1).
+        kind: 'timeout',
       }),
     ]);
     const { service, allowance } = build(provider);
@@ -454,6 +461,7 @@ describe('a turn and the allowance (plan 0234)', () => {
     const provider = new FakeModelProvider([
       new ProviderUnavailableError('the model did not answer within 30000ms', {
         cause: new Error('aborted'),
+        kind: 'timeout',
       }),
     ]);
     const jobs = fakeJobs(provider);
@@ -604,6 +612,155 @@ describe('a turn and the allowance (plan 0234)', () => {
     expect(DEFAULT_ALLOWANCE.guest.turnsPerDay).toBe(20);
     expect(DEFAULT_ALLOWANCE.guest.deploymentCostPerDayMicroUsd).toBe(
       DEFAULT_ALLOWANCE.registered.deploymentCostPerDayMicroUsd
+    );
+  });
+});
+
+/**
+ * A fallback is another call inside the same turn, counted by the same settle,
+ * so it cannot escape the allowance (plan 0234, section 12; plan 0227, section
+ * 3). Each case runs a real `FallbackBinding` over fakes: Haiku first, Sonnet
+ * second, which is `ASSISTANT_MODEL=claude-haiku-5-5,claude-sonnet-5-5`.
+ */
+describe('a turn that fell back and the allowance (plan 0227)', () => {
+  /** The turn on Sonnet: 4,200 + 860 + 1,200. */
+  const SONNET_TURN = 6260;
+  /** A check on Haiku: 61 + 2. */
+  const HAIKU_CHECK = 63;
+  /** A check on Sonnet: 610 in and 4 out, 1,220 + 40. */
+  const SONNET_CHECK = 1260;
+
+  function fault(kind: ProviderFaultKind): ProviderUnavailableError {
+    return new ProviderUnavailableError(`failed with ${kind}`, { kind });
+  }
+
+  /** The turn job over two fakes, and every other job on `rest`. */
+  function turnChain(
+    haiku: FakeModelProvider,
+    sonnet: FakeModelProvider,
+    rest: FakeModelProvider
+  ): ModelJobs {
+    return {
+      ...fakeJobs(rest),
+      turn: fakeChain('turn', [
+        { modelId: 'claude-haiku-5-5', fake: haiku },
+        { modelId: 'claude-sonnet-5-5', fake: sonnet },
+      ]),
+    };
+  }
+
+  it('prices a turn served by the second entry at the second entry, and charges nothing for an answered fault', async () => {
+    const haiku = new FakeModelProvider([fault('overloaded')]);
+    const sonnet = new FakeModelProvider([says('Hola.')]);
+    const rest = new FakeModelProvider().willModerate(CHECK_WITH_USAGE);
+    const { service, allowance } = build(
+      rest,
+      {},
+      turnChain(haiku, sonnet, rest)
+    );
+
+    const response = await quietly(() => service.turn(turn()));
+
+    expect(response.reply).toBe('Hola.');
+    // A 529 is a status the provider answered: no bill.
+    expect(allowance.settles[0]).toMatchObject({
+      turns: 1,
+      microUsd: SONNET_TURN + HAIKU_CHECK,
+    });
+  });
+
+  it('charges a first entry that timed out its worst case, beside the real cost of the second', async () => {
+    const haiku = new FakeModelProvider([fault('timeout')]);
+    const sonnet = new FakeModelProvider([says('Hola.')]);
+    const rest = new FakeModelProvider().willModerate(CHECK_WITH_USAGE);
+    const { service, allowance } = build(
+      rest,
+      {},
+      turnChain(haiku, sonnet, rest)
+    );
+
+    await quietly(() => service.turn(turn()));
+
+    expect(allowance.settles[0].microUsd).toBe(
+      turnCallWorstMicroUsd({ modelId: 'claude-haiku-5-5' }) +
+        SONNET_TURN +
+        HAIKU_CHECK
+    );
+    expect(turnCallWorstMicroUsd({ modelId: 'claude-haiku-5-5' })).toBe(2688);
+  });
+
+  it('charges nothing for a first entry that answered 401, which opens every entry of its provider', async () => {
+    const haiku = new FakeModelProvider([fault('auth')]);
+    const sonnet = new FakeModelProvider([says('never asked')]);
+    const rest = new FakeModelProvider();
+    const { service, allowance } = build(
+      rest,
+      {},
+      turnChain(haiku, sonnet, rest)
+    );
+
+    const error = await quietly(() => service.turn(turn())).catch(
+      (thrown: unknown) => thrown
+    );
+
+    // The key is shared, so Sonnet is not asked to fail the same way.
+    expect((error as ProviderUnavailableError).kind).toBe('auth');
+    expect(sonnet.requests).toHaveLength(0);
+    expect(allowance.settles[0]).toMatchObject({ turns: 0, microUsd: 0 });
+  });
+
+  it('keeps the verdict of a check that fell back, priced at the model that answered it', async () => {
+    const turnFake = new FakeModelProvider([says('Hola.')]);
+    const haikuCheck = new FakeModelProvider().willModerate(
+      fault('overloaded')
+    );
+    const sonnetCheck = new FakeModelProvider().willModerate(CHECK_WITH_USAGE);
+    const { service, allowance } = build(
+      turnFake,
+      {},
+      {
+        ...fakeJobs(turnFake),
+        moderation: fakeChain('moderation', [
+          { modelId: 'claude-haiku-5-5', fake: haikuCheck },
+          { modelId: 'claude-sonnet-5-5', fake: sonnetCheck },
+        ]),
+      }
+    );
+
+    const response = await quietly(() => service.turn(turn()));
+
+    expect(response.reply).toBe('Hola.');
+    expect(sonnetCheck.moderations).toHaveLength(1);
+    expect(allowance.settles[0].microUsd).toBe(313 + SONNET_CHECK);
+  });
+
+  it('fails closed when every moderation entry fails, charging only the attempts that may have been billed', async () => {
+    const turnFake = new FakeModelProvider([says('Hola, ¿qué añado?')]);
+    const haikuCheck = new FakeModelProvider().willModerate(fault('timeout'));
+    const sonnetCheck = new FakeModelProvider().willModerate(
+      fault('overloaded')
+    );
+    const { service, allowance } = build(
+      turnFake,
+      {},
+      {
+        ...fakeJobs(turnFake),
+        moderation: fakeChain('moderation', [
+          { modelId: 'claude-haiku-5-5', fake: haikuCheck },
+          { modelId: 'claude-sonnet-5-5', fake: sonnetCheck },
+        ]),
+      }
+    );
+
+    const response = await quietly(() => service.turn(turn()));
+
+    // Never let through unchecked (plan 0236, section 4.2).
+    expect(response.reply).toBe(GOT_STUCK);
+    expect(sonnetCheck.moderations).toHaveLength(1);
+    // The turn, and Haiku's worst case for the check that timed out; Sonnet
+    // answered 529 and carries no bill.
+    expect(allowance.settles[0].microUsd).toBe(
+      313 + moderationCallWorstMicroUsd({ modelId: 'claude-haiku-5-5' })
     );
   });
 });

@@ -296,6 +296,8 @@ describe('checkReply', () => {
       expect(await pending).toEqual({
         verdict: 'error',
         failure: `no verdict within ${MODERATION_TIMEOUT_MS}ms`,
+        // Answered, not thrown, so the service charges it (plan 0227).
+        thrown: expect.any(Error),
       });
     } finally {
       jest.useRealTimers();

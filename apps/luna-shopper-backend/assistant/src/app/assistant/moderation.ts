@@ -147,6 +147,10 @@ export function readVerdict(text: string): 'ok' | ModerationCategory | 'error' {
  * `usage` is what the check spent, when the call answered at all, so the turn
  * record can count it (plan 0234 limits cost, and the check is a cost), and
  * `servedBy` is the model that answered, which prices it (plan 0226, section 5).
+ * `fellBackFrom` is the entries that did not answer before it (plan 0227,
+ * section 3). A check that threw answers what it threw in `thrown`, so the
+ * service charges its attempts by the same path as a turn's call, and still
+ * never sees it thrown.
  */
 export async function checkReply(
   moderation: { generate(request: ModelRequest): Promise<ModelReply> },
@@ -157,6 +161,8 @@ export async function checkReply(
   failure?: string;
   usage?: ModelUsage | null;
   servedBy?: ModelReply['servedBy'];
+  fellBackFrom?: ModelReply['fellBackFrom'];
+  thrown?: unknown;
 }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
@@ -171,7 +177,11 @@ export async function checkReply(
       deadline,
     ]);
     const verdict = readVerdict(reply.text);
-    const spent = { usage: reply.usage, servedBy: reply.servedBy };
+    const spent = {
+      usage: reply.usage,
+      servedBy: reply.servedBy,
+      ...(reply.fellBackFrom ? { fellBackFrom: reply.fellBackFrom } : {}),
+    };
     return verdict === 'error'
       ? { verdict, failure: 'the check answered no verdict', ...spent }
       : { verdict, ...spent };
@@ -179,6 +189,7 @@ export async function checkReply(
     return {
       verdict: 'error',
       failure: error instanceof Error ? error.message : String(error),
+      thrown: error,
     };
   } finally {
     clearTimeout(timer);
