@@ -1452,8 +1452,8 @@ export interface BasketSettleRequest {
   /**
    * On a `NOT_AVAILABLE` only: the units the person saw bought on the row, to say
    * they had none on a row they bought (backend `0282`). The server takes the buy
-   * back and writes the close in one write, or answers `stale_quantity` when the
-   * number moved and `basket_row_bought_by_other` when somebody else bought some.
+   * back and writes the close in one write, whoever made the buy, or answers
+   * `stale_quantity` when the number moved.
    */
   readonly bought?: number;
   /**

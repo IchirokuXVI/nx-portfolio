@@ -133,13 +133,14 @@ export function gotButton(row: Locator, name: string): Locator {
 }
 
 /**
- * The same control once the person bought the row, which takes the buy back:
- * "Bought, <name>. Take my buy back" on the bar, the tick on the compact row.
+ * The same control once the row is bought, which takes the buy back whoever
+ * made it: "Bought, <name>. Take the buy back" on the bar, the tick on the
+ * compact row.
  */
 export function undoGotButton(row: Locator, name: string): Locator {
   return row
     .getByRole('button', {
-      name: `Bought, ${name}. Take my buy back`,
+      name: `Bought, ${name}. Take the buy back`,
       exact: true,
     })
     .or(

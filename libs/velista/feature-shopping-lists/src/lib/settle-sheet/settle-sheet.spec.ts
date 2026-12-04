@@ -4098,8 +4098,8 @@ describe('SettleSheet: the reels of the compact view (velista 0204)', () => {
 });
 
 /**
- * Velista `0211`, target state 9 (spec 10): They had none over the person's own
- * buy, Change product at the sheet's top level, and the product page link.
+ * Velista `0211`, target state 9 (spec 10): They had none over a buy, whoever
+ * made it, Change product at the sheet's top level, and the product page link.
  */
 describe('SettleSheet: the default row’s sheet (velista 0211, spec 10)', () => {
   const bought = (participantId: string, at: string) =>
@@ -4193,7 +4193,7 @@ describe('SettleSheet: the default row’s sheet (velista 0211, spec 10)', () =>
       (button.textContent ?? '').includes('basket.settle.none')
     );
 
-  it('draws They had none on a row whose every bought unit is mine, and sends `bought` with it', async () => {
+  it('draws They had none on a bought row with nothing left, and sends `bought` with it', async () => {
     const { fixture, store } = await render({ lines: [boughtOut('me')] });
     store.settle.mockResolvedValue({ entries: [], skippedCount: 0 });
 
@@ -4211,31 +4211,18 @@ describe('SettleSheet: the default row’s sheet (velista 0211, spec 10)', () =>
     );
   });
 
-  it('does not draw it on a row with another person’s buy', async () => {
-    const { fixture } = await render({ lines: [boughtOut('ana')] });
+  /** The owner's change of 2026-12-03: whoever made the buy. */
+  it('draws it over another person’s buy too, and sends the whole buy', async () => {
+    const { fixture, store } = await render({ lines: [boughtOut('ana')] });
+    store.settle.mockResolvedValue({ entries: [], skippedCount: 0 });
 
-    expect(noneButtons(fixture)).toHaveLength(0);
-  });
-
-  it('says a refusal because somebody else bought some of it in its own words', async () => {
-    const { fixture, store } = await render({ lines: [boughtOut('me')] });
-    store.settle.mockImplementation(async () => {
-      store.error.set(
-        new GatewayError({
-          code: 'basket_row_bought_by_other',
-          status: 409,
-          correlationId: 'r1',
-        })
-      );
-      return null;
-    });
-
+    expect(noneButtons(fixture)).toHaveLength(1);
     await pressNone(fixture);
 
-    expect(el(fixture).querySelector('.failed')?.textContent).toContain(
-      'basket.defaultRow.boughtByOther'
+    expect(store.settle).toHaveBeenCalledWith(
+      LINE_ID,
+      expect.objectContaining({ outcome: 'NOT_AVAILABLE', from: 0, bought: 4 })
     );
-    expect(store.handOver).not.toHaveBeenCalled();
   });
 
   it('offers Change product when another product of the group is cheaper, and keeps the search open under it', async () => {

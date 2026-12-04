@@ -212,7 +212,7 @@ describe('BasketMemory: the chain of a row (backend 0283)', () => {
   });
 });
 
-describe('BasketMemory: not today and they had none over my buy (backend 0282)', () => {
+describe('BasketMemory: not today and they had none over a buy (backend 0282)', () => {
   it('not today takes my buy back and skips the row', async () => {
     const memory = new BasketMemory();
     await buyAll(memory, 'Milk');
@@ -256,27 +256,50 @@ describe('BasketMemory: not today and they had none over my buy (backend 0282)',
     expect((await rowOf(memory, 'Milk')).state).toBe('DONE');
   });
 
-  it('refuses a row somebody else bought some of, and writes nothing', async () => {
-    const memory = new BasketMemory();
-    await buyAll(memory, 'Milk');
-    const bought = await rowOf(memory, 'Milk');
-    memory.me = { ...memory.me, id: 'p-somebody-else' };
+  /**
+   * The owner's change of 2026-12-03: anyone on the basket takes back anyone's
+   * buy, guests included.
+   */
+  it.each([
+    ['another member', { id: 'p-somebody-else' }],
+    ['a guest', { id: 'p-guest', kind: 'GUEST' as const }],
+  ])(
+    'not today takes back a buy somebody else made, for %s',
+    async (_who, reader) => {
+      const memory = new BasketMemory();
+      await buyAll(memory, 'Milk');
+      const bought = await rowOf(memory, 'Milk');
+      memory.me = { ...memory.me, ...reader };
 
-    expect(
-      await codeOf(
-        memory.skip(BASKET, await targetOf(memory, 'Milk'), bought.bought)
-      )
-    ).toBe('basket_row_bought_by_other');
-    expect(
-      await codeOf(
-        memory.settle(BASKET, await targetOf(memory, 'Milk'), {
-          outcome: 'NOT_AVAILABLE',
-          from: 0,
-          bought: bought.bought,
-          unit: bought.unit,
-        })
-      )
-    ).toBe('basket_row_bought_by_other');
-    expect((await rowOf(memory, 'Milk')).state).toBe('DONE');
-  });
+      await memory.skip(BASKET, await targetOf(memory, 'Milk'), bought.bought);
+
+      const after = await rowOf(memory, 'Milk');
+      expect(after.state).toBe('SKIPPED');
+      expect(after.bought).toBe(0);
+    }
+  );
+
+  it.each([
+    ['another member', { id: 'p-somebody-else' }],
+    ['a guest', { id: 'p-guest', kind: 'GUEST' as const }],
+  ])(
+    'they had none takes back a buy somebody else made, for %s',
+    async (_who, reader) => {
+      const memory = new BasketMemory();
+      await buyAll(memory, 'Milk');
+      const bought = await rowOf(memory, 'Milk');
+      memory.me = { ...memory.me, ...reader };
+
+      await memory.settle(BASKET, await targetOf(memory, 'Milk'), {
+        outcome: 'NOT_AVAILABLE',
+        from: 0,
+        bought: bought.bought,
+        unit: bought.unit,
+      });
+
+      const after = await rowOf(memory, 'Milk');
+      expect(after.state).toBe('NOT_AVAILABLE');
+      expect(after.bought).toBe(0);
+    }
+  );
 });

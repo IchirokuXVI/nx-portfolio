@@ -6189,8 +6189,9 @@ describe('the first buy asks where you are', () => {
 });
 
 /**
- * A tap never undoes another person's buy, and a refused tap says why (velista
- * `0151`).
+ * A tap takes back any buy made through the basket, whoever made it (the owner's
+ * change of 2026-12-03, which replaced velista `0151`), and a refused tap says
+ * why.
  */
 describe("the row's tap and somebody else's buy", () => {
   function row(fixture: ComponentFixture<BasketPage>): BasketRowComponent {
@@ -6239,7 +6240,7 @@ describe("the row's tap and somebody else's buy", () => {
       ],
     });
 
-  it('takes back only the units this person bought', async () => {
+  it('takes back the whole buy when the newest units are this person’s', async () => {
     const { fixture, store } = await render({
       lines: [shared('p-other', 'p-me')],
       me,
@@ -6250,7 +6251,7 @@ describe("the row's tap and somebody else's buy", () => {
 
     expect(store.revert.mock.calls[0][1]).toEqual({
       target: 'UNITS',
-      units: 2,
+      units: 3,
       from: 3,
     });
   });
@@ -6299,7 +6300,7 @@ describe("the row's tap and somebody else's buy", () => {
     });
   });
 
-  it('opens the sheet when the newest units are somebody else', async () => {
+  it('takes back the whole buy when the newest units are somebody else', async () => {
     const { fixture, store } = await render({
       lines: [shared('p-me', 'p-other')],
       me,
@@ -6308,12 +6309,77 @@ describe("the row's tap and somebody else's buy", () => {
     row(fixture).revert.emit();
     await settleWrites(fixture);
 
-    expect(store.revert).not.toHaveBeenCalled();
-    expect(store.navigate).toHaveBeenCalledWith(
+    expect(store.revert.mock.calls[0][1]).toEqual({
+      target: 'UNITS',
+      units: 3,
+      from: 3,
+    });
+    expect(store.navigate).not.toHaveBeenCalledWith(
       ['sheet', 'rows', 'row-Milk', 'settle'],
       expect.anything()
     );
   });
+
+  /** The owner's change of 2026-12-03, which replaced velista `0151`. */
+  it.each([
+    ['Ben', participant(owner('p-ben'))],
+    ['a guest', participant(guest('p-guest', 1))],
+  ])(
+    'Ana bought and %s presses the round control: the row’s amount goes, and no sheet opens',
+    async (_who, reader) => {
+      const { fixture, store } = await render({
+        lines: [shared('p-ana', 'p-ana')],
+        me: reader,
+      });
+      TestBed.inject(ListRowsStore).setLayout('compact');
+      fixture.detectChanges();
+
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLButtonElement>('lib-basket-row button.status')
+        ?.click();
+      await settleWrites(fixture);
+
+      expect(store.revert).toHaveBeenCalledTimes(1);
+      expect(store.revert.mock.calls[0][1]).toEqual({
+        target: 'UNITS',
+        units: 3,
+        from: 3,
+      });
+      expect(store.navigate).not.toHaveBeenCalledWith(
+        ['sheet', 'rows', 'row-Milk', 'settle'],
+        expect.anything()
+      );
+    }
+  );
+
+  it.each([
+    ['Ben', participant(owner('p-ben'))],
+    ['a guest', participant(guest('p-guest', 1))],
+  ])(
+    'Ana bought and %s presses Bought on the default row: the row’s amount goes, and no sheet opens',
+    async (_who, reader) => {
+      const { fixture, store } = await render({
+        lines: [shared('p-ana', 'p-ana')],
+        me: reader,
+      });
+
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLButtonElement>('lib-basket-row .part-bought')
+        ?.click();
+      await settleWrites(fixture);
+
+      expect(store.revert).toHaveBeenCalledTimes(1);
+      expect(store.revert.mock.calls[0][1]).toEqual({
+        target: 'UNITS',
+        units: 3,
+        from: 3,
+      });
+      expect(store.navigate).not.toHaveBeenCalledWith(
+        ['sheet', 'rows', 'row-Milk', 'settle'],
+        expect.anything()
+      );
+    }
+  );
 
   it('says so on the row when a tick lands on a finished trip', async () => {
     const { fixture, store } = await render({
@@ -6835,7 +6901,7 @@ describe('BasketPage: the default row (velista 0211, specs 9 and 14)', () => {
     const { fixture, store } = await render({ lines: [boughtByMe()] });
 
     store.handedOver.set({
-      text: 'Your buy was taken back. They had none',
+      text: 'The buy was taken back. They had none',
       seq: 1,
       notice: { rowKey: 'row-Milk', key: 'basket.defaultRow.noneOverBuy' },
     });
@@ -6845,7 +6911,7 @@ describe('BasketPage: the default row (velista 0211, specs 9 and 14)', () => {
       query(fixture, 'lib-basket-row .line-notice')?.textContent
     ).toContain('basket.defaultRow.noneOverBuy');
     expect(query(fixture, '.said')?.textContent).toContain(
-      'Your buy was taken back. They had none'
+      'The buy was taken back. They had none'
     );
   });
 
@@ -6868,25 +6934,32 @@ describe('BasketPage: the default row (velista 0211, specs 9 and 14)', () => {
     ).toContain('basket.error.staleLine');
   });
 
-  it('opens the row sheet when somebody else bought some of it meanwhile', async () => {
-    const { fixture, store } = await render({ lines: [boughtByMe()] });
-    store.skip.mockResolvedValueOnce(null);
-    store.error.set(
-      new GatewayError({
-        code: 'basket_row_bought_by_other',
-        status: 409,
-        correlationId: 'ref',
-      })
-    );
+  /** The owner's change of 2026-12-03, which replaced velista `0151`. */
+  it.each([
+    ['Ben', participant(owner('p-ben'))],
+    ['a guest', participant(guest('p-guest', 1))],
+  ])(
+    'sends Not today over the owner’s buy for %s too, with the units drawn',
+    async (_who, reader) => {
+      const { fixture, store } = await render({
+        lines: [boughtByMe()],
+        me: reader,
+      });
+      const second = (
+        fixture.nativeElement as HTMLElement
+      ).querySelector<HTMLButtonElement>('lib-basket-row .part-second');
 
-    pressSecond(fixture);
-    await settle(fixture);
+      expect(second?.hasAttribute('aria-disabled')).toBe(false);
+      pressSecond(fixture);
+      await settle(fixture);
 
-    expect(store.navigate).toHaveBeenLastCalledWith(
-      ['sheet', 'rows', 'row-Milk', 'settle'],
-      expect.anything()
-    );
-  });
+      expect(store.skip).toHaveBeenCalledWith('row-Milk', 2);
+      expect(store.navigate).not.toHaveBeenCalledWith(
+        ['sheet', 'rows', 'row-Milk', 'settle'],
+        expect.anything()
+      );
+    }
+  );
 
   it('opens the comments sheet of the row', async () => {
     const { fixture, store } = await render({ lines: [line('Milk')] });

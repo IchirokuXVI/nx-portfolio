@@ -212,11 +212,11 @@ export interface BasketServiceI {
    * `PUT` because it is "ensure": skipping a row that is already skipped is the
    * state it asked for, not a second skip.
    *
-   * **`bought` is not today over the caller's own buy** (backend `0282`): the
-   * units the person saw bought on the row. On a row with nothing left whose
-   * every bought unit is the caller's, the buy is taken back and the skip written
-   * in one write. A number that moved answers `stale_quantity`, and a unit bought
-   * by somebody else `basket_row_bought_by_other`; nothing is written either way.
+   * **`bought` is not today over a buy** (backend `0282`): the units the person
+   * saw bought on the row. On a row with nothing left, the buy is taken back and
+   * the skip written in one write, whoever made the buy (the owner's change of
+   * 2026-12-03). A number that moved answers `stale_quantity`, and nothing is
+   * written.
    */
   skip(
     basketId: string,
