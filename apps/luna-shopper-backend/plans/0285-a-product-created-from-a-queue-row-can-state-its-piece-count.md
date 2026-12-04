@@ -1,3 +1,5 @@
+> **PR:** [#1160](https://github.com/IchirokuXVI/nx-portfolio/pull/1160)
+
 # 0285 A product created from a queue row can state its piece count
 
 > Asked for by the owner on 2026-12-04 ("create a plan/s to fix it"), after a check of the
