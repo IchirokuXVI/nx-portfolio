@@ -856,6 +856,51 @@ describe('BasketRow: the bar after somebody else moved the row', () => {
 
     expect(heard).toEqual(['skip', 'settle']);
   });
+
+  it('holds nothing after a switch between the views, either way', async () => {
+    jest.useFakeTimers();
+    const fixture = await render(boughtBy(ANA));
+    const heard = listen(fixture);
+
+    fixture.componentRef.setInput('layout', 'compact');
+    fixture.detectChanges();
+    host(fixture).querySelector<HTMLButtonElement>('button.status')?.click();
+
+    fixture.componentRef.setInput('layout', 'default');
+    fixture.detectChanges();
+    part(fixture, 'second').click();
+
+    expect(heard).toEqual(['revert', 'skipOverBuy:3']);
+  });
+
+  it('holds nothing after my own Reopen, and hears a press right after it', async () => {
+    jest.useFakeTimers();
+    const fixture = await render(boughtBy(ME), { finished: true });
+    const heard = listen(fixture);
+
+    // As the page does it: the Reopen marks no row busy, and the refresh
+    // folds the open trip in one pass.
+    fixture.componentRef.setInput('finished', false);
+    fixture.detectChanges();
+    part(fixture, 'bought').click();
+
+    expect(heard).toEqual(['revert']);
+  });
+
+  it('holds nothing after somebody else finished the trip and reopened it', async () => {
+    jest.useFakeTimers();
+    const fixture = await render(row());
+    const heard = listen(fixture);
+
+    fixture.componentRef.setInput('finished', true);
+    fixture.detectChanges();
+    jest.advanceTimersByTime(100);
+    fixture.componentRef.setInput('finished', false);
+    fixture.detectChanges();
+    part(fixture, 'second').click();
+
+    expect(heard).toEqual(['skip']);
+  });
 });
 
 describe('BasketRow: the second line (velista 0211, target state 4)', () => {

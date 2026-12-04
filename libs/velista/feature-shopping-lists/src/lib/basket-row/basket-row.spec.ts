@@ -1421,7 +1421,9 @@ describe('BasketRow: the round control reverts whoever finished the row', () => 
    * The row tells mine by the request, so a pass that folds my answer cannot
    * tell my flip from one of somebody else's that landed with it. It counts
    * the flip as mine and holds nothing: a press in that pass was this person's
-   * to aim, and the act under the finger is the one the answer drew.
+   * to aim, and the act under the finger is the one the answer drew. Here the
+   * row comes back closed, which my buy cannot make: Ana said the shop had
+   * none in the same pass.
    */
   it('holds nothing when a remote flip lands in the same pass as my own answer', async () => {
     jest.useFakeTimers();
@@ -1431,16 +1433,39 @@ describe('BasketRow: the round control reverts whoever finished the row', () => 
     (status(fixture) as HTMLButtonElement).click();
     fixture.componentRef.setInput('busy', true);
     fixture.detectChanges();
-    // My buy comes back, and Ana's buy of the same row lands with it.
     fixture.componentRef.setInput(
       'row',
-      line({ ...bought(), touchedBy: 'p-2' })
+      line({ state: 'NOT_AVAILABLE', touchedBy: 'p-2' })
     );
     fixture.componentRef.setInput('busy', false);
     fixture.detectChanges();
     (status(fixture) as HTMLButtonElement).click();
 
     expect(seen).toEqual(['settle', 'revert']);
+  });
+
+  /**
+   * The hold reads the acts of both views whichever is drawn, so a change the
+   * round control's own press does not see still holds it: Ana's Not today
+   * turns the bar's second part into its take back, and the round control,
+   * whose press stays a settle, is deaf for the beat too.
+   */
+  it("holds the round control for a beat after Ana's Not today, though its press stays a settle", async () => {
+    jest.useFakeTimers();
+    const fixture = await renderAs(line(), 'p-1');
+    const seen = acts(fixture);
+
+    fixture.componentRef.setInput(
+      'row',
+      line({ state: 'SKIPPED', touchedBy: 'p-2' })
+    );
+    fixture.detectChanges();
+    (status(fixture) as HTMLButtonElement).click();
+    expect(seen).toEqual([]);
+
+    jest.advanceTimersByTime(251);
+    (status(fixture) as HTMLButtonElement).click();
+    expect(seen).toEqual(['settle']);
   });
 });
 
