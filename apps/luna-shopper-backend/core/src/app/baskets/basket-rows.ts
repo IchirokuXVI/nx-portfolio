@@ -11,6 +11,7 @@ import {
   BasketRowNote,
   BasketRowState,
   LineApprovalStatus,
+  ListPermission,
   SettlementOutcome,
   type BasketEntryAct,
   type BasketEntryPatch,
@@ -19,6 +20,7 @@ import {
   type BasketRowView,
   type LineUnit,
 } from '@portfolio/luna-shopper/contracts';
+import { editReopensApproval } from '../lists/list-acts';
 import { productOf, rowKeyOf, type BasketPicks } from './line-dedup';
 
 /**
@@ -126,6 +128,8 @@ export interface BasketEntry {
   itemSetHash: string | null;
   /** The favourite of the line (plan 0199), or null. */
   favoriteItemId: string | null;
+  /** The chain the line prefers, or null for any (plan 0283). */
+  preferredSupermarketId: string | null;
   approvalStatus: LineApprovalStatus;
   createdAt: Date;
   /** The line's product set, in attachment order. */
@@ -533,7 +537,8 @@ export interface EntryContext {
    * What the read knows about the account reading it, beyond the lists it
    * writes (plan 0281). Absent for a read with no such reader: a guest, the
    * admin and history reads, and a finished trip. Every entry of those reads
-   * answers `commentCount` null and names no `commentListId`.
+   * answers `commentCount` null and names no `commentListId`, and
+   * `canChooseSupermarket` false (plan 0283).
    */
   reader?: EntryReader;
 }
@@ -547,6 +552,36 @@ export interface EntryReader {
    * that is absent here has none.
    */
   commentCounts: ReadonlyMap<string, number>;
+  /** The reader's permissions on each covered list (plan 0283). */
+  permissions: ReadonlyMap<string, ReadonlySet<ListPermission>>;
+  /** The served lists that approve their lines by themselves (plan 0283). */
+  autoApproveListIds: ReadonlySet<string>;
+  /** Whether the basket is open, so a row of it can still be changed. */
+  open: boolean;
+}
+
+/** No permission on a list. */
+const NO_LIST_PERMISSIONS: ReadonlySet<ListPermission> = new Set();
+
+/**
+ * Whether this reader may choose the supermarket of this entry from the basket
+ * (plan 0283, item 2): they write its list, the basket is open, and the choice
+ * would not send the line back for approval. The last is the rule the line edit
+ * reads, so the basket can never offer a choice the line page would reopen.
+ */
+function canChooseSupermarketOf(
+  entry: BasketEntry,
+  served: boolean,
+  reader: EntryReader | undefined
+): boolean {
+  if (!served || !reader?.open) {
+    return false;
+  }
+  return !editReopensApproval(
+    entry.approvalStatus,
+    reader.autoApproveListIds.has(entry.listId),
+    reader.permissions.get(entry.listId) ?? NO_LIST_PERMISSIONS
+  );
 }
 
 /**
@@ -607,7 +642,11 @@ export function toEntryView(
     content: entry.content,
     itemIds: [...entry.itemIds],
     favoriteItemId: entry.favoriteItemId,
+    // A chain, never a list or a person, so every reader is told it (plan
+    // 0283), guests included.
+    preferredSupermarketId: entry.preferredSupermarketId,
     canWrite: served,
+    canChooseSupermarket: canChooseSupermarketOf(entry, served, context.reader),
     demandEditable: context.demandEditable(entry),
     commentCount: readable
       ? (context.reader?.commentCounts.get(entry.lineId) ?? 0)

@@ -102,6 +102,9 @@ export const BASKET_SCHEMA_IDS = {
   countExtraRequest: schemaId('msg/basket.row.countExtra/request'),
   renameRequest: schemaId('msg/basket.row.rename/request'),
   skipRequest: schemaId('msg/basket.row.skip/request'),
+  // The preferred chain of every line of a row, set and cleared (plan 0283).
+  supermarketSetRequest: schemaId('msg/basket.row.supermarket.set/request'),
+  supermarketClearRequest: schemaId('msg/basket.row.supermarket.clear/request'),
   addLineRequest: schemaId('msg/basket.line.add/request'),
   // A change of the product of basket lines, and what the gateway reads before
   // it (plan 0202, section 3).
@@ -272,6 +275,12 @@ const rowEntryView = object(
     // The list of a line the reader reads and does not write, named in
     // `commentLists` (plan 0281). Optional and never null, as `listId` is.
     commentListId: nonEmptyString(),
+    // The chain the line prefers, or null for any (plan 0283). It names a
+    // chain and never a list or a person, so every reader is told it.
+    preferredSupermarketId: nullableString(),
+    // The reader may choose the chain from the basket: they write the list,
+    // the edit would not reopen approval and the basket is open (plan 0283).
+    canChooseSupermarket: boolean(),
   },
   [
     ...entryNumbersRequired,
@@ -281,6 +290,8 @@ const rowEntryView = object(
     'canWrite',
     'demandEditable',
     'commentCount',
+    'preferredSupermarketId',
+    'canChooseSupermarket',
   ]
 );
 
@@ -906,6 +917,34 @@ const skipRequest = object(
   ['basketId', 'participantId', 'rowKey', 'lineIds']
 );
 
+/**
+ * Set one chain as the preferred supermarket of every named line (plan 0283).
+ * `supermarketId` is a chain catalog knows, which the gateway checks.
+ */
+const supermarketSetRequest = object(
+  BASKET_SCHEMA_IDS.supermarketSetRequest,
+  {
+    basketId: nonEmptyString(),
+    participantId: nonEmptyString(),
+    rowKey: nonEmptyString(),
+    lineIds: writeLineIds,
+    supermarketId: nonEmptyString(),
+  },
+  ['basketId', 'participantId', 'rowKey', 'lineIds', 'supermarketId']
+);
+
+/** Clear the preferred supermarket of every named line (plan 0283). */
+const supermarketClearRequest = object(
+  BASKET_SCHEMA_IDS.supermarketClearRequest,
+  {
+    basketId: nonEmptyString(),
+    participantId: nonEmptyString(),
+    rowKey: nonEmptyString(),
+    lineIds: writeLineIds,
+  },
+  ['basketId', 'participantId', 'rowKey', 'lineIds']
+);
+
 const addLineRequest = object(
   BASKET_SCHEMA_IDS.addLineRequest,
   {
@@ -1176,6 +1215,8 @@ export const basketSchemas: JsonSchema[] = [
   // Registered since plan 0201. It was declared and left out of this list, so
   // nothing could check a skip. It now names its lines, which is worth checking.
   skipRequest,
+  supermarketSetRequest,
+  supermarketClearRequest,
   addLineRequest,
   tripBuys,
   scopePrice,
@@ -1258,6 +1299,14 @@ export const basketMessageContracts: Record<
   },
   [BASKET_PATTERNS.rowUnskip]: {
     request: BASKET_SCHEMA_IDS.skipRequest,
+    response: BASKET_SCHEMA_IDS.rowResult,
+  },
+  [BASKET_PATTERNS.rowSupermarketSet]: {
+    request: BASKET_SCHEMA_IDS.supermarketSetRequest,
+    response: BASKET_SCHEMA_IDS.rowResult,
+  },
+  [BASKET_PATTERNS.rowSupermarketClear]: {
+    request: BASKET_SCHEMA_IDS.supermarketClearRequest,
     response: BASKET_SCHEMA_IDS.rowResult,
   },
   [BASKET_PATTERNS.lineAdd]: {

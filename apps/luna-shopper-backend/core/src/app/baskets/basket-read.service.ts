@@ -89,6 +89,13 @@ export { toEntries };
 export interface BasketReader {
   userId: string;
   permissions: ReadonlyMap<string, ReadonlySet<ListPermission>>;
+  /**
+   * The served lists that approve their lines by themselves (plan 0283), from
+   * the list names the read loads anyway. A promise, so the names and the rows
+   * are still read side by side. Absent for a caller that loads no names: no
+   * list then approves by itself, which only ever withholds a choice.
+   */
+  autoApproveListIds?: Promise<ReadonlySet<string>>;
 }
 
 /** No permission on any list: a guest, or a read that asks none. */
@@ -330,9 +337,21 @@ export class BasketReadService {
     const redaction = participant.userId
       ? BasketRedaction.of(participant, writable)
       : BasketRedaction.none(participant);
+    // The names, started here so the rows can wait on the one fact of them
+    // they need (plan 0283) while both are read at once.
+    const refsRead = this.listRefs(redaction, permissions);
     const reader: BasketReader | undefined =
       participant.userId && permissions.size > 0
-        ? { userId: participant.userId, permissions }
+        ? {
+            userId: participant.userId,
+            permissions,
+            // A failed read of the names fails the view through `refsRead`
+            // below, so this copy only has to not be an unhandled rejection.
+            autoApproveListIds: refsRead.then(
+              (refs) => refs.autoApproveListIds,
+              () => new Set<string>()
+            ),
+          }
         : undefined;
 
     const [{ rows: drawn, truncated, marks }, people, refs] = await Promise.all(
@@ -352,7 +371,7 @@ export class BasketReadService {
           basketId: basket.id,
           asParticipantId: participant.id,
         }),
-        this.listRefs(redaction, permissions),
+        refsRead,
       ]
     );
 
@@ -602,47 +621,53 @@ export class BasketReadService {
     const readableLineIds = lines
       .filter((line) => readableListIds.has(line.listId))
       .map((line) => line.id);
-    const [items, settlements, elsewhere, skips, permissions, commentCounts] =
-      await Promise.all([
-        // The product sets of the covered lines and of the lines that left, in
-        // one statement: both are keyed below.
-        this.baskets.query<CoveredLineItemRow[]>(COVERED_LINE_ITEMS_SQL, [
-          [...lineIds, ...departed.map((line) => line.id)],
-        ]),
-        scope.enabled
-          ? this.baskets.query<BasketSettlementRow[]>(BASKET_SETTLEMENTS_SQL, [
-              basket.id,
-              [...lineIds, ...removedLineIds],
-              scope.startedAt,
-              this.skipWindowMs,
-            ])
-          : Promise.resolve([]),
-        // What somebody bought lately through another basket, or through none
-        // (plan 0188). For the covered lines only: a removed row is a fact about
-        // this basket's own past. A count and a time, never a person.
-        elsewhereGapMs === null || lineIds.length === 0
-          ? Promise.resolve([])
-          : this.baskets.query<BasketElsewhereRow[]>(BASKET_ELSEWHERE_SQL, [
-              basket.id,
-              lineIds,
-              elsewhereGapMs,
-            ]),
-        this.skipsOf(basket),
-        // The **owner's** permissions, never the actor's (plan 0131). A reader
-        // never learns them, which is why `demandEditable` is served at all.
-        // When the reader is the owner the answer is already in hand: the same
-        // question about the same lists (plan 0281).
-        reader?.userId === basket.ownerUserId
-          ? Promise.resolve(reader.permissions)
-          : this.listAccess.permissionsAmong(
-              basket.ownerUserId,
-              coveredListIds
-            ),
-        readLineCommentCounts(
-          (sql, parameters) => this.baskets.query(sql, parameters),
-          readableLineIds
-        ),
-      ]);
+    const [
+      items,
+      settlements,
+      elsewhere,
+      skips,
+      permissions,
+      commentCounts,
+      autoApproveListIds,
+    ] = await Promise.all([
+      // The product sets of the covered lines and of the lines that left, in
+      // one statement: both are keyed below.
+      this.baskets.query<CoveredLineItemRow[]>(COVERED_LINE_ITEMS_SQL, [
+        [...lineIds, ...departed.map((line) => line.id)],
+      ]),
+      scope.enabled
+        ? this.baskets.query<BasketSettlementRow[]>(BASKET_SETTLEMENTS_SQL, [
+            basket.id,
+            [...lineIds, ...removedLineIds],
+            scope.startedAt,
+            this.skipWindowMs,
+          ])
+        : Promise.resolve([]),
+      // What somebody bought lately through another basket, or through none
+      // (plan 0188). For the covered lines only: a removed row is a fact about
+      // this basket's own past. A count and a time, never a person.
+      elsewhereGapMs === null || lineIds.length === 0
+        ? Promise.resolve([])
+        : this.baskets.query<BasketElsewhereRow[]>(BASKET_ELSEWHERE_SQL, [
+            basket.id,
+            lineIds,
+            elsewhereGapMs,
+          ]),
+      this.skipsOf(basket),
+      // The **owner's** permissions, never the actor's (plan 0131). A reader
+      // never learns them, which is why `demandEditable` is served at all.
+      // When the reader is the owner the answer is already in hand: the same
+      // question about the same lists (plan 0281).
+      reader?.userId === basket.ownerUserId
+        ? Promise.resolve(reader.permissions)
+        : this.listAccess.permissionsAmong(basket.ownerUserId, coveredListIds),
+      readLineCommentCounts(
+        (sql, parameters) => this.baskets.query(sql, parameters),
+        readableLineIds
+      ),
+      reader?.autoApproveListIds ??
+        Promise.resolve<ReadonlySet<string>>(new Set()),
+    ]);
 
     const entries = toEntries(lines, items, settlements, elsewhere);
     // The product and the key of every line, worked out once (plan 0201). A
@@ -666,7 +691,16 @@ export class BasketReadService {
       marks: marks.byKey,
       // The comments this reader may read (plan 0281). Absent for a guest and
       // for every caller that is not a reader.
-      reader: reader ? { readableListIds, commentCounts } : undefined,
+      // And whether it may choose each line's chain (plan 0283).
+      reader: reader
+        ? {
+            readableListIds,
+            commentCounts,
+            permissions: reader.permissions,
+            autoApproveListIds,
+            open: isOpenBasket(basket.status),
+          }
+        : undefined,
     };
 
     // The covered rows and the ones that went (plan 0138) are ordered
@@ -798,6 +832,7 @@ export class BasketReadService {
   ): Promise<{
     lists: BasketListRef[];
     commentLists: BasketCommentListRef[];
+    autoApproveListIds: ReadonlySet<string>;
   }> {
     const served = redaction.servedListIds;
     const readOnly = [...permissions]
@@ -810,22 +845,36 @@ export class BasketReadService {
     if (listIds.length === 0) {
       // A guest, and every reader who reads none of the covered lists. No
       // query at all, which is the difference between a rule and a filter.
-      return { lists: [], commentLists: [] };
+      return { lists: [], commentLists: [], autoApproveListIds: new Set() };
     }
     const rows = await this.baskets.query<BasketListRefRow[]>(
       BASKET_LIST_REFS_SQL,
       [listIds]
     );
+    // Named field by field, so a column read for the server alone
+    // (`autoApproveLines`, plan 0283) never reaches the wire.
+    const refOf = (row: BasketListRefRow): BasketListRef => ({
+      listId: row.listId,
+      name: row.name,
+      zoneId: row.zoneId,
+      zoneName: row.zoneName,
+    });
     return {
-      lists: rows.filter((row) => served.has(row.listId)),
+      lists: rows.filter((row) => served.has(row.listId)).map(refOf),
       commentLists: rows
         .filter((row) => !served.has(row.listId))
         .map((row) => ({
-          ...row,
+          ...refOf(row),
           // `DECIDE` lets a reader comment without `WRITE` (plan 0281).
           canComment:
             permissions.get(row.listId)?.has(ListPermission.DECIDE) === true,
         })),
+      // Of the served lists only: a choice is offered on those alone.
+      autoApproveListIds: new Set(
+        rows
+          .filter((row) => served.has(row.listId) && row.autoApproveLines)
+          .map((row) => row.listId)
+      ),
     };
   }
 

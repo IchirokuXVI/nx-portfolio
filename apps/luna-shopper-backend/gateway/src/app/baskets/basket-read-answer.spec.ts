@@ -178,6 +178,23 @@ const READS: Record<Reader, string[]> = {
 /** The comments of each line. A line absent here has none. */
 const COMMENTS: Record<string, number> = { 'l-milk': 3, 'l-text': 1 };
 
+/**
+ * The chain each line prefers (plan 0283), told to every reader. A line absent
+ * here prefers none.
+ */
+const PREFERS: Record<string, string> = { 'l-milk': 'mercadona' };
+
+/**
+ * Who may choose the chain of a line they write (plan 0283). Every line here is
+ * approved on a list that does not approve by itself, so the owner, who
+ * decides, may, and the member, a plain writer, may not.
+ */
+const CHOOSES: Record<Reader, boolean> = {
+  owner: true,
+  member: false,
+  guest: false,
+};
+
 const participantOf = (reader: Reader): BasketParticipantContext => ({
   participantId: PEOPLE[reader].id,
   basketId: BASKET_ID,
@@ -235,6 +252,8 @@ function rowOf(
         demandEditable: true,
         commentCount: canRead ? (COMMENTS[line.lineId] ?? 0) : null,
         ...(canRead && !canWrite ? { commentListId: line.listId } : {}),
+        preferredSupermarketId: PREFERS[line.lineId] ?? null,
+        canChooseSupermarket: canWrite && CHOOSES[reader],
       };
     }),
     usual: usual ? { state: BasketRowUsualState.HERE, bought: 2, of: 3 } : null,

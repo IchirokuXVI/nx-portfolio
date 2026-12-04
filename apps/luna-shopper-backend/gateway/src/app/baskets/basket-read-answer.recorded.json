@@ -42,7 +42,9 @@
               "act": null,
               "tripItemId": null,
               "demandEditable": true,
-              "commentCount": 3
+              "commentCount": 3,
+              "preferredSupermarketId": "mercadona",
+              "canChooseSupermarket": true
             }
           ],
           "usual": null
@@ -82,7 +84,9 @@
               "act": null,
               "tripItemId": null,
               "demandEditable": true,
-              "commentCount": 0
+              "commentCount": 0,
+              "preferredSupermarketId": null,
+              "canChooseSupermarket": true
             }
           ],
           "usual": null
@@ -122,7 +126,9 @@
               "act": null,
               "tripItemId": null,
               "demandEditable": true,
-              "commentCount": 1
+              "commentCount": 1,
+              "preferredSupermarketId": null,
+              "canChooseSupermarket": true
             }
           ],
           "usual": null
@@ -162,7 +168,9 @@
               "act": null,
               "tripItemId": null,
               "demandEditable": true,
-              "commentCount": 0
+              "commentCount": 0,
+              "preferredSupermarketId": null,
+              "canChooseSupermarket": true
             },
             {
               "lineId": "l-bread-b",
@@ -183,7 +191,9 @@
               "act": null,
               "tripItemId": null,
               "demandEditable": true,
-              "commentCount": 0
+              "commentCount": 0,
+              "preferredSupermarketId": null,
+              "canChooseSupermarket": true
             }
           ],
           "usual": null
@@ -504,7 +514,9 @@
               "act": null,
               "tripItemId": null,
               "demandEditable": true,
-              "commentCount": 3
+              "commentCount": 3,
+              "preferredSupermarketId": "mercadona",
+              "canChooseSupermarket": true
             }
           ],
           "usual": {
@@ -548,7 +560,9 @@
               "act": null,
               "tripItemId": null,
               "demandEditable": true,
-              "commentCount": 0
+              "commentCount": 0,
+              "preferredSupermarketId": null,
+              "canChooseSupermarket": true
             }
           ],
           "usual": {
@@ -592,7 +606,9 @@
               "act": null,
               "tripItemId": null,
               "demandEditable": true,
-              "commentCount": 1
+              "commentCount": 1,
+              "preferredSupermarketId": null,
+              "canChooseSupermarket": true
             }
           ],
           "usual": {
@@ -636,7 +652,9 @@
               "act": null,
               "tripItemId": null,
               "demandEditable": true,
-              "commentCount": 0
+              "commentCount": 0,
+              "preferredSupermarketId": null,
+              "canChooseSupermarket": true
             },
             {
               "lineId": "l-bread-b",
@@ -657,7 +675,9 @@
               "act": null,
               "tripItemId": null,
               "demandEditable": true,
-              "commentCount": 0
+              "commentCount": 0,
+              "preferredSupermarketId": null,
+              "canChooseSupermarket": true
             }
           ],
           "usual": {
@@ -1001,11 +1021,16 @@
   ":id: member, no shop": {
     "differsFrom": ":id: owner, no shop",
     "at": {
+      "answer.rows[0].entries[0].canChooseSupermarket": false,
+      "answer.rows[1].entries[0].canChooseSupermarket": false,
       "answer.rows[2].entries[0].listId": "(absent)",
       "answer.rows[2].entries[0].canWrite": false,
+      "answer.rows[2].entries[0].canChooseSupermarket": false,
       "answer.rows[2].entries[0].commentListId": "list-b",
+      "answer.rows[3].entries[0].canChooseSupermarket": false,
       "answer.rows[3].entries[1].listId": "(absent)",
       "answer.rows[3].entries[1].canWrite": false,
+      "answer.rows[3].entries[1].canChooseSupermarket": false,
       "answer.rows[3].entries[1].commentListId": "list-b",
       "answer.lists": [
         {
@@ -1035,11 +1060,16 @@
   ":id: member, at a shop": {
     "differsFrom": ":id: owner, at a shop",
     "at": {
+      "answer.rows[0].entries[0].canChooseSupermarket": false,
+      "answer.rows[1].entries[0].canChooseSupermarket": false,
       "answer.rows[2].entries[0].listId": "(absent)",
       "answer.rows[2].entries[0].canWrite": false,
+      "answer.rows[2].entries[0].canChooseSupermarket": false,
       "answer.rows[2].entries[0].commentListId": "list-b",
+      "answer.rows[3].entries[0].canChooseSupermarket": false,
       "answer.rows[3].entries[1].listId": "(absent)",
       "answer.rows[3].entries[1].canWrite": false,
+      "answer.rows[3].entries[1].canChooseSupermarket": false,
       "answer.rows[3].entries[1].commentListId": "list-b",
       "answer.lists": [
         {
@@ -1072,18 +1102,23 @@
       "answer.rows[0].entries[0].listId": "(absent)",
       "answer.rows[0].entries[0].canWrite": false,
       "answer.rows[0].entries[0].commentCount": null,
+      "answer.rows[0].entries[0].canChooseSupermarket": false,
       "answer.rows[1].entries[0].listId": "(absent)",
       "answer.rows[1].entries[0].canWrite": false,
       "answer.rows[1].entries[0].commentCount": null,
+      "answer.rows[1].entries[0].canChooseSupermarket": false,
       "answer.rows[2].entries[0].listId": "(absent)",
       "answer.rows[2].entries[0].canWrite": false,
       "answer.rows[2].entries[0].commentCount": null,
+      "answer.rows[2].entries[0].canChooseSupermarket": false,
       "answer.rows[3].entries[0].listId": "(absent)",
       "answer.rows[3].entries[0].canWrite": false,
       "answer.rows[3].entries[0].commentCount": null,
+      "answer.rows[3].entries[0].canChooseSupermarket": false,
       "answer.rows[3].entries[1].listId": "(absent)",
       "answer.rows[3].entries[1].canWrite": false,
       "answer.rows[3].entries[1].commentCount": null,
+      "answer.rows[3].entries[1].canChooseSupermarket": false,
       "answer.lists": [],
       "answer.me.id": "p-guest",
       "answer.me.kind": "GUEST",
@@ -1101,18 +1136,23 @@
       "answer.rows[0].entries[0].listId": "(absent)",
       "answer.rows[0].entries[0].canWrite": false,
       "answer.rows[0].entries[0].commentCount": null,
+      "answer.rows[0].entries[0].canChooseSupermarket": false,
       "answer.rows[1].entries[0].listId": "(absent)",
       "answer.rows[1].entries[0].canWrite": false,
       "answer.rows[1].entries[0].commentCount": null,
+      "answer.rows[1].entries[0].canChooseSupermarket": false,
       "answer.rows[2].entries[0].listId": "(absent)",
       "answer.rows[2].entries[0].canWrite": false,
       "answer.rows[2].entries[0].commentCount": null,
+      "answer.rows[2].entries[0].canChooseSupermarket": false,
       "answer.rows[3].entries[0].listId": "(absent)",
       "answer.rows[3].entries[0].canWrite": false,
       "answer.rows[3].entries[0].commentCount": null,
+      "answer.rows[3].entries[0].canChooseSupermarket": false,
       "answer.rows[3].entries[1].listId": "(absent)",
       "answer.rows[3].entries[1].canWrite": false,
       "answer.rows[3].entries[1].commentCount": null,
+      "answer.rows[3].entries[1].canChooseSupermarket": false,
       "answer.lists": [],
       "answer.me.id": "p-guest",
       "answer.me.kind": "GUEST",
@@ -1185,18 +1225,23 @@
       "answer.rows[0].entries[0].listId": "(absent)",
       "answer.rows[0].entries[0].canWrite": false,
       "answer.rows[0].entries[0].commentCount": null,
+      "answer.rows[0].entries[0].canChooseSupermarket": false,
       "answer.rows[1].entries[0].listId": "(absent)",
       "answer.rows[1].entries[0].canWrite": false,
       "answer.rows[1].entries[0].commentCount": null,
+      "answer.rows[1].entries[0].canChooseSupermarket": false,
       "answer.rows[2].entries[0].listId": "(absent)",
       "answer.rows[2].entries[0].canWrite": false,
       "answer.rows[2].entries[0].commentCount": null,
+      "answer.rows[2].entries[0].canChooseSupermarket": false,
       "answer.rows[3].entries[0].listId": "(absent)",
       "answer.rows[3].entries[0].canWrite": false,
       "answer.rows[3].entries[0].commentCount": null,
+      "answer.rows[3].entries[0].canChooseSupermarket": false,
       "answer.rows[3].entries[1].listId": "(absent)",
       "answer.rows[3].entries[1].canWrite": false,
       "answer.rows[3].entries[1].commentCount": null,
+      "answer.rows[3].entries[1].canChooseSupermarket": false,
       "answer.lists": [],
       "answer.me.id": "p-guest",
       "answer.me.kind": "GUEST",

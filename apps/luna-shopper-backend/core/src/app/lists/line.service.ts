@@ -129,7 +129,7 @@ import {
   validateLineUnit,
 } from './line-unit-rules';
 import { ListAccessService } from './list-access.service';
-import { canChangeDemand } from './list-acts';
+import { canChangeDemand, editReopensApproval } from './list-acts';
 import { toLineView } from './list.mappers';
 import { readLineSettlementSummaries } from './settlement.sql';
 
@@ -3240,6 +3240,31 @@ export class LineService {
   }
 
   /**
+   * {@link announceKept} for several lines of one list, after the caller's
+   * commit (plan 0283).
+   *
+   * The zone hears `line.updated` for each line, as from {@link announceKept},
+   * and the baskets that cover the list are told once with every line, as a
+   * batch add tells them: a basket reads again whatever it is told, so one
+   * nudge per line would be one read of the same basket per line. Nothing
+   * written tells nobody.
+   */
+  announceKeptOnList(
+    list: ShoppingList,
+    written: readonly WrittenLine[]
+  ): void {
+    for (const line of written) {
+      this.announce(list, line, 'caller');
+    }
+    if (written.length > 0) {
+      void this.baskets.linesChanged(
+        list.id,
+        written.map((line) => line.line.id)
+      );
+    }
+  }
+
+  /**
    * An edit that gives a line another name (plan 0112, sections 2 and 3).
    *
    * ## Under the list lock, and decided again once it is held
@@ -4489,20 +4514,48 @@ export class LineService {
     list: ShoppingList,
     permissions: ReadonlySet<ListPermission>
   ): void {
-    if (line.approvalStatus === LineApprovalStatus.REJECTED) {
-      line.approvalStatus = LineApprovalStatus.PENDING;
-      line.approvedByUserId = null;
-      return;
-    }
     if (
-      line.approvalStatus === LineApprovalStatus.APPROVED &&
-      !list.autoApproveLines &&
-      !permissions.has(ListPermission.DECIDE) &&
-      !permissions.has(ListPermission.MANAGE)
+      editReopensApproval(
+        line.approvalStatus,
+        list.autoApproveLines,
+        permissions
+      )
     ) {
       line.approvalStatus = LineApprovalStatus.PENDING;
       line.approvedByUserId = null;
     }
+  }
+
+  /**
+   * Set the preferred supermarket of one line, inside the caller's transaction
+   * (plan 0283), as {@link keepProductWithin} sets a product.
+   *
+   * The caller has locked the line and decided that the edit is allowed, which
+   * for the basket is {@link editReopensApproval} answering false: this path
+   * never reopens an approval, so {@link reopenAfterEdit} is not called. It does
+   * not reuse {@link prepareEdit}, which would.
+   *
+   * It answers null when the line already holds the value: nothing is saved
+   * and no version moves. Otherwise the line is saved through the caller's
+   * manager with its version bumped, through {@link writeEdit} with no product
+   * set, which reads what the announcement carries through the same manager.
+   * The caller announces with {@link announceKeptOnList} after its commit.
+   */
+  async setPreferredSupermarketWithin(
+    manager: EntityManager,
+    line: ListLine,
+    supermarketId: string | null
+  ): Promise<WrittenLine | null> {
+    const value = this.validateReference(
+      supermarketId,
+      'preferredSupermarketId'
+    );
+    if ((line.preferredSupermarketId ?? null) === (value ?? null)) {
+      return null;
+    }
+    line.preferredSupermarketId = value ?? null;
+    line.version += 1;
+    return this.writeEdit(manager, line);
   }
 
   /**

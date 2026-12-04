@@ -823,6 +823,8 @@ describeIntegration(
       expect(asGuest.entries[0].canWrite).toBe(false);
       // Nor are they told how many comments a line has (plan 0281).
       expect(asGuest.entries[0].commentCount).toBeNull();
+      // Nor may they choose its chain (plan 0283).
+      expect(asGuest.entries[0].canChooseSupermarket).toBe(false);
       expect({
         ...asGuest,
         entries: asGuest.entries.map((entry) => ({
@@ -830,6 +832,7 @@ describeIntegration(
           listId,
           canWrite: true,
           commentCount: asMember.entries[0].commentCount,
+          canChooseSupermarket: asMember.entries[0].canChooseSupermarket,
         })),
       }).toEqual(asMember);
 

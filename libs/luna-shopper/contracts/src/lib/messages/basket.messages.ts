@@ -218,6 +218,19 @@ export interface BasketRowEntryView {
    * entry, whose list is `listId`, and on an entry the reader cannot read.
    */
   commentListId?: string;
+  /**
+   * The chain the line prefers, or null for any (plan 0283; velista `0135`).
+   * Served to every reader, guests included: it names a chain and never a
+   * list or a person.
+   */
+  preferredSupermarketId: string | null;
+  /**
+   * Whether the reader may choose the chain of this line from the basket
+   * (plan 0283): they hold `WRITE` on its list, the basket is open, and the
+   * edit would not send the line back for approval. False for a guest, and on
+   * every entry of a read with no reader.
+   */
+  canChooseSupermarket: boolean;
 }
 
 /** What {@link BasketEntryAct.outcome} says for a skip, which is no settlement. */
@@ -1168,6 +1181,30 @@ export interface SkipBasketRowRequest {
 }
 
 /**
+ * Set one chain as the preferred supermarket of every named line, in one
+ * transaction (plan 0283). Refused unless every line allows it: a line whose
+ * approval the edit would reopen answers `basket_row_supermarket_locked`.
+ */
+export interface SetBasketRowSupermarketRequest {
+  basketId: string;
+  participantId: string;
+  /** One of {@link lineIds}. */
+  rowKey: string;
+  lineIds: string[];
+  /** A chain catalog knows. The gateway checks it before the write. */
+  supermarketId: string;
+}
+
+/** Clear the preferred supermarket of every named line (plan 0283). */
+export interface ClearBasketRowSupermarketRequest {
+  basketId: string;
+  participantId: string;
+  /** One of {@link lineIds}. */
+  rowKey: string;
+  lineIds: string[];
+}
+
+/**
  * Rename the named lines, on each of their lists (plan 0113's rule).
  *
  * Refused with `validation_failed` for a line that has a product: a row with a
@@ -1335,6 +1372,9 @@ export const BASKET_PATTERNS = {
   /** Put a row off for now, and take that back (plan 0137). */
   rowSkip: 'basket.row.skip',
   rowUnskip: 'basket.row.unskip',
+  /** Set the preferred chain of a row's lines, and clear it (plan 0283). */
+  rowSupermarketSet: 'basket.row.supermarket.set',
+  rowSupermarketClear: 'basket.row.supermarket.clear',
   lineAdd: 'basket.line.add',
   /** Change the product of basket lines (plan 0202, section 3). */
   linesProduct: 'basket.lines.product',
