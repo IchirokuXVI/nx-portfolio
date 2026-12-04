@@ -262,16 +262,7 @@ describe('basketErrorKey: a buy for another list (velista 0201, backend 0273)', 
   });
 });
 
-describe('basketErrorKey: over a buy (velista 0211, backend 0282)', () => {
-  it('says somebody else bought some of it, not the generic failure', () => {
-    expect(
-      basketErrorKey(
-        gateway('basket_row_bought_by_other', 409),
-        'basket.settle'
-      )
-    ).toBe('basket.defaultRow.boughtByOther');
-  });
-
+describe('basketErrorKey: a supermarket choice (velista 0211)', () => {
   it('gives a forbidden supermarket choice the existing forbidden sentence', () => {
     // The page asks with `basket.settle` for a refused chain choice.
     expect(basketErrorKey(gateway('forbidden', 403), 'basket.settle')).toBe(

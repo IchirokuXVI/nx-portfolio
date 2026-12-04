@@ -68,7 +68,6 @@ import {
   buyerLine,
   crossedOutNoteKey,
   listsCaption,
-  participantName,
   quantityCaption,
   skipCaption,
   touchedCaption,
@@ -90,41 +89,8 @@ import { RowPrices, type RowPriceOption } from './row-prices';
  * (velista `0052`, section 6.3), and the words beside each of them say the same
  * thing again.
  */
-/**
- * How many of a row's units the server's newest first revert walk reaches before
- * it meets somebody else's buy, for a revert sent by `meId` (velista `0151`).
- *
- * The walk is the server's: it takes `BOUGHT` settlements back newest first and
- * asks nothing about who made them. So the entries holding units are read newest
- * act first, and the count stops at the first one whose last act is not this
- * person's buy. Zero means the newest units are somebody else's.
- *
- * An entry knows only its last act, so an entry two people bought on counts as
- * the last one's. That mixed entry is the gap the plan leaves to the owner. A row
- * whose entries carry no act at all cannot tell, and answers `bought` as before.
- */
-export function ownBoughtUnits(row: BasketRowModel, meId: string): number {
-  const held = row.entries.filter((entry) => entry.bought > 0);
-  if (held.every((entry) => (entry.act ?? null) === null)) {
-    return row.bought;
-  }
-
-  const instant = (entry: BasketRowEntry): number => {
-    const at = entry.act ? Date.parse(entry.act.at) : Number.NaN;
-    return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
-  };
-  let units = 0;
-  for (const entry of [...held].sort((a, b) => instant(b) - instant(a))) {
-    if (entry.act?.participantId !== meId || entry.act.outcome !== 'BOUGHT') {
-      break;
-    }
-    units += entry.bought;
-  }
-  return units;
-}
-
 /** What a press on the status control does (velista `0151`). */
-type StatusPress = 'settle' | 'revert' | 'open';
+type StatusPress = 'settle' | 'revert';
 
 export type BasketStatusGlyph =
   | 'wanted'
@@ -587,7 +553,8 @@ export class BasketRow {
 
   /**
    * Who stands behind the state the control is drawn from: the entry's last act
-   * under a list heading, the row's everywhere else (velista `0151`).
+   * under a list heading, the row's everywhere else (velista `0151`). It decides
+   * only whether a flip was somebody else's, which holds the control deaf.
    */
   private readonly _actor = computed(() => {
     const entry = this.entry();
@@ -599,23 +566,13 @@ export class BasketRow {
   /**
    * What a press on the status control does, from the row as it now stands.
    *
-   * **A finished row undoes only what this person did** (velista `0151`). One
-   * somebody else bought or closed opens the sheet, which names who did it and
-   * offers the undo on purpose. So does a bought row whose newest units are
-   * somebody else's, because the server takes units back newest first.
+   * **A finished row reverts, whoever finished it** (the owner's change of
+   * 2026-12-03, which replaced velista `0151`): anyone on the basket, guests
+   * included, takes back any buy or close made through it from the row.
    */
   private readonly _press = computed<StatusPress>(() => {
     const state = this.state();
-    if (state !== 'DONE' && state !== 'NOT_AVAILABLE') {
-      return 'settle';
-    }
-    const me = this.meId();
-    if (me === null || this._actor() !== me) {
-      return 'open';
-    }
-    return state === 'DONE' && ownBoughtUnits(this.row(), me) === 0
-      ? 'open'
-      : 'revert';
+    return state === 'DONE' || state === 'NOT_AVAILABLE' ? 'revert' : 'settle';
   });
 
   /** The press the control was last drawn for, and until when it is deaf. */
@@ -835,9 +792,8 @@ export class BasketRow {
    * the page sends: the two directions are one gesture aimed at different things,
    * and which thing is the state's to say.
    *
-   * Only this person's own finish reverts (velista `0151`). A row somebody else
-   * finished opens the sheet, and a tap inside the hold after a remote change
-   * does nothing.
+   * Whoever finished the row, a press reverts it (the owner's change of
+   * 2026-12-03). A tap inside the hold after a remote change does nothing.
    */
   protected toggle(): void {
     const press = this._press();
@@ -853,8 +809,6 @@ export class BasketRow {
     if (press === 'revert') {
       this._ownPress = true;
       this.revert.emit();
-    } else if (press === 'open') {
-      this.open.emit();
     } else {
       this._ownPress = true;
       this.settle.emit();
@@ -1227,7 +1181,7 @@ export class BasketRow {
   readonly unskip = output<void>();
 
   /**
-   * Not today over the person's own buy (backend `0282`), with the units the bar
+   * Not today over a buy, whoever made it (backend `0282`), with the units the bar
    * saw bought, which the page sends as `bought`.
    */
   readonly skipOverBuy = output<number>();
@@ -1702,43 +1656,13 @@ export class BasketRow {
 
   // --- The bar (velista `0211`, target state 8) -------------------------------
 
-  /** Who bought the units of the row, when every bought unit is the person's. */
-  protected readonly boughtByMe = computed(() => {
-    const me = this.meId();
-    const row = this.row();
-    return (
-      me !== null && row.bought > 0 && ownBoughtUnits(row, me) === row.bought
-    );
-  });
-
-  /** The name of whoever bought it or said they had none, for the parts' names. */
-  private readonly _who = computed(() => {
-    const row = this.row();
-    const actors = new Set(
-      (row.entries ?? [])
-        .filter((entry) => entry.bought > 0 && entry.act?.participantId)
-        .map((entry) => entry.act?.participantId)
-    );
-    const locale = this._locale();
-    if (actors.size > 1) {
-      return this._translator.t('basket.defaultRow.others', undefined, locale);
-    }
-    const [only] = actors;
-    const id = only ?? this._actor() ?? row.touchedBy;
-    const name =
-      id === null
-        ? ''
-        : participantName(this.people().get(id), this._translator, locale, {
-            ownName: id === this.meId() ? this.ownName() : null,
-          });
-    return name === ''
-      ? this._translator.t('basket.defaultRow.somebody', undefined, locale)
-      : name;
-  });
-
   /**
    * The Bought part: its glyph, whether it is pressed, what a press does and its
-   * name. A part whose press opens the sheet carries no `aria-pressed`.
+   * name. A static part on a finished trip carries no `aria-pressed`.
+   *
+   * **On a bought row it takes the buy back, whoever made it** (the owner's
+   * change of 2026-12-03, which replaced velista `0151`): anyone on the basket,
+   * guests included, undoes any buy made through it from the row.
    */
   protected readonly boughtPart = computed(() => {
     const state = this.state();
@@ -1749,21 +1673,14 @@ export class BasketRow {
     const fixed = this.finished();
 
     if (state === 'DONE') {
-      const mine = this.boughtByMe();
       return {
         glyph: 'bought' as const,
-        pressed: fixed || !mine ? null : ('true' as const),
+        pressed: fixed ? null : ('true' as const),
         filled: !fixed,
-        press: fixed
-          ? ('none' as const)
-          : mine
-            ? ('revert' as const)
-            : ('open' as const),
+        press: fixed ? ('none' as const) : ('revert' as const),
         label: fixed
           ? t(STATES_ON_STATUS.bought)
-          : mine
-            ? t('basket.defaultRow.boughtMine')
-            : t('basket.defaultRow.boughtBy', { who: this._who() }),
+          : t('basket.defaultRow.boughtTakeBack'),
       };
     }
     if (state === 'PARTLY') {
@@ -1791,32 +1708,28 @@ export class BasketRow {
     };
   });
 
-  /** The second part: Not today, or They had none on a row the shop had none of. */
+  /**
+   * The second part: Not today, or They had none on a row the shop had none of.
+   * Whoever bought the row or said they had none, the part acts the same (the
+   * owner's change of 2026-12-03).
+   */
   protected readonly secondPart = computed(() => {
     const state = this.state();
     const name = this.name();
     const locale = this._locale();
-    const t = (key: string, args: Record<string, unknown> = {}) =>
-      this._translator.t(key, undefined, locale, { name, ...args });
+    const t = (key: string) =>
+      this._translator.t(key, undefined, locale, { name });
     const fixed = this.finished();
 
     if (state === 'NOT_AVAILABLE') {
-      const mine = this.meId() !== null && this._actor() === this.meId();
       return {
         kind: 'none' as const,
-        pressed: fixed || !mine ? null : ('true' as const),
+        pressed: fixed ? null : ('true' as const),
         filled: !fixed,
-        off: false,
-        press: fixed
-          ? ('none' as const)
-          : mine
-            ? ('revert' as const)
-            : ('open' as const),
+        press: fixed ? ('none' as const) : ('revert' as const),
         label: fixed
           ? t(STATES_ON_STATUS.unavailable)
-          : mine
-            ? t('basket.defaultRow.none')
-            : t('basket.defaultRow.noneBy', { who: this._who() }),
+          : t('basket.defaultRow.none'),
       };
     }
     if (state === 'SKIPPED') {
@@ -1824,42 +1737,24 @@ export class BasketRow {
         kind: 'skipped' as const,
         pressed: fixed ? null : ('true' as const),
         filled: !fixed,
-        off: false,
         press: fixed ? ('none' as const) : ('unskip' as const),
         label: fixed
           ? t('basket.defaultRow.skippedState')
           : t('basket.defaultRow.notTodayOn'),
       };
     }
-    if (state === 'DONE' && !fixed && !this.boughtByMe()) {
-      return {
-        kind: 'skip' as const,
-        pressed: null,
-        filled: false,
-        off: true,
-        press: 'none' as const,
-        label: this._translator.t(
-          'basket.defaultRow.notTodayOff',
-          undefined,
-          locale,
-          { who: this._who() }
-        ),
-      };
-    }
-    // Over my buy only when the whole row has nothing left: under a list heading
-    // the entry can be done while another list still asks, and backend `0282`
-    // refuses `bought` on such a row. There an ordinary skip skips only what is
-    // left (question O2).
-    const overMyBuy =
-      state === 'DONE' && this.row().left === 0 && this.boughtByMe();
+    // Over the buy only when the whole row has nothing left: under a list
+    // heading the entry can be done while another list still asks, and backend
+    // `0282` refuses `bought` on such a row. There an ordinary skip skips only
+    // what is left (question O2).
+    const overBuy = state === 'DONE' && this.row().left === 0;
     return {
       kind: 'skip' as const,
       pressed: fixed ? null : ('false' as const),
       filled: false,
-      off: false,
       press: fixed
         ? ('none' as const)
-        : overMyBuy
+        : overBuy
           ? ('skipOverBuy' as const)
           : ('skip' as const),
       // On a finished trip the part is a statement, named by state as the
@@ -1928,9 +1823,7 @@ export class BasketRow {
     if (part.press === 'none' || !this._heard()) {
       return;
     }
-    if (part.press === 'open') {
-      this.open.emit();
-    } else if (part.press === 'revert') {
+    if (part.press === 'revert') {
       this._ownPress = true;
       this.revert.emit();
     } else {
@@ -1941,13 +1834,10 @@ export class BasketRow {
 
   protected onSecond(): void {
     const part = this.secondPart();
-    if (part.off || part.press === 'none' || !this._heard()) {
+    if (part.press === 'none' || !this._heard()) {
       return;
     }
     switch (part.press) {
-      case 'open':
-        this.open.emit();
-        return;
       case 'revert':
         this._ownPress = true;
         this.revert.emit();

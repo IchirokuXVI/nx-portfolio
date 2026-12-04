@@ -659,7 +659,7 @@ test.describe('a weighed line bought in whole packs (velista 0184)', () => {
     // again.
     await page.goto(`/en/shopping-lists/${basketId}`);
     await rice()
-      .getByRole('button', { name: /\. Take my buy back$/u })
+      .getByRole('button', { name: /\. Take the buy back$/u })
       .click();
     await expect
       .poll(

@@ -555,35 +555,58 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
     expect(label(packs)).toContain('bought=1|asked=3');
   });
 
-  it('bought by me: Bought is pressed and takes my buy back; Not today takes it back and skips', async () => {
+  it('bought by me: Bought is pressed and takes the buy back; Not today takes it back and skips', async () => {
     const fixture = await render(boughtBy(ME));
     const heard = listen(fixture);
 
     expect(part(fixture, 'bought').getAttribute('aria-pressed')).toBe('true');
     expect(part(fixture, 'bought').classList).toContain('is-filled');
+    expect(part(fixture, 'bought').getAttribute('aria-label')).toBe(
+      'basket.defaultRow.boughtTakeBack'
+    );
     part(fixture, 'bought').click();
     part(fixture, 'second').click();
     expect(heard).toEqual(['revert', 'skipOverBuy:3']);
   });
 
-  it('bought by somebody else: Bought opens the sheet with no aria-pressed, and Not today is off', async () => {
+  /** The owner's change of 2026-12-03, which replaced velista `0151`. */
+  it('Ana bought and I press: Bought is pressed and takes her buy back, and Not today takes it back and skips', async () => {
     const fixture = await render(boughtBy(ANA));
     const heard = listen(fixture);
 
-    expect(part(fixture, 'bought').hasAttribute('aria-pressed')).toBe(false);
+    expect(part(fixture, 'bought').getAttribute('aria-pressed')).toBe('true');
     expect(part(fixture, 'bought').getAttribute('aria-label')).toBe(
-      'basket.defaultRow.boughtBy'
+      'basket.defaultRow.boughtTakeBack'
     );
-    expect(part(fixture, 'second').getAttribute('aria-disabled')).toBe('true');
+    expect(part(fixture, 'second').hasAttribute('aria-disabled')).toBe(false);
     expect(part(fixture, 'second').getAttribute('aria-label')).toBe(
-      'basket.defaultRow.notTodayOff'
+      'basket.defaultRow.notToday'
     );
-    part(fixture, 'second').click();
     part(fixture, 'bought').click();
-    expect(heard).toEqual(['open']);
+    part(fixture, 'second').click();
+    expect(heard).toEqual(['revert', 'skipOverBuy:3']);
   });
 
-  it('counts a row bought by two people as somebody else’s', async () => {
+  it('a guest over Ana’s buy and her close: Bought, Not today and They had none all act', async () => {
+    const done = await render(boughtBy(ANA), { guest: true });
+    const heardDone = listen(done);
+
+    expect(part(done, 'bought').getAttribute('aria-pressed')).toBe('true');
+    part(done, 'bought').click();
+    part(done, 'second').click();
+    expect(heardDone).toEqual(['revert', 'skipOverBuy:3']);
+
+    const none = await render(row({ state: 'NOT_AVAILABLE', touchedBy: ANA }), {
+      guest: true,
+    });
+    const heardNone = listen(none);
+
+    expect(part(none, 'second').getAttribute('aria-pressed')).toBe('true');
+    part(none, 'second').click();
+    expect(heardNone).toEqual(['revert']);
+  });
+
+  it('a row bought by two people acts as a row bought by one', async () => {
     const two = boughtBy(ME, {
       entries: [
         entry('l-1', 'list-a', {
@@ -611,9 +634,10 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
     const fixture = await render(two);
     const heard = listen(fixture);
 
-    expect(part(fixture, 'second').getAttribute('aria-disabled')).toBe('true');
+    expect(part(fixture, 'second').hasAttribute('aria-disabled')).toBe(false);
     part(fixture, 'bought').click();
-    expect(heard).toEqual(['open']);
+    part(fixture, 'second').click();
+    expect(heard).toEqual(['revert', 'skipOverBuy:3']);
   });
 
   it('they had none: pressed in the second part, a press takes my close back; Bought buys', async () => {
@@ -630,18 +654,18 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
     expect(heard).toEqual(['revert', 'settle']);
   });
 
-  it('they had none, said by somebody else: the part opens the sheet, with no aria-pressed', async () => {
+  it('they had none, said by somebody else: pressed, and a press takes the close back', async () => {
     const fixture = await render(
       row({ state: 'NOT_AVAILABLE', touchedBy: ANA })
     );
     const heard = listen(fixture);
 
-    expect(part(fixture, 'second').hasAttribute('aria-pressed')).toBe(false);
+    expect(part(fixture, 'second').getAttribute('aria-pressed')).toBe('true');
     expect(part(fixture, 'second').getAttribute('aria-label')).toBe(
-      'basket.defaultRow.noneBy'
+      'basket.defaultRow.none'
     );
     part(fixture, 'second').click();
-    expect(heard).toEqual(['open']);
+    expect(heard).toEqual(['revert']);
   });
 
   it('a finished trip: static parts that emit nothing; comments and the pencil still open', async () => {
@@ -709,16 +733,6 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
 
     part(fixture, 'second').click();
     expect(heard).toEqual(['skip']);
-  });
-
-  it('names the one buyer it found, not the last actor', async () => {
-    const fixture = await render(boughtBy(ANA, { touchedBy: ME }), {
-      echoValues: true,
-    });
-
-    expect(part(fixture, 'bought').getAttribute('aria-label')).toContain(
-      'who=Ana'
-    );
   });
 });
 

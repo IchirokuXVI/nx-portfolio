@@ -582,15 +582,12 @@
       @let second = secondPart();
       <button
         (click)="onSecond()"
-        [attr.aria-disabled]="
-          busy() || second.off || second.press === 'none' ? 'true' : null
-        "
+        [attr.aria-disabled]="busy() || second.press === 'none' ? 'true' : null"
         [attr.aria-label]="second.label"
         [attr.aria-pressed]="second.pressed"
         [class.is-filled]="second.filled"
         [class.is-none]="second.kind === 'none'"
-        [class.is-off]="second.off"
-        [class.is-static]="second.press === 'none' && !second.off"
+        [class.is-static]="second.press === 'none'"
         class="part part-second"
         type="button"
       >

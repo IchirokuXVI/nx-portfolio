@@ -88,7 +88,6 @@ import {
 } from '../basket-labels';
 import { basketLineStep } from '../basket-line-step';
 import { basketPath, settleSheetPath, shopAskPath } from '../basket-paths';
-import { ownBoughtUnits } from '../basket-row/basket-row';
 import {
   basketGroupScope,
   changeableLineIds,
@@ -1694,26 +1693,23 @@ export class SettleSheet {
   private readonly _search = inject(ListSearchNavigation);
 
   /**
-   * Whether They had none is drawn over the person's own buy (backend `0282`):
-   * a bought row with nothing left whose every bought unit is the person's. A
-   * row with somebody else's buy keeps it undrawn, as before.
+   * Whether They had none is drawn over a buy (backend `0282`): a bought row
+   * with nothing left, whoever made the buy (the owner's change of 2026-12-03,
+   * which replaced velista `0151`).
    */
   protected readonly noneOverBuy = computed(() => {
     const row = this.row();
-    const me = this._store.me()?.id ?? null;
     return (
       row !== null &&
-      me !== null &&
       !this.basketFinished() &&
       row.state === 'DONE' &&
       row.left === 0 &&
-      row.bought > 0 &&
-      ownBoughtUnits(row, me) === row.bought
+      row.bought > 0
     );
   });
 
   /**
-   * They had none over the person's own buy: the buy is taken back and the row
+   * They had none over a buy: the buy is taken back and the row
    * closed, with the units the sheet saw bought as `bought`. The page says so.
    */
   protected async settleNoneOverBuy(): Promise<void> {

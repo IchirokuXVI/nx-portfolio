@@ -1305,10 +1305,10 @@ export class BasketMemory implements BasketServiceI {
     this._requireFrom(body.from, row.left);
 
     if (body.outcome === 'NOT_AVAILABLE') {
-      // They had none over the caller's own buy (backend `0282`): the buy goes
-      // back first, in the same write.
+      // They had none over a buy (backend `0282`): the buy goes back first, in
+      // the same write.
       if (body.bought !== undefined) {
-        this._takeOwnBuyBack(row, body.bought);
+        this._takeBuyBack(row, body.bought);
       }
       // A close holds no units and names no entry: the shop had none of it, for
       // everybody who asked.
@@ -1439,10 +1439,10 @@ export class BasketMemory implements BasketServiceI {
   ): Promise<BasketRowResult> {
     this._requireLive();
     let row = this._requireLines(target);
-    // Not today over the caller's own buy (backend `0282`): the buy goes back,
-    // which leaves the row something to skip.
+    // Not today over a buy (backend `0282`): the buy goes back, which leaves the
+    // row something to skip.
     if (bought !== undefined) {
-      this._takeOwnBuyBack(row, bought);
+      this._takeBuyBack(row, bought);
       row = this._requireLines(target);
     }
     if (row.left === 0) {
@@ -1465,13 +1465,13 @@ export class BasketMemory implements BasketServiceI {
   }
 
   /**
-   * Take the caller's own buy off a row with nothing left (backend `0282`), for
-   * not today and they had none over it. Refused as the server refuses: a row
-   * with units left, or a `bought` that is not the row's, is `stale_quantity`;
-   * a unit somebody else bought is `basket_row_bought_by_other`. Nothing is
-   * written on a refusal.
+   * Take a row's buy off a row with nothing left (backend `0282`), for not
+   * today and they had none over it. Whoever made the buy, as on the server
+   * since the owner's change of 2026-12-03. Refused as the server refuses: a row
+   * with units left, or a `bought` that is not the row's, is `stale_quantity`,
+   * and nothing is written.
    */
-  private _takeOwnBuyBack(row: BasketRow, bought: number): void {
+  private _takeBuyBack(row: BasketRow, bought: number): void {
     if (row.left !== 0 || bought !== row.bought || bought <= 0) {
       throw this._refuse(
         'stale_quantity',
@@ -1483,13 +1483,6 @@ export class BasketMemory implements BasketServiceI {
     const buys = this._standing().filter(
       (act) => lineIds.has(act.lineId) && act.outcome === 'BOUGHT'
     );
-    if (buys.some((act) => act.by !== this.me.id)) {
-      throw this._refuse(
-        'basket_row_bought_by_other',
-        409,
-        'Somebody else bought some of this'
-      );
-    }
     for (const act of buys) {
       const line = this._lines.find((held) => held.id === act.lineId);
       if (line !== undefined) {

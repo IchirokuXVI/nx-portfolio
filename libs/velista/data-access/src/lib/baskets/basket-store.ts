@@ -1955,10 +1955,9 @@ export class BasketStore {
       (error.code === 'stale_quantity' ||
         error.code === 'basket_finished' ||
         error.code === 'basket_shop_locked' ||
-        // Somebody else bought some of the row (backend `0282`), or a line's
-        // approval moved under a choice of chain (backend `0283`): the row as
-        // drawn is not the row any more, for the same reason as a stale number.
-        error.code === 'basket_row_bought_by_other' ||
+        // A line's approval moved under a choice of chain (backend `0283`): the
+        // row as drawn is not the row any more, for the same reason as a stale
+        // number.
         error.code === 'basket_row_supermarket_locked')
     ) {
       await this.refresh();

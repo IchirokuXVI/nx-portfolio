@@ -136,7 +136,7 @@ import {
 import { basketLineStep, unreadLineProducts } from '../basket-line-step';
 import { basketDoors, basketMenuEntries, hasFinishSheet } from '../basket-menu';
 import { basketPath, SHOP_ASK_SEGMENTS } from '../basket-paths';
-import { BasketRow, ownBoughtUnits } from '../basket-row/basket-row';
+import { BasketRow } from '../basket-row/basket-row';
 import {
   basketGroupScope,
   changeableLineIds,
@@ -1475,16 +1475,14 @@ export class BasketPage {
    * had none of holds no units to give back, so reverting it takes the close; a row
    * somebody bought gives the units back. Sending the wrong one would be refused,
    * and deciding it here from two numbers is the arithmetic velista `0090` removed.
+   *
+   * **The whole buy, whoever made it** (the owner's change of 2026-12-03, which
+   * replaced velista `0151`): anyone on the basket, guests included, takes back
+   * any buy made through it from the row. The request names the row and no list,
+   * so a row of several lists gives back the units of every entry, and `bought`
+   * is their sum.
    */
   protected revertRow(row: BasketRowModel): void {
-    // Only this person's own units, as far as the row can tell (velista `0151`):
-    // the server takes units back newest first, whoever bought them.
-    const me = this.meId();
-    const units = me === null ? row.bought : ownBoughtUnits(row, me);
-    if (row.state !== 'NOT_AVAILABLE' && units === 0) {
-      this.openRow(row);
-      return;
-    }
     void this._toggle(
       row,
       () =>
@@ -1492,7 +1490,7 @@ export class BasketPage {
           row.rowKey,
           row.state === 'NOT_AVAILABLE'
             ? { target: 'CLOSE' }
-            : { target: 'UNITS', units, from: row.bought }
+            : { target: 'UNITS', units: row.bought, from: row.bought }
         ),
       () => this._reportSettle(row.rowKey, 'basket.reopen')
     );
@@ -1529,10 +1527,9 @@ export class BasketPage {
   }
 
   /**
-   * Not today over the person's own buy (backend `0282`): the units the bar saw
-   * bought go as `bought`. A notice says the buy was taken back; a stale answer
-   * says the stale sentence and the row reads again; a buy somebody else made
-   * meanwhile opens the row sheet, which names who.
+   * Not today over a buy (backend `0282`), whoever made it: the units the bar
+   * saw bought go as `bought`. A notice says the buy was taken back; a stale
+   * answer says the stale sentence and the row reads again.
    */
   protected async skipOverBuy(
     row: BasketRowModel,
@@ -1545,14 +1542,6 @@ export class BasketPage {
       const found = this._store.rowFor(row.rowKey) ?? row;
       this._notice.set({ rowKey: found.rowKey, key, count: 0 });
       this._say(this._translator.t(key, undefined, this._locale()));
-      return;
-    }
-    const error = this._store.error();
-    if (
-      error instanceof GatewayError &&
-      error.code === 'basket_row_bought_by_other'
-    ) {
-      this.openRow(row);
       return;
     }
     this._reportSettle(row.rowKey);

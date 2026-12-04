@@ -18,7 +18,7 @@ import {
 } from '@portfolio/velista/platform';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { BasketRow as BasketRowComponent, ownBoughtUnits } from './basket-row';
+import { BasketRow as BasketRowComponent } from './basket-row';
 
 /**
  * The row's status control (plan 0052, section 6).
@@ -1104,12 +1104,14 @@ describe('BasketRow: a crossed out row with no mark (velista 0142, section 5)', 
 });
 
 /**
- * The round control undoes only what this person did (velista `0151`).
+ * The round control takes back any buy or close, whoever made it (the owner's
+ * change of 2026-12-03, which replaced velista `0151`). Anyone on the basket,
+ * guests included, reverts from the row, and no sheet opens for it.
  *
- * F6.1 of the e2e report of 2026-10-16: a tap meant to tick landed after the
- * other person's tick arrived, became Undo, and took their buy back.
+ * F6.1 of the e2e report of 2026-10-16 still stands behind the hold: a tap meant
+ * to tick that lands just after somebody else's tick arrived does nothing.
  */
-describe("BasketRow: a tap never undoes another person's buy (velista 0151)", () => {
+describe('BasketRow: the round control reverts whoever finished the row', () => {
   afterEach(() => jest.useRealTimers());
 
   /** Every act the row reported, in order. */
@@ -1121,20 +1123,21 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
     return seen;
   }
 
-  async function renderAs(row: BasketRow, meId: string) {
+  async function renderAs(row: BasketRow, meId: string, guest = false) {
     const fixture = await render(row);
     fixture.componentRef.setInput('meId', meId);
+    fixture.componentRef.setInput('guest', guest);
     fixture.detectChanges();
     return fixture;
   }
 
-  it('opens the sheet on a row somebody else bought', async () => {
+  it('reverts a row Ana bought when Ben presses, and opens no sheet', async () => {
     const fixture = await renderAs(bought(), 'p-2');
     const seen = acts(fixture);
 
     (status(fixture) as HTMLButtonElement).click();
 
-    expect(seen).toEqual(['open']);
+    expect(seen).toEqual(['revert']);
   });
 
   it('undoes a row this person bought', async () => {
@@ -1146,16 +1149,28 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
     expect(seen).toEqual(['revert']);
   });
 
-  it('opens the sheet on a row somebody else said the shop had none of', async () => {
+  it('reverts a row somebody else said the shop had none of', async () => {
     const fixture = await renderAs(unavailable(), 'p-2');
     const seen = acts(fixture);
 
     (status(fixture) as HTMLButtonElement).click();
 
-    expect(seen).toEqual(['open']);
+    expect(seen).toEqual(['revert']);
   });
 
-  it('opens the sheet when the newest units are somebody else, under a heading of mine', async () => {
+  it('reverts for a guest too, over a buy and a close somebody else made', async () => {
+    const done = await renderAs(bought(), 'p-guest', true);
+    const seenDone = acts(done);
+    (status(done) as HTMLButtonElement).click();
+    expect(seenDone).toEqual(['revert']);
+
+    const none = await renderAs(unavailable(), 'p-guest', true);
+    const seenNone = acts(none);
+    (status(none) as HTMLButtonElement).click();
+    expect(seenNone).toEqual(['revert']);
+  });
+
+  it('reverts when the newest units are somebody else, under a heading of mine', async () => {
     const mine = entry('l-a', {
       bought: 1,
       left: 0,
@@ -1193,7 +1208,7 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
 
     (status(fixture) as HTMLButtonElement).click();
 
-    expect(seen).toEqual(['open']);
+    expect(seen).toEqual(['revert']);
   });
 
   it('holds the control for a beat after somebody else finished the row', async () => {
@@ -1209,7 +1224,7 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
 
     jest.advanceTimersByTime(251);
     (status(fixture) as HTMLButtonElement).click();
-    expect(seen).toEqual(['open']);
+    expect(seen).toEqual(['revert']);
   });
 
   it('holds a tap that lands before the screen caught up', async () => {
@@ -1275,32 +1290,6 @@ describe("BasketRow: a tap never undoes another person's buy (velista 0151)", ()
     (status(fixture) as HTMLButtonElement).click();
 
     expect(seen).toEqual(['revert']);
-  });
-});
-
-describe('ownBoughtUnits (velista 0151)', () => {
-  const act = (participantId: string, at: string) => ({
-    participantId,
-    at,
-    outcome: 'BOUGHT',
-  });
-
-  it("counts this person's units from the newest end, and stops at somebody else's", () => {
-    const row = line({
-      bought: 4,
-      entries: [
-        entry('l-a', { bought: 1, act: act('p-1', '2026-10-16T10:00:00Z') }),
-        entry('l-b', { bought: 1, act: act('p-2', '2026-10-16T10:02:00Z') }),
-        entry('l-c', { bought: 2, act: act('p-1', '2026-10-16T10:04:00Z') }),
-      ],
-    });
-
-    expect(ownBoughtUnits(row, 'p-1')).toBe(2);
-    expect(ownBoughtUnits(row, 'p-2')).toBe(0);
-  });
-
-  it('answers every unit on a row that cannot tell', () => {
-    expect(ownBoughtUnits(line({ bought: 3 }), 'p-1')).toBe(3);
   });
 });
 

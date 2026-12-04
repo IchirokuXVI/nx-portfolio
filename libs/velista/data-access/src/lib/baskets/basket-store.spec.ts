@@ -937,7 +937,7 @@ describe('BasketStore', () => {
       expect(rowOf(store, 'Milk').state).toBe('SKIPPED');
     });
 
-    it('holds bought by other and reads the basket again', async () => {
+    it('takes back a buy somebody else made (owner, 2026-12-03)', async () => {
       const memory = new BasketMemory();
       const { store } = build({
         getBasket: () => memory.getBasket(),
@@ -953,8 +953,10 @@ describe('BasketStore', () => {
       });
       memory.me = { ...memory.me, id: 'p-somebody-else' };
 
-      expect(await store.skip(milk.rowKey, 3)).toBeNull();
-      expect(store.error()?.code).toBe('basket_row_bought_by_other');
+      expect(await store.skip(milk.rowKey, 3)).not.toBeNull();
+      await flush();
+      expect(store.error()).toBeNull();
+      expect(rowOf(store, 'Milk').state).toBe('SKIPPED');
     });
   });
 
