@@ -1,4 +1,5 @@
 import { FakeModelProvider } from './fake-model.provider';
+import { FallbackBinding, type FallbackOptions } from './fallback';
 import {
   jobSpec,
   parseChain,
@@ -37,6 +38,71 @@ import type { Transcriber } from './transcriber';
  * shipped defaults. The bindings are the ones `resolveJobs` builds, so every
  * reply carries `servedBy` and an unavailable job throws as it does at boot.
  */
+
+/** One entry of a {@link fakeChain}: a model row and the fake that answers it. */
+export interface FakeChainEntry {
+  modelId: string;
+  fake: FakeModelProvider;
+  /** The provider, the model row's otherwise. */
+  provider?: ProviderName;
+}
+
+/**
+ * A text job with two or more entries, built as `resolveJobs` builds it: a
+ * real {@link FallbackBinding} (plan 0227) over fakes. The turn job calls each
+ * entry's `fake.generate`, the moderation job its `fake.moderate`.
+ *
+ * Nothing is probed unless the spec asks: there is no boot probe, and the
+ * default timer records each cooldown in `scheduled` and never runs it, so a
+ * probe can never eat a reply a spec scripted for a person's call.
+ *
+ * `timeouts` records the per call timeout each entry was handed, in call
+ * order, so a spec can read the budget a walk gave each attempt (plan 0227,
+ * section 2.6).
+ */
+export function fakeChain(
+  job: 'turn' | 'moderation',
+  entries: readonly FakeChainEntry[],
+  options: { log?: (line: string) => void; fallback?: FallbackOptions } = {}
+): FallbackBinding & {
+  scheduled: number[];
+  timeouts: { model: string; timeoutMs: number | undefined }[];
+} {
+  const scheduled: number[] = [];
+  const timeouts: { model: string; timeoutMs: number | undefined }[] = [];
+  const usable = entries.map((entry): ResolvedEntry<TextProvider> => {
+    const model = findModel(entry.modelId);
+    const provider = (entry.provider ?? model?.provider) as ProviderName;
+    return {
+      modelId: entry.modelId,
+      model,
+      provider,
+      legalName: findProvider(provider)?.legalName ?? null,
+      settings: null,
+      instance: {
+        generate: (request, call) => {
+          timeouts.push({ model: entry.modelId, timeoutMs: call?.timeoutMs });
+          return job === 'turn'
+            ? entry.fake.generate(request)
+            : entry.fake.moderate(request);
+        },
+      },
+    };
+  });
+  const binding = new FallbackBinding(
+    job,
+    usable,
+    { log: options.log ?? (() => undefined) },
+    {
+      schedule: (_run, ms) => {
+        scheduled.push(ms);
+        return { cancel: () => undefined };
+      },
+      ...options.fallback,
+    }
+  );
+  return Object.assign(binding, { scheduled, timeouts });
+}
 
 export interface FakeJobOptions {
   /** False makes the job unavailable, as an empty key or url does. */

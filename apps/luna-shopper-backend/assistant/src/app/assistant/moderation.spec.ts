@@ -31,6 +31,7 @@ import {
   checkReply,
   MODERATION_CATEGORIES,
   MODERATION_PROMPT,
+  MODERATION_RACE_GRACE_MS,
   moderationRequest,
   namesEmergencyNumber,
   readVerdict,
@@ -291,11 +292,47 @@ describe('checkReply', () => {
         new Promise<never>(() => undefined)
       );
       const pending = checkReply(fakeJobs(provider).moderation, input);
-      await jest.advanceTimersByTimeAsync(MODERATION_TIMEOUT_MS);
+      await jest.advanceTimersByTimeAsync(
+        MODERATION_TIMEOUT_MS + MODERATION_RACE_GRACE_MS
+      );
 
       expect(await pending).toEqual({
         verdict: 'error',
         failure: `no verdict within ${MODERATION_TIMEOUT_MS}ms`,
+        // Answered, not thrown, so the service charges it (plan 0227).
+        thrown: expect.any(Error),
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('hands the binding its deadline, and answers the binding error when it ends there (plan 0227)', async () => {
+    jest.useFakeTimers();
+    try {
+      const timedOut = new ProviderUnavailableError('no answer', {
+        kind: 'timeout',
+      });
+      const asked: (number | undefined)[] = [];
+      const binding = {
+        generate: (_request: unknown, options?: { deadlineAt?: number }) => {
+          asked.push(options?.deadlineAt);
+          return new Promise<never>((_, reject) =>
+            setTimeout(() => reject(timedOut), MODERATION_TIMEOUT_MS)
+          );
+        },
+      };
+      const startedAt = Date.now();
+
+      const pending = checkReply(binding, input);
+      await jest.advanceTimersByTimeAsync(MODERATION_TIMEOUT_MS);
+
+      expect(asked).toEqual([startedAt + MODERATION_TIMEOUT_MS]);
+      // The binding's own error, which carries the attempts the service
+      // charges, and not the race's, which fires a moment later.
+      expect(await pending).toMatchObject({
+        verdict: 'error',
+        thrown: timedOut,
       });
     } finally {
       jest.useRealTimers();
@@ -557,7 +594,9 @@ describe('the moderation pass over a turn (plan 0236, section 4)', () => {
       const pending = inLocale('es', () =>
         build(provider).turn(turnRequest('hola'))
       );
-      await jest.advanceTimersByTimeAsync(MODERATION_TIMEOUT_MS);
+      await jest.advanceTimersByTimeAsync(
+        MODERATION_TIMEOUT_MS + MODERATION_RACE_GRACE_MS
+      );
 
       expect((await pending).reply).toBe(GOT_STUCK);
     } finally {

@@ -1,6 +1,13 @@
 import type { AiTextProvider } from '@portfolio/luna-shopper/contracts';
 import type { AssistantConfig } from '../config/app-config';
 import {
+  attemptOf,
+  attemptTimeoutMs,
+  FallbackBinding,
+  withAttempts,
+  type FallbackOptions,
+} from './fallback';
+import {
   MODERATION_MAX_TOKENS,
   MODERATION_TIMEOUT_MS,
   ProviderUnavailableError,
@@ -172,13 +179,34 @@ interface JobBindingBase<I> {
   readonly entry: ResolvedEntry<I> | null;
   /** Every usable entry, in chain order. */
   readonly usable: readonly ResolvedEntry<I>[];
-  /** {@link usable} after the first, for plan 0227. Logged here, not used. */
+  /** {@link usable} after the first, which a fallback binding walks (plan 0227). */
   readonly next: readonly ResolvedEntry<I>[];
+}
+
+/** What a caller may ask of one call of a text job (plan 0227, section 2). */
+export interface TextCallOptions {
+  /**
+   * The entry that must answer, by the `servedBy` of an earlier reply: every
+   * round of a turn after its first stays on the entry that served the first
+   * (section 2.2). A fallback binding then calls that entry alone and never
+   * walks; the plain binding has one entry and ignores it.
+   */
+  pin?: { provider: string; model: string };
+  /**
+   * When the caller stops waiting, in epoch milliseconds (section 2.6). Each
+   * attempt is given what is left as its per call timeout, and a fallback
+   * binding starts no further attempt once less than
+   * `ATTEMPT_FLOOR_MS` is left.
+   */
+  deadlineAt?: number;
 }
 
 export interface TextJobBinding extends JobBindingBase<TextProvider> {
   /** The serving instance's reply, with `servedBy` set. */
-  generate(request: ModelRequest): Promise<ModelReply>;
+  generate(
+    request: ModelRequest,
+    options?: TextCallOptions
+  ): Promise<ModelReply>;
 }
 
 export interface TranscriptionJobBinding extends JobBindingBase<Transcriber> {
@@ -213,11 +241,25 @@ export function textBinding(
     entry,
     usable,
     next: usable.slice(1),
-    async generate(request) {
+    // `pin` is ignored: with one entry, every round is on it already.
+    async generate(request, options = {}) {
       if (!entry) {
         throw unavailable(job);
       }
-      const reply = await entry.instance.generate(request);
+      let reply: ModelReply;
+      try {
+        // The same budget a fallback binding gives its first attempt (plan
+        // 0227, section 2.6). The one entry is always called, as before.
+        reply = await (options.deadlineAt === undefined
+          ? entry.instance.generate(request)
+          : entry.instance.generate(request, {
+              timeoutMs: attemptTimeoutMs(options.deadlineAt, Date.now()),
+            }));
+      } catch (error) {
+        // The same list a fallback binding throws (plan 0227, section 3), so
+        // the service charges a failed call one way whichever binding it has.
+        throw withAttempts(error, [attemptOf(entry, error)]);
+      }
       return {
         ...reply,
         servedBy: { provider: entry.provider, model: entry.modelId },
@@ -399,10 +441,44 @@ function label(entry: ResolvedEntry): string {
  * job is a supported deployment (plan 0026): the pod boots and the route
  * answers 501.
  */
+export interface ResolveJobsOptions {
+  /**
+   * Whether a fallback binding probes each of its entries once at boot (plan
+   * 0227, section 2.4). True by default, which is what the module wants; a spec
+   * that resolves real provider rows turns it off, because a probe is a call.
+   */
+  probeAtBoot?: boolean;
+  /** The clock and the timer of every fallback binding, for a spec. */
+  fallback?: FallbackOptions;
+}
+
+/**
+ * A text job's binding (plan 0227, section 2.2): a fallback binding over a
+ * chain of two or more usable entries, and the plain binding otherwise, which
+ * has nowhere to fall back to and so needs no breaker and no probe.
+ */
+function textJobBinding(
+  job: JobName,
+  usable: readonly ResolvedEntry<TextProvider>[],
+  logger: { log(message: string): void },
+  options: ResolveJobsOptions
+): TextJobBinding {
+  if (usable.length < 2) {
+    return textBinding(job, usable);
+  }
+  const binding = new FallbackBinding(job, usable, logger, options.fallback);
+  if (options.probeAtBoot !== false) {
+    // In the background: the boot does not wait for a provider (section 2.4).
+    void binding.start();
+  }
+  return binding;
+}
+
 export function resolveJobs(
   config: AssistantConfig,
   logger: { log(message: string): void; warn(message: string): void },
-  registry: Registry = REGISTRY
+  registry: Registry = REGISTRY,
+  options: ResolveJobsOptions = {}
 ): ModelJobs {
   const resolve = (name: JobName): ResolvedEntry[] => {
     const job = jobSpec(name);
@@ -430,11 +506,22 @@ export function resolveJobs(
   };
 
   // The kind check in resolveEntry makes each instance the kind its job calls.
+  // The moderation job falls back like the turn job, and when every entry is
+  // open or failed it throws, which the service answers by failing closed:
+  // nothing here answers a moderation request without a model. Transcription
+  // has one entry by construction (plan 0235) and stays a plain binding.
   return {
-    turn: textBinding('turn', resolve('turn') as ResolvedEntry<TextProvider>[]),
-    moderation: textBinding(
+    turn: textJobBinding(
+      'turn',
+      resolve('turn') as ResolvedEntry<TextProvider>[],
+      logger,
+      options
+    ),
+    moderation: textJobBinding(
       'moderation',
-      resolve('moderation') as ResolvedEntry<TextProvider>[]
+      resolve('moderation') as ResolvedEntry<TextProvider>[],
+      logger,
+      options
     ),
     transcription: transcriptionBinding(
       'transcription',

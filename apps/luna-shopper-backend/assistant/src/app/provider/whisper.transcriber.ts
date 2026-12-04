@@ -62,12 +62,14 @@ export class WhisperTranscriber implements Transcriber {
     // hold the caller past its own timeout.
     const abort = new AbortController();
     const deadline = setTimeout(() => abort.abort(), timeoutMs);
+    // A broken body reads as `network`: the exchange failed before a whole
+    // answer arrived, as a dropped connection does (plan 0227, section 1).
     const unavailable = (error: unknown, otherwise: string) =>
       new ProviderUnavailableError(
         abort.signal.aborted
           ? `the transcriber did not answer within ${timeoutMs}ms`
           : otherwise,
-        { cause: error }
+        { cause: error, kind: abort.signal.aborted ? 'timeout' : 'network' }
       );
 
     try {
@@ -136,7 +138,13 @@ export class WhisperTranscriber implements Transcriber {
 
     this.logger.warn(`the transcriber responded ${response.status}`);
     return new ProviderUnavailableError(
-      `the transcriber answered ${response.status}`
+      `the transcriber answered ${response.status}`,
+      {
+        kind:
+          response.status >= 400 && response.status < 500
+            ? 'request'
+            : 'server',
+      }
     );
   }
 }

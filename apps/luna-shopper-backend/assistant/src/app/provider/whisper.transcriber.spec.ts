@@ -177,6 +177,39 @@ describe('WhisperTranscriber', () => {
     );
   });
 
+  // The kinds of plan 0227, section 1, which the transcription job carries
+  // even though it has no breaker.
+  it.each([
+    [500, 'server'],
+    [504, 'server'],
+    [404, 'request'],
+  ])('reads a %i as the kind %s', async (status, kind) => {
+    stubFetch(async () => json(status, {}));
+
+    const error = await transcriber()
+      .transcribe(RECORDING)
+      .catch((thrown: unknown) => thrown);
+
+    expect((error as ProviderUnavailableError).kind).toBe(kind);
+  });
+
+  it('reads a socket error as network and a deadline as timeout', async () => {
+    stubFetch(async () => {
+      throw new TypeError('fetch failed');
+    });
+    const network = await transcriber()
+      .transcribe(RECORDING)
+      .catch((thrown: unknown) => thrown);
+    expect((network as ProviderUnavailableError).kind).toBe('network');
+
+    jest.restoreAllMocks();
+    stubFetch(async (init) => endless(200, init));
+    const timeout = await transcriber(URL_BASE, 50)
+      .transcribe(RECORDING)
+      .catch((thrown: unknown) => thrown);
+    expect((timeout as ProviderUnavailableError).kind).toBe('timeout');
+  });
+
   it('aborts a body that never ends at the deadline', async () => {
     stubFetch(async (init) => endless(200, init));
 

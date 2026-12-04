@@ -9,6 +9,8 @@ import {
   type ModelToolCall,
   type ModelTurn,
   type ModelUsage,
+  type ProviderCallOptions,
+  type ProviderFaultKind,
   type TextProvider,
 } from './model-provider';
 import type { Effort, TextInstanceOptions, Thinking } from './registry';
@@ -63,8 +65,20 @@ export class ClaudeProvider implements TextProvider {
 
   constructor(private readonly options: TextInstanceOptions) {}
 
-  async generate(request: ModelRequest): Promise<ModelReply> {
-    const { model, settings, timeoutMs } = this.options;
+  /**
+   * One call, aborted at `options.timeoutMs` when that is sooner than the
+   * deadline this instance was built with (plan 0227, section 2.6), and at the
+   * built deadline otherwise, which stays the ceiling.
+   */
+  async generate(
+    request: ModelRequest,
+    options: ProviderCallOptions = {}
+  ): Promise<ModelReply> {
+    const { model, settings } = this.options;
+    const timeoutMs = Math.min(
+      this.options.timeoutMs,
+      options.timeoutMs ?? Number.POSITIVE_INFINITY
+    );
     return readClaudeReply(
       await this.post(
         toClaudeRequest(request, {
@@ -105,11 +119,12 @@ export class ClaudeProvider implements TextProvider {
         body: JSON.stringify(body),
       });
     } catch (error) {
+      const aborted = abort.signal.aborted;
       throw new ProviderUnavailableError(
-        abort.signal.aborted
+        aborted
           ? `the model did not answer within ${timeoutMs}ms`
           : 'the model could not be reached',
-        { cause: error }
+        { cause: error, kind: aborted ? 'timeout' : 'network' }
       );
     } finally {
       clearTimeout(deadline);
@@ -125,8 +140,9 @@ export class ClaudeProvider implements TextProvider {
   /**
    * A 429 becomes {@link ProviderRateLimitedError} with the provider's own
    * `retry-after` when it gave one, and the service supplies the number when it
-   * did not (rule A5). A 529 (overloaded) and every other status become
-   * {@link ProviderUnavailableError}.
+   * did not (rule A5). Every other status becomes
+   * {@link ProviderUnavailableError} with the kind {@link faultKindOf} reads
+   * from it (plan 0227, section 1).
    */
   private async readError(
     response: Response,
@@ -150,15 +166,47 @@ export class ClaudeProvider implements TextProvider {
     const thinking = (sent['thinking'] as { type?: unknown } | undefined)?.type;
     const effort = (sent['output_config'] as { effort?: unknown } | undefined)
       ?.effort;
+    const error = readApiError(body);
     this.logger.warn(
-      `claude responded ${response.status} ${readErrorType(body)} ` +
+      `claude responded ${response.status} ${error.type} ` +
         `(model ${String(sent['model'])}, thinking ${String(thinking)}, ` +
         `effort ${String(effort)})`
     );
     return new ProviderUnavailableError(
-      `the model provider answered ${response.status}`
+      `the model provider answered ${response.status}`,
+      { kind: faultKindOf(response.status, error) }
     );
   }
+}
+
+/**
+ * The fault kind of a status Claude answered (plan 0227, section 1).
+ *
+ * The API's `error.message` is read only for the billing check and goes
+ * nowhere else: it can echo the prompt. The sentence the API returns when the
+ * credit balance runs out names it, and it arrives as a 400, which would
+ * otherwise read as our request being wrong. Exported for its own spec.
+ */
+export function faultKindOf(
+  status: number,
+  error: { type: string; message: string }
+): ProviderFaultKind {
+  if (status === 401 || status === 403) {
+    return 'auth';
+  }
+  if (status === 400 && error.message.includes('credit balance')) {
+    return 'billing';
+  }
+  if (status === 404) {
+    return 'not-found';
+  }
+  if (status >= 400 && status < 500) {
+    return 'request';
+  }
+  if (status === 529 || (status === 503 && error.type === 'overloaded_error')) {
+    return 'overloaded';
+  }
+  return 'server';
 }
 
 /**
@@ -364,14 +412,22 @@ export function readRetryAfterSeconds(
   return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
-/** The API's `error.type`, for the log line, or `unknown`. */
-function readErrorType(body: string): string {
+/**
+ * The API's `error.type`, for the log line, or `unknown`, and its
+ * `error.message`, for the billing check only, or empty.
+ */
+function readApiError(body: string): { type: string; message: string } {
   try {
-    const parsed = JSON.parse(body) as { error?: { type?: unknown } };
-    return typeof parsed.error?.type === 'string'
-      ? parsed.error.type
-      : 'unknown';
+    const parsed = JSON.parse(body) as {
+      error?: { type?: unknown; message?: unknown };
+    };
+    return {
+      type:
+        typeof parsed.error?.type === 'string' ? parsed.error.type : 'unknown',
+      message:
+        typeof parsed.error?.message === 'string' ? parsed.error.message : '',
+    };
   } catch {
-    return 'unknown';
+    return { type: 'unknown', message: '' };
   }
 }

@@ -138,18 +138,38 @@ export function readVerdict(text: string): 'ok' | ModerationCategory | 'error' {
 }
 
 /**
+ * How long after its deadline the check's own race gives up (plan 0227,
+ * section 2.6). The binding is handed the deadline and ends its walk there, and
+ * the error it throws names every entry it called, which is what the service
+ * charges. The race is only the backstop for a call that does not end at its
+ * deadline, so it fires a moment later and the binding's error normally wins.
+ */
+export const MODERATION_RACE_GRACE_MS = 250;
+
+/**
  * One check, which never throws (section 4.2).
  *
  * A thrown call, a 429, a 5xx and a call still running at `timeoutMs` are all
- * `error`. The provider aborts its own fetch at the same deadline; the race here
- * is what bounds a provider that does not, and it is what the specs drive.
+ * `error`. The binding is given `timeoutMs` as its deadline, so the provider
+ * aborts its own fetch there and a fallback walk starts no attempt after it
+ * (plan 0227, section 2.6). The race here, {@link MODERATION_RACE_GRACE_MS}
+ * later, bounds a provider that does not end, and it is what the specs drive.
  *
  * `usage` is what the check spent, when the call answered at all, so the turn
  * record can count it (plan 0234 limits cost, and the check is a cost), and
  * `servedBy` is the model that answered, which prices it (plan 0226, section 5).
+ * `fellBackFrom` is the entries that did not answer before it (plan 0227,
+ * section 3). A check that threw answers what it threw in `thrown`, so the
+ * service charges its attempts by the same path as a turn's call, and still
+ * never sees it thrown.
  */
 export async function checkReply(
-  moderation: { generate(request: ModelRequest): Promise<ModelReply> },
+  moderation: {
+    generate(
+      request: ModelRequest,
+      options?: { deadlineAt?: number }
+    ): Promise<ModelReply>;
+  },
   input: { said: string; replied: string; locale: SupportedLocale },
   timeoutMs: number = MODERATION_TIMEOUT_MS
 ): Promise<{
@@ -157,21 +177,28 @@ export async function checkReply(
   failure?: string;
   usage?: ModelUsage | null;
   servedBy?: ModelReply['servedBy'];
+  fellBackFrom?: ModelReply['fellBackFrom'];
+  thrown?: unknown;
 }> {
+  const deadlineAt = Date.now() + timeoutMs;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(
       () => reject(new Error(`no verdict within ${timeoutMs}ms`)),
-      timeoutMs
+      timeoutMs + MODERATION_RACE_GRACE_MS
     );
   });
   try {
     const reply = await Promise.race([
-      moderation.generate(moderationRequest(input)),
+      moderation.generate(moderationRequest(input), { deadlineAt }),
       deadline,
     ]);
     const verdict = readVerdict(reply.text);
-    const spent = { usage: reply.usage, servedBy: reply.servedBy };
+    const spent = {
+      usage: reply.usage,
+      servedBy: reply.servedBy,
+      ...(reply.fellBackFrom ? { fellBackFrom: reply.fellBackFrom } : {}),
+    };
     return verdict === 'error'
       ? { verdict, failure: 'the check answered no verdict', ...spent }
       : { verdict, ...spent };
@@ -179,6 +206,7 @@ export async function checkReply(
     return {
       verdict: 'error',
       failure: error instanceof Error ? error.message : String(error),
+      thrown: error,
     };
   } finally {
     clearTimeout(timer);

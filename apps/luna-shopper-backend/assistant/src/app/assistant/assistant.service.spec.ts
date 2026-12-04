@@ -24,14 +24,21 @@ import {
 } from '@portfolio/luna-shopper/platform';
 import { FakeAllowance } from '../allowance/allowance.fake';
 import { DEFAULT_ALLOWANCE, type AssistantConfig } from '../config/app-config';
-import { fakeJobs, type FakeJobsOptions } from '../provider/fake-jobs';
+import {
+  fakeChain,
+  fakeJobs,
+  type FakeJobsOptions,
+} from '../provider/fake-jobs';
 import {
   FAKE_AUDIO_SECONDS,
   FakeModelProvider,
 } from '../provider/fake-model.provider';
+import type { ModelJobs } from '../provider/jobs';
 import {
   ModelTurnRole,
   ProviderRateLimitedError,
+  ProviderUnavailableError,
+  type ProviderFaultKind,
 } from '../provider/model-provider';
 import {
   ANSWERED_WITHOUT_WORDS,
@@ -4871,6 +4878,385 @@ describe('what the record says about the models (plan 0226, section 5)', () => {
     expect(eventOf(records, 'assistant.transcription')).toMatchObject({
       outcome: 'failed',
       purpose: 'comment',
+    });
+  });
+});
+
+/**
+ * A turn over a chain of two models (plan 0227): a real `FallbackBinding` over
+ * two fakes, Haiku first and Sonnet second, which is what
+ * `ASSISTANT_MODEL=claude-haiku-5-5,claude-sonnet-5-5` resolves to. The
+ * breakers are never probed here, so an entry that opened stays open.
+ */
+describe('a turn job that falls back to its next model (plan 0227)', () => {
+  function fault(kind: ProviderFaultKind): ProviderUnavailableError {
+    return new ProviderUnavailableError(`failed with ${kind}`, { kind });
+  }
+
+  function over(jobs: ModelJobs, api = new RecordingApi()): AssistantService {
+    return new AssistantService(
+      { getOrThrow: () => CONFIG } as unknown as ConfigService,
+      jobs,
+      new TurnContextFactory(api.asClient()),
+      api.asClient(),
+      new FakeAllowance().asClient()
+    );
+  }
+
+  /** The turn job over Haiku and Sonnet, and every other job on `rest`. */
+  function chain(
+    haiku: FakeModelProvider,
+    sonnet: FakeModelProvider,
+    rest = new FakeModelProvider()
+  ) {
+    const turn = fakeChain('turn', [
+      { modelId: 'claude-haiku-5-5', fake: haiku },
+      { modelId: 'claude-sonnet-5-5', fake: sonnet },
+    ]);
+    return { jobs: { ...fakeJobs(rest), turn }, turn };
+  }
+
+  async function recordsOf(
+    run: () => Promise<unknown>
+  ): Promise<Record<string, unknown>[]> {
+    const logged: string[] = [];
+    const spies = (['log', 'warn'] as const).map((level) =>
+      jest
+        .spyOn(Logger.prototype, level)
+        .mockImplementation((message: unknown) => {
+          logged.push(String(message));
+        })
+    );
+    try {
+      await run();
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+    return logged
+      .filter((entry) => entry.startsWith('{'))
+      .map((entry) => JSON.parse(entry) as Record<string, unknown>);
+  }
+
+  const turnRecord = (records: Record<string, unknown>[]) =>
+    records.find((entry) => entry['event'] === 'assistant.turn');
+
+  function quietly<T>(run: () => Promise<T>): Promise<T> {
+    const spies = (['log', 'warn', 'error'] as const).map((level) =>
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
+    );
+    return run().finally(() => spies.forEach((spy) => spy.mockRestore()));
+  }
+
+  it('records the second entry as the model and the first in fellBackFrom', async () => {
+    const haiku = new FakeModelProvider([fault('overloaded')]);
+    const sonnet = new FakeModelProvider([FakeModelProvider.says('Hola.')]);
+
+    const records = await recordsOf(() =>
+      over(chain(haiku, sonnet).jobs).turn(turnRequest('hola'))
+    );
+
+    expect(turnRecord(records)).toMatchObject({
+      provider: 'claude',
+      model: 'claude-sonnet-5-5',
+      fellBackFrom: ['claude-haiku-5-5'],
+    });
+    // The check did not fall back, so the record says nothing about it.
+    expect(turnRecord(records)).not.toHaveProperty('moderationFellBackFrom');
+  });
+
+  it('records a null fellBackFrom when the first entry served every call', async () => {
+    const records = await recordsOf(() =>
+      build(
+        new FakeModelProvider([FakeModelProvider.says('Hola.')]),
+        new RecordingApi()
+      ).turn(turnRequest('hola'))
+    );
+
+    expect(turnRecord(records)?.['fellBackFrom']).toBeNull();
+  });
+
+  it('makes exactly one generate per round on a healthy chain, and no probe during a turn', async () => {
+    const haiku = new FakeModelProvider([
+      FakeModelProvider.calls('query_lists', {}),
+      FakeModelProvider.says('Tienes Piso.'),
+    ]);
+    const sonnet = new FakeModelProvider();
+    const { jobs, turn } = chain(haiku, sonnet);
+
+    const records = await recordsOf(() =>
+      over(jobs).turn(turnRequest('qué listas tengo'))
+    );
+
+    expect(haiku.requests).toHaveLength(2);
+    expect(sonnet.requests).toHaveLength(0);
+    // No breaker opened, so no cooldown and no probe was scheduled.
+    expect(turn.scheduled).toEqual([]);
+    expect(turnRecord(records)?.['fellBackFrom']).toBeNull();
+  });
+
+  it('answers a chain rate limited on every entry with the first entry retryAfterSeconds (rule A5)', async () => {
+    const haiku = new FakeModelProvider([
+      new ProviderRateLimitedError('429', 27),
+    ]);
+    const sonnet = new FakeModelProvider([
+      new ProviderRateLimitedError('429', 5),
+    ]);
+
+    const error = await quietly(() =>
+      over(chain(haiku, sonnet).jobs).turn(turnRequest('hola'))
+    ).catch((thrown: unknown) => thrown);
+
+    expect(isDomainException(error)).toBe(true);
+    expect((error as { code: string }).code).toBe('rate_limited');
+    expect(retryAfterSecondsOf(error as never)).toBe(27);
+  });
+
+  it('answers a chain with every breaker open as a single unavailable provider answers', async () => {
+    const haiku = new FakeModelProvider([fault('overloaded')]);
+    const sonnet = new FakeModelProvider([fault('server')]);
+    const service = over(chain(haiku, sonnet).jobs);
+    // What one model that answered a 5xx gives the caller today.
+    const single = await quietly(() =>
+      over(fakeJobs(new FakeModelProvider([fault('server')]))).turn(
+        turnRequest('hola')
+      )
+    ).catch((thrown: unknown) => thrown);
+
+    // The first turn opens both breakers.
+    await quietly(() => service.turn(turnRequest('hola'))).catch(
+      () => undefined
+    );
+    const error = await quietly(() => service.turn(turnRequest('hola'))).catch(
+      (thrown: unknown) => thrown
+    );
+
+    // No call reached either model on the second turn.
+    expect(haiku.requests).toHaveLength(1);
+    expect(sonnet.requests).toHaveLength(1);
+    // The same error class, so the same problem body: no new error code.
+    expect(error).toBeInstanceOf(ProviderUnavailableError);
+    expect(single).toBeInstanceOf(ProviderUnavailableError);
+    expect(isDomainException(error)).toBe(isDomainException(single));
+    expect((error as ProviderUnavailableError).kind).toBe(
+      (single as ProviderUnavailableError).kind
+    );
+  });
+
+  it('ends a turn whose model failed after its tools ran, and serves the next turn on the second entry', async () => {
+    const haiku = new FakeModelProvider([
+      FakeModelProvider.calls('query_lists', {}),
+      fault('overloaded'),
+    ]);
+    const sonnet = new FakeModelProvider([FakeModelProvider.says('Hola.')]);
+    const service = over(chain(haiku, sonnet).jobs);
+
+    const error = await quietly(() =>
+      service.turn(turnRequest('qué listas tengo'))
+    ).catch((thrown: unknown) => thrown);
+
+    // The second call held a TOOL turn whose signatures Haiku minted: no
+    // other entry may see it (plan 0227, section 2.2).
+    expect((error as ProviderUnavailableError).kind).toBe('overloaded');
+    expect(sonnet.requests).toHaveLength(0);
+
+    const records = await recordsOf(() => service.turn(turnRequest('hola')));
+
+    expect(haiku.requests).toHaveLength(2);
+    expect(sonnet.requests).toHaveLength(1);
+    expect(turnRecord(records)).toMatchObject({
+      model: 'claude-sonnet-5-5',
+      fellBackFrom: ['claude-haiku-5-5'],
+    });
+  });
+
+  it('records the moderation entries a check fell back from beside moderatedBy', async () => {
+    const turnFake = new FakeModelProvider([FakeModelProvider.says('Hola.')]);
+    const moderation = fakeChain('moderation', [
+      {
+        modelId: 'claude-haiku-5-5',
+        fake: new FakeModelProvider().willModerate(fault('overloaded')),
+      },
+      {
+        modelId: 'claude-sonnet-5-5',
+        fake: new FakeModelProvider().willModerate('ok'),
+      },
+    ]);
+
+    const records = await recordsOf(() =>
+      over({ ...fakeJobs(turnFake), moderation }).turn(turnRequest('hola'))
+    );
+
+    expect(turnRecord(records)).toMatchObject({
+      moderation: 'ok',
+      moderatedBy: { provider: 'claude', model: 'claude-sonnet-5-5' },
+      moderationFellBackFrom: ['claude-haiku-5-5'],
+      fellBackFrom: null,
+    });
+  });
+
+  const holdsToolTurn = (request: { turns: { role: ModelTurnRole }[] }) =>
+    request.turns.some((turn) => turn.role === ModelTurnRole.TOOL);
+
+  it('ends a turn whose first entry opened between its rounds, and the second never sees the TOOL turn', async () => {
+    const haiku = new FakeModelProvider([
+      FakeModelProvider.calls('query_lists', {}),
+      fault('overloaded'),
+    ]);
+    const sonnet = new FakeModelProvider([FakeModelProvider.says('Otra.')]);
+    const { jobs, turn } = chain(haiku, sonnet);
+    const answer = haiku.generate.bind(haiku);
+    let first = true;
+    haiku.generate = async (request) => {
+      const reply = await answer(request);
+      if (first) {
+        first = false;
+        // Another person's call fails on Haiku before this turn's second
+        // round, and opens its breaker.
+        await turn.generate({ ...request, turns: [request.turns[0]] });
+      }
+      return reply;
+    };
+
+    const error = await quietly(() =>
+      over(jobs).turn(turnRequest('qué listas tengo'))
+    ).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(ProviderUnavailableError);
+    expect(turn.breakerAt(0)).toMatchObject({ state: 'open' });
+    // The other person's call went to Sonnet; this turn's second round never
+    // did, because Sonnet cannot read Haiku's signatures (section 2.2).
+    expect(sonnet.requests).toHaveLength(1);
+    expect(sonnet.requests.some(holdsToolTurn)).toBe(false);
+    expect(haiku.requests).toHaveLength(2);
+  });
+
+  it('keeps a turn served by the second entry on it after the first closed before its second round', async () => {
+    const probes: (() => void)[] = [];
+    const haiku = new FakeModelProvider([
+      fault('overloaded'),
+      FakeModelProvider.says('OK'),
+    ]);
+    const sonnet = new FakeModelProvider([
+      FakeModelProvider.calls('query_lists', {}),
+      FakeModelProvider.says('Tienes Piso.'),
+    ]);
+    const turn = fakeChain(
+      'turn',
+      [
+        { modelId: 'claude-haiku-5-5', fake: haiku },
+        { modelId: 'claude-sonnet-5-5', fake: sonnet },
+      ],
+      {
+        fallback: {
+          schedule: (run) => {
+            probes.push(run);
+            return { cancel: () => undefined };
+          },
+        },
+      }
+    );
+    const answer = sonnet.generate.bind(sonnet);
+    sonnet.generate = async (request) => {
+      const reply = await answer(request);
+      if (sonnet.requests.length === 1) {
+        // Haiku's cooldown ends and its probe answers before the second round.
+        probes[0]();
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      return reply;
+    };
+
+    const response = await quietly(() =>
+      over({ ...fakeJobs(new FakeModelProvider()), turn }).turn(
+        turnRequest('qué listas tengo')
+      )
+    );
+
+    expect(turn.breakerAt(0)).toEqual({ state: 'closed' });
+    expect(response.reply).toBe('Tienes Piso.');
+    expect(sonnet.requests).toHaveLength(2);
+    expect(holdsToolTurn(sonnet.requests[1])).toBe(true);
+    // Haiku was asked round one and its probe, and no round after the first.
+    expect(haiku.requests).toHaveLength(2);
+    expect(haiku.requests[1].system).toBe('Answer with the single word OK.');
+  });
+
+  describe("a round's walk keeps to the turn's budget (section 2.6)", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    /** What one round may take: the turn's deadline plus one provider timeout. */
+    const BUDGET = CONFIG.turnTimeoutMs + CONFIG.providerTimeoutMs;
+
+    function timesOutAfter(ms: number) {
+      const fake = new FakeModelProvider();
+      fake.generate = (request) => {
+        fake.requests.push(request);
+        return new Promise((_, reject) =>
+          setTimeout(() => reject(fault('timeout')), ms)
+        );
+      };
+      return fake;
+    }
+
+    it('does not walk when the first entry times out with less than the floor left', async () => {
+      const haiku = timesOutAfter(BUDGET - 500);
+      const sonnet = new FakeModelProvider([FakeModelProvider.says('Hola.')]);
+      const { jobs, turn } = chain(haiku, sonnet);
+
+      const pending = quietly(() => over(jobs).turn(turnRequest('hola'))).catch(
+        (thrown: unknown) => thrown
+      );
+      await jest.advanceTimersByTimeAsync(BUDGET - 500);
+      const error = await pending;
+
+      expect((error as ProviderUnavailableError).kind).toBe('timeout');
+      expect(turn.timeouts).toEqual([
+        { model: 'claude-haiku-5-5', timeoutMs: BUDGET },
+      ]);
+      expect(sonnet.requests).toHaveLength(0);
+    });
+
+    it('walks with budget left, and hands the second entry the remainder', async () => {
+      const haiku = timesOutAfter(CONFIG.providerTimeoutMs);
+      const sonnet = new FakeModelProvider([FakeModelProvider.says('Hola.')]);
+      const { jobs, turn } = chain(haiku, sonnet);
+
+      const pending = quietly(() => over(jobs).turn(turnRequest('hola')));
+      await jest.advanceTimersByTimeAsync(CONFIG.providerTimeoutMs);
+
+      expect((await pending).reply).toBe('Hola.');
+      expect(turn.timeouts).toEqual([
+        { model: 'claude-haiku-5-5', timeoutMs: BUDGET },
+        {
+          model: 'claude-sonnet-5-5',
+          timeoutMs: BUDGET - CONFIG.providerTimeoutMs,
+        },
+      ]);
+    });
+
+    it("answers the turns after a rate limit on every entry with the seconds left on the first entry's breaker (rule A5)", async () => {
+      const haiku = new FakeModelProvider([
+        new ProviderRateLimitedError('429', 120),
+      ]);
+      const sonnet = new FakeModelProvider([
+        new ProviderRateLimitedError('429', 40),
+      ]);
+      const service = over(chain(haiku, sonnet).jobs);
+      const first = await quietly(() =>
+        service.turn(turnRequest('hola'))
+      ).catch((thrown: unknown) => thrown);
+      expect(retryAfterSecondsOf(first as never)).toBe(120);
+
+      await jest.advanceTimersByTimeAsync(30_500);
+      const later = await quietly(() =>
+        service.turn(turnRequest('hola'))
+      ).catch((thrown: unknown) => thrown);
+
+      expect((later as { code: string }).code).toBe('rate_limited');
+      expect(retryAfterSecondsOf(later as never)).toBe(90);
+      expect(haiku.requests).toHaveLength(1);
+      expect(sonnet.requests).toHaveLength(1);
     });
   });
 });

@@ -3,18 +3,22 @@ import { DEFAULT_ALLOWANCE, type AssistantConfig } from '../config/app-config';
 import { ClaudeProvider } from './claude.provider';
 import { fakeJobs } from './fake-jobs';
 import { FakeModelProvider } from './fake-model.provider';
+import { ATTEMPT_FLOOR_MS, FallbackBinding } from './fallback';
 import {
   jobSpec,
   parseChain,
   resolveJob,
   resolveJobs,
+  textBinding,
   type JobSpec,
+  type ResolveJobsOptions,
 } from './jobs';
 import {
   MODERATION_MAX_TOKENS,
   MODERATION_TIMEOUT_MS,
   ProviderUnavailableError,
   type ModelRequest,
+  type ProviderCallOptions,
   type TextProvider,
 } from './model-provider';
 import {
@@ -65,12 +69,15 @@ function recorder() {
   };
 }
 
+// No boot probe unless a case asks for one: a probe is a call, and a chain of
+// real rows would send it to the network (plan 0227, section 2.4).
 function resolve(
   overrides: Partial<AssistantConfig> = {},
-  registry?: Registry
+  registry?: Registry,
+  options: ResolveJobsOptions = { probeAtBoot: false }
 ) {
   const { lines, logger } = recorder();
-  const jobs = resolveJobs(configOf(overrides), logger, registry);
+  const jobs = resolveJobs(configOf(overrides), logger, registry, options);
   return { jobs, lines };
 }
 
@@ -442,6 +449,125 @@ describe('resolveJobs (plan 0226, section 3.4)', () => {
       usage: null,
       servedBy: { provider: 'vetted', model: 'model-x' },
     });
+  });
+});
+
+describe('resolveJobs and the fallback binding (plan 0227, section 2)', () => {
+  /** Two entries of a provider of the spec's own, which counts its calls. */
+  function counted() {
+    const calls: ModelRequest[] = [];
+    const registry: Registry = {
+      providers: [
+        ...PROVIDERS,
+        testProvider('vetted', {
+          create: (): TextProvider => ({
+            generate: async (request) => {
+              calls.push(request);
+              return FakeModelProvider.says('OK');
+            },
+          }),
+        }),
+      ],
+      models: MODELS,
+    };
+    return { calls, registry, modelChain: 'vetted:model-a,vetted:model-b' };
+  }
+
+  it('binds a text job with two usable entries to a fallback binding', () => {
+    const { jobs } = resolve({
+      modelChain: 'claude-haiku-5-5,claude-sonnet-5-5',
+    });
+
+    expect(jobs.turn).toBeInstanceOf(FallbackBinding);
+    expect(jobs.turn.usable.map((entry) => entry.modelId)).toEqual([
+      'claude-haiku-5-5',
+      'claude-sonnet-5-5',
+    ]);
+  });
+
+  it('binds a text job with one usable entry to the plain binding', () => {
+    const { jobs } = resolve();
+
+    expect(jobs.turn).not.toBeInstanceOf(FallbackBinding);
+    expect(jobs.moderation).not.toBeInstanceOf(FallbackBinding);
+  });
+
+  it('falls the moderation job back too, over its own chain', () => {
+    const { jobs } = resolve({
+      moderationModelChain: 'claude-haiku-5-5,claude:claude-haiku-6',
+    });
+
+    expect(jobs.moderation).toBeInstanceOf(FallbackBinding);
+  });
+
+  it('keeps transcription a plain binding', () => {
+    const { jobs } = resolve();
+
+    expect(jobs.transcription).not.toBeInstanceOf(FallbackBinding);
+    expect(jobs.transcription.usable).toHaveLength(1);
+  });
+
+  it('probes each entry once at boot by default, and never when turned off', async () => {
+    const off = counted();
+    resolve({ modelChain: off.modelChain }, off.registry);
+    await Promise.resolve();
+    expect(off.calls).toHaveLength(0);
+
+    const on = counted();
+    resolve({ modelChain: on.modelChain }, on.registry, {});
+    await Promise.resolve();
+    expect(on.calls).toHaveLength(2);
+    expect(on.calls[0].system).toBe('Answer with the single word OK.');
+  });
+});
+
+describe('the plain binding and a caller budget (plan 0227, section 2.6)', () => {
+  function plain() {
+    const seen: (ProviderCallOptions | undefined)[] = [];
+    const binding = textBinding('turn', [
+      {
+        modelId: 'model-a',
+        model: null,
+        provider: 'claude',
+        legalName: null,
+        settings: null,
+        instance: {
+          generate: async (_request, options) => {
+            seen.push(options);
+            return FakeModelProvider.says('hola');
+          },
+        },
+      },
+    ]);
+    return { binding, seen };
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('calls its one entry as before when the caller names no deadline, and ignores a pin', async () => {
+    const { binding, seen } = plain();
+
+    await binding.generate(REQUEST);
+    const reply = await binding.generate(REQUEST, {
+      pin: { provider: 'beta', model: 'model-z' },
+    });
+
+    expect(seen).toEqual([undefined, undefined]);
+    expect(reply.servedBy).toEqual({ provider: 'claude', model: 'model-a' });
+  });
+
+  it('hands its one entry what is left of the budget, and calls it even with less than the floor left', async () => {
+    const now = 1_000_000;
+    jest.spyOn(Date, 'now').mockReturnValue(now);
+    const { binding, seen } = plain();
+
+    await binding.generate(REQUEST, { deadlineAt: now + 5000 });
+    await binding.generate(REQUEST, { deadlineAt: now + 10 });
+
+    expect(seen).toEqual([
+      { timeoutMs: 5000 },
+      { timeoutMs: ATTEMPT_FLOOR_MS },
+    ]);
   });
 });
 

@@ -147,6 +147,54 @@ export interface ModelReply {
    * answered, which after plan 0227 need not be the first of the chain.
    */
   servedBy?: { provider: string; model: string };
+  /**
+   * Every entry of the chain that was skipped or failed before the one that
+   * served, in chain order (plan 0227, section 3). Absent when the first entry
+   * served. A fallback binding sets it, so the service can charge each attempt
+   * that may have been billed and the allowance never lets a fallback escape it
+   * (plan 0234, section 12).
+   */
+  fellBackFrom?: readonly FailedAttempt[];
+}
+
+/**
+ * What failed (plan 0227, section 1), as the breaker reads it.
+ *
+ * `not-found` is its own kind and not `request`, because a retired model
+ * answers 404 and moving to the next entry is what a chain is for. A
+ * misspelled id is still loud: the boot probe logs it.
+ */
+export type ProviderFaultKind =
+  /** 401, 403: the key is wrong, expired or lacks the permission. */
+  | 'auth'
+  /** A 400 whose error message says the credit balance is too low. */
+  | 'billing'
+  /** 404: the model is gone or misspelled. */
+  | 'not-found'
+  /** Any other 4xx: our request is wrong, and no other entry fixes that. */
+  | 'request'
+  /** 529, or a 503 the provider marks as overloaded. */
+  | 'overloaded'
+  /** Any other 5xx. */
+  | 'server'
+  /** The fetch threw before a response arrived. */
+  | 'network'
+  /** The deadline fired. */
+  | 'timeout';
+
+/**
+ * One entry of a chain that did not serve a call (plan 0227, section 3).
+ *
+ * `kind` is the fault, `'rate-limited'` for a 429, or `'open'` for an entry
+ * skipped because its breaker was not closed, which never reached the
+ * provider. `mayBeBilled` is {@link mayHaveBeenBilled} of the error, so the
+ * service charges the attempt at that model's worst case when it is true.
+ */
+export interface FailedAttempt {
+  provider: string;
+  model: string;
+  kind: ProviderFaultKind | 'rate-limited' | 'open';
+  mayBeBilled: boolean;
 }
 
 /**
@@ -180,16 +228,65 @@ export class ProviderRateLimitedError extends Error {
  * which the service maps to its answers (rule A5).
  */
 export interface TextProvider {
-  generate(request: ModelRequest): Promise<ModelReply>;
+  generate(
+    request: ModelRequest,
+    options?: ProviderCallOptions
+  ): Promise<ModelReply>;
 }
 
-/** The provider failed for any other reason: a timeout, a 5xx, a bad payload. */
+/**
+ * What one call may ask of an instance beyond the request (plan 0227, section
+ * 2.6).
+ *
+ * `timeoutMs` is the time this call may take. The instance uses it when it is
+ * smaller than the deadline it was built with, which stays the ceiling: a
+ * fallback binding hands each attempt what is left of its caller's budget, and
+ * a long budget never makes one call wait longer than its own deadline.
+ */
+export interface ProviderCallOptions {
+  timeoutMs?: number;
+}
+
+/**
+ * The provider failed for any other reason: a timeout, a 5xx, a bad payload.
+ *
+ * `kind` says what failed (plan 0227, section 1), and the fallback binding
+ * decides from it whether the next entry may answer. It defaults to `server`,
+ * the kind that trips the shortest cooldown, for a construction that says
+ * nothing more.
+ */
 export class ProviderUnavailableError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
+  readonly kind: ProviderFaultKind;
+
+  constructor(
+    message: string,
+    options?: { cause?: unknown; kind?: ProviderFaultKind }
+  ) {
     super(message);
     this.name = 'ProviderUnavailableError';
+    this.kind = options?.kind ?? 'server';
     if (options?.cause !== undefined) {
       (this as { cause?: unknown }).cause = options.cause;
     }
   }
+}
+
+/**
+ * Whether a failed provider call may have been billed (plan 0234, section 15,
+ * item 4, and section 12 for a fallback).
+ *
+ * A 429 and any status the provider answered carry no bill. A call that never
+ * got an answer (a dropped connection, a deadline) may have run at the
+ * provider, and so may any error that is not one of the two provider errors,
+ * such as a 200 whose body could not be read. Counting too much is the safe
+ * error.
+ */
+export function mayHaveBeenBilled(error: unknown): boolean {
+  if (error instanceof ProviderRateLimitedError) {
+    return false;
+  }
+  if (error instanceof ProviderUnavailableError) {
+    return error.kind === 'network' || error.kind === 'timeout';
+  }
+  return true;
 }

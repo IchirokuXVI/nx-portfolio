@@ -42,11 +42,17 @@ import {
 } from '../allowance/reserve-amount';
 import { TurnMeter } from '../allowance/turn-meter';
 import { normalizeMimeType, type AssistantConfig } from '../config/app-config';
-import { MODEL_JOBS, type ModelJobs } from '../provider/jobs';
+import { attemptOf, attemptsOf } from '../provider/fallback';
+import {
+  MODEL_JOBS,
+  type ModelJobs,
+  type TextCallOptions,
+} from '../provider/jobs';
 import {
   ModelTurnRole,
   ProviderRateLimitedError,
   ProviderUnavailableError,
+  type FailedAttempt,
   type ModelReply,
   type ModelRequest,
   type ModelToolCall,
@@ -504,6 +510,7 @@ export class AssistantService {
         moderation: 'skipped',
         // No model call was made, so the turn names its binding's first entry.
         served: null,
+        fellBackFrom: null,
         costMicroUsd: meter.costMicroUsd,
         transcription: transcribed,
       });
@@ -654,6 +661,9 @@ export class AssistantService {
     // The model that answered the turn's last call, for the record (plan 0226,
     // section 5). Plan 0227's fallback can make it another entry of the chain.
     let served: Served | null = null;
+    // The entries of the turn chain that did not serve one of this turn's
+    // calls, skipped because open or failed (plan 0227, section 3).
+    const fellBack = new Set<string>();
     // Seeded with the transcription's own time on a spoken turn, so the record's
     // `provider` latency is what was actually spent at the provider rather than
     // the loop's share of it.
@@ -700,6 +710,7 @@ export class AssistantService {
         outcome: 'timedout',
         moderation: 'skipped',
         served,
+        fellBackFrom: this.inChainOrder('turn', fellBack),
         costMicroUsd: meter.costMicroUsd,
         transcription: transcribed,
       });
@@ -725,11 +736,24 @@ export class AssistantService {
       const reply = await this.ask(
         { system, turns, tools, locale },
         request.userId,
-        meter
+        meter,
+        {
+          // Every round after the first stays on the entry that served the
+          // previous one (plan 0227, section 2.2): its request carries tool
+          // call signatures that only that model reads, and its tools ran.
+          ...(round > 0 && served ? { pin: served } : {}),
+          // A call may outlive the turn's deadline by one provider timeout
+          // and no more (`config/app-config.ts`), a fallback walk included
+          // (section 2.6).
+          deadlineAt: deadlineAtMs + this.config.providerTimeoutMs,
+        }
       );
       providerMs += Date.now() - askedAtMs;
       usage = reply.usage ?? usage;
       served = reply.servedBy ?? served;
+      for (const attempt of reply.fellBackFrom ?? []) {
+        fellBack.add(attempt.model);
+      }
 
       const wantsTools =
         reply.toolCalls.length > 0 && round < this.config.maxToolCalls;
@@ -789,8 +813,10 @@ export class AssistantService {
           moderationMs: checked.ms,
           moderationUsage: checked.usage ?? null,
           moderatedBy: checked.servedBy,
+          moderationFellBackFrom: checked.fellBackFrom ?? null,
           ...(checked.replacement !== undefined ? { withheld: text } : {}),
           served,
+          fellBackFrom: this.inChainOrder('turn', fellBack),
           costMicroUsd: meter.costMicroUsd,
           transcription: transcribed,
         });
@@ -923,6 +949,8 @@ export class AssistantService {
     keepChoices?: boolean;
     usage?: ModelUsage | null;
     servedBy?: Served;
+    /** The chain entries skipped or failed before the one that answered. */
+    fellBackFrom?: string[] | null;
   }> {
     if (!this.config.moderation) {
       return { verdict: 'skipped', ms: 0 };
@@ -941,26 +969,32 @@ export class AssistantService {
     const ms = Date.now() - startedAtMs;
 
     // The check is a provider call and is counted inside the turn (plan 0234,
-    // section 12), priced at the model that answered it. A check that threw
-    // reports no usage, and may still have been billed, so it is charged the
-    // worst case of the model it went to, never the dearest of the chain.
+    // section 12), priced at the model that answered it. Every attempt that
+    // did not answer, before the one that did or because none did, is charged
+    // its own model's worst case when it may have been billed (plan 0227,
+    // section 3), never the dearest of the chain.
     let servedBy: Served | undefined;
+    let fellBackFrom: string[] | null = null;
     if (binding.available) {
       servedBy = checked.servedBy ?? this.servedOf('moderation');
-      if (usage === undefined) {
-        meter.addWorstCase(
-          moderationCallWorstMicroUsd({
-            modelId: servedBy.model,
-            provider: servedBy.provider,
-          })
-        );
-      } else {
+      let attempts: readonly FailedAttempt[] = [];
+      if (usage !== undefined) {
+        // The check answered, perhaps after other entries did not.
         meter.add(servedBy.model, usage, servedBy.provider);
+        attempts = checked.fellBackFrom ?? [];
+        fellBackFrom = this.inChainOrder(
+          'moderation',
+          new Set(attempts.map((attempt) => attempt.model))
+        );
+      } else if ('thrown' in checked) {
+        // No entry answered: the reply fails closed below.
+        attempts = this.failedAttempts('moderation', checked.thrown);
       }
+      chargeAttempts(meter, attempts, moderationCallWorstMicroUsd);
     }
 
     if (verdict === 'ok') {
-      return { verdict, ms, usage, servedBy };
+      return { verdict, ms, usage, servedBy, fellBackFrom };
     }
     if (verdict === 'error') {
       // The reason, and never the classifier's prompt or the texts it read.
@@ -971,6 +1005,7 @@ export class AssistantService {
           ms,
           usage,
           servedBy,
+          fellBackFrom,
           replacement: distressSentence(locale, this.config.emergencyNumber),
           keepLink: false,
           keepChoices: false,
@@ -981,6 +1016,7 @@ export class AssistantService {
         ms,
         usage,
         servedBy,
+        fellBackFrom,
         replacement: toolsRan ? ANSWERED_WITHOUT_WORDS : GOT_STUCK,
         keepLink: true,
         keepChoices: false,
@@ -991,6 +1027,7 @@ export class AssistantService {
       ms,
       usage,
       servedBy,
+      fellBackFrom,
       replacement: replacementFor(verdict, locale, this.config.emergencyNumber),
       keepLink: false,
       keepChoices: false,
@@ -1088,43 +1125,80 @@ export class AssistantService {
 
   /**
    * The provider call, behind the concurrency gate, with 429 mapped to rule A5,
-   * and its usage on the meter (plan 0234, section 5.5). A call that failed is
-   * charged one call's worst case, and counts the turn, unless it is one of
-   * the two failures known to carry no bill: a status the provider answered
-   * and a 429. Any other failure may have run at the provider: a deadline, a
-   * dropped connection, or a 200 whose body could not be read. Counting too
-   * much is the safe error.
+   * and its usage on the meter (plan 0234, section 5.5).
+   *
+   * Every attempt of the call that did not answer is charged its own model's
+   * worst case, and counts the turn, when it may have been billed
+   * (`mayHaveBeenBilled`, plan 0227, section 3): a deadline, a dropped
+   * connection, or a 200 whose body could not be read. A status the provider
+   * answered, a 429 and an entry skipped behind an open breaker carry no bill.
+   * Counting too much is the safe error, and a fallback never escapes the
+   * allowance (plan 0234, section 12).
    */
   private async ask(
     request: ModelRequest,
     userId: string,
-    meter: TurnMeter
+    meter: TurnMeter,
+    options: TextCallOptions
   ): Promise<ModelReply> {
-    try {
-      const reply = await this.viaProvider(
-        () => this.jobs.turn.generate(request),
-        userId
-      );
-      // Priced at the model that answered (plan 0226, section 5), which after
-      // plan 0227 need not be the first entry of the chain.
-      const served = reply.servedBy ?? this.servedOf('turn');
-      meter.add(served.model, reply.usage, served.provider);
-      return reply;
-    } catch (error) {
-      // Charged at the entry that was tried, never at the dearest entry of
-      // the chain (plan 0226, section 5). Plan 0227 passes the entry its
-      // fallback tried.
-      if (!answeredUnbilled(error)) {
-        const tried = this.servedOf('turn');
-        meter.addWorstCase(
-          turnCallWorstMicroUsd({
-            modelId: tried.model,
-            provider: tried.provider,
-          })
+    const reply = await this.viaProvider(async () => {
+      try {
+        return await this.jobs.turn.generate(request, options);
+      } catch (error) {
+        // Charged here, before rule A5 maps a 429 to an error of its own,
+        // which carries no attempts.
+        chargeAttempts(
+          meter,
+          this.failedAttempts('turn', error),
+          turnCallWorstMicroUsd
         );
+        throw error;
       }
-      throw error;
+    }, userId);
+    // Priced at the model that answered (plan 0226, section 5), which after
+    // plan 0227 need not be the first entry of the chain.
+    const served = reply.servedBy ?? this.servedOf('turn');
+    meter.add(served.model, reply.usage, served.provider);
+    chargeAttempts(meter, reply.fellBackFrom ?? [], turnCallWorstMicroUsd);
+    return reply;
+  }
+
+  /**
+   * The attempts a failed call of `job` made: the ones its binding listed, or,
+   * for an error no binding threw, one attempt at the binding's first entry,
+   * charged when `mayHaveBeenBilled` says it may have been billed, which is
+   * what this service charged before plan 0227.
+   */
+  private failedAttempts(
+    job: 'turn' | 'moderation',
+    error: unknown
+  ): readonly FailedAttempt[] {
+    const listed = attemptsOf(error);
+    if (listed.length > 0) {
+      return listed;
     }
+    const entry = this.jobs[job].entry;
+    return entry ? [attemptOf(entry, error)] : [];
+  }
+
+  /**
+   * The model ids of a job's chain that are in `ids`, in chain order, or
+   * `null` when there are none (plan 0227, section 3).
+   */
+  private inChainOrder(
+    job: 'turn' | 'moderation',
+    ids: ReadonlySet<string>
+  ): string[] | null {
+    if (ids.size === 0) {
+      return null;
+    }
+    const chain = this.jobs[job].usable.map((entry) => entry.modelId);
+    return [
+      ...chain.filter(
+        (id, index) => ids.has(id) && chain.indexOf(id) === index
+      ),
+      ...[...ids].filter((id) => !chain.includes(id)),
+    ];
   }
 
   /**
@@ -1437,10 +1511,21 @@ export class AssistantService {
     /** The model that answered the check, absent when no check ran. */
     moderatedBy?: Served;
     /**
+     * The moderation entries that did not answer before the one that did
+     * (plan 0227, section 3). Logged only when the check fell back.
+     */
+    moderationFellBackFrom?: string[] | null;
+    /**
      * The model that answered the turn's last call (plan 0226, section 5), or
      * `null` when no call answered, which names the binding's first entry.
      */
     served: Served | null;
+    /**
+     * The turn chain's model ids, in chain order and once each, that did not
+     * serve one of the turn's calls, skipped behind an open breaker or failed;
+     * `null` when the first entry served every call (plan 0227, section 3).
+     */
+    fellBackFrom: string[] | null;
     /** What the turn's calls and its check cost, `null` when any is unknown. */
     costMicroUsd: number | null;
     /** A spoken turn's transcriber. Its time is inside `latencyMs.provider`. */
@@ -1455,6 +1540,8 @@ export class AssistantService {
         job: 'turn',
         provider: served.provider,
         model: served.model,
+        // Which entries of the chain a fallback passed over (plan 0227).
+        fellBackFrom: entry.fellBackFrom,
         costMicroUsd: entry.costMicroUsd,
         userId: entry.userId,
         locale: entry.locale,
@@ -1476,6 +1563,9 @@ export class AssistantService {
         // 0236, section 4.4). The classifier's prompt is never here.
         moderation: entry.moderation,
         ...(entry.moderatedBy ? { moderatedBy: entry.moderatedBy } : {}),
+        ...(entry.moderationFellBackFrom
+          ? { moderationFellBackFrom: entry.moderationFellBackFrom }
+          : {}),
         ...(entry.transcription
           ? {
               transcription: {
@@ -1542,9 +1632,10 @@ export class AssistantService {
   }
 
   /**
-   * The first entry of a job's binding, which serves until plan 0227 adds a
-   * fallback. Empty names for a job with no usable entry, which no record of a
-   * call that ran can reach.
+   * The first entry of a job's binding: what a record names when no reply
+   * said which entry served, and what an error no binding threw is charged
+   * at. Empty names for a job with no usable entry, which no record of a call
+   * that ran can reach.
    */
   private servedOf(job: keyof ModelJobs): Served {
     const entry = this.jobs[job].entry;
@@ -1678,17 +1769,23 @@ function measuredOr(estimate: number, measured: number): number {
 }
 
 /**
- * Whether a failed provider call is known to carry no bill (plan 0234,
- * section 15, item 4): a 429, or a status the provider answered, which is a
- * {@link ProviderUnavailableError} with no cause. Every other failure may have
- * been billed.
+ * Charges each attempt that may have been billed at its own model's worst case
+ * (plan 0234, section 15, item 4; plan 0227, section 3). The one path a failed
+ * call is charged by, whichever binding made it and whether a later entry
+ * answered.
  */
-function answeredUnbilled(error: unknown): boolean {
-  return (
-    isRateLimited(error) ||
-    (error instanceof ProviderUnavailableError &&
-      (error as { cause?: unknown }).cause === undefined)
-  );
+function chargeAttempts(
+  meter: TurnMeter,
+  attempts: readonly FailedAttempt[],
+  worstCase: (model: { modelId: string; provider: string }) => number
+): void {
+  for (const attempt of attempts) {
+    if (attempt.mayBeBilled) {
+      meter.addWorstCase(
+        worstCase({ modelId: attempt.model, provider: attempt.provider })
+      );
+    }
+  }
 }
 
 /**
