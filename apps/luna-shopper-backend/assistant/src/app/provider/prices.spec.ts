@@ -81,7 +81,7 @@ describe('costMicroUsd', () => {
         cachedPromptTokens: 0,
       })
     ).toBe(0);
-    expect(DEAREST_ROW.model).toBe('claude-fable-5-1');
+    expect(DEAREST_ROW.model).toBe('claude-fable-5-2');
   });
 
   it("never prices a text call at another provider's row, the transcriber's zero row included", () => {
@@ -134,8 +134,8 @@ describe('TurnMeter', () => {
     const meter = new TurnMeter();
     meter.add('claude-haiku-5-5', usage);
     meter.add('claude-sonnet-5-5', usage);
-    // Haiku 313; Sonnet 4,200 + 860 + 1,200.
-    expect(meter.microUsd(20_000)).toBe(313 + 6260);
+    // Haiku 313; Sonnet 4,200 + 430 + 1,200.
+    expect(meter.microUsd(20_000)).toBe(313 + 5830);
     expect(meter.tokens()).toEqual({
       promptTokens: 4200,
       responseTokens: 240,

@@ -226,14 +226,14 @@ Prices are integer micro dollars per million tokens (`0234` section 2.2): the ve
 dollar price with six zeros, so no amount of money is ever a float. `prices.ts` reads them
 from the rows and keeps the formula.
 
-The rows, prices read on 2026-10-29:
+The rows, prices read on 2026-10-29 (Sonnet 5.5 and Fable 5.2 read again on 2026-12-04):
 
 | id                  | capabilities | accepts thinking | micro dollars per million tokens: in, out, cache read |
 | ------------------- | ------------ | ---------------- | ----------------------------------------------------- |
 | `claude-haiku-5-5`  | tools        | adaptive, off    | 100,000; 500,000; 10,000                              |
-| `claude-sonnet-5-5` | tools        | adaptive         | 2,000,000; 10,000,000; 200,000                        |
+| `claude-sonnet-5-5` | tools        | adaptive         | 2,000,000; 10,000,000; 100,000                        |
 | `claude-opus-5-5`   | tools        | adaptive         | 4,000,000; 20,000,000; 200,000                        |
-| `claude-fable-5-1`  | tools        | adaptive         | 10,000,000; 50,000,000; 250,000                       |
+| `claude-fable-5-2`  | tools        | adaptive         | 8,000,000; 40,000,000; 200,000                        |
 | `whisper`           | audio-in     | not a text row   | 0; 0; 0                                               |
 
 Every Claude row sets effort low, thinking adaptive and 4,096 output tokens. Opus and Fable

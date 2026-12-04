@@ -291,8 +291,8 @@ describe('a turn and the allowance (plan 0234)', () => {
 
     await quietly(() => service.turn(turn()));
 
-    // The turn on Sonnet: 4,200 + 860 + 1,200 = 6,260. The check on Haiku: 63.
-    expect(allowance.settles[0].microUsd).toBe(6260 + 63);
+    // The turn on Sonnet: 4,200 + 430 + 1,200 = 5,830. The check on Haiku: 63.
+    expect(allowance.settles[0].microUsd).toBe(5830 + 63);
   });
 
   it('prices a reply at the model that answered it, not at the first entry of the chain', async () => {
@@ -320,7 +320,7 @@ describe('a turn and the allowance (plan 0234)', () => {
 
     await quietly(() => service.turn(turn()));
 
-    expect(allowance.settles[0].microUsd).toBe(6260 + 63);
+    expect(allowance.settles[0].microUsd).toBe(5830 + 63);
   });
 
   it('refuses with the allowance code and makes no provider call', async () => {
@@ -450,7 +450,7 @@ describe('a turn and the allowance (plan 0234)', () => {
   });
 
   it('charges a failed call at the entry that was tried, not the dearest entry of the chain', async () => {
-    // ASSISTANT_MODEL=claude-haiku-5-5,claude-fable-5-1, and Haiku times out.
+    // ASSISTANT_MODEL=claude-haiku-5-5,claude-fable-5-2, and Haiku times out.
     const provider = new FakeModelProvider([
       new ProviderUnavailableError('the model did not answer within 30000ms', {
         cause: new Error('aborted'),
@@ -464,7 +464,7 @@ describe('a turn and the allowance (plan 0234)', () => {
         ...jobs,
         turn: textBinding('turn', [
           ...jobs.turn.usable,
-          ...fakeJobs(provider, { turn: { modelId: 'claude-fable-5-1' } }).turn
+          ...fakeJobs(provider, { turn: { modelId: 'claude-fable-5-2' } }).turn
             .usable,
         ]),
       }
@@ -493,7 +493,7 @@ describe('a turn and the allowance (plan 0234)', () => {
         ...jobs,
         moderation: textBinding('moderation', [
           ...jobs.moderation.usable,
-          ...fakeJobs(p, { moderation: { modelId: 'claude-fable-5-1' } })
+          ...fakeJobs(p, { moderation: { modelId: 'claude-fable-5-2' } })
             .moderation.usable,
         ]),
       };

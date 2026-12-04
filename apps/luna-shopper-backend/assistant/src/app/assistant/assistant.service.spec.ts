@@ -4766,10 +4766,10 @@ describe('what the record says about the models (plan 0226, section 5)', () => {
       ).turn(turnRequest('hola'))
     );
 
-    // 4,200 + 860 + 1,200 on Sonnet, and the check still on Haiku.
+    // 4,200 + 430 + 1,200 on Sonnet, and the check still on Haiku.
     expect(eventOf(records, 'assistant.turn')).toMatchObject({
       model: 'claude-sonnet-5-5',
-      costMicroUsd: 6260 + 63,
+      costMicroUsd: 5830 + 63,
     });
   });
 
