@@ -1,19 +1,24 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import type { AssistantConfig } from '../config/app-config';
+import { Logger } from '@nestjs/common';
 import {
-  MODERATION_TIMEOUT_MS,
+  MODERATION_MAX_TOKENS,
   ModelTurnRole,
   ProviderRateLimitedError,
   ProviderUnavailableError,
-  type ModelProvider,
   type ModelReply,
   type ModelRequest,
   type ModelToolCall,
   type ModelTurn,
   type ModelUsage,
-  type Transcription,
+  type TextProvider,
 } from './model-provider';
+import type { Effort, TextInstanceOptions, Thinking } from './registry';
+
+/**
+ * Kept as an export of this file because the allowance reads it from here; the
+ * number is the moderation job's (plan 0226, section 3.1) and lives beside the
+ * other moderation constant in `model-provider.ts`.
+ */
+export { MODERATION_MAX_TOKENS };
 
 /**
  * The pinned API version. The Messages API changes shape only behind this
@@ -24,93 +29,53 @@ export const ANTHROPIC_VERSION = '2023-06-01';
 /**
  * Enough for the thinking that precedes a tool call as well as the text. A reply
  * is one or two sentences, so the number is a ceiling and not a budget anybody
- * spends (plan 0224, section 2.1).
+ * spends (plan 0224, section 2.1). The Claude provider row's default.
  */
 export const CLAUDE_MAX_TOKENS = 4096;
-
-/**
- * The ceiling on a moderation answer (plan 0236, section 4.1): one word, `ok`
- * or a category, and room for nothing else.
- */
-export const MODERATION_MAX_TOKENS = 16;
 
 /** What {@link toClaudeRequest} needs beyond the neutral request. */
 export interface ClaudeRequestOptions {
   model: string;
-  effort: AssistantConfig['claudeEffort'];
-  thinking: AssistantConfig['claudeThinking'];
+  effort: Effort;
+  thinking: Thinking;
   /** {@link CLAUDE_MAX_TOKENS} when absent. */
   maxTokens?: number;
 }
 
 /**
- * Claude, over the Messages API with Node's global fetch (plan 0224), and the
- * only provider that answers since plan 0236.
+ * Claude, over the Messages API with Node's global fetch (plan 0224).
  *
  * **No SDK**: the repository's third party clients are fetch and fixtures, and
- * the {@link ModelProvider} interface is where a swap happens. This class was the
- * second implementation that interface was written for, and nothing above it
- * changed to admit it.
+ * the {@link TextProvider} interface is where a swap happens.
  *
- * **It checks replies too** (plan 0236, section 4). A request whose `purpose`
- * is `moderation` goes to the moderation model with thinking off, effort low,
- * a ceiling of {@link MODERATION_MAX_TOKENS} and a deadline of
- * {@link MODERATION_TIMEOUT_MS}, through the same request code as a turn.
+ * **One instance is one model with one set of settings** (plan 0226, section
+ * 2.2). The job binding builds it from the registry: the turn job's instance
+ * carries the row's settings and the operator's override, the moderation job's
+ * instance carries thinking off, effort low, a one word ceiling and its own
+ * deadline. So nothing here asks what a request is for.
  *
- * **It cannot hear.** The Messages API has no audio content block, so
- * {@link transcriptionSupported} is false, and the module wraps this class in a
- * `SplitModelProvider` whose hearing is the deployment's own transcriber (plan
- * 0235).
+ * **It cannot hear.** The Messages API has no audio content block, so no
+ * Claude row has the `audio-in` capability and the transcription job never
+ * binds to this class (plan 0235).
  */
-@Injectable()
-export class ClaudeProvider implements ModelProvider {
+export class ClaudeProvider implements TextProvider {
   private readonly logger = new Logger(ClaudeProvider.name);
-  private readonly config: AssistantConfig;
 
-  constructor(@Inject(ConfigService) configService: ConfigService) {
-    this.config = configService.getOrThrow<AssistantConfig>('assistant');
-  }
-
-  get configured(): boolean {
-    return this.config.anthropicApiKey.length > 0;
-  }
-
-  /**
-   * A constant false, which is the case plan 0041 section 3.2 wrote the field
-   * for: the deployment loses the microphone and keeps the assistant.
-   */
-  get transcriptionSupported(): boolean {
-    return false;
-  }
+  constructor(private readonly options: TextInstanceOptions) {}
 
   async generate(request: ModelRequest): Promise<ModelReply> {
-    if (request.purpose === 'moderation') {
-      return readClaudeReply(
-        await this.post(
-          toClaudeRequest(request, moderationOptions(this.config)),
-          MODERATION_TIMEOUT_MS
-        )
-      );
-    }
+    const { model, settings, timeoutMs } = this.options;
     return readClaudeReply(
       await this.post(
         toClaudeRequest(request, {
-          model: this.config.model,
-          effort: this.config.claudeEffort,
-          thinking: this.config.claudeThinking,
+          model,
+          effort: settings.effort,
+          thinking: settings.thinking,
+          maxTokens: settings.maxTokens,
         }),
-        this.config.providerTimeoutMs
+        timeoutMs
       )
     );
-  }
-
-  /**
-   * Never reached: both callers read {@link transcriptionSupported} first
-   * (plan 0224, section 2.5). It throws rather than answering an empty string,
-   * because empty means "the recording had nothing in it", which would be a lie.
-   */
-  async transcribe(): Promise<Transcription> {
-    throw new ProviderUnavailableError('this provider cannot transcribe');
   }
 
   /**
@@ -129,11 +94,11 @@ export class ClaudeProvider implements ModelProvider {
 
     let response: Response;
     try {
-      response = await fetch(`${this.config.anthropicBaseUrl}/messages`, {
+      response = await fetch(`${this.options.baseUrl}/messages`, {
         method: 'POST',
         signal: abort.signal,
         headers: {
-          'x-api-key': this.config.anthropicApiKey,
+          'x-api-key': this.options.apiKey,
           'anthropic-version': ANTHROPIC_VERSION,
           'content-type': 'application/json',
         },
@@ -181,7 +146,7 @@ export class ClaudeProvider implements ModelProvider {
     // carries what a person typed about their groceries. The settings are there
     // because the one 400 an operator can cause is a pairing (thinking `off` on a
     // model that refuses it), and this line has to name it. They are read off the
-    // request that was sent, so a failed moderation call names its own model.
+    // request that was sent, so a failed moderation call names its own settings.
     const thinking = (sent['thinking'] as { type?: unknown } | undefined)?.type;
     const effort = (sent['output_config'] as { effort?: unknown } | undefined)
       ?.effort;
@@ -236,22 +201,6 @@ export function toClaudeRequest(
     thinking:
       options.thinking === 'off' ? { type: 'disabled' } : { type: 'adaptive' },
     output_config: { effort: options.effort },
-  };
-}
-
-/**
- * The settings of a moderation request (plan 0236, section 4.1): the
- * moderation model, thinking off, effort low and a ceiling of one word. Thinking
- * off is accepted by Haiku at effort `high` or below. Exported for its own spec.
- */
-export function moderationOptions(
-  config: Pick<AssistantConfig, 'moderationModel'>
-): ClaudeRequestOptions {
-  return {
-    model: config.moderationModel,
-    effort: 'low',
-    thinking: 'off',
-    maxTokens: MODERATION_MAX_TOKENS,
   };
 }
 

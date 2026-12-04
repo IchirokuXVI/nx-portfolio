@@ -1,13 +1,11 @@
 import { Logger } from '@nestjs/common';
-import type { ConfigService } from '@nestjs/config';
 import { ValidationException } from '@portfolio/luna-shopper/platform';
-import type { AssistantConfig } from '../config/app-config';
 import {
   ProviderRateLimitedError,
   ProviderUnavailableError,
-  type TranscriptionRequest,
 } from './model-provider';
-import { languageOf, WhisperProvider } from './whisper.provider';
+import type { TranscriptionRequest } from './transcriber';
+import { languageOf, WhisperTranscriber } from './whisper.transcriber';
 
 /**
  * The assistant's half of the transcriber's contract (plan 0235, sections 3, 6.2
@@ -17,18 +15,15 @@ import { languageOf, WhisperProvider } from './whisper.provider';
 
 const URL_BASE = 'http://transcriber.invalid:3007';
 
-function provider(
-  transcriberUrl = URL_BASE,
+function transcriber(
+  baseUrl = URL_BASE,
   turnTimeoutMs = 45000
-): WhisperProvider {
-  const config = {
-    transcriberUrl,
-    transcriberTurnTimeoutMs: turnTimeoutMs,
-    transcriberCommentTimeoutMs: 110000,
-  } as AssistantConfig;
-  return new WhisperProvider({
-    getOrThrow: () => config,
-  } as unknown as ConfigService);
+): WhisperTranscriber {
+  return new WhisperTranscriber({
+    baseUrl,
+    turnTimeoutMs,
+    commentTimeoutMs: 110000,
+  });
 }
 
 const RECORDING: TranscriptionRequest = {
@@ -83,20 +78,15 @@ function json(status: number, body: unknown): Response {
 
 afterEach(() => jest.restoreAllMocks());
 
-describe('WhisperProvider', () => {
-  it('hears exactly when TRANSCRIBER_URL is set', () => {
-    expect(provider().configured).toBe(true);
-    expect(provider().transcriptionSupported).toBe(true);
-    expect(provider('').configured).toBe(false);
-    expect(provider('').transcriptionSupported).toBe(false);
-  });
-
+// Whether the deployment hears at all is the `whisper` row's `configured`,
+// asserted in registry.spec.ts (plan 0226, section 2.2).
+describe('WhisperTranscriber', () => {
   it('posts the recording, the purpose and the language as multipart', async () => {
     const sent = stubFetch(async () =>
       json(200, { text: ' añade leche ', audioSeconds: 2.4, model: 'small' })
     );
 
-    const heard = await provider().transcribe(RECORDING);
+    const heard = await transcriber().transcribe(RECORDING);
 
     expect(heard).toEqual({ text: 'añade leche', audioSeconds: 2.4 });
     expect(sent).toHaveLength(1);
@@ -117,8 +107,8 @@ describe('WhisperProvider', () => {
       json(200, { text: 'hola', audioSeconds: 1 })
     );
 
-    await provider().transcribe(RECORDING);
-    await provider().transcribe({ ...RECORDING, purpose: 'comment' });
+    await transcriber().transcribe(RECORDING);
+    await transcriber().transcribe({ ...RECORDING, purpose: 'comment' });
 
     const deadline = (entry: Sent) =>
       (entry.init.headers as Record<string, string>)['x-deadline-ms'];
@@ -130,7 +120,7 @@ describe('WhisperProvider', () => {
   it('answers an empty transcript as a real answer', async () => {
     stubFetch(async () => json(200, { text: '', audioSeconds: 3 }));
 
-    await expect(provider().transcribe(RECORDING)).resolves.toEqual({
+    await expect(transcriber().transcribe(RECORDING)).resolves.toEqual({
       text: '',
       audioSeconds: 3,
     });
@@ -139,7 +129,7 @@ describe('WhisperProvider', () => {
   it('maps an unreadable recording to a validation error', async () => {
     stubFetch(async () => json(400, { code: 'unreadable' }));
 
-    await expect(provider().transcribe(RECORDING)).rejects.toBeInstanceOf(
+    await expect(transcriber().transcribe(RECORDING)).rejects.toBeInstanceOf(
       ValidationException
     );
   });
@@ -147,7 +137,7 @@ describe('WhisperProvider', () => {
   it('maps a recording that is too long to a validation error with the limit', async () => {
     stubFetch(async () => json(413, { code: 'too_long', maxSeconds: 300 }));
 
-    const error = await provider()
+    const error = await transcriber()
       .transcribe(RECORDING)
       .catch((thrown: unknown) => thrown);
 
@@ -158,7 +148,7 @@ describe('WhisperProvider', () => {
   it('maps a full queue to a rate limit with its seconds (rule A5)', async () => {
     stubFetch(async () => json(503, { code: 'busy', retryAfterSeconds: 10 }));
 
-    const error = await provider()
+    const error = await transcriber()
       .transcribe(RECORDING)
       .catch((thrown: unknown) => thrown);
 
@@ -171,7 +161,7 @@ describe('WhisperProvider', () => {
     async (status) => {
       stubFetch(async () => json(status, { code: 'expired' }));
 
-      await expect(provider().transcribe(RECORDING)).rejects.toBeInstanceOf(
+      await expect(transcriber().transcribe(RECORDING)).rejects.toBeInstanceOf(
         ProviderUnavailableError
       );
     }
@@ -182,7 +172,7 @@ describe('WhisperProvider', () => {
       throw new TypeError('fetch failed');
     });
 
-    await expect(provider().transcribe(RECORDING)).rejects.toThrow(
+    await expect(transcriber().transcribe(RECORDING)).rejects.toThrow(
       'the transcriber could not be reached'
     );
   });
@@ -190,7 +180,7 @@ describe('WhisperProvider', () => {
   it('aborts a body that never ends at the deadline', async () => {
     stubFetch(async (init) => endless(200, init));
 
-    const error = await provider(URL_BASE, 50)
+    const error = await transcriber(URL_BASE, 50)
       .transcribe(RECORDING)
       .catch((thrown: unknown) => thrown);
 
@@ -204,14 +194,14 @@ describe('WhisperProvider', () => {
     stubFetch(async (init) => endless(503, init));
 
     await expect(
-      provider(URL_BASE, 50).transcribe(RECORDING)
+      transcriber(URL_BASE, 50).transcribe(RECORDING)
     ).rejects.toBeInstanceOf(ProviderRateLimitedError);
   });
 
   it('refuses a 200 that carries no text', async () => {
     stubFetch(async () => json(200, { audioSeconds: 1 }));
 
-    await expect(provider().transcribe(RECORDING)).rejects.toBeInstanceOf(
+    await expect(transcriber().transcribe(RECORDING)).rejects.toBeInstanceOf(
       ProviderUnavailableError
     );
   });
@@ -222,7 +212,7 @@ describe('WhisperProvider', () => {
       .mockImplementation(() => undefined);
     stubFetch(async () => json(500, { detail: 'añade leche y pan' }));
 
-    await provider()
+    await transcriber()
       .transcribe(RECORDING)
       .catch(() => undefined);
 

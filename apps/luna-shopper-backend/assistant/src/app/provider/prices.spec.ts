@@ -6,6 +6,7 @@ import {
   PRICE_TABLE,
   priceRowFor,
 } from './prices';
+import { MODELS } from './registry';
 
 /** The price table and the cost formula (plan 0234, section 2.2). */
 describe('costMicroUsd', () => {
@@ -63,6 +64,24 @@ describe('costMicroUsd', () => {
         DEAREST_ROW.outputMicroUsdPerMTok
       );
     }
+  });
+
+  it('reads its rows from the registry, the transcriber free and never the dearest', () => {
+    // Plan 0226, section 2.3: one row per model holds its price. The
+    // transcriber is our own pod (plan 0235), so it costs nothing per call.
+    expect(PRICE_TABLE.map((row) => row.model)).toEqual(
+      MODELS.map((row) => row.id)
+    );
+    expect(hasPriceRow('whisper')).toBe(true);
+    expect(
+      costMicroUsd('whisper', {
+        promptTokens: 1000,
+        responseTokens: 1000,
+        totalTokens: 2000,
+        cachedPromptTokens: 0,
+      })
+    ).toBe(0);
+    expect(DEAREST_ROW.model).toBe('claude-fable-5-1');
   });
 
   it('holds integers only, each row dated', () => {
