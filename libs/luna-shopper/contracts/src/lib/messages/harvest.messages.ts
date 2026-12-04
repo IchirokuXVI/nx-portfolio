@@ -2025,6 +2025,15 @@ export interface CreateItemFromSourceEntryRequest extends AdminCredential {
   /** Override the pack count the row read (plan 0162). Null creates a product with none. */
   packCount?: number | null;
   /**
+   * How many loose pieces the product holds (plan 0278), stated by whoever
+   * decides the row (plan 0285). It has no fallback to the row, because a source
+   * entry holds none. Absent and null create a product with none. Catalog checks
+   * it against the product as it will be saved and refuses a value its rules do
+   * not allow. On this per row route the refusal answers
+   * `item_piece_count_not_allowed`.
+   */
+  pieceCount?: number | null;
+  /**
    * Override the categories the source's own path resolves to, as one or more
    * leaf slugs in the order meant (plan 0166, section 3). Absent resolves from
    * the row's `categoryPath`. Slugs rather than ids, because a decisions file is
@@ -2287,6 +2296,14 @@ export interface CreateItemFromSourceEntryOperation {
     unitSize?: number | null;
     /** Plan 0162. Absent takes the row's own count. */
     packCount?: number | null;
+    /**
+     * Plan 0285. The pieces of plan 0278, with no fallback to the row: absent
+     * and null create a product with none. A value catalog does not allow
+     * refuses the whole file at step `CREATE_ITEMS` with catalog's sentence in
+     * the top level `error`, as any product catalog refuses does. No operation
+     * carries a code, and no `item_piece_count_not_allowed` is answered here.
+     */
+    pieceCount?: number | null;
     /**
      * Plan 0166. One or more leaf slugs; absent resolves from the row's
      * `categoryPath`, as on the per row route.

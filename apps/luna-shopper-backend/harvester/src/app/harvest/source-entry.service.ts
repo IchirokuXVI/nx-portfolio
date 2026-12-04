@@ -654,6 +654,9 @@ export class SourceEntryService {
       // The row's count unless the request names one (plan 0162).
       packCount:
         req.packCount === undefined ? (entry.packCount ?? null) : req.packCount,
+      // Only what the request states (plan 0285): a row holds no piece count.
+      // Catalog checks it against the pack count above.
+      pieceCount: req.pieceCount ?? null,
       // The owner's column, so never the chain's address (plan 0198). The
       // photo the row states goes to catalog as a link after the bind, where
       // it names its chain and the switch of that chain decides whether a

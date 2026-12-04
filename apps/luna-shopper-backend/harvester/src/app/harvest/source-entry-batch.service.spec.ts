@@ -513,6 +513,150 @@ describe('SourceEntryBatchService', () => {
       ]);
     });
 
+    describe('the piece count a created product gets (plan 0285)', () => {
+      it('sends the count the operation states', async () => {
+        const createItems = await created(
+          { name: BOTH, pieceCount: 50 },
+          { unitSize: 35, sizeUnit: UnitOfMeasure.GRAM, sizeFormat: '35 g' }
+        );
+        expect(createItems).toHaveBeenCalledWith([
+          expect.objectContaining({
+            unitSize: 35,
+            defaultUnit: UnitOfMeasure.GRAM,
+            pieceCount: 50,
+          }),
+        ]);
+      });
+
+      it('sends null when the operation states none, since a row holds no piece count', async () => {
+        const createItems = await created({ name: BOTH }, {});
+        expect(createItems).toHaveBeenCalledWith([
+          expect.objectContaining({ pieceCount: null }),
+        ]);
+      });
+
+      it('sends it beside the pack count the row read', async () => {
+        const createItems = await created(
+          { name: BOTH, pieceCount: 100 },
+          {
+            unitSize: 70,
+            sizeUnit: UnitOfMeasure.GRAM,
+            sizeFormat: '70 g',
+            packCount: 2,
+          }
+        );
+        expect(createItems).toHaveBeenCalledWith([
+          expect.objectContaining({ packCount: 2, pieceCount: 100 }),
+        ]);
+      });
+
+      it('creates the product when one createItem states 50 pieces on a row of 35 g', async () => {
+        const rows = [
+          entry({
+            unitSize: 35,
+            sizeUnit: UnitOfMeasure.GRAM,
+            sizeFormat: '35 g',
+          }),
+          entry({ id: 'e-2', externalId: '4242' }),
+        ];
+        const { service, createItems, saved } = build({ rows });
+
+        const result = await service.applyDecisions(
+          request([
+            {
+              op: 'createItem',
+              entryId: 'e-1',
+              ref: 'candy',
+              item: { name: BOTH, pieceCount: 50 },
+              expect: expectFresh,
+            },
+            {
+              op: 'createItem',
+              entryId: 'e-2',
+              ref: 'milk',
+              item: { name: BOTH },
+              expect: expectFresh,
+            },
+          ])
+        );
+
+        expect(result.applied).toBe(true);
+        expect(createItems).toHaveBeenCalledWith([
+          expect.objectContaining({ pieceCount: 50 }),
+          expect.objectContaining({ pieceCount: null }),
+        ]);
+        expect(saved.map((row) => row.id)).toEqual(['e-1', 'e-2']);
+      });
+
+      it('refuses the file at CREATE_ITEMS with catalog’s sentence when catalog refuses 50 pieces on a row sized 50 UNIT', async () => {
+        // What catalog answers over NATS when `requirePiecesOnSizedProduct`
+        // refuses an entry of the batch (plan 0278, section 2): a count unit
+        // is already a count.
+        const createItems = jest.fn(
+          async (inputs: { pieceCount?: number | null }[]) => {
+            const index = inputs.findIndex((input) => input.pieceCount != null);
+            throw {
+              type: 'https://errors.luna-shopper-backend/item_piece_count_not_allowed',
+              title: 'item_piece_count_not_allowed',
+              status: 400,
+              code: 'item_piece_count_not_allowed',
+              detail:
+                'A piece count sits beside a size in GRAM or MILLILITER, and ' +
+                'a UNIT size is already a count.',
+              message:
+                'A piece count sits beside a size in GRAM or MILLILITER.',
+              details: { index },
+              correlationId: 'c-1',
+            };
+          }
+        );
+        const rows = [
+          entry({
+            unitSize: 50,
+            sizeUnit: UnitOfMeasure.UNIT,
+            sizeFormat: '50 ud',
+          }),
+          entry({ id: 'e-2', externalId: '4242' }),
+        ];
+        const { service, saved, write } = build({ rows, createItems });
+
+        const result = await service.applyDecisions(
+          request([
+            {
+              op: 'createItem',
+              entryId: 'e-1',
+              ref: 'candy',
+              item: { name: BOTH, pieceCount: 50 },
+              expect: expectFresh,
+            },
+            {
+              op: 'createItem',
+              entryId: 'e-2',
+              ref: 'milk',
+              item: { name: BOTH },
+              expect: expectFresh,
+            },
+          ])
+        );
+
+        expect(createItems).toHaveBeenCalledWith([
+          expect.objectContaining({
+            defaultUnit: UnitOfMeasure.UNIT,
+            pieceCount: 50,
+          }),
+          expect.objectContaining({ pieceCount: null }),
+        ]);
+        // The route's rule for a product catalog refuses: the whole file is
+        // refused at CREATE_ITEMS with catalog's sentence, and nothing lands.
+        expect(result.applied).toBe(false);
+        expect(result.failedStep).toBe('CREATE_ITEMS');
+        expect(result.error).toContain('a UNIT size is already a count');
+        expect(result.results.every((outcome) => !outcome.applied)).toBe(true);
+        expect(saved).toEqual([]);
+        expect(write).not.toHaveBeenCalled();
+      });
+    });
+
     describe('the unit of a created product (plan 0177)', () => {
       const wine = {
         unitSize: 750,

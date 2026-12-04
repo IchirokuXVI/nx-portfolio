@@ -3900,3 +3900,48 @@ describe('a decision may expect what the row says (plan 0277)', () => {
     ).toBe(true);
   });
 });
+
+describe('a create from a queued row may state its piece count (plan 0285)', () => {
+  const perRow = (pieceCount?: unknown) =>
+    validateMessageRequest('sourceEntry.createItem', {
+      userId: 'owner',
+      entryId: 'e',
+      ...(pieceCount === undefined ? {} : { pieceCount }),
+    }).valid;
+  const bulk = (pieceCount?: unknown) =>
+    validateMessageRequest('sourceEntry.applyDecisions', {
+      userId: 'owner',
+      operations: [
+        {
+          op: 'createItem',
+          entryId: 'e',
+          ref: 'r',
+          item: pieceCount === undefined ? {} : { pieceCount },
+          expect: {
+            status: 'UNRESOLVED',
+            lastSeenAt: '2026-01-01T00:00:00.000Z',
+          },
+        },
+      ],
+    }).valid;
+
+  it.each([
+    ['the per row route', perRow],
+    ['the bulk createItem operation', bulk],
+  ])('%s takes it absent, null and in bounds', (_, valid) => {
+    expect(valid()).toBe(true);
+    expect(valid(null)).toBe(true);
+    expect(valid(2)).toBe(true);
+    expect(valid(50)).toBe(true);
+    expect(valid(10000)).toBe(true);
+  });
+
+  it.each([
+    ['the per row route', perRow],
+    ['the bulk createItem operation', bulk],
+  ])('%s refuses 1, 10001 and 2.5', (_, valid) => {
+    expect(valid(1)).toBe(false);
+    expect(valid(10001)).toBe(false);
+    expect(valid(2.5)).toBe(false);
+  });
+});

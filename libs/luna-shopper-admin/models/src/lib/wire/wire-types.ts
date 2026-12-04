@@ -382,6 +382,7 @@ export type CreateItemFromEntryDto = {
   ean?: string | null;
   unitSize?: number | null;
   packCount?: number | null;
+  pieceCount?: number | null;
   categorySlugs?: string[];
   defaultUnit?: 'UNIT' | 'GRAM' | 'KILOGRAM' | 'MILLILITER' | 'LITER' | 'PACK';
 };

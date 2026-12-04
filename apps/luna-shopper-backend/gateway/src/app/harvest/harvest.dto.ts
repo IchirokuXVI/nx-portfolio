@@ -12,6 +12,8 @@ import {
   HarvestRunWrites,
   PACK_COUNT_MAX,
   PACK_COUNT_MIN,
+  PIECE_COUNT_MAX,
+  PIECE_COUNT_MIN,
   PostalCodeDiscoveryStatus,
   PriceSourceKind,
   SOURCE_ADAPTER_KEYS,
@@ -466,6 +468,20 @@ export class CreateItemFromEntryDto {
   @Min(PACK_COUNT_MIN)
   @Max(PACK_COUNT_MAX)
   packCount?: number | null;
+
+  @ApiPropertyOptional({
+    type: 'integer',
+    nullable: true,
+    minimum: PIECE_COUNT_MIN,
+    maximum: PIECE_COUNT_MAX,
+    description:
+      'How many loose pieces the product holds (plan 0278), stated by whoever decides the row (plan 0285). It has no fallback to the row, which holds no piece count: absent and null create the product with none. Catalog checks it against the product as it will be saved, with the pack count the row read when `packCount` is absent. On the per row route, catalog refuses a value its rules do not allow with `item_piece_count_not_allowed`. On the bulk decisions route, that refusal refuses the whole file at step `CREATE_ITEMS` with the sentence of catalog in the top level `error`, as it does for any product catalog refuses, and no operation carries a code.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(PIECE_COUNT_MIN)
+  @Max(PIECE_COUNT_MAX)
+  pieceCount?: number | null;
 
   @ApiPropertyOptional({
     type: [String],
