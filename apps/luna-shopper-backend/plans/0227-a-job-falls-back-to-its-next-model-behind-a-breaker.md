@@ -1,3 +1,5 @@
+> **PR:** [#1156](https://github.com/IchirokuXVI/nx-portfolio/pull/1156), built by Claude Opus 5.5
+
 # 0227: a job falls back to its next model behind a breaker
 
 > Plan `0226` resolves each job to a chain of models and serves with the first usable
