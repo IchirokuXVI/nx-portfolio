@@ -228,7 +228,23 @@ export class ProviderRateLimitedError extends Error {
  * which the service maps to its answers (rule A5).
  */
 export interface TextProvider {
-  generate(request: ModelRequest): Promise<ModelReply>;
+  generate(
+    request: ModelRequest,
+    options?: ProviderCallOptions
+  ): Promise<ModelReply>;
+}
+
+/**
+ * What one call may ask of an instance beyond the request (plan 0227, section
+ * 2.6).
+ *
+ * `timeoutMs` is the time this call may take. The instance uses it when it is
+ * smaller than the deadline it was built with, which stays the ceiling: a
+ * fallback binding hands each attempt what is left of its caller's budget, and
+ * a long budget never makes one call wait longer than its own deadline.
+ */
+export interface ProviderCallOptions {
+  timeoutMs?: number;
 }
 
 /**

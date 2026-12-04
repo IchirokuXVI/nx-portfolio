@@ -1,4 +1,9 @@
-import type { JobName, ResolvedEntry, TextJobBinding } from './jobs';
+import type {
+  JobName,
+  ResolvedEntry,
+  TextCallOptions,
+  TextJobBinding,
+} from './jobs';
 import {
   mayHaveBeenBilled,
   ModelTurnRole,
@@ -65,11 +70,32 @@ export const PROBE_REQUEST: ModelRequest = {
   locale: 'en',
 };
 
+/**
+ * The least time an attempt after a failed one is started with (plan 0227,
+ * section 2.6). Below a second no provider answers a turn or a check, so a
+ * call started with less would be a request that may be billed and whose
+ * answer arrives after its caller stopped waiting.
+ */
+export const ATTEMPT_FLOOR_MS = 1000;
+
+/**
+ * The per call timeout of an attempt that starts at `now` under a caller's
+ * `deadlineAt`: what is left, and never less than {@link ATTEMPT_FLOOR_MS}, so
+ * an attempt that is made at all has the time to answer. The instance takes
+ * the smaller of this and its own deadline.
+ */
+export function attemptTimeoutMs(deadlineAt: number, now: number): number {
+  return Math.max(ATTEMPT_FLOOR_MS, deadlineAt - now);
+}
+
+/** A tripping fault, the reason a breaker opened. */
+export type TrippingKind = ProviderFaultKind | 'rate-limited';
+
 /** The state of one breaker (plan 0227, section 2.1). */
 export type BreakerState =
   | { state: 'closed' }
-  | { state: 'open'; until: number }
-  | { state: 'probing' };
+  | { state: 'open'; until: number; kind: TrippingKind }
+  | { state: 'probing'; kind: TrippingKind };
 
 /**
  * One chain entry's breaker (section 2.1).
@@ -80,7 +106,11 @@ export type BreakerState =
  * ways of ending a cooldown never send two probes.
  *
  * `epoch` counts every change, so a probe that answers after the breaker was
- * opened again by a sibling's fault does not close it on stale news.
+ * opened by a call or a sibling's fault does not close it on stale news.
+ *
+ * An open or probing breaker remembers the fault it opened for, so a chain
+ * whose every breaker is open can still answer a rate limit with seconds
+ * (section 2.2, rule A5).
  */
 export class Breaker {
   private current: BreakerState = { state: 'closed' };
@@ -98,12 +128,15 @@ export class Breaker {
     return this.current.state === 'closed';
   }
 
-  open(until: number): void {
-    this.set({ state: 'open', until });
+  open(until: number, kind: TrippingKind): void {
+    this.set({ state: 'open', until, kind });
   }
 
   probe(): void {
-    this.set({ state: 'probing' });
+    if (this.current.state === 'closed') {
+      return;
+    }
+    this.set({ state: 'probing', kind: this.current.kind });
   }
 
   close(): void {
@@ -239,6 +272,19 @@ function sharesTheKey(kind: ProviderFaultKind | 'rate-limited'): boolean {
   return kind === 'auth' || kind === 'billing';
 }
 
+/** An entry skipped with no call, because its breaker was not closed. */
+function openAttempt(entry: {
+  provider: string;
+  modelId: string;
+}): FailedAttempt {
+  return {
+    provider: entry.provider,
+    model: entry.modelId,
+    kind: 'open',
+    mayBeBilled: false,
+  };
+}
+
 function defaultSchedule(run: () => void, ms: number): ScheduledProbe {
   const timer = setTimeout(run, ms);
   timer.unref?.();
@@ -260,6 +306,7 @@ export class FallbackBinding implements TextJobBinding {
   private readonly timers: (ScheduledProbe | null)[];
   private readonly now: () => number;
   private readonly schedule: (run: () => void, ms: number) => ScheduledProbe;
+  private stopped = false;
 
   constructor(
     readonly job: JobName,
@@ -298,18 +345,40 @@ export class FallbackBinding implements TextJobBinding {
     ).then(() => undefined);
   }
 
-  /** Cancels every pending probe timer, for a spec or a stopping module. */
+  /**
+   * Cancels every pending probe timer, for a spec or a stopping module, and
+   * schedules none after it: a probe still in flight that fails afterwards
+   * opens its breaker and arms no timer.
+   */
   stop(): void {
+    this.stopped = true;
     this.timers.forEach((timer, index) => {
       timer?.cancel();
       this.timers[index] = null;
     });
   }
 
-  async generate(request: ModelRequest): Promise<ModelReply> {
-    // A request with a TOOL turn is the second or a later call of a turn
-    // (section 2.2): its MODEL turns carry signatures the first entry minted,
-    // and its tools already ran, so no later entry may see it.
+  /**
+   * One call of the job (section 2.2).
+   *
+   * With `pin`, only the pinned entry is called, and the call never walks: a
+   * later round of a turn holds tool call signatures that the entry of its
+   * first round minted, and only that model reads them. Without it, the walk
+   * goes down the chain, and a request with a `TOOL` turn still never leaves
+   * the entry it failed on, as a backstop for a caller that passes no pin.
+   *
+   * With `deadlineAt`, each attempt is given what is left of the caller's
+   * budget as its timeout (section 2.6), and no attempt after a failed one is
+   * started with less than {@link ATTEMPT_FLOOR_MS} left.
+   */
+  async generate(
+    request: ModelRequest,
+    options: TextCallOptions = {}
+  ): Promise<ModelReply> {
+    if (options.pin) {
+      return this.generatePinned(request, options.pin, options.deadlineAt);
+    }
+
     const midTurn = request.turns.some(
       (turn) => turn.role === ModelTurnRole.TOOL
     );
@@ -318,17 +387,23 @@ export class FallbackBinding implements TextJobBinding {
 
     for (const [index, entry] of this.usable.entries()) {
       if (!this.breakers[index].closed) {
-        attempts.push({
-          provider: entry.provider,
-          model: entry.modelId,
-          kind: 'open',
-          mayBeBilled: false,
-        });
+        attempts.push(openAttempt(entry));
         continue;
+      }
+      // The first attempt of a call is always made, as the plain binding makes
+      // its one. A later one is not started when the caller would stop
+      // waiting before it could answer: it may be billed, and nobody would read
+      // its answer.
+      if (
+        firstError !== null &&
+        options.deadlineAt !== undefined &&
+        options.deadlineAt - this.now() < ATTEMPT_FLOOR_MS
+      ) {
+        break;
       }
 
       try {
-        const reply = await entry.instance.generate(request);
+        const reply = await this.call(index, request, options.deadlineAt);
         return {
           ...reply,
           servedBy: { provider: entry.provider, model: entry.modelId },
@@ -353,48 +428,131 @@ export class FallbackBinding implements TextJobBinding {
     if (firstError) {
       throw withAttempts(firstError.error, attempts);
     }
+    throw withAttempts(this.everyBreakerOpen(), attempts);
+  }
+
+  /**
+   * The pinned entry alone (section 2.2): an open breaker throws at once with
+   * no call, a tripping fault opens it and is rethrown, and no other entry is
+   * ever asked. A pin that names no entry of this chain is answered as an
+   * entry that cannot serve, because no other entry may take its place.
+   */
+  private async generatePinned(
+    request: ModelRequest,
+    pin: { provider: string; model: string },
+    deadlineAt: number | undefined
+  ): Promise<ModelReply> {
+    const index = this.usable.findIndex(
+      (entry) => entry.provider === pin.provider && entry.modelId === pin.model
+    );
+    const entry = index === -1 ? null : this.usable[index];
+    if (entry === null || !this.breakers[index].closed) {
+      throw withAttempts(
+        new ProviderUnavailableError(
+          `${pin.model} (${pin.provider}) began this turn of the ${this.job} job ` +
+            `and cannot answer its next round`,
+          { kind: 'server' }
+        ),
+        entry === null ? [] : [openAttempt(entry)]
+      );
+    }
+
+    try {
+      const reply = await this.call(index, request, deadlineAt);
+      return {
+        ...reply,
+        servedBy: { provider: entry.provider, model: entry.modelId },
+      };
+    } catch (error) {
+      const kind = trippingKind(error);
+      if (kind !== null) {
+        this.trip(index, kind, error);
+      }
+      throw withAttempts(error, [attemptOf(entry, error)]);
+    }
+  }
+
+  /** One attempt at one entry, with what is left of the caller's budget. */
+  private call(
+    index: number,
+    request: ModelRequest,
+    deadlineAt: number | undefined
+  ): Promise<ModelReply> {
+    const instance = this.usable[index].instance;
+    return deadlineAt === undefined
+      ? instance.generate(request)
+      : instance.generate(request, {
+          timeoutMs: attemptTimeoutMs(deadlineAt, this.now()),
+        });
+  }
+
+  /**
+   * What a call answers when no entry was closed (section 2.2). When the first
+   * entry is open because it was rate limited, a rate limit with the whole
+   * seconds left on its breaker, so rule A5 holds on every turn of the
+   * cooldown and not only on the one that found it. Otherwise a `server`
+   * fault that names the job and its entries.
+   */
+  private everyBreakerOpen(): Error {
+    const first = this.breakers[0].state;
+    if (first.state !== 'closed' && first.kind === 'rate-limited') {
+      const left = first.state === 'open' ? first.until - this.now() : 0;
+      return new ProviderRateLimitedError(
+        `every model of the ${this.job} job is behind an open breaker, ` +
+          `the first rate limited`,
+        Math.max(1, Math.ceil(left / SECOND_MS))
+      );
+    }
     const open = this.usable
       .map((entry) => `${entry.modelId} (${entry.provider})`)
       .join(', ');
-    throw withAttempts(
-      new ProviderUnavailableError(
-        `every model of the ${this.job} job is behind an open breaker: ${open}`,
-        { kind: 'server' }
-      ),
-      attempts
+    return new ProviderUnavailableError(
+      `every model of the ${this.job} job is behind an open breaker: ${open}`,
+      { kind: 'server' }
     );
   }
 
   /**
-   * Opens the entry's breaker for its fault's cooldown, and every entry of the
-   * same provider too when the fault is about the key they share.
+   * Opens the entry's breaker for its fault's cooldown, and every closed entry
+   * of the same provider too when the fault is about the key they share.
+   *
+   * A breaker that is no longer closed is left as it is: the fault belongs to a
+   * call that was in flight when a sibling's fault opened it, and the
+   * breaker's own cooldown and its one event already stand.
    */
-  private trip(
-    index: number,
-    kind: ProviderFaultKind | 'rate-limited',
-    error: unknown
-  ): void {
+  private trip(index: number, kind: TrippingKind, error: unknown): void {
     const seconds = cooldownSeconds(kind, error);
+    if (this.breakers[index].closed) {
+      this.open(index, kind, seconds);
+    }
+    if (sharesTheKey(kind)) {
+      this.openSiblings(index, kind, seconds);
+    }
+  }
+
+  /** Every closed entry of `index`'s provider but `index` itself. */
+  private openSiblings(index: number, kind: TrippingKind, seconds: number) {
     const provider = this.usable[index].provider;
     this.usable.forEach((entry, other) => {
       if (
-        other === index ||
-        (sharesTheKey(kind) && entry.provider === provider)
+        other !== index &&
+        entry.provider === provider &&
+        this.breakers[other].closed
       ) {
         this.open(other, kind, seconds);
       }
     });
   }
 
-  private open(
-    index: number,
-    kind: ProviderFaultKind | 'rate-limited',
-    seconds: number
-  ): void {
-    this.breakers[index].open(this.now() + seconds * SECOND_MS);
+  private open(index: number, kind: TrippingKind, seconds: number): void {
+    this.breakers[index].open(this.now() + seconds * SECOND_MS, kind);
     this.event(index, { state: 'open', kind, cooldownSeconds: seconds });
 
     this.timers[index]?.cancel();
+    this.timers[index] = null;
+    if (this.stopped) {
+      return;
+    }
     this.timers[index] = this.schedule(() => {
       this.timers[index] = null;
       void this.runProbe(index, { boot: false });
@@ -424,7 +582,7 @@ export class FallbackBinding implements TextJobBinding {
     }
     const epoch = breaker.epoch;
 
-    let failure: { kind: ProviderFaultKind | 'rate-limited'; seconds: number };
+    let failure: { kind: TrippingKind; seconds: number };
     try {
       await this.usable[index].instance.generate(PROBE_REQUEST);
       if (breaker.epoch === epoch && !breaker.closed) {
@@ -451,14 +609,13 @@ export class FallbackBinding implements TextJobBinding {
     if (breaker.epoch !== epoch) {
       return;
     }
+    this.open(index, failure.kind, failure.seconds);
     if (sharesTheKey(failure.kind)) {
-      this.trip(index, failure.kind, undefined);
-    } else {
-      this.open(index, failure.kind, failure.seconds);
+      this.openSiblings(index, failure.kind, failure.seconds);
     }
   }
 
-  /** One `assistant.breaker` event per change (plan 0227, section 3). */
+  /** One `assistant.breaker` event per change (plan 0227, section 4). */
   private event(
     index: number,
     change:

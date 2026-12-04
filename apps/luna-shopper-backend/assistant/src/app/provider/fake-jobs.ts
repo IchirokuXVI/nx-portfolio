@@ -55,13 +55,21 @@ export interface FakeChainEntry {
  * Nothing is probed unless the spec asks: there is no boot probe, and the
  * default timer records each cooldown in `scheduled` and never runs it, so a
  * probe can never eat a reply a spec scripted for a person's call.
+ *
+ * `timeouts` records the per call timeout each entry was handed, in call
+ * order, so a spec can read the budget a walk gave each attempt (plan 0227,
+ * section 2.6).
  */
 export function fakeChain(
   job: 'turn' | 'moderation',
   entries: readonly FakeChainEntry[],
   options: { log?: (line: string) => void; fallback?: FallbackOptions } = {}
-): FallbackBinding & { scheduled: number[] } {
+): FallbackBinding & {
+  scheduled: number[];
+  timeouts: { model: string; timeoutMs: number | undefined }[];
+} {
   const scheduled: number[] = [];
+  const timeouts: { model: string; timeoutMs: number | undefined }[] = [];
   const usable = entries.map((entry): ResolvedEntry<TextProvider> => {
     const model = findModel(entry.modelId);
     const provider = (entry.provider ?? model?.provider) as ProviderName;
@@ -72,10 +80,12 @@ export function fakeChain(
       legalName: findProvider(provider)?.legalName ?? null,
       settings: null,
       instance: {
-        generate: (request) =>
-          job === 'turn'
+        generate: (request, call) => {
+          timeouts.push({ model: entry.modelId, timeoutMs: call?.timeoutMs });
+          return job === 'turn'
             ? entry.fake.generate(request)
-            : entry.fake.moderate(request),
+            : entry.fake.moderate(request);
+        },
       },
     };
   });
@@ -91,7 +101,7 @@ export function fakeChain(
       ...options.fallback,
     }
   );
-  return Object.assign(binding, { scheduled });
+  return Object.assign(binding, { scheduled, timeouts });
 }
 
 export interface FakeJobOptions {

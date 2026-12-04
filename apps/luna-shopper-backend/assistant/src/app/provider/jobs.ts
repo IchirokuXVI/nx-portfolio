@@ -2,6 +2,7 @@ import type { AiTextProvider } from '@portfolio/luna-shopper/contracts';
 import type { AssistantConfig } from '../config/app-config';
 import {
   attemptOf,
+  attemptTimeoutMs,
   FallbackBinding,
   withAttempts,
   type FallbackOptions,
@@ -182,9 +183,30 @@ interface JobBindingBase<I> {
   readonly next: readonly ResolvedEntry<I>[];
 }
 
+/** What a caller may ask of one call of a text job (plan 0227, section 2). */
+export interface TextCallOptions {
+  /**
+   * The entry that must answer, by the `servedBy` of an earlier reply: every
+   * round of a turn after its first stays on the entry that served the first
+   * (section 2.2). A fallback binding then calls that entry alone and never
+   * walks; the plain binding has one entry and ignores it.
+   */
+  pin?: { provider: string; model: string };
+  /**
+   * When the caller stops waiting, in epoch milliseconds (section 2.6). Each
+   * attempt is given what is left as its per call timeout, and a fallback
+   * binding starts no further attempt once less than
+   * `ATTEMPT_FLOOR_MS` is left.
+   */
+  deadlineAt?: number;
+}
+
 export interface TextJobBinding extends JobBindingBase<TextProvider> {
   /** The serving instance's reply, with `servedBy` set. */
-  generate(request: ModelRequest): Promise<ModelReply>;
+  generate(
+    request: ModelRequest,
+    options?: TextCallOptions
+  ): Promise<ModelReply>;
 }
 
 export interface TranscriptionJobBinding extends JobBindingBase<Transcriber> {
@@ -219,13 +241,20 @@ export function textBinding(
     entry,
     usable,
     next: usable.slice(1),
-    async generate(request) {
+    // `pin` is ignored: with one entry, every round is on it already.
+    async generate(request, options = {}) {
       if (!entry) {
         throw unavailable(job);
       }
       let reply: ModelReply;
       try {
-        reply = await entry.instance.generate(request);
+        // The same budget a fallback binding gives its first attempt (plan
+        // 0227, section 2.6). The one entry is always called, as before.
+        reply = await (options.deadlineAt === undefined
+          ? entry.instance.generate(request)
+          : entry.instance.generate(request, {
+              timeoutMs: attemptTimeoutMs(options.deadlineAt, Date.now()),
+            }));
       } catch (error) {
         // The same list a fallback binding throws (plan 0227, section 3), so
         // the service charges a failed call one way whichever binding it has.

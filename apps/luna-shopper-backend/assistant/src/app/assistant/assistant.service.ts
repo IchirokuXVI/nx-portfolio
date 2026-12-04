@@ -43,7 +43,11 @@ import {
 import { TurnMeter } from '../allowance/turn-meter';
 import { normalizeMimeType, type AssistantConfig } from '../config/app-config';
 import { attemptOf, attemptsOf } from '../provider/fallback';
-import { MODEL_JOBS, type ModelJobs } from '../provider/jobs';
+import {
+  MODEL_JOBS,
+  type ModelJobs,
+  type TextCallOptions,
+} from '../provider/jobs';
 import {
   ModelTurnRole,
   ProviderRateLimitedError,
@@ -732,7 +736,17 @@ export class AssistantService {
       const reply = await this.ask(
         { system, turns, tools, locale },
         request.userId,
-        meter
+        meter,
+        {
+          // Every round after the first stays on the entry that served the
+          // previous one (plan 0227, section 2.2): its request carries tool
+          // call signatures that only that model reads, and its tools ran.
+          ...(round > 0 && served ? { pin: served } : {}),
+          // A call may outlive the turn's deadline by one provider timeout
+          // and no more (`config/app-config.ts`), a fallback walk included
+          // (section 2.6).
+          deadlineAt: deadlineAtMs + this.config.providerTimeoutMs,
+        }
       );
       providerMs += Date.now() - askedAtMs;
       usage = reply.usage ?? usage;
@@ -1124,11 +1138,12 @@ export class AssistantService {
   private async ask(
     request: ModelRequest,
     userId: string,
-    meter: TurnMeter
+    meter: TurnMeter,
+    options: TextCallOptions
   ): Promise<ModelReply> {
     const reply = await this.viaProvider(async () => {
       try {
-        return await this.jobs.turn.generate(request);
+        return await this.jobs.turn.generate(request, options);
       } catch (error) {
         // Charged here, before rule A5 maps a 429 to an error of its own,
         // which carries no attempts.

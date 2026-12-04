@@ -42,8 +42,9 @@ In `apps/luna-shopper-backend/assistant/src/app/`, give every `ProviderUnavailab
 `kind`, add `provider/fallback.ts` with a `Breaker` per chain entry and a `FallbackBinding`
 that implements `TextJobBinding` over the whole chain, make `resolveJobs` return a
 `FallbackBinding` for a text job with two or more usable entries, probe each entry once at
-boot and once per cooldown in the background, charge every attempt of a call that may have
-been billed, and record every fallback and every breaker change.
+boot and once per cooldown in the background, keep every round of a turn on the entry that
+served its first, keep a walk inside its caller's time budget, charge every attempt of a
+call that may have been billed, and record every fallback and every breaker change.
 
 ### Context
 
@@ -100,7 +101,8 @@ Every statement below is about the code as plan `0226` left it.
   throw, and Jest fake timers stand in for every cooldown.
 - The wire contract does not change, and no error code is added. Rule A5 holds: when every
   entry of a chain is rate limited, the problem body carries the first entry's
-  `retryAfterSeconds`.
+  `retryAfterSeconds`, and on the turns after it, while every breaker is still open, the
+  seconds left on the first entry's breaker.
 - Nothing outside `provider/registry.ts` and `provider/jobs.ts` names or compares a
   provider by name.
 - Prettier on each changed file, never on a directory.
@@ -112,7 +114,7 @@ Every statement below is about the code as plan `0226` left it.
       the table of section 1, and its spec asserts the mapping for 401, 403, a 400 credit
       balance body, 404, 500, 503, 529, a thrown `fetch` and an abort.
 - [x] `fallback.ts` holds `Breaker` and `FallbackBinding` with the behaviour of section 2,
-      and `fallback.spec.ts` holds the cases of section 2.6.
+      and `fallback.spec.ts` holds the cases of section 2.7.
 - [x] `resolveJobs` returns a `FallbackBinding` for a text job with two or more usable
       entries and a plain binding otherwise, and transcription is always plain; a
       `jobs.spec.ts` case asserts each.
@@ -124,9 +126,17 @@ Every statement below is about the code as plan `0226` left it.
       change.
 - [x] The turn record names `fellBackFrom`, and every breaker change is an
       `assistant.breaker` log event (section 4).
-- [x] The mid turn rule of section 2.2 is specified: a failure after a `TOOL` turn opens
-      the breaker and rethrows, no later entry sees the request, and the next turn is
-      served by the second entry.
+- [x] The rule of section 2.2 that a turn stays on the entry that served its first round
+      is specified: a pinned call never walks, whether its entry opened between the
+      rounds or another entry served the first round and the first entry closed again; a
+      failure of the pinned entry opens its breaker and is rethrown; and a request with a
+      `TOOL` turn and no pin still never reaches a later entry.
+- [x] The time budget of section 2.6 is specified: each attempt gets what is left as its
+      per call timeout, no attempt after a failed one starts with less than the floor
+      left, the moderation check and the turn pass their deadlines, and a one entry chain
+      calls its entry as before.
+- [x] While every breaker of a chain is open and the first opened for a rate limit, a call
+      answers a rate limit with the seconds left on that breaker (section 2.2).
 - [ ] The two live checks of the target state. The orchestrator runs them. Result:
       recorded in the PR body.
 
@@ -184,8 +194,8 @@ The Whisper transcriber sets `timeout` and `network` the same way, `request` for
 
 ### 2.1 State
 
-One `Breaker` per chain entry, with `closed`, `open` with an `until` timestamp, and
-`probing`. A closed breaker lets calls through. An open one lets none through. A probing one
+One `Breaker` per chain entry, with `closed`, `open` with an `until` timestamp and the
+fault it opened for, and `probing`, which keeps that fault. A closed breaker lets calls through. An open one lets none through. A probing one
 lets none through either; it is the moment between the cooldown's end and the probe's
 answer, and it exists so that a cooldown never sends two probes. Each change bumps an
 `epoch`, so a probe that answers after a call opened the breaker again does not close it on
@@ -193,7 +203,10 @@ stale news.
 
 ### 2.2 The call
 
-`FallbackBinding.generate(request)` walks the chain's entries in order:
+`TextJobBinding.generate(request, options?)` takes an optional second argument,
+`{ pin?: { provider: string; model: string }; deadlineAt?: number }`. The pin is this
+section's; the deadline is section 2.6's. With no pin, `FallbackBinding.generate` walks the
+chain's entries in order:
 
 - The breaker is not closed: the entry is skipped with no call, and recorded as an attempt
   of kind `open`.
@@ -201,21 +214,37 @@ stale news.
   earlier entry was skipped or failed, `fellBackFrom` listing those attempts.
 - The entry throws a tripping fault (a 429, or a `ProviderUnavailableError` of any kind but
   `request`): its breaker opens for the cooldown of section 2.3, the event is logged, and
-  the walk continues to the next entry **unless the request holds a `TOOL` turn**.
+  the walk continues to the next entry, unless the request holds a `TOOL` turn or the
+  caller's time budget is spent (section 2.6).
 - The entry throws anything else: rethrown at once.
 
-When every closed entry failed, the first error seen is thrown. That is what keeps rule A5
-across a chain: a chain whose every entry is rate limited answers with the first entry's
-`retryAfterSeconds`, exactly as a single model did. When no entry was closed, a
-`ProviderUnavailableError` of kind `server` names the job and the open entries. The service
-answers it as it answered a single unavailable provider before this plan: no new error
+When every closed entry failed, or the budget ended the walk, the first error seen is
+thrown with every attempt made. That is what keeps rule A5 across a chain: a chain whose
+every entry is rate limited answers with the first entry's `retryAfterSeconds`, exactly as
+a single model did.
+
+When no entry was closed, there was no call and so no error to throw. If the first entry
+of the chain is open because it was rate limited, the binding throws a
+`ProviderRateLimitedError` whose `retryAfterSeconds` is the whole seconds left on that
+breaker, rounded up and at least 1, so rule A5 holds on every turn of the cooldown and not
+only on the turn that found the limit. A breaker remembers the fault it opened for for this
+reason. Otherwise a `ProviderUnavailableError` of kind `server` names the job and the open
+entries. Either way the attempts list every entry as `open`, and the service answers as it
+answered a single rate limited or unavailable provider before this plan: no new error
 code, no contract change.
+
+**A fault that arrives for a breaker that is not closed changes nothing on it.** A call that
+was in flight when a sibling's fault opened its entry fails a moment later. The breaker
+already has its cooldown and its one `open` event, so it logs no second event and its
+cooldown does not restart. The provider wide rule below still opens the entries of the
+same provider that were closed.
 
 **A fault that is about the key opens every entry of its provider.** `auth` and `billing`
 are about the account the provider's entries share. An expired key or an empty balance on
-Haiku is the same key and the same balance on Sonnet, so the breaker opens every entry of
-the binding whose `provider` is the failing entry's, and the walk moves on to an entry of
-another provider, if the chain has one. Otherwise each turn would pay one failed call per
+Haiku is the same key and the same balance on Sonnet, so the breaker opens every closed
+entry of the binding whose `provider` is the failing entry's, and the walk moves on to an
+entry of another provider, if the chain has one. An entry whose probe is in flight is left
+to its probe, which meets the same key a moment later. Otherwise each turn would pay one failed call per
 entry before it reached anything that can answer.
 
 So a fallback to another model of the same provider covers an overloaded model, a rate
@@ -223,13 +252,36 @@ limit of one model, a 5xx, a timeout and a retired model. It does not cover an e
 or an empty balance: with one text provider, those open every text entry, and the job
 answers as a single unavailable provider until a person fixes the account.
 
-**The mid turn rule.** A request with a `TOOL` turn is the second or a later call of a turn.
-Its `MODEL` turns carry signatures the first entry minted, and its tools already ran, so
-repeating the request on another entry would replay foreign signatures and might write the
-lines twice. The failure opens the breaker and is rethrown, and the turn ends as it did
-before this plan. The next turn of the conversation starts on the next entry with a plain
-text transcript. The cost is one failed turn per cooldown at most, and only when the fault
-arrives between rounds.
+**A turn stays on the entry that served its first round.** The second and every later
+round of a turn carry the `MODEL` turns of the earlier rounds, and their tool calls carry
+signatures. A signature is minted by one model and only that model reads it: for Claude it
+is the raw content of the reply with its thinking blocks, and another model answers it
+with a 400. The tools of those rounds also ran already. So the service passes
+`pin: reply.servedBy` of the previous round on every round after the first, and nothing
+on the first. With a pin the binding calls the pinned entry and no other:
+
+- its breaker is not closed: the binding throws at once, with no call, a
+  `ProviderUnavailableError` whose attempts list that entry as `open`;
+- it answers: the reply is returned, with no `fellBackFrom`;
+- it throws a tripping fault: its breaker opens, and the error is rethrown;
+- it throws anything else: rethrown.
+
+The pin is what makes the rule hold whichever way the chain moved between the rounds. If
+the pinned entry opened while the tools ran, because another person's call failed on it,
+the round does not go to the next entry carrying its signatures. If the first round was
+served by the second entry and a probe closed the first entry before the second round, the
+round still goes to the second entry and not back to the first. A pin that names no entry
+of the chain is answered as an entry that cannot serve.
+
+**The `TOOL` turn check is the backstop.** A request with a `TOOL` turn and no pin is a
+later round from a caller that passed none. A failure of such a request opens the breaker
+and is rethrown, and no later entry sees it. The plain binding has one entry, so it
+accepts the pin and ignores it.
+
+When a round after the first fails, the turn ends as it did before this plan. The next
+turn of the conversation starts on the next closed entry with a plain text transcript. The
+cost is one failed turn per cooldown at most, and only when the fault arrives between
+rounds.
 
 ### 2.3 Cooldowns
 
@@ -256,7 +308,12 @@ fix.
 
 The timer is `unref`'d, so a stopping process never waits for it. The module does not call
 `stop()` on shutdown: an `unref`'d timer holds nothing open, and a probe already in flight
-ends at the provider's own deadline.
+ends at the provider's own deadline. `stop()` cancels every timer and schedules none after
+it, so a probe in flight that fails after `stop()` opens its breaker and arms nothing.
+
+A probe answer counts only if the breaker did not change while the probe ran. A boot probe
+whose entry a person's call opened meanwhile, or a probe that a sibling's fault overtook,
+is ignored: the newer news stands.
 
 **At boot**, `resolveJobs` starts every fallback binding, which probes each entry once, so a
 dead key or a retired model is open before the first turn arrives. **The breakers stay
@@ -283,11 +340,46 @@ adds a transcription walk with it.
 turn's, over its own chain. When every entry is open or failed, the binding throws,
 `checkReply` turns the throw into the verdict `error`, and the reply is replaced exactly as
 a check that could not run (plan `0236`, section 4.2). Nothing answers a moderation request
-without a model. The check's own eight second deadline is also each moderation instance's
-deadline, so in practice a check falls back on a fast failure (a 529, a 5xx, a 404) and not
-on a timeout.
+without a model. The check's eight seconds are the whole budget of its walk (section 2.6),
+so a check falls back on a fast failure (a 529, a 5xx, a 404) and not on a timeout.
 
-### 2.6 Cases for `fallback.spec.ts`
+### 2.6 The time budget
+
+A walk must not outlive its caller. Each caller states when it stops waiting, and the
+binding keeps every attempt inside it.
+
+**The rule.** `deadlineAt` is a time in epoch milliseconds. The binding gives each attempt
+what is left of it as a per call timeout, `TextProvider.generate(request, { timeoutMs })`.
+The instance uses that when it is smaller than the deadline it was built with, which stays
+the ceiling, so `ClaudeProvider` aborts at the smaller of the two. An attempt after a failed
+one is not started when less than `ATTEMPT_FLOOR_MS`, one second, is left: no provider
+answers a turn or a check in less, and a call started with less may be billed while its
+answer arrives after the caller stopped waiting. The first attempt of a call is always made,
+with at least the floor, as the plain binding always makes its one. When the budget ends
+the walk, the error thrown is the first error seen, with every attempt made. The plain
+binding passes the same budget to its one entry, so a one entry chain calls its entry as
+it did, with a timeout that is the instance's own whenever the budget is longer.
+
+**The moderation check.** `checkReply` passes `deadlineAt` as its start plus
+`MODERATION_TIMEOUT_MS`, eight seconds. Before this rule, each moderation instance had the
+same eight second deadline as the check's race: after the first entry timed out, the race
+had already failed closed, while the binding went on to call the second entry. That call
+could be billed, its answer was thrown away, and nobody charged its attempt, which plan
+`0234`, section 12, forbids. Now a first entry that times out at the deadline leaves less
+than the floor, so no second call starts, and the error the binding throws names the one
+attempt the service charges. A first entry that fails fast leaves the rest of the eight
+seconds to the second. The race stays as a backstop for a call that does not end at its
+deadline, and fires `MODERATION_RACE_GRACE_MS`, 250 ms, later, so the binding's own error,
+which carries the right attempts, normally wins.
+
+**The turn.** `ask` passes `deadlineAt` as the turn's deadline plus
+`ASSISTANT_PROVIDER_TIMEOUT_MS`. `config/app-config.ts` documents that a call can outlive
+`ASSISTANT_TURN_TIMEOUT_MS` by at most one provider timeout, and the allowance reservation
+holds for the turn's deadline plus a minute (plan `0234`, section 5.4). A walk after a
+provider timeout would stack a second and a third provider timeout on top of that ceiling;
+with the budget, the walk ends at it.
+
+### 2.7 Cases for `fallback.spec.ts`
 
 Fake providers that answer from a script, a probe counter, Jest fake timers:
 
@@ -299,17 +391,47 @@ Fake providers that answer from a script, a probe counter, Jest fake timers:
 - an error of no provider: rethrown at once, as billed;
 - `not-found`: trips for 15 minutes;
 - `auth` opens every entry of that provider, and an entry of another provider still serves;
-- a fault mid turn: rethrown, the breaker is open, and the next request goes to the second;
+- a fault mid turn with no pin: rethrown, the breaker is open, and the next request goes to
+  the second;
+- a pinned call whose entry is open: thrown at once as an `open` attempt, the second never
+  called;
+- a pinned call to the second entry after the first closed again: it still goes to the
+  second;
+- a pinned call that fails: its breaker opens, the error is rethrown, nobody else is
+  called;
 - an open entry is skipped without a call, as an attempt of kind `open`;
 - rate limited on every entry: the error thrown carries the first's `retryAfterSeconds`;
-- every breaker open: a `server` fault naming the job;
+- every breaker open after a rate limit on the first: a rate limit with the seconds left
+  on the first's breaker, every attempt `open`;
+- every breaker open for any other first fault: a `server` fault naming the job;
+- a first entry that times out with less than the floor left: no walk, the timeout thrown;
+  with budget left: the walk goes on, and the second entry's timeout is the remainder; with
+  exactly the floor left the second is called; with no deadline no timeout is handed;
+- a late fault on a breaker already open: no second event, the cooldown unchanged; a late
+  `auth` still opens the closed siblings;
 - the cooldown ends: exactly one probe, a reply closes the breaker; a probe fault opens it
   again with one event; a probe `request` fault opens it for 60 s;
+- a probe answer after the breaker changed is ignored; a sibling's `auth` that lands while
+  a probe is in flight leaves the probing entry to its probe;
+- after `stop()`, a probe in flight that fails arms no timer;
 - boot: one probe per entry, and nothing logged when every probe answers.
 
 `jobs.spec.ts` asserts a fallback binding for two usable entries, the plain binding for
-one, the moderation job falling back over its own chain, transcription always plain, and
-the boot probe on by default and off with `probeAtBoot: false`.
+one, the moderation job falling back over its own chain, transcription always plain, the
+boot probe on by default and off with `probeAtBoot: false`, and that the plain binding
+ignores a pin, hands its one entry what is left of a budget, and calls it even with less
+than the floor left. `claude.provider.spec.ts` asserts that a per call timeout shorter than
+the instance's aborts the call, and a longer one does not lengthen it.
+
+The service specs assert, over a real `FallbackBinding` of fakes: a turn whose first entry
+opened between its rounds ends as a mid turn failure and the second entry never sees its
+`TOOL` turn; a turn whose first round the second entry served stays on it after the first
+closed; a round whose first entry times out with less than the floor left does not walk,
+and with budget left the second entry's timeout is the remainder; a moderation chain whose
+first entry times out at the deadline makes no second call and is charged for the first
+alone; a first check entry that answers 529 after three seconds leaves the second entry
+the other five and its verdict is used; and the turns after every entry was rate limited
+carry the seconds left on the first entry's breaker in the problem body.
 
 ## 3. A failed attempt is charged, and a fallback cannot escape the allowance
 

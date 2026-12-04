@@ -32,6 +32,7 @@ import {
 } from '../provider/fake-model.provider';
 import { textBinding, type ModelJobs } from '../provider/jobs';
 import {
+  MODERATION_TIMEOUT_MS,
   ProviderRateLimitedError,
   ProviderUnavailableError,
   type ModelReply,
@@ -762,6 +763,84 @@ describe('a turn that fell back and the allowance (plan 0227)', () => {
     expect(allowance.settles[0].microUsd).toBe(
       313 + moderationCallWorstMicroUsd({ modelId: 'claude-haiku-5-5' })
     );
+  });
+
+  describe("a check's walk keeps to its eight seconds (plan 0227, section 2.6)", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    /** A check that fails with `kind` after `ms` of the fake clock. */
+    function failsAfter(ms: number, kind: ProviderFaultKind) {
+      const fake = new FakeModelProvider();
+      fake.moderate = (request) => {
+        fake.moderations.push(request);
+        return new Promise((_, reject) =>
+          setTimeout(() => reject(fault(kind)), ms)
+        );
+      };
+      return fake;
+    }
+
+    function overChecks(
+      turnFake: FakeModelProvider,
+      haikuCheck: FakeModelProvider,
+      sonnetCheck: FakeModelProvider
+    ) {
+      const moderation = fakeChain('moderation', [
+        { modelId: 'claude-haiku-5-5', fake: haikuCheck },
+        { modelId: 'claude-sonnet-5-5', fake: sonnetCheck },
+      ]);
+      const built = build(turnFake, {}, { ...fakeJobs(turnFake), moderation });
+      return { ...built, moderation };
+    }
+
+    it('makes no second call when the first entry times out at the deadline, and charges only the first', async () => {
+      const turnFake = new FakeModelProvider([says('Hola, ¿qué añado?')]);
+      const haikuCheck = failsAfter(MODERATION_TIMEOUT_MS, 'timeout');
+      const sonnetCheck = new FakeModelProvider().willModerate('ok');
+      const { service, allowance, moderation } = overChecks(
+        turnFake,
+        haikuCheck,
+        sonnetCheck
+      );
+
+      const pending = quietly(() => service.turn(turn()));
+      await jest.advanceTimersByTimeAsync(MODERATION_TIMEOUT_MS);
+      const response = await pending;
+
+      expect(response.reply).toBe(GOT_STUCK);
+      expect(sonnetCheck.moderations).toHaveLength(0);
+      expect(moderation.timeouts).toEqual([
+        { model: 'claude-haiku-5-5', timeoutMs: MODERATION_TIMEOUT_MS },
+      ]);
+      expect(allowance.settles[0].microUsd).toBe(
+        313 + moderationCallWorstMicroUsd({ modelId: 'claude-haiku-5-5' })
+      );
+    });
+
+    it('gives the second entry what is left after a fast overloaded, and uses its verdict', async () => {
+      const turnFake = new FakeModelProvider([says('Hola.')]);
+      const haikuCheck = failsAfter(3000, 'overloaded');
+      const sonnetCheck = new FakeModelProvider().willModerate(
+        CHECK_WITH_USAGE
+      );
+      const { service, allowance, moderation } = overChecks(
+        turnFake,
+        haikuCheck,
+        sonnetCheck
+      );
+
+      const pending = quietly(() => service.turn(turn()));
+      await jest.advanceTimersByTimeAsync(3000);
+      const response = await pending;
+
+      expect(response.reply).toBe('Hola.');
+      expect(moderation.timeouts).toEqual([
+        { model: 'claude-haiku-5-5', timeoutMs: MODERATION_TIMEOUT_MS },
+        { model: 'claude-sonnet-5-5', timeoutMs: MODERATION_TIMEOUT_MS - 3000 },
+      ]);
+      expect(allowance.settles[0].microUsd).toBe(313 + SONNET_CHECK);
+    });
   });
 });
 

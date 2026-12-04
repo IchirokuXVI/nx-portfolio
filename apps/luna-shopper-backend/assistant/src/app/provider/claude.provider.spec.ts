@@ -615,4 +615,35 @@ describe('ClaudeProvider', () => {
       jest.useRealTimers();
     }
   });
+
+  it('aborts at a per call timeout sooner than its own, and never later than its own (plan 0227)', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new Error('aborted'))
+            );
+          })
+      );
+
+      const sooner = provider({ timeoutMs: 30_000 })
+        .generate(request(), { timeoutMs: 2000 })
+        .catch((e) => e);
+      await jest.advanceTimersByTimeAsync(2000);
+      const early = await sooner;
+      expect(early).toBeInstanceOf(ProviderUnavailableError);
+      expect(early.kind).toBe('timeout');
+      expect(early.message).toContain('2000ms');
+
+      const later = provider({ timeoutMs: 3000 })
+        .generate(request(), { timeoutMs: 60_000 })
+        .catch((e) => e);
+      await jest.advanceTimersByTimeAsync(3000);
+      expect((await later).message).toContain('3000ms');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

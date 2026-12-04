@@ -9,6 +9,7 @@ import {
   type ModelToolCall,
   type ModelTurn,
   type ModelUsage,
+  type ProviderCallOptions,
   type ProviderFaultKind,
   type TextProvider,
 } from './model-provider';
@@ -64,8 +65,20 @@ export class ClaudeProvider implements TextProvider {
 
   constructor(private readonly options: TextInstanceOptions) {}
 
-  async generate(request: ModelRequest): Promise<ModelReply> {
-    const { model, settings, timeoutMs } = this.options;
+  /**
+   * One call, aborted at `options.timeoutMs` when that is sooner than the
+   * deadline this instance was built with (plan 0227, section 2.6), and at the
+   * built deadline otherwise, which stays the ceiling.
+   */
+  async generate(
+    request: ModelRequest,
+    options: ProviderCallOptions = {}
+  ): Promise<ModelReply> {
+    const { model, settings } = this.options;
+    const timeoutMs = Math.min(
+      this.options.timeoutMs,
+      options.timeoutMs ?? Number.POSITIVE_INFINITY
+    );
     return readClaudeReply(
       await this.post(
         toClaudeRequest(request, {
