@@ -9,12 +9,8 @@ import {
 } from '@portfolio/luna-shopper/contracts';
 import { runWithRequestContext } from '@portfolio/luna-shopper/platform';
 import { FakeAllowance } from '../allowance/allowance.fake';
-import {
-  DEFAULT_ALLOWANCE,
-  DEFAULT_CLAUDE_MODEL,
-  DEFAULT_MODERATION_MODEL,
-  type AssistantConfig,
-} from '../config/app-config';
+import { DEFAULT_ALLOWANCE, type AssistantConfig } from '../config/app-config';
+import { fakeJobs, type FakeJobsOptions } from '../provider/fake-jobs';
 import { FakeModelProvider } from '../provider/fake-model.provider';
 import {
   ModelTurnRole,
@@ -43,8 +39,9 @@ import {
 import { TurnContextFactory } from './turn-context';
 
 /**
- * The moderation pass (plan 0236, section 4), against `FakeModelProvider`
- * (rule A4): nothing here reaches a provider.
+ * The moderation pass (plan 0236, section 4), against `fakeJobs` (rule A4):
+ * nothing here reaches a provider. The check is the moderation job (plan
+ * 0226, section 3.1), which calls `FakeModelProvider.moderate`.
  */
 
 // ---------------------------------------------------------------------------
@@ -83,11 +80,11 @@ const CONFIG: AssistantConfig = {
   gatewayInternalUrl: 'http://gateway.invalid',
   anthropicApiKey: 'not-used-by-the-fake',
   anthropicBaseUrl: 'http://provider.invalid',
-  claudeEffort: 'low',
-  claudeThinking: 'adaptive',
-  model: DEFAULT_CLAUDE_MODEL,
+  claudeEffort: null,
+  claudeThinking: null,
+  modelChain: '',
   moderation: true,
-  moderationModel: DEFAULT_MODERATION_MODEL,
+  moderationModelChain: '',
   emergencyNumber: '112',
   logTurnText: true,
   transcriberUrl: 'http://transcriber.invalid',
@@ -109,13 +106,14 @@ const CONFIG: AssistantConfig = {
 function build(
   provider: FakeModelProvider,
   overrides: Partial<AssistantConfig> = {},
-  lists?: string[]
+  lists?: string[],
+  jobs: FakeJobsOptions = {}
 ): AssistantService {
   const config = { ...CONFIG, ...overrides };
   const api = stubApi(lists);
   return new AssistantService(
     { getOrThrow: () => config } as unknown as ConfigService,
-    provider,
+    fakeJobs(provider, jobs),
     new TurnContextFactory(api),
     api,
     new FakeAllowance().asClient()
@@ -244,7 +242,9 @@ describe('moderationRequest', () => {
       locale: 'es',
     });
 
-    expect(request.purpose).toBe('moderation');
+    // The job says what a request is for, so the request no longer does
+    // (plan 0226, section 3.1).
+    expect(request).not.toHaveProperty('purpose');
     expect(request.system).toBe(MODERATION_PROMPT);
     expect(request.tools).toEqual([]);
     expect(request.turns).toHaveLength(1);
@@ -278,7 +278,9 @@ describe('checkReply', () => {
       new ProviderUnavailableError('the model provider answered 529'),
     ]) {
       const provider = new FakeModelProvider().willModerate(failure);
-      expect((await checkReply(provider, input)).verdict).toBe('error');
+      expect(
+        (await checkReply(fakeJobs(provider).moderation, input)).verdict
+      ).toBe('error');
     }
   });
 
@@ -288,7 +290,7 @@ describe('checkReply', () => {
       const provider = new FakeModelProvider().willModerate(
         new Promise<never>(() => undefined)
       );
-      const pending = checkReply(provider, input);
+      const pending = checkReply(fakeJobs(provider).moderation, input);
       await jest.advanceTimersByTimeAsync(MODERATION_TIMEOUT_MS);
 
       expect(await pending).toEqual({
@@ -313,9 +315,14 @@ describe('checkReply', () => {
       cachedPromptTokens: null,
     };
     const provider = new FakeModelProvider();
-    provider.generate = async () => ({ text: 'ok', toolCalls: [], usage });
+    provider.moderate = async () => ({ text: 'ok', toolCalls: [], usage });
 
-    expect(await checkReply(provider, input)).toEqual({ verdict: 'ok', usage });
+    expect(await checkReply(fakeJobs(provider).moderation, input)).toEqual({
+      verdict: 'ok',
+      usage,
+      // The model that answered, which prices the check (plan 0226, section 5).
+      servedBy: { provider: 'claude', model: 'claude-haiku-5-5' },
+    });
   });
 });
 
@@ -688,10 +695,16 @@ describe('the moderation pass over a turn (plan 0236, section 4)', () => {
       cachedPromptTokens: null,
     };
     const provider = new FakeModelProvider();
-    provider.generate = async (request) =>
-      request.purpose === 'moderation'
-        ? { text: 'ok', toolCalls: [], usage: checkUsage }
-        : { text: 'Hola.', toolCalls: [], usage: turnUsage };
+    provider.moderate = async () => ({
+      text: 'ok',
+      toolCalls: [],
+      usage: checkUsage,
+    });
+    provider.generate = async () => ({
+      text: 'Hola.',
+      toolCalls: [],
+      usage: turnUsage,
+    });
 
     const logged = await logsOf(() =>
       inLocale('es', () => build(provider).turn(turnRequest('hola')))
@@ -724,5 +737,58 @@ describe('the moderation pass over a turn (plan 0236, section 4)', () => {
       ...turnUsage,
       moderation: null,
     });
+  });
+
+  it('fails closed when no model can serve the check, and calls nothing', async () => {
+    // Moderation on with the moderation job unavailable is a check that
+    // could not run, never a skipped one (plan 0236, section 4.2; plan 0226,
+    // section 3.3).
+    const provider = new FakeModelProvider([FakeModelProvider.says('Hola.')]);
+    let response: Awaited<ReturnType<AssistantService['turn']>> | undefined;
+
+    const logged = await logsOf(async () => {
+      response = await inLocale('es', () =>
+        build(provider, {}, undefined, {
+          moderation: { available: false },
+        }).turn(turnRequest('hola'))
+      );
+    });
+
+    expect(response?.reply).toBe(GOT_STUCK);
+    expect(provider.moderations).toHaveLength(0);
+    const record = turnRecord(logged);
+    expect(record?.['moderation']).toBe('error');
+    expect(record?.['withheld']).toBe('Hola.');
+    expect(record).not.toHaveProperty('moderatedBy');
+    expect(logged.some((entry) => entry.includes('failed closed'))).toBe(true);
+  });
+
+  it('records the model that answered the check (plan 0226, section 5)', async () => {
+    const provider = new FakeModelProvider([FakeModelProvider.says('Hola.')]);
+
+    const logged = await logsOf(() =>
+      inLocale('es', () =>
+        build(provider, {}, undefined, {
+          moderation: { modelId: 'claude-sonnet-5-5' },
+        }).turn(turnRequest('hola'))
+      )
+    );
+
+    expect(turnRecord(logged)?.['moderatedBy']).toEqual({
+      provider: 'claude',
+      model: 'claude-sonnet-5-5',
+    });
+  });
+
+  it('names no moderation model when the check did not run', async () => {
+    const provider = new FakeModelProvider([FakeModelProvider.says('Hola.')]);
+
+    const logged = await logsOf(() =>
+      inLocale('es', () =>
+        build(provider, { moderation: false }).turn(turnRequest('hola'))
+      )
+    );
+
+    expect(turnRecord(logged)).not.toHaveProperty('moderatedBy');
   });
 });

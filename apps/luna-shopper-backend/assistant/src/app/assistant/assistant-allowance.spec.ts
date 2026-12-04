@@ -20,16 +20,14 @@ import {
   runWithRequestContext,
 } from '@portfolio/luna-shopper/platform';
 import { FakeAllowance } from '../allowance/allowance.fake';
-import {
-  DEFAULT_ALLOWANCE,
-  DEFAULT_CLAUDE_MODEL,
-  DEFAULT_MODERATION_MODEL,
-  type AssistantConfig,
-} from '../config/app-config';
+import { moderationCallWorstMicroUsd } from '../allowance/reserve-amount';
+import { DEFAULT_ALLOWANCE, type AssistantConfig } from '../config/app-config';
+import { fakeJobs } from '../provider/fake-jobs';
 import {
   FAKE_AUDIO_SECONDS,
   FakeModelProvider,
 } from '../provider/fake-model.provider';
+import { textBinding, type ModelJobs } from '../provider/jobs';
 import {
   ProviderRateLimitedError,
   ProviderUnavailableError,
@@ -57,11 +55,11 @@ const CONFIG: AssistantConfig = {
   gatewayInternalUrl: 'http://gateway.invalid',
   anthropicApiKey: 'not-used-by-the-fake',
   anthropicBaseUrl: 'http://provider.invalid',
-  claudeEffort: 'low',
-  claudeThinking: 'adaptive',
-  model: DEFAULT_CLAUDE_MODEL,
+  claudeEffort: null,
+  claudeThinking: null,
+  modelChain: '',
   moderation: true,
-  moderationModel: DEFAULT_MODERATION_MODEL,
+  moderationModelChain: '',
   emergencyNumber: '112',
   logTurnText: true,
   transcriberUrl: 'http://transcriber.invalid',
@@ -112,14 +110,15 @@ function stubApi(): GatewayApiClient {
 
 function build(
   provider: FakeModelProvider,
-  overrides: Partial<AssistantConfig> = {}
+  overrides: Partial<AssistantConfig> = {},
+  jobs: ModelJobs = fakeJobs(provider)
 ): { service: AssistantService; allowance: FakeAllowance } {
   const config = { ...CONFIG, ...overrides };
   const api = stubApi();
   const allowance = new FakeAllowance();
   const service = new AssistantService(
     { getOrThrow: () => config } as unknown as ConfigService,
-    provider,
+    jobs,
     new TurnContextFactory(api),
     api,
     allowance.asClient()
@@ -203,6 +202,18 @@ const REFUSED_TODAY = {
   resetsAt: '2026-10-28T00:00:00+01:00',
 };
 
+/** A check's reply with usage: 610 in and 4 out, 63 micro dollars on Haiku. */
+const CHECK_WITH_USAGE: ModelReply = {
+  text: 'ok',
+  toolCalls: [],
+  usage: {
+    promptTokens: 610,
+    responseTokens: 4,
+    totalTokens: 614,
+    cachedPromptTokens: 0,
+  },
+};
+
 describe('a turn and the allowance (plan 0234)', () => {
   it('reserves after the per minute limiter and before the first provider call', async () => {
     const provider = new FakeModelProvider([says('Hola.')]);
@@ -247,20 +258,7 @@ describe('a turn and the allowance (plan 0234)', () => {
     const provider = new FakeModelProvider([says('Hola.')]);
     const { service, allowance } = build(provider);
     // The fake's verdicts report no usage, so script the check's own reply.
-    const generate = provider.generate.bind(provider);
-    provider.generate = async (request) =>
-      request.purpose === 'moderation'
-        ? {
-            text: 'ok',
-            toolCalls: [],
-            usage: {
-              promptTokens: 610,
-              responseTokens: 4,
-              totalTokens: 614,
-              cachedPromptTokens: 0,
-            },
-          }
-        : generate(request);
+    provider.willModerate(CHECK_WITH_USAGE);
 
     await quietly(() => service.turn(turn()));
 
@@ -279,6 +277,50 @@ describe('a turn and the allowance (plan 0234)', () => {
         cachedPromptTokens: 4300,
       },
     ]);
+  });
+
+  it('prices each reply at the model of its own job (plan 0226, section 5)', async () => {
+    const provider = new FakeModelProvider([says('Hola.')]).willModerate(
+      CHECK_WITH_USAGE
+    );
+    const { service, allowance } = build(
+      provider,
+      {},
+      fakeJobs(provider, { turn: { modelId: 'claude-sonnet-5-5' } })
+    );
+
+    await quietly(() => service.turn(turn()));
+
+    // The turn on Sonnet: 4,200 + 430 + 1,200 = 5,830. The check on Haiku: 63.
+    expect(allowance.settles[0].microUsd).toBe(5830 + 63);
+  });
+
+  it('prices a reply at the model that answered it, not at the first entry of the chain', async () => {
+    // What plan 0227's fallback will do: the binding's first entry is Haiku,
+    // and the reply says Sonnet served it.
+    const provider = new FakeModelProvider([says('Hola.')]).willModerate(
+      CHECK_WITH_USAGE
+    );
+    const jobs = fakeJobs(provider);
+    const { service, allowance } = build(
+      provider,
+      {},
+      {
+        ...jobs,
+        turn: {
+          ...jobs.turn,
+          generate: async (request) => ({
+            ...(await jobs.turn.generate(request)),
+            servedBy: { provider: 'claude', model: 'claude-sonnet-5-5' },
+          }),
+        },
+      }
+    );
+    expect(jobs.turn.entry?.modelId).toBe('claude-haiku-5-5');
+
+    await quietly(() => service.turn(turn()));
+
+    expect(allowance.settles[0].microUsd).toBe(5830 + 63);
   });
 
   it('refuses with the allowance code and makes no provider call', async () => {
@@ -381,8 +423,11 @@ describe('a turn and the allowance (plan 0234)', () => {
 
   it('reserves nothing on a deployment with no key, which still answers 501', async () => {
     const provider = new FakeModelProvider();
-    provider.configured = false;
-    const { service, allowance } = build(provider);
+    const { service, allowance } = build(
+      provider,
+      {},
+      fakeJobs(provider, { turn: { available: false } })
+    );
 
     const error = await service.turn(turn()).catch((thrown: unknown) => thrown);
 
@@ -402,6 +447,63 @@ describe('a turn and the allowance (plan 0234)', () => {
 
     expect(allowance.settles).toHaveLength(1);
     expect(allowance.settles[0]).toMatchObject({ turns: 1, microUsd: 2688 });
+  });
+
+  it('charges a failed call at the entry that was tried, not the dearest entry of the chain', async () => {
+    // ASSISTANT_MODEL=claude-haiku-5-5,claude-fable-5-2, and Haiku times out.
+    const provider = new FakeModelProvider([
+      new ProviderUnavailableError('the model did not answer within 30000ms', {
+        cause: new Error('aborted'),
+      }),
+    ]);
+    const jobs = fakeJobs(provider);
+    const { service, allowance } = build(
+      provider,
+      {},
+      {
+        ...jobs,
+        turn: textBinding('turn', [
+          ...jobs.turn.usable,
+          ...fakeJobs(provider, { turn: { modelId: 'claude-fable-5-2' } }).turn
+            .usable,
+        ]),
+      }
+    );
+    expect(jobs.turn.entry?.modelId).toBe('claude-haiku-5-5');
+
+    await quietly(() => service.turn(turn())).catch(() => undefined);
+
+    expect(allowance.settles[0]).toMatchObject({ turns: 1, microUsd: 2688 });
+  });
+
+  it('charges a failed check at the moderation entry that was tried', async () => {
+    const settleWith = async (jobsOf: (p: FakeModelProvider) => ModelJobs) => {
+      const provider = new FakeModelProvider([says('Hola.')]).willModerate(
+        new Error('socket hang up')
+      );
+      const { service, allowance } = build(provider, {}, jobsOf(provider));
+      await quietly(() => service.turn(turn())).catch(() => undefined);
+      return allowance.settles[0].microUsd;
+    };
+
+    const haikuAlone = await settleWith((p) => fakeJobs(p));
+    const haikuThenFable = await settleWith((p) => {
+      const jobs = fakeJobs(p);
+      return {
+        ...jobs,
+        moderation: textBinding('moderation', [
+          ...jobs.moderation.usable,
+          ...fakeJobs(p, { moderation: { modelId: 'claude-fable-5-2' } })
+            .moderation.usable,
+        ]),
+      };
+    });
+
+    // The turn on Haiku, 313, and the failed check at Haiku's worst case.
+    expect(haikuAlone).toBe(
+      313 + moderationCallWorstMicroUsd({ modelId: 'claude-haiku-5-5' })
+    );
+    expect(haikuThenFable).toBe(haikuAlone);
   });
 
   it('settles zero for a provider that refused with a status or a 429', async () => {

@@ -1,7 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  AiTextProvider,
   AllowanceLimit,
   AllowancePeriod,
   AllowancePurpose,
@@ -38,17 +37,18 @@ import {
   AllowanceUnavailableError,
 } from '../allowance/allowance.client';
 import {
-  worstOutputAtTypicalInput,
-  type TypicalWorstTurn,
+  moderationCallWorstMicroUsd,
+  turnCallWorstMicroUsd,
 } from '../allowance/reserve-amount';
 import { TurnMeter } from '../allowance/turn-meter';
 import { normalizeMimeType, type AssistantConfig } from '../config/app-config';
+import { MODEL_JOBS, type ModelJobs } from '../provider/jobs';
 import {
-  MODEL_PROVIDER,
   ModelTurnRole,
   ProviderRateLimitedError,
   ProviderUnavailableError,
-  type ModelProvider,
+  type ModelReply,
+  type ModelRequest,
   type ModelToolCall,
   type ModelTurn,
   type ModelUsage,
@@ -161,6 +161,12 @@ export function estimateAudioSeconds(bytes: number): number {
   return Math.ceil(bytes / 2000);
 }
 
+/** Which provider and which model did one call (plan 0226, section 5). */
+interface Served {
+  provider: string;
+  model: string;
+}
+
 /** A reservation the assistant holds while it runs a call sequence. */
 interface Held {
   id: string;
@@ -175,15 +181,11 @@ export class AssistantService {
   private readonly config: AssistantConfig;
   private readonly limiter: TurnLimiter;
   private readonly gate: ConcurrencyGate;
-  /**
-   * The worst output at the typical input, call by call (plan 0234, section
-   * 5.2): what a call that failed after it may have run is charged.
-   */
-  private readonly worst: TypicalWorstTurn;
 
   constructor(
     @Inject(ConfigService) configService: ConfigService,
-    @Inject(MODEL_PROVIDER) private readonly provider: ModelProvider,
+    // One binding per job, resolved at boot (plan 0226, section 4).
+    @Inject(MODEL_JOBS) private readonly jobs: ModelJobs,
     private readonly contexts: TurnContextFactory,
     private readonly api: GatewayApiClient,
     // Each person's allowance, kept in core (plan 0234).
@@ -192,7 +194,6 @@ export class AssistantService {
     this.config = configService.getOrThrow<AssistantConfig>('assistant');
     this.limiter = new TurnLimiter(this.config.turnsPerMinute);
     this.gate = new ConcurrencyGate(this.config.concurrency);
-    this.worst = worstOutputAtTypicalInput(this.config);
   }
 
   /**
@@ -219,16 +220,16 @@ export class AssistantService {
    * never describes an assistant that answers 501, nor hides one that answers:
    * `answers` is {@link requireConfigured}'s test, and `hears` is the test
    * {@link transcribe} applies. Since plan 0235 the hearing is the deployment's
-   * own transcriber, so `hears` is true exactly when `TRANSCRIBER_URL` is set and
-   * a turn can be answered.
+   * own transcriber, so `hears` is true exactly when the transcription job can
+   * serve and a turn can be answered. The text provider is the legal name of
+   * the provider that serves the turn job (plan 0226, section 2.2).
    */
   capabilities(): AssistantCapabilities {
-    const answers = this.provider.configured;
+    const answers = this.jobs.turn.available;
     return {
       answers,
-      hears: answers && this.provider.transcriptionSupported,
-      // Anthropic is the only text provider since plan 0236.
-      textProvider: answers ? AiTextProvider.ANTHROPIC : null,
+      hears: answers && this.jobs.transcription.available,
+      textProvider: answers ? (this.jobs.turn.entry?.legalName ?? null) : null,
     };
   }
 
@@ -245,15 +246,16 @@ export class AssistantService {
    * The upload has its own rate limit at the gateway, which is where a limit on
    * uploading belongs.
    *
-   * Nothing about the recording is logged, at any level, not even its length
-   * (plan 0041, section 6). The transcription is what the structured turn record
-   * carries when a turn follows; the audio is held for the length of this call and
-   * dropped.
+   * No word of the recording is logged, at any level (plan 0041, section 6).
+   * The one record it writes, `assistant.transcription`, names the job, the
+   * model, the latency and the seconds the transcriber measured, which the
+   * allowance counts anyway (plan 0226, section 5). The audio is held for the
+   * length of this call and dropped.
    */
   async transcribe(
     request: AssistantTranscribeRequest
   ): Promise<AssistantTranscribeResponse> {
-    if (!this.provider.configured || !this.provider.transcriptionSupported) {
+    if (!this.jobs.turn.available || !this.jobs.transcription.available) {
       throw new NotConfiguredException(
         'this deployment cannot turn a recording into words'
       );
@@ -294,16 +296,20 @@ export class AssistantService {
     // The estimate until the transcriber measures the recording: a call that
     // failed may still have used the transcriber's time.
     let audioSeconds = estimate;
+    const startedAtMs = Date.now();
+    let outcome: 'heard' | 'unheard' | 'failed' = 'failed';
 
     try {
-      const heard = await this.provider.transcribe({
+      const heard = await this.jobs.transcription.transcribe({
         audio,
         mimeType: request.mimeType,
         locale: request.locale || locale,
         purpose,
       });
       audioSeconds = measuredOr(estimate, heard.audioSeconds);
-      return { text: heard.text.trim() };
+      const text = heard.text.trim();
+      outcome = text.length > 0 ? 'heard' : 'unheard';
+      return { text };
     } catch (error) {
       if (error instanceof ProviderRateLimitedError) {
         // A full queue refused the clip before it ran.
@@ -323,6 +329,13 @@ export class AssistantService {
       }
       throw error;
     } finally {
+      this.recordTranscription({
+        userId: request.userId,
+        purpose,
+        outcome,
+        audioSeconds,
+        ms: Date.now() - startedAtMs,
+      });
       await this.settle(held, { turns: 0, audioSeconds }, new TurnMeter());
     }
   }
@@ -385,7 +398,7 @@ export class AssistantService {
     // A field rather than a thrown error, so a deployment pointed at a provider
     // with no audio support loses the microphone and keeps the assistant: this
     // answers 501 while `turn` above goes on working (section 9).
-    if (!this.provider.transcriptionSupported) {
+    if (!this.jobs.transcription.available) {
       throw new NotConfiguredException(
         'the model provider on this deployment cannot transcribe audio'
       );
@@ -442,7 +455,7 @@ export class AssistantService {
     try {
       const transcription = await this.viaProvider(
         () =>
-          this.provider.transcribe({
+          this.jobs.transcription.transcribe({
             audio,
             mimeType: request.mimeType,
             locale,
@@ -466,6 +479,10 @@ export class AssistantService {
       throw error;
     }
     const transcriptionMs = Date.now() - heardAtMs;
+    const transcribed = {
+      ...this.servedOf('transcription'),
+      ms: transcriptionMs,
+    };
 
     // Nothing recognisable in the recording. Saying so is the whole answer, and
     // running a turn against an empty message would spend a provider call to be
@@ -485,6 +502,10 @@ export class AssistantService {
         outcome: 'unheard',
         // One of the service's own sentences, plain by construction.
         moderation: 'skipped',
+        // No model call was made, so the turn names its binding's first entry.
+        served: null,
+        costMicroUsd: meter.costMicroUsd,
+        transcription: transcribed,
       });
 
       return { reply: NOTHING_HEARD, link: null, choices: [], heard };
@@ -509,7 +530,7 @@ export class AssistantService {
       locale,
       startedAtMs,
       meter,
-      transcriptionMs
+      transcribed
     );
 
     // The words the caller can check the answer against (section 3.1). It is the
@@ -531,8 +552,10 @@ export class AssistantService {
     startedAtMs: number,
     /** What the turn spends, for the settle (plan 0234, section 5.3). */
     meter: TurnMeter,
-    providerMsBefore = 0
+    /** A spoken turn's transcription: who heard it and how long it took. */
+    transcribed?: Served & { ms: number }
   ): Promise<AssistantTurnResponse> {
+    const providerMsBefore = transcribed?.ms ?? 0;
     // The transcript is client supplied and therefore untrusted (rule A2). It is
     // capped here, on arrival, rather than trusted to have been capped, and every
     // entry is treated as what a person typed whatever it claims to be.
@@ -618,6 +641,9 @@ export class AssistantService {
       context,
       locale,
       emergencyNumber: this.config.emergencyNumber,
+      // The serving row's own lines, empty on every row today (plan 0226,
+      // section 2.3).
+      modelLines: this.jobs.turn.entry?.model?.promptLines ?? [],
     });
     // The catalog is assembled from the scope rather than filtered inside a
     // tool, because an absent capability is a much harder boundary than an
@@ -625,6 +651,9 @@ export class AssistantService {
     const tools = scoped ? SCOPED_TOOL_DECLARATIONS : TOOL_DECLARATIONS;
     const calledTools: ToolCallRecord[] = [];
     let usage: ModelUsage | null = null;
+    // The model that answered the turn's last call, for the record (plan 0226,
+    // section 5). Plan 0227's fallback can make it another entry of the chain.
+    let served: Served | null = null;
     // Seeded with the transcription's own time on a spoken turn, so the record's
     // `provider` latency is what was actually spent at the provider rather than
     // the loop's share of it.
@@ -670,6 +699,9 @@ export class AssistantService {
         // somebody reports a duplicated shopping list.
         outcome: 'timedout',
         moderation: 'skipped',
+        served,
+        costMicroUsd: meter.costMicroUsd,
+        transcription: transcribed,
       });
 
       return {
@@ -697,6 +729,7 @@ export class AssistantService {
       );
       providerMs += Date.now() - askedAtMs;
       usage = reply.usage ?? usage;
+      served = reply.servedBy ?? served;
 
       const wantsTools =
         reply.toolCalls.length > 0 && round < this.config.maxToolCalls;
@@ -755,7 +788,11 @@ export class AssistantService {
           moderation: checked.verdict,
           moderationMs: checked.ms,
           moderationUsage: checked.usage ?? null,
+          moderatedBy: checked.servedBy,
           ...(checked.replacement !== undefined ? { withheld: text } : {}),
+          served,
+          costMicroUsd: meter.costMicroUsd,
+          transcription: transcribed,
         });
 
         return {
@@ -885,30 +922,45 @@ export class AssistantService {
     keepLink?: boolean;
     keepChoices?: boolean;
     usage?: ModelUsage | null;
+    servedBy?: Served;
   }> {
     if (!this.config.moderation) {
       return { verdict: 'skipped', ms: 0 };
     }
 
     const startedAtMs = Date.now();
-    const { verdict, failure, usage } = await checkReply(this.provider, {
-      said,
-      replied,
-      locale,
-    });
+    const binding = this.jobs.moderation;
+    // No model can serve the check (plan 0226, section 3.3). Moderation is on,
+    // so the reply fails closed exactly as a check that could not run, and is
+    // never let through unchecked (plan 0236, section 4.2). No call was made,
+    // so nothing is charged and no model is named.
+    const checked: Awaited<ReturnType<typeof checkReply>> = binding.available
+      ? await checkReply(binding, { said, replied, locale })
+      : { verdict: 'error', failure: 'no model can serve the moderation job' };
+    const { verdict, failure, usage } = checked;
     const ms = Date.now() - startedAtMs;
 
     // The check is a provider call and is counted inside the turn (plan 0234,
-    // section 12). A check that threw reports no usage, and may still have
-    // been billed, so it is charged its own worst case.
-    if (usage === undefined) {
-      meter.addWorstCase(this.worst.moderationMicroUsd);
-    } else {
-      meter.add(this.config.moderationModel, usage);
+    // section 12), priced at the model that answered it. A check that threw
+    // reports no usage, and may still have been billed, so it is charged the
+    // worst case of the model it went to, never the dearest of the chain.
+    let servedBy: Served | undefined;
+    if (binding.available) {
+      servedBy = checked.servedBy ?? this.servedOf('moderation');
+      if (usage === undefined) {
+        meter.addWorstCase(
+          moderationCallWorstMicroUsd({
+            modelId: servedBy.model,
+            provider: servedBy.provider,
+          })
+        );
+      } else {
+        meter.add(servedBy.model, usage, servedBy.provider);
+      }
     }
 
     if (verdict === 'ok') {
-      return { verdict, ms, usage };
+      return { verdict, ms, usage, servedBy };
     }
     if (verdict === 'error') {
       // The reason, and never the classifier's prompt or the texts it read.
@@ -918,6 +970,7 @@ export class AssistantService {
           verdict,
           ms,
           usage,
+          servedBy,
           replacement: distressSentence(locale, this.config.emergencyNumber),
           keepLink: false,
           keepChoices: false,
@@ -927,6 +980,7 @@ export class AssistantService {
         verdict,
         ms,
         usage,
+        servedBy,
         replacement: toolsRan ? ANSWERED_WITHOUT_WORDS : GOT_STUCK,
         keepLink: true,
         keepChoices: false,
@@ -936,6 +990,7 @@ export class AssistantService {
       verdict,
       ms,
       usage,
+      servedBy,
       replacement: replacementFor(verdict, locale, this.config.emergencyNumber),
       keepLink: false,
       keepChoices: false,
@@ -944,7 +999,7 @@ export class AssistantService {
 
   /** Plan 0026's rule, in one place because two entry points now apply it. */
   private requireConfigured(): void {
-    if (!this.provider.configured) {
+    if (!this.jobs.turn.available) {
       throw new NotConfiguredException(
         'the assistant has no model provider configured on this deployment'
       );
@@ -1041,20 +1096,32 @@ export class AssistantService {
    * much is the safe error.
    */
   private async ask(
-    request: Parameters<ModelProvider['generate']>[0],
+    request: ModelRequest,
     userId: string,
     meter: TurnMeter
-  ) {
+  ): Promise<ModelReply> {
     try {
       const reply = await this.viaProvider(
-        () => this.provider.generate(request),
+        () => this.jobs.turn.generate(request),
         userId
       );
-      meter.add(this.config.model, reply.usage);
+      // Priced at the model that answered (plan 0226, section 5), which after
+      // plan 0227 need not be the first entry of the chain.
+      const served = reply.servedBy ?? this.servedOf('turn');
+      meter.add(served.model, reply.usage, served.provider);
       return reply;
     } catch (error) {
+      // Charged at the entry that was tried, never at the dearest entry of
+      // the chain (plan 0226, section 5). Plan 0227 passes the entry its
+      // fallback tried.
       if (!answeredUnbilled(error)) {
-        meter.addWorstCase(this.worst.perCallMicroUsd);
+        const tried = this.servedOf('turn');
+        meter.addWorstCase(
+          turnCallWorstMicroUsd({
+            modelId: tried.model,
+            provider: tried.provider,
+          })
+        );
       }
       throw error;
     }
@@ -1367,10 +1434,28 @@ export class AssistantService {
      * read what was flagged (section 4.4). Absent when the reply went out.
      */
     withheld?: string;
+    /** The model that answered the check, absent when no check ran. */
+    moderatedBy?: Served;
+    /**
+     * The model that answered the turn's last call (plan 0226, section 5), or
+     * `null` when no call answered, which names the binding's first entry.
+     */
+    served: Served | null;
+    /** What the turn's calls and its check cost, `null` when any is unknown. */
+    costMicroUsd: number | null;
+    /** A spoken turn's transcriber. Its time is inside `latencyMs.provider`. */
+    transcription?: Served & { ms: number };
   }): void {
+    const served = entry.served ?? this.servedOf('turn');
     this.logger.log(
       JSON.stringify({
         event: 'assistant.turn',
+        // Which job, which provider and which model, and what the turn cost in
+        // integer micro dollars (plan 0226, section 5).
+        job: 'turn',
+        provider: served.provider,
+        model: served.model,
+        costMicroUsd: entry.costMicroUsd,
         userId: entry.userId,
         locale: entry.locale,
         ...(this.config.logTurnText
@@ -1390,6 +1475,15 @@ export class AssistantService {
         // Anything but `ok` and `skipped` is a line the owner counts (plan
         // 0236, section 4.4). The classifier's prompt is never here.
         moderation: entry.moderation,
+        ...(entry.moderatedBy ? { moderatedBy: entry.moderatedBy } : {}),
+        ...(entry.transcription
+          ? {
+              transcription: {
+                provider: entry.transcription.provider,
+                model: entry.transcription.model,
+              },
+            }
+          : {}),
         ...(entry.withheld === undefined
           ? {}
           : this.config.logTurnText
@@ -1406,9 +1500,55 @@ export class AssistantService {
           gateway: entry.gatewayMs,
           provider: entry.providerMs,
           moderation: entry.moderationMs ?? 0,
+          ...(entry.transcription
+            ? { transcription: entry.transcription.ms }
+            : {}),
         },
       })
     );
+  }
+
+  /**
+   * The record of a transcription that runs no turn: a voice comment's (plan
+   * 0226, section 5). It names the job, the model and what it measured, and
+   * **never a word of the recording**, whatever `ASSISTANT_LOG_TURN_TEXT`
+   * says: that switch is about what a person typed to the assistant, and a
+   * comment was written to the people on a list (plan 0041, section 6).
+   */
+  private recordTranscription(entry: {
+    userId: string;
+    purpose: string;
+    outcome: 'heard' | 'unheard' | 'failed';
+    audioSeconds: number;
+    ms: number;
+  }): void {
+    const served = this.servedOf('transcription');
+    this.logger.log(
+      JSON.stringify({
+        event: 'assistant.transcription',
+        job: 'transcription',
+        provider: served.provider,
+        model: served.model,
+        // The transcriber is our own server: a recording costs no money (plan
+        // 0235, section 13).
+        costMicroUsd: 0,
+        userId: entry.userId,
+        purpose: entry.purpose,
+        outcome: entry.outcome,
+        audioSeconds: entry.audioSeconds,
+        latencyMs: { total: entry.ms },
+      })
+    );
+  }
+
+  /**
+   * The first entry of a job's binding, which serves until plan 0227 adds a
+   * fallback. Empty names for a job with no usable entry, which no record of a
+   * call that ran can reach.
+   */
+  private servedOf(job: keyof ModelJobs): Served {
+    const entry = this.jobs[job].entry;
+    return { provider: entry?.provider ?? '', model: entry?.modelId ?? '' };
   }
 }
 
