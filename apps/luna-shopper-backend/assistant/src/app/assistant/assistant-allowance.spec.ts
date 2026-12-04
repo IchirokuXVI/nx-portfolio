@@ -624,8 +624,8 @@ describe('a turn and the allowance (plan 0234)', () => {
  * second, which is `ASSISTANT_MODEL=claude-haiku-5-5,claude-sonnet-5-5`.
  */
 describe('a turn that fell back and the allowance (plan 0227)', () => {
-  /** The turn on Sonnet: 4,200 + 860 + 1,200. */
-  const SONNET_TURN = 6260;
+  /** The turn on Sonnet: 4,200 + 430 + 1,200. */
+  const SONNET_TURN = 5830;
   /** A check on Haiku: 61 + 2. */
   const HAIKU_CHECK = 63;
   /** A check on Sonnet: 610 in and 4 out, 1,220 + 40. */
