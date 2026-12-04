@@ -1242,22 +1242,135 @@ describe('BasketRow: the round control reverts whoever finished the row', () => 
     expect(seen).toEqual([]);
   });
 
-  it('holds nothing after this person finished the row', async () => {
+  it('holds nothing after this person finished the row from the sheet', async () => {
     jest.useFakeTimers();
     const fixture = await renderAs(line(), 'p-1');
     const seen = acts(fixture);
 
+    // The sheet's write is out on this row, and comes back with the buy.
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
     fixture.componentRef.setInput('row', bought());
-    fixture.componentRef.setInput('layout', 'compact');
+    fixture.componentRef.setInput('busy', false);
     fixture.detectChanges();
     (status(fixture) as HTMLButtonElement).click();
 
     expect(seen).toEqual(['revert']);
   });
 
+  /**
+   * A revert leaves no act of its own, so after somebody else takes a row back
+   * the act left standing can be this person's. The reviewer's case: Ben bought
+   * list A's share and list B's share, and Ana takes the whole row back.
+   */
+  it.each([
+    ['a buy, with my act left standing', bought, 'p-1'],
+    ['a buy, with no act left', bought, null],
+    ['a close, with my act left standing', unavailable, 'p-1'],
+  ] as const)(
+    'holds the control after somebody else took back %s',
+    async (_what, finished, touchedBy) => {
+      jest.useFakeTimers();
+      const fixture = await renderAs(finished(), 'p-1');
+      const seen = acts(fixture);
+
+      fixture.componentRef.setInput('row', line({ touchedBy }));
+      fixture.detectChanges();
+      (status(fixture) as HTMLButtonElement).click();
+      expect(seen).toEqual([]);
+
+      jest.advanceTimersByTime(251);
+      (status(fixture) as HTMLButtonElement).click();
+      expect(seen).toEqual(['settle']);
+    }
+  );
+
+  it('holds the control after somebody else took back the whole row, under a heading whose act is mine', async () => {
+    jest.useFakeTimers();
+    const act = {
+      participantId: 'p-1',
+      at: '2026-12-04T10:00:00Z',
+      outcome: 'BOUGHT' as const,
+    };
+    const shareA = entry('l-a', {
+      bought: 1,
+      left: 0,
+      asked: 1,
+      state: 'DONE',
+      act,
+    });
+    const shareB = entry('l-b', {
+      bought: 1,
+      left: 0,
+      asked: 1,
+      state: 'DONE',
+      act,
+    });
+    const done = line({
+      left: 0,
+      bought: 2,
+      asked: 2,
+      state: 'DONE',
+      touchedBy: 'p-1',
+      entries: [shareA, shareB],
+    });
+    const fixture = await render(done, { entry: shareA });
+    fixture.componentRef.setInput('meId', 'p-1');
+    fixture.detectChanges();
+    const seen = acts(fixture);
+
+    // Ana's revert: both shares open again, and Ben's act still stands on each.
+    const openA = entry('l-a', { bought: 0, left: 1, asked: 1, act });
+    const openB = entry('l-b', { bought: 0, left: 1, asked: 1, act });
+    fixture.componentRef.setInput(
+      'row',
+      line({ left: 2, asked: 2, touchedBy: 'p-1', entries: [openA, openB] })
+    );
+    fixture.componentRef.setInput('entry', openA);
+    fixture.detectChanges();
+    (status(fixture) as HTMLButtonElement).click();
+    expect(seen).toEqual([]);
+
+    jest.advanceTimersByTime(251);
+    (status(fixture) as HTMLButtonElement).click();
+    expect(seen).toEqual(['settle']);
+  });
+
+  it('holds a flip after a press that started no write, such as a buy held for the shop question', async () => {
+    jest.useFakeTimers();
+    const fixture = await renderAs(line(), 'p-1');
+    const seen = acts(fixture);
+
+    (status(fixture) as HTMLButtonElement).click();
+    fixture.detectChanges();
+    // Bought under the question on another phone, so the act reads as mine.
+    fixture.componentRef.setInput('row', bought());
+    fixture.detectChanges();
+    (status(fixture) as HTMLButtonElement).click();
+
+    expect(seen).toEqual(['settle']);
+  });
+
+  it('holds nothing after this person took the row back, while the write was out', async () => {
+    jest.useFakeTimers();
+    const fixture = await renderAs(bought(), 'p-1');
+    const seen = acts(fixture);
+
+    (status(fixture) as HTMLButtonElement).click();
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
+    fixture.componentRef.setInput('row', line({ touchedBy: 'p-1' }));
+    fixture.componentRef.setInput('busy', false);
+    fixture.detectChanges();
+    (status(fixture) as HTMLButtonElement).click();
+
+    expect(seen).toEqual(['revert', 'settle']);
+  });
+
   it.each([
     ['somebody else', 'p-2'],
     ['nobody', null],
+    ['this person', 'p-1'],
   ])(
     "holds nothing after this person's own undo leaves %s's act standing",
     async (_who, touchedBy) => {

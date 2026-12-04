@@ -736,6 +736,67 @@ describe('BasketRow: the bar by the row’s state (velista 0211, spec 8)', () =>
   });
 });
 
+/**
+ * The bar holds as the round control does (velista `0151`): a flip somebody else
+ * made holds every part for a beat, whoever's act is left standing, and a flip
+ * this person made holds nothing.
+ */
+describe('BasketRow: the bar after somebody else moved the row', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('holds Bought after Ana took back my buy, and hears it after the beat', async () => {
+    jest.useFakeTimers();
+    const fixture = await render(boughtBy(ME));
+    const heard = listen(fixture);
+
+    // A revert leaves no act of its own, so my act still stands on the entry.
+    const act = boughtBy(ME).entries?.[0].act ?? null;
+    fixture.componentRef.setInput(
+      'row',
+      row({ touchedBy: ME, entries: [entry('l-1', 'list-a', { act })] })
+    );
+    fixture.detectChanges();
+    part(fixture, 'bought').click();
+    part(fixture, 'second').click();
+    expect(heard).toEqual([]);
+
+    jest.advanceTimersByTime(251);
+    part(fixture, 'bought').click();
+    expect(heard).toEqual(['settle']);
+  });
+
+  it('holds Bought after Ana bought the row', async () => {
+    jest.useFakeTimers();
+    const fixture = await render(row());
+    const heard = listen(fixture);
+
+    fixture.componentRef.setInput('row', boughtBy(ANA));
+    fixture.detectChanges();
+    part(fixture, 'bought').click();
+    expect(heard).toEqual([]);
+
+    jest.advanceTimersByTime(251);
+    part(fixture, 'bought').click();
+    expect(heard).toEqual(['revert']);
+  });
+
+  it('holds nothing after my own take back from the bar, whoever’s act is left', async () => {
+    jest.useFakeTimers();
+    const fixture = await render(boughtBy(ME));
+    const heard = listen(fixture);
+
+    part(fixture, 'bought').click();
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
+    fixture.componentRef.setInput('row', row({ touchedBy: ANA }));
+    fixture.componentRef.setInput('busy', false);
+    fixture.detectChanges();
+    part(fixture, 'bought').click();
+
+    expect(heard).toEqual(['revert', 'settle']);
+  });
+});
+
 describe('BasketRow: the second line (velista 0211, target state 4)', () => {
   const bought = (who: string) =>
     ({

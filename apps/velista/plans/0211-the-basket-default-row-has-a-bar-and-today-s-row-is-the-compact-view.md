@@ -578,6 +578,8 @@ faded.
   using the sheet." Anyone on the basket, guests included, takes back any buy from the row,
   and Not today and They had none over somebody else's buy work as over one's own. This
   replaces velista `0151` for the basket row.
+- **2026-12-04, the owner:** with the basket drawn by list, a press under one list's heading
+  acts on the whole row, the other lists' units included, as target state 8 says.
 
 ## Not in this plan
 
