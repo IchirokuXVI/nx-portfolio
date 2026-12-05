@@ -2,7 +2,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, type Routes } from '@angular/router';
 import { BackendReadiness } from './backend-readiness';
-import { ConnectionState } from './connection-state';
+import { ConnectionState, COVER_AFTER_MS } from './connection-state';
 import {
   RENDERS_WHILE_CONNECTING,
   StartupGate,
@@ -87,14 +87,22 @@ describe('StartupGate', () => {
   // Section 5.3. Closing the gate would destroy the live page and whatever was typed
   // into it; `lib-connection-lost` covers a page that is still there.
   it('does not close again when the connection is lost later', () => {
-    build();
-    readiness.reportReady();
+    jest.useFakeTimers();
+    try {
+      build();
+      readiness.reportReady();
 
-    TestBed.inject(ConnectionState).reportNetworkFailure();
-    TestBed.tick();
+      TestBed.inject(ConnectionState).reportNetworkFailure();
+      // One failure is only a suspicion; the app is offline once it has held for
+      // the cover delay (plan 0214, D2).
+      jest.advanceTimersByTime(COVER_AFTER_MS);
+      TestBed.tick();
 
-    expect(readiness.state()).toBe('unreachable');
-    expect(gate.rendersNow()).toBe(true);
+      expect(readiness.state()).toBe('unreachable');
+      expect(gate.rendersNow()).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   // The walk lab (recorder plan 0002). It is opened in a supermarket, where the

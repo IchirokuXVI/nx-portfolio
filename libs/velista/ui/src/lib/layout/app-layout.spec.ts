@@ -9,6 +9,7 @@ import {
   APP_STORE_URL,
   BackendReadiness,
   ConnectionState,
+  COVER_AFTER_MS,
   ImpersonationState,
   LiveBasketBadge,
   NavChrome,
@@ -55,6 +56,20 @@ async function createFixture(
   const fixture = TestBed.createComponent(AppLayout);
   fixture.detectChanges();
   return fixture;
+}
+
+/**
+ * Lose the connection for long enough to cover the page. One failed request is only a
+ * suspicion; the app is offline once it has held for the cover delay (plan 0214, D2).
+ */
+function loseConnection(): void {
+  jest.useFakeTimers();
+  try {
+    TestBed.inject(ConnectionState).reportNetworkFailure();
+    jest.advanceTimersByTime(COVER_AFTER_MS);
+  } finally {
+    jest.useRealTimers();
+  }
 }
 
 function outletOf(fixture: ComponentFixture<AppLayout>): Element | null {
@@ -209,7 +224,7 @@ describe('AppLayout', () => {
       TestBed.inject(BackendReadiness).reportReady();
       fixture.detectChanges();
 
-      TestBed.inject(ConnectionState).reportNetworkFailure();
+      loseConnection();
       fixture.detectChanges();
 
       expect(TestBed.inject(BackendReadiness).state()).toBe('unreachable');
@@ -286,7 +301,7 @@ describe('AppLayout', () => {
 
       // Which is what a refused build looks like from the outside: every request
       // fails, so the transport reports itself as gone.
-      TestBed.inject(ConnectionState).reportNetworkFailure();
+      loseConnection();
       TestBed.inject(BackendReadiness).reportTooOld();
       fixture.detectChanges();
 
@@ -743,14 +758,14 @@ describe('AppLayout', () => {
   /**
    * Losing the connection later is unchanged: the page below is already alive, so the
    * blocking screen is drawn **over** a live outlet rather than instead of it, and its
-   * half typed fields survive the reload being deferred.
+   * half typed fields are still there when the connection comes back (plan 0214).
    */
   it('covers a live outlet when the connection is lost after startup', async () => {
     const fixture = await createFixture();
     TestBed.inject(BackendReadiness).reportReady();
     fixture.detectChanges();
 
-    TestBed.inject(ConnectionState).reportNetworkFailure();
+    loseConnection();
     fixture.detectChanges();
 
     const host: HTMLElement = fixture.nativeElement;
@@ -774,7 +789,7 @@ describe('AppLayout', () => {
     TestBed.inject(BackendReadiness).reportReady();
     fixture.detectChanges();
 
-    TestBed.inject(ConnectionState).reportNetworkFailure();
+    loseConnection();
     fixture.detectChanges();
     await Promise.resolve();
     await Promise.resolve();
@@ -800,7 +815,7 @@ describe('AppLayout', () => {
     ]);
     await TestBed.inject(Router).navigate(['/lab']);
     TestBed.inject(BackendReadiness).reportUnreachable();
-    TestBed.inject(ConnectionState).reportNetworkFailure();
+    loseConnection();
     fixture.detectChanges();
 
     const host: HTMLElement = fixture.nativeElement;

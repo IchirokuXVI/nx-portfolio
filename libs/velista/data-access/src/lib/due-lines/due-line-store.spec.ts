@@ -3,7 +3,10 @@ import {
   TRIPS_REFETCH_QUIET_MS,
   type DueLine,
 } from '@portfolio/velista/models';
-import { provideVelistaTesting } from '@portfolio/velista/platform';
+import {
+  ConnectionState,
+  provideVelistaTesting,
+} from '@portfolio/velista/platform';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
 import { DUE_LINE_SERVICE, type DueLineServiceI } from './due-line-service';
@@ -235,6 +238,58 @@ describe('DueLineStore (velista 0089)', () => {
 
       expect(fake.reads).toHaveLength(2);
       expect(fake.reads[1].listId).toBe(LIST);
+      expect(store.lines().map((line) => line.lineId)).toEqual(['l-1']);
+    });
+  });
+
+  describe('a recovered connection (velista 0214)', () => {
+    function recover(): void {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+    }
+
+    it('reads nothing with no list open', async () => {
+      jest.useFakeTimers();
+      const { fake } = await build();
+      TestBed.tick();
+
+      recover();
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+
+      expect(fake.reads).toHaveLength(0);
+    });
+
+    it('reads the open list again, keeping its lines while it runs', async () => {
+      jest.useFakeTimers();
+      const { store, fake } = await build();
+      store.open(LIST);
+      fake.reads[0].answer.resolve([due('l-1')]);
+      await flush();
+      TestBed.tick();
+
+      recover();
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+
+      expect(fake.reads).toHaveLength(2);
+      expect(fake.reads[1].listId).toBe(LIST);
+      expect(store.lines().map((line) => line.lineId)).toEqual(['l-1']);
+    });
+
+    it('reads again after a first read that failed', async () => {
+      jest.useFakeTimers();
+      const { store, fake } = await build();
+      store.open(LIST);
+      fake.reads[0].answer.reject(new Error('offline'));
+      await flush();
+      TestBed.tick();
+
+      recover();
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+      fake.reads[1].answer.resolve([due('l-1')]);
+      await flush();
+
       expect(store.lines().map((line) => line.lineId)).toEqual(['l-1']);
     });
   });

@@ -8,22 +8,54 @@ import {
 } from '@angular/core';
 import {
   AppResumed,
+  BackendReadiness,
   BrowserFacade,
   ConnectionState,
-  ReloadBlocker,
 } from '@portfolio/velista/platform';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { ApiUrl } from './api-url';
 import { anonymous } from './auth/http-context';
 import { hasResponse } from './errors';
 
 /**
- * Gets the app back on its feet once the connection returns.
+ * How long one probe may go unanswered before it counts as no response (plan 0214,
+ * target 2).
  *
- * `0001` D6 and `0003` section 3.1: one blocking screen, and the app reloads itself
- * when the connection comes back. Both plans record that behaviour as deliberately
- * weak and temporary, and the first thing the PWA work should replace. Nothing here
- * changes that; this is only the wiring.
+ * `HttpClient` has no deadline of its own, so a request that is opened and never
+ * answered would hold the probe in flight forever, and no later probe could start.
+ */
+export const RECOVERY_PROBE_TIMEOUT_MS = 4_000;
+
+/**
+ * The gaps between probes, in order, after the first one that goes at once. The last
+ * gap repeats for as long as the probing goes on.
+ *
+ * Fast at first because the common case is a phone that has just found its network,
+ * and slow afterwards because the uncommon case is a backend that is down and does not
+ * benefit from being asked twice a second. The same curve `StartupProbe` uses.
+ */
+export const RECOVERY_PROBE_GAPS_MS = [1_000, 2_000, 5_000, 10_000] as const;
+
+/** What one probe heard: a 2xx, another status, or nothing at all. */
+type ProbeAnswer = 'ready' | 'answered' | 'none';
+
+/**
+ * Finds out when the backend can be reached again, and says so. Nothing more.
+ *
+ * It probes `GET /health/ready` from the moment `ConnectionState.impaired` turns true:
+ * at once, then on {@link RECOVERY_PROBE_GAPS_MS}, and at once again on a resume, on
+ * the browser's `online` edge and on the page becoming visible. It never probes while
+ * the page is hidden. Any answer is reported to `ConnectionState`, which drops the
+ * cover and raises its recovery edge, and each store that holds server state reads
+ * again on that edge (plan 0214, D1 and D4).
+ *
+ * A 2xx is also reported to `BackendReadiness`, which is the only way it returns to
+ * `ready` after a connection was lost. While readiness is `unreachable`, an answer that
+ * is not a 2xx keeps the probes going on the same schedule until one is.
+ *
+ * **It never reloads the document and never navigates** (plan 0214, target 2). Plans
+ * `0001` D6 and `0003` section 3.1 once reloaded here, and the reload threw away the
+ * search, the scroll position and the open sheet of a page that was fine.
  *
  * It lives in `data-access` because it makes an HTTP request, while the state it
  * reports into lives in `platform` so that `ui` can render the blocking screen without
@@ -36,48 +68,71 @@ export class ConnectionRecovery {
   private readonly _http = inject(HttpClient);
   private readonly _urls = inject(ApiUrl);
   private readonly _connection = inject(ConnectionState);
-  private readonly _reload = inject(ReloadBlocker);
+  private readonly _readiness = inject(BackendReadiness);
   private readonly _browser = inject(BrowserFacade);
   private readonly _resumed = inject(AppResumed);
   private readonly _destroyRef = inject(DestroyRef);
 
   private _probing = false;
-  private _timer: ReturnType<typeof setInterval> | null = null;
+  private _running = false;
+  private _step = 0;
+  private _timer: ReturnType<typeof setTimeout> | null = null;
 
   /**
-   * The resume count the effect below has already reacted to. It starts level with
-   * the counter, so the effect's own first run is never read as a resume.
+   * What the effect below has already reacted to. Each starts level with its signal,
+   * so the effect's own first run is never read as an edge.
    */
   private _seenResumes = 0;
+  private _wasOnLine = true;
+  private _wasVisible = true;
 
   constructor() {
+    // A server render has nobody to recover for, and a timer there would keep the
+    // render waiting for it.
+    if (!this._browser.isBrowser) {
+      return;
+    }
+
+    this._seenResumes = untracked(() => this._resumed.resumes());
+    this._wasOnLine = untracked(() => this._browser.onLine());
+    this._wasVisible = untracked(() => this._browser.visible());
+
     effect(() => {
-      const offline = this._connection.offline();
+      this._connection.impaired();
+      this._readiness.state();
       const resumes = this._resumed.resumes();
+      const onLine = this._browser.onLine();
+      const visible = this._browser.visible();
 
       untracked(() => {
         const resumed = resumes !== this._seenResumes;
+        const cameOnline = onLine && !this._wasOnLine;
+        const cameBack = visible && !this._wasVisible;
         this._seenResumes = resumes;
+        this._wasOnLine = onLine;
+        this._wasVisible = visible;
 
-        if (!offline) {
-          this._stopProbing();
+        if (!this._wanted()) {
+          this._stop();
           return;
         }
 
-        this._startProbing();
+        if (!this._running) {
+          this._running = true;
+          this._probeNow();
+          return;
+        }
 
         // Plan 0035, section 4.2. An app put down inside a lift and picked up outside
-        // one should not be reading the blocking screen for another ten seconds while
-        // the interval comes round. **One** probe, and only while offline: probing on
-        // a resume that was never offline would find the backend, report reachable
-        // and queue a reload of a page nobody had a problem with.
-        if (resumed) {
-          void this._tick();
+        // one should not wait for the schedule to come round. Only while impaired: a
+        // resume of an app that never lost its connection asks nothing.
+        if (resumed || cameOnline || cameBack) {
+          this._probeNow();
         }
       });
     });
 
-    this._destroyRef.onDestroy(() => this._stopProbing());
+    this._destroyRef.onDestroy(() => this._stop());
   }
 
   /**
@@ -99,51 +154,96 @@ export class ConnectionRecovery {
    * sent at the exact moment the backend is least likely to answer.
    */
   async probe(): Promise<boolean> {
+    return (await this._ask()) !== 'none';
+  }
+
+  private async _ask(): Promise<ProbeAnswer> {
     try {
       await firstValueFrom(
-        this._http.get(this._urls.gateway('/health/ready'), {
-          context: anonymous('connection-probe'),
-          responseType: 'text',
-        })
+        this._http
+          .get(this._urls.gateway('/health/ready'), {
+            context: anonymous('connection-probe'),
+            responseType: 'text',
+          })
+          .pipe(timeout(RECOVERY_PROBE_TIMEOUT_MS))
       );
-      return true;
+      return 'ready';
     } catch (error) {
-      return hasResponse(error);
+      return hasResponse(error) ? 'answered' : 'none';
     }
   }
 
-  private _startProbing(): void {
-    if (this._timer !== null || !this._browser.isBrowser) {
-      return;
-    }
+  /**
+   * Whether the probes should run: while the connection is impaired, and, once they
+   * have started, for as long as readiness is `unreachable`, because only a 2xx brings
+   * it back to `ready`.
+   */
+  private _wanted(): boolean {
+    return untracked(
+      () =>
+        this._connection.impaired() ||
+        (this._running && this._readiness.state() === 'unreachable')
+    );
+  }
 
-    // Every ten seconds. The `online` window event is the fast path; this is the one
-    // that catches a captive portal, where the interface never reported a change
-    // because it never lost one.
-    this._timer = setInterval(() => void this._tick(), 10_000);
+  /** Probe now, and start the schedule again from its first gap. */
+  private _probeNow(): void {
+    this._clearTimer();
+    this._step = 0;
+    void this._tick();
   }
 
   private async _tick(): Promise<void> {
-    if (this._probing) {
+    // A hidden page asks nothing. Becoming visible again probes at once, from the
+    // effect, so nothing is scheduled from here.
+    if (this._probing || !untracked(() => this._browser.visible())) {
       return;
     }
     this._probing = true;
 
     try {
-      if (await this.probe()) {
+      const answer = await this._ask();
+      if (answer !== 'none') {
         this._connection.reportReachable();
-        // Deferred until nothing holds unsaved state. With no offline queue in this
-        // phase, reloading over a half-typed field loses it permanently.
-        this._reload.reloadWhenIdle();
+      }
+      if (answer === 'ready') {
+        this._readiness.reportReady();
       }
     } finally {
       this._probing = false;
     }
+
+    if (!this._wanted()) {
+      this._stop();
+      return;
+    }
+    this._schedule();
   }
 
-  private _stopProbing(): void {
+  private _schedule(): void {
     if (this._timer !== null) {
-      clearInterval(this._timer);
+      return;
+    }
+
+    const last = RECOVERY_PROBE_GAPS_MS.length - 1;
+    const gap = RECOVERY_PROBE_GAPS_MS[Math.min(this._step, last)];
+    this._step += 1;
+
+    this._timer = setTimeout(() => {
+      this._timer = null;
+      void this._tick();
+    }, gap);
+  }
+
+  private _stop(): void {
+    this._running = false;
+    this._step = 0;
+    this._clearTimer();
+  }
+
+  private _clearTimer(): void {
+    if (this._timer !== null) {
+      clearTimeout(this._timer);
       this._timer = null;
     }
   }

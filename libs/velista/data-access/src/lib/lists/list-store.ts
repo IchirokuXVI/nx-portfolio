@@ -10,7 +10,7 @@ import type {
   ListPermission,
   ShoppingListSummary,
 } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import { Mutations } from '../mutations';
 import {
   REALTIME_CLIENT,
@@ -51,6 +51,7 @@ export class ListStore {
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
   private readonly _mutations = inject(Mutations);
   private readonly _destroyRef = inject(DestroyRef);
+  private readonly _connection = inject(ConnectionState);
 
   private readonly _byZone = signal<
     ReadonlyMap<string, readonly ShoppingListSummary[]>
@@ -71,6 +72,20 @@ export class ListStore {
     onEdge(this._realtime.reconnects, () => {
       for (const zoneId of this._byZone().keys()) {
         void this.refresh(zoneId);
+      }
+    });
+
+    // A recovered connection missed the same events (plan 0214), so every zone with
+    // lists is read again quietly as above. A zone whose first read failed holds no
+    // rows, and is read again through `load`, the read its Try again makes.
+    onEdge(this._connection.recoveries, () => {
+      for (const zoneId of this._byZone().keys()) {
+        void this.refresh(zoneId);
+      }
+      for (const [zoneId, state] of this._state()) {
+        if (state === 'failed' && !this._byZone().has(zoneId)) {
+          void this.load(zoneId);
+        }
       }
     });
   }

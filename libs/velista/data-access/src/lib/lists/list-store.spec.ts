@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import type { Page, ShoppingListSummary } from '@portfolio/velista/models';
-import { provideVelistaTesting } from '@portfolio/velista/platform';
+import {
+  ConnectionState,
+  provideVelistaTesting,
+} from '@portfolio/velista/platform';
 import { Mutations } from '../mutations';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
@@ -381,6 +384,59 @@ describe('ListStore', () => {
         'list-1',
         'list-2',
       ]);
+    });
+  });
+
+  describe('a recovered connection (velista 0214)', () => {
+    async function recover(): Promise<void> {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    it('reads nothing when no zone was asked for', async () => {
+      const { lists } = await build([list('list-1')]);
+      TestBed.tick();
+
+      await recover();
+
+      expect(lists.calls).toEqual([]);
+    });
+
+    it('reads every loaded zone again, keeping its rows while it runs', async () => {
+      const { store, lists } = await build([list('list-1')]);
+      await store.load(ZONE);
+      TestBed.tick();
+      lists.calls.length = 0;
+      lists.setServed([list('list-1'), list('list-2')]);
+
+      await recover();
+
+      expect(lists.calls).toEqual([ZONE]);
+      expect(store.stateOf(ZONE)).toBe('loaded');
+      expect(store.listsIn(ZONE).map((row) => row.id)).toEqual([
+        'list-1',
+        'list-2',
+      ]);
+    });
+
+    it('loads again a zone whose first read failed', async () => {
+      const { store, lists } = await build([list('list-1')]);
+      const read = jest
+        .spyOn(lists, 'listLists')
+        .mockRejectedValueOnce(new Error('gateway is down'));
+      await store.load(ZONE);
+      TestBed.tick();
+      expect(store.stateOf(ZONE)).toBe('failed');
+
+      await recover();
+
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(store.stateOf(ZONE)).toBe('loaded');
+      expect(store.listsIn(ZONE).map((row) => row.id)).toEqual(['list-1']);
     });
   });
 });

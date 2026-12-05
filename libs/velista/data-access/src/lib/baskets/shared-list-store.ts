@@ -9,7 +9,7 @@ import type {
   SharedBasketSummary,
   ShoppingListsLoad,
 } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -52,6 +52,8 @@ export class SharedListStore {
     BASKET_LIST_SERVICE
   );
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
+  /** The connection coming back after a request got no answer (velista `0214`). */
+  private readonly _connection = inject(ConnectionState);
 
   private readonly _lists = signal<readonly SharedBasketSummary[]>([]);
   private readonly _state = signal<ShoppingListsLoad>('idle');
@@ -103,6 +105,19 @@ export class SharedListStore {
       if (this._asked) {
         this._scheduleRefresh();
       }
+    });
+
+    // And when the connection comes back (velista `0214`): the same quiet read for a
+    // listing that is held, and the tab's Try again for one whose first read failed.
+    onEdge(this._connection.recoveries, () => {
+      if (!this._asked) {
+        return;
+      }
+      if (this._state() === 'failed') {
+        void this.reload();
+        return;
+      }
+      this._scheduleRefresh();
     });
   }
 

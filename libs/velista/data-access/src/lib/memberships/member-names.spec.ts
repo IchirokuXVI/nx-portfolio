@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import type { Membership } from '@portfolio/velista/models';
-import { provideVelistaTesting } from '@portfolio/velista/platform';
+import {
+  ConnectionState,
+  provideVelistaTesting,
+} from '@portfolio/velista/platform';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
 import {
@@ -196,6 +199,60 @@ describe('MemberNames', () => {
       // Still asked: an ensure afterwards reads nothing.
       await names.ensure(ZONE);
       expect(reads(service)).toEqual([ZONE, ZONE]);
+    });
+  });
+
+  describe('a recovered connection (velista 0214)', () => {
+    const reads = (service: ReturnType<typeof setup>['service']) =>
+      service.calls
+        .filter((call) => call.method === 'listMembers')
+        .map((call) => call.zoneId);
+
+    async function recover(): Promise<void> {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    it('reads nothing when no zone was asked for', async () => {
+      const { service } = setup();
+      TestBed.tick();
+
+      await recover();
+
+      expect(reads(service)).toEqual([]);
+    });
+
+    it('reads every asked zone again and absorbs the rows', async () => {
+      const { names, service } = setup();
+      names.prime(ZONE, [member('a', { username: 'Old' })]);
+      TestBed.tick();
+
+      await recover();
+
+      expect(reads(service)).toEqual([ZONE]);
+      expect(names.nameOf(ZONE, 'u-a')).toBe('A');
+    });
+
+    it('leaves a zone whose read failed to the next ensure', async () => {
+      const { names, service } = setup();
+      const served = service.listMembers;
+      service.listMembers = async (zoneId) => {
+        service.calls.push({ method: 'listMembers', zoneId });
+        throw new Error('offline');
+      };
+      await names.ensure(ZONE);
+      service.listMembers = served;
+      TestBed.tick();
+
+      await recover();
+
+      expect(reads(service)).toEqual([ZONE]);
+      await names.ensure(ZONE);
+      expect(names.nameOf(ZONE, 'u-a')).toBe('A');
     });
   });
 });

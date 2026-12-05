@@ -18,6 +18,7 @@ import {
 } from '@portfolio/velista/models';
 import {
   AppResumed,
+  ConnectionState,
   LiveBasketBadge,
   onEdge,
 } from '@portfolio/velista/platform';
@@ -82,6 +83,8 @@ const SETTLE_REFRESH_MS = 1500;
 export class BasketListStore {
   private readonly _service = inject<BasketListServiceI>(BASKET_LIST_SERVICE);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
+  /** The connection coming back after a request got no answer (velista `0214`). */
+  private readonly _connection = inject(ConnectionState);
   private readonly _badge = inject(LiveBasketBadge);
   /** The live basket's summary, which the badge counts when no generated one is open. */
   private readonly _liveBasket = inject(LiveBasketStore);
@@ -241,6 +244,20 @@ export class BasketListStore {
       if (this._asked) {
         this._scheduleRefresh();
       }
+    });
+
+    // And when the connection comes back (velista `0214`): the same quiet read for a
+    // listing that is held, and the read its Try again makes for one whose first read
+    // failed, which a reload of the document used to make by accident.
+    onEdge(this._connection.recoveries, () => {
+      if (!this._asked) {
+        return;
+      }
+      if (this._state() === 'failed') {
+        void this.reload();
+        return;
+      }
+      this._scheduleRefresh();
     });
 
     const subscription = this._realtime.events.subscribe((event) => {

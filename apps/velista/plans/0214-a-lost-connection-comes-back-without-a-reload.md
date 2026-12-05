@@ -296,4 +296,111 @@ The owner can overrule each one before the build.
 
 ## 8. What the build decided
 
-Empty until the plan is built.
+Built on 2026-12-05 on `dev` at `f3f4de557`. Every line reference of this plan was true
+there. The plan itself was not on `dev` yet (PR #1164), so the build branch carries its
+commit.
+
+### 8.1 `ConnectionState`
+
+- **One event is one recovery.** A response that clears the failing flag and drops the
+  cover in the same moment raises `recoveries` one time.
+- **A resume restarts the clock only before the cover is up.** A cover that already shows
+  stays through a resume. To drop it there would count a recovery that did not happen, and
+  every store would read while the app is still offline.
+- **`reportNetworkFailure()` starts the clock without a read of `navigator.onLine`.** The
+  app is impaired by definition at that moment.
+- `COVER_AFTER_MS` is exported from `connection-state.ts`.
+
+### 8.2 `ConnectionRecovery`
+
+- **"After 1, 2 and 5 seconds" is read as gaps.** Each gap counts from the end of the probe
+  before it: 1 s, 2 s, 5 s, then 10 s again and again. The schedule is the one constant
+  `RECOVERY_PROBE_GAPS_MS`, beside `RECOVERY_PROBE_TIMEOUT_MS`.
+- **A resume, the `online` edge and a page that becomes visible again each probe at once
+  and start the schedule from its first gap.** The third trigger is not in the plan. It
+  follows from "no probe while hidden": a hidden page schedules nothing, so the moment it
+  shows again is the next chance to ask.
+- **Readiness alone never starts the probe.** It starts on `impaired`. Once it runs, it
+  continues while readiness is `unreachable` and no 2xx came. A 503 at startup stays the
+  business of `StartupProbe`.
+- A server render registers nothing.
+
+### 8.3 The stores
+
+- **"No rows" means no entry for the zone** in `ListStore` and `MembershipStore`. A zone
+  that has rows and a failed state gets the quiet reread, not the retry.
+- **`MembershipStore` retries with the statuses that the zone last asked for**, and only a
+  zone that still has them. A zone that a page forgot is not read again.
+- **`LineStore` runs `_caughtUp()` first**, then `load(listId)` for each held list in
+  `failed`.
+- **`ZoneStore` notes its failures before `refresh()`**, so each failed detail is read one
+  time on the edge.
+- **`PurchaseStore` and `ShoppingProfileStore` do nothing in a state that never asked**
+  (`idle`, or `loading` before a first `load()`).
+- **`BasketStore` seeds the recovery counter with its current value.** `ConnectionState`
+  lives for the whole app and a `BasketStore` for one page, so a recovery from before the
+  page opened is not an edge.
+- **`BasketSocket.retry()` connects at once** and cancels a backoff timer that waits. The
+  store does not call it on the socket's own reconnect, because that socket is not
+  latched.
+- **The comments sheet clears `errorKey` on a recovery reread that succeeds, and on that
+  edge only.** `errorKey` is one slot for a failed read and a failed typed send, so the
+  line of a failed send goes too. The reconnect line is unchanged. To tell the two apart
+  needs a flag, which this plan does not name.
+- `store-doubles.ts` and the platform testing doubles needed no change.
+
+### 8.4 Edits outside the letter of the scope
+
+- `gateway-interceptor.spec.ts`: two assertions read `impaired()` where they read
+  `offline()`. One failure no longer means offline, so the old assertion was false.
+- `app-layout.spec.ts`: two more tests (the app update screen that wins over the cover, and
+  the walk lab) reach `offline` through the clock. They passed before the edit, but they
+  no longer tested anything.
+
+### 8.5 What the browser check showed
+
+Headless Chromium at 390 by 844, velista on a front end slot against a fresh Luna slot
+with the demo seed, a basket of 42 rows, the search "tomato" and a scrolled page. Gateway
+requests were aborted with Playwright routing, a `visibilitychange` pair stood in for the
+unlock, and a line was renamed from outside during each gap. Runs marked "socket too" also
+refused the realtime socket.
+
+| Run | Cover | Navigations | Search and scroll | The outside change on screen |
+| --- | --- | --- | --- | --- |
+| Basket, 3 s | never | 0 | kept (2154 px) | 0.9 s after the gap |
+| Basket, 3 s, socket too | never | 0 | kept | 0.8 s after the gap |
+| Basket, 15 s | on at 5.1 s, off by itself 3.6 s after the gap | 0 | kept | 4.0 s after the gap |
+| Basket, 15 s, socket too | on at 5.2 s, off by itself 3.6 s after | 0 | kept | 4.0 s after the gap |
+| Basket, 15 s, browser offline | on at 5.5 s, off 0.1 s after | 0 | kept | 0.3 s after |
+| List page, 15 s, socket too | on at 5.1 s, off by itself 3.6 s after | 0 | kept (2400 px) | 3.7 s after the gap |
+| Home, 15 s, socket too | on at 5.1 s, off by itself 5.1 s after | 0 | no field, no scroll | 5.3 s after the gap |
+
+The marker on `window` survived every run. No failure panel stayed, and the console showed
+only the aborted requests. The reload is gone in the browser. Nobody locked a real phone or
+the emulator, and the faked resume does not freeze timers, so that proof is still open.
+
+Three things the check found. None is fixed here.
+
+- **The cover can stay for some seconds after the network is back.** With no `online`
+  event (a captive portal, or the routing of this check), only the next probe ends it, and
+  after the fourth probe the gap is 10 s. The wait was 3.6 s to 5.1 s in these runs and can
+  reach about 10 s. With a real `online` event it was 0.1 s.
+- **The realtime socket came back late in one run.** After a 4 s gap in which each connect
+  was refused at once, the socket reopened 18 s after the network was back. The stores had
+  read again by then, but a later change by another person took 11.7 s to show. The refusal
+  may be a product of the simulation. `realtime-socket.ts` is on the do not touch list.
+- **Section 6 is confirmed.** A quantity write that failed in a gap left its inline note on
+  the row and one ledger entry. A redo by another path (a `PATCH` of the line) settled
+  neither. The next visit to the list showed the notice "may not have been saved" for a
+  change that had landed, and the row kept "That did not save" beside the new value. The
+  first line of the notice was drawn under the sticky search bar.
+
+### 8.6 Left out
+
+- A lock of a real phone or of the emulator of plan `0166`.
+- The edit sheet as the redo path of section 6. The redo through the gateway was enough to
+  show the effect.
+- Two comments outside target 6 still describe the old reload: the doc comment of
+  `BrowserFacade.reload()` and a spec comment in `line-store.spec.ts` near L1060.
+- `basket-change-store.spec.ts` builds a `BasketStore` over a fake socket with no
+  `retry()`. It passes, because nothing in it moves the resume or the recovery counter.

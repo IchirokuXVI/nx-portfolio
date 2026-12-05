@@ -29,7 +29,7 @@ import {
   type SettleLineOptions,
   type SettlementOutcome,
 } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import { ItemNames } from '../catalog/item-names';
 import { GatewayError } from '../errors';
 import {
@@ -199,6 +199,7 @@ export class LineStore {
     new Map()
   );
   private readonly _destroyRef = inject(DestroyRef);
+  private readonly _connection = inject(ConnectionState);
 
   private readonly _byList = signal<ReadonlyMap<string, readonly Line[]>>(
     new Map()
@@ -360,6 +361,19 @@ export class LineStore {
     // a screen holds are read now, quietly, and the rest are marked stale and read
     // when they are next asked for (decision D4).
     onEdge(this._realtime.reconnects, () => this._caughtUp());
+
+    // A recovered connection missed the same events (plan 0214), so it takes the same
+    // act. A held list whose read failed while the network was down is read again
+    // through `load`, the read its Try again makes. A failed list that no page holds
+    // stays failed until its page asks again.
+    onEdge(this._connection.recoveries, () => {
+      this._caughtUp();
+      for (const [listId, state] of this._state()) {
+        if (state === 'failed' && this._held.has(listId)) {
+          void this.load(listId);
+        }
+      }
+    });
   }
 
   /**
@@ -1134,8 +1148,10 @@ export class LineStore {
         quantity: Math.max(LINE_QUANTITY_MIN, line.quantity + delta),
       }),
       send,
-      // Velista `0159`: the reconnect reloads the page and this row's note goes with
-      // it, so a delta the network dropped is written down for the next document.
+      // Velista `0159`: a recovered connection no longer reloads the page (plan 0214).
+      // The page stays and the stores read again, so this row's note stays too, but the
+      // app can still be closed or updated before the person acts, so a delta the
+      // network dropped is written down for the next document.
       // The name is the line's own text, which the page swaps for the name it draws.
       options.reportDropped === true
         ? {

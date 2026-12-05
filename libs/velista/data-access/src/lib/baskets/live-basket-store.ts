@@ -10,7 +10,11 @@ import type {
   LiveBasketSummary,
   ShoppingListsLoad,
 } from '@portfolio/velista/models';
-import { AppResumed, onEdge } from '@portfolio/velista/platform';
+import {
+  AppResumed,
+  ConnectionState,
+  onEdge,
+} from '@portfolio/velista/platform';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -52,6 +56,8 @@ export class LiveBasketStore {
   private readonly _service = inject<BasketServiceI>(BASKET_SERVICE);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
   private readonly _resumed = inject(AppResumed);
+  /** The connection coming back after a request got no answer (velista `0214`). */
+  private readonly _connection = inject(ConnectionState);
 
   private readonly _summary = signal<LiveBasketSummary | null>(null);
   private readonly _state = signal<ShoppingListsLoad>('idle');
@@ -101,6 +107,14 @@ export class LiveBasketStore {
     // And when the socket comes back (velista `0169`): a basket event broadcast
     // while it was down never arrived. The resume effect above stays as it is.
     onEdge(this._realtime.reconnects, () => {
+      if (this._asked) {
+        void this.load();
+      }
+    });
+
+    // And when the connection comes back (velista `0214`). The same `load`, which
+    // keeps numbers already held and also reads again after a failed first read.
+    onEdge(this._connection.recoveries, () => {
       if (this._asked) {
         void this.load();
       }

@@ -229,6 +229,33 @@ export class BasketSocket {
     this._start();
   }
 
+  /**
+   * Try again after the connection came back or the app was resumed (velista `0214`).
+   *
+   * Re-arms the latch of {@link MAX_CONSECUTIVE_FAILURES}: the failure count and
+   * {@link degraded} are cleared, and a basket that is open and not connected connects
+   * at once rather than after a backoff it may never get. Before that plan only a reload
+   * did this, by accident.
+   *
+   * **Never after a revocation.** A refused renewal is the server's answer about this
+   * participant and no network event changes it, so a revoked socket stays as it is.
+   */
+  retry(): void {
+    if (this._revoked()) {
+      return;
+    }
+
+    this._failures = 0;
+    this._degraded.set(false);
+
+    if (this._id === null || this._connected()) {
+      return;
+    }
+
+    this._clearTimer('_retryTimer');
+    this._start();
+  }
+
   /** Let the connection go. The screen has been left, or the session has ended. */
   close(): void {
     this._generation += 1;
