@@ -90,8 +90,11 @@ export function accountFailure(
       };
 
     default:
-      // `unauthorized` never reaches a page: `TokenStore` clears and the app is signed
-      // out before this is called. `internal` gets the generic sentence with the
+      // `unauthorized` never reaches a page with a session still held: it arrives only
+      // when the session ended, so `TokenStore` has cleared and the app is signed out
+      // before this is called. A refresh that could not be answered fails the request
+      // as a `NetworkError` instead, and never sends it without a credential
+      // (velista `0213`). `internal` gets the generic sentence with the
       // correlation id beside it, which is how `0003` renders one.
       return { key: GENERIC, waitSeconds: null, endSession: false };
   }

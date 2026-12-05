@@ -285,8 +285,10 @@ export class AuthApi implements AuthServiceI {
    *
    * The ordinary context, so the interceptor decides: a held bearer goes out and the
    * state carries the guest it would link, and with no session the request goes out
-   * bare. A 401 refreshes and retries as on any other route. An answer with no string
-   * `state` rejects (rule D4).
+   * with no token and says so in the body with `anonymous: true` (velista `0213`,
+   * section 2.6), which the gateway requires before it mints a state that names no
+   * account. A 401 refreshes and retries as on any other route. An answer with no
+   * string `state` rejects (rule D4).
    *
    * The version of the terms the line under the button names goes beside the challenge
    * (backend `0231`, section 4.2): the server checks it here, where a refusal can still
@@ -299,7 +301,11 @@ export class AuthApi implements AuthServiceI {
     const body = await firstValueFrom(
       this._http.post<unknown>(
         this._urls.gateway('/v1/auth/google/state'),
-        { codeChallenge, ...withTermsVersion(acceptedTermsVersion) },
+        {
+          codeChallenge,
+          ...withTermsVersion(acceptedTermsVersion),
+          ...this._stranger(),
+        },
         { context: operation('auth.googleState') }
       )
     );
@@ -349,6 +355,8 @@ export class AuthApi implements AuthServiceI {
    * names the account an interactive sign in links onto. A silent nonce sends no terms
    * version, because the server refuses one: nobody pressed anything, so nothing is
    * accepted on anybody's behalf. An answer without both strings rejects (rule D4).
+   * With no session held, silent or not, the body says so with `anonymous: true`, as
+   * the state mint does (velista `0213`, section 2.6).
    */
   async mintGoogleNonce(options: {
     readonly silent: boolean;
@@ -358,10 +366,11 @@ export class AuthApi implements AuthServiceI {
       this._http.post<unknown>(
         this._urls.gateway('/v1/auth/google/nonce'),
         options.silent
-          ? { silent: true }
+          ? { silent: true, ...this._stranger() }
           : {
               silent: false,
               ...withTermsVersion(options.acceptedTermsVersion),
+              ...this._stranger(),
             },
         { context: operation('auth.googleNonce') }
       )
@@ -494,6 +503,14 @@ export class AuthApi implements AuthServiceI {
 
     this._tokens.set(tokens);
     return tokens;
+  }
+
+  /**
+   * `anonymous: true` when no session is held as the call is made, and nothing
+   * otherwise (velista `0213`, section 2.6). Left out rather than sent false.
+   */
+  private _stranger(): { anonymous?: true } {
+    return this._tokens.hasSession() ? {} : { anonymous: true };
   }
 }
 

@@ -26,6 +26,7 @@ import { isMeasured } from '@portfolio/velista/models';
 import { firstValueFrom } from 'rxjs';
 import { ApiUrl } from '../api-url';
 import { anonymous, operation } from '../auth/http-context';
+import { TokenStore } from '../auth/token-store';
 import { addLineOptionsRequest } from '../lines/line-api';
 import {
   toBasketChangePage,
@@ -103,6 +104,7 @@ export class BasketApi implements BasketServiceI {
   private readonly _http = inject(HttpClient);
   private readonly _urls = inject(ApiUrl);
   private readonly _sessions = inject(BasketSessionStore);
+  private readonly _tokens = inject(TokenStore);
 
   // --- What a link reaches ---------------------------------------------------
 
@@ -129,26 +131,31 @@ export class BasketApi implements BasketServiceI {
    * somebody who is already signed in. `anonymous` suppresses the bearer, so a
    * member opening their own household's link landed on it as Guest 3.
    *
-   * A visitor with no account still sends nothing, because the interceptor attaches
-   * a token only when the token store holds a session, and still joins as a guest.
-   * A signed in person whose token has gone stale gets the interceptor's ordinary
-   * refresh, and the ordinary one retry after a 401. That is right rather than
-   * unfortunate: the gateway refuses a present but bad token on purpose, so that an
-   * expired session cannot quietly become a second identity on somebody's basket.
+   * A visitor with no account sends no token, because the interceptor attaches one
+   * only when the token store holds a session, and says so in the body with
+   * `anonymous: true` (velista `0213`, section 2.6): the gateway serves a request
+   * with no token on this route only when the body asks for that. A signed in person
+   * whose token has gone stale gets the interceptor's ordinary refresh, and the
+   * ordinary one retry after a 401. When that refresh cannot be answered the request
+   * is not sent at all, rather than sent bare, because a bare join from a signed in
+   * person is exactly how an expired session became a second identity on somebody's
+   * basket.
    *
    * So this is not the sibling of {@link previewLink}, and it must not be "fixed"
    * back to `anonymous` for the reason login and register use it. Those two have no
    * token to send; this one answers differently depending on whether there is one.
    */
   async join(secret: string, displayName?: string): Promise<BasketSession> {
+    // Read as the call is made. Left out when a session is held, never sent false.
+    const stranger = this._tokens.hasSession() ? {} : { anonymous: true };
     const body = await firstValueFrom(
       this._http.post<unknown>(
         `${this._link(secret)}/join`,
         // Absent rather than an empty string when they skipped it: the server
         // reads absence as "give them Guest N", and `''` would be a name.
         displayName === undefined || displayName.trim() === ''
-          ? {}
-          : { displayName: displayName.trim() },
+          ? { ...stranger }
+          : { displayName: displayName.trim(), ...stranger },
         { context: operation('basket.join') }
       )
     );

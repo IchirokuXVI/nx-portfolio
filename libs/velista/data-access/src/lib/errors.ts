@@ -65,34 +65,53 @@ export class GatewayError extends Error {
 }
 
 /**
+ * Why a request produced no answer (velista `0213`, section 2.3).
+ *
+ * `no-response` is a request that went out, or tried to, and heard nothing back.
+ * `session-unproven` is a request that was never sent, because a session is held and
+ * no fresh token could be had for it. For a support report and for specs: no page
+ * reads it.
+ */
+export type NetworkFailureReason = 'no-response' | 'session-unproven';
+
+/**
  * A request that produced no response at all.
  *
  * Distinct from a `GatewayError` with a 5xx, which means the server is there and
  * answering. This one is what trips the blocking connection screen, and it is the
  * case where the client minted correlation id is the **only** id that exists, because
  * there is no body to read one from (plan 0004, section 4.6).
+ *
+ * It is also how a request that was never sent fails (velista `0213`): a session is
+ * held and could not be proven, and a request that starts with a session held never
+ * leaves the device without a credential.
  */
 export class NetworkError extends Error {
   readonly correlationId: string;
   readonly operation: string;
   /**
-   * Whether the browser reported itself offline at the moment the request was handed
-   * on, so it was refused before it left and the server cannot have applied it
-   * (velista `0159`). False whenever the request may have gone out, which is the
-   * safe answer: only a write known never to have left may be sent again.
+   * Whether the server cannot have applied this request (velista `0159`, `0213`).
+   * True when the browser reported itself offline at the moment the request was
+   * handed on, when the request was never dispatched because its session could not
+   * be proven, and for `refuseUnprovenSession`. False whenever the request may have
+   * gone out, which is the safe answer: only a write known never to have left may be
+   * sent again.
    */
-  readonly refusedOffline: boolean;
+  readonly neverApplied: boolean;
+  readonly reason: NetworkFailureReason;
 
   constructor(
     correlationId: string,
     operation: string,
-    refusedOffline = false
+    neverApplied = false,
+    reason: NetworkFailureReason = 'no-response'
   ) {
     super(`network failure during ${operation} ref ${correlationId}`);
     this.name = 'NetworkError';
     this.correlationId = correlationId;
     this.operation = operation;
-    this.refusedOffline = refusedOffline;
+    this.neverApplied = neverApplied;
+    this.reason = reason;
   }
 }
 

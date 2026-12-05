@@ -44,7 +44,7 @@ import {
 } from '@portfolio/velista/models';
 import { AppResumed } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
-import { endedReasonOf, GatewayError, hasResponse } from '../errors';
+import { GatewayError, hasResponse } from '../errors';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -349,14 +349,19 @@ export class BasketStore {
       const reconnects = this._socket.reconnects();
       const resumes = this._resumed.resumes();
       untracked(() => {
-        const moved =
-          reconnects !== this._actedOnReconnects ||
-          resumes !== this._actedOnResumes;
+        const resumed = resumes !== this._actedOnResumes;
+        const moved = reconnects !== this._actedOnReconnects || resumed;
         this._actedOnReconnects = reconnects;
         this._actedOnResumes = resumes;
         // Both counters start at zero and this effect runs once on creation, so
         // the first run moves nothing and reads nothing.
         if (moved && this._id !== null) {
+          // A socket that gave up tries again on the resume (velista `0213`): the
+          // failures that latched it may have been a session that could not be
+          // proven while the phone was asleep.
+          if (resumed) {
+            this._retryLatchedSocket();
+          }
           void this.refresh();
         }
       });
@@ -1070,6 +1075,9 @@ export class BasketStore {
       this._landed += 1;
       this._state.set('ready');
       this._error.set(null);
+      // A participant read that succeeds contradicts a latch that says this
+      // reader is off the basket, or that the room cannot be reached.
+      this._retryLatchedSocket();
 
       if (again && this._queued === 'none') {
         this._queued = 'rows';
@@ -2070,6 +2078,16 @@ export class BasketStore {
     }
   }
 
+  /**
+   * Ask the basket socket to try again, only while it is `degraded` or `revoked`
+   * (velista `0213`, section 2.5). Read untracked by both callers.
+   */
+  private _retryLatchedSocket(): void {
+    if (this._socket.degraded() || this._socket.revoked()) {
+      this._socket.retry();
+    }
+  }
+
   /** Forget every read and marks read that was waiting. One that is out lands. */
   private _cancelReads(): void {
     this._eventReads.cancel();
@@ -2083,11 +2101,23 @@ export class BasketStore {
   /**
    * Turn a failed participant request into a state the screen has a treatment for.
    *
-   * A 401 here means one thing: the credential this browser holds no longer names
-   * a live participant, because it was revoked, or the link that minted it was
-   * revoked with the cascade ticked. The stored secret is replaced by an ended
-   * marker at the same moment, so the person is told what happened, on this load
-   * and the next, rather than shown a basket that refuses every tap.
+   * A 401 on a basket by id is read by **what its body says** (velista `0213`,
+   * section 2.4), in this order:
+   *
+   * 1. `participant_expired`: the visit ran out, and the screen says so.
+   * 2. `not_a_participant`: the credential this browser holds no longer names a live
+   *    participant, because it was revoked, or the link that minted it was revoked
+   *    with the cascade ticked. A held record is replaced by an ended marker at the
+   *    same moment, so the person is told what happened, on this load and the next,
+   *    rather than shown a basket that refuses every tap.
+   * 3. Any other 401 from somebody with no session and no stored secret: they are
+   *    asked to sign in.
+   * 4. Any other 401: the request failed, and nothing is concluded from it.
+   *
+   * No reading concludes "removed" from a 401 that did not say so. A held record
+   * proves nothing for an owner or a registered participant, because
+   * `refreshSocketToken` writes one for every reader, and a 401 that names no code is
+   * what a signed in owner got back when her request went out with no credential.
    */
   private _fail(basketId: string | null, error: unknown): void {
     this._error.set(error);
@@ -2095,54 +2125,71 @@ export class BasketStore {
     // A null id is the read of the caller's **own** basket, which is account
     // authenticated and holds no participant session: a 401 there is a session
     // that has ended, which the interceptor already answers for the whole app,
-    // and neither of the two readings below is about this reader.
+    // and none of the readings below is about this reader.
     if (
       basketId !== null &&
       hasResponse(error) &&
       (error as { status: number }).status === 401
     ) {
-      // The readings of one status, told apart by what this browser was holding
-      // and by whether the reader is signed in, all read before anything is
-      // dropped (velista `0154`). A credential that has stopped working was
-      // **revoked**, and the person should be told so. A marker left by an
-      // earlier refusal says the same after a reload. With neither, a signed out
-      // reader is asked to sign in, and a signed in one is told the list is not
-      // theirs.
+      // All read before anything is dropped (velista `0154`).
       const held = this._sessions.read(basketId);
-      const endedBefore = this._sessions.ended(basketId);
+      const code = error instanceof GatewayError ? error.code : null;
+
+      if (code === 'participant_expired' || code === 'not_a_participant') {
+        if (held === null && this._state() === 'revoked') {
+          // The credential is gone because an earlier refusal of this basket just
+          // dropped it, not because this is a stranger. A revoked guest's tap and
+          // the read their own removal's event asked for both come back 401, in
+          // either order, and the second must not turn "You are no longer on this
+          // list" into the join screen's "This link is no longer accepting people".
+          return;
+        }
+
+        if (code === 'participant_expired') {
+          // A visit that ran out names itself, credential or not (backend `0140`,
+          // section 8).
+          if (held !== null) {
+            this._sessions.end(basketId, 'EXPIRED');
+          }
+          this._accessEnded.set('EXPIRED');
+          this._state.set('revoked');
+          return;
+        }
+
+        if (held !== null) {
+          this._sessions.end(basketId, 'REMOVED');
+          this._accessEnded.set('REMOVED');
+          this._state.set('revoked');
+          return;
+        }
+
+        // A marker left by an earlier refusal says the same after a reload. Read
+        // under this code only: an old marker must not turn an unrelated 401 into
+        // "removed".
+        const endedBefore = this._sessions.ended(basketId);
+        if (endedBefore !== null) {
+          this._accessEnded.set(endedBefore);
+          this._state.set('revoked');
+          return;
+        }
+
+        const signedIn = this._account?.isAuthenticated() ?? false;
+        this._state.set(signedIn ? 'notYours' : 'needsSignIn');
+        return;
+      }
+
+      // A 401 that names no ending, from somebody who holds nothing to present:
+      // signing in is the answer.
       const signedIn = this._account?.isAuthenticated() ?? false;
-      if (held === null && this._state() === 'revoked') {
-        // The credential is gone because an earlier refusal of this basket just
-        // dropped it, not because this is a stranger. A revoked guest's tap and the
-        // read their own removal's event asked for both come back 401, in either
-        // order, and the second must not turn "You are no longer on this list"
-        // into the join screen's "This link is no longer accepting people".
+      if (!signedIn && (held === null || held.secret === null)) {
+        this._state.set('needsSignIn');
         return;
       }
-      if (held !== null) {
-        // Which of the two endings it was, from the code the server put on the
-        // refusal (backend `0140`, section 8). Anything else, including a 401
-        // with no readable body, falls back to the reason that draws the
-        // ordinary sentence.
-        const reason = endedReasonOf(error);
-        this._sessions.end(basketId, reason);
-        this._accessEnded.set(reason);
-        this._state.set('revoked');
-        return;
-      }
-      if (endedBefore !== null) {
-        this._accessEnded.set(endedBefore);
-        this._state.set('revoked');
-        return;
-      }
-      if (endedReasonOf(error) === 'EXPIRED') {
-        // A visit that ran out names itself, credential or not.
-        this._accessEnded.set('EXPIRED');
-        this._state.set('revoked');
-        return;
-      }
-      this._state.set(signedIn ? 'notYours' : 'needsSignIn');
-      return;
+
+      // Any other 401 is a request that failed. After velista `0213` the gateway of
+      // today does not answer one here, and it stays so that a 401 with no name can
+      // never draw the removed card again: the last line decides as for any other
+      // failure.
     }
 
     // Anything else is a network or a server problem, and the basket that is

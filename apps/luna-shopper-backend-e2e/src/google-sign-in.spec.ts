@@ -38,7 +38,7 @@ test.describe('Luna Shopper Google sign in', () => {
     // has no password and no address, so an account minted alongside it would be
     // unreachable forever.
     const createRes = await ctx.post('/v1/zones', {
-      data: { name: 'Google E2E Zone', username: 'owner' },
+      data: { name: 'Google E2E Zone', username: 'owner', anonymous: true },
     });
     expect(createRes.ok()).toBeTruthy();
     const created = await createRes.json();
@@ -64,7 +64,7 @@ test.describe('Luna Shopper Google sign in', () => {
     const ctx = await request.newContext({ baseURL: GATEWAY_URL });
 
     const res = await ctx.post('/v1/auth/google/state', {
-      data: { codeChallenge: CHALLENGE },
+      data: { codeChallenge: CHALLENGE, anonymous: true },
     });
 
     expect(res.status()).toBe(201);
@@ -76,7 +76,9 @@ test.describe('Luna Shopper Google sign in', () => {
     // state without one could be finished by any browser a link reached.
     const ctx = await request.newContext({ baseURL: GATEWAY_URL });
 
-    const res = await ctx.post('/v1/auth/google/state');
+    const res = await ctx.post('/v1/auth/google/state', {
+      data: { anonymous: true },
+    });
 
     expect(res.status()).toBe(400);
   });

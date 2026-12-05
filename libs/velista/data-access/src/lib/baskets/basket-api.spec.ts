@@ -133,25 +133,48 @@ describe('BasketApi.join', () => {
     // The whole of the fix: the guard needs this header to attach the account
     // rather than mint a stranger.
     expect(req.request.headers.get('Authorization')).toBe(`Bearer ${account}`);
+    // Velista `0213`: the property is left out, never sent false.
+    expect(req.request.body).toEqual({});
     req.flush(REGISTERED_ANSWER);
 
     const session = await done;
     expect(session.participantId).toBe('p-dana');
   });
 
-  it('carries no bearer when there is no session to send', async () => {
+  it('carries no bearer when there is no session to send, and says so', async () => {
     // A visitor on a link, which is the other half of one route: the interceptor
-    // attaches a token only when the store holds one, so the same call sends
-    // nothing and the server mints the guest it always did.
+    // attaches a token only when the store holds one, so the same call sends no
+    // token, and the body asks for a stranger's answer (velista `0213`, section
+    // 2.6). The server mints the guest it always did.
     const done = api.join(SECRET, 'Sam');
     const req = httpMock.expectOne(`${GATEWAY}/v1/share-links/${SECRET}/join`);
 
     expect(req.request.headers.has('Authorization')).toBe(false);
-    expect(req.request.body).toEqual({ displayName: 'Sam' });
+    expect(req.request.body).toEqual({ displayName: 'Sam', anonymous: true });
     req.flush(GUEST_ANSWER);
 
     const session = await done;
     expect(session.participantId).toBe('p-guest-9');
+  });
+
+  it('leaves the property out for a signed in person who gives a name', async () => {
+    tokens.set(pair(accountToken()));
+
+    const done = api.join(SECRET, 'Dana');
+    const req = httpMock.expectOne(`${GATEWAY}/v1/share-links/${SECRET}/join`);
+
+    expect(req.request.body).toEqual({ displayName: 'Dana' });
+    req.flush(REGISTERED_ANSWER);
+    await done;
+  });
+
+  it('sends a stranger with no name only the property', async () => {
+    const done = api.join(SECRET);
+    const req = httpMock.expectOne(`${GATEWAY}/v1/share-links/${SECRET}/join`);
+
+    expect(req.request.body).toEqual({ anonymous: true });
+    req.flush(GUEST_ANSWER);
+    await done;
   });
 
   it('stores the session either way, null secret and all', async () => {

@@ -37,9 +37,13 @@ class FakeSocket {
   readonly events = new Subject<RealtimeEvent>();
   readonly connected = signal(false);
   readonly revoked = signal(false);
+  readonly degraded = signal(false);
   readonly reconnects = signal(0);
   open(): void {
     /* nothing to open */
+  }
+  retry(): void {
+    /* nothing latches here */
   }
   close(): void {
     /* nothing to close */

@@ -157,7 +157,9 @@ describe('the Android Google routes of plan 0238 over HTTP', () => {
 
   describe('POST /v1/auth/google/nonce', () => {
     it('answers 201 with the nonce and the client id, naming nobody without a bearer', async () => {
-      const res = await app.post('/v1/auth/google/nonce', {});
+      const res = await app.post('/v1/auth/google/nonce', {
+        anonymous: true,
+      });
 
       expect(res.status).toBe(201);
       expect(await res.json()).toEqual(minted);
@@ -167,7 +169,7 @@ describe('the Android Google routes of plan 0238 over HTTP', () => {
     });
 
     it('takes an empty request with no body at all', async () => {
-      const res = await app.post('/v1/auth/google/nonce');
+      const res = await app.post('/v1/auth/google/nonce', undefined, bearer());
 
       expect(res.status).toBe(201);
     });
@@ -188,7 +190,10 @@ describe('the Android Google routes of plan 0238 over HTTP', () => {
     });
 
     it('passes a silent request on', async () => {
-      await app.post('/v1/auth/google/nonce', { silent: true });
+      await app.post('/v1/auth/google/nonce', {
+        silent: true,
+        anonymous: true,
+      });
 
       expect(app.sent[0].payload).toEqual({ silent: true });
     });
