@@ -13392,7 +13392,7 @@
             }
           },
           "401": {
-            "description": "`not_a_participant` — You are no longer part of this shopping list.",
+            "description": "`unauthorized` — You need to sign in to do that.\n\n`not_a_participant` — You are no longer part of this shopping list.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -31539,6 +31539,10 @@
             "minLength": 1,
             "maxLength": 64,
             "description": "The `terms.version` of `GET /v1/legal/settings` the person was shown beside this action. A version that is not the current one answers `terms_version_stale`; none, where the deployment requires acceptance, answers `terms_acceptance_missing`."
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
         },
         "required": [
@@ -31576,6 +31580,10 @@
             "minLength": 1,
             "maxLength": 64,
             "description": "The `terms.version` of `GET /v1/legal/settings` the person was shown beside this action. A version that is not the current one answers `terms_version_stale`; none, where the deployment requires acceptance, answers `terms_acceptance_missing`."
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
         }
       },
@@ -31840,6 +31848,10 @@
             "minLength": 1,
             "maxLength": 64,
             "description": "The `terms.version` of `GET /v1/legal/settings` the person was shown beside this action. A version that is not the current one answers `terms_version_stale`; none, where the deployment requires acceptance, answers `terms_acceptance_missing`."
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
         },
         "required": [
@@ -31862,6 +31874,10 @@
             "minLength": 1,
             "maxLength": 64,
             "description": "The `terms.version` of `GET /v1/legal/settings` the person was shown beside this action. A version that is not the current one answers `terms_version_stale`; none, where the deployment requires acceptance, answers `terms_acceptance_missing`."
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
         },
         "required": [
@@ -32863,6 +32879,10 @@
             "type": "string",
             "maxLength": 40,
             "description": "What to call this person on the screen. Unverified text on an unauthenticated link, so it is never treated as identity; skipping it gets them \"Guest N\"."
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
         }
       },

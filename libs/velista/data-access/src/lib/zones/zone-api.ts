@@ -97,6 +97,11 @@ export class ZoneApi implements ZoneServiceI {
    * `acceptedTermsVersion` goes out only on the anonymous branch (velista `0173`): the
    * gateway records nothing for a caller it already knows, and would still refuse a
    * stale version from one.
+   *
+   * `anonymous: true` goes out on that branch too and on no other (velista `0213`,
+   * section 2.6). The gateway serves a request with no token here only when the body
+   * asks for that, so a held session that somehow left without its bearer is refused
+   * rather than turned into a second guest account.
    */
   async createZone(
     name: string,
@@ -124,7 +129,7 @@ export class ZoneApi implements ZoneServiceI {
             name,
             ...(username === undefined ? {} : { username }),
             ...(authorized.state === 'anonymous'
-              ? withTermsVersion(acceptedTermsVersion)
+              ? { ...withTermsVersion(acceptedTermsVersion), anonymous: true }
               : {}),
           },
           { context: operation('zones.create') }
@@ -175,7 +180,7 @@ export class ZoneApi implements ZoneServiceI {
             joinCode,
             ...(username === undefined ? {} : { username }),
             ...(authorized.state === 'anonymous'
-              ? withTermsVersion(acceptedTermsVersion)
+              ? { ...withTermsVersion(acceptedTermsVersion), anonymous: true }
               : {}),
           },
           { context: operation('zones.join') }

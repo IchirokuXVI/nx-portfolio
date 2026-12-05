@@ -488,6 +488,7 @@ export type CreateZoneDto = {
   name: string;
   username?: string;
   acceptedTermsVersion?: string;
+  anonymous?: boolean;
 };
 
 /**
@@ -583,6 +584,7 @@ export type ItemRefreshBodyDto = {
  */
 export type JoinBasketDto = {
   displayName?: string;
+  anonymous?: boolean;
 };
 
 /**
@@ -592,6 +594,7 @@ export type JoinZoneDto = {
   joinCode: string;
   username?: string;
   acceptedTermsVersion?: string;
+  anonymous?: boolean;
 };
 
 /**
@@ -682,6 +685,7 @@ export type MergeItemDto = {
 export type MintGoogleNonceDto = {
   silent?: boolean;
   acceptedTermsVersion?: string;
+  anonymous?: boolean;
 };
 
 /**
@@ -690,6 +694,7 @@ export type MintGoogleNonceDto = {
 export type MintOAuthStateDto = {
   codeChallenge: string;
   acceptedTermsVersion?: string;
+  anonymous?: boolean;
 };
 
 /**

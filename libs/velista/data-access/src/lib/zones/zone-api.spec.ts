@@ -227,6 +227,46 @@ describe('ZoneApi', () => {
     });
   });
 
+  /**
+   * Velista `0213`, section 2.6: the gateway serves a request with no token on these
+   * two routes only when the body asks for that, and the gate's `anonymous` result is
+   * where the client reads it from.
+   */
+  describe('saying that nobody is signed in', () => {
+    it('says so on a join from somebody with no session', async () => {
+      const result = api.joinZone('FLAT3B');
+      await tick();
+
+      const req = httpMock.expectOne(`${GATEWAY}/v1/zones/join`);
+      expect(req.request.headers.has('Authorization')).toBe(false);
+      expect(req.request.body).toEqual({ joinCode: 'FLAT3B', anonymous: true });
+      req.flush({
+        data: { id: 'm1', zoneId: 'z9', userId: 'u9', status: 'PENDING' },
+      });
+      await result;
+    });
+
+    it('leaves the property out of a join that carries a bearer', async () => {
+      tokens.set({
+        userId: 'u1',
+        kind: 'REGISTERED',
+        accessToken: fresh(),
+        refreshToken: 'r1',
+      });
+
+      const result = api.joinZone('FLAT3B');
+      await tick();
+
+      const req = httpMock.expectOne(`${GATEWAY}/v1/zones/join`);
+      expect(req.request.headers.has('Authorization')).toBe(true);
+      expect(req.request.body).toEqual({ joinCode: 'FLAT3B' });
+      req.flush({
+        data: { id: 'm1', zoneId: 'z9', userId: 'u1', status: 'PENDING' },
+      });
+      await result;
+    });
+  });
+
   describe('the version of the terms (velista 0173)', () => {
     const minted = {
       tokens: {
@@ -246,6 +286,7 @@ describe('ZoneApi', () => {
       expect(req.request.body).toEqual({
         name: 'Flat 3B',
         acceptedTermsVersion: '2026-10-29',
+        anonymous: true,
       });
       req.flush(minted);
       await result;
@@ -259,6 +300,7 @@ describe('ZoneApi', () => {
       expect(req.request.body).toEqual({
         joinCode: 'FLAT3B',
         acceptedTermsVersion: '2026-10-29',
+        anonymous: true,
       });
       req.flush({
         tokens: minted.tokens,
@@ -291,7 +333,7 @@ describe('ZoneApi', () => {
       await tick();
 
       const req = httpMock.expectOne(`${GATEWAY}/v1/zones`);
-      expect(req.request.body).toEqual({ name: 'Flat 3B' });
+      expect(req.request.body).toEqual({ name: 'Flat 3B', anonymous: true });
       req.flush(minted);
       await result;
     });

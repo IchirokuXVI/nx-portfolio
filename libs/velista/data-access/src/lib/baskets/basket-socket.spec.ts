@@ -118,12 +118,10 @@ function session(token: string): BasketSession {
   };
 }
 
-function unauthorized(): GatewayError {
-  return new GatewayError({
-    code: 'unauthorized',
-    status: 401,
-    correlationId: 'spec',
-  });
+function refusal(
+  code: 'unauthorized' | 'not_a_participant' | 'participant_expired'
+): GatewayError {
+  return new GatewayError({ code, status: 401, correlationId: 'spec' });
 }
 
 describe('BasketSocket', () => {
@@ -394,22 +392,48 @@ describe('BasketSocket', () => {
   });
 
   describe('revocation', () => {
-    it('latches on a refused refresh instead of backing off', async () => {
-      refreshAnswer = () => Promise.reject(unauthorized());
+    it.each([
+      ['not_a_participant', 'REMOVED'],
+      ['participant_expired', 'EXPIRED'],
+    ] as const)(
+      'latches on a refresh refused with %s instead of backing off',
+      async (code, reason) => {
+        refreshAnswer = () => Promise.reject(refusal(code));
+
+        const client = TestBed.inject(BasketSocket);
+        client.open('basket-saturday');
+        await settle();
+
+        expect(client.revoked()).toBe(true);
+        expect(client.revokedReason()).toBe(reason);
+        expect(client.degraded()).toBe(true);
+        expect(sockets).toEqual([]);
+
+        // One refusal, and no retry: the credential this browser holds no longer
+        // names a live participant, and asking again cannot change that answer.
+        jest.advanceTimersByTime(5 * 60_000);
+        await settle();
+        expect(refreshes).toHaveLength(1);
+      }
+    );
+
+    it('counts a 401 that names no ending as a failed attempt (velista 0213)', async () => {
+      // A refusal that does not say "removed" is not one. The owner whose refresh got
+      // no answer was told she had left her own basket by exactly this latch.
+      refreshAnswer = () => Promise.reject(refusal('unauthorized'));
 
       const client = TestBed.inject(BasketSocket);
       client.open('basket-saturday');
       await settle();
 
-      expect(client.revoked()).toBe(true);
-      expect(client.degraded()).toBe(true);
-      expect(sockets).toEqual([]);
+      expect(client.revoked()).toBe(false);
+      expect(client.degraded()).toBe(false);
 
-      // One refusal, and no retry: the credential this browser holds no longer names
-      // a live participant, and asking again cannot change that answer.
-      jest.advanceTimersByTime(5 * 60_000);
+      jest.advanceTimersByTime(60_000);
       await settle();
-      expect(refreshes).toHaveLength(1);
+      expect(refreshes).toHaveLength(2);
+      expect(client.revoked()).toBe(false);
+      expect(client.degraded()).toBe(true);
     });
 
     it('treats a refresh that failed for another reason as a retry', async () => {
@@ -426,6 +450,66 @@ describe('BasketSocket', () => {
       jest.advanceTimersByTime(60_000);
       await settle();
       expect(refreshes).toHaveLength(2);
+    });
+  });
+
+  /** Velista `0213`, section 2.5: the latches are cleared by a try, not by a guess. */
+  describe('retry', () => {
+    it('clears a degraded latch and connects again', async () => {
+      refreshAnswer = () => Promise.reject(new Error('network down'));
+      const client = TestBed.inject(BasketSocket);
+      client.open('basket-saturday');
+      await settle();
+      jest.advanceTimersByTime(60_000);
+      await settle();
+      expect(client.degraded()).toBe(true);
+
+      refreshAnswer = () => Promise.resolve(session('participant-token'));
+      client.retry();
+      expect(client.degraded()).toBe(false);
+      await settle();
+
+      expect(refreshes).toHaveLength(3);
+      expect(sockets).toHaveLength(1);
+    });
+
+    it('clears a revoked latch, and the mint latches it again for somebody removed', async () => {
+      refreshAnswer = () => Promise.reject(refusal('not_a_participant'));
+      const client = TestBed.inject(BasketSocket);
+      client.open('basket-saturday');
+      await settle();
+      expect(client.revoked()).toBe(true);
+
+      client.retry();
+      expect(client.revoked()).toBe(false);
+      expect(client.revokedReason()).toBeNull();
+      await settle();
+
+      // One request, and the answer is the same.
+      expect(refreshes).toHaveLength(2);
+      expect(client.revoked()).toBe(true);
+      expect(client.revokedReason()).toBe('REMOVED');
+    });
+
+    it('does nothing with no basket held', async () => {
+      const client = TestBed.inject(BasketSocket);
+      client.retry();
+      await settle();
+
+      expect(refreshes).toEqual([]);
+    });
+
+    it('does nothing while a socket is held', async () => {
+      const client = TestBed.inject(BasketSocket);
+      client.open('basket-saturday');
+      await settle();
+      socket().driveConnect();
+
+      client.retry();
+      await settle();
+
+      expect(refreshes).toHaveLength(1);
+      expect(sockets).toHaveLength(1);
     });
   });
 

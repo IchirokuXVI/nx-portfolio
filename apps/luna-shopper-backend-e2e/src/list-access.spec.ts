@@ -41,7 +41,7 @@ test.describe('Luna Shopper list access', () => {
     // 1. A group, its owner, and a second person approved into it.
     const created = await (
       await ctx.post('/v1/zones', {
-        data: { name: 'E2E Share', username: 'owner' },
+        data: { name: 'E2E Share', username: 'owner', anonymous: true },
       })
     ).json();
     const ownerToken: string = created.tokens.accessToken;
@@ -49,7 +49,9 @@ test.describe('Luna Shopper list access', () => {
     const joinCode: string = created.data.joinCode;
 
     const joined = await (
-      await ctx.post('/v1/zones/join', { data: { joinCode, username: 'mate' } })
+      await ctx.post('/v1/zones/join', {
+        data: { joinCode, username: 'mate', anonymous: true },
+      })
     ).json();
     const membershipId: string = joined.data.id;
     const approveRes = await ctx.post(
@@ -108,7 +110,7 @@ test.describe('Luna Shopper list access', () => {
 
     const created = await (
       await ctx.post('/v1/zones', {
-        data: { name: 'E2E Late Joiner', username: 'owner' },
+        data: { name: 'E2E Late Joiner', username: 'owner', anonymous: true },
       })
     ).json();
     const ownerToken: string = created.tokens.accessToken;
@@ -135,7 +137,9 @@ test.describe('Luna Shopper list access', () => {
     expect(priv.sharedWithZone).toBe(false);
 
     const joined = await (
-      await ctx.post('/v1/zones/join', { data: { joinCode, username: 'mate' } })
+      await ctx.post('/v1/zones/join', {
+        data: { joinCode, username: 'mate', anonymous: true },
+      })
     ).json();
     const mateToken: string = joined.tokens.accessToken;
     const membershipId: string = joined.data.id;

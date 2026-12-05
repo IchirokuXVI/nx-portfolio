@@ -399,7 +399,10 @@ describe('POST /v1/auth/google/state', () => {
     const { context, request } = contextFor({});
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    await controller.mintState({ codeChallenge: CHALLENGE }, request.user);
+    await controller.mintState(
+      { codeChallenge: CHALLENGE, anonymous: true },
+      request.user
+    );
 
     expect(send).toHaveBeenCalledWith(AUTH_PATTERNS.mintOAuthState, {
       userId: undefined,

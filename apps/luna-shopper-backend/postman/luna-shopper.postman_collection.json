@@ -273,7 +273,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Postman guest zone\"\n}",
+              "raw": "{\n  \"name\": \"Postman guest zone\",\n  \"anonymous\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"

@@ -8,7 +8,7 @@ import {
 } from '@portfolio/velista/platform';
 import { firstValueFrom } from 'rxjs';
 import { ApiUrl } from '../api-url';
-import { isCredentialRejection } from '../errors';
+import { hasResponse, isCredentialRejection } from '../errors';
 import { toSessionTokens } from '../mapping/mappers';
 import { anonymous } from './http-context';
 
@@ -30,6 +30,37 @@ export type OptionalAuthResult =
   | { readonly state: 'anonymous' }
   | { readonly state: 'guest-account-lost' }
   | { readonly state: 'unavailable' };
+
+/**
+ * What {@link TokenStore.freshToken} found (velista `0213`, section 2.1).
+ *
+ * - `token`: an access token that is valid now.
+ * - `none`: no session was held when the call started.
+ * - `unavailable`: a session is held and could not be proven now. The pair is kept.
+ * - `ended`: a session was held when the call started and the refresh was refused.
+ *   The pair is gone.
+ *
+ * Four states and not a nullable token, because a null used to mean both "nobody is
+ * signed in" and "somebody is, and auth did not answer", and the interceptor read the
+ * second as the first and sent a signed in person's request with no credential.
+ */
+export type FreshToken =
+  | { readonly state: 'token'; readonly accessToken: string }
+  | { readonly state: 'none' }
+  | { readonly state: 'unavailable' }
+  | { readonly state: 'ended' };
+
+/**
+ * How long a refresh that got no answer waits before it presents the same pair one
+ * more time (velista `0213`, section 2.1).
+ *
+ * Backend `0229` refuses a second presentation that begins less than 30 ms after a
+ * rotation as a copy, and gives a token whose answer was lost one fresh pair inside
+ * two minutes. Half a second is well clear of the first and well inside the second.
+ * The exposure equals what it was before, because the 401 path already refreshed again
+ * about 100 ms after a bare request.
+ */
+const UNANSWERED_REFRESH_RETRY_MS = 500;
 
 /**
  * Holds the token pair, persists it, and owns refreshing it.
@@ -187,24 +218,30 @@ export class TokenStore {
    * An access token that is valid now, refreshing first if the stored one has expired
    * or is close enough that a request could arrive after it lapses.
    *
-   * Returns `null` when there is no session, or when the refresh failed. A `null` here
-   * is the signal that the user is anonymous, and **rule D3 makes it load bearing**:
-   * the optional-auth routes must not be called with a stale token, because the
-   * gateway would treat it as anonymous and silently mint a second guest account
-   * (plan 0004, section 5.5).
+   * Answers one of four states (velista `0213`, section 2.1), and the two that carry no
+   * token mean opposite things. `none` is the only one that says nobody is signed in.
+   * `unavailable` is a session held and not proven just now, because the refresh got
+   * no answer, a 5xx or a body this app could not read, and **it is never a licence to
+   * send a request without a credential**: the server would read that as a stranger
+   * and, on a route that serves strangers, create a second identity for a person who
+   * already has one. `ended` is a session the server refused, and it is gone.
    */
-  async ensureFreshToken(): Promise<string | null> {
+  async freshToken(): Promise<FreshToken> {
     const current = this._tokens();
     if (current === null) {
-      return null;
+      return { state: 'none' };
     }
 
     if (!isAccessTokenExpired(current.accessToken)) {
-      return current.accessToken;
+      return { state: 'token', accessToken: current.accessToken };
     }
 
     const refreshed = await this.refresh();
-    return refreshed?.accessToken ?? null;
+    if (refreshed !== null) {
+      return { state: 'token', accessToken: refreshed.accessToken };
+    }
+
+    return this.hasSession() ? { state: 'unavailable' } : { state: 'ended' };
   }
 
   /**
@@ -214,7 +251,8 @@ export class TokenStore {
    * refresh token cannot be retried: it is single use, so an answered failure means it
    * is spent or revoked either way. On a refresh that reached no server the pair is
    * kept, because nothing was spent (plan 0035, section 2). Either way this returns
-   * null, so no caller has to tell them apart.
+   * null, and `hasSession` afterwards tells them apart, which is what
+   * {@link freshToken} reads.
    */
   refresh(): Promise<SessionTokens | null> {
     this._refreshing ??= this._performRefresh().finally(() => {
@@ -247,28 +285,25 @@ export class TokenStore {
    * expensive of the two mistakes. The caller goes on to a route that mints a guest
    * account when it sees no identity, so answering "nobody is signed in" while a
    * perfectly good session sat unproven in storage handed the user a second, empty
-   * account and left their groups on the first one. The session still standing after a
-   * failed refresh is how that case is recognised, and it is the only reading of
-   * `hasSession` here.
+   * account and left their groups on the first one. {@link freshToken} tells that case
+   * apart, and this gate only names it.
    */
   async authorizeOptionalAuthCall(): Promise<OptionalAuthResult> {
     const before = this._tokens();
-    if (before === null) {
-      return { state: 'anonymous' };
-    }
+    const fresh = await this.freshToken();
 
-    const token = await this.ensureFreshToken();
-    if (token !== null) {
-      return { state: 'authenticated', accessToken: token };
+    switch (fresh.state) {
+      case 'token':
+        return { state: 'authenticated', accessToken: fresh.accessToken };
+      case 'none':
+        return { state: 'anonymous' };
+      case 'unavailable':
+        return { state: 'unavailable' };
+      case 'ended':
+        return before?.kind === 'TEMPORARY'
+          ? { state: 'guest-account-lost' }
+          : { state: 'anonymous' };
     }
-
-    if (this.hasSession()) {
-      return { state: 'unavailable' };
-    }
-
-    return before.kind === 'TEMPORARY'
-      ? { state: 'guest-account-lost' }
-      : { state: 'anonymous' };
   }
 
   /**
@@ -321,10 +356,16 @@ export class TokenStore {
    * because a second restart would be racing the same document again rather than
    * catching up with it, and a bounded retry is what keeps a resume from turning into
    * a loop of rotations between two windows.
+   *
+   * `mayRetryUnanswered` allows exactly one more presentation of the same pair after
+   * a refresh that got no answer at all (velista `0213`, section 2.1). Only for no
+   * answer: a 5xx or a body this app could not read is an answer, and asking the same
+   * question again a moment later would get the same one.
    */
   private async _exchange(
     presented: SessionTokens,
-    mayAdopt: boolean
+    mayAdopt: boolean,
+    mayRetryUnanswered = true
   ): Promise<SessionTokens | null> {
     try {
       const body = await firstValueFrom(
@@ -358,11 +399,21 @@ export class TokenStore {
         // gateway pod that is down produces the proxy's 503. Neither says one word
         // about this token, and both are the ordinary shape of a deploy.
         //
-        // Returning null without clearing leaves every caller where it was: the
-        // interceptor's retry fails, the request surfaces its ordinary error,
-        // `ConnectionState` raises the blocking screen and `ConnectionRecovery`
-        // probes until the backend answers. The session is simply still there when it
-        // comes back.
+        // No answer is presented once more after a short wait (velista `0213`), because
+        // the answer that was lost may have been a rotation the server already made,
+        // and backend `0229` gives that token one fresh pair inside its grace.
+        if (!hasResponse(error) && mayRetryUnanswered) {
+          await wait(UNANSWERED_REFRESH_RETRY_MS);
+          return this._exchange(presented, mayAdopt, false);
+        }
+
+        // Returning null without clearing leaves every caller where it was, and
+        // `freshToken` reads the pair still held as `unavailable`: the interceptor
+        // then fails the request on the device as never applied rather than sending
+        // it without a credential. Only a request that got no answer at all raises
+        // the blocking screen. The interceptor reports any status as reachable, so a
+        // 5xx here raises none, and the session is simply still there when auth
+        // answers again.
         return null;
       }
 
@@ -372,7 +423,9 @@ export class TokenStore {
       const newer = this._newerThan(presented);
       if (newer !== null) {
         this._tokens.set(newer);
-        return mayAdopt ? this._exchange(newer, false) : null;
+        return mayAdopt
+          ? this._exchange(newer, false, mayRetryUnanswered)
+          : null;
       }
 
       // A refresh token is single use, so one the server rejected is spent or revoked
@@ -438,4 +491,8 @@ export class TokenStore {
       return null;
     }
   }
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
