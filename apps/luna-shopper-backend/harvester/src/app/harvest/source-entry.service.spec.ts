@@ -943,6 +943,48 @@ describe('SourceEntryService', () => {
       });
     });
 
+    describe('the piece count (plan 0285)', () => {
+      it('sends the count the request states, beside the pack count the row read', async () => {
+        const { service, createItem } = build({
+          row: entry({ unitSize: 70, sizeFormat: '70 g', packCount: 2 }),
+        });
+
+        await service.createItem({
+          userId: ADMIN,
+          entryId: 'e-1',
+          pieceCount: 100,
+        });
+
+        expect(createItem).toHaveBeenCalledWith(
+          expect.objectContaining({ packCount: 2, pieceCount: 100 })
+        );
+      });
+
+      it('sends null when the request states none, since a row holds no piece count', async () => {
+        const { service, createItem } = build();
+
+        await service.createItem({ userId: ADMIN, entryId: 'e-1' });
+
+        expect(createItem).toHaveBeenCalledWith(
+          expect.objectContaining({ pieceCount: null })
+        );
+      });
+
+      it('sends null when the request clears it', async () => {
+        const { service, createItem } = build();
+
+        await service.createItem({
+          userId: ADMIN,
+          entryId: 'e-1',
+          pieceCount: null,
+        });
+
+        expect(createItem).toHaveBeenCalledWith(
+          expect.objectContaining({ pieceCount: null })
+        );
+      });
+    });
+
     describe('the unit of a created item (plan 0177)', () => {
       const unitOf = async (
         row: Partial<SourceCatalogEntry>,

@@ -22,6 +22,8 @@ import {
   ITEM_USAGE_MAX_IDS,
   PACK_COUNT_MAX,
   PACK_COUNT_MIN,
+  PIECE_COUNT_MAX,
+  PIECE_COUNT_MIN,
   UNIT_BASES,
 } from '../../lib/messages/catalog.messages';
 import {
@@ -223,6 +225,12 @@ const packCountOrNull = (): JsonSchema => ({
   type: ['integer', 'null'],
   minimum: PACK_COUNT_MIN,
   maximum: PACK_COUNT_MAX,
+});
+/** A piece count (plan 0278): a whole number in the bounds, or null. */
+const pieceCountOrNull = (): JsonSchema => ({
+  type: ['integer', 'null'],
+  minimum: PIECE_COUNT_MIN,
+  maximum: PIECE_COUNT_MAX,
 });
 /** The unit a source's size is in (plan 0177), or null. */
 const sizeUnitOrNull = (): JsonSchema => ({
@@ -1825,6 +1833,8 @@ const createItemFromEntryRequest = object(
     ean: nullableString(),
     unitSize: numberOrNull(),
     packCount: packCountOrNull(),
+    // Plan 0285: no fallback to the row, which holds no piece count.
+    pieceCount: pieceCountOrNull(),
     // Plan 0166: leaf slugs. Absent resolves from the row's source path.
     categorySlugs: categorySlugs(),
     defaultUnit: ref(CATALOG_SCHEMA_IDS.unitOfMeasure),
@@ -1915,6 +1925,7 @@ const createItemEntryOperation = object(
         ean: nullableString(),
         unitSize: numberOrNull(),
         packCount: packCountOrNull(),
+        pieceCount: pieceCountOrNull(),
         categorySlugs: categorySlugs(),
         defaultUnit: ref(CATALOG_SCHEMA_IDS.unitOfMeasure),
       },

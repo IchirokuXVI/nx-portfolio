@@ -896,6 +896,9 @@ function itemFrom(
     // The row's count unless the operation names one (plan 0162).
     packCount:
       item.packCount === undefined ? (entry.packCount ?? null) : item.packCount,
+    // Only what the operation states (plan 0285): a row holds no piece count.
+    // Catalog checks it against the pack count above.
+    pieceCount: item.pieceCount ?? null,
     // The owner's column, so never the chain's address (plan 0198). The
     // photo the row states goes to catalog as a link, in step 4.
     imageUrl: null,
