@@ -19,8 +19,11 @@ import {
   endsInPack,
   findBrand,
   findCanonicalBrand,
+  isWashFormat,
   PACK_COUNT_MAX,
   PACK_COUNT_MIN,
+  PIECE_COUNT_MAX,
+  PIECE_COUNT_MIN,
   printedUnit,
   productGtin,
   sameBaseSize,
@@ -189,8 +192,11 @@ export function checkDecisionShape(value) {
       return { ok: false, error: '"item.unitSize" must be a number or null' };
     }
     // How many the pack holds (backend plans 0162 and 0177). Optional, and a
-    // count of 1 is not a pack, so null, absent and 1 all mean the same thing:
-    // the decision states no count and the create takes the row's own.
+    // count of 1 is not a pack, so absent and 1 mean the same thing: the
+    // decision states no count and the create takes the row's own. A null is
+    // a statement (plan 0007): the product has no pack count, whatever the row
+    // read, which is how a count of pieces the chain wrote as a pack count is
+    // taken off it.
     const statesPackCount =
       item.packCount !== null &&
       item.packCount !== undefined &&
@@ -206,6 +212,21 @@ export function checkDecisionShape(value) {
       return {
         ok: false,
         error: `"item.packCount" must be a whole number from ${PACK_COUNT_MIN} to ${PACK_COUNT_MAX}, or null`,
+      };
+    }
+    // How many small pieces the whole product holds (backend plan 0278, plan
+    // 0007). Absent, null and 1 state nothing, as a pack count of 1 does. Only
+    // the type is a shape error here: the bounds and the rules that read the
+    // entry are `PIECE_COUNT_NOT_ALLOWED` in `validateDecision`, which is a
+    // judgment the model made and is not asked again.
+    const statesPieceCount =
+      item.pieceCount !== null &&
+      item.pieceCount !== undefined &&
+      item.pieceCount !== 1;
+    if (statesPieceCount && typeof item.pieceCount !== 'number') {
+      return {
+        ok: false,
+        error: '"item.pieceCount" must be a whole number or null',
       };
     }
     decision.item = {
@@ -224,9 +245,14 @@ export function checkDecisionShape(value) {
       // dropped here, once, and the rehearsal create and the bulk create then
       // agree. The entry keeps what the chain printed.
       ean: productGtin(item.ean),
-      // Present only when the decision states one. An absent key is what lets
-      // the bulk route fall back to the count the row itself read.
+      // Present only when the decision states one, or states none with a
+      // null. An absent key is what lets the bulk route fall back to the count
+      // the row itself read, and a null is what tells it not to (plan 0007).
       ...(statesPackCount ? { packCount: item.packCount } : {}),
+      ...(item.packCount === null ? { packCount: null } : {}),
+      // Present only when the decision states one, so a decision file from
+      // before plan 0007 produces the same requests it always did.
+      ...(statesPieceCount ? { pieceCount: item.pieceCount } : {}),
     };
   }
 
@@ -260,13 +286,15 @@ export function sharedEanIssue(entry, sharedWith) {
 
 /**
  * A size as a person reads it, with its unit when there is one, and the pack
- * count beside it when the side states one.
+ * count and the piece count beside it when the side states them (plan 0007).
  */
-function describeSize(size, unit, packCount = null) {
+function describeSize(size, unit, packCount = null, pieceCount = null) {
   const text = unit ? `${size} ${unit}` : String(size);
-  return packCountOf(packCount) === null
-    ? text
-    : `${text} (pack of ${packCount})`;
+  const counts = [
+    ...(packCountOf(packCount) === null ? [] : [`pack of ${packCount}`]),
+    ...(packCountOf(pieceCount) === null ? [] : [`${pieceCount} pieces`]),
+  ];
+  return counts.length === 0 ? text : `${text} (${counts.join(', ')})`;
 }
 
 /**
@@ -309,18 +337,23 @@ function packCountOf(value) {
  * content has to state how many pieces it holds, and the side sized by count
  * has to state the same number, as its own pack count or as the size itself.
  *
- * **A side that states no pack count joins nothing.** `16 ud` against 160 g
- * with no pack count is two formats, because nothing says the 160 g holds
- * sixteen of anything.
+ * **The piece count joins them too** (plan 0007). A bag of 35 g holding 50
+ * candies states 50 as its piece count since backend plan 0278, not as its
+ * pack count, and it is the same bag as an entry sized `50 ud`.
+ *
+ * **A side that states neither count joins nothing.** `16 ud` against 160 g
+ * with no count is two formats, because nothing says the 160 g holds sixteen
+ * of anything.
  */
 function samePack(counted, measured) {
-  const pieces = packCountOf(measured.packCount);
-  if (pieces === null) {
-    return false;
-  }
-  return (
-    packCountOf(counted.packCount) === pieces ||
-    sameBaseSize(counted.base, { family: 'count', value: pieces })
+  const counts = [
+    packCountOf(measured.packCount),
+    packCountOf(measured.pieceCount),
+  ].filter((count) => count !== null);
+  return counts.some(
+    (pieces) =>
+      packCountOf(counted.packCount) === pieces ||
+      sameBaseSize(counted.base, { family: 'count', value: pieces })
   );
 }
 
@@ -344,8 +377,13 @@ export function sameFormat(entry, linkTarget) {
     if (entryBase.family === targetBase.family) {
       return sameBaseSize(entryBase, targetBase);
     }
+    // A source entry holds no piece count, so only the target can state one.
     const entrySide = { base: entryBase, packCount: entry.packCount };
-    const targetSide = { base: targetBase, packCount: linkTarget.packCount };
+    const targetSide = {
+      base: targetBase,
+      packCount: linkTarget.packCount,
+      pieceCount: linkTarget.pieceCount,
+    };
     if (entryBase.family === 'count') {
       return samePack(entrySide, targetSide);
     }
@@ -355,6 +393,64 @@ export function sameFormat(entry, linkTarget) {
     return false;
   }
   return sameNumber(entry.unitSize, linkTarget.unitSize);
+}
+
+/**
+ * The pack count a created product is saved with (plan 0007).
+ *
+ * The decision's own when it states one, a null included, because a stated
+ * null is a product with no pack count. Otherwise the count the row read, as
+ * the bulk route falls back to it, except on a wash row: a wash is no pack
+ * count, and a row read before backend plan 0270 that still holds one is not
+ * let through as the product's.
+ */
+export function savedPackCount(item, entry) {
+  if (item && item.packCount !== undefined) {
+    return packCountOf(item.packCount);
+  }
+  if (isWashFormat(entry?.sizeFormat)) {
+    return null;
+  }
+  return packCountOf(entry?.packCount);
+}
+
+/**
+ * What is wrong with a decision's piece count, one sentence per rule it
+ * breaks, or nothing (backend plan 0278, plan 0007).
+ *
+ * The rules catalog holds a piece count to: a whole number from
+ * {@link PIECE_COUNT_MIN} to {@link PIECE_COUNT_MAX}, on a product with a
+ * fixed size in `GRAM` or `MILLILITER`, and greater than the pack count the
+ * product is saved with. A decision that states none breaks none of them.
+ */
+export function pieceCountProblems(item, entry) {
+  if (!item || item.pieceCount === undefined || item.pieceCount === null) {
+    return [];
+  }
+  const pieces = item.pieceCount;
+  const problems = [];
+  const whole =
+    Number.isInteger(pieces) &&
+    pieces >= PIECE_COUNT_MIN &&
+    pieces <= PIECE_COUNT_MAX;
+  if (!whole) {
+    problems.push(
+      `pieceCount ${pieces} is not a whole number from ${PIECE_COUNT_MIN} to ${PIECE_COUNT_MAX}.`
+    );
+  }
+  if (item.unitSize === null || item.unitSize === undefined) {
+    problems.push('The product has no unitSize.');
+  }
+  if (item.defaultUnit !== 'GRAM' && item.defaultUnit !== 'MILLILITER') {
+    problems.push(`The unit is ${item.defaultUnit}.`);
+  }
+  const packCount = savedPackCount(item, entry);
+  if (whole && packCount !== null && pieces <= packCount) {
+    problems.push(
+      `pieceCount ${pieces} is not greater than the pack count ${packCount} the product is saved with.`
+    );
+  }
+  return problems;
 }
 
 /**
@@ -570,6 +666,44 @@ export function validateDecision({
       );
     }
 
+    // A count of small pieces (backend plan 0278, plan 0007), held to the
+    // rules catalog refuses with `item_piece_count_not_allowed`. Checked here
+    // so a refused count costs one row a REVIEW, not the whole bulk file.
+    const pieceProblems = pieceCountProblems(item, entry);
+    if (pieceProblems.length > 0) {
+      issues.push(
+        issue(
+          'PIECE_COUNT_NOT_ALLOWED',
+          `${pieceProblems.join(' ')} A piece count counts small pieces across a product sized in GRAM or MILLILITER.`
+        )
+      );
+    }
+
+    // A wash count is no size, no pack count and no piece count (backend plan
+    // 0270, plan 0007). It is how many loads the brand claims, and the row
+    // printed so states none of the three.
+    if (isWashFormat(entry?.sizeFormat)) {
+      const written = [
+        ...(item.unitSize === null || item.unitSize === undefined
+          ? []
+          : [`unitSize ${item.unitSize}`]),
+        ...(packCountOf(item.packCount) === null
+          ? []
+          : [`packCount ${item.packCount}`]),
+        ...(item.pieceCount !== undefined && item.pieceCount !== null
+          ? [`pieceCount ${item.pieceCount}`]
+          : []),
+      ];
+      if (written.length > 0) {
+        issues.push(
+          issue(
+            'WASH_AS_SIZE',
+            `The entry is sized "${entry.sizeFormat}", a wash count, and the decision writes ${written.join(' and ')}. A wash is UNIT with unitSize null and no count.`
+          )
+        );
+      }
+    }
+
     if (item.ean && eanOwner) {
       issues.push(
         issue(
@@ -618,7 +752,7 @@ export function validateDecision({
         issues.push(
           issue(
             'FORMAT_MISMATCH',
-            `The entry is ${describeSize(entry.unitSize, entry.sizeUnit ?? entry.sizeFormat, entry.packCount)} and item ${linkTarget.id} is ${describeSize(linkTarget.unitSize, linkTarget.defaultUnit, linkTarget.packCount)}. Same brand plus same format merges, and nothing else does (rule 1).`
+            `The entry is ${describeSize(entry.unitSize, entry.sizeUnit ?? entry.sizeFormat, entry.packCount)} and item ${linkTarget.id} is ${describeSize(linkTarget.unitSize, linkTarget.defaultUnit, linkTarget.packCount, linkTarget.pieceCount)}. Same brand plus same format merges, and nothing else does (rule 1).`
           )
         );
       }

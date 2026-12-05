@@ -416,6 +416,43 @@ export function toBaseUnit(size, unit) {
 export const PACK_COUNT_MIN = 2;
 export const PACK_COUNT_MAX = 1000;
 
+/**
+ * The bounds of a piece count, a copy of `PIECE_COUNT_MIN` and
+ * `PIECE_COUNT_MAX` in `libs/luna-shopper/contracts` (backend plan 0278).
+ *
+ * The pack count counts units a shopper uses one at a time; the piece count
+ * counts small pieces whose number matters more than their weight, across the
+ * whole product. `rules.test.mjs` holds the two to `catalog.messages.ts`.
+ */
+export const PIECE_COUNT_MIN = 2;
+export const PIECE_COUNT_MAX = 10000;
+
+/**
+ * The printed words of a wash count, lower cased: a copy of
+ * `PRINTED_BRAND_CLAIMS` in
+ * `libs/luna-shopper/contracts/src/lib/units/source-size.ts` (backend plan
+ * 0270), which `rules.test.mjs` holds to that file.
+ *
+ * `40 lavados` is how many loads the brand claims, not something the pack
+ * holds forty of, so a row printed so states no size and no pack count. The
+ * gate reads only washes: a serving or a sheet word also appears beside a real
+ * printed weight, and the gate cannot tell the two apart, so those stay with
+ * the prompt.
+ */
+export const WASH_WORDS = Object.freeze(['lavado', 'lavados']);
+
+/**
+ * Whether a printed `sizeFormat` ends in a wash word (plan 0007).
+ *
+ * The last word decides, as it does in {@link printedUnit}: `2x40 lavados` and
+ * `44 Lavados.` are washes, and a format with a wash word in the middle that
+ * ends in a real unit is not.
+ */
+export function isWashFormat(sizeFormat) {
+  const word = normalizeName(sizeFormat).match(/([a-z]+)$/)?.[1] ?? null;
+  return word !== null && WASH_WORDS.includes(word);
+}
+
 /** Two base sizes are one format when the family and the number agree. */
 export function sameBaseSize(a, b) {
   if (a.family !== b.family) {
@@ -866,12 +903,21 @@ export function buildDecisionSchema({ categories, units }) {
       brand: nullableString,
       unitSize: { type: ['number', 'null'] },
       // How many the pack holds (backend plans 0162 and 0177). Optional and
-      // nullable: most products are not packs, and a decision that states none
-      // lets the create take the count the row itself read.
+      // nullable: most products are not packs. A decision that leaves it out
+      // lets the create take the count the row itself read, and a null states
+      // that the product has none (plan 0007).
       packCount: {
         type: ['integer', 'null'],
         minimum: PACK_COUNT_MIN,
         maximum: PACK_COUNT_MAX,
+      },
+      // How many small pieces the whole product holds (backend plans 0278 and
+      // 0285, and plan 0007). Optional and nullable, like the pack count: most
+      // products hold no count of pieces worth stating.
+      pieceCount: {
+        type: ['integer', 'null'],
+        minimum: PIECE_COUNT_MIN,
+        maximum: PIECE_COUNT_MAX,
       },
       defaultUnit: { type: 'string', enum: [...units] },
       // One or more leaf slugs (backend plan 0166), most fitting first. A

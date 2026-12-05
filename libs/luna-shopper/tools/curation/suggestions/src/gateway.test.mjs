@@ -61,13 +61,64 @@ test('the bulk create carries a pack count the decision stated, and only then (b
     toBulkCreateItem({ ...DECIDED_ITEM, packCount: 16 }).packCount,
     16
   );
-  // Absent is how the bulk route is told to take the row's own count. A null
-  // here would create the product with none.
+  // Absent is how the bulk route is told to take the row's own count.
   assert.equal('packCount' in toBulkCreateItem(DECIDED_ITEM), false);
+});
+
+test('a stated null pack count creates the product with none, on both writes (plan 0007)', () => {
+  const none = { ...DECIDED_ITEM, packCount: null };
+  // The bulk route reads a null as "no pack count" and absent as "the row's".
+  const bulk = toBulkCreateItem(none);
+  assert.equal('packCount' in bulk, true);
+  assert.equal(bulk.packCount, null);
+  // The rehearsal create knows no row: a null never falls back to the count
+  // the caller passes or the record carries.
+  assert.equal('packCount' in toCreateItemBody(none, 16), false);
   assert.equal(
-    'packCount' in toBulkCreateItem({ ...DECIDED_ITEM, packCount: null }),
+    'packCount' in toCreateItemBody({ ...none, rowPackCount: 16 }),
     false
   );
+});
+
+test('both creates carry a piece count the decision stated, and only then (plan 0007)', () => {
+  const candies = {
+    ...DECIDED_ITEM,
+    unitSize: 70,
+    packCount: 2,
+    pieceCount: 100,
+  };
+  assert.equal(toBulkCreateItem(candies).pieceCount, 100);
+  assert.equal(toBulkCreateItem(candies).packCount, 2);
+  assert.equal(toCreateItemBody(candies).pieceCount, 100);
+  assert.equal(toCreateItemBody(candies).packCount, 2);
+  for (const pieceCount of [undefined, null]) {
+    const item = { ...DECIDED_ITEM, pieceCount };
+    assert.equal('pieceCount' in toBulkCreateItem(item), false);
+    assert.equal('pieceCount' in toCreateItemBody(item), false);
+  }
+});
+
+test('an item recorded before plan 0007 produces the requests it always did', () => {
+  // Such an item holds no `pieceCount` and never a null `packCount`: the
+  // decision left the key out when it stated no count.
+  const recorded = { ...DECIDED_ITEM, rowPackCount: 16 };
+  assert.deepEqual(toBulkCreateItem(recorded), {
+    name: { es: 'Café con leche en cápsulas' },
+    brand: 'Dolce Gusto',
+    ean: null,
+    unitSize: 160,
+    categorySlugs: ['coffee'],
+    defaultUnit: 'GRAM',
+  });
+  assert.deepEqual(toCreateItemBody(recorded), {
+    name: { es: 'Café con leche en cápsulas' },
+    brand: 'Dolce Gusto',
+    ean: null,
+    unitSize: 160,
+    packCount: 16,
+    categoryIds: ['c-coffee'],
+    defaultUnit: 'GRAM',
+  });
 });
 
 test('both creates send both names (backend plan 0184)', () => {

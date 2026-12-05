@@ -5,9 +5,12 @@ import {
   ISSUE_DETAIL_MAX,
   PACK_COUNT_MAX,
   PACK_COUNT_MIN,
+  PIECE_COUNT_MAX,
+  PIECE_COUNT_MIN,
   REASONING_MAX,
   SEARCH_TEXT_MAX,
   UNIT_BASES,
+  WASH_WORDS,
   barcodesOf,
   brandKey,
   buildDecisionSchema,
@@ -22,6 +25,7 @@ import {
   findBrand,
   findCanonicalBrand,
   indexBrands,
+  isWashFormat,
   loadPromptTemplate,
   loadUnits,
   normalizeName,
@@ -889,6 +893,103 @@ test('the prompt names the fields backend plan 0177 added', () => {
   assert.match(template, /entry\.packCount/);
   assert.match(template, /item\.packCount/);
   assert.match(template, /candidate of 160 g with `packCount` 16/);
+});
+
+/** A file of the workspace, read as text, from this directory. */
+function workspaceText(path) {
+  return readFileSync(
+    new URL(`../../../../../../${path}`, import.meta.url),
+    'utf8'
+  );
+}
+
+test('the piece count bounds are the contract constants (plan 0007)', () => {
+  const messages = workspaceText(
+    'libs/luna-shopper/contracts/src/lib/messages/catalog.messages.ts'
+  );
+  const constant = (name) =>
+    Number(new RegExp(`export const ${name} = (\\d+);`).exec(messages)?.[1]);
+  assert.equal(constant('PIECE_COUNT_MIN'), PIECE_COUNT_MIN);
+  assert.equal(constant('PIECE_COUNT_MAX'), PIECE_COUNT_MAX);
+  // And the route a decision is sent through bounds it the same way.
+  const doc = JSON.parse(
+    workspaceText('apps/luna-shopper-backend/gateway/docs/openapi.json')
+  );
+  const pieceCount =
+    doc.components.schemas.CreateItemFromEntryDto.properties.pieceCount;
+  assert.equal(pieceCount.minimum, PIECE_COUNT_MIN);
+  assert.equal(pieceCount.maximum, PIECE_COUNT_MAX);
+});
+
+test('the decision schema lets a CREATE state a piece count, bounded, and does not require one', () => {
+  const schema = buildDecisionSchema({ categories: ['milk'], units: ['UNIT'] });
+  const create = schema.anyOf.find(
+    (shape) => shape.properties.decision.const === 'CREATE'
+  );
+  for (const item of [schema.properties.item, create.properties.item]) {
+    assert.deepEqual(item.properties.pieceCount, {
+      type: ['integer', 'null'],
+      minimum: PIECE_COUNT_MIN,
+      maximum: PIECE_COUNT_MAX,
+    });
+    assert.equal(item.required.includes('pieceCount'), false);
+  }
+});
+
+test('the wash words are the ones the contracts read as no size (plan 0007)', () => {
+  const source = workspaceText(
+    'libs/luna-shopper/contracts/src/lib/units/source-size.ts'
+  );
+  const body = /const PRINTED_BRAND_CLAIMS[^=]*= new Set\(\[([^\]]*)\]\)/.exec(
+    source
+  )?.[1];
+  assert.ok(body, 'source-size.ts holds PRINTED_BRAND_CLAIMS');
+  const words = [...body.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  assert.deepEqual([...WASH_WORDS].sort(), words.sort());
+});
+
+test('isWashFormat reads the last word of a printed format', () => {
+  for (const format of [
+    '40 lavados',
+    '2x40 lavados',
+    '44 Lavados.',
+    '1 lavado',
+  ]) {
+    assert.equal(isWashFormat(format), true, format);
+  }
+  for (const format of [
+    '40 lavados 2 l',
+    '2 l',
+    'lavado a mano 500 g',
+    null,
+    '',
+  ]) {
+    assert.equal(isWashFormat(format), false, String(format));
+  }
+});
+
+test('the prompt names the piece count, the wash rule and both new codes (plan 0007)', () => {
+  const template = loadPromptTemplate();
+  assert.match(template, /item\.pieceCount/);
+  assert.match(template, /`pieceCount`/);
+  assert.match(template, /PIECE_COUNT_NOT_ALLOWED/);
+  assert.match(template, /WASH_AS_SIZE/);
+  assert.match(template, /A wash is never the size/);
+  assert.match(template, /`2x40 lavados` is not a pack of 2/);
+  assert.match(template, /candidate of 35 g with `pieceCount` 50/);
+  // The four rows of backend plan 0278.
+  assert.match(template, /A tray of 4 burgers/);
+  assert.match(template, /A bag of 50 candies/);
+  assert.match(template, /2 bags of 35 g holding 100 candies/);
+  assert.match(template, /6 cartons of 1 L/);
+  // A count the model can place is no forced review.
+  assert.match(
+    template,
+    /a bag of candies is a `CREATE` with a\s+`pieceCount`, not a `REVIEW`/
+  );
+  // The old meaning of the pack count is gone.
+  assert.doesNotMatch(template, /number of pieces in the pack/);
+  assert.doesNotMatch(template, /If the entry states\s+the number of pieces/);
 });
 
 test('suggestBrandLabel keeps a mixed case spelling and title cases capitals', () => {

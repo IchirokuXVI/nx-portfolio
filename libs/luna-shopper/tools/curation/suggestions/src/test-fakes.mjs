@@ -72,6 +72,7 @@ export function makeCatalog(items = []) {
         eans: body.ean ? [body.ean] : [],
         unitSize: body.unitSize ?? null,
         packCount: body.packCount ?? null,
+        pieceCount: body.pieceCount ?? null,
         categoryIds: body.categoryIds,
         defaultUnit: body.defaultUnit,
       };
