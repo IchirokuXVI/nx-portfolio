@@ -296,7 +296,7 @@ describe('gatewayInterceptor', () => {
 
       const error = (await failure) as NetworkError;
       expect(error).toBeInstanceOf(NetworkError);
-      expect(connection.offline()).toBe(true);
+      expect(connection.impaired()).toBe(true);
     });
 
     /**
@@ -375,7 +375,7 @@ describe('gatewayInterceptor', () => {
         .flush({}, { status: 503, statusText: 'Service Unavailable' });
 
       await failure;
-      expect(connection.offline()).toBe(false);
+      expect(connection.impaired()).toBe(false);
     });
   });
 

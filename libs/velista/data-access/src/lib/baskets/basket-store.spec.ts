@@ -15,6 +15,7 @@ import {
 } from '@portfolio/velista/models';
 import {
   AppResumed,
+  ConnectionState,
   provideFakeBrowserFacade,
 } from '@portfolio/velista/platform';
 import { Subject } from 'rxjs';
@@ -126,9 +127,18 @@ class FakeSocket {
 
   readonly opened: string[] = [];
   closes = 0;
+  /**
+   * What the store asked of the socket, in order, and the reads a spec chooses to
+   * log beside it (velista `0214`): the retry has to come before the read.
+   */
+  readonly log: string[] = [];
 
   open(basketId: string): void {
     this.opened.push(basketId);
+  }
+
+  retry(): void {
+    this.log.push('retry');
   }
 
   close(): void {
@@ -244,6 +254,14 @@ function idsAlone(lineIds: readonly string[]): RealtimeEvent {
     entries: null,
     marksMoved: false,
   };
+}
+
+/** One rise of `ConnectionState.recoveries`: a request got no answer, then one did. */
+function recover(): void {
+  const connection = TestBed.inject(ConnectionState);
+  connection.reportNetworkFailure();
+  connection.reportReachable();
+  TestBed.flushEffects();
 }
 
 /** Let the promises a timer started settle. */
@@ -1714,11 +1732,87 @@ describe('BasketStore', () => {
 
         socket.reconnects.set(1);
         resumed.resumes.set(1);
-        TestBed.flushEffects();
+        recover();
         await Promise.resolve();
         await Promise.resolve();
 
         expect(counted.reads()).toBe(readsAfterLeave);
+        expect(socket.log).toEqual([]);
+      });
+
+      /**
+       * The connection coming back (velista `0214`). The socket is asked to try
+       * again first, because its latch may have given up while the network was
+       * gone, and only a reload of the document used to arm it again.
+       */
+      it('retries the socket, then reads, when the connection comes back', async () => {
+        const socket = new FakeSocket();
+        const memory = new BasketMemory();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket
+        );
+        await store.open('basket-saturday');
+        socket.log.length = 0;
+
+        recover();
+        await flush();
+
+        expect(socket.log).toEqual(['retry', 'read']);
+      });
+
+      it('retries the socket, then reads, when the app comes back', async () => {
+        const socket = new FakeSocket();
+        const resumed = new FakeResumed();
+        const memory = new BasketMemory();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket,
+          resumed
+        );
+        await store.open('basket-saturday');
+        socket.log.length = 0;
+
+        resumed.resumes.set(1);
+        TestBed.flushEffects();
+        await flush();
+
+        expect(socket.log).toEqual(['retry', 'read']);
+      });
+
+      it('reads without a retry when its own socket came back', async () => {
+        const socket = new FakeSocket();
+        const memory = new BasketMemory();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket
+        );
+        await store.open('basket-saturday');
+        socket.log.length = 0;
+
+        socket.reconnects.set(1);
+        TestBed.flushEffects();
+        await flush();
+
+        expect(socket.log).toEqual(['read']);
       });
     });
 
@@ -2169,6 +2263,55 @@ describe('BasketStore: sharing with people', () => {
 
       expect(store.state()).toBe('failed');
       expect(socket.opened).toEqual([]);
+    });
+
+    /**
+     * A failed first read with no id yet reads again when the connection comes
+     * back or the app does (velista `0214`, target 5): the read its Try again
+     * makes, which a reload of the document used to make by accident.
+     */
+    it('reads again after a failed read when the connection comes back', async () => {
+      let fail = true;
+      const memory = new BasketMemory();
+      const { store, socket } = build({
+        getLiveBasket: () =>
+          fail ? Promise.reject(new Error('offline')) : memory.getLiveBasket(),
+      });
+      await store.openLive();
+      expect(store.state()).toBe('failed');
+
+      fail = false;
+      recover();
+      await flush();
+
+      expect(store.state()).toBe('ready');
+      expect(store.basket()?.kind).toBe('LIVE');
+      expect(socket.opened).toEqual(['basket-live']);
+    });
+
+    it('reads again after a failed read when the app comes back', async () => {
+      let fail = true;
+      const memory = new BasketMemory();
+      const resumed = new FakeResumed();
+      const { store } = build(
+        {
+          getLiveBasket: () =>
+            fail
+              ? Promise.reject(new Error('offline'))
+              : memory.getLiveBasket(),
+        },
+        new FakeSessions(),
+        new FakeSocket(),
+        resumed
+      );
+      await store.openLive();
+
+      fail = false;
+      resumed.resumes.set(1);
+      TestBed.flushEffects();
+      await flush();
+
+      expect(store.state()).toBe('ready');
     });
 
     it('never offers a participant screen, because there is no participant to be', async () => {

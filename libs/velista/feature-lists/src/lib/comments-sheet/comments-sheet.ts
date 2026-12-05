@@ -34,6 +34,7 @@ import {
 import {
   appPath,
   AudioRecorder,
+  ConnectionState,
   lineIdOf,
   listIdOf,
   onEdge,
@@ -163,6 +164,7 @@ export class CommentsSheet {
   private readonly _lists = inject(ListStore);
   private readonly _names = inject(MemberNames);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
+  private readonly _connection = inject(ConnectionState);
   private readonly _session = inject(SessionStore);
   private readonly _sheet = inject(SheetNavigation);
   private readonly _route = inject(ActivatedRoute);
@@ -327,6 +329,17 @@ export class CommentsSheet {
     // the open line's comments are read again, the way the sheet reads them on open.
     onEdge(this._realtime.reconnects, () => void this._reread());
 
+    // A lost connection that came back is the same catch up (velista `0214`), and the
+    // same read is also the retry of a first read that failed while it was down. So a
+    // reread that lands takes the error line away: the comments under it are current.
+    onEdge(this._connection.recoveries, () => {
+      void this._reread().then((read) => {
+        if (read) {
+          this.errorKey.set(null);
+        }
+      });
+    });
+
     // The conversation opens at its end, and stays there while new comments arrive,
     // unless the reader has scrolled up to read something older. `afterRenderEffect`
     // rather than `effect`, because the rows have to exist before they can be measured,
@@ -464,13 +477,15 @@ export class CommentsSheet {
    *
    * A reread after a reconnect that fails leaves the comments on screen alone: they
    * are still the best thing to draw, and an error over a readable conversation would
-   * make it worse.
+   * make it worse. It answers whether the read landed, for the recovery edge.
    */
-  private async _reread(): Promise<void> {
+  private async _reread(): Promise<boolean> {
     try {
       await this._read();
+      return true;
     } catch {
       // Deliberately quiet. See above.
+      return false;
     }
   }
 

@@ -429,6 +429,74 @@ describe('BasketSocket', () => {
     });
   });
 
+  describe('retry, when the connection or the app comes back (velista 0214)', () => {
+    it('connects again after the latch, with a fresh token and a clean count', async () => {
+      const client = TestBed.inject(BasketSocket);
+      client.open('basket-saturday');
+      await settle();
+
+      socket().driveConnectError();
+      jest.advanceTimersByTime(60_000);
+      await settle();
+      socket().driveConnectError();
+      await settle();
+      expect(client.degraded()).toBe(true);
+      const attempts = sockets.length;
+
+      client.retry();
+      await settle();
+
+      expect(client.degraded()).toBe(false);
+      expect(sockets).toHaveLength(attempts + 1);
+      expect(refreshes).toHaveLength(attempts + 1);
+
+      // The count starts over, so one failure after the retry backs off rather than
+      // latching again at once.
+      socket().driveConnectError();
+      await settle();
+      expect(client.degraded()).toBe(false);
+
+      jest.advanceTimersByTime(60_000);
+      await settle();
+      expect(sockets).toHaveLength(attempts + 2);
+    });
+
+    it('does nothing after a revocation', async () => {
+      refreshAnswer = () => Promise.reject(unauthorized());
+
+      const client = TestBed.inject(BasketSocket);
+      client.open('basket-saturday');
+      await settle();
+      expect(client.revoked()).toBe(true);
+
+      client.retry();
+      await settle();
+
+      expect(client.revoked()).toBe(true);
+      expect(client.degraded()).toBe(true);
+      expect(refreshes).toHaveLength(1);
+      expect(sockets).toEqual([]);
+    });
+
+    it('opens nothing while connected, and nothing with no basket open', async () => {
+      const client = TestBed.inject(BasketSocket);
+      client.retry();
+      await settle();
+      expect(refreshes).toEqual([]);
+
+      client.open('basket-saturday');
+      await settle();
+      socket().driveConnect();
+
+      client.retry();
+      await settle();
+
+      expect(sockets).toHaveLength(1);
+      expect(refreshes).toHaveLength(1);
+      expect(client.connected()).toBe(true);
+    });
+  });
+
   describe('its lifetime is the screen’s', () => {
     it('holds one socket for a basket asked for twice', async () => {
       const client = TestBed.inject(BasketSocket);

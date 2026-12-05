@@ -8,7 +8,7 @@ import {
   untracked,
 } from '@angular/core';
 import type { Membership, MembershipStatus } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import type { RealtimeClientI } from '../realtime/realtime-client';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
@@ -66,6 +66,7 @@ export class MembershipStore {
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
   private readonly _session = inject(SessionStore);
   private readonly _destroyRef = inject(DestroyRef);
+  private readonly _connection = inject(ConnectionState);
 
   private readonly _byZone = signal<ReadonlyMap<string, readonly Membership[]>>(
     new Map()
@@ -136,6 +137,28 @@ export class MembershipStore {
     onEdge(this._realtime.reconnects, () => {
       for (const zoneId of this._byZone().keys()) {
         void this._reread(zoneId);
+      }
+    });
+
+    // A recovered connection missed the same broadcasts (plan 0214), so every zone
+    // with rows is read again quietly as above. A zone whose first read failed holds no
+    // rows, and is read again through `load` under the statuses it asked for, the read
+    // its Try again makes. `load` rethrows for the screen that awaits it, and nobody
+    // awaits this one, so the failure is swallowed: the failed state already says it.
+    // A zone forgotten since has no statuses and is not read.
+    onEdge(this._connection.recoveries, () => {
+      for (const zoneId of this._byZone().keys()) {
+        void this._reread(zoneId);
+      }
+      for (const [zoneId, state] of this._state()) {
+        const statuses = this._statuses.get(zoneId);
+        if (
+          state === 'failed' &&
+          !this._byZone().has(zoneId) &&
+          statuses !== undefined
+        ) {
+          this.load(zoneId, statuses).catch(() => undefined);
+        }
       }
     });
   }

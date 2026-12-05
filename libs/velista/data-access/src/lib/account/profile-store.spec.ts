@@ -5,7 +5,10 @@ import type {
   UserProfile,
   UsernameScope,
 } from '@portfolio/velista/models';
-import { provideVelistaTesting } from '@portfolio/velista/platform';
+import {
+  ConnectionState,
+  provideVelistaTesting,
+} from '@portfolio/velista/platform';
 import { ApiUrl } from '../api-url';
 import { SessionStore } from '../auth/session-store';
 import { TokenStore } from '../auth/token-store';
@@ -750,6 +753,67 @@ describe('ProfileStore', () => {
       expect(store.state()).toBe('loaded');
       expect(store.error()).toBeNull();
       expect(store.profile()).toBe(held);
+    });
+  });
+
+  describe('a recovered connection (velista 0214)', () => {
+    const reads = (service: ReturnType<typeof fakeAccount>) =>
+      service.calls.filter((call) => call.method === 'getProfile').length;
+
+    async function recover(): Promise<void> {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    it('reads nothing on a store that never asked', async () => {
+      const service = fakeAccount();
+      const { store } = setUp(service);
+      TestBed.tick();
+
+      await recover();
+
+      expect(reads(service)).toBe(0);
+      expect(store.state()).toBe('loading');
+    });
+
+    it('reads the held profile again, quietly', async () => {
+      const service = fakeAccount();
+      const { store } = setUp(service);
+      await store.load();
+      TestBed.tick();
+      service.getProfile = async () => {
+        service.calls.push({ method: 'getProfile' });
+        throw new Error('still flaky');
+      };
+
+      await recover();
+
+      expect(reads(service)).toBe(2);
+      expect(store.state()).toBe('loaded');
+      expect(store.error()).toBeNull();
+    });
+
+    it('loads again after a first read that failed', async () => {
+      const service = fakeAccount({ getRejectsWith: new Error('offline') });
+      const { store } = setUp(service);
+      await store.load();
+      TestBed.tick();
+      expect(store.state()).toBe('failed');
+      service.getProfile = async () => {
+        service.calls.push({ method: 'getProfile' });
+        return profile();
+      };
+
+      await recover();
+      await Promise.resolve();
+
+      expect(reads(service)).toBe(2);
+      expect(store.state()).toBe('loaded');
+      expect(store.profile()?.username).toBe('Marta');
     });
   });
 

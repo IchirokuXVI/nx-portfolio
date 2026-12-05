@@ -8,6 +8,7 @@ import type {
 } from '@portfolio/velista/models';
 import {
   BrowserFacade,
+  ConnectionState,
   LiveBasketBadge,
   provideVelistaTesting,
 } from '@portfolio/velista/platform';
@@ -926,6 +927,92 @@ describe('BasketListStore', () => {
       expect(reads(calls)).toHaveLength(2);
       expect(store.state()).toBe('loaded');
       expect(store.lists()[0]?.settledLineCount).toBe(5);
+    });
+  });
+
+  describe('the connection coming back (velista 0214)', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const reads = (calls: ReturnType<typeof harness>['calls']) =>
+      calls.filter((call) => call.method === 'listMine');
+
+    /** One rise of `recoveries`: a request got no answer, then one did. */
+    function recover(): void {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+    }
+
+    it('reads nothing before the listing was asked for', async () => {
+      const { calls } = harness();
+      TestBed.tick();
+
+      recover();
+      jest.advanceTimersByTime(2000);
+      await Promise.resolve();
+
+      expect(reads(calls)).toHaveLength(0);
+    });
+
+    it('reads a held listing again, quietly', async () => {
+      const { store, calls } = harness({
+        pages: [
+          {
+            items: [summary({ id: 'a', settledLineCount: 4 })],
+            nextCursor: null,
+          },
+        ],
+        refreshPage: {
+          items: [summary({ id: 'a', settledLineCount: 5 })],
+          nextCursor: null,
+        },
+      });
+      await store.load();
+      TestBed.tick();
+      const pages = store.pagesLoaded();
+
+      recover();
+      expect(store.state()).toBe('loaded');
+      jest.advanceTimersByTime(2000);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(reads(calls)).toHaveLength(2);
+      expect(store.state()).toBe('loaded');
+      expect(store.pagesLoaded()).toBe(pages);
+      expect(store.lists()[0]?.settledLineCount).toBe(5);
+    });
+
+    it('reads again through its Try again after a first read that failed', async () => {
+      // Mutable on purpose: the fake reads it at each call, so the first read fails
+      // and the one the recovery makes succeeds.
+      const options: {
+        listRejectsWith?: unknown;
+        pages: Page<BasketSummary>[];
+      } = {
+        listRejectsWith: new Error('no response'),
+        pages: [{ items: [summary({ id: 'a' })], nextCursor: null }],
+      };
+      const { store, calls } = harness(options);
+      await store.load();
+      TestBed.tick();
+      expect(store.state()).toBe('failed');
+
+      options.listRejectsWith = undefined;
+      recover();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(reads(calls)).toHaveLength(2);
+      expect(store.state()).toBe('loaded');
+      expect(store.lists().map((list) => list.id)).toEqual(['a']);
     });
   });
 });

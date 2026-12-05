@@ -12,7 +12,7 @@ import {
   type PurchaseEntryRow,
   type ShoppingListsLoad,
 } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import type { Subscription } from 'rxjs';
 import { GatewayError } from '../errors';
 import {
@@ -60,6 +60,7 @@ export type PurchaseLoadMoreOutcome =
 export class PurchaseStore {
   private readonly _service = inject<PurchaseServiceI>(PURCHASE_SERVICE);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
+  private readonly _connection = inject(ConnectionState);
 
   private readonly _entries = signal<readonly PurchaseEntry[]>([]);
   private readonly _state = signal<ShoppingListsLoad>('idle');
@@ -100,6 +101,17 @@ export class PurchaseStore {
     // A settle broadcast while the socket was down never arrived (velista `0169`).
     // `refetch` reads only once the first page has landed, and quietly.
     onEdge(this._realtime.reconnects, () => this.refetch());
+
+    // A lost connection that came back is the same catch up (velista `0214`), and a
+    // first page that failed while it was down is read again through the retry. A tab
+    // never shown is still `idle` and reads nothing.
+    onEdge(this._connection.recoveries, () => {
+      if (this._state() === 'failed') {
+        void this.reload();
+      } else {
+        this.refetch();
+      }
+    });
   }
 
   /** Start listening for the two signals. Called by the page when it is built. */

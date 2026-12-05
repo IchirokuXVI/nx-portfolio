@@ -3,7 +3,7 @@ import {
   TRIPS_REFETCH_QUIET_MS,
   type DueLine,
 } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -41,6 +41,7 @@ import { DUE_LINE_SERVICE, type DueLineServiceI } from './due-line-service';
 export class DueLineStore {
   private readonly _service = inject<DueLineServiceI>(DUE_LINE_SERVICE);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
+  private readonly _connection = inject(ConnectionState);
 
   private readonly _listId = signal<string | null>(null);
   private readonly _lines = signal<readonly DueLine[]>([]);
@@ -66,6 +67,10 @@ export class DueLineStore {
     // A settle or a claim broadcast while the socket was down never arrived (velista
     // `0169`). `refetch` reads nothing while no list is open.
     onEdge(this._realtime.reconnects, () => this.refetch());
+
+    // A recovered connection (plan 0214) takes the same road. A first read that failed
+    // held nothing, and the same read is its retry.
+    onEdge(this._connection.recoveries, () => this.refetch());
   }
 
   /** The page opened a list, after its lines. Reads its due lines. */

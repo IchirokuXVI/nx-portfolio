@@ -13,7 +13,7 @@ import type {
   UsernameScope,
   UserProfile,
 } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import { termsRefusal } from '../auth/terms-refusal';
 import { TokenStore } from '../auth/token-store';
 import { Mutations } from '../mutations';
@@ -71,6 +71,7 @@ export class ProfileStore {
   private readonly _mutations = inject(Mutations);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
   private readonly _destroyRef = inject(DestroyRef);
+  private readonly _connection = inject(ConnectionState);
 
   /**
    * The caller's id, read off the token pair.
@@ -154,6 +155,18 @@ export class ProfileStore {
     onEdge(this._realtime.reconnects, () => {
       if (this._profile() !== null) {
         void this._reread();
+      }
+    });
+
+    // A recovered connection (plan 0214). A held profile is read again quietly, as
+    // above. A profile whose first read failed while the network was down is read
+    // again through `load`, the read the failure line's retry makes, which is what the
+    // reload used to do for `SessionValidation`. A store that never asked reads nothing.
+    onEdge(this._connection.recoveries, () => {
+      if (this._profile() !== null) {
+        void this._reread();
+      } else if (this._state() === 'failed') {
+        void this.load();
       }
     });
   }

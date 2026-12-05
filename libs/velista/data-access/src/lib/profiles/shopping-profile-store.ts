@@ -14,7 +14,7 @@ import type {
   Supermarket,
   WriteShoppingProfileRequest,
 } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import { Mutations, overlayKey, type Overlay } from '../mutations';
 import {
   REALTIME_CLIENT,
@@ -79,6 +79,7 @@ export class ShoppingProfileStore {
   );
   private readonly _mutations = inject(Mutations);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
+  private readonly _connection = inject(ConnectionState);
 
   private readonly _raw = signal<readonly ShoppingProfile[]>([]);
   private readonly _state = signal<ProfileLoad>('loading');
@@ -199,6 +200,17 @@ export class ShoppingProfileStore {
     onEdge(this._realtime.reconnects, () => {
       if (this._state() === 'loaded') {
         void this._refreshProfiles();
+      }
+    });
+
+    // A lost connection that came back is the same catch up (velista `0214`), and a
+    // first read that failed while it was down is tried again through the retry line's
+    // own `load`. A store that never asked reads nothing.
+    onEdge(this._connection.recoveries, () => {
+      if (this._state() === 'loaded') {
+        void this._refreshProfiles();
+      } else if (this._state() === 'failed') {
+        void this.load();
       }
     });
   }

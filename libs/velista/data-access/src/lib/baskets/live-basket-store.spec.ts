@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { LiveBasketSummary } from '@portfolio/velista/models';
-import { AppResumed } from '@portfolio/velista/platform';
+import { AppResumed, ConnectionState } from '@portfolio/velista/platform';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
 import { BasketMemory } from './basket-memory';
@@ -225,6 +225,84 @@ describe('LiveBasketStore', () => {
 
       expect(reads()).toBe(2);
       expect(store.summary()?.pending).toBe(2);
+    });
+  });
+
+  describe('the connection coming back (velista 0214)', () => {
+    /** One rise of `recoveries`: a request got no answer, then one did. */
+    function recover(): void {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+    }
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('reads nothing before anything asked', async () => {
+      jest.useFakeTimers();
+      let reads = 0;
+      build({
+        getLiveSummary: async () => {
+          reads += 1;
+          return summary(reads);
+        },
+      });
+      TestBed.tick();
+
+      recover();
+      await Promise.resolve();
+
+      expect(reads).toBe(0);
+    });
+
+    it('reads the summary again, keeping the one on screen while it runs', async () => {
+      jest.useFakeTimers();
+      let reads = 0;
+      const { store } = build({
+        getLiveSummary: async () => {
+          reads += 1;
+          return summary(reads);
+        },
+      });
+      await store.load();
+      TestBed.tick();
+
+      recover();
+      expect(store.state()).toBe('loaded');
+      expect(store.summary()?.pending).toBe(1);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(reads).toBe(2);
+      expect(store.summary()?.pending).toBe(2);
+    });
+
+    it('reads again after a first read that failed', async () => {
+      jest.useFakeTimers();
+      let reads = 0;
+      const { store } = build({
+        getLiveSummary: async () => {
+          reads += 1;
+          if (reads === 1) {
+            throw new Error('no response');
+          }
+          return summary(4);
+        },
+      });
+      await store.load();
+      TestBed.tick();
+      expect(store.state()).toBe('failed');
+
+      recover();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(reads).toBe(2);
+      expect(store.state()).toBe('loaded');
+      expect(store.summary()?.pending).toBe(4);
     });
   });
 });

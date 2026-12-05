@@ -1,6 +1,6 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 import type { Membership, ZoneRole } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -67,6 +67,7 @@ export class MemberNames {
   private readonly _members = inject<MembershipServiceI>(MEMBERSHIP_SERVICE);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
   private readonly _destroyRef = inject(DestroyRef);
+  private readonly _connection = inject(ConnectionState);
 
   constructor() {
     // By hand rather than `takeUntilDestroyed`, for the reason `PresenceStore` and
@@ -81,6 +82,11 @@ export class MemberNames {
     // A rename or a role change broadcast while the socket was down never arrived
     // (velista `0169`), so every zone already asked for is read again.
     onEdge(this._realtime.reconnects, () => void this.refresh());
+
+    // A recovered connection missed the same broadcasts (plan 0214), so it takes the
+    // same act. A zone whose read failed is no longer asked, and the next `ensure`
+    // reads it, so nothing here retries it.
+    onEdge(this._connection.recoveries, () => void this.refresh());
   }
 
   /**

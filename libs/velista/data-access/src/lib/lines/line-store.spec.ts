@@ -7,6 +7,7 @@ import type {
   Page,
 } from '@portfolio/velista/models';
 import {
+  ConnectionState,
   provideFakeBrowserFacade,
   provideVelistaTesting,
 } from '@portfolio/velista/platform';
@@ -2357,6 +2358,64 @@ describe('LineStore', () => {
 
       expect(read).not.toHaveBeenCalled();
       expect(store.stateOf(HELD)).toBe('failed');
+      expect(store.stateOf(LOOSE)).toBe('failed');
+    });
+  });
+
+  describe('a recovered connection (velista 0214)', () => {
+    const OTHER = 'list-other';
+
+    async function recover(): Promise<void> {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    it('reads nothing when no list was asked for', async () => {
+      const { lines } = await build([line('a')]);
+      TestBed.tick();
+
+      await recover();
+
+      expect(lines.calls).toEqual([]);
+    });
+
+    it('reads the held list again quietly and marks the others stale', async () => {
+      const { store, lines } = await build([line('a')]);
+      await store.load(LIST);
+      await store.load(OTHER);
+      store.hold(LIST);
+      TestBed.tick();
+      const read = jest.spyOn(lines, 'listLines');
+
+      await recover();
+
+      expect(read.mock.calls.map(([listId]) => listId)).toEqual([LIST]);
+      expect(store.stateOf(LIST)).toBe('loaded');
+      expect(store.stateOf(OTHER)).toBe('idle');
+      expect(store.linesIn(OTHER)).toHaveLength(1);
+    });
+
+    it('loads again a held list whose read failed, and leaves a loose one', async () => {
+      const { store, lines } = await build([line('a')]);
+      const HELD = 'list-held-failed';
+      const LOOSE = 'list-loose-failed';
+      lines.failNextRead(new Error('offline'));
+      await store.load(HELD);
+      lines.failNextRead(new Error('offline'));
+      await store.load(LOOSE);
+      store.hold(HELD);
+      TestBed.tick();
+      const read = jest.spyOn(lines, 'listLines');
+
+      await recover();
+
+      expect(read.mock.calls.map(([listId]) => listId)).toEqual([HELD]);
+      expect(store.stateOf(HELD)).toBe('loaded');
+      expect(store.linesIn(HELD)).toHaveLength(1);
       expect(store.stateOf(LOOSE)).toBe('failed');
     });
   });

@@ -360,9 +360,10 @@ export class TokenStore {
         //
         // Returning null without clearing leaves every caller where it was: the
         // interceptor's retry fails, the request surfaces its ordinary error,
-        // `ConnectionState` raises the blocking screen and `ConnectionRecovery`
-        // probes until the backend answers. The session is simply still there when it
-        // comes back.
+        // `ConnectionState` marks the connection impaired, `ConnectionRecovery`
+        // probes until the backend answers, and the stores read again on the recovery
+        // with no reload (plan 0214). The session is simply still there when it comes
+        // back.
         return null;
       }
 

@@ -42,7 +42,7 @@ import {
   type BasketShareLink,
   type CatalogSuggestion,
 } from '@portfolio/velista/models';
-import { AppResumed } from '@portfolio/velista/platform';
+import { AppResumed, ConnectionState } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import { endedReasonOf, GatewayError, hasResponse } from '../errors';
 import {
@@ -163,6 +163,9 @@ export class BasketStore {
   /** The app coming back, which is one of the two edges that read again. */
   private readonly _resumed = inject(AppResumed);
 
+  /** The connection coming back after a request got no answer (velista `0214`). */
+  private readonly _connection = inject(ConnectionState);
+
   /** The products chosen for this trip on this device (velista `0140`). */
   private readonly _choices = inject(HeldProductChoices);
 
@@ -243,6 +246,11 @@ export class BasketStore {
    */
   private _actedOnReconnects = 0;
   private _actedOnResumes = 0;
+  /**
+   * Seeded with the current count rather than zero: `ConnectionState` is app wide, so
+   * a recovery before this basket page was opened is not one it has to read again for.
+   */
+  private _actedOnRecoveries = untracked(() => this._connection.recoveries());
 
   /**
    * How many times this store has changed the basket by any path other than a
@@ -334,8 +342,8 @@ export class BasketStore {
       }
     });
 
-    // The two edges, in one effect, compared against what it last acted on
-    // (velista `0090`, section 7.1).
+    // The three edges, in one effect, compared against what it last acted on
+    // (velista `0090`, section 7.1, and `0214` for the connection coming back).
     //
     // An `effect` and not `toObservable`: `@angular/core/rxjs-interop` is a
     // secondary entry point module federation does not dedupe, and a service
@@ -343,22 +351,34 @@ export class BasketStore {
     // graph. `effect` is core.
     //
     // The route injector is never destroyed by the router, so this outlives the
-    // page. It does nothing while `_id` is null, which {@link leave} guarantees,
-    // so a basket nobody is looking at is never read again.
+    // page. It does nothing while `_id` is null and no `live` address is held,
+    // which {@link leave} guarantees, so a basket nobody is looking at is never read
+    // again. A null `_id` under `live` is a failed {@link openLive}, and that one
+    // reads again: it is the read its Try again makes (velista `0214`, target 5).
     effect(() => {
       const reconnects = this._socket.reconnects();
       const resumes = this._resumed.resumes();
+      const recoveries = this._connection.recoveries();
       untracked(() => {
+        const resumed = resumes !== this._actedOnResumes;
+        const recovered = recoveries !== this._actedOnRecoveries;
         const moved =
-          reconnects !== this._actedOnReconnects ||
-          resumes !== this._actedOnResumes;
+          reconnects !== this._actedOnReconnects || resumed || recovered;
         this._actedOnReconnects = reconnects;
         this._actedOnResumes = resumes;
-        // Both counters start at zero and this effect runs once on creation, so
-        // the first run moves nothing and reads nothing.
-        if (moved && this._id !== null) {
-          void this.refresh();
+        this._actedOnRecoveries = recoveries;
+        // The first run finds nothing moved for a counter that has not risen since
+        // this store was made, and reads nothing.
+        if (!moved || (this._id === null && this._address() !== 'live')) {
+          return;
         }
+        // The socket first, so a latch that gave up while the network was gone is
+        // armed again before the read (velista `0214`, target 4). Its own
+        // reconnect needs none: a socket that came back is not latched.
+        if (resumed || recovered) {
+          this._socket.retry();
+        }
+        void this.refresh();
       });
     });
 
