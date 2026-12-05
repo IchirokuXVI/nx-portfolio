@@ -1,3 +1,5 @@
+> **PR:** [#1166](https://github.com/IchirokuXVI/nx-portfolio/pull/1166)
+
 # 0214: a lost connection comes back without a reload
 
 > Asked for by the owner on 2026-12-05: "the basket list still has problems whenever the
