@@ -334,6 +334,30 @@ test('a candidate shows its pack count, and null when it has none', () => {
   );
 });
 
+test('a candidate shows its piece count, and null when it has none (plan 0007)', () => {
+  assert.equal(
+    toCandidate({ id: 'i1', name: {}, unitSize: 35, pieceCount: 50 })
+      .pieceCount,
+    50
+  );
+  assert.equal(toCandidate({ id: 'i2', name: {} }).pieceCount, null);
+  assert.equal(
+    toCandidate(
+      { id: 'r1', name: {}, pieceCount: 100 },
+      { origin: 'run', ref: 'ref-e1' }
+    ).pieceCount,
+    100
+  );
+  // The entry carries no such field: a source entry holds none.
+  const packet = buildEntryPacket({
+    entry: entry(),
+    supermarket: MERCADONA,
+    candidates: [],
+    eanMatch: null,
+  });
+  assert.equal('pieceCount' in packet.entry, false);
+});
+
 test('a candidate names its categories by slug, in the order it holds them', () => {
   // An item answers its categories as rows (backend plan 0166), and the model
   // names a category by slug, so the slug is all the packet carries.

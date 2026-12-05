@@ -1237,18 +1237,255 @@ test('a CREATE can carry packCount, and only a count that is one', () => {
     });
 
   assert.equal(shape(16).decision.item.packCount, 16);
-  // Null, absent and 1 state no count, and the key is then absent, which is
-  // what lets the create take the count the row itself read.
-  for (const none of [null, undefined, 1]) {
+  // Absent and 1 state no count, and the key is then absent, which is what
+  // lets the create take the count the row itself read.
+  for (const none of [undefined, 1]) {
     const checked = shape(none);
     assert.equal(checked.ok, true);
     assert.equal('packCount' in checked.decision.item, false);
   }
+  // A null is a statement since plan 0007: the product has no pack count, and
+  // the key carries it so neither create falls back to the row's.
+  const stated = shape(null);
+  assert.equal(stated.ok, true);
+  assert.equal(stated.decision.item.packCount, null);
   for (const bad of [0, 1001, 2.5, '16']) {
     const checked = shape(bad);
     assert.equal(checked.ok, false, String(bad));
     assert.match(checked.error, /item\.packCount/);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Plan 0007: a pack from pieces, and a wash is no size
+// ---------------------------------------------------------------------------
+
+/** A CREATE of a candy bag, through the shape check and then the gate. */
+function candyIssues(itemOverrides, entryOverrides = {}) {
+  const shape = checkDecisionShape({
+    decision: 'CREATE',
+    confidence: 1,
+    issues: [],
+    reasoning: '',
+    item: goodItem({
+      nameEs: 'Caramelos de fresa',
+      nameEn: 'Strawberry candies',
+      brand: null,
+      unitSize: 35,
+      defaultUnit: 'GRAM',
+      ...itemOverrides,
+    }),
+  });
+  assert.equal(shape.ok, true, shape.error);
+  return validateDecision({
+    decision: shape.decision,
+    entry: { ...ENTRY, unitSize: 35, sizeUnit: 'GRAM', ...entryOverrides },
+    supermarket: MERCADONA,
+    brands: BRANDS,
+    supermarkets: SUPERMARKETS,
+    categories: CATEGORIES,
+    units: UNITS,
+  });
+}
+
+test('a piece count the catalog accepts passes the gate', () => {
+  // A bag of 50 candies, and two bags holding 100.
+  assert.deepEqual(codes(candyIssues({ pieceCount: 50 })), []);
+  assert.deepEqual(
+    codes(candyIssues({ unitSize: 70, packCount: 2, pieceCount: 100 })),
+    []
+  );
+  assert.deepEqual(
+    codes(candyIssues({ pieceCount: 2 })),
+    [],
+    'the lower bound'
+  );
+  assert.deepEqual(
+    codes(candyIssues({ pieceCount: 10000 })),
+    [],
+    'the upper bound'
+  );
+  // A volume holds pieces too.
+  assert.deepEqual(
+    codes(
+      candyIssues({ unitSize: 500, defaultUnit: 'MILLILITER', pieceCount: 40 })
+    ),
+    []
+  );
+});
+
+test('PIECE_COUNT_NOT_ALLOWED refuses a piece count outside its bounds', () => {
+  for (const pieceCount of [0, 10001, 2.5]) {
+    const found = candyIssues({ pieceCount });
+    assert.deepEqual(codes(found), ['PIECE_COUNT_NOT_ALLOWED'], pieceCount);
+    assert.match(found[0].detail, /from 2 to 10000/);
+  }
+  // A string is no number at all, and is a malformed reply.
+  const shape = checkDecisionShape({
+    decision: 'CREATE',
+    confidence: 1,
+    item: goodItem({ pieceCount: '50' }),
+  });
+  assert.equal(shape.ok, false);
+  assert.match(shape.error, /item\.pieceCount/);
+});
+
+test('PIECE_COUNT_NOT_ALLOWED refuses a piece count with no size, or in UNIT', () => {
+  const sizeless = candyIssues({ unitSize: null, pieceCount: 50 });
+  assert.deepEqual(codes(sizeless), ['PIECE_COUNT_NOT_ALLOWED']);
+  assert.match(sizeless[0].detail, /no unitSize/);
+
+  const counted = candyIssues({
+    unitSize: 50,
+    defaultUnit: 'UNIT',
+    pieceCount: 50,
+  });
+  assert.deepEqual(codes(counted), ['PIECE_COUNT_NOT_ALLOWED']);
+  assert.match(counted[0].detail, /The unit is UNIT/);
+});
+
+test('PIECE_COUNT_NOT_ALLOWED refuses a piece count not above the pack count', () => {
+  // The pack count the decision states.
+  const stated = candyIssues({ unitSize: 70, packCount: 2, pieceCount: 2 });
+  assert.deepEqual(codes(stated), ['PIECE_COUNT_NOT_ALLOWED']);
+  assert.match(stated[0].detail, /not greater than the pack count 2/);
+
+  // The row's own, when the decision states none: the product is saved with
+  // it.
+  const fromRow = candyIssues({ pieceCount: 6 }, { packCount: 6 });
+  assert.deepEqual(codes(fromRow), ['PIECE_COUNT_NOT_ALLOWED']);
+  assert.match(fromRow[0].detail, /pack count 6/);
+
+  // A stated null takes the row's count off, so the pieces stand alone. This
+  // is the count of pieces a chain wrote as its pack count.
+  assert.deepEqual(
+    codes(candyIssues({ packCount: null, pieceCount: 50 }, { packCount: 50 })),
+    []
+  );
+});
+
+test('a piece count of 1 states nothing, as a pack count of 1 does', () => {
+  const shape = checkDecisionShape({
+    decision: 'CREATE',
+    confidence: 1,
+    item: goodItem({ pieceCount: 1 }),
+  });
+  assert.equal(shape.ok, true);
+  assert.equal('pieceCount' in shape.decision.item, false);
+  for (const none of [null, undefined]) {
+    const checked = checkDecisionShape({
+      decision: 'CREATE',
+      confidence: 1,
+      item: goodItem({ pieceCount: none }),
+    });
+    assert.equal('pieceCount' in checked.decision.item, false);
+  }
+  // So a pack count beside it is no conflict.
+  assert.deepEqual(codes(candyIssues({ pieceCount: 1 }, { packCount: 6 })), []);
+});
+
+/** A CREATE of a detergent, with the entry sized by the given format. */
+function washIssues(sizeFormat, itemOverrides = {}, entryOverrides = {}) {
+  return validateDecision({
+    decision: createDecision(
+      goodItem({
+        nameEs: 'Detergente líquido',
+        nameEn: 'Liquid detergent',
+        brand: null,
+        unitSize: null,
+        defaultUnit: 'UNIT',
+        ...itemOverrides,
+      })
+    ),
+    entry: {
+      ...ENTRY,
+      name: `Detergente líquido ${sizeFormat}`,
+      unitSize: null,
+      sizeUnit: null,
+      sizeFormat,
+      ...entryOverrides,
+    },
+    supermarket: MERCADONA,
+    brands: BRANDS,
+    supermarkets: SUPERMARKETS,
+    categories: CATEGORIES,
+    units: UNITS,
+  });
+}
+
+test('WASH_AS_SIZE refuses a size, a pack count and a piece count on a wash row', () => {
+  for (const format of ['40 lavados', '2x40 lavados', '44 Lavados.']) {
+    for (const written of [
+      { unitSize: 40 },
+      { packCount: 2 },
+      { unitSize: 40, defaultUnit: 'GRAM', pieceCount: 40 },
+    ]) {
+      const found = washIssues(format, written);
+      assert.ok(
+        codes(found).includes('WASH_AS_SIZE'),
+        `${format} ${JSON.stringify(written)}`
+      );
+      assert.match(
+        found.find((entry) => entry.code === 'WASH_AS_SIZE').detail,
+        /a wash count/
+      );
+    }
+  }
+});
+
+test('a sizeless create of a wash row passes', () => {
+  for (const format of ['40 lavados', '2x40 lavados', '44 Lavados.']) {
+    assert.deepEqual(codes(washIssues(format)), [], format);
+    // A stated null pack count is no count either.
+    assert.deepEqual(
+      codes(washIssues(format, { packCount: null })),
+      [],
+      format
+    );
+  }
+});
+
+test('a wash word inside a format that ends in a real unit is not a wash row', () => {
+  assert.deepEqual(
+    codes(
+      washIssues(
+        '40 lavados 2 l',
+        { unitSize: 2000, defaultUnit: 'MILLILITER' },
+        { unitSize: 2, sizeUnit: 'LITER' }
+      )
+    ),
+    []
+  );
+});
+
+test('an entry of 50 units links onto 35 g with pieceCount 50, and not onto 35 g with neither count', () => {
+  const bag = { unitSize: 50, sizeUnit: 'UNIT', sizeFormat: '50 ud' };
+  assert.deepEqual(
+    linkIssues(bag, { unitSize: 35, defaultUnit: 'GRAM', pieceCount: 50 }),
+    []
+  );
+  for (const counts of [{}, { packCount: null, pieceCount: null }]) {
+    const found = validateDecision({
+      decision: linkDecision(),
+      entry: { ...ENTRY, ...bag },
+      supermarket: MERCADONA,
+      linkTarget: { id: 'i1', unitSize: 35, defaultUnit: 'GRAM', ...counts },
+      categories: CATEGORIES,
+      units: UNITS,
+    });
+    assert.deepEqual(codes(found), ['FORMAT_MISMATCH']);
+  }
+  // Another number of pieces is another bag, and the detail names them.
+  const other = validateDecision({
+    decision: linkDecision(),
+    entry: { ...ENTRY, ...bag },
+    supermarket: MERCADONA,
+    linkTarget: { id: 'i1', unitSize: 35, defaultUnit: 'GRAM', pieceCount: 60 },
+    categories: CATEGORIES,
+    units: UNITS,
+  });
+  assert.deepEqual(codes(other), ['FORMAT_MISMATCH']);
+  assert.match(other[0].detail, /35 GRAM \(60 pieces\)/);
 });
 
 test('LINK_TARGET_NOT_SHOWN fires in place of LINK_TARGET_MISSING', () => {
