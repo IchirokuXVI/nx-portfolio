@@ -107,9 +107,12 @@ test.describe('the owner and a guest', () => {
       await expect(row(page, 'Milk').locator('.facts-status')).toContainText(
         'Guest 1'
       );
+      // The bar does not name the buyer since anyone takes back any buy from
+      // the row (the owner's change of 2026-12-03 to velista `0211`). The
+      // status line above is what says who bought it.
       await expect(
         row(page, 'Milk').locator('.part-bought')
-      ).toHaveAccessibleName(/^Bought by Guest 1, Milk/);
+      ).toHaveAccessibleName('Bought, Milk. Take the buy back');
     });
 
     await test.step('4. the guest skips Nails, and Alice sees it skipped', async () => {
