@@ -255,8 +255,15 @@ $app-landing-short: 700px;
   // 44 px at the normal size.
   --app-basket-row-bar-size: var(--app-text-base);
   --app-basket-row-bar-height: calc(44em / 16);
-  // Bought takes at least this share of the bar, more when its label needs it.
-  --app-basket-row-bought-share: 35%;
+  // How wide the second label of the bar may grow on one line, read inside the
+  // bar's container: the bar less its two hairlines, the padding, gaps and glyphs
+  // of the three parts, and Bought's longest word (4.75em fits "Comprado").
+  --app-basket-row-second-cap: calc(
+    100cqi - 2px - 3 * (2 * var(--app-space-4) + var(--app-icon-md)) - 2 *
+      var(--app-space-3) - 4.75em
+  );
+  // What a comment count takes from that cap: its gap and two digits.
+  --app-basket-row-count-room: calc(var(--app-space-3) + 1.1em);
   // The amount at the top of the right column, and the pencil's visible box
   // under it: 40 px at the normal size, with its 44 px target reaching 4 px into
   // the gap above the bar.

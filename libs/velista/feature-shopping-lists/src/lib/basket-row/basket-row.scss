@@ -770,6 +770,10 @@
 // The bar: one bordered container on the raised surface, split into three parts
 // by the same light line as its border.
 .bar {
+  // A container, so the cap of the second label below is measured against the
+  // bar. The bar is stretched across the row, so its width never comes from
+  // its parts.
+  container-type: inline-size;
   display: flex;
   align-items: stretch;
   overflow: hidden;
@@ -805,22 +809,58 @@
   border-inline-start: 1px solid var(--app-border-subtle);
 }
 
-.part-bought {
-  flex: 0 0 auto;
-  min-inline-size: var(--app-basket-row-bought-share);
-}
-
+// Bought and the second part share what the comments leave in two equal halves.
+// A part whose glyph and label need more than half keeps that width, and the
+// other one gives up the difference: the second label stays on one line and
+// Bought gets narrower, but never narrower than its own word and glyph. No
+// label ever breaks inside a word, because the least width of each part is its
+// glyph and its longest word.
+//
+// The second label claims its one line only up to a cap: the bar less Bought at
+// its longest word, the comments with their count, and its own glyph and
+// padding. Past the cap the label wraps between its words and the bar grows
+// taller, so the two parts never add up to more than the bar.
+.part-bought,
 .part-second {
   flex: 1 1 0;
-  min-inline-size: 0;
+  min-inline-size: min-content;
+}
+
+.part-second .part-words {
+  inline-size: max-content;
+  min-inline-size: min-content;
+  max-inline-size: var(--app-basket-row-second-cap);
+}
+
+.bar:has(.part-comments .part-words) .part-second .part-words {
+  max-inline-size: calc(
+    var(--app-basket-row-second-cap) - var(--app-basket-row-count-room)
+  );
 }
 
 .part-comments {
   flex: 0 0 auto;
 }
 
-.part-words {
-  overflow-wrap: anywhere;
+// The last resort, for text so large that the three parts cannot stand side by
+// side even with the second label wrapped: each glyph goes above its words and
+// the padding narrows, so the bar grows taller and nothing is cut off. The
+// width is in the bar's own type, so it reads "fewer than about eighteen
+// letters of room": Comprado, the glyphs, the padding and a count with the
+// longest word of the second label. A container query cannot read a custom
+// property, which is why this number is written here and not in a token.
+@container (inline-size < 18em) {
+  .part {
+    flex-direction: column;
+    gap: var(--app-space-1);
+    padding-inline: var(--app-space-2);
+  }
+
+  .part-second .part-words,
+  .bar:has(.part-comments .part-words) .part-second .part-words {
+    inline-size: auto;
+    max-inline-size: none;
+  }
 }
 
 .part-glyph {
