@@ -108,12 +108,44 @@ export class SetupFlow {
    * copy on this tick. No thanks comes through here, Show me around through
    * {@link tour}, and `SetupLayout` calls the same mark on its way out for every route
    * that does neither.
+   *
+   * The navigation replaces the setup's entry, as the tour's does, so back from the
+   * page it ends on never opens a finished setup again. A person whose first entry in
+   * this document was the setup loses nothing by it: that entry is replaced, not
+   * popped, and the back control of the page it ends on walks to its fallback.
+   *
+   * A carried address that is the setup itself counts as none: going there would
+   * leave the person on the screen they pressed to leave, with no other way out.
    */
   async finish(): Promise<void> {
     this._profile.completeSetup();
+    const carried =
+      this._returnUrl !== null && !this.isSetupUrl(this._returnUrl)
+        ? this._returnUrl
+        : null;
     await this._router.navigateByUrl(
-      this._returnUrl ?? appPath(this._locale(), this._basePath, 'home')
+      carried ?? appPath(this._locale(), this._basePath, 'home'),
+      { replaceUrl: true }
     );
+  }
+
+  /**
+   * Whether an address in the app is one of the setup's own screens, under either
+   * mount and any locale (or none, which the locale guard would insert).
+   */
+  private isSetupUrl(url: string): boolean {
+    let segments: string[];
+    try {
+      const primary = this._router.parseUrl(url).root.children['primary'];
+      segments = primary?.segments.map((segment) => segment.path) ?? [];
+    } catch {
+      // An address the router cannot read is not one to go to either.
+      return true;
+    }
+    if (segments[0] === 'velista') {
+      segments = segments.slice(1);
+    }
+    return segments[0] === 'setup' || segments[1] === 'setup';
   }
 
   /**
