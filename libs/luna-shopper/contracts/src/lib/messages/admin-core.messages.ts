@@ -87,6 +87,16 @@ export const ADMIN_ZONE_PATTERNS = {
    * removes anyway, and neither state is reachable through any other code path.
    */
   setDeletionMark: 'adminZone.setDeletionMark',
+  /**
+   * The history of a zone's invite links, the read `zone.inviteLink.history`
+   * answers its staff (backend plan 0287, section 12).
+   */
+  inviteLinkHistory: 'adminZone.inviteLinkHistory',
+  /**
+   * Revoke one invite link, the write `zone.inviteLink.revoke` performs, with
+   * an audit line (backend plan 0287, section 12).
+   */
+  revokeInviteLink: 'adminZone.revokeInviteLink',
 } as const;
 
 export const ADMIN_MEMBERSHIP_PATTERNS = {
@@ -354,6 +364,12 @@ export interface GetAdminZoneRequest extends AdminCredential {
 
 export interface AdminZoneIdRequest extends AdminCredential {
   zoneId: string;
+}
+
+/** One invite link of one zone (backend plan 0287, section 12). */
+export interface AdminZoneInviteLinkRequest extends AdminCredential {
+  zoneId: string;
+  linkId: string;
 }
 
 /** Kick, ban, or hand the zone to this membership. */

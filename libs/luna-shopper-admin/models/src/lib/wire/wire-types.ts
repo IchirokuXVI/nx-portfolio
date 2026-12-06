@@ -556,6 +556,15 @@ export type ImportHarvestDocumentDto = {
 };
 
 /**
+ * `InviteLinkOptionsDto` in the gateway's OpenAPI document.
+ */
+export type InviteLinkOptionsDto = {
+  ttlSeconds?: number | null;
+  maxUses?: number | null;
+  requiresApproval?: boolean;
+};
+
+/**
  * `ItemExpectationDto` in the gateway's OpenAPI document.
  *
  * What the product holds as the caller read it. Every field is optional and only a field that is present is compared; null means the product holds nothing there. One field that differs refuses the whole request with `item_expectation_failed`, and `details.failures` names each product, each field and the value the product holds.
@@ -809,6 +818,8 @@ export type ProblemDetails = {
     | 'google_sign_in_needs_consent'
     | 'assistant_allowance_reached'
     | 'price_not_refreshable'
+    | 'invite_link_not_working'
+    | 'invite_link_limit_below_uses'
     | 'internal';
   detail?: string;
   message: string;
@@ -4217,6 +4228,26 @@ export type EnumsHarvestWarningCode =
   | 'DETAIL_UNREAD';
 
 /**
+ * `enums.InviteLinkState` in the gateway's OpenAPI document.
+ */
+export type EnumsInviteLinkState =
+  | 'WORKING'
+  | 'EXPIRED'
+  | 'REVOKED'
+  | 'USED_UP';
+
+/**
+ * `enums.InviteLinkUseOutcome` in the gateway's OpenAPI document.
+ */
+export type EnumsInviteLinkUseOutcome =
+  | 'WAITING'
+  | 'JOINED'
+  | 'REJECTED'
+  | 'KICKED'
+  | 'BANNED'
+  | 'LEFT';
+
+/**
  * `enums.ItemImageSource` in the gateway's OpenAPI document.
  */
 export type EnumsItemImageSource = 'OWNER' | 'CHAIN';
@@ -6381,6 +6412,15 @@ export type ZoneContactView = {
 };
 
 /**
+ * `zone.InviteLinkPersonView` in the gateway's OpenAPI document.
+ */
+export type ZoneInviteLinkPersonView = {
+  username: string;
+  outcome: EnumsInviteLinkUseOutcome;
+  joinedAt: string | null;
+};
+
+/**
  * `zone.MembershipPage` in the gateway's OpenAPI document.
  *
  * A cursor paginated page. `nextCursor` is null on the last page; otherwise pass it back as the `cursor` query parameter to fetch the next one.
@@ -6461,6 +6501,36 @@ export type ZoneZoneCounts = {
   listCount: number;
   pendingRequestCount: number | null;
   firstPendingRequesterName: string | null;
+};
+
+/**
+ * `zone.ZoneInviteLinkHistory` in the gateway's OpenAPI document.
+ */
+export type ZoneZoneInviteLinkHistory = {
+  working: ZoneZoneInviteLinkView[];
+  ended: ZoneZoneInviteLinkView[];
+};
+
+/**
+ * `zone.ZoneInviteLinkView` in the gateway's OpenAPI document.
+ */
+export type ZoneZoneInviteLinkView = {
+  id: string;
+  zoneId: string;
+  token: string | null;
+  ttlSeconds: number | null;
+  expiresAt: string | null;
+  maxUses: number | null;
+  requiresApproval: boolean;
+  useCount: number;
+  joinedCount: number;
+  waitingCount: number;
+  state: EnumsInviteLinkState;
+  endedAt: string | null;
+  createdAt: string;
+  createdByUsername: string;
+  createdByMe: boolean;
+  people: ZoneInviteLinkPersonView[];
 };
 
 /**

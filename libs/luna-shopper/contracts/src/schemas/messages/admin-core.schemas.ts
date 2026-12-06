@@ -75,6 +75,8 @@ export const ADMIN_CORE_SCHEMA_IDS = {
   updateLineRequest: schemaId('msg/adminList.updateLine/request'),
   setLineApprovalRequest: schemaId('msg/adminList.setLineApproval/request'),
   membershipActionRequest: schemaId('msg/adminZone.membershipAction/request'),
+  // One invite link of one zone (backend plan 0287, section 12).
+  inviteLinkRequest: schemaId('msg/adminZone.inviteLink/request'),
   listListsRequest: schemaId('msg/adminList.list/request'),
   getListRequest: schemaId('msg/adminList.get/request'),
   listBasketsRequest: schemaId('msg/adminBasket.list/request'),
@@ -378,6 +380,16 @@ const membershipActionRequest = object(
   ['userId', 'zoneId', 'membershipId']
 );
 
+const inviteLinkRequest = object(
+  ADMIN_CORE_SCHEMA_IDS.inviteLinkRequest,
+  {
+    ...adminCredentialProperties,
+    zoneId: nonEmptyString(),
+    linkId: nonEmptyString(),
+  },
+  ['userId', 'zoneId', 'linkId']
+);
+
 const listListsRequest = object(
   ADMIN_CORE_SCHEMA_IDS.listListsRequest,
   {
@@ -652,6 +664,7 @@ export const adminCoreSchemas: JsonSchema[] = [
   listZonesRequest,
   zoneIdRequest,
   membershipActionRequest,
+  inviteLinkRequest,
   listListsRequest,
   getListRequest,
   listBasketsRequest,
@@ -691,6 +704,14 @@ export const adminCoreMessageContracts: Record<
   [ADMIN_ZONE_PATTERNS.regenerateJoinCode]: {
     request: ADMIN_CORE_SCHEMA_IDS.zoneIdRequest,
     response: ZONE_SCHEMA_IDS.zoneView,
+  },
+  [ADMIN_ZONE_PATTERNS.inviteLinkHistory]: {
+    request: ADMIN_CORE_SCHEMA_IDS.zoneIdRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkHistory,
+  },
+  [ADMIN_ZONE_PATTERNS.revokeInviteLink]: {
+    request: ADMIN_CORE_SCHEMA_IDS.inviteLinkRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkView,
   },
   [ADMIN_ZONE_PATTERNS.transferOwnership]: {
     request: ADMIN_CORE_SCHEMA_IDS.membershipActionRequest,

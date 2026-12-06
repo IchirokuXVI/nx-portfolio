@@ -11,9 +11,12 @@ import {
   Basket,
   CORE_ENTITIES,
   ProcessedEvent,
+  Zone,
   ZoneMembership,
 } from '../entities';
 import { ProcessedEventStore } from '../events/idempotency.store';
+import { ZoneAuthzService } from '../zones/zone-authz.service';
+import { ZoneInviteLinkService } from '../zones/zone-invite-link.service';
 import {
   AccountDeletionService,
   deletionKey,
@@ -57,6 +60,7 @@ describeIntegration('an account deletion in core (real Postgres)', () => {
     }
   }
   let service: Failing;
+  let links: ZoneInviteLinkService;
   const events = { emit: jest.fn(), emitTo: jest.fn() };
 
   async function sql<T = Record<string, unknown>>(
@@ -99,7 +103,7 @@ describeIntegration('an account deletion in core (real Postgres)', () => {
     zoneId: string,
     userId: string,
     username: string,
-    role: 'OWNER' | 'MEMBER',
+    role: 'OWNER' | 'ADMIN' | 'MEMBER',
     approvedByUserId: string | null
   ): Promise<string> {
     return insert(
@@ -393,6 +397,13 @@ describeIntegration('an account deletion in core (real Postgres)', () => {
         undefined as never
       ),
       fakeBasketAnnouncer(),
+      new CoreAuditService(dataSource)
+    );
+    links = new ZoneInviteLinkService(
+      dataSource,
+      dataSource.getRepository(Zone),
+      new ZoneAuthzService(dataSource.getRepository(ZoneMembership)),
+      { emit: jest.fn() } as never,
       new CoreAuditService(dataSource)
     );
   });
@@ -737,6 +748,103 @@ describeIntegration('an account deletion in core (real Postgres)', () => {
 
     // A redelivery is a no-op.
     await expect(service.handleUserDeleted(person)).resolves.toBe(false);
+  });
+
+  it('keeps the links of a deleted admin working under the anonymized name (backend plan 0287)', async () => {
+    const person = randomUUID();
+    const friend = randomUUID();
+    const zoneA = await zone('Links', friend);
+    await member(zoneA, friend, 'Fran', 'OWNER', null);
+    const personInA = await member(zoneA, person, 'Pat', 'ADMIN', friend);
+    // A group the person is no member of, where a revoke names them anyway.
+    // The operator path is the only one that writes such a row, and an
+    // operator is an admin account rather than a user, so this is the
+    // defensive case: the zone is still found and still gets its tombstone.
+    const zoneC = await zone('Elsewhere', friend);
+    await member(zoneC, friend, 'Fran', 'OWNER', null);
+
+    const made = await links.current({ userId: person, zoneId: zoneA });
+    const friendsLink = await links.current({ userId: friend, zoneId: zoneA });
+    await links.revoke({
+      userId: person,
+      zoneId: zoneA,
+      linkId: friendsLink.id,
+    });
+    const elsewhere = await links.current({ userId: friend, zoneId: zoneC });
+    await links.revokeAsOperator(zoneC, elsewhere.id, person);
+
+    await expect(service.handleUserDeleted(person)).resolves.toBe(true);
+
+    const tA = (
+      await one<{ userId: string }>(
+        `SELECT "userId" FROM "zone_memberships" WHERE "id" = $1`,
+        [personInA]
+      )
+    ).userId;
+    expect(tA.startsWith(TOMBSTONE_PREFIX)).toBe(true);
+
+    // The link still works, with its token, and "Made by" is the name the
+    // member list shows.
+    const history = await links.historyAsOperator(zoneA);
+    const kept = history.working.find((l) => l.id === made.id);
+    expect(kept).toMatchObject({
+      state: 'WORKING',
+      token: made.token,
+      createdByUsername: anonymizedUsername(personInA),
+      createdByMe: false,
+    });
+    await expect(
+      one(
+        `SELECT "createdByUserId", "createdByUsername", "revokedByUserId"
+           FROM "zone_invite_links" WHERE "id" = $1`,
+        [made.id]
+      )
+    ).resolves.toEqual({
+      createdByUserId: tA,
+      createdByUsername: anonymizedUsername(personInA),
+      revokedByUserId: null,
+    });
+    // The friend's link they revoked names the tombstone of that zone.
+    await expect(
+      one(
+        `SELECT "createdByUserId", "createdByUsername", "revokedByUserId"
+           FROM "zone_invite_links" WHERE "id" = $1`,
+        [friendsLink.id]
+      )
+    ).resolves.toEqual({
+      createdByUserId: friend,
+      createdByUsername: 'Fran',
+      revokedByUserId: tA,
+    });
+    // The revoke in a group with no membership of theirs gets that group's
+    // own tombstone.
+    const tC = (
+      await one<{ revokedByUserId: string }>(
+        `SELECT "revokedByUserId" FROM "zone_invite_links" WHERE "id" = $1`,
+        [elsewhere.id]
+      )
+    ).revokedByUserId;
+    expect(tC.startsWith(TOMBSTONE_PREFIX)).toBe(true);
+    expect(tC).not.toBe(tA);
+
+    // No column of a link, and no audit line of one, holds the person's id.
+    await expect(
+      sql(
+        `SELECT "id" FROM "zone_invite_links" l
+          WHERE "zoneId" IN ($1, $2) AND l::text LIKE $3`,
+        [zoneA, zoneC, `%${person}%`]
+      )
+    ).resolves.toEqual([]);
+    await expect(
+      sql(
+        `SELECT "id" FROM "core_audit"
+          WHERE "entityId" = $1
+             OR "before"::text LIKE $2 OR "after"::text LIKE $2`,
+        [person, `%${person}%`]
+      )
+    ).resolves.toEqual([]);
+    const ids = (await sql<{ id: string }>(CORE_USER_IDS_SQL)).map((r) => r.id);
+    expect(ids).not.toContain(person);
   });
 
   it('changes nothing, the key included, when it fails after step 2', async () => {

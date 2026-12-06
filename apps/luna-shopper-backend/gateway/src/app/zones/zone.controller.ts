@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -24,6 +25,8 @@ import {
   type MyZoneView,
   type UserProfileView,
   type ZoneByCodeView,
+  type ZoneInviteLinkHistory,
+  type ZoneInviteLinkView,
   type ZonePage,
   type ZoneView,
 } from '@portfolio/luna-shopper/contracts';
@@ -38,6 +41,7 @@ import { ApiContractResponse, ApiProblemResponses } from '../docs';
 import { NatsClient } from '../messaging/nats-client';
 import {
   CreateZoneDto,
+  InviteLinkOptionsDto,
   JoinZoneDto,
   ListMembersQueryDto,
   ListMyZonesQueryDto,
@@ -45,6 +49,25 @@ import {
   SetRoleDto,
   UpdateZoneDto,
 } from './zone.dto';
+
+/**
+ * The options a body named, and only those: an absent key stays absent on the
+ * wire, which core reads as "copy" on a new link and "keep" on a change, while
+ * a null is sent as null (backend plan 0287, section 7).
+ */
+function inviteLinkOptions(dto: InviteLinkOptionsDto): {
+  ttlSeconds?: number | null;
+  maxUses?: number | null;
+  requiresApproval?: boolean;
+} {
+  return {
+    ...(dto.ttlSeconds !== undefined && { ttlSeconds: dto.ttlSeconds }),
+    ...(dto.maxUses !== undefined && { maxUses: dto.maxUses }),
+    ...(dto.requiresApproval !== undefined && {
+      requiresApproval: dto.requiresApproval,
+    }),
+  };
+}
 
 /** Create/join carry the freshly minted token when the caller was anonymous. */
 interface WithMaybeToken<T> {
@@ -344,6 +367,111 @@ export class ZoneController {
       userId: user.userId,
       zoneId: id,
     });
+  }
+
+  /**
+   * The caller's newest invite link of the group that works, made when there
+   * is none (backend plan 0287, section 6). A `PUT` because it may create, and
+   * two calls answer the same link. Staff only.
+   */
+  @Put(':id/invite-links/current')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiContractResponse(ZONE_PATTERNS.inviteLinkCurrent)
+  @ApiProblemResponses({ auth: true, membership: true })
+  currentInviteLink(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string
+  ): Promise<ZoneInviteLinkView> {
+    return this.nats.send<ZoneInviteLinkView>(ZONE_PATTERNS.inviteLinkCurrent, {
+      userId: user.userId,
+      zoneId: id,
+    });
+  }
+
+  /**
+   * Another invite link for the caller (backend plan 0287, section 6). An
+   * option left out is copied from the caller's newest link. Staff only.
+   */
+  @Post(':id/invite-links')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiContractResponse(ZONE_PATTERNS.inviteLinkCreate, {
+    status: HttpStatus.CREATED,
+  })
+  @ApiProblemResponses({ auth: true, membership: true })
+  createInviteLink(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string,
+    @Body() dto: InviteLinkOptionsDto
+  ): Promise<ZoneInviteLinkView> {
+    return this.nats.send<ZoneInviteLinkView>(ZONE_PATTERNS.inviteLinkCreate, {
+      userId: user.userId,
+      zoneId: id,
+      ...inviteLinkOptions(dto),
+    });
+  }
+
+  /**
+   * Change the options of a working link (backend plan 0287, section 9). Only
+   * the admin who made it. The token stays.
+   */
+  @Patch(':id/invite-links/:linkId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiContractResponse(ZONE_PATTERNS.inviteLinkUpdate)
+  @ApiProblemResponses({ auth: true, membership: true, conflict: true })
+  updateInviteLink(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string,
+    @UuidParam('linkId') linkId: string,
+    @Body() dto: InviteLinkOptionsDto
+  ): Promise<ZoneInviteLinkView> {
+    return this.nats.send<ZoneInviteLinkView>(ZONE_PATTERNS.inviteLinkUpdate, {
+      userId: user.userId,
+      zoneId: id,
+      linkId,
+      ...inviteLinkOptions(dto),
+    });
+  }
+
+  /**
+   * Revoke a working link (backend plan 0287, section 6). Any staff member.
+   * Nobody who joined through it is removed.
+   */
+  @Post(':id/invite-links/:linkId/revoke')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiContractResponse(ZONE_PATTERNS.inviteLinkRevoke, {
+    status: HttpStatus.CREATED,
+  })
+  @ApiProblemResponses({ auth: true, membership: true, conflict: true })
+  revokeInviteLink(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string,
+    @UuidParam('linkId') linkId: string
+  ): Promise<ZoneInviteLinkView> {
+    return this.nats.send<ZoneInviteLinkView>(ZONE_PATTERNS.inviteLinkRevoke, {
+      userId: user.userId,
+      zoneId: id,
+      linkId,
+    });
+  }
+
+  /** Every link of the group and its people (backend plan 0287, section 10). */
+  @Get(':id/invite-links')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiContractResponse(ZONE_PATTERNS.inviteLinkHistory)
+  @ApiProblemResponses({ auth: true, membership: true })
+  inviteLinkHistory(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string
+  ): Promise<ZoneInviteLinkHistory> {
+    return this.nats.send<ZoneInviteLinkHistory>(
+      ZONE_PATTERNS.inviteLinkHistory,
+      { userId: user.userId, zoneId: id }
+    );
   }
 
   @Post(':id/claim-ownership')

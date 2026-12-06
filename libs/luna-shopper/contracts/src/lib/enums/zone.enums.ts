@@ -35,3 +35,30 @@ export enum MembershipStatus {
    */
   REJECTED = 'REJECTED',
 }
+
+/**
+ * Where an invite link of a group stands (backend plan 0287, section 10).
+ * Read on the database clock every time and never stored: a link becomes
+ * `EXPIRED` when its end passes, with no write.
+ */
+export enum InviteLinkState {
+  WORKING = 'WORKING',
+  EXPIRED = 'EXPIRED',
+  REVOKED = 'REVOKED',
+  /** Its limit of people is reached. */
+  USED_UP = 'USED_UP',
+}
+
+/**
+ * What became of one person who used an invite link (backend plan 0287,
+ * section 2). Backend plan 0288 writes it.
+ */
+export enum InviteLinkUseOutcome {
+  /** Asked through a link that needs approval, and nobody answered yet. */
+  WAITING = 'WAITING',
+  JOINED = 'JOINED',
+  REJECTED = 'REJECTED',
+  KICKED = 'KICKED',
+  BANNED = 'BANNED',
+  LEFT = 'LEFT',
+}

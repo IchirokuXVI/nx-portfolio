@@ -4,6 +4,7 @@ import {
 } from '../../lib/messages/zone.messages';
 import {
   array,
+  boolean,
   freeObject,
   integer,
   JsonSchema,
@@ -43,6 +44,13 @@ export const ZONE_SCHEMA_IDS = {
   contactsRequest: schemaId('msg/zone.contacts/request'),
   contactView: schemaId('zone/ContactView'),
   contactPage: schemaId('zone/ContactPage'),
+  // The invite links of a group (backend plan 0287).
+  inviteLinkView: schemaId('zone/ZoneInviteLinkView'),
+  inviteLinkPersonView: schemaId('zone/InviteLinkPersonView'),
+  inviteLinkHistory: schemaId('zone/ZoneInviteLinkHistory'),
+  createInviteLinkRequest: schemaId('msg/zone.inviteLink.create/request'),
+  updateInviteLinkRequest: schemaId('msg/zone.inviteLink.update/request'),
+  inviteLinkRequest: schemaId('msg/zone.inviteLink.linkId/request'),
 } as const;
 
 /**
@@ -313,7 +321,120 @@ const contactPage = paginated(
   ZONE_SCHEMA_IDS.contactView
 );
 
+/** A positive whole number, or null (backend plan 0287, section 5). */
+const positiveOrNull = (): JsonSchema => ({
+  type: ['integer', 'null'],
+  minimum: 1,
+});
+const nullableDateTime = (): JsonSchema => ({
+  type: ['string', 'null'],
+  format: 'date-time',
+});
+
+const inviteLinkPersonView = object(
+  ZONE_SCHEMA_IDS.inviteLinkPersonView,
+  {
+    username: string(),
+    outcome: ref(ENUM_IDS.inviteLinkUseOutcome),
+    joinedAt: nullableDateTime(),
+  },
+  ['username', 'outcome', 'joinedAt']
+);
+
+const inviteLinkView = object(
+  ZONE_SCHEMA_IDS.inviteLinkView,
+  {
+    id: nonEmptyString(),
+    zoneId: nonEmptyString(),
+    // A working link only; null on every other (section 10).
+    token: nullableString(),
+    ttlSeconds: positiveOrNull(),
+    expiresAt: nullableDateTime(),
+    maxUses: positiveOrNull(),
+    requiresApproval: boolean(),
+    useCount: integer({ minimum: 0 }),
+    joinedCount: integer({ minimum: 0 }),
+    waitingCount: integer({ minimum: 0 }),
+    state: ref(ENUM_IDS.inviteLinkState),
+    endedAt: nullableDateTime(),
+    createdAt: string({ format: 'date-time' }),
+    createdByUsername: string(),
+    createdByMe: boolean(),
+    people: array(ref(ZONE_SCHEMA_IDS.inviteLinkPersonView)),
+  },
+  [
+    'id',
+    'zoneId',
+    'token',
+    'ttlSeconds',
+    'expiresAt',
+    'maxUses',
+    'requiresApproval',
+    'useCount',
+    'joinedCount',
+    'waitingCount',
+    'state',
+    'endedAt',
+    'createdAt',
+    'createdByUsername',
+    'createdByMe',
+    'people',
+  ]
+);
+
+const inviteLinkHistory = object(
+  ZONE_SCHEMA_IDS.inviteLinkHistory,
+  {
+    working: array(ref(ZONE_SCHEMA_IDS.inviteLinkView)),
+    ended: array(ref(ZONE_SCHEMA_IDS.inviteLinkView)),
+  },
+  ['working', 'ended']
+);
+
+const inviteLinkOptionProperties = {
+  ttlSeconds: positiveOrNull(),
+  maxUses: positiveOrNull(),
+  requiresApproval: boolean(),
+};
+
+const createInviteLinkRequest = object(
+  ZONE_SCHEMA_IDS.createInviteLinkRequest,
+  {
+    userId: nonEmptyString(),
+    zoneId: nonEmptyString(),
+    ...inviteLinkOptionProperties,
+  },
+  ['userId', 'zoneId']
+);
+
+const updateInviteLinkRequest = object(
+  ZONE_SCHEMA_IDS.updateInviteLinkRequest,
+  {
+    userId: nonEmptyString(),
+    zoneId: nonEmptyString(),
+    linkId: nonEmptyString(),
+    ...inviteLinkOptionProperties,
+  },
+  ['userId', 'zoneId', 'linkId']
+);
+
+const inviteLinkRequest = object(
+  ZONE_SCHEMA_IDS.inviteLinkRequest,
+  {
+    userId: nonEmptyString(),
+    zoneId: nonEmptyString(),
+    linkId: nonEmptyString(),
+  },
+  ['userId', 'zoneId', 'linkId']
+);
+
 export const zoneSchemas: JsonSchema[] = [
+  inviteLinkPersonView,
+  inviteLinkView,
+  inviteLinkHistory,
+  createInviteLinkRequest,
+  updateInviteLinkRequest,
+  inviteLinkRequest,
   contactsRequest,
   contactView,
   contactPage,
@@ -418,5 +539,25 @@ export const zoneMessageContracts: Record<
   [ZONE_PATTERNS.contacts]: {
     request: ZONE_SCHEMA_IDS.contactsRequest,
     response: ZONE_SCHEMA_IDS.contactPage,
+  },
+  [ZONE_PATTERNS.inviteLinkCurrent]: {
+    request: ZONE_SCHEMA_IDS.zoneIdRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkView,
+  },
+  [ZONE_PATTERNS.inviteLinkCreate]: {
+    request: ZONE_SCHEMA_IDS.createInviteLinkRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkView,
+  },
+  [ZONE_PATTERNS.inviteLinkUpdate]: {
+    request: ZONE_SCHEMA_IDS.updateInviteLinkRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkView,
+  },
+  [ZONE_PATTERNS.inviteLinkRevoke]: {
+    request: ZONE_SCHEMA_IDS.inviteLinkRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkView,
+  },
+  [ZONE_PATTERNS.inviteLinkHistory]: {
+    request: ZONE_SCHEMA_IDS.zoneIdRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkHistory,
   },
 };

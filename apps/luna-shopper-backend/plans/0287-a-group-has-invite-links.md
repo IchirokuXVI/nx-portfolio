@@ -1,3 +1,5 @@
+> **PR:** [#1175](https://github.com/IchirokuXVI/nx-portfolio/pull/1175)
+
 # 0287: a group has invite links
 
 > Decided on 2026-12-06. A group is joined today with one eight character code that never
