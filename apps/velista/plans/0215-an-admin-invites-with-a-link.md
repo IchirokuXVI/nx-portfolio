@@ -1,3 +1,5 @@
+> **PR:** [#1179](https://github.com/IchirokuXVI/nx-portfolio/pull/1179)
+
 # 0215: an admin invites with a link
 
 > Decided on 2026-12-06, over six rounds of the mock
