@@ -1,0 +1,67 @@
+{
+  "title": "Velista: invite links for a group",
+  "lede": "Round 6, approved by the owner on 2026-12-06. The design for velista plans <code>0215</code> to <code>0217</code>, with backend <code>0286</code> to <code>0290</code> behind them and back office <code>0076</code> beside them. A group is joined with a link and nothing else: the eight letter code, the sheet that asks for it and the button on the front door go. The sheet that shares a group opens with a link ready to send, and by default whoever opens the link joins at once. Its options stay closed until asked for: when the link stops working, how many people can join with it, and whether each person waits for a yes. The history is a small text in the title row. It lists the links that work, folds the ended ones, and a row opens in place to show who made the link and who joined. Phone only, 390 by 844, Day in English, with one frame at 360 wide and larger text. Generated from the committed <code>*.dc.html</code> artboards and the notes in <code>canvas.json</code>.",
+  "artboards": [
+    {
+      "file": "Link.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 2190,
+      "h": 1000,
+      "title": "The invite sheet: a link ready, its options, and a link that is not the usual one"
+    },
+    {
+      "file": "History.dc.html",
+      "x": 0,
+      "y": 1150,
+      "w": 2620,
+      "h": 1000,
+      "title": "The code to scan and the invite history"
+    },
+    {
+      "file": "Join.dc.html",
+      "x": 0,
+      "y": 2300,
+      "w": 3050,
+      "h": 1000,
+      "title": "Revoking a link, and the page a link opens"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ready",
+      "x": 2250,
+      "y": 0,
+      "w": 440,
+      "text": "A LINK IS READY WHEN THE SHEET OPENS. It is the last link this person made for the group, if it still works, or a new one with the options of the last one. Two admins get two links: nobody is handed a link somebody else made. A link that never stops working is the exception: its time is not carried over, and the new link goes back to 7 days.\nTHE USUAL LINK works for 7 days, for any number of people, and nobody waits for a yes. The first sentence of the sheet and the line under the button say in words what the link does now.\nINVITE HISTORY is a small text in the title row, beside the code to scan. The sheet has one thing that opens and closes: the options. A long title wraps and the two controls keep their place, as frame 5 shows."
+    },
+    {
+      "id": "options",
+      "x": 2250,
+      "y": 400,
+      "w": 440,
+      "text": "TWO SELECTS, NOT FIVE CHIPS EACH. Five choices in one row do not fit a 360 wide phone once the text is set larger, and less so in Spanish (Sin límite, 12 horas). A select is one line at any width and any text size, and the phone draws its list. Both options use it, so they read as a pair. Frame 5 is the proof: 360 wide, text 30% larger, nothing cut and nothing on two lines.\nNO SAVE. A choice changes the link at once and the link itself stays the same, so a link already sent follows the new rules.\nWHAT IS NOT THE USUAL sits under the title of the closed options, in the attention colour (choice B). Open, the selects say it themselves and the line goes.\nMAKE A NEW LINK is the last thing in the options. It makes a second link with the same options and says that the first one keeps working. The history is where a link is revoked."
+    },
+    {
+      "id": "history",
+      "x": 2680,
+      "y": 1150,
+      "w": 440,
+      "text": "THE CODE TO SCAN replaces the content of the sheet and the chevron goes back to the link. The tile is white in Day and in Night, because a camera needs dark on light. The pattern drawn here is a stand in, not a real code.\nA ROW IS A LINK, named by the day it was made, with the hour when that day is today, so two links of one day do not read the same. A link that works says until when in green, with no year and no hour. The one exception drawn is a link that ends today, which says the hour, because Until 6 Dec on 6 December reads as the whole day. A link with a limit says 1 of 5.\nTWO HEADINGS, NOT ROWS. Links that work and Links that ended are small bold headings in the secondary colour, with room above the second. A link row is larger, regular and two lines, so the heading that folds is not one more row. Ended, revoked and used up links are listed only if somebody joined with them. A link nobody used disappears when it ends."
+    },
+    {
+      "id": "people",
+      "x": 2680,
+      "y": 1600,
+      "w": 440,
+      "text": "AN OPEN ROW says who made the link, then each person. A person in the group shows the day and time they joined. A person who waits shows Waiting for approval. A person an admin did not let in keeps their name and shows Rejected. A person who joined and was removed later shows Kicked. Neither shows a date. They are two words because they are two things. Revoke this link is drawn only on a link that works. Nothing here edits a link.\nNO LINK WORKS is rare but not only a typed address: revoking the last working link from this pane leaves none. Going back to the link makes a new one.\nA LINK OUTLIVES THE ROLE OF WHOEVER MADE IT. An admin who stops being one, or leaves the group, leaves their links working, because people may still hold them. Another admin revokes them here, one by one."
+    },
+    {
+      "id": "join",
+      "x": 3110,
+      "y": 2300,
+      "w": 440,
+      "text": "REVOKE says what stops and who stays. It never removes anybody.\nTHE PAGE A LINK OPENS names the group and the person who invited. Nothing joins until a press: a chat app that opens the link to draw a preview joins nobody.\nNOBODY SIGNED IN: Google is the one solid button, and it says it also joins. More ways to join opens a guest and an email sign in, which is the page the app already has, with its own way to a new account. Inside the browser of a chat app, where Google refuses to sign anybody in, the guest button is the solid one and Google moves under More ways to join. Each of them comes back and joins, and the link survives a reload on the way.\nSOMEBODY SIGNED IN, a guest included, sees one button and the name it joins as. A guest is never shown a new account here.\nREMOVED OR REJECTED BEFORE. A person an admin removed or rejected always waits for a yes, whatever the link says. The page is shown only on a link that lets people straight in, after the press, with the danger colour on the mark, its own sentence for each of the two, and one button out.\nONE PAGE FOR EVERY DEAD LINK. An old link with a code lands here too. In Spanish: Pide un enlace nuevo para unirte al grupo. ¡Leva anclas y sal en su busca, que la lista no se llena sola!\nNOT DRAWN: the front door and the home page lose Join with a code."
+    }
+  ]
+}
