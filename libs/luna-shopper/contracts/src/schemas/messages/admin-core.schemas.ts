@@ -154,19 +154,15 @@ const zoneListView = object(
   ['id', 'name', 'lineCount']
 );
 
-// The join code is on the detail shape and on no listing: it is the one field
-// that grants access to a zone, so it belongs to a deliberate click rather than
-// to a screen somebody leaves open.
 const zoneDetailView = object(
   ADMIN_CORE_SCHEMA_IDS.zoneDetailView,
   {
     ...zoneFields,
-    joinCode: nonEmptyString(),
     config: freeObject(),
     members: array(ref(ADMIN_CORE_SCHEMA_IDS.zoneMemberView)),
     lists: array(ref(ADMIN_CORE_SCHEMA_IDS.zoneListView)),
   },
-  [...zoneKeys, 'joinCode', 'config', 'members', 'lists']
+  [...zoneKeys, 'config', 'members', 'lists']
 );
 
 const zonePage = paginated(
@@ -700,10 +696,6 @@ export const adminCoreMessageContracts: Record<
   [ADMIN_ZONE_PATTERNS.delete]: {
     request: ADMIN_CORE_SCHEMA_IDS.zoneIdRequest,
     response: COMMON_IDS.idResult,
-  },
-  [ADMIN_ZONE_PATTERNS.regenerateJoinCode]: {
-    request: ADMIN_CORE_SCHEMA_IDS.zoneIdRequest,
-    response: ZONE_SCHEMA_IDS.zoneView,
   },
   [ADMIN_ZONE_PATTERNS.inviteLinkHistory]: {
     request: ADMIN_CORE_SCHEMA_IDS.zoneIdRequest,

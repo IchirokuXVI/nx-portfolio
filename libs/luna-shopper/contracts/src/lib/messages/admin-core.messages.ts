@@ -60,8 +60,6 @@ export const ADMIN_ZONE_PATTERNS = {
    * the two from drifting into two different meanings of gone.
    */
   delete: 'adminZone.delete',
-  /** Regenerate the join code, the write `zone.regenerateJoinCode` performs. */
-  regenerateJoinCode: 'adminZone.regenerateJoinCode',
   /**
    * Hand a zone to one of its members, the write `zone.transferOwnership`
    * performs: two role changes and the zone's `ownerUserId`, in one transaction,
@@ -268,12 +266,9 @@ export interface AdminZoneListView {
  * One zone, read on its own (section 4).
  *
  * Membership and list **names**, which is what makes the screen usable, and no
- * list content, which is somebody's shopping. The join code is here because this
- * read is the deliberate click and because the operator's next action is often to
- * regenerate it.
+ * list content, which is somebody's shopping.
  */
 export interface AdminZoneDetailView extends AdminZoneView {
-  joinCode: string;
   config: Record<string, unknown>;
   members: AdminZoneMemberView[];
   lists: AdminZoneListView[];

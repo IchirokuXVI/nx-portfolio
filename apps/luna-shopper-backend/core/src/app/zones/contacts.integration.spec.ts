@@ -58,7 +58,6 @@ describeIntegration('the caller’s contacts (real Postgres)', () => {
         await zoneRepo.save(
           zoneRepo.create({
             name: key,
-            joinCode: randomUUID().replace(/-/g, '').slice(0, 12),
             status: ZoneStatus.ACTIVE,
             ownerUserId: users.caller,
             config: {},

@@ -24,9 +24,9 @@ describeIntegration('usersWithoutMemberships (real Postgres)', () => {
 
   async function zone(): Promise<string> {
     const [row] = (await dataSource.query(
-      `INSERT INTO "zones" ("name", "joinCode", "status", "ownerUserId", "config")
-       VALUES ('Reaper', $1, 'ACTIVE', $2, '{}') RETURNING "id"`,
-      [`RPR${randomUUID().replace(/-/g, '').slice(0, 13)}`, randomUUID()]
+      `INSERT INTO "zones" ("name", "status", "ownerUserId", "config")
+       VALUES ('Reaper', 'ACTIVE', $1, '{}') RETURNING "id"`,
+      [randomUUID()]
     )) as { id: string }[];
     zones.push(row.id);
     return row.id;

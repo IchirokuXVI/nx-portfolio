@@ -85,7 +85,7 @@ import { referenceFilter } from './reference-none';
  *
  * **Every write is named, not generic.** Each delegates to the core service that
  * owns the invariant: the membership status verbs and the per zone name to
- * `MembershipService`, the name, config, deletion mark, role, join code and
+ * `MembershipService`, the name, config, deletion mark, role and
  * ownership to `ZoneService`, the deletion to `ZoneReaperService`. What none of
  * them does is write a row.
  *
@@ -181,21 +181,6 @@ export class AdminZonesController {
     @UuidParam('id') id: string
   ): Promise<{ id: string }> {
     return this.nats.send(ADMIN_ZONE_PATTERNS.delete, {
-      ...adminCredential(admin),
-      zoneId: id,
-    });
-  }
-
-  /** Regenerate the join code, the write the zone's own admins make (section 1). */
-  @Post(':id/join-code')
-  @ApiContractResponse(ADMIN_ZONE_PATTERNS.regenerateJoinCode, {
-    status: HttpStatus.CREATED,
-  })
-  regenerateJoinCode(
-    @ActingAdmin() admin: CurrentAdmin,
-    @UuidParam('id') id: string
-  ): Promise<ZoneView> {
-    return this.nats.send<ZoneView>(ADMIN_ZONE_PATTERNS.regenerateJoinCode, {
       ...adminCredential(admin),
       zoneId: id,
     });
@@ -300,8 +285,7 @@ export class AdminZonesController {
    * Change the zone's name or its config, the write its own owner makes (plan
    * 0077, section 4.1).
    *
-   * The other four columns are not fields here. `joinCode` is unique and random
-   * on purpose, so regenerating it is the action above; `ownerUserId` is two role
+   * The other three columns are not fields here. `ownerUserId` is two role
    * changes and a column in one transaction, so transfer is the action above; and
    * `status` and `markedForDeletionAt` are one state machine, which is the two
    * routes below.

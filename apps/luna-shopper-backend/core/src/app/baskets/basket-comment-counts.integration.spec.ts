@@ -150,7 +150,6 @@ describeIntegration('a basket row counts comments (real Postgres)', () => {
     const zone = await dataSource.getRepository(Zone).save(
       dataSource.getRepository(Zone).create({
         name: 'Home',
-        joinCode: randomUUID().replace(/-/g, '').slice(0, 12),
         status: ZoneStatus.ACTIVE,
         ownerUserId: users.owner,
         config: {},

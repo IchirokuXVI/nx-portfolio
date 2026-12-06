@@ -306,8 +306,6 @@ describeIntegration('one person’s purchases (real Postgres)', () => {
       const saved = await repo.save(
         repo.create({
           name,
-          joinCode:
-            `PUR${Date.now()}${Math.floor(Math.random() * 10000)}`.slice(0, 16),
           status: ZoneStatus.ACTIVE,
           ownerUserId: friend,
           config: {},

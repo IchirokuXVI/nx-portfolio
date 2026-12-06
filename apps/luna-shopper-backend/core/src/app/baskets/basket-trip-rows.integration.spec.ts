@@ -79,7 +79,6 @@ describeIntegration('the ask a finish writes down (real Postgres)', () => {
     const zone = await dataSource.getRepository(Zone).save(
       dataSource.getRepository(Zone).create({
         name: 'Trip rows',
-        joinCode: `TR${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.shopper,
         config: {},
@@ -131,7 +130,6 @@ describeIntegration('the ask a finish writes down (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: `Trip rows: ${name}`,
-        joinCode: randomUUID().replace(/-/g, '').slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.shopper,
         config: {},

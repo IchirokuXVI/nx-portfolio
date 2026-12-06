@@ -98,7 +98,6 @@ describeIntegration('the basket, read from its lists (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Basket read',
-        joinCode: `BR${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.shopper,
         config: {},
@@ -251,7 +250,6 @@ describeIntegration('the basket, read from its lists (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: `Live ${name}`,
-        joinCode: randomUUID().replace(/-/g, '').slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: owner,
         config: {},

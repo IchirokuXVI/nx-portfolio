@@ -153,10 +153,6 @@ describeIntegration(
       const zone = await dataSource.getRepository(Zone).save(
         dataSource.getRepository(Zone).create({
           name: 'Home',
-          joinCode: `SD${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(
-            0,
-            16
-          ),
           status: ZoneStatus.ACTIVE,
           ownerUserId: ids.owner,
           config: {},

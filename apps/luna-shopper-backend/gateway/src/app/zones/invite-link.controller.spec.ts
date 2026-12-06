@@ -7,7 +7,6 @@ import {
   isBodyWithheld,
   loggedUrl,
   THROTTLE_LIMITS,
-  ValidationException,
   WithholdBodyMiddleware,
 } from '@portfolio/luna-shopper/platform';
 import express from 'express';
@@ -73,15 +72,12 @@ describe('GET /v1/invite-links/:token (backend plan 0288, section 1)', () => {
     });
   });
 
-  it('carries the bucket of the code preview, renamed inviteLink', () => {
+  it('carries the inviteLink bucket', () => {
     const handler = InviteLinkController.prototype.preview;
     const bucket = THROTTLE_LIMITS.inviteLink[BUCKET];
 
     expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(bucket.limit);
     expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(bucket.ttl);
-    expect(
-      Reflect.getMetadata(LIMIT_KEY, ZoneController.prototype.getByCode)
-    ).toBe(bucket.limit);
   });
 
   it.each([
@@ -164,34 +160,14 @@ describe('POST /v1/zones/join with an invite link (backend plan 0288)', () => {
     expect(answer.data).toMatchObject({ status: 'APPROVED', waitReason: null });
   });
 
-  it.each([
-    [
-      'both of inviteToken and joinCode',
-      { inviteToken: TOKEN, joinCode: 'ABCD1234', anonymous: true },
-    ],
-    ['neither of inviteToken and joinCode', { anonymous: true }],
-    ['a null inviteToken, as absent', { inviteToken: null, anonymous: true }],
-    [
-      'a null inviteToken and a null joinCode',
-      { inviteToken: null, joinCode: null, anonymous: true },
-    ],
-  ])('12. refuses %s before a guest is minted', async (_name, dto) => {
+  it('a signed in caller sends the token as themselves', async () => {
     const { zones, send } = build();
 
-    await expect(zones.join(undefined, dto as never)).rejects.toBeInstanceOf(
-      ValidationException
-    );
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('13. a join with a code sends the code and no token', async () => {
-    const { zones, send } = build();
-
-    await zones.join({ userId: 'u1' } as never, { joinCode: 'ABCD1234' });
+    await zones.join({ userId: 'u1' } as never, { inviteToken: TOKEN });
 
     expect(send).toHaveBeenLastCalledWith(ZONE_PATTERNS.join, {
       userId: 'u1',
-      joinCode: 'ABCD1234',
+      inviteToken: TOKEN,
       username: 'Swift Sail',
     });
   });

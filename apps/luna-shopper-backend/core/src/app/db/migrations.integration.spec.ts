@@ -163,7 +163,6 @@ describeIntegration('core schema (real Postgres)', () => {
     const saved = await zones.save(
       zones.create({
         name: 'Integration Zone',
-        joinCode: `IT${Date.now()}`,
         status: ZoneStatus.ACTIVE,
         ownerUserId: null,
         config: {},
@@ -200,7 +199,6 @@ describeIntegration('core schema (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Backfill',
-        joinCode: `IT${Date.now()}`,
         status: ZoneStatus.ACTIVE,
         ownerUserId: creatorId,
         config: {},
@@ -268,7 +266,6 @@ describeIntegration('core schema (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Shared Names',
-        joinCode: `IT${Date.now()}`,
         status: ZoneStatus.ACTIVE,
         ownerUserId: null,
         config: {},
@@ -318,7 +315,6 @@ describeIntegration('core schema (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Cascade',
-        joinCode: `IT${Date.now()}`,
         status: ZoneStatus.ACTIVE,
         ownerUserId: null,
         config: {},

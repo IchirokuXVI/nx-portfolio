@@ -148,7 +148,6 @@ describeIntegration('a finished basket holds still (real Postgres)', () => {
       const zone = await zones.save(
         zones.create({
           name: `Frozen ${key}`,
-          joinCode: randomUUID().replace(/-/g, '').slice(0, 16),
           status: ZoneStatus.ACTIVE,
           ownerUserId: owner,
           config: {},

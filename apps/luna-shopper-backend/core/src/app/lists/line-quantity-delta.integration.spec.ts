@@ -107,7 +107,6 @@ describeIntegration('the quantity delta and the batch (real Postgres)', () => {
     const zone = await dataSource.getRepository(Zone).save(
       dataSource.getRepository(Zone).create({
         name: 'Delta Zone',
-        joinCode: `DLT${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.owner,
         config: {},

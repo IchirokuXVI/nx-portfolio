@@ -21,7 +21,6 @@ import { ENUM_IDS } from '../enums.schemas';
 
 export const ZONE_SCHEMA_IDS = {
   zoneView: schemaId('zone/ZoneView'),
-  zoneByCodeView: schemaId('zone/ZoneByCodeView'),
   membershipView: schemaId('zone/MembershipView'),
   zoneCounts: schemaId('zone/ZoneCounts'),
   zoneListPreview: schemaId('zone/ZoneListPreview'),
@@ -31,7 +30,6 @@ export const ZONE_SCHEMA_IDS = {
   membershipPage: schemaId('zone/MembershipPage'),
   createRequest: schemaId('msg/zone.create/request'),
   joinRequest: schemaId('msg/zone.join/request'),
-  getByCodeRequest: schemaId('msg/zone.getByCode/request'),
   updateRequest: schemaId('msg/zone.update/request'),
   zoneIdRequest: schemaId('msg/zone.zoneId/request'),
   setRoleRequest: schemaId('msg/zone.setRole/request'),
@@ -72,35 +70,12 @@ const zoneView = object(
   {
     id: nonEmptyString(),
     name: nonEmptyString(),
-    joinCode: nonEmptyString(),
     status: ref(ENUM_IDS.zoneStatus),
     ownerUserId: nullableString(),
     config: freeObject(),
     ...timestamps,
   },
-  [
-    'id',
-    'name',
-    'joinCode',
-    'status',
-    'ownerUserId',
-    'config',
-    ...timestampKeys,
-  ]
-);
-
-/**
- * Exactly two fields, and `additionalProperties` is already false everywhere
- * `object` builds (plan 0024, section 1.2): nothing about the zone may leak into
- * an unauthenticated answer by being added to a neighbouring view.
- */
-const zoneByCodeView = object(
-  ZONE_SCHEMA_IDS.zoneByCodeView,
-  {
-    name: nonEmptyString(),
-    memberCount: integer({ minimum: 0 }),
-  },
-  ['name', 'memberCount']
+  ['id', 'name', 'status', 'ownerUserId', 'config', ...timestampKeys]
 );
 
 const membershipView = object(
@@ -161,7 +136,6 @@ const myZoneView = object(
   {
     id: nonEmptyString(),
     name: nonEmptyString(),
-    joinCode: nonEmptyString(),
     status: ref(ENUM_IDS.zoneStatus),
     ownerUserId: nullableString(),
     config: freeObject(),
@@ -175,7 +149,6 @@ const myZoneView = object(
   [
     'id',
     'name',
-    'joinCode',
     'status',
     'ownerUserId',
     'config',
@@ -207,28 +180,20 @@ const createRequest = object(
   ['userId', 'name', 'username']
 );
 
-/**
- * Exactly one of `inviteToken` and `joinCode` (backend plan 0288, section 2),
- * until backend plan 0289 removes the code.
- */
-const joinRequest: JsonSchema = {
-  ...object(
-    ZONE_SCHEMA_IDS.joinRequest,
-    {
-      userId: nonEmptyString(),
-      joinCode: nonEmptyString(),
-      inviteToken: nonEmptyString(),
-      username: nonEmptyString(),
-    },
-    ['userId', 'username']
-  ),
-  oneOf: [{ required: ['joinCode'] }, { required: ['inviteToken'] }],
-};
+/** A join takes an invite link's token and nothing else (backend plan 0289). */
+const joinRequest = object(
+  ZONE_SCHEMA_IDS.joinRequest,
+  {
+    userId: nonEmptyString(),
+    inviteToken: nonEmptyString(),
+    username: nonEmptyString(),
+  },
+  ['userId', 'inviteToken', 'username']
+);
 
 /**
  * The membership a join answers, with why the person waits (backend plan
- * 0288, section 4). `waitReason` is null when they are in, and absent on a
- * join with a code.
+ * 0288, section 4). `waitReason` is null when they are in.
  */
 const joinedMembershipView = object(
   ZONE_SCHEMA_IDS.joinedMembershipView,
@@ -243,12 +208,6 @@ const joinedMembershipView = object(
     waitReason: { anyOf: [ref(ENUM_IDS.joinWaitReason), { type: 'null' }] },
   },
   ['id', 'zoneId', 'userId', 'username', 'role', 'status', ...timestampKeys]
-);
-
-const getByCodeRequest = object(
-  ZONE_SCHEMA_IDS.getByCodeRequest,
-  { joinCode: nonEmptyString() },
-  ['joinCode']
 );
 
 const updateRequest = object(
@@ -498,7 +457,6 @@ export const zoneSchemas: JsonSchema[] = [
   contactView,
   contactPage,
   zoneView,
-  zoneByCodeView,
   membershipView,
   zoneCounts,
   zoneListPreview,
@@ -508,7 +466,6 @@ export const zoneSchemas: JsonSchema[] = [
   membershipPage,
   createRequest,
   joinRequest,
-  getByCodeRequest,
   updateRequest,
   zoneIdRequest,
   setRoleRequest,
@@ -531,10 +488,6 @@ export const zoneMessageContracts: Record<
     request: ZONE_SCHEMA_IDS.joinRequest,
     response: ZONE_SCHEMA_IDS.joinedMembershipView,
   },
-  [ZONE_PATTERNS.getByCode]: {
-    request: ZONE_SCHEMA_IDS.getByCodeRequest,
-    response: ZONE_SCHEMA_IDS.zoneByCodeView,
-  },
   [ZONE_PATTERNS.update]: {
     request: ZONE_SCHEMA_IDS.updateRequest,
     response: ZONE_SCHEMA_IDS.zoneView,
@@ -542,10 +495,6 @@ export const zoneMessageContracts: Record<
   [ZONE_PATTERNS.delete]: {
     request: ZONE_SCHEMA_IDS.zoneIdRequest,
     response: COMMON_IDS.idResult,
-  },
-  [ZONE_PATTERNS.regenerateJoinCode]: {
-    request: ZONE_SCHEMA_IDS.zoneIdRequest,
-    response: ZONE_SCHEMA_IDS.zoneView,
   },
   [ZONE_PATTERNS.setRole]: {
     request: ZONE_SCHEMA_IDS.setRoleRequest,

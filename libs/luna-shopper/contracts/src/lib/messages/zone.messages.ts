@@ -18,19 +18,12 @@ export const ZONE_PATTERNS = {
   join: 'zone.join',
   update: 'zone.update',
   delete: 'zone.delete',
-  regenerateJoinCode: 'zone.regenerateJoinCode',
   setRole: 'zone.setRole',
   transferOwnership: 'zone.transferOwnership',
   claimOwnership: 'zone.claimOwnership',
   listMine: 'zone.listMine',
   /** One zone with its summary, without paging to find it (plan 0017, section 3.6). */
   get: 'zone.get',
-  /**
-   * Resolve a join code to the group behind it (plan 0024, section 1), so a join
-   * sheet can name the group before anybody commits to it. Read only: it creates
-   * no membership and tells the zone's owner nothing.
-   */
-  getByCode: 'zone.getByCode',
   /** How many zones the caller owns, joined and is waiting on (plan 0017, section 3.5). */
   countsMine: 'zone.countsMine',
   /**
@@ -75,7 +68,6 @@ export const MEMBERSHIP_PATTERNS = {
 export interface ZoneView {
   id: string;
   name: string;
-  joinCode: string;
   status: ZoneStatus;
   ownerUserId: string | null;
   config: Record<string, unknown>;
@@ -83,22 +75,6 @@ export interface ZoneView {
   createdAt: string;
   /** ISO 8601 UTC (plan 0017, section 7). */
   updatedAt: string;
-}
-
-/**
- * What an unauthenticated caller learns from a join code (plan 0024, section 1.2).
- *
- * Deliberately two fields. This is an unauthenticated lookup keyed on a low
- * entropy secret, so it answers the question the join sheet asks and nothing
- * else: no id, no status, no owner, no created date and no echo of the code. The
- * id in particular is withheld because joining is by code, so no client needs
- * it, and withholding it means a scraped code cannot become a stable handle for
- * the zone.
- */
-export interface ZoneByCodeView {
-  name: string;
-  /** APPROVED memberships, the same number {@link ZoneCounts} reports. */
-  memberCount: number;
 }
 
 /** A membership as returned to clients. */
@@ -204,27 +180,19 @@ export interface CreateZoneRequest {
   username: string;
 }
 
-/** Look up the zone behind a join code (plan 0024, section 1). No `userId`: the route is public. */
-export interface GetZoneByCodeRequest {
-  joinCode: string;
-}
-
 /**
- * Join a zone with exactly one of `inviteToken` (backend plan 0288) and
- * `joinCode`. Both or neither is refused. The code goes with backend plan 0289.
+ * Join a zone with the token of an invite link (backend plan 0288). It is the
+ * only way in since backend plan 0289 removed the join code.
  */
 export interface JoinZoneRequest {
   userId: string;
-  joinCode?: string;
-  /** The token of an invite link (backend plan 0288). */
-  inviteToken?: string;
+  inviteToken: string;
   username: string;
 }
 
 /**
- * What `zone.join` answers (backend plan 0288, section 4): the membership and,
- * for a join with a link, why the person waits. `waitReason` is null when they
- * are in, and absent on a join with a code, which always waits as it did.
+ * What `zone.join` answers (backend plan 0288, section 4): the membership and
+ * why the person waits. `waitReason` is null when they are in.
  */
 export interface JoinedMembershipView extends MembershipView {
   waitReason?: JoinWaitReason | null;

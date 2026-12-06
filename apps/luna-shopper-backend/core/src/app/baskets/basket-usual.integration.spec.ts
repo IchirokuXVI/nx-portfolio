@@ -91,7 +91,6 @@ describeIntegration('where a row is usually bought (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Usual chain',
-        joinCode: randomUUID().replace(/-/g, '').slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: shopper,
         config: {},

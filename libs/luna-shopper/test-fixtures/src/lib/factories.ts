@@ -22,11 +22,12 @@ import {
   ZoneRole,
   ZoneStatus,
 } from '@portfolio/luna-shopper/contracts';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { DEMO_PASSWORD } from './ids';
 import type {
   SeedComment,
   SeedCredential,
+  SeedInviteLink,
   SeedItem,
   SeedLine,
   SeedLineItem,
@@ -91,12 +92,77 @@ export function makeZone(overrides: Partial<SeedZone> = {}): SeedZone {
     id: uuid(),
     name: 'A Zone',
     config: {},
-    joinCode: 'JOIN0000',
     status: ZoneStatus.ACTIVE,
     ownerUserId: null,
     markedForDeletionAt: null,
     ...overrides,
   };
+}
+
+/**
+ * A fresh invite link token, shaped as core makes one: `randomBytes(24)` as
+ * base64url, 32 characters (backend plan 0287).
+ */
+export function makeInviteToken(): string {
+  return randomBytes(24).toString('base64url');
+}
+
+/** An invite link that works: no end, no limit, not revoked, no approval. */
+export function makeInviteLink(
+  overrides: Partial<SeedInviteLink> = {}
+): SeedInviteLink {
+  return {
+    id: uuid(),
+    zoneId: uuid(),
+    token: makeInviteToken(),
+    createdByUserId: uuid(),
+    createdByUsername: 'owner',
+    ttlSeconds: null,
+    expiresAt: null,
+    maxUses: null,
+    useCount: 0,
+    requiresApproval: false,
+    revokedAt: null,
+    revokedByUserId: null,
+    ...overrides,
+  };
+}
+
+/** Anything that runs one SQL statement: a TypeORM `DataSource`, a manager, a pg client. */
+export interface SqlRunner {
+  query(sql: string, parameters?: unknown[]): Promise<unknown>;
+}
+
+/**
+ * Make a working invite link for a zone in a real core database and answer
+ * its token (backend plan 0289). It is how a spec joins a group now that a
+ * zone has no code: the token goes to `zone.join` as `inviteToken`.
+ *
+ * The link is written as `zone.inviteLink.create` writes one, so a join with
+ * it runs the whole path of backend plan 0288. A link that waits for approval
+ * is `requiresApproval: true`.
+ */
+export async function insertWorkingInviteLink(
+  db: SqlRunner,
+  link: Pick<SeedInviteLink, 'zoneId' | 'createdByUserId'> &
+    Partial<Pick<SeedInviteLink, 'createdByUsername' | 'requiresApproval'>>
+): Promise<string> {
+  const row = makeInviteLink(link);
+  await db.query(
+    `INSERT INTO "zone_invite_links"
+       ("id", "zoneId", "token", "createdByUserId", "createdByUsername",
+        "requiresApproval")
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [
+      row.id,
+      row.zoneId,
+      row.token,
+      row.createdByUserId,
+      row.createdByUsername,
+      row.requiresApproval,
+    ]
+  );
+  return row.token;
 }
 
 export function makeMembership(

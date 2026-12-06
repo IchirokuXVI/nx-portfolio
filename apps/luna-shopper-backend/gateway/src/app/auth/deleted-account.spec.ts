@@ -114,7 +114,9 @@ describe('a token whose account is gone', () => {
       const controller = new ZoneController({ send } as never);
 
       await expect(
-        controller.join(caller, { joinCode: 'ABCD1234' })
+        controller.join(caller, {
+          inviteToken: 'k3Y9xQ2mVb7nP4wR8tL1sD6fG0hJ5aZc',
+        })
       ).rejects.toBeInstanceOf(UnauthorizedException);
 
       expect(calledWith(send, ZONE_PATTERNS.join)).toBe(false);
@@ -131,7 +133,10 @@ describe('a token whose account is gone', () => {
       [
         'joining',
         (c: ZoneController) =>
-          c.join(caller, { joinCode: 'ABCD1234', username: 'Mamá' }),
+          c.join(caller, {
+            inviteToken: 'k3Y9xQ2mVb7nP4wR8tL1sD6fG0hJ5aZc',
+            username: 'Mamá',
+          }),
         ZONE_PATTERNS.join,
       ],
     ])(

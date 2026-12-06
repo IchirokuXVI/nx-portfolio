@@ -191,7 +191,6 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Basket writes',
-        joinCode: `BW${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.shopper,
         config: {},

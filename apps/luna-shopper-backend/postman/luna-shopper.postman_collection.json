@@ -92,7 +92,7 @@
       "value": ""
     },
     {
-      "key": "guestJoinCode",
+      "key": "guestInviteToken",
       "value": ""
     },
     {
@@ -100,7 +100,7 @@
       "value": ""
     },
     {
-      "key": "joinCode",
+      "key": "inviteToken",
       "value": ""
     },
     {
@@ -152,7 +152,7 @@
       "value": ""
     },
     {
-      "key": "previousJoinCode",
+      "key": "inviteLinkId",
       "value": ""
     },
     {
@@ -294,13 +294,12 @@
                   "  pm.expect(b.tokens, 'tokens').to.be.an('object');",
                   "  pm.expect(b.tokens.kind).to.eql('TEMPORARY');",
                   "});",
-                  "pm.test('the zone came back with a join code', function () {",
+                  "pm.test('the zone came back, with no join code', function () {",
                   "  pm.expect(b.data.id).to.be.a('string');",
-                  "  pm.expect(b.data.joinCode).to.be.a('string').and.not.empty;",
+                  "  pm.expect(b.data).to.not.have.property('joinCode');",
                   "  pm.expect(b.data.status).to.eql('ACTIVE');",
                   "});",
                   "pm.collectionVariables.set('guestZoneId', b.data.id);",
-                  "pm.collectionVariables.set('guestJoinCode', b.data.joinCode);",
                   "const _t = pm.response.json().tokens;",
                   "if (_t && _t.accessToken) {",
                   "  pm.collectionVariables.set('accessToken', _t.accessToken);",
@@ -314,16 +313,52 @@
           ]
         },
         {
-          "name": "Look the zone up by join code",
+          "name": "Make an invite link for the guest zone",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/zones/{{guestZoneId}}/invite-links/current",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "v1",
+                "zones",
+                "{{guestZoneId}}",
+                "invite-links",
+                "current"
+              ]
+            },
+            "description": "The guest owner's link that works, made when there is none. A link is the only way into a group: a zone has no join code."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test('returns a link with a token', function () {",
+                  "  pm.expect(b.token).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.collectionVariables.set('guestInviteToken', b.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preview the invite link",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/v1/zones/by-code/{{guestJoinCode}}",
+              "raw": "{{baseUrl}}/v1/invite-links/{{guestInviteToken}}",
               "host": ["{{baseUrl}}"],
-              "path": ["v1", "zones", "by-code", "{{guestJoinCode}}"]
+              "path": ["v1", "invite-links", "{{guestInviteToken}}"]
             },
-            "description": "The public preview shown before someone commits to joining. It is deliberately thin: name and member count only, so an unauthenticated caller holding a code cannot read the zone id or anything else about it.",
+            "description": "The public preview shown before someone commits to joining. It is deliberately thin: the group's name, who invited, and whether it asks for approval, so an unauthenticated caller holding a link cannot read the zone id.",
             "auth": {
               "type": "noauth"
             }
@@ -337,13 +372,11 @@
                 "exec": [
                   "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
                   "const b = pm.response.json();",
-                  "pm.test('returns the zone name and member count', function () {",
-                  "  pm.expect(b.name).to.eql('Postman guest zone');",
-                  "  pm.expect(b.memberCount).to.be.at.least(1);",
+                  "pm.test('returns the zone name', function () {",
+                  "  pm.expect(b.zoneName).to.eql('Postman guest zone');",
                   "});",
-                  "pm.test('the preview leaks nothing else', function () {",
-                  "  pm.expect(b, 'the zone id must not be exposed here').to.not.have.property('id');",
-                  "  pm.expect(Object.keys(b).sort()).to.eql(['memberCount', 'name']);",
+                  "pm.test('the preview does not expose the zone id to a stranger', function () {",
+                  "  pm.expect(b).to.not.have.property('zoneId');",
                   "});"
                 ]
               }
@@ -1035,7 +1068,9 @@
                   "pm.test('status is 201', function () { pm.response.to.have.status(201); });",
                   "const b = pm.response.json();",
                   "pm.collectionVariables.set('zoneId', b.data.id);",
-                  "pm.collectionVariables.set('joinCode', b.data.joinCode);",
+                  "pm.test('the zone has no join code', function () {",
+                  "  pm.expect(b.data).to.not.have.property('joinCode');",
+                  "});",
                   "pm.test('the caller owns the new zone', function () {",
                   "  pm.expect(b.data.ownerUserId).to.eql(pm.collectionVariables.get('userId'));",
                   "});",
@@ -1274,60 +1309,16 @@
           ]
         },
         {
-          "name": "Regenerate the join code",
+          "name": "Make an invite link",
           "request": {
-            "method": "POST",
+            "method": "PUT",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/v1/zones/{{zoneId}}/regenerate-code",
+              "raw": "{{baseUrl}}/v1/zones/{{zoneId}}/invite-links/current",
               "host": ["{{baseUrl}}"],
-              "path": ["v1", "zones", "{{zoneId}}", "regenerate-code"]
+              "path": ["v1", "zones", "{{zoneId}}", "invite-links", "current"]
             },
-            "description": "Invalidates the old code. Asserts the value actually changed."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.collectionVariables.set('previousJoinCode', pm.collectionVariables.get('joinCode'));"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status is 201', function () { pm.response.to.have.status(201); });",
-                  "const b = pm.response.json();",
-                  "const code = b.joinCode || (b.data && b.data.joinCode);",
-                  "pm.test('a new join code was issued', function () {",
-                  "  pm.expect(code, 'no joinCode in the response').to.be.a('string').and.not.empty;",
-                  "  pm.expect(code).to.not.eql(pm.collectionVariables.get('joinCode'));",
-                  "});",
-                  "if (code) { pm.collectionVariables.set('joinCode', code); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "The regenerated code resolves",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/v1/zones/by-code/{{joinCode}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["v1", "zones", "by-code", "{{joinCode}}"]
-            },
-            "description": "Uses the code captured from the rotation above. Paired with that request it proves rotation issued a working code rather than being a no-op.",
-            "auth": {
-              "type": "noauth"
-            }
+            "description": "The owner's link that works, made when there is none. A zone has no join code: a link is the only way in."
           },
           "response": [],
           "event": [
@@ -1337,8 +1328,61 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
-                  "pm.test('the new code resolves to the renamed zone', function () {",
-                  "  pm.expect(pm.response.json().name).to.eql('Postman zone renamed');",
+                  "const b = pm.response.json();",
+                  "pm.test('returns a working link with a token', function () {",
+                  "  pm.expect(b.id).to.be.a('string');",
+                  "  pm.expect(b.token).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.collectionVariables.set('inviteLinkId', b.id);",
+                  "pm.collectionVariables.set('inviteToken', b.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Join with the link as a guest",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/zones/join",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "zones", "join"]
+            },
+            "description": "A person with no session opens the link and joins. A guest is minted and is in at once, because the link asks for no approval. The guest's tokens are not kept: the run goes on as the owner.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inviteToken\": \"{{inviteToken}}\",\n  \"username\": \"Postman guest\",\n  \"anonymous\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', function () { pm.response.to.have.status(201); });",
+                  "const b = pm.response.json();",
+                  "pm.test('the guest is in the group', function () {",
+                  "  pm.expect(b.tokens.kind).to.eql('TEMPORARY');",
+                  "  pm.expect(b.data.zoneId).to.eql(pm.collectionVariables.get('zoneId'));",
+                  "  pm.expect(b.data.status).to.eql('APPROVED');",
+                  "  pm.expect(b.data.waitReason).to.eql(null);",
                   "});"
                 ]
               }
@@ -1346,16 +1390,48 @@
           ]
         },
         {
-          "name": "The superseded join code is dead",
+          "name": "Revoke the invite link",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/zones/{{zoneId}}/invite-links/{{inviteLinkId}}/revoke",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "v1",
+                "zones",
+                "{{zoneId}}",
+                "invite-links",
+                "{{inviteLinkId}}",
+                "revoke"
+              ]
+            },
+            "description": "Stops the link. The people who came through it stay in the group."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The revoked link is dead",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/v1/zones/by-code/{{previousJoinCode}}",
+              "raw": "{{baseUrl}}/v1/invite-links/{{inviteToken}}",
               "host": ["{{baseUrl}}"],
-              "path": ["v1", "zones", "by-code", "{{previousJoinCode}}"]
+              "path": ["v1", "invite-links", "{{inviteToken}}"]
             },
-            "description": "The code from before the rotation must stop working, otherwise regenerating it would not actually revoke anyone's access.",
+            "description": "A revoked link must stop working, otherwise revoking it would not actually stop anyone joining.",
             "auth": {
               "type": "noauth"
             }
@@ -1382,7 +1458,7 @@
           ]
         }
       ],
-      "description": "Zone lifecycle for an owner: create, read, rename, members, join-code rotation."
+      "description": "Zone lifecycle for an owner: create, read, rename, members, an invite link made, used and revoked."
     },
     {
       "name": "05 · Lists & lines",
@@ -3044,16 +3120,16 @@
           ]
         },
         {
-          "name": "An unknown join code is 404",
+          "name": "An unknown invite link is 404",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/v1/zones/by-code/ZZZZZZ",
+              "raw": "{{baseUrl}}/v1/invite-links/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
               "host": ["{{baseUrl}}"],
-              "path": ["v1", "zones", "by-code", "ZZZZZZ"]
+              "path": ["v1", "invite-links", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
             },
-            "description": "The contract folds 'never existed' and 'no longer active' into the same 404, so the code cannot be used to probe which zones exist.",
+            "description": "The contract folds 'never existed' and 'no longer works' into the same 404, so a token cannot be used to probe which groups exist.",
             "auth": {
               "type": "noauth"
             }

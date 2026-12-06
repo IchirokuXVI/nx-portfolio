@@ -132,11 +132,6 @@ export class CoreAdminController {
     return this.zones.remove(req);
   }
 
-  @MessagePattern(ADMIN_ZONE_PATTERNS.regenerateJoinCode)
-  regenerateJoinCode(@Payload() req: AdminZoneIdRequest): Promise<ZoneView> {
-    return this.zones.regenerateJoinCode(req);
-  }
-
   /** The history of a zone's invite links (plan 0287, section 12). */
   @MessagePattern(ADMIN_ZONE_PATTERNS.inviteLinkHistory)
   inviteLinkHistory(

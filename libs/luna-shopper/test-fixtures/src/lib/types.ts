@@ -67,10 +67,29 @@ export interface SeedZone {
   id: string;
   name: string;
   config: Record<string, unknown>;
-  joinCode: string;
   status: ZoneStatus;
   ownerUserId: string | null;
   markedForDeletionAt: Date | null;
+}
+
+/**
+ * One invite link of a group (backend plan 0287), the only way into a group
+ * since backend plan 0289. The defaults of {@link makeInviteLink} make a link
+ * that works: no end, no limit, not revoked.
+ */
+export interface SeedInviteLink {
+  id: string;
+  zoneId: string;
+  token: string;
+  createdByUserId: string;
+  createdByUsername: string;
+  ttlSeconds: number | null;
+  expiresAt: Date | null;
+  maxUses: number | null;
+  useCount: number;
+  requiresApproval: boolean;
+  revokedAt: Date | null;
+  revokedByUserId: string | null;
 }
 
 export interface SeedMembership {
@@ -180,6 +199,8 @@ export interface SeedAppState {
 export interface CoreSeed {
   zones: SeedZone[];
   memberships: SeedMembership[];
+  /** One working link for each group, so the seeded world can be joined. */
+  inviteLinks: SeedInviteLink[];
   lists: SeedList[];
   listAccess: SeedListAccess[];
   lines: SeedLine[];

@@ -112,7 +112,6 @@ describeIntegration('what every write records (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Changes',
-        joinCode: `CHG${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.owner,
         config: {},
