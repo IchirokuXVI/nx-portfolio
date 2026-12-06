@@ -63,6 +63,15 @@ export type RealtimeEvent =
   | { readonly type: 'zone.deleted'; readonly zoneId: string }
   | {
       /**
+       * A link of the group, or one of its uses, changed (backend `0287`, point 11).
+       * Sent to the staff room only, and it carries no token: an open invite sheet
+       * reads its link and the history again (velista `0215`).
+       */
+      readonly type: 'zone.inviteLinksChanged';
+      readonly zoneId: string;
+    }
+  | {
+      /**
        * The counts changed (backend plan 0017, section 9).
        *
        * Deliberately **not** the whole `ZoneCounts`: `listCount` is filtered per
@@ -389,6 +398,7 @@ export const REALTIME_EVENT_NAMES = [
   'zone.updated',
   'zone.deleted',
   'zone.countsUpdated',
+  'zone.inviteLinksChanged',
   'zone.markedForDeletion',
   'zone.ownershipChanged',
   'member.joined',

@@ -1,6 +1,7 @@
 export * from './lib/create-list-sheet/create-list-sheet';
 export * from './lib/group-page/group-page';
 export * from './lib/group-settings-sheet/group-settings-sheet';
+export * from './lib/invite-sheet/invite-sheet';
 export * from './lib/member-action-sheet/member-action-sheet';
 export * from './lib/member-actions';
 export * from './lib/member-list-refresh';

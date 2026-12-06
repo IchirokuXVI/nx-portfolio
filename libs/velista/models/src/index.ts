@@ -29,6 +29,7 @@ export * from './lib/domain';
 export * from './lib/due-lines';
 export * from './lib/enums';
 export * from './lib/home-view';
+export * from './lib/invite-link';
 export * from './lib/join-code';
 export * from './lib/limits';
 export * from './lib/line-amount';

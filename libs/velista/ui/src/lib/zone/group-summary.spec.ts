@@ -19,7 +19,6 @@ function group(overrides: Partial<GroupHeaderVm> = {}): GroupHeaderVm {
     role: 'OWNER',
     memberCount: 5,
     online: [],
-    joinCode: 'HK7M2QPD',
     isStaff: true,
     isOwner: true,
     pendingRequestCount: 0,

@@ -528,11 +528,39 @@ describe('AppShellRoutes', () => {
       );
     });
 
-    it('offers the new list sheet and the settings sheet over the group', () => {
+    it('offers the new list sheet, the settings sheet and the invite sheet over the group', () => {
       expect(routeAt(groupPath)?.children?.map((route) => route.path)).toEqual([
         'sheet/lists/new',
         'sheet/settings',
+        'sheet/invite',
       ]);
+    });
+
+    it('addresses the invite sheet three ways, behind the staff guard (velista 0215)', () => {
+      // The link, the code to scan and the history: one sheet, so a move between
+      // them keeps the panel up, and one guard on it covers all three addresses.
+      const children = routeAt(groupPath)?.children ?? [];
+      const invite = children.find((route) => route.path === 'sheet/invite');
+      const settings = children.find(
+        (route) => route.path === 'sheet/settings'
+      );
+
+      expect(invite?.canActivate).toEqual(settings?.canActivate);
+      expect(invite?.canDeactivate).toEqual([sheetFallGuard]);
+      expect(
+        invite?.children?.map((pane) => [pane.path, pane.data?.['invitePane']])
+      ).toEqual([
+        ['', 'link'],
+        ['qr', 'qr'],
+        ['history', 'history'],
+      ]);
+      for (const pane of invite?.children ?? []) {
+        // Panes carry no guard of their own: the parent's covers them, and a pane
+        // that could be left with a fall would drop the panel between two panes.
+        expect(pane.canActivate).toBeUndefined();
+        expect(pane.canDeactivate).toBeUndefined();
+        expect(pane.children).toEqual([]);
+      }
     });
 
     it('guards the new list sheet as a member and settings as staff', () => {
@@ -1523,7 +1551,10 @@ describe('the sheets and their exit animation', () => {
     // `0200` added the detailed view of a row's lists, over both baskets: two more.
     //
     // `0212` added a row's comments, over both baskets: two more.
-    expect(sheets).toHaveLength(77);
+    //
+    // `0215` added the invite sheet over the group page: one. Its code to scan and
+    // its history are panes of that sheet, not sheets of their own.
+    expect(sheets).toHaveLength(78);
   });
 
   it('holds the navigation off every sheet until the panel has fallen', () => {
@@ -1557,8 +1588,14 @@ describe('the sheets and their exit animation', () => {
     // The other direction of the same rule, and the one that keeps the namespace
     // partition real: if a page ever took a `sheet` segment, a sheet over it could
     // collide with a sheet over its parent again.
+    //
+    // A pane of a sheet is the one route below the marker with no guard of its own:
+    // the invite sheet's code to scan and history (velista 0215) are addresses of
+    // that sheet, and its guard is what lets the panel fall when it is left.
+    const panes = new Set(sheets.flatMap(({ route }) => route.children ?? []));
     const pretenders = all
       .filter(({ route }) => (route.canDeactivate ?? []).length === 0)
+      .filter(({ route }) => !panes.has(route))
       .filter(({ path }) => path.split('/').includes(SHEET_SEGMENT))
       .map(({ path }) => path);
 

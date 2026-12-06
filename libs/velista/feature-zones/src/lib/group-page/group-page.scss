@@ -62,3 +62,19 @@
 .primary {
   @include zone-page.primary-action;
 }
+
+// "Invite people", where the invite card was (velista `0215`). The quiet action of
+// "New list", the width of the column, with the glyph of adding a person.
+.invite {
+  @include zone-page.quiet-action;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-3);
+  inline-size: 100%;
+}
+
+.invite-glyph {
+  font-size: var(--app-icon-md);
+}

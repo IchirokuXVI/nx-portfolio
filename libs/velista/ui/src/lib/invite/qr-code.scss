@@ -1,0 +1,27 @@
+:host {
+  display: flex;
+  justify-content: center;
+}
+
+// White in Day and in Night: a camera reads dark modules on a light ground. The
+// hairline keeps the tile's edge on Day's near white sheet.
+.tile {
+  inline-size: var(--app-qr-tile-size);
+  max-inline-size: 100%;
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  padding: var(--app-space-2);
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--app-card-radius);
+  background: var(--app-qr-tile-bg);
+}
+
+.code {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.modules {
+  fill: var(--app-qr-module);
+}

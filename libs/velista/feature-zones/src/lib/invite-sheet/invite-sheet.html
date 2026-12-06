@@ -1,0 +1,220 @@
+@if (revoking(); as target) {
+  <!--
+    Revoke covers the history rather than replacing it, so "Keep it" puts the person
+    back on the row they pressed (frame 12). It says what stops and who stays: a
+    revoke never removes anybody.
+  -->
+  <lib-confirm-sheet
+    (confirm)="revoke()"
+    (dismiss)="keepLink()"
+    [body]="
+      ('invite.revoke.body' | rokuT) +
+      (staying() ? ' ' + ('invite.revoke.stays' | rokuT: staying()!) : '')
+    "
+    [busy]="revokeBusy()"
+    [cancelLabel]="'invite.revoke.keep' | rokuT"
+    [confirmLabel]="'invite.revoke.action' | rokuT"
+    [destructive]="true"
+    [errorKey]="revokeErrorKey()"
+    [title]="'invite.revoke.title' | rokuT"
+    titleId="invite-revoke-title"
+  />
+} @else {
+  <lib-sheet-shell
+    (dismiss)="close()"
+    [hasFooter]="true"
+    #shell
+    labelledBy="invite-title"
+  >
+    @switch (pane()) {
+      @case ('link') {
+        <!--
+          The title, then the history as a small text action, then the code to scan.
+          A long title wraps and the two controls keep their place.
+        -->
+        <div class="head">
+          <h2 class="title" id="invite-title">
+            {{ 'invite.link.title' | rokuT: { name: groupName() } }}
+          </h2>
+          <button (click)="openHistory()" class="history-action" type="button">
+            {{ 'invite.link.history' | rokuT }}
+          </button>
+          <button
+            (click)="openQr()"
+            [attr.aria-label]="'invite.link.showQr' | rokuT"
+            class="icon-button edge"
+            type="button"
+          >
+            <lib-qr-code-icon class="glyph" />
+          </button>
+        </div>
+
+        @if (link(); as current) {
+          <p class="body">{{ bodyKey() | rokuT }}</p>
+
+          <!-- The link in a field with its copy, as the basket share sheet draws its own. -->
+          <div class="link-field">
+            <span class="url" data-testid="invite-url">{{ shownUrl() }}</span>
+            <button
+              (click)="copy()"
+              [attr.aria-label]="'invite.link.copy' | rokuT"
+              class="icon-button"
+              type="button"
+            >
+              <lib-copy-icon class="glyph-sm" />
+            </button>
+          </div>
+
+          <!-- The one solid button. -->
+          <button (click)="send()" class="primary" type="button">
+            <lib-share-ios-icon class="glyph-sm" />
+            {{ 'invite.link.send' | rokuT }}
+          </button>
+
+          @if (worksUntil(); as until) {
+            <p class="until">{{ until.key | rokuT: until.args }}</p>
+          }
+
+          <!--
+            The one thing on the sheet that opens and closes. Closed, a link that is
+            not the usual one says what differs under the title, in the attention
+            colour; open, the selects say it themselves.
+          -->
+          <button
+            (click)="toggleOptions()"
+            [attr.aria-expanded]="optionsOpen()"
+            [class.open]="optionsOpen()"
+            aria-controls="invite-options"
+            class="options-toggle"
+            type="button"
+          >
+            <span class="options-label">{{
+              'invite.options.title' | rokuT
+            }}</span>
+            <lib-chevron-down-icon class="options-chevron" />
+            @if (differs().length > 0) {
+              <span class="differs">
+                @for (part of differs(); track $index) {
+                  @if (!$first) {
+                    <span>, </span>
+                  }
+                  <span>{{ part.key | rokuT: part.args }}</span>
+                }
+              </span>
+            }
+          </button>
+
+          @if (optionsOpen() && shownOptions(); as options) {
+            <lib-invite-options
+              (changed)="changeOption($event)"
+              (makeNew)="makeNew()"
+              [busy]="saving()"
+              [errorKey]="optionsErrorKey()"
+              [options]="options"
+              id="invite-options"
+            />
+          }
+
+          <p aria-live="polite" class="visually-hidden">
+            @if (copied()) {
+              {{ 'invite.link.copied' | rokuT }}
+            }
+          </p>
+        } @else if (linkState() === 'failed') {
+          <p class="body">{{ 'invite.link.failed' | rokuT }}</p>
+          <button (click)="retryLink()" class="primary" type="button">
+            {{ 'invite.retry' | rokuT }}
+          </button>
+        } @else {
+          <p aria-live="polite" class="checking" role="status">
+            {{ 'invite.link.loading' | rokuT }}
+          </p>
+        }
+      }
+
+      @case ('qr') {
+        <div class="head sub">
+          <button
+            (click)="backToLink()"
+            [attr.aria-label]="'invite.backToLink' | rokuT"
+            class="icon-button back"
+            type="button"
+          >
+            <lib-chevron-left-icon class="glyph" />
+          </button>
+          <h2 class="title" id="invite-title">
+            {{ 'invite.qr.title' | rokuT: { name: groupName() } }}
+          </h2>
+        </div>
+
+        @if (link(); as current) {
+          <p class="body">
+            {{ 'invite.qr.body' | rokuT }}
+            @if (current.requiresApproval) {
+              {{ 'invite.qr.approval' | rokuT }}
+            }
+          </p>
+
+          <!-- The same address "Send the link" shares, on a white tile in both themes. -->
+          <lib-qr-code
+            [label]="'invite.qr.label' | rokuT: { name: groupName() }"
+            [text]="url()"
+            class="qr"
+          />
+
+          @if (worksUntil(); as until) {
+            <p class="until center">{{ until.key | rokuT: until.args }}</p>
+          }
+        } @else if (linkState() === 'failed') {
+          <p class="body">{{ 'invite.link.failed' | rokuT }}</p>
+          <button (click)="retryLink()" class="primary" type="button">
+            {{ 'invite.retry' | rokuT }}
+          </button>
+        } @else {
+          <p aria-live="polite" class="checking" role="status">
+            {{ 'invite.link.loading' | rokuT }}
+          </p>
+        }
+      }
+
+      @case ('history') {
+        <div class="head sub">
+          <button
+            (click)="backToLink()"
+            [attr.aria-label]="'invite.backToLink' | rokuT"
+            class="icon-button back"
+            type="button"
+          >
+            <lib-chevron-left-icon class="glyph" />
+          </button>
+          <h2 class="title" id="invite-title">
+            {{ 'invite.history.title' | rokuT }}
+          </h2>
+        </div>
+
+        @if (history(); as links) {
+          <lib-invite-history
+            (revoke)="askRevoke($event)"
+            [history]="links"
+            [locale]="locale()"
+          />
+        } @else if (historyState() === 'failed') {
+          <p class="body">{{ 'invite.history.failed' | rokuT }}</p>
+          <button (click)="retryHistory()" class="primary" type="button">
+            {{ 'invite.retry' | rokuT }}
+          </button>
+        } @else {
+          <p aria-live="polite" class="checking" role="status">
+            {{ 'invite.history.loading' | rokuT }}
+          </p>
+        }
+      }
+    }
+
+    <div class="footer" sheetFooter>
+      <button (click)="shell.requestDismiss()" class="quiet" type="button">
+        {{ 'invite.close' | rokuT }}
+      </button>
+    </div>
+  </lib-sheet-shell>
+}

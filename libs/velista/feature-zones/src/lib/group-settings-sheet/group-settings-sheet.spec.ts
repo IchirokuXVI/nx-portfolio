@@ -7,7 +7,6 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   fakeZoneStore,
-  GatewayError,
   provideFakeZoneStore,
   type FakeZoneStore,
 } from '@portfolio/velista/data-access';
@@ -20,10 +19,8 @@ import { of } from 'rxjs';
 import { GroupSettingsSheet } from './group-settings-sheet';
 
 /**
- * Plan 0011 section 3: minting a new code is the **end** of a task, not a step in one.
- *
- * It used to drop the confirm and leave the settings sheet showing the name field, so
- * the new code was two layers behind the person who had just asked for it.
+ * The group's settings: rename and delete. The join code and its "Make a new join
+ * code" left this sheet with velista `0215`.
  */
 const ZONE_ID = '8f14e45f-ceea-4e2c-9e0b-9c1a6a3f2b71';
 
@@ -98,42 +95,16 @@ describe('GroupSettingsSheet', () => {
     expect(document.activeElement?.tagName).not.toBe('INPUT');
   });
 
-  describe('minting a new join code', () => {
-    it('closes both sheets, so the group page is what is left on screen', async () => {
-      const { fixture, sheets } = await render();
+  it('shows no join code and no way to make a new one (velista 0215)', async () => {
+    const { fixture } = await render();
+    const host = fixture.nativeElement as HTMLElement;
 
-      await fixture.componentInstance.regenerate();
-
-      expect(sheets.dismiss).toHaveBeenCalledWith(
-        `/velista/en/zones/${ZONE_ID}`
-      );
-    });
-
-    it('records the change, so the invite card can say the code is new', async () => {
-      const { fixture, zones } = await render();
-
-      await fixture.componentInstance.regenerate();
-
-      expect(zones.lastCodeChange()).toBe(ZONE_ID);
-    });
-
-    it('keeps the confirm open and says why when it fails', async () => {
-      const { fixture, sheets } = await render(() => ({
-        state: 'failed',
-        error: new GatewayError({
-          code: 'forbidden',
-          status: 403,
-          correlationId: 'ref-1',
-        }),
-      }));
-
-      fixture.componentInstance.pending.set('regenerate');
-      await fixture.componentInstance.regenerate();
-      fixture.detectChanges();
-
-      expect(sheets.dismiss).not.toHaveBeenCalled();
-      expect(fixture.componentInstance.pending()).toBe('regenerate');
-      expect(fixture.componentInstance.errorKey()).not.toBeNull();
-    });
+    expect(host.textContent).not.toContain('zone.settings.regenerate');
+    expect(host.textContent).not.toContain('HK7M2QPD');
+    expect(
+      Array.from(host.querySelectorAll('.panel button')).map((button) =>
+        button.textContent?.trim()
+      )
+    ).toEqual(['zone.settings.save', 'zone.settings.delete', 'entry.cancel']);
   });
 });

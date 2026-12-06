@@ -2,18 +2,7 @@
   A confirm covers the settings sheet rather than replacing it, so cancelling puts the
   person back exactly where they were rather than on the group page.
 -->
-@if (pending() === 'regenerate') {
-  <lib-confirm-sheet
-    (confirm)="regenerate()"
-    (dismiss)="cancelPending()"
-    [body]="'zone.confirm.regenerate.body' | rokuT"
-    [busy]="busy()"
-    [confirmLabel]="'zone.confirm.regenerate.action' | rokuT"
-    [errorKey]="errorKey()"
-    [title]="'zone.confirm.regenerate.title' | rokuT"
-    titleId="confirm-regenerate-title"
-  />
-} @else if (pending() === 'delete') {
+@if (pending() === 'delete') {
   <!--
     The one place in the app that asks for something to be typed. `confirmWith` is
     what turns an ordinary destructive confirm into one, and it is a mode on the
@@ -72,15 +61,6 @@
         <lib-spinner-icon class="spinning" />
       }
       <span>{{ 'zone.settings.save' | rokuT }}</span>
-    </button>
-
-    <button
-      (click)="pending.set('regenerate')"
-      [disabled]="busy()"
-      class="secondary"
-      type="button"
-    >
-      {{ 'zone.settings.regenerate' | rokuT }}
     </button>
 
     <!--

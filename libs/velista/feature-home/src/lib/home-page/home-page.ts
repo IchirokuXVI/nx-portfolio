@@ -32,7 +32,6 @@ import {
 import { BASKET_PATHS } from '@portfolio/velista/feature-shopping-lists';
 import {
   APP_BASE_PATH,
-  APP_STANDALONE_ORIGIN,
   displayNames,
   formatGeneratedDate,
   isSameDay,
@@ -41,10 +40,7 @@ import {
   type PresenceUser,
 } from '@portfolio/velista/models';
 import {
-  APP_RUNTIME,
   BrowserFacade,
-  SHARE_TARGET,
-  shareUrl,
   sheetSegments,
   TourAnchor,
 } from '@portfolio/velista/platform';
@@ -56,7 +52,7 @@ import {
   EmptyState,
   ErrorState,
   GuestUpgradeBanner,
-  InviteCard,
+  MemberAddIcon,
   PageHeader,
   PageHeaderAction,
   ShoppingListCard,
@@ -98,7 +94,7 @@ import { selectHomeState } from './select-home-state';
     EmptyState,
     ErrorState,
     GuestUpgradeBanner,
-    InviteCard,
+    MemberAddIcon,
     PageHeader,
     PageHeaderAction,
     ShoppingListCard,
@@ -130,9 +126,6 @@ export class HomePage {
   private readonly _accountNotice = inject(AccountNotice);
   private readonly _auth = inject<AuthServiceI>(AUTH_SERVICE);
   private readonly _browser = inject(BrowserFacade);
-  private readonly _share = inject(SHARE_TARGET);
-  private readonly _standaloneOrigin = inject(APP_STANDALONE_ORIGIN);
-  private readonly _runtime = inject(APP_RUNTIME);
   private readonly _router = inject(Router);
   private readonly _route = inject(ActivatedRoute);
   private readonly _basePath = inject(APP_BASE_PATH);
@@ -393,17 +386,6 @@ export class HomePage {
   readonly resendState = signal<ResendState>('ready');
   readonly resendWaitSeconds = signal<number | null>(null);
 
-  /** Set for a moment after the invite code is copied, which swaps the label. */
-  readonly codeCopied = signal(false);
-
-  /**
-   * Whether the invite card offers sharing.
-   *
-   * The Web Share API is a phone's, and a button that opens nothing is worse than one
-   * that is absent. Asked of `SHARE_TARGET`, so a native shell answers with its own.
-   */
-  readonly canShare = this._share.canShare();
-
   constructor() {
     void this._zoneStore.load();
 
@@ -507,64 +489,15 @@ export class HomePage {
   }
 
   /**
-   * Copy the join code.
-   *
-   * Best effort, exactly as the support reference is: the Clipboard API needs a secure
-   * context and a user gesture and rejects rather than throwing where it is missing.
-   * The label only changes when the write actually succeeded, so the confirmation is
-   * never a claim the browser did not back up.
+   * The invite sheet of the group just created (velista `0215`), in place of the card
+   * that held its code. Over the group's own page, where the sheet lives: closing it
+   * comes back here.
    */
-  copyCode(code: string): void {
-    void this._browser.window?.navigator.clipboard
-      ?.writeText(code)
-      .then(() => this.codeCopied.set(true))
-      .catch(() => undefined);
-  }
-
-  /**
-   * Share the invite link.
-   *
-   * The URL is built here rather than by the card, because it is an absolute address
-   * of this app on this origin, which is a fact about where the app is deployed and
-   * not about how an invite looks. Falls back to copying when the share sheet is
-   * unavailable or refuses, which is what makes the button safe to offer at all
-   * (plan 0008, section 9). A person who dismissed the sheet is left alone.
-   *
-   * **`shareUrl` and not a relative navigation, because the link carries no locale.**
-   * It used to be `createUrlTree(['..', 'join', code])`, which is this session's own
-   * URL made absolute and therefore states this session's language. The person the
-   * invite is for is the one reader whose language this app cannot know, so the slot
-   * is left empty and `localeGuard` fills it with theirs on arrival. Sending a group
-   * invite in Spanish to somebody who reads English is the whole of the defect.
-   */
-  shareCode(code: string): void {
-    // Inside a native shell the document's origin is the WebView's, which nobody else
-    // can open, so the app's own origin is named, and it has no mount (velista `0166`).
-    // Everywhere else the document's origin and mount: the standalone origin is the
-    // production host on staging and absent on a slot, and under the portfolio mount it
-    // would build `velista.app/velista/join`, which is not a page.
-    const url =
-      this._runtime === 'native' && this._standaloneOrigin
-        ? shareUrl(this._standaloneOrigin, '', 'join', code)
-        : shareUrl(
-            this._browser.location?.origin ?? '',
-            this._basePath,
-            'join',
-            code
-          );
-
-    // The no share case copies synchronously, before anything is awaited, because
-    // the clipboard needs the same gesture the share sheet does.
-    if (!this.canShare) {
-      this.copyCode(url);
-      return;
-    }
-
-    void this._share.share({ url }).then((outcome) => {
-      if (outcome === 'unavailable') {
-        this.copyCode(url);
-      }
-    });
+  inviteTo(zoneId: string): void {
+    void this._router.navigate(
+      ['..', 'zones', zoneId, ...sheetSegments('invite')],
+      { relativeTo: this._route }
+    );
   }
 
   retry(): void {
@@ -618,7 +551,7 @@ export class HomePage {
    * `['..', 'auth', 'upgrade']` because this page's own path is `home`, so the
    * credential screens are its **siblings** rather than its children. The two entry
    * sheets are children and use a bare relative path; this one climbs out first, the
-   * same way `shareCode` builds the invite link. Neither the locale nor the mount is
+   * same way `inviteTo` reaches the invite sheet. Neither the locale nor the mount is
    * written down either way (extraction contract, item 5).
    */
   secureAccount(): void {

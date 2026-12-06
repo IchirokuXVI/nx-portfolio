@@ -127,3 +127,34 @@
   font-size: var(--app-text-base);
   font-weight: 500;
 }
+
+// "Invite people to {group}", right after a group is created (velista `0215`), in
+// place of the card that held its code. One button in the voice of the empty state's
+// second action: no fill and no tint, a strong hairline, the width of the column.
+.invite {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-3);
+  inline-size: 100%;
+  min-block-size: var(--app-button-height);
+  padding: 0 var(--app-space-4);
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-button-radius);
+  background: transparent;
+  color: var(--app-text-primary);
+  font: inherit;
+  font-size: var(--app-text-base);
+  font-weight: 500;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: var(--app-focus-ring-offset);
+  }
+}
+
+.invite-glyph {
+  flex: none;
+  font-size: var(--app-icon-md);
+}

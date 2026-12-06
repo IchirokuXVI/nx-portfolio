@@ -161,7 +161,6 @@ function toHeader(
     // same choice for the same reason: they are standing outside the group rather than
     // looking into it, and who is in there is not theirs to read yet.
     online: zone.myStatus === 'APPROVED' ? online : [],
-    joinCode: zone.joinCode,
     // **Rule G2.** Both of these come from `myRole` and from nothing else. The
     // count below is kept separately and decides only whether a number is drawn,
     // because the two update from different events and a stale count would leave a

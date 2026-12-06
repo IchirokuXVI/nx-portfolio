@@ -1,0 +1,242 @@
+@use '../sheet-form' as form;
+
+// The invite sheet (velista `0215`). Drawn from the mock's frames 1 to 12, in the
+// app's tokens. Nothing here is a tinted container: the one bordered box is the link
+// itself, as the basket share sheet draws its address.
+
+// The title row: the title takes what is left and wraps; the history action and the
+// code to scan keep their place beside it.
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  min-block-size: var(--app-touch-target);
+  margin-block-end: var(--app-space-3);
+
+  &.sub {
+    margin-inline-start: calc(-1 * var(--app-space-3));
+  }
+}
+
+.title {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  font-family: var(--app-font-display);
+  font-weight: 400;
+  font-size: var(--app-text-xl);
+  line-height: var(--app-leading-heading);
+  color: var(--app-text-primary);
+  overflow-wrap: anywhere;
+}
+
+// The way to the history: small text in the title row, in the quiet action colour.
+.history-action {
+  flex: none;
+  min-block-size: var(--app-touch-target);
+  padding: 0 var(--app-space-2);
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--app-action-quiet-fg);
+  white-space: nowrap;
+  cursor: pointer;
+
+  @include form.focus-ring;
+}
+
+.icon-button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--app-touch-target);
+  block-size: var(--app-touch-target);
+  padding: 0;
+  border: none;
+  border-radius: var(--app-button-radius);
+  background: transparent;
+  color: var(--app-text-primary);
+  cursor: pointer;
+
+  // The code to scan sits on the sheet's edge, so its glyph lines up with the text
+  // column rather than with the middle of its target.
+  &.edge {
+    margin-inline-end: calc(-1 * var(--app-space-3));
+  }
+
+  @include form.focus-ring;
+}
+
+.glyph {
+  font-size: var(--app-icon-md);
+}
+
+.glyph-sm {
+  font-size: var(--app-icon-sm);
+}
+
+.body {
+  margin: 0 0 var(--app-space-4);
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+  text-wrap: pretty;
+}
+
+// The link, in a field with its copy, as the basket share sheet draws an address.
+.link-field {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--app-button-height);
+  box-sizing: border-box;
+  padding-inline: var(--app-space-4) var(--app-space-2);
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--app-field-radius);
+  background: var(--app-surface-sunken);
+}
+
+.url {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  font-family: var(--app-font-mono);
+  font-size: var(--app-text-sm);
+  color: var(--app-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-3);
+  inline-size: 100%;
+  min-block-size: var(--app-button-height);
+  margin-block-start: var(--app-space-3);
+  padding: var(--app-space-3) var(--app-space-4);
+  border: none;
+  border-radius: var(--app-button-radius);
+  background: var(--app-action-bg);
+  color: var(--app-action-fg);
+  font: inherit;
+  font-size: var(--app-text-base);
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--app-action-bg-hover);
+  }
+
+  &:active {
+    background: var(--app-action-bg-pressed);
+  }
+
+  @include form.focus-ring;
+}
+
+.until {
+  margin: var(--app-space-3) 0 var(--app-space-2);
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+
+  &.center {
+    text-align: center;
+  }
+}
+
+// The sheet's one disclosure. What differs from the usual link sits on its own line
+// under the label, in the attention colour, while it is closed.
+.options-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--app-space-3);
+  inline-size: 100%;
+  min-block-size: calc(var(--app-button-height) + var(--app-space-2));
+  box-sizing: border-box;
+  padding: var(--app-space-3) 0;
+  border: none;
+  border-block-start: 1px solid var(--app-border-subtle);
+  background: transparent;
+  font: inherit;
+  font-size: var(--app-text-base);
+  color: var(--app-text-primary);
+  text-align: start;
+  cursor: pointer;
+
+  @include form.focus-ring;
+}
+
+.options-label {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.options-chevron {
+  flex: none;
+  font-size: var(--app-icon-sm);
+  color: var(--app-text-secondary);
+  transition: transform var(--app-motion-fast) var(--app-motion-ease);
+}
+
+.options-toggle.open .options-chevron {
+  transform: rotate(180deg);
+}
+
+.differs {
+  flex-basis: 100%;
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-status-attention-fg);
+}
+
+.qr {
+  margin: var(--app-space-2) 0 var(--app-space-4);
+}
+
+.checking {
+  margin: var(--app-space-4) 0;
+  font-size: var(--app-text-sm);
+  color: var(--app-text-muted);
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  padding-block-start: var(--app-space-2);
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  min-block-size: var(--app-touch-target);
+  padding: var(--app-space-2);
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--app-text-sm);
+  color: var(--app-text-muted);
+  cursor: pointer;
+
+  @include form.focus-ring;
+}
+
+// Visually hidden, never `display: none`: a region that is not drawn is not read
+// either. Written here because the class is not global.
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

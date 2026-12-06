@@ -72,6 +72,12 @@ export class ConfirmSheet {
 
   readonly busy = input(false);
 
+  /**
+   * The label of the way out, when "Cancel" is not the word: the invite sheet's revoke
+   * says "Keep it" (velista `0215`). Null keeps "Cancel".
+   */
+  readonly cancelLabel = input<string | null>(null);
+
   readonly confirm = output<void>();
   readonly dismiss = output<void>();
 
