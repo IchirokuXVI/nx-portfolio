@@ -22,6 +22,10 @@ import {
 } from './app/config/app-config';
 import { gatewaySwaggerOptions } from './app/docs';
 import { bodyParserProblems, jsonBodyParsers } from './app/harvest/import-body';
+import {
+  INVITE_LINK_PREVIEW_MOUNT,
+  withholdInviteTokenFromLogs,
+} from './app/zones/invite-link.controller';
 
 /**
  * Public HTTP entry point. The platform conventions (plan 0004) supply request
@@ -64,6 +68,11 @@ async function bootstrap() {
       exposedHeaders: [MIN_CLIENT_VERSION_HEADER],
     });
   }
+
+  // The token of an invite link is in the path of its preview and never reaches
+  // a log line (backend plan 0288). Mounted here, ahead of the module
+  // middleware that writes the request lines, so the mark is there first.
+  app.use(INVITE_LINK_PREVIEW_MOUNT, withholdInviteTokenFromLogs);
 
   // pino logging, correlation middleware, URI versioning and shutdown hooks.
   // Before the parsers, so a body refused by one still carries the correlation

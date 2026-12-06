@@ -1,4 +1,7 @@
-import { ADMIN_NAME_SEED } from '@portfolio/luna-shopper-admin/data-access';
+import {
+  ADMIN_NAME_SEED,
+  type ZoneInviteLink,
+} from '@portfolio/luna-shopper-admin/data-access';
 import type { Wire } from '@portfolio/luna-shopper-admin/models';
 
 /**
@@ -36,9 +39,23 @@ const ALLOTMENT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 /** A user, as both the listing and the detail read describe one. */
 export type UserRow = Wire.AdminUsersAdminUserDetailView;
 
-/** A zone row, carrying everything the detail read adds to the listing. */
-export type ZoneRow = Wire.AdminCoreAdminZoneRowView &
-  Wire.AdminCoreAdminZoneDetailView;
+/**
+ * A zone row, carrying everything the detail read adds to the listing.
+ *
+ * Less the join code, which the gateway still answers until backend plan 0289
+ * takes it away and which the back office no longer reads (admin plan 0076).
+ * The invite links of a zone are a read of their own.
+ */
+export type ZoneRow = Omit<
+  Wire.AdminCoreAdminZoneRowView & Wire.AdminCoreAdminZoneDetailView,
+  'joinCode'
+>;
+
+/**
+ * An invite link as the fixture writes one: without its zone, which the stamp
+ * below writes from the zone that holds it.
+ */
+type InviteLinkSeedInput = Omit<ZoneInviteLink, 'zoneId'>;
 
 export type ListRow = Wire.AdminCoreAdminListDetailView;
 
@@ -70,6 +87,12 @@ export type ListLineRow = Wire.AdminCoreAdminListLineView;
  */
 type ZoneSeedInput = Omit<ZoneRow, 'members'> & {
   readonly members: readonly Omit<MembershipRow, 'zoneId' | 'zoneName'>[];
+  /**
+   * The links the memory directory answers for this zone (admin plan 0076).
+   * The server reads them on a route of their own; in this mode they ride on
+   * the zone's row, where the memory directory finds them.
+   */
+  readonly inviteLinks?: readonly InviteLinkSeedInput[];
 };
 
 /** A list as the fixture writes one, for the same reason. */
@@ -151,7 +174,6 @@ const ZONE_ROWS: readonly ZoneSeedInput[] = [
     markedForDeletionAt: null,
     createdAt: '2026-01-12T19:02:00.000Z',
     updatedAt: '2026-08-28T07:44:00.000Z',
-    joinCode: 'K4TCH2N9',
     config: {},
     members: [
       {
@@ -183,6 +205,70 @@ const ZONE_ROWS: readonly ZoneSeedInput[] = [
       { id: 'l-kitchen-weekly', name: 'Weekly shop', lineCount: 12 },
       { id: 'l-kitchen-party', name: 'Party', lineCount: 4 },
     ],
+    // One link that works, which Marc came through, and one that was
+    // revoked after the guest asked through it. A third ended with nobody
+    // through it, so no list shows it.
+    inviteLinks: [
+      {
+        id: 'il-kitchen-working',
+        token: 'k1tchenW0rk1ngT0kenAbCdEfGhIjKlMn',
+        ttlSeconds: 604800,
+        expiresAt: '2026-12-09T09:00:00.000Z',
+        maxUses: 5,
+        requiresApproval: false,
+        useCount: 1,
+        joinedCount: 1,
+        waitingCount: 0,
+        state: 'WORKING',
+        endedAt: null,
+        createdAt: '2026-12-02T09:00:00.000Z',
+        createdByUsername: 'rosa',
+        createdByMe: false,
+        people: [
+          {
+            username: 'marc',
+            outcome: 'JOINED',
+            joinedAt: '2026-12-02T09:30:00.000Z',
+          },
+        ],
+      },
+      {
+        id: 'il-kitchen-revoked',
+        token: null,
+        ttlSeconds: null,
+        expiresAt: null,
+        maxUses: null,
+        requiresApproval: true,
+        useCount: 1,
+        joinedCount: 0,
+        waitingCount: 1,
+        state: 'REVOKED',
+        endedAt: '2026-09-01T08:00:00.000Z',
+        createdAt: '2026-08-29T18:00:00.000Z',
+        createdByUsername: 'rosa',
+        createdByMe: false,
+        people: [
+          { username: 'guest-4f2a', outcome: 'WAITING', joinedAt: null },
+        ],
+      },
+      {
+        id: 'il-kitchen-unused',
+        token: null,
+        ttlSeconds: 86400,
+        expiresAt: '2026-06-02T10:00:00.000Z',
+        maxUses: null,
+        requiresApproval: false,
+        useCount: 0,
+        joinedCount: 0,
+        waitingCount: 0,
+        state: 'EXPIRED',
+        endedAt: '2026-06-02T10:00:00.000Z',
+        createdAt: '2026-06-01T10:00:00.000Z',
+        createdByUsername: 'rosa',
+        createdByMe: false,
+        people: [],
+      },
+    ],
   },
   // Ownerless, and its owner id resolves to nobody: the account was deleted and
   // the zone outlived it. Both halves of that are what the screen has to draw.
@@ -198,7 +284,6 @@ const ZONE_ROWS: readonly ZoneSeedInput[] = [
     markedForDeletionAt: '2026-08-31T10:00:00.000Z',
     createdAt: '2026-02-01T12:00:00.000Z',
     updatedAt: '2026-08-31T10:00:00.000Z',
-    joinCode: 'ALL0TM3N',
     config: {},
     members: [
       {
@@ -432,6 +517,10 @@ export const ZONE_SEED: readonly ZoneRow[] = ZONE_ROWS.map((zone) => ({
     ...member,
     zoneId: zone.id,
     zoneName: zone.name,
+  })),
+  inviteLinks: (zone.inviteLinks ?? []).map((link) => ({
+    ...link,
+    zoneId: zone.id,
   })),
 }));
 

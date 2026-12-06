@@ -12,6 +12,11 @@ import { throwError, type Observable } from 'rxjs';
 import { getRequestContext } from '../context/request-context';
 import { DEFAULT_LOCALE, type SupportedLocale } from '../localization/locale';
 import { isBodyWithheld, WITHHELD_BODY } from '../logging/withheld-body';
+import {
+  isUrlWithheld,
+  loggedUrl,
+  WITHHELD_PARAMS,
+} from '../logging/withheld-url';
 import { isDomainException, retryAfterSecondsOf } from './domain-exception';
 import { ERROR_CODES, type ErrorCode } from './error-codes';
 import {
@@ -224,8 +229,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           err: exception,
           req: {
             method: req?.method,
-            url: req?.originalUrl ?? req?.url,
-            params: req?.params,
+            // A route whose path is a secret prints its shown form and no
+            // parameters (backend plan 0288).
+            url: loggedUrl(req),
+            params: isUrlWithheld(req) ? WITHHELD_PARAMS : req?.params,
             query: req?.query,
             // A route may mark its bodies as never logged (plan 0164): the
             // point a device reports is one of them.

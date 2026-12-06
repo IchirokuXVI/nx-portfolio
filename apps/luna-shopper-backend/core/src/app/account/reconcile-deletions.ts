@@ -29,6 +29,7 @@ export const CORE_USER_IDS_SQL = `
     UNION SELECT "settledByUserId" FROM "line_settlements"
     UNION SELECT "createdByUserId" FROM "zone_invite_links"
     UNION SELECT "revokedByUserId" FROM "zone_invite_links"
+    UNION SELECT "userId" FROM "zone_invite_link_uses"
     UNION SELECT "ownerUserId" FROM "baskets"
     UNION SELECT "ownerUserId" FROM "zones"
     UNION SELECT "userId" FROM "shopping_profiles"

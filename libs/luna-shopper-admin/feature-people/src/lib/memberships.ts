@@ -157,7 +157,7 @@ export const MEMBERSHIPS = defineResource<Membership>({
 
   caution: ZONE_CAUTION,
 
-  // No create: joining a zone is done with a join code by the person joining.
+  // No create: joining a zone is done with an invite link by the person joining.
   // No delete: removing somebody is kick or ban, and the two are different
   // answers to "can they come back".
   actions: {

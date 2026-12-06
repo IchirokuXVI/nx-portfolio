@@ -429,6 +429,10 @@ export const ERROR_CATALOG: Record<
     en: 'The limit must be more than the number of people who already used this link.',
     es: 'El límite tiene que ser mayor que el número de personas que ya usaron este enlace.',
   },
+  [ERROR_CODES.INVITE_LINK_NOT_FOUND]: {
+    en: 'This invite link no longer works.',
+    es: 'Este enlace de invitación ya no funciona.',
+  },
   [ERROR_CODES.INTERNAL]: {
     en: 'Something went wrong on our side. Please try again.',
     es: 'Algo salió mal de nuestro lado. Inténtalo de nuevo.',

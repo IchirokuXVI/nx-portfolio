@@ -600,7 +600,8 @@ export type JoinBasketDto = {
  * `JoinZoneDto` in the gateway's OpenAPI document.
  */
 export type JoinZoneDto = {
-  joinCode: string;
+  joinCode?: string;
+  inviteToken?: string;
   username?: string;
   acceptedTermsVersion?: string;
   anonymous?: boolean;
@@ -820,6 +821,7 @@ export type ProblemDetails = {
     | 'price_not_refreshable'
     | 'invite_link_not_working'
     | 'invite_link_limit_below_uses'
+    | 'invite_link_not_found'
     | 'internal';
   detail?: string;
   message: string;
@@ -4248,6 +4250,17 @@ export type EnumsInviteLinkUseOutcome =
   | 'LEFT';
 
 /**
+ * `enums.InviteLinkViewer` in the gateway's OpenAPI document.
+ */
+export type EnumsInviteLinkViewer =
+  | 'NONE'
+  | 'MEMBER'
+  | 'WAITING'
+  | 'KICKED'
+  | 'REJECTED'
+  | 'BANNED';
+
+/**
  * `enums.ItemImageSource` in the gateway's OpenAPI document.
  */
 export type EnumsItemImageSource = 'OWNER' | 'CHAIN';
@@ -4267,6 +4280,11 @@ export type EnumsItemSourceMatch =
   | 'MANUAL'
   | 'SHARED_EAN'
   | 'NAME_WORDS_SIZE';
+
+/**
+ * `enums.JoinWaitReason` in the gateway's OpenAPI document.
+ */
+export type EnumsJoinWaitReason = 'LINK' | 'KICKED' | 'REJECTED';
 
 /**
  * `enums.LineApprovalStatus` in the gateway's OpenAPI document.
@@ -6421,6 +6439,42 @@ export type ZoneInviteLinkPersonView = {
 };
 
 /**
+ * `zone.InviteLinkPreviewView` in the gateway's OpenAPI document.
+ */
+export type ZoneInviteLinkPreviewView = {
+  zoneName: string;
+  invitedBy: string;
+  requiresApproval: boolean;
+  viewer: EnumsInviteLinkViewer | null;
+  zoneId?: string;
+};
+
+/**
+ * `zone.JoinedMembershipView` in the gateway's OpenAPI document.
+ */
+export type ZoneJoinedMembershipView = {
+  id: string;
+  zoneId: string;
+  userId: string;
+  username: string;
+  role: EnumsZoneRole;
+  status: EnumsMembershipStatus;
+  createdAt: string;
+  updatedAt: string;
+  waitReason?: EnumsJoinWaitReason | null;
+};
+
+/**
+ * `zone.JoinedMembershipView.WithMaybeToken` in the gateway's OpenAPI document.
+ *
+ * The result, plus the identity minted for the caller. `tokens` is present only when the request arrived without an `Authorization` header: the endpoint created a temporary user to own the operation, and these are the only credentials that will ever be issued for it. An authenticated caller gets `data` alone.
+ */
+export type ZoneJoinedMembershipViewWithMaybeToken = {
+  tokens?: AuthAuthTokens;
+  data: ZoneJoinedMembershipView;
+};
+
+/**
  * `zone.MembershipPage` in the gateway's OpenAPI document.
  *
  * A cursor paginated page. `nextCursor` is null on the last page; otherwise pass it back as the `cursor` query parameter to fetch the next one.
@@ -6442,16 +6496,6 @@ export type ZoneMembershipView = {
   status: EnumsMembershipStatus;
   createdAt: string;
   updatedAt: string;
-};
-
-/**
- * `zone.MembershipView.WithMaybeToken` in the gateway's OpenAPI document.
- *
- * The result, plus the identity minted for the caller. `tokens` is present only when the request arrived without an `Authorization` header: the endpoint created a temporary user to own the operation, and these are the only credentials that will ever be issued for it. An authenticated caller gets `data` alone.
- */
-export type ZoneMembershipViewWithMaybeToken = {
-  tokens?: AuthAuthTokens;
-  data: ZoneMembershipView;
 };
 
 /**

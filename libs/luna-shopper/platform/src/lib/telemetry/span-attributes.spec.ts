@@ -17,6 +17,7 @@ describe('span attributes', () => {
       'accessToken',
       'refreshToken',
       'clientSecret',
+      'parameters',
       'authorization',
       'cookie',
       'set-cookie',

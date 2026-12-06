@@ -172,3 +172,88 @@ export const SWEEP_SQL = `
      LIMIT $1
      FOR UPDATE SKIP LOCKED
   )`;
+
+/**
+ * The link behind a token, locked, for a join (backend plan 0288, section 3).
+ * A link of a zone that is not active is no link. `$1` is the token.
+ *
+ * Under `FOR UPDATE`, a second join that waited on the lock reads the row as
+ * the first one left it, `works` included, so the limit holds under two joins
+ * at once.
+ */
+export const LOCK_LINK_BY_TOKEN_SQL = `
+  SELECT l."id", l."zoneId", l."createdByUserId", l."requiresApproval",
+         ${inviteLinkWorks('l')} AS "works"
+    FROM "zone_invite_links" l
+    JOIN "zones" z ON z."id" = l."zoneId" AND z."status" = 'ACTIVE'
+   WHERE l."token" = $1
+   FOR UPDATE OF l`;
+
+/**
+ * The preview of a token (backend plan 0288, section 1), in one statement
+ * whatever the token is, so a dead link and an invented one cost the same.
+ * `onlyUsedUp` is a link whose one reason to stop working is its limit. `$1`
+ * the token, `$2` the caller or null.
+ */
+export const PREVIEW_SQL = `
+  SELECT l."zoneId", z."name" AS "zoneName",
+         l."createdByUsername", l."requiresApproval",
+         ${inviteLinkWorks('l')} AS "works",
+         (l."revokedAt" IS NULL
+          AND (l."expiresAt" IS NULL OR l."expiresAt" > now())
+          AND l."maxUses" IS NOT NULL
+          AND l."useCount" >= l."maxUses") AS "onlyUsedUp",
+         m."status" AS "membershipStatus"
+    FROM "zone_invite_links" l
+    JOIN "zones" z ON z."id" = l."zoneId" AND z."status" = 'ACTIVE'
+    LEFT JOIN "zone_memberships" m
+      ON m."zoneId" = l."zoneId" AND m."userId" = $2::uuid
+   WHERE l."token" = $1`;
+
+/**
+ * One use of a link, unless the person has one already: a person is counted
+ * once per link (backend plan 0288, section 3.3). Answers the row when it was
+ * made. `$1` link, `$2` zone, `$3` person, `$4` their name, `$5` outcome.
+ */
+export const INSERT_USE_SQL = `
+  INSERT INTO "zone_invite_link_uses"
+    ("linkId", "zoneId", "userId", "username", "outcome")
+  VALUES ($1, $2, $3, $4, $5)
+  ON CONFLICT ("linkId", "userId") DO NOTHING
+  RETURNING "id"`;
+
+/**
+ * A use the person already has on the link: its name and outcome move, its
+ * count does not. `$1` link, `$2` person, `$3` name, `$4` outcome.
+ */
+export const RENEW_USE_SQL = `
+  UPDATE "zone_invite_link_uses"
+     SET "username" = $3, "outcome" = $4
+   WHERE "linkId" = $1 AND "userId" = $2`;
+
+/**
+ * Count one use (section 3.3), under the row lock the join holds. `updatedAt`
+ * moves too: a used up link whose uses are gone reads as ended at it. `$1` the
+ * link.
+ */
+export const COUNT_USE_SQL = `
+  UPDATE "zone_invite_links"
+     SET "useCount" = "useCount" + 1, "updatedAt" = now()
+   WHERE "id" = $1`;
+
+/**
+ * The use of the link a membership last came through takes the outcome of a
+ * change to the membership (backend plan 0288, section 6). An approval also
+ * sets `joinedAt`. A use on an older link is not this one, so it keeps what it
+ * had. Answers the rows it changed. `$1` the membership, `$2` the outcome,
+ * `$3` whether the person is now in.
+ */
+export const FOLLOW_USE_SQL = `
+  UPDATE "zone_invite_link_uses" u
+     SET "outcome" = $2,
+         "joinedAt" = CASE WHEN $3::boolean THEN now() ELSE u."joinedAt" END
+    FROM "zone_memberships" m
+   WHERE m."id" = $1
+     AND u."linkId" = m."inviteLinkId"
+     AND u."userId" = m."userId"
+  RETURNING u."id"`;
