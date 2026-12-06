@@ -12,12 +12,18 @@ import {
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
 import {
+  AfterSignIn,
   AUTH_SERVICE,
   GoogleSignIn,
   type AuthServiceI,
 } from '@portfolio/velista/data-access';
 import { APP_BASE_PATH } from '@portfolio/velista/models';
-import { appPath, PageNavigation } from '@portfolio/velista/platform';
+import {
+  appPath,
+  PageNavigation,
+  RETURN_URL_PARAM,
+  safeReturnUrl,
+} from '@portfolio/velista/platform';
 import {
   AuthScreen,
   EmailField,
@@ -29,7 +35,6 @@ import {
 } from '@portfolio/velista/ui';
 import { authErrorCopy, type AuthErrorCopy } from '../auth-error-copy';
 import { authTerms } from '../auth-terms';
-import { RETURN_URL_PARAM, safeReturnUrl } from '../return-url';
 
 /** The id the rejection carries, and the id both fields are described by. */
 const ERROR_ID = 'sign-in-error';
@@ -68,6 +73,7 @@ const GOOGLE_ERROR_ID = 'sign-in-google-error';
 export class SignInPage {
   private readonly _auth = inject<AuthServiceI>(AUTH_SERVICE);
   private readonly _google = inject(GoogleSignIn);
+  private readonly _afterSignIn = inject(AfterSignIn);
   private readonly _router = inject(Router);
   private readonly _pages = inject(PageNavigation);
   private readonly _route = inject(ActivatedRoute);
@@ -168,7 +174,10 @@ export class SignInPage {
       await this._auth.login(this.email().trim(), this.password());
 
       // The pair is already in `TokenStore`, so the dashboard's own guard passes and
-      // its constructor loads the groups. Nothing here needs to fetch anything.
+      // its constructor loads the groups. The profile is read first, with the button
+      // still busy, so the setup guard knows whether this account owes the setup
+      // before any page under it is built.
+      await this._afterSignIn.settle();
       await this._router.navigateByUrl(
         this._returnUrl ?? appPath(this._locale(), this._basePath, 'home')
       );

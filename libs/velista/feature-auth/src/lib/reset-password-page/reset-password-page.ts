@@ -13,6 +13,7 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   AccountNotice,
+  AfterSignIn,
   AUTH_SERVICE,
   PendingRecoveryLink,
   ProfileStore,
@@ -115,6 +116,7 @@ export class ResetPasswordPage {
   private readonly _profile = inject(ProfileStore);
   private readonly _zones = inject(ZoneStore);
   private readonly _notice = inject(AccountNotice);
+  private readonly _afterSignIn = inject(AfterSignIn);
   private readonly _pending = inject(PendingRecoveryLink);
   private readonly _browser = inject(BrowserFacade);
   private readonly _router = inject(Router);
@@ -273,6 +275,10 @@ export class ResetPasswordPage {
     // decision of 2026-10-14). Never `switchAccount` from this page: the switch is the
     // home sheet's question, and a 409 for another account spends nothing.
     const outcome = await this._auth.recoverySignIn(this._token);
+    if (outcome.state === 'signed-in') {
+      // With the button still busy: the setup guard decides from the profile.
+      await this._afterSignIn.settle();
+    }
     this.busy.set(null);
 
     switch (outcome.state) {
@@ -324,6 +330,14 @@ export class ResetPasswordPage {
       this._token,
       this.password()
     );
+    // A pair for somebody else starts the document over below, and the read starts
+    // with it. Anybody else waits for the profile with the button still busy.
+    if (
+      outcome.state === 'signed-in' &&
+      (before === null || before === outcome.tokens.userId)
+    ) {
+      await this._afterSignIn.settle();
+    }
     this.busy.set(null);
 
     switch (outcome.state) {

@@ -3,7 +3,9 @@ import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { RokuTranslatorTestingModule } from '@portfolio/localization/rokutranslator-angular';
 import {
   AuthApi,
+  fakeAfterSignIn,
   GOOGLE_VERIFIER_KEY,
+  provideFakeAfterSignIn,
   TokenStore,
 } from '@portfolio/velista/data-access';
 import type { SessionTokens } from '@portfolio/velista/models';
@@ -42,9 +44,16 @@ async function render(
     exchange?: (code: string, verifier: string) => Promise<SessionTokens>;
     /** A join record a press on an invite link page wrote (velista `0216`). */
     joinIntent?: { token: string; at: number };
+    /** Keep the profile read open until the spec lets it go. */
+    holdProfile?: boolean;
   } = {}
 ) {
   TestBed.resetTestingModule();
+
+  const afterSignIn = fakeAfterSignIn();
+  if (options.holdProfile === true) {
+    afterSignIn.hold();
+  }
 
   // A guest pair is held on every render, so each case can say whether it survived.
   const held: { pair: SessionTokens | null } = { pair: GUEST };
@@ -75,6 +84,7 @@ async function render(
       { provide: AuthApi, useValue: api },
       { provide: BrowserFacade, useValue: browser },
       { provide: ActivatedRoute, useValue: { snapshot: { fragment } } },
+      provideFakeAfterSignIn(afterSignIn),
     ],
   }).compileComponents();
 
@@ -85,7 +95,7 @@ async function render(
   fixture.detectChanges();
   await fixture.whenStable();
 
-  return { router, held, session, api };
+  return { router, held, session, api, afterSignIn, fixture };
 }
 
 /**
@@ -104,6 +114,33 @@ describe('AuthCallbackPage', () => {
         verifier: VERIFIER,
         joinIntent: { token: 'tok_9f3a2c', at: Date.now() },
       });
+
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        '/en/join/tok_9f3a2c',
+        REPLACE
+      );
+      expect(session.has(StorageKeys.joinIntent)).toBe(true);
+    });
+
+    it('waits for the profile under the spinner, then lands on the link, record unspent', async () => {
+      // The setup guard decides from the profile it holds, so the read is over before
+      // the navigation. The record is left for the link page to spend.
+      const { router, session, afterSignIn, held, fixture } = await render(
+        'code=abc',
+        {
+          verifier: VERIFIER,
+          joinIntent: { token: 'tok_9f3a2c', at: Date.now() },
+          holdProfile: true,
+        }
+      );
+
+      expect(held.pair).toBe(GOOGLE_PAIR);
+      expect(afterSignIn.log).toEqual(['settle']);
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+      expect(session.has(StorageKeys.joinIntent)).toBe(true);
+
+      afterSignIn.release();
+      await fixture.whenStable();
 
       expect(router.navigateByUrl).toHaveBeenCalledWith(
         '/en/join/tok_9f3a2c',

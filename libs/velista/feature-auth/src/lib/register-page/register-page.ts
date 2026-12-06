@@ -13,12 +13,18 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   AccountNotice,
+  AfterSignIn,
   AUTH_SERVICE,
   GoogleSignIn,
   type AuthServiceI,
 } from '@portfolio/velista/data-access';
 import { APP_BASE_PATH } from '@portfolio/velista/models';
-import { appPath, PageNavigation } from '@portfolio/velista/platform';
+import {
+  appPath,
+  PageNavigation,
+  RETURN_URL_PARAM,
+  safeReturnUrl,
+} from '@portfolio/velista/platform';
 import { AuthScreen, LegalLinks } from '@portfolio/velista/ui';
 import {
   AccountForm,
@@ -26,7 +32,6 @@ import {
 } from '../account-form/account-form';
 import { authErrorCopy, type AuthErrorCopy } from '../auth-error-copy';
 import { authTerms } from '../auth-terms';
-import { RETURN_URL_PARAM, safeReturnUrl } from '../return-url';
 
 /**
  * Making an account, for somebody who has nothing to lose yet.
@@ -73,6 +78,7 @@ export class RegisterPage {
   private readonly _auth = inject<AuthServiceI>(AUTH_SERVICE);
   private readonly _google = inject(GoogleSignIn);
   private readonly _notice = inject(AccountNotice);
+  private readonly _afterSignIn = inject(AfterSignIn);
   private readonly _router = inject(Router);
   private readonly _pages = inject(PageNavigation);
   private readonly _locale = inject(RokuLocaleStore).locale;
@@ -127,6 +133,11 @@ export class RegisterPage {
       // The address the dashboard's nudge names back at them. It is the only place
       // the app knows it: the token pair carries no email.
       this._notice.set('registered', value.email);
+
+      // A new account owes the setup, and the guard has to know that before home is
+      // built, or home is torn down under it and the notice above goes with it. The
+      // server's answer is waited for rather than assumed (see `AfterSignIn`).
+      await this._afterSignIn.settle();
 
       await this._router.navigateByUrl(
         this._returnUrl ?? appPath(this._locale(), this._basePath, 'home')

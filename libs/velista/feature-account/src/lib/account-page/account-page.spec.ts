@@ -15,6 +15,7 @@ import {
   fakeZoneStore,
   GoogleSignIn,
   profileFor,
+  provideFakeAfterSignIn,
   provideFakeAuthService,
   provideFakeProfileStore,
   provideFakeSessionStore,
@@ -182,6 +183,7 @@ async function render(options: Options = {}): Promise<{
       { provide: Router, useValue: router },
       { provide: TourStore, useValue: tour },
       GoogleSignIn,
+      provideFakeAfterSignIn(),
       { provide: AuthApi, useValue: {} },
       {
         provide: GOOGLE_CREDENTIAL,

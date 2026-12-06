@@ -4,6 +4,7 @@ import { ProfileStore } from './account/profile-store';
 import { ApiUrl } from './api-url';
 import { AssistantMemory } from './assistant/assistant-memory';
 import { AccountNotice } from './auth/account-notice';
+import { AfterSignIn } from './auth/after-sign-in';
 import { AuthApi } from './auth/auth-api';
 import { AuthMemory } from './auth/auth-memory';
 import { GoogleSignIn } from './auth/google-sign-in';
@@ -302,6 +303,8 @@ export const VELISTA_DATA_ACCESS_PROVIDERS: Provider[] = [
   ImpersonationSession,
   AuthApi,
   GoogleSignIn,
+  // The profile read every sign in waits for before it leaves its page.
+  AfterSignIn,
   OperatorSettingsMemory,
   OperatorSettingsStore,
 ];

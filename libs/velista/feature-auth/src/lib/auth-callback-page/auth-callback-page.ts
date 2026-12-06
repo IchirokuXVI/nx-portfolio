@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { RokuLocaleStore } from '@portfolio/localization/rokutranslator-angular';
 import {
+  AfterSignIn,
   AuthApi,
   GOOGLE_VERIFIER_KEY,
   TokenStore,
@@ -74,6 +75,7 @@ export class AuthCallbackPage {
   private readonly _locale = inject(RokuLocaleStore).locale;
   private readonly _basePath = inject(APP_BASE_PATH);
   private readonly _joinIntent = inject(JoinIntent);
+  private readonly _afterSignIn = inject(AfterSignIn);
 
   constructor() {
     void this._consume();
@@ -104,6 +106,9 @@ export class AuthCallbackPage {
     }
 
     this._tokens.set(tokens);
+    // Under the spinner, so the setup guard knows whether this account owes the setup
+    // before the page it lands on is built. The join record is only read after it.
+    await this._afterSignIn.settle();
     const joining = this._joinIntent.peek();
     await this._router.navigateByUrl(
       joining === null

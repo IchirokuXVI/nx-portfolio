@@ -16,6 +16,7 @@ import {
   GoogleSignIn,
   MEMORY_OPERATOR_SETTINGS,
   NetworkError,
+  provideFakeAfterSignIn,
   provideFakeOperatorSettingsStore,
   TokenStore,
   type FakeOperatorSettingsStore,
@@ -131,6 +132,7 @@ async function render(options: Options = {}): Promise<{
       ? [{ provide: GoogleSignIn, useValue: google }]
       : [
           GoogleSignIn,
+          provideFakeAfterSignIn(),
           ApiUrl,
           {
             provide: GOOGLE_CREDENTIAL,

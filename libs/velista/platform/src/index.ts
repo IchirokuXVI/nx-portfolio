@@ -39,6 +39,7 @@ export * from './lib/quantity';
 export * from './lib/quantity-runs';
 export * from './lib/reload-blocker';
 export * from './lib/retry-clock';
+export * from './lib/return-url';
 export * from './lib/route-params';
 export * from './lib/sensors/browser-types';
 export * from './lib/sensors/keyboard-inset';

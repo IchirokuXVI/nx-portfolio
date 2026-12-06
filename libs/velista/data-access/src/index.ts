@@ -8,6 +8,7 @@ export * from './lib/assistant/assistant-api';
 export * from './lib/assistant/assistant-memory';
 export * from './lib/assistant/assistant-service';
 export * from './lib/auth/account-notice';
+export * from './lib/auth/after-sign-in';
 export * from './lib/auth/auth-api';
 export * from './lib/auth/auth-memory';
 export * from './lib/auth/auth-service';
