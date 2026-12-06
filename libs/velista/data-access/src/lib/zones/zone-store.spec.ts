@@ -172,10 +172,6 @@ describe('ZoneStore', () => {
         writeArgs = [...writeArgs, ['renameZone', zoneId] as const];
         return { ...stripMine(zoneId), name };
       },
-      regenerateJoinCode: async (zoneId) => {
-        writeArgs = [...writeArgs, ['regenerateJoinCode', zoneId] as const];
-        return { ...stripMine(zoneId), joinCode: 'NEWCODE1' };
-      },
       deleteZone: async (zoneId) => {
         writeArgs = [...writeArgs, ['deleteZone', zoneId] as const];
         return zoneId;

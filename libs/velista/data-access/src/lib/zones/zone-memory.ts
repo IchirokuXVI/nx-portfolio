@@ -215,11 +215,6 @@ export class ZoneMemory implements ZoneServiceI {
     return this._patch(zone.id, { name });
   }
 
-  async regenerateJoinCode(zoneId: string): Promise<Zone> {
-    const zone = this._staffZone(zoneId);
-    return this._patch(zone.id, { joinCode: randomJoinCode() });
-  }
-
   async deleteZone(zoneId: string): Promise<string> {
     const zone = this._requireZone(zoneId);
     if (zone.myRole !== 'OWNER') {

@@ -1591,8 +1591,22 @@ describe('the sheets and their exit animation', () => {
     //
     // A pane of a sheet is the one route below the marker with no guard of its own:
     // the invite sheet's code to scan and history (velista 0215) are addresses of
-    // that sheet, and its guard is what lets the panel fall when it is left.
-    const panes = new Set(sheets.flatMap(({ route }) => route.children ?? []));
+    // that sheet, and its guard is what lets the panel fall when it is left. A pane
+    // is exempt only while it draws nothing of its own: no component, nothing lazy
+    // loaded, no children and no redirect. A route below a sheet that draws a page is
+    // still a pretender, so the guarantee holds for pages under a sheet as well.
+    const panes = new Set(
+      sheets
+        .flatMap(({ route }) => route.children ?? [])
+        .filter(
+          (pane) =>
+            pane.component === undefined &&
+            pane.loadComponent === undefined &&
+            pane.loadChildren === undefined &&
+            pane.redirectTo === undefined &&
+            (pane.children ?? []).length === 0
+        )
+    );
     const pretenders = all
       .filter(({ route }) => (route.canDeactivate ?? []).length === 0)
       .filter(({ route }) => !panes.has(route))
