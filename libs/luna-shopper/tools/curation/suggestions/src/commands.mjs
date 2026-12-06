@@ -35,6 +35,7 @@ import {
   categoryVocabulary,
   chainName,
   indexBrands,
+  isWashFormat,
   loadUnits,
   normalizeName,
   privateLabelLines,
@@ -964,7 +965,14 @@ export async function decide({
     // The row's own count goes onto the recorded item (backend plan 0177), so
     // a resume that rebuilds the rehearsal from the record alone writes the
     // same product this write does. Only a count the row read is recorded.
-    if (entry.packCount !== null && entry.packCount !== undefined) {
+    //
+    // A wash row is the exception (plan 0007). A wash is no pack count, and a
+    // row read before backend plan 0270 can still hold one, so the item states
+    // a null of its own: both creates then write none, and the bulk route does
+    // not fall back to the row's.
+    if (isWashFormat(entry.sizeFormat) && item.packCount === undefined) {
+      item = { ...item, packCount: null };
+    } else if (entry.packCount !== null && entry.packCount !== undefined) {
       item = { ...item, rowPackCount: entry.packCount };
     }
     const created = await rehearsal.createItem(toCreateItemBody(item));

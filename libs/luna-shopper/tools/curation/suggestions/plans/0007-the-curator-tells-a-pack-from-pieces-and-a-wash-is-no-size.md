@@ -1,3 +1,5 @@
+> **PR:** [#1161](https://github.com/IchirokuXVI/nx-portfolio/pull/1161)
+
 # 0007 The curator tells a pack from pieces, and a wash is no size
 
 > Asked for by the owner on 2026-12-04 ("create a plan/s to fix it"), after a check of this

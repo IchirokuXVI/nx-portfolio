@@ -403,7 +403,12 @@ and `productGroupId` are listed in the report and never sent, because no
 ## What a run directory holds
 
 - `decisions.jsonl`: a header line, then one line per decided row. This is the
-  file you apply.
+  file you apply. The `item` of a `CREATE` is sent as it was recorded. It
+  carries `packCount` and `pieceCount` only when the decision stated them
+  (suggestions plan 0007). An absent `packCount` takes the count the queue row
+  read, and a `packCount` of `null` creates the product with none. A file
+  recorded before that plan holds no `pieceCount` and no `null`, so it is sent
+  as it always was.
 - `state.json`: where the walk is. The decider owns it.
 - `report.json`: the counts, every review with its issues, and the unregistered
   brands. It is written when the run ends, however it ends.

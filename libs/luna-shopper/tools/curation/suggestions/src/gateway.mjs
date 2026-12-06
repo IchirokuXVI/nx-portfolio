@@ -198,9 +198,16 @@ export function withCategoryIds(item, rows) {
  * resumed product had none, and a later `16 ud` row was refused against it.
  * `toBulkCreateItem` never reads the key, so it never reaches the main
  * catalog: there the route reads the row for itself.
+ *
+ * **A stated null is no pack count** (plan 0007). The row's count is the
+ * fallback for a decision that leaves the key out, never for one that writes
+ * null, exactly as on the bulk route.
  */
 export function toCreateItemBody(item, rowPackCount = null) {
-  const packCount = item.packCount ?? rowPackCount ?? item.rowPackCount ?? null;
+  const packCount =
+    item.packCount === undefined
+      ? (rowPackCount ?? item.rowPackCount ?? null)
+      : item.packCount;
   return {
     name: item.nameEn
       ? { es: item.nameEs, en: item.nameEn }
@@ -209,9 +216,21 @@ export function toCreateItemBody(item, rowPackCount = null) {
     ean: item.ean,
     unitSize: item.unitSize,
     ...(packCount === null ? {} : { packCount }),
+    ...pieceCountOf(item),
     categoryIds: item.categoryIds,
     defaultUnit: item.defaultUnit,
   };
+}
+
+/**
+ * The piece count of a decided item, as a body field, or nothing (backend
+ * plans 0278 and 0285, plan 0007). Absent stays absent, so an item recorded
+ * before plan 0007 is sent exactly as it was before.
+ */
+function pieceCountOf(item) {
+  return item.pieceCount === null || item.pieceCount === undefined
+    ? {}
+    : { pieceCount: item.pieceCount };
 }
 
 /**
@@ -234,10 +253,10 @@ export function toBulkCreateItem(item) {
     unitSize: item.unitSize,
     // Only a count the decision stated (backend plan 0177). Absent is how the
     // bulk route is told to take the count the row itself read, and a null
-    // here would create the product with none.
-    ...(item.packCount === null || item.packCount === undefined
-      ? {}
-      : { packCount: item.packCount }),
+    // creates the product with none, which is what a decision that writes
+    // null means (plan 0007).
+    ...(item.packCount === undefined ? {} : { packCount: item.packCount }),
+    ...pieceCountOf(item),
     categorySlugs: item.categorySlugs,
     defaultUnit: item.defaultUnit,
   };
