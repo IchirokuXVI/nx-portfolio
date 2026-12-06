@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  InviteLinkUseOutcome,
   MembershipStatus,
   RealtimeEvent,
   ZoneRole,
@@ -22,6 +23,7 @@ import { CoreEventsPublisher } from '../events/core-events.publisher';
 import { SharedListGrantService } from '../lists/shared-list-grant.service';
 import { ZoneAuthzService } from './zone-authz.service';
 import { ZoneCountsService } from './zone-counts.service';
+import { FOLLOW_USE_SQL } from './zone-invite-link.sql';
 import { toMembershipView } from './zone.mappers';
 
 /**
@@ -139,12 +141,37 @@ export class MembershipService {
     approvedByUserId: string | null,
     persist: (membership: ZoneMembership) => Promise<ZoneMembership>
   ): Promise<MembershipView> {
-    if (target.status !== MembershipStatus.PENDING) {
-      throw new ValidationException('That member is not pending approval');
-    }
-    target.status = MembershipStatus.APPROVED;
-    target.approvedByUserId = approvedByUserId;
+    prepareApproval(target, approvedByUserId);
     const saved = await persist(target);
+    return this.announceApproval(saved);
+  }
+
+  /**
+   * The body of an approval in a transaction the caller opened: the status,
+   * `approvedByUserId`, the shared list grant and the invite link use, with
+   * nothing announced (backend plan 0288, section 3.6). A direct join through
+   * an invite link runs this on the `PENDING` row it just wrote, so somebody
+   * who comes in through a link is approved by the very code an admin's
+   * approval runs. The caller announces with {@link announceApproval} once its
+   * transaction is over.
+   */
+  async approveIn(
+    manager: EntityManager,
+    target: ZoneMembership,
+    approvedByUserId: string | null
+  ): Promise<ZoneMembership> {
+    prepareApproval(target, approvedByUserId);
+    return this.writeApproval(manager, target, (row) =>
+      manager.getRepository(ZoneMembership).save(row)
+    );
+  }
+
+  /**
+   * What an approval announces, once the transaction that approved is over:
+   * the event, the baskets, the recount and, for a membership that came
+   * through an invite link, the change to its use.
+   */
+  async announceApproval(saved: ZoneMembership): Promise<MembershipView> {
     this.emit(RealtimeEvent.MemberApproved, saved);
     // An approval grants the zone's shared lists, so it adds whole lists to the
     // household's open baskets without writing to one (plan 0139, section 5).
@@ -152,11 +179,15 @@ export class MembershipService {
     // Approving the first requester makes the next one the answer to
     // `firstPendingRequesterName`, and no other event carries that name.
     await this.counts.emitZoneCounts(saved.zoneId);
+    if (saved.inviteLinkId) {
+      this.announceLinks(saved.zoneId);
+    }
     return toMembershipView(saved);
   }
 
   /**
-   * The membership and the grant, in whichever transaction the caller opened.
+   * The membership, the grant and the invite link use, in whichever
+   * transaction the caller opened.
    *
    * `save` is separate from the manager because the operator's write records the
    * row it saves and a member's does not, while the grant beside it is the same
@@ -173,7 +204,16 @@ export class MembershipService {
       saved.zoneId,
       saved.id
     );
+    await followInviteLinkUse(manager, saved, InviteLinkUseOutcome.JOINED);
     return saved;
+  }
+
+  /**
+   * A use of one of the group's links changed (backend plan 0287, section
+   * 11): staff read the history again.
+   */
+  private announceLinks(zoneId: string): void {
+    this.events.emit(RealtimeEvent.ZoneInviteLinksChanged, zoneId, { zoneId });
   }
 
   /**
@@ -187,6 +227,11 @@ export class MembershipService {
       this.dataSource.transaction(async (manager) => {
         await manager.getRepository(ZoneMembership).save(membership);
         await dropListAccess(manager, membership.id);
+        await followInviteLinkUse(
+          manager,
+          membership,
+          InviteLinkUseOutcome.REJECTED
+        );
       })
     );
   }
@@ -209,6 +254,11 @@ export class MembershipService {
       await this.audit.write(actorId, async (tx) => {
         await tx.update(ZoneMembership, before, membership);
         await dropListAccess(tx.manager, membership.id);
+        await followInviteLinkUse(
+          tx.manager,
+          membership,
+          InviteLinkUseOutcome.REJECTED
+        );
       });
     });
   }
@@ -229,6 +279,9 @@ export class MembershipService {
       { id, userId }
     );
     await this.counts.emitZoneCounts(zoneId);
+    if (target.inviteLinkId) {
+      this.announceLinks(zoneId);
+    }
     return { id };
   }
 
@@ -303,7 +356,11 @@ export class MembershipService {
     const target = await this.loadTarget(zoneId, membershipId);
     const before = { ...target };
     return this.applyStatus(zoneId, target, status, event, (row) =>
-      this.audit.write(actorId, (tx) => tx.update(ZoneMembership, before, row))
+      this.audit.write(actorId, async (tx) => {
+        const saved = await tx.update(ZoneMembership, before, row);
+        await followInviteLinkUse(tx.manager, saved, useOutcomeOf(status));
+        return saved;
+      })
     );
   }
 
@@ -317,7 +374,14 @@ export class MembershipService {
       await this.governable(req),
       status,
       event,
-      (row) => this.memberships.save(row)
+      // A transaction since backend plan 0288: the use of the link the person
+      // came through takes the outcome with the row.
+      (row) =>
+        this.dataSource.transaction(async (manager) => {
+          const saved = await manager.getRepository(ZoneMembership).save(row);
+          await followInviteLinkUse(manager, saved, useOutcomeOf(status));
+          return saved;
+        })
     );
   }
 
@@ -360,6 +424,9 @@ export class MembershipService {
     // which the eviction sweep follows.
     await this.baskets.coverageMoved(zoneId);
     await this.counts.emitZoneCounts(zoneId);
+    if (saved.inviteLinkId) {
+      this.announceLinks(zoneId);
+    }
     return toMembershipView(saved);
   }
 
@@ -517,4 +584,44 @@ async function dropListAccess(
   membershipId: string
 ): Promise<void> {
   await manager.getRepository(ListAccess).delete({ membershipId });
+}
+
+/** The refusal and the two fields of an approval, before anything is written. */
+function prepareApproval(
+  target: ZoneMembership,
+  approvedByUserId: string | null
+): void {
+  if (target.status !== MembershipStatus.PENDING) {
+    throw new ValidationException('That member is not pending approval');
+  }
+  target.status = MembershipStatus.APPROVED;
+  target.approvedByUserId = approvedByUserId;
+}
+
+/** The outcome a use takes when its membership is kicked or banned. */
+function useOutcomeOf(status: MembershipStatus): InviteLinkUseOutcome {
+  return status === MembershipStatus.BANNED
+    ? InviteLinkUseOutcome.BANNED
+    : InviteLinkUseOutcome.KICKED;
+}
+
+/**
+ * The use of the invite link a membership last came through takes `outcome`,
+ * in the transaction of the change (backend plan 0288, section 6). An
+ * approval also sets `joinedAt`. A membership that came through no link (a
+ * join code, or the group its owner made) has no use and writes nothing.
+ */
+export async function followInviteLinkUse(
+  manager: EntityManager,
+  membership: Pick<ZoneMembership, 'id' | 'inviteLinkId'>,
+  outcome: InviteLinkUseOutcome
+): Promise<void> {
+  if (!membership.inviteLinkId) {
+    return;
+  }
+  await manager.query(FOLLOW_USE_SQL, [
+    membership.id,
+    outcome,
+    outcome === InviteLinkUseOutcome.JOINED,
+  ]);
 }

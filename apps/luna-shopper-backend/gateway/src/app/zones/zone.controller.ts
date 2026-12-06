@@ -19,6 +19,8 @@ import {
   ZONE_PATTERNS,
   type AuthTokens,
   type CreateTemporaryUserRequest,
+  type JoinedMembershipView,
+  type JoinZoneRequest,
   type MembershipPage,
   type MembershipView,
   type MyZoneCounts,
@@ -30,7 +32,11 @@ import {
   type ZonePage,
   type ZoneView,
 } from '@portfolio/luna-shopper/contracts';
-import { THROTTLE_LIMITS, UuidParam } from '@portfolio/luna-shopper/platform';
+import {
+  THROTTLE_LIMITS,
+  UuidParam,
+  ValidationException,
+} from '@portfolio/luna-shopper/platform';
 import { requireCallerOrAnonymous } from '../auth/anonymous-caller';
 import { AuthUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard, OptionalJwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -197,7 +203,7 @@ export class ZoneController {
     status: HttpStatus.CREATED,
     envelope: 'tokenHandshake',
     description:
-      'The pending membership. `tokens` is present when the caller was anonymous.',
+      'The membership. With `inviteToken` it is `APPROVED` and `waitReason` is null when the person is in, else `PENDING` with the reason they wait. With `joinCode` it is `PENDING` with no `waitReason`. `tokens` is present when the caller was anonymous.',
   })
   @ApiProblemResponses({
     auth: true,
@@ -205,20 +211,32 @@ export class ZoneController {
     membership: true,
     conflict: true,
     terms: true,
+    inviteLink: true,
   })
   async join(
     @AuthUser() user: CurrentUser | undefined,
     @Body() dto: JoinZoneDto
-  ): Promise<WithMaybeToken<MembershipView>> {
+  ): Promise<WithMaybeToken<JoinedMembershipView>> {
+    // Before anything else, and above all before a guest is minted: a body
+    // with both or neither is refused (backend plan 0288, section 2).
+    if ((dto.inviteToken === undefined) === (dto.joinCode === undefined)) {
+      throw new ValidationException(
+        'Send exactly one of inviteToken and joinCode'
+      );
+    }
     requireCallerOrAnonymous(user, dto.anonymous);
     const { userId, username, tokens } = await this.resolveIdentity(
       user,
       dto.username,
       dto.acceptedTermsVersion
     );
-    const membership = await this.nats.send<MembershipView>(
+    const req: JoinZoneRequest =
+      dto.inviteToken !== undefined
+        ? { userId, inviteToken: dto.inviteToken, username }
+        : { userId, joinCode: dto.joinCode, username };
+    const membership = await this.nats.send<JoinedMembershipView>(
       ZONE_PATTERNS.join,
-      { userId, joinCode: dto.joinCode, username }
+      req
     );
     return { tokens, data: membership };
   }
@@ -272,7 +290,7 @@ export class ZoneController {
    * single segment sibling declared below `:id` would be swallowed silently.
    */
   @Get('by-code/:code')
-  @Throttle(THROTTLE_LIMITS.joinCode)
+  @Throttle(THROTTLE_LIMITS.inviteLink)
   @ApiContractResponse(ZONE_PATTERNS.getByCode, {
     description:
       'The group behind the code. A code that never existed and one whose zone is no longer active are the same 404.',

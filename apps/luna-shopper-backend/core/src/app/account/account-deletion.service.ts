@@ -314,6 +314,13 @@ export class AccountDeletionService {
       `DELETE FROM "user_app_state" WHERE "userId" = $1::uuid`,
       [userId]
     );
+    // Their uses of invite links, in every group (backend plan 0288, section
+    // 8): the history no longer names them. `useCount` stays, because a press
+    // counts and the places it took are not given back.
+    await manager.query(
+      `DELETE FROM "zone_invite_link_uses" WHERE "userId" = $1::uuid`,
+      [userId]
+    );
     // Their assistant allowance (plan 0234, section 9): the usage rows and the
     // open reservations. They hold no zone. The deployment's rows hold no
     // person and stay, with what the reservations held taken back out.

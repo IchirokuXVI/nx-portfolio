@@ -62,3 +62,27 @@ export enum InviteLinkUseOutcome {
   BANNED = 'BANNED',
   LEFT = 'LEFT',
 }
+
+/**
+ * Why a person who joined with an invite link waits for an admin (backend plan
+ * 0288, section 4). `LINK` when the link asks for approval, which wins over the
+ * other two; else `KICKED` or `REJECTED` from the person's own row.
+ */
+export enum JoinWaitReason {
+  LINK = 'LINK',
+  KICKED = 'KICKED',
+  REJECTED = 'REJECTED',
+}
+
+/**
+ * Who opens the preview of an invite link, from their membership in its group
+ * (backend plan 0288, section 1). `NONE` is a session with no row there.
+ */
+export enum InviteLinkViewer {
+  NONE = 'NONE',
+  MEMBER = 'MEMBER',
+  WAITING = 'WAITING',
+  KICKED = 'KICKED',
+  REJECTED = 'REJECTED',
+  BANNED = 'BANNED',
+}

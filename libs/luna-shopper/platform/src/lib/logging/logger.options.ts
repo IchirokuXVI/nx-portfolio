@@ -4,6 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import { CORRELATION_ID_HEADER } from '../context/correlation.constants';
 import { getRequestContext } from '../context/request-context';
 import { REDACTION_CENSOR, REDACTION_PATHS } from './redaction';
+import { serializeRequestWithheld } from './withheld-url';
 
 export interface LoggerOptions {
   /** Tags every line with the emitting service, e.g. `luna-shopper-backend-auth`. */
@@ -52,6 +53,9 @@ export function createLoggerOptions(options: LoggerOptions): Params {
       // The client IP already rides in the request context; keep pid/hostname
       // out of the noisy per line output.
       redact: { paths: REDACTION_PATHS, censor: REDACTION_CENSOR },
+      // A route whose path is a secret marks its requests, and the request
+      // lines print the shown form of the address (backend plan 0288).
+      serializers: { req: serializeRequestWithheld },
       genReqId: (req: IncomingMessage) => {
         const header = req.headers[CORRELATION_ID_HEADER];
         const supplied = Array.isArray(header) ? header[0] : header;

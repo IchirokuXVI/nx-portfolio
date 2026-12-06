@@ -274,6 +274,18 @@ export class InviteLinkLimitBelowUsesException extends DomainException {
 }
 
 /**
+ * An invite link that does not work, whatever the reason (backend plan 0288,
+ * section 1). Renders as 404. One message for every case, so neither the code
+ * nor the detail tells a dead link from an invented one.
+ */
+export class InviteLinkNotFoundException extends DomainException {
+  readonly code = ERROR_CODES.INVITE_LINK_NOT_FOUND;
+  constructor() {
+    super('Invite link not found');
+  }
+}
+
+/**
  * The account has failed too many times in a row and is refusing attempts (plan
  * 0071, section 7).
  *

@@ -227,6 +227,12 @@ export interface ProblemResponseOptions {
    * `retryAfterSeconds`.
    */
   allowance?: boolean;
+  /**
+   * The route reads or uses an invite link (backend plan 0288), so a link
+   * that does not work answers 404 `invite_link_not_found`, one code for a
+   * dead link and an invented one.
+   */
+  inviteLink?: boolean;
 }
 
 const problemName = hoistProblemDetails();
@@ -424,6 +430,9 @@ export function ApiProblemResponses(
   }
   if (options.allowance) {
     codes.push(ERROR_CODES.ASSISTANT_ALLOWANCE_REACHED);
+  }
+  if (options.inviteLink) {
+    codes.push(ERROR_CODES.INVITE_LINK_NOT_FOUND);
   }
   if (options.throttled !== false) {
     codes.push(ERROR_CODES.RATE_LIMITED);

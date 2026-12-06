@@ -177,6 +177,12 @@ export class ZoneService {
    * (plan 0018, section 9). It is not unique within the zone.
    */
   async join(req: JoinZoneRequest): Promise<MembershipView> {
+    // Optional on the message since backend plan 0288. TypeORM reads an
+    // undefined value in `where` as no condition at all, so a missing code
+    // must never reach the lookup below.
+    if (!req.joinCode) {
+      throw new NotFoundException(NO_ZONE_FOR_CODE);
+    }
     const zone = await this.zones.findOne({
       where: { joinCode: req.joinCode, status: ZoneStatus.ACTIVE },
     });
@@ -205,6 +211,10 @@ export class ZoneService {
       }
       existing.status = MembershipStatus.PENDING;
       existing.username = req.username;
+      // This request came through no link (backend plan 0288, section 9), so
+      // an approval of it must not move the use of a link the row came
+      // through before.
+      existing.inviteLinkId = null;
       const saved = await this.memberships.save(existing);
       this.emitMember(RealtimeEvent.MemberJoined, saved);
       await this.counts.emitZoneCounts(zone.id);
