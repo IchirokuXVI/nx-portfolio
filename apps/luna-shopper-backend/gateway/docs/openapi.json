@@ -3115,91 +3115,6 @@
         ]
       }
     },
-    "/v1/admin/zones/{id}/join-code": {
-      "post": {
-        "operationId": "AdminZonesController_regenerateJoinCode_v1",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "The `adminZone.regenerateJoinCode` contract response.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/zone.ZoneView"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthorized` — You need to sign in to do that.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`forbidden` — You do not have permission to do that.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found` — The requested resource was not found.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal` — Something went wrong on our side. Please try again.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "access-token": []
-          }
-        ],
-        "tags": [
-          "admin-core"
-        ]
-      }
-    },
     "/v1/admin/zones/{id}/invite-links": {
       "get": {
         "operationId": "AdminZonesController_inviteLinkHistory_v1",
@@ -5811,7 +5726,7 @@
         },
         "responses": {
           "201": {
-            "description": "The membership. With `inviteToken` it is `APPROVED` and `waitReason` is null when the person is in, else `PENDING` with the reason they wait. With `joinCode` it is `PENDING` with no `waitReason`. `tokens` is present when the caller was anonymous.",
+            "description": "The membership. It is `APPROVED` and `waitReason` is null when the person is in, else `PENDING` with the reason they wait. `tokens` is present when the caller was anonymous.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5947,66 +5862,6 @@
             "access-token": []
           }
         ],
-        "tags": [
-          "zones"
-        ]
-      }
-    },
-    "/v1/zones/by-code/{code}": {
-      "get": {
-        "operationId": "ZoneController_getByCode_v1",
-        "parameters": [
-          {
-            "name": "code",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The group behind the code. A code that never existed and one whose zone is no longer active are the same 404.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/zone.ZoneByCodeView"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found` — The requested resource was not found.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal` — Something went wrong on our side. Please try again.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
         "tags": [
           "zones"
         ]
@@ -6335,91 +6190,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/zone.MembershipPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthorized` — You need to sign in to do that.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`forbidden` — You do not have permission to do that.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found` — The requested resource was not found.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal` — Something went wrong on our side. Please try again.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "access-token": []
-          }
-        ],
-        "tags": [
-          "zones"
-        ]
-      }
-    },
-    "/v1/zones/{id}/regenerate-code": {
-      "post": {
-        "operationId": "ZoneController_regenerateCode_v1",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "The `zone.regenerateJoinCode` contract response.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/zone.ZoneView"
                 }
               }
             }
@@ -32599,15 +32369,10 @@
       "JoinZoneDto": {
         "type": "object",
         "properties": {
-          "joinCode": {
-            "type": "string",
-            "maxLength": 32,
-            "description": "The join code. Send this or `inviteToken`, never both."
-          },
           "inviteToken": {
             "type": "string",
             "maxLength": 128,
-            "description": "The token of an invite link. Send this or `joinCode`, never both."
+            "description": "The token of an invite link."
           },
           "username": {
             "type": "string",
@@ -32624,7 +32389,10 @@
             "type": "boolean",
             "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
-        }
+        },
+        "required": [
+          "inviteToken"
+        ]
       },
       "UpdateZoneDto": {
         "type": "object",
@@ -37170,10 +36938,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "joinCode": {
-            "type": "string",
-            "minLength": 1
-          },
           "config": {
             "type": "object",
             "additionalProperties": true
@@ -37202,7 +36966,6 @@
           "markedForDeletionAt",
           "createdAt",
           "updatedAt",
-          "joinCode",
           "config",
           "members",
           "lists"
@@ -52336,10 +52099,6 @@
             "type": "string",
             "minLength": 1
           },
-          "joinCode": {
-            "type": "string",
-            "minLength": 1
-          },
           "status": {
             "$ref": "#/components/schemas/enums.ZoneStatus"
           },
@@ -52386,7 +52145,6 @@
         "required": [
           "id",
           "name",
-          "joinCode",
           "status",
           "ownerUserId",
           "config",
@@ -52397,24 +52155,6 @@
           "counts",
           "lists",
           "ownerUsername"
-        ],
-        "additionalProperties": false
-      },
-      "zone.ZoneByCodeView": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1
-          },
-          "memberCount": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "name",
-          "memberCount"
         ],
         "additionalProperties": false
       },
@@ -52635,10 +52375,6 @@
             "type": "string",
             "minLength": 1
           },
-          "joinCode": {
-            "type": "string",
-            "minLength": 1
-          },
           "status": {
             "$ref": "#/components/schemas/enums.ZoneStatus"
           },
@@ -52664,7 +52400,6 @@
         "required": [
           "id",
           "name",
-          "joinCode",
           "status",
           "ownerUserId",
           "config",

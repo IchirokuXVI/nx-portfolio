@@ -109,7 +109,6 @@ describeIntegration(
       const zone = await zones.save(
         zones.create({
           name: 'Typed name zone',
-          joinCode: `TYP${Date.now()}`.slice(0, 16),
           status: ZoneStatus.ACTIVE,
           ownerUserId: ids.owner,
           config: {},

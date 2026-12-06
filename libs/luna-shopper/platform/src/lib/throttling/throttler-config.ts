@@ -134,9 +134,9 @@ export const THROTTLE_LIMITS = {
    */
   passwordReset: bucket(minutes(1), 1),
   /**
-   * The public lookups keyed on a secret: the join code preview and the
-   * invite link preview (enumeration protection). Named `joinCode` until
-   * backend plan 0288 put the link preview on it.
+   * The public lookup keyed on a secret: the invite link preview
+   * (enumeration protection). Backend plan 0289 removed the other route that
+   * shared it.
    */
   inviteLink: bucket(seconds(30), 5),
   /**

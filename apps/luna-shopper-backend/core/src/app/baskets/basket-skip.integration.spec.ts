@@ -194,7 +194,6 @@ describeIntegration('skipping a basket row (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Basket skips',
-        joinCode: `BK${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.shopper,
         config: {},

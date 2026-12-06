@@ -34,7 +34,7 @@ environment selected at all the collection falls back to slot 0.
 | 01 · Guest flow | Anonymous onboarding: create a zone with no account, get tokens back |
 | 02 · Registration & login | Register, login, refresh rotation, and the 409/401/400 failures |
 | 03 · Email verification | Reads the confirmation mail back out of Mailpit and verifies it |
-| 04 · Zones | Owner lifecycle: create, read, rename, members, join-code rotation |
+| 04 · Zones | Owner lifecycle: create, read, rename, members, an invite link made, used and revoked |
 | 05 · Lists & lines | Lists, lines, status, approval, reordering, comments, counters |
 | 06 · Catalog (read) | Catalog reads, and that a non-admin write is correctly refused |
 | 06b · Catalog (admin only) | Operator login, then write CRUD and the price join under `/v1/admin/catalog`. Skipped unless `catalogAdmin` is set |
@@ -101,7 +101,7 @@ gained a second guard.
 ## Notes
 
 - **Rate limiting.** The auth routes are throttled per minute: registration 3, login 5,
-  anonymous zone creation 10, join-code lookup 5 per 30s. A full run uses one registration
+  anonymous zone creation and join 10, invite link preview 5 per 30s. A full run uses one registration
   and one login, so running the suite more than about three times a minute empties the
   registration bucket. When that happens the run **stops at folder 02** with a single
   `RATE LIMITED` failure rather than cascading a missing token through every later folder.

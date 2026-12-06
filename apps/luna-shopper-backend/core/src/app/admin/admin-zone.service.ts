@@ -72,7 +72,7 @@ interface MembershipCursor {
  * **Every write delegates, and none of them writes a row.** Each one calls the
  * service that owns the invariant: `MembershipService` for the four membership
  * status verbs and the per zone name, `ZoneService` for the name, the config, the
- * deletion mark, the role, the join code and ownership, `ZoneReaperService` for a
+ * deletion mark, the role and ownership, `ZoneReaperService` for a
  * deletion. What those services do that a row write does not is emit the events
  * other clients have already applied.
  *
@@ -256,7 +256,6 @@ export class AdminZoneService {
 
     return {
       ...toZoneRow(zone, approved, lists.length, pending),
-      joinCode: zone.joinCode,
       config: zone.config ?? {},
       members: members.map((member) => toMemberView(member, zone.name)),
       lists: lists.map(toZoneListView),
@@ -278,20 +277,13 @@ export class AdminZoneService {
     return this.reaper.deleteZoneAsOperator(req.zoneId, actorId);
   }
 
-  /** Regenerate the join code, through `ZoneService` (plan 0074, section 1). */
-  async regenerateJoinCode(req: AdminZoneIdRequest): Promise<ZoneView> {
-    const actorId = await this.gate.requireAdmin(req);
-    return this.zoneService.regenerateJoinCodeAsOperator(req.zoneId, actorId);
-  }
-
   /**
    * Change a zone's name or its config, through `ZoneService` (plan 0077,
    * section 4.1).
    *
    * Those two columns are the whole of what a zone's own owner may change, and an
-   * operator gets exactly the same two. The other four are not fields, and each
-   * is excluded for a reason rather than an oversight: `joinCode` is unique and
-   * random on purpose, so regenerating it is the action that exists;
+   * operator gets exactly the same two. The other three are not fields, and each
+   * is excluded for a reason rather than an oversight:
    * `ownerUserId` is two role changes and a column in one transaction, so
    * transfer is the action; and `status` and `markedForDeletionAt` are one state
    * machine, which is {@link setDeletionMark}.

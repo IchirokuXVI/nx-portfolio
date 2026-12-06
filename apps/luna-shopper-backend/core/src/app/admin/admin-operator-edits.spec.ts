@@ -45,7 +45,6 @@ function zoneRow(over: Partial<Zone> = {}): Zone {
     id: 'z1',
     name: 'Flat',
     config: {},
-    joinCode: 'ABC123',
     status: ZoneStatus.ACTIVE,
     ownerUserId: 'u-owner',
     markedForDeletionAt: null,

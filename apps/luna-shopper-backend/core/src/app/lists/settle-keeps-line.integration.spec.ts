@@ -211,7 +211,6 @@ describeIntegration('a settle keeps the line it lowers (real Postgres)', () => {
     const zone = await dataSource.getRepository(Zone).save(
       dataSource.getRepository(Zone).create({
         name: 'Settle keeps',
-        joinCode: `SK${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.owner,
         config: {},

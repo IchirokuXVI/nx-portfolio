@@ -100,7 +100,7 @@ test.describe('Luna Shopper invite links', () => {
     await ctx.dispose();
   });
 
-  test('a dead or invented token is one 404, and a body with both is refused', async () => {
+  test('a dead or invented token is one 404, and a body with a join code is refused', async () => {
     const ctx = await request.newContext({ baseURL: GATEWAY_URL });
 
     const invented = await ctx.get(
@@ -109,14 +109,46 @@ test.describe('Luna Shopper invite links', () => {
     expect(invented.status()).toBe(404);
     expect((await invented.json()).code).toBe('invite_link_not_found');
 
-    const both = await ctx.post('/v1/zones/join', {
-      data: {
+    // The join code is gone (backend plan 0289): the field is unknown, alone
+    // or beside a token, and refused before a guest is minted.
+    for (const data of [
+      { joinCode: 'ABCD1234', anonymous: true },
+      {
         inviteToken: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         joinCode: 'ABCD1234',
         anonymous: true,
       },
-    });
-    expect(both.status()).toBe(400);
+    ]) {
+      const refused = await ctx.post('/v1/zones/join', { data });
+      expect(refused.status()).toBe(400);
+      expect((await refused.json()).tokens).toBeUndefined();
+    }
+
+    await ctx.dispose();
+  });
+
+  test('the three routes of the join code answer 404 (backend plan 0289)', async () => {
+    const ctx = await request.newContext({ baseURL: GATEWAY_URL });
+    const created = await (
+      await ctx.post('/v1/zones', {
+        data: { name: 'E2E No Code', username: 'Host', anonymous: true },
+      })
+    ).json();
+    expect(created.data).not.toHaveProperty('joinCode');
+    const ownerToken: string = created.tokens.accessToken;
+    const zoneId: string = created.data.id;
+
+    expect((await ctx.get('/v1/zones/by-code/ABCD1234')).status()).toBe(404);
+    expect(
+      (
+        await ctx.post(`/v1/zones/${zoneId}/regenerate-code`, {
+          headers: auth(ownerToken),
+        })
+      ).status()
+    ).toBe(404);
+    expect(
+      (await ctx.post(`/v1/admin/zones/${zoneId}/join-code`)).status()
+    ).toBe(404);
 
     await ctx.dispose();
   });

@@ -193,7 +193,6 @@ describeIntegration(
       const zone = await zones.save(
         zones.create({
           name: 'Basket changes',
-          joinCode: `BC${Date.now()}`.slice(0, 16),
           status: ZoneStatus.ACTIVE,
           ownerUserId: ids.owner,
           config: {},

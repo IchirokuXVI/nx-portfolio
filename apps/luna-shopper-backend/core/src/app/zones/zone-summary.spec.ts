@@ -27,7 +27,6 @@ import { governanceFields, managesZone, toMyZoneView } from './zone.mappers';
 const ZONE = {
   id: 'z1',
   name: 'Weekly shop',
-  joinCode: 'ABCD1234',
   status: 'ACTIVE',
   ownerUserId: 'u1',
   config: {},

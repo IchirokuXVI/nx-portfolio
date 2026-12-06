@@ -13,7 +13,6 @@ import {
   ConflictException,
   ForbiddenException,
   InviteLinkNotFoundException,
-  ValidationException,
 } from '@portfolio/luna-shopper/platform';
 import {
   describeIntegration,
@@ -47,9 +46,9 @@ import { ZoneService } from './zone.service';
  * holds under a row lock, and the shared list grant runs inside the join's
  * transaction, so only a real database proves them.
  *
- * Spec 8, a guest with no session, and spec 12, a body with both or neither,
+ * Spec 8, a guest with no session, and spec 12, a body with no token,
  * are the gateway's (`zone-join-invite.controller.spec.ts`) and the backend
- * e2e's; this file asserts that core refuses both or neither too.
+ * e2e's; this file asserts that core refuses a join with no token too.
  */
 describeIntegration(
   'a person joins with an invite link (real Postgres)',
@@ -92,7 +91,6 @@ describeIntegration(
       const zone = await zones.save(
         zones.create({
           name: 'Link Zone',
-          joinCode: `LNK${randomUUID().slice(0, 8)}`,
           status: ZoneStatus.ACTIVE,
           ownerUserId: g.owner,
           config: {},
@@ -615,46 +613,20 @@ describeIntegration(
       );
     });
 
-    it('12. core refuses both and neither of inviteToken and joinCode', async () => {
+    it('12. core answers a join with no token as a dead link and writes nothing (backend plan 0289)', async () => {
       const g = await makeGroup();
       const l = await link(g);
-      const zone = await dataSource
-        .getRepository(Zone)
-        .findOneByOrFail({ id: g.zone });
-
-      expect(() =>
-        controller.join({
-          userId: randomUUID(),
-          username: 'Both',
-          inviteToken: l.token as string,
-          joinCode: zone.joinCode,
-        })
-      ).toThrow(ValidationException);
-      expect(() =>
-        controller.join({ userId: randomUUID(), username: 'Neither' })
-      ).toThrow(ValidationException);
-    });
-
-    it('13. a join with a code behaves as before: PENDING, no use, no link', async () => {
-      const g = await makeGroup();
-      const l = await link(g);
-      const zone = await dataSource
-        .getRepository(Zone)
-        .findOneByOrFail({ id: g.zone });
       const guest = randomUUID();
-      emitted.length = 0;
 
-      const answer = await controller.join({
-        userId: guest,
-        username: 'Coder',
-        joinCode: zone.joinCode,
-      });
-
-      expect(answer.status).toBe(MembershipStatus.PENDING);
-      expect(answer).not.toHaveProperty('waitReason');
-      expect((await membershipOf(g, guest)).inviteLinkId).toBeNull();
+      await expect(
+        controller.join({ userId: guest, username: 'Neither' } as never)
+      ).rejects.toBeInstanceOf(InviteLinkNotFoundException);
+      expect(
+        await dataSource
+          .getRepository(ZoneMembership)
+          .findOneBy({ zoneId: g.zone, userId: guest })
+      ).toBeNull();
       expect(await useCount(l.id)).toBe(0);
-      expect(emitted).not.toContain(RealtimeEvent.ZoneInviteLinksChanged);
     });
 
     it('a merge that kicks its source sets the use of its link to KICKED and announces the links', async () => {

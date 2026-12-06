@@ -41,6 +41,7 @@ import { SettlementApplied1756004200000 } from './1756004200000-SettlementApplie
 import { SettlementPaidFor1756004300000 } from './1756004300000-SettlementPaidFor';
 import { MembershipRejected1756004400000 } from './1756004400000-MembershipRejected';
 import { ZoneInviteLinks1756004500000 } from './1756004500000-ZoneInviteLinks';
+import { JoinCodeGoes1756004600000 } from './1756004600000-JoinCodeGoes';
 
 /**
  * Every core migration, in the order TypeORM must apply them (plan 0027,
@@ -224,4 +225,8 @@ export const CORE_MIGRATIONS = [
   // `membership_status`, so it may share the one transaction with plan 0286's
   // `ADD VALUE` (backend plan 0287, sections 1 to 3).
   ZoneInviteLinks1756004500000,
+  // Drops `zones."joinCode"` and its unique constraint. It reads no row on the
+  // way up and names no enum value, so it may share the one transaction with
+  // every migration before it (backend plan 0289).
+  JoinCodeGoes1756004600000,
 ];

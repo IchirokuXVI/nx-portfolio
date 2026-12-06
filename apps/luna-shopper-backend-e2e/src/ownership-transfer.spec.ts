@@ -2,6 +2,7 @@ import { expect, request, test } from '@playwright/test';
 import { GATEWAY_URL, REALTIME_URL } from '../playwright.config';
 import { expectDocumentedShape } from './support/contract';
 import { gateOnStack } from './support/db';
+import { workingInviteLink } from './support/invite-link';
 import { readEvents } from './support/stream';
 
 /**
@@ -56,11 +57,14 @@ test.describe('Luna Shopper ownership transfer', () => {
     const ownerToken: string = created.tokens.accessToken;
     const ownerUserId: string = created.data.ownerUserId;
     const zoneId: string = created.data.id;
-    const joinCode: string = created.data.joinCode;
+    const inviteToken = await workingInviteLink(ctx, zoneId, ownerToken, {
+      requiresApproval: true,
+    });
 
-    // 2. A second identity joins with the code, and the owner approves them.
+    // 2. A second identity joins with a link that asks for approval, and the
+    //    owner approves them.
     const joinRes = await ctx.post('/v1/zones/join', {
-      data: { joinCode, username: 'heir', anonymous: true },
+      data: { inviteToken, username: 'heir', anonymous: true },
     });
     expect(joinRes.ok()).toBeTruthy();
     const joined = await joinRes.json();

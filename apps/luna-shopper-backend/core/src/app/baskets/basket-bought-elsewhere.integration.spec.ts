@@ -261,7 +261,6 @@ describeIntegration(
       const zone = await zones.save(
         zones.create({
           name: 'Bought elsewhere',
-          joinCode: randomUUID().replace(/-/g, '').slice(0, 16),
           status: ZoneStatus.ACTIVE,
           ownerUserId: users.a,
           config: {},

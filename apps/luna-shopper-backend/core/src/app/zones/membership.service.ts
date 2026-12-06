@@ -609,7 +609,8 @@ function useOutcomeOf(status: MembershipStatus): InviteLinkUseOutcome {
  * The use of the invite link a membership last came through takes `outcome`,
  * in the transaction of the change (backend plan 0288, section 6). An
  * approval also sets `joinedAt`. A membership that came through no link (a
- * join code, or the group its owner made) has no use and writes nothing.
+ * join code of before backend plan 0289, or the group its owner made) has no
+ * use and writes nothing.
  */
 export async function followInviteLinkUse(
   manager: EntityManager,

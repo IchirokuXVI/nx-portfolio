@@ -46,7 +46,10 @@ export const BOB_GOOGLE_SUBJECT = 'google-oauth2|000000000000000000002';
 
 // --- Core: zone + memberships ------------------------------------------------
 export const ZONE_WEEKLY_ID = '20de0000-0000-4000-a000-000000000001';
-export const ZONE_WEEKLY_JOIN_CODE = 'WEEKLY01';
+/** The owner's working invite link of the weekly zone (backend plan 0289). */
+export const ZONE_WEEKLY_INVITE_LINK_ID =
+  '20de1000-0000-4000-a000-000000000001';
+export const ZONE_WEEKLY_INVITE_TOKEN = 'demoWeeklyInviteLink0000000000w1';
 
 export const MEMBERSHIP_ALICE_ID = 'de3b0000-0000-4000-a000-000000000001';
 export const MEMBERSHIP_BOB_ID = 'de3b0000-0000-4000-a000-000000000002';
@@ -64,7 +67,9 @@ export const MEMBERSHIP_DANA_ID = 'de3b0000-0000-4000-a000-000000000005';
  * row for a staff membership says nothing their derived grant does not.
  */
 export const ZONE_FLAT_ID = '20de0000-0000-4000-a000-000000000002';
-export const ZONE_FLAT_JOIN_CODE = 'FLATSHR1';
+/** The owner's working invite link of the flat (backend plan 0289). */
+export const ZONE_FLAT_INVITE_LINK_ID = '20de1000-0000-4000-a000-000000000002';
+export const ZONE_FLAT_INVITE_TOKEN = 'demoFlatInviteLink000000000000f1';
 
 export const MEMBERSHIP_BOB_FLAT_ID = 'de3b0000-0000-4000-b000-000000000001';
 /** Carol, approved into the flat after both of its lists already existed. */

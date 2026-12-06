@@ -1,12 +1,13 @@
 import { ZoneStatus } from '@portfolio/luna-shopper/contracts';
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity } from 'typeorm';
 import { BaseEntity } from './base.entity';
 
 /**
  * A zone: a shared space (plan 0006, section 1). `ownerUserId` is nullable
  * because a zone may temporarily have no owner (it goes MARKED_FOR_DELETION until
  * an admin claims it, plan 0006 section 5). `config` is a typed jsonb bag for
- * future flags; empty for now. `joinCode` is unique and regenerable.
+ * future flags; empty for now. A zone has no code: a person joins it through
+ * an invite link (backend plans 0288 and 0289).
  */
 @Entity({ name: 'zones' })
 export class Zone extends BaseEntity {
@@ -15,10 +16,6 @@ export class Zone extends BaseEntity {
 
   @Column({ type: 'jsonb', default: {} })
   config!: Record<string, unknown>;
-
-  @Index('uq_zones_join_code', { unique: true })
-  @Column({ type: 'varchar' })
-  joinCode!: string;
 
   @Column({ type: 'enum', enum: ZoneStatus, default: ZoneStatus.ACTIVE })
   status!: ZoneStatus;

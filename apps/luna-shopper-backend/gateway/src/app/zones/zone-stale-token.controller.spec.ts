@@ -104,7 +104,9 @@ describe('zone entry points with a stale token', () => {
 
     await expect(
       throughGuard(`Bearer ${expired}`, (user) =>
-        controller.join(user, { joinCode: 'ABCD1234' })
+        controller.join(user, {
+          inviteToken: 'k3Y9xQ2mVb7nP4wR8tL1sD6fG0hJ5aZc',
+        })
       )
     ).rejects.toBeDefined();
 

@@ -86,14 +86,9 @@ describeIntegration('an account deletion in core (real Postgres)', () => {
 
   async function zone(name: string, ownerUserId: string): Promise<string> {
     const id = await insert(
-      `INSERT INTO "zones" ("name", "joinCode", "status", "ownerUserId", "config")
-       VALUES ($1, $2, 'ACTIVE', $3, '{}')`,
-      [
-        name,
-        // No timestamp: "DEL" plus 13 digits already fills 16 characters, so the random part was cut off.
-        `DEL${(Math.random().toString(36).slice(2) + '0000000000000').slice(0, 13)}`,
-        ownerUserId,
-      ]
+      `INSERT INTO "zones" ("name", "status", "ownerUserId", "config")
+       VALUES ($1, 'ACTIVE', $2, '{}')`,
+      [name, ownerUserId]
     );
     zones.push(id);
     return id;

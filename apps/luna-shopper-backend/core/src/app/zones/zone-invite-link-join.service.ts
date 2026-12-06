@@ -235,7 +235,7 @@ export class ZoneInviteLinkJoinService {
 
   /**
    * The events, once the transaction is over (section 5). A wait emits what a
-   * join with a code emits. A direct join emits that, then what an approval
+   * join that waits has always emitted. A direct join emits that, then what an approval
    * emits, in that order, so every client that already listens stays right.
    * Both end with `zone.inviteLinksChanged`, which the approval sends itself.
    */

@@ -3,6 +3,7 @@ import {
   ZoneRole,
   ZoneStatus,
 } from '@portfolio/luna-shopper/contracts';
+import { insertWorkingInviteLink } from '@portfolio/luna-shopper/test-fixtures';
 import {
   describeIntegration,
   requiredEnv,
@@ -18,6 +19,7 @@ import { MemberListingService } from '../zones/member-listing.service';
 import { MembershipService } from '../zones/membership.service';
 import { ZoneAuthzService } from '../zones/zone-authz.service';
 import { ZoneCountsService } from '../zones/zone-counts.service';
+import { ZoneInviteLinkJoinService } from '../zones/zone-invite-link-join.service';
 import { ZoneService } from '../zones/zone.service';
 import { AdminZoneService } from './admin-zone.service';
 import { CorePlatformAdminService } from './platform-admin.service';
@@ -58,7 +60,8 @@ describeIntegration(
       applicant: randomUUID(),
       operatorApplicant: randomUUID(),
     };
-    let joinCode = '';
+    let inviteToken = '';
+    let joins: ZoneInviteLinkJoinService;
 
     beforeAll(async () => {
       const url = requiredEnv('CORE_DB_URL');
@@ -112,6 +115,12 @@ describeIntegration(
         announcer
       );
       members = new MemberListingService(repo, authz);
+      joins = new ZoneInviteLinkJoinService(
+        dataSource,
+        memberships,
+        counts,
+        events as never
+      );
 
       // The gate has its own specs and needs a keypair. Here it stands for a
       // request that already carried a live operator token.
@@ -131,14 +140,20 @@ describeIntegration(
       const zone = await dataSource.getRepository(Zone).save(
         dataSource.getRepository(Zone).create({
           name: 'Operator Rejection Zone',
-          joinCode: `ORJ${Date.now()}`.slice(0, 16),
           status: ZoneStatus.ACTIVE,
           ownerUserId: ids.owner,
           config: {},
         })
       );
       ids.zone = zone.id;
-      joinCode = zone.joinCode;
+      // A link that asks for approval, so every request waits, as a request by
+      // code did before backend plan 0289.
+      inviteToken = await insertWorkingInviteLink(dataSource, {
+        zoneId: zone.id,
+        createdByUserId: ids.owner,
+        createdByUsername: 'Owner',
+        requiresApproval: true,
+      });
       await repo.save([
         repo.create({
           zoneId: zone.id,
@@ -196,7 +211,7 @@ describeIntegration(
     }
 
     async function ask(userId: string, username: string): Promise<string> {
-      const view = await zones.join({ userId, joinCode, username });
+      const view = await joins.join({ userId, inviteToken, username });
       expect(view.status).toBe(MembershipStatus.PENDING);
       return view.id;
     }

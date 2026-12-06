@@ -63,7 +63,6 @@ describeIntegration('a group has invite links (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Invite Zone',
-        joinCode: `INV${randomUUID().slice(0, 8)}`,
         status: ZoneStatus.ACTIVE,
         ownerUserId: group.owner,
         config: {},

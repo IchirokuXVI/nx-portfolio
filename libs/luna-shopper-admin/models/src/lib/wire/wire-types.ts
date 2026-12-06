@@ -600,8 +600,7 @@ export type JoinBasketDto = {
  * `JoinZoneDto` in the gateway's OpenAPI document.
  */
 export type JoinZoneDto = {
-  joinCode?: string;
-  inviteToken?: string;
+  inviteToken: string;
   username?: string;
   acceptedTermsVersion?: string;
   anonymous?: boolean;
@@ -1803,7 +1802,6 @@ export type AdminCoreAdminZoneDetailView = {
   markedForDeletionAt: string | null;
   createdAt: string;
   updatedAt: string;
-  joinCode: string;
   config: {
     [key: string]: unknown;
   };
@@ -6514,7 +6512,6 @@ export type ZoneMyZoneCounts = {
 export type ZoneMyZoneView = {
   id: string;
   name: string;
-  joinCode: string;
   status: EnumsZoneStatus;
   ownerUserId: string | null;
   config: {
@@ -6527,14 +6524,6 @@ export type ZoneMyZoneView = {
   counts: ZoneZoneCounts;
   lists: ZoneZoneListPreview[];
   ownerUsername: string | null;
-};
-
-/**
- * `zone.ZoneByCodeView` in the gateway's OpenAPI document.
- */
-export type ZoneZoneByCodeView = {
-  name: string;
-  memberCount: number;
 };
 
 /**
@@ -6603,7 +6592,6 @@ export type ZoneZonePage = {
 export type ZoneZoneView = {
   id: string;
   name: string;
-  joinCode: string;
   status: EnumsZoneStatus;
   ownerUserId: string | null;
   config: {

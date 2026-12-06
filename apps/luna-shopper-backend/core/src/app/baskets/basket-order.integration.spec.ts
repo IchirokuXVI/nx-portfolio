@@ -80,7 +80,6 @@ describeIntegration('the order a shopper walks (real Postgres)', () => {
     const zone = await repo.save(
       repo.create({
         name,
-        joinCode: randomUUID().replace(/-/g, '').slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId,
         config: {},

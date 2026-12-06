@@ -332,7 +332,6 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Buy for a list',
-        joinCode: randomUUID().replace(/-/g, '').slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: userId,
         config: {},

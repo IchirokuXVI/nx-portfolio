@@ -316,7 +316,7 @@ describe('gateway OpenAPI document', () => {
       // names an account that no longer exists is refused with a 401 rather than
       // treated as anonymous (plan 0020, and `asRejectedCredentials`).
       expect(
-        byRoute('get', '/v1/zones/by-code/{code}')?.responses[unauthorized]
+        byRoute('get', '/v1/stats')?.responses[unauthorized]
       ).toBeUndefined();
       expect(
         byRoute('post', '/v1/zones')?.responses[unauthorized]

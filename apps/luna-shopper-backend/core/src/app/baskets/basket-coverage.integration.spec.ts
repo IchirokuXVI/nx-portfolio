@@ -57,7 +57,6 @@ describeIntegration('what a basket covers (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name,
-        joinCode: randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase(),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.owner,
         config: {},

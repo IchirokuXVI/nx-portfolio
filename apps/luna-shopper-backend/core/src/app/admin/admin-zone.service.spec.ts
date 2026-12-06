@@ -31,7 +31,6 @@ function zoneRow(over: Partial<Zone> = {}): Zone {
     id: 'z1',
     name: 'Flat',
     config: {},
-    joinCode: 'ABC123',
     status: ZoneStatus.ACTIVE,
     ownerUserId: 'u-owner',
     markedForDeletionAt: null,
@@ -216,18 +215,6 @@ describe('AdminZoneService.list', () => {
 
     expect(qb.clauses).toEqual([]);
   });
-
-  it('never carries the join code on a listing row', async () => {
-    // The one field on a zone that grants access to it belongs to the detail
-    // read, which is a deliberate click, not to a screen left open (section 4).
-    const { service } = makeService({
-      zones: [zoneRow({ joinCode: 'SECRET' })],
-    });
-
-    const page = await service.list(CREDENTIAL);
-
-    expect(JSON.stringify(page)).not.toContain('SECRET');
-  });
 });
 
 describe('AdminZoneService named actions delegate rather than write', () => {
@@ -251,17 +238,6 @@ describe('AdminZoneService named actions delegate rather than write', () => {
     await service.ban({ ...CREDENTIAL, zoneId: 'z1', membershipId: 'm1' });
 
     expect(banAsOperator).toHaveBeenCalledWith('z1', 'm1', 'a1');
-  });
-
-  it('regenerates the join code through ZoneService', async () => {
-    const regenerateJoinCodeAsOperator = jest.fn(async () => ({ id: 'z1' }));
-    const { service } = makeService({
-      zoneService: { regenerateJoinCodeAsOperator } as never,
-    });
-
-    await service.regenerateJoinCode({ ...CREDENTIAL, zoneId: 'z1' });
-
-    expect(regenerateJoinCodeAsOperator).toHaveBeenCalledWith('z1', 'a1');
   });
 
   it('transfers ownership through ZoneService', async () => {
@@ -342,7 +318,7 @@ describe('AdminZoneService.get', () => {
 
     const view = await service.get({ ...CREDENTIAL, zoneId: 'z1' });
 
-    expect(view.joinCode).toBe('ABC123');
+    expect(view).not.toHaveProperty('joinCode');
     expect(view.members).toHaveLength(1);
     // The list's name and its size, never its lines: reading what a household
     // wrote down is a deliberate click on the list itself (section 4).

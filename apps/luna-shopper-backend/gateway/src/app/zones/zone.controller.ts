@@ -4,7 +4,6 @@ import {
   Delete,
   Get,
   HttpStatus,
-  Param,
   Patch,
   Post,
   Put,
@@ -26,17 +25,12 @@ import {
   type MyZoneCounts,
   type MyZoneView,
   type UserProfileView,
-  type ZoneByCodeView,
   type ZoneInviteLinkHistory,
   type ZoneInviteLinkView,
   type ZonePage,
   type ZoneView,
 } from '@portfolio/luna-shopper/contracts';
-import {
-  THROTTLE_LIMITS,
-  UuidParam,
-  ValidationException,
-} from '@portfolio/luna-shopper/platform';
+import { THROTTLE_LIMITS, UuidParam } from '@portfolio/luna-shopper/platform';
 import { requireCallerOrAnonymous } from '../auth/anonymous-caller';
 import { AuthUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard, OptionalJwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -203,7 +197,7 @@ export class ZoneController {
     status: HttpStatus.CREATED,
     envelope: 'tokenHandshake',
     description:
-      'The membership. With `inviteToken` it is `APPROVED` and `waitReason` is null when the person is in, else `PENDING` with the reason they wait. With `joinCode` it is `PENDING` with no `waitReason`. `tokens` is present when the caller was anonymous.',
+      'The membership. It is `APPROVED` and `waitReason` is null when the person is in, else `PENDING` with the reason they wait. `tokens` is present when the caller was anonymous.',
   })
   @ApiProblemResponses({
     auth: true,
@@ -217,24 +211,20 @@ export class ZoneController {
     @AuthUser() user: CurrentUser | undefined,
     @Body() dto: JoinZoneDto
   ): Promise<WithMaybeToken<JoinedMembershipView>> {
-    // Before anything else, and above all before a guest is minted: a body
-    // with both or neither is refused (backend plan 0288, section 2). A null
-    // passes `@IsOptional`, so null counts as absent, as core reads it.
-    if ((dto.inviteToken == null) === (dto.joinCode == null)) {
-      throw new ValidationException(
-        'Send exactly one of inviteToken and joinCode'
-      );
-    }
+    // A body with no token, or with a field this route does not know such as
+    // the `joinCode` of before backend plan 0289, is refused by the validation
+    // pipe, before this body runs and so before a guest is minted.
     requireCallerOrAnonymous(user, dto.anonymous);
     const { userId, username, tokens } = await this.resolveIdentity(
       user,
       dto.username,
       dto.acceptedTermsVersion
     );
-    const req: JoinZoneRequest =
-      dto.inviteToken != null
-        ? { userId, inviteToken: dto.inviteToken, username }
-        : { userId, joinCode: dto.joinCode, username };
+    const req: JoinZoneRequest = {
+      userId,
+      inviteToken: dto.inviteToken,
+      username,
+    };
     const membership = await this.nats.send<JoinedMembershipView>(
       ZONE_PATTERNS.join,
       req
@@ -272,34 +262,6 @@ export class ZoneController {
   countMine(@AuthUser() user: CurrentUser): Promise<MyZoneCounts> {
     return this.nats.send<MyZoneCounts>(ZONE_PATTERNS.countsMine, {
       userId: user.userId,
-    });
-  }
-
-  /**
-   * Preview the group behind a join code (plan 0024, section 1), so the join
-   * sheet can name it before anybody commits to joining it.
-   *
-   * Public, like the platform stats and for the same reason: the caller pasting
-   * a code has not signed in yet. It carries the join code bucket rather than the
-   * default one, because an unauthenticated lookup leaves no membership row and
-   * nothing for an owner to notice, which makes it a cheaper enumeration oracle
-   * than the join route it sits beside. Two fields is the other half of that
-   * answer: a successful guess yields a group name and a number, never a way in.
-   *
-   * Declared above `:id` with the other static routes. This particular pair
-   * would not collide, since `by-code/:code` has two segments, but a future
-   * single segment sibling declared below `:id` would be swallowed silently.
-   */
-  @Get('by-code/:code')
-  @Throttle(THROTTLE_LIMITS.inviteLink)
-  @ApiContractResponse(ZONE_PATTERNS.getByCode, {
-    description:
-      'The group behind the code. A code that never existed and one whose zone is no longer active are the same 404.',
-  })
-  @ApiProblemResponses({ notFound: true })
-  getByCode(@Param('code') code: string): Promise<ZoneByCodeView> {
-    return this.nats.send<ZoneByCodeView>(ZONE_PATTERNS.getByCode, {
-      joinCode: code,
     });
   }
 
@@ -366,23 +328,6 @@ export class ZoneController {
     @UuidParam('id') id: string
   ): Promise<{ id: string }> {
     return this.nats.send(ZONE_PATTERNS.delete, {
-      userId: user.userId,
-      zoneId: id,
-    });
-  }
-
-  @Post(':id/regenerate-code')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth('access-token')
-  @ApiContractResponse(ZONE_PATTERNS.regenerateJoinCode, {
-    status: HttpStatus.CREATED,
-  })
-  @ApiProblemResponses({ auth: true, membership: true })
-  regenerateCode(
-    @AuthUser() user: CurrentUser,
-    @UuidParam('id') id: string
-  ): Promise<ZoneView> {
-    return this.nats.send<ZoneView>(ZONE_PATTERNS.regenerateJoinCode, {
       userId: user.userId,
       zoneId: id,
     });

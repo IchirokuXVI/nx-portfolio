@@ -14,6 +14,7 @@ import {
   ShoppingList,
   UserAppState,
   Zone,
+  ZoneInviteLink,
   ZoneMembership,
 } from '../../entities';
 
@@ -52,6 +53,8 @@ export const CORE_INSERT_ORDER: {
 }[] = [
   { name: 'Zone', entity: Zone, rows: core.zones },
   { name: 'ZoneMembership', entity: ZoneMembership, rows: core.memberships },
+  // After the zones it belongs to (backend plan 0289).
+  { name: 'ZoneInviteLink', entity: ZoneInviteLink, rows: core.inviteLinks },
   { name: 'ShoppingList', entity: ShoppingList, rows: core.lists },
   { name: 'ListAccess', entity: ListAccess, rows: core.listAccess },
   { name: 'ListLine', entity: ListLine, rows: core.lines },

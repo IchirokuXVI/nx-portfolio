@@ -10,6 +10,7 @@ import {
   NotFoundException,
   ValidationException,
 } from '@portfolio/luna-shopper/platform';
+import { insertWorkingInviteLink } from '@portfolio/luna-shopper/test-fixtures';
 import {
   describeIntegration,
   requiredEnv,
@@ -30,6 +31,7 @@ import { MemberListingService } from './member-listing.service';
 import { MembershipService } from './membership.service';
 import { ZoneAuthzService } from './zone-authz.service';
 import { ZoneCountsService } from './zone-counts.service';
+import { ZoneInviteLinkJoinService } from './zone-invite-link-join.service';
 import { ZoneService } from './zone.service';
 
 /**
@@ -67,7 +69,8 @@ describeIntegration('a rejected request keeps its row (real Postgres)', () => {
     operatorSharedApplicant: randomUUID(),
     operator: randomUUID(),
   };
-  let joinCode = '';
+  let inviteToken = '';
+  let joins: ZoneInviteLinkJoinService;
 
   beforeAll(async () => {
     dataSource = new DataSource({
@@ -104,18 +107,30 @@ describeIntegration('a rejected request keeps its row (real Postgres)', () => {
       announcer
     );
     members = new MemberListingService(repo, authz);
+    joins = new ZoneInviteLinkJoinService(
+      dataSource,
+      memberships,
+      counts,
+      events as never
+    );
 
     const zone = await dataSource.getRepository(Zone).save(
       dataSource.getRepository(Zone).create({
         name: 'Rejection Zone',
-        joinCode: `REJ${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.owner,
         config: {},
       })
     );
     ids.zone = zone.id;
-    joinCode = zone.joinCode;
+    // A link that asks for approval, so every request below waits, as a
+    // request by code did before backend plan 0289.
+    inviteToken = await insertWorkingInviteLink(dataSource, {
+      zoneId: zone.id,
+      createdByUserId: ids.owner,
+      createdByUsername: 'Owner',
+      requiresApproval: true,
+    });
     await repo.save([
       repo.create({
         zoneId: zone.id,
@@ -155,7 +170,7 @@ describeIntegration('a rejected request keeps its row (real Postgres)', () => {
   }
 
   async function ask(userId: string, username: string): Promise<string> {
-    const view = await zones.join({ userId, joinCode, username });
+    const view = await joins.join({ userId, inviteToken, username });
     expect(view.status).toBe(MembershipStatus.PENDING);
     return view.id;
   }

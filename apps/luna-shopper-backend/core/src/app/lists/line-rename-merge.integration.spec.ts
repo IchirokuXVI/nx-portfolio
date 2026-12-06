@@ -108,7 +108,6 @@ describeIntegration('a rename that collides merges (real Postgres)', () => {
     const zone = await dataSource.getRepository(Zone).save(
       dataSource.getRepository(Zone).create({
         name: 'Rename Zone',
-        joinCode: `RNM${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.owner,
         config: {},

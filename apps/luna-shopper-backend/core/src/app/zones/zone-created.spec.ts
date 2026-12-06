@@ -4,7 +4,6 @@ import {
   ZoneRole,
   ZoneStatus,
 } from '@portfolio/luna-shopper/contracts';
-import { ConflictException } from '@portfolio/luna-shopper/platform';
 import { QueryFailedError } from 'typeorm';
 import { fakeBasketAnnouncer } from '../baskets/basket-announcer.fake';
 import type { Zone, ZoneMembership } from '../entities';
@@ -29,7 +28,6 @@ const announcer = fakeBasketAnnouncer();
 const ZONE = {
   id: 'z1',
   name: 'Flat 3B',
-  joinCode: 'ABCD1234',
   status: ZoneStatus.ACTIVE,
   ownerUserId: 'u1',
   config: {},
@@ -123,15 +121,28 @@ describe('ZoneService.create (plan 0030, section 4.2)', () => {
   });
 
   it('announces nothing when the zone was never created', async () => {
-    const clash = new QueryFailedError('insert', [], {
-      code: '23505',
+    const failure = new QueryFailedError('insert', [], {
+      code: '57014',
     } as never);
-    const { svc, events } = makeService(clash);
+    const { svc, events } = makeService(failure);
 
     await expect(
       svc.create({ userId: 'u1', username: 'Vela', name: 'Flat 3B' })
-    ).rejects.toBeInstanceOf(ConflictException);
+    ).rejects.toBe(failure);
 
     expect(events.emitToUsers).not.toHaveBeenCalled();
+  });
+
+  it('makes no join code and answers none (backend plan 0289)', async () => {
+    const { svc, repository } = makeService();
+
+    const view = await svc.create({
+      userId: 'u1',
+      username: 'Vela',
+      name: 'Flat 3B',
+    });
+
+    expect(repository.save.mock.calls[0][0]).not.toHaveProperty('joinCode');
+    expect(view).not.toHaveProperty('joinCode');
   });
 });

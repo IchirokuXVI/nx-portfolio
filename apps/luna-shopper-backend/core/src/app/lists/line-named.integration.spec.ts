@@ -328,7 +328,6 @@ describeIntegration('the flag of a line (real Postgres)', () => {
     const zone = await dataSource.getRepository(Zone).save(
       dataSource.getRepository(Zone).create({
         name: 'Named Zone',
-        joinCode: `NAM${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.owner,
         config: {},
@@ -1252,7 +1251,6 @@ describeIntegration(
       const zone = await zones.save(
         zones.create({
           name: 'Named basket',
-          joinCode: randomUUID().replace(/-/g, '').slice(0, 16),
           status: ZoneStatus.ACTIVE,
           ownerUserId: user,
           config: {},

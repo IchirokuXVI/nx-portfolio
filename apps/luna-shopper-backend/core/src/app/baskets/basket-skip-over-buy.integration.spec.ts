@@ -190,7 +190,6 @@ describeIntegration(
       const zone = await zones.save(
         zones.create({
           name: 'Skip over a buy',
-          joinCode: `SB${Date.now()}`.slice(0, 16),
           status: ZoneStatus.ACTIVE,
           ownerUserId: ids.shopper,
           config: {},
