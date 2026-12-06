@@ -439,6 +439,12 @@ export class InviteSheet {
     const outcome = await this._store.revoke(target.id);
     this.revokeBusy.set(false);
 
+    // Back may have left the history while the revoke was out. The pane on screen
+    // asked for its link while the old one still read as working, so it asks again.
+    if (this.pane() !== 'history') {
+      void this._store.ensureLink();
+    }
+
     // A link that had already stopped working is as revoked as the person wanted.
     if (
       outcome.state === 'succeeded' ||

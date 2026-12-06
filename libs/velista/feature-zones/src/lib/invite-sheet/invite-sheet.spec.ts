@@ -445,6 +445,38 @@ describe('InviteSheet', () => {
     expect(shownUrl(host)).not.toBe(before);
   });
 
+  it('draws a new link when back left the history while the revoke of the one on screen was out', async () => {
+    const memory = new InviteLinkMemory();
+    const revoke = memory.revoke.bind(memory);
+    let answer: () => void = () => undefined;
+    jest.spyOn(memory, 'revoke').mockImplementation(
+      (zoneId, linkId) =>
+        new Promise((resolve, reject) => {
+          answer = () => void revoke(zoneId, linkId).then(resolve, reject);
+        })
+    );
+    const harness = await render({ memory });
+    const { host } = harness;
+    const before = shownUrl(host);
+
+    await harness.goTo('history');
+    press(host, 'lib-invite-history .row-button');
+    await harness.settle();
+    press(host, 'lib-invite-history .revoke');
+    await harness.settle();
+    press(host, 'lib-confirm-sheet .primary');
+    await harness.settle();
+
+    // The browser's back button, before the revoke has answered.
+    await harness.goTo('link');
+    answer();
+    await harness.settle();
+
+    expect(host.textContent).not.toContain('invite.link.loading');
+    expect(shownUrl(host)).toMatch(/\/join\//);
+    expect(shownUrl(host)).not.toBe(before);
+  });
+
   it('comes back from "Keep it" on the row that was pressed, with the ended links as they were (frame 12)', async () => {
     const harness = await render();
     const { host } = harness;
