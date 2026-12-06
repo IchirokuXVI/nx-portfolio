@@ -488,6 +488,7 @@ describe('contract schemas', () => {
             itemId: '3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13',
             outcome: 'BOUGHT',
             quantity: 2,
+            applied: 2,
             // Two packs at the price of a pack, which is exact (plan 0246 M7).
             unit: 'UNIT',
             estimated: false,
@@ -501,6 +502,7 @@ describe('contract schemas', () => {
             // What one of them cost, the chain catchment it was read at (plan
             // 0143), and the shop, served since plan 0151.
             pricePaidCents: 129,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
             priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
             supermarketLocationId: '9a1d73b4-e2c6-4a81-b37d-95f80b2c6e4f',
@@ -522,6 +524,7 @@ describe('contract schemas', () => {
               // settlement of zero rather than the absence of one (section 4).
               outcome: 'NOT_AVAILABLE',
               quantity: 0,
+              applied: 0,
               unit: 'UNIT',
               estimated: false,
               settledByUserId: 'u',
@@ -532,6 +535,7 @@ describe('contract schemas', () => {
               // scope: which chain had none is the half worth keeping (plan
               // 0143, section 3).
               pricePaidCents: null,
+              paidFor: 1,
               pricePaidCurrency: null,
               priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
               supermarketLocationId: null,
@@ -554,6 +558,7 @@ describe('contract schemas', () => {
       itemId: '3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13',
       outcome: 'BOUGHT',
       quantity: 2,
+      applied: 2,
       unit: 'UNIT',
       estimated: false,
       settledByUserId: 'u',
@@ -561,6 +566,7 @@ describe('contract schemas', () => {
       settledAt: '2026-01-01T00:00:00.000Z',
       revertedAt: null,
       pricePaidCents: 95,
+      paidFor: 1,
       pricePaidCurrency: 'EUR',
       priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
       supermarketLocationId: null,
@@ -622,6 +628,7 @@ describe('contract schemas', () => {
             {
               priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
               pricePaidCents: 95,
+              paidFor: 1,
               pricePaidCurrency: 'EUR',
             },
           ],
@@ -629,6 +636,7 @@ describe('contract schemas', () => {
             priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
             supermarketLocationId: null,
             pricePaidCents: 95,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
           },
         }).valid
@@ -791,6 +799,9 @@ describe('contract schemas', () => {
         favoriteItemId: null,
         canWrite: true,
         demandEditable: true,
+        commentCount: null,
+        preferredSupermarketId: null,
+        canChooseSupermarket: false,
       };
       expect(
         elsewhere({
@@ -834,6 +845,10 @@ describe('contract schemas', () => {
         favoriteItemId: null,
         canWrite: false,
         demandEditable: true,
+        commentCount: 3,
+        commentListId: 'list-1',
+        preferredSupermarketId: 'sm-1',
+        canChooseSupermarket: true,
       };
       const row = {
         rowKey: 'l-1',
@@ -873,11 +888,29 @@ describe('contract schemas', () => {
         'favoriteItemId',
         'canWrite',
         'tripItemId',
+        'commentCount',
+        'preferredSupermarketId',
+        'canChooseSupermarket',
       ]) {
         expect(rowValid({ entries: [{ ...entry, [field]: undefined }] })).toBe(
           false
         );
       }
+      // A count of zero or more, or null for a reader who cannot read the
+      // list; a list read and not written is optional and never null (0281).
+      expect(rowValid({ entries: [{ ...entry, commentCount: 0 }] })).toBe(true);
+      expect(rowValid({ entries: [{ ...entry, commentCount: null }] })).toBe(
+        true
+      );
+      expect(rowValid({ entries: [{ ...entry, commentCount: -1 }] })).toBe(
+        false
+      );
+      expect(
+        rowValid({ entries: [{ ...entry, commentListId: undefined }] })
+      ).toBe(true);
+      expect(rowValid({ entries: [{ ...entry, commentListId: null }] })).toBe(
+        false
+      );
       // Redaction by absence: only an entry on a served list names it.
       expect(rowValid({ entries: [{ ...entry, listId: 'list-1' }] })).toBe(
         true
@@ -949,6 +982,34 @@ describe('contract schemas', () => {
         ).toBe(true);
         expect(validateMessageRequest(pattern, { ...named }).valid).toBe(false);
       }
+      // The preferred chain of a row's lines, set and cleared (plan 0283).
+      const chain = '3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13';
+      expect(
+        validateMessageRequest('basket.row.supermarket.set', {
+          ...named,
+          lineIds: ['l-1'],
+          supermarketId: chain,
+        }).valid
+      ).toBe(true);
+      expect(
+        validateMessageRequest('basket.row.supermarket.set', {
+          ...named,
+          lineIds: ['l-1'],
+        }).valid
+      ).toBe(false);
+      expect(
+        validateMessageRequest('basket.row.supermarket.clear', {
+          ...named,
+          lineIds: ['l-1'],
+        }).valid
+      ).toBe(true);
+      expect(
+        validateMessageRequest('basket.row.supermarket.clear', {
+          ...named,
+          lineIds: ['l-1'],
+          supermarketId: chain,
+        }).valid
+      ).toBe(false);
       expect(
         validateMessageRequest('basket.row.rename', {
           ...named,
@@ -1158,6 +1219,12 @@ describe('contract schemas', () => {
         { canWrite: true },
         { itemIds: ['i-1'] },
         { favoriteItemId: 'i-1' },
+        // Per reader since plan 0281.
+        { commentCount: 2 },
+        { commentListId: 'list-1' },
+        // Read again with the row since plan 0283, never patched.
+        { preferredSupermarketId: 'sm-1' },
+        { canChooseSupermarket: true },
       ]) {
         expect(
           event({ lineIds: ['l-1'], entries: [{ ...patch, ...leaked }] })
@@ -3665,6 +3732,8 @@ describe('a line counts in a unit (plan 0246)', () => {
       unit: 'GRAM',
       estimated: true,
       pricePaid: { cents: 995, currency: 'EUR' },
+      // The price of a kilo, so one price buys 1000 g (plan 0259).
+      paidFor: 1000,
       priceScopeId: null,
       supermarketLocationId: null,
       settledAt: '2026-11-05T10:00:00.000Z',
@@ -3679,6 +3748,9 @@ describe('a line counts in a unit (plan 0246)', () => {
     expect(valid(row)).toBe(true);
     expect(valid({ ...row, unit: undefined })).toBe(false);
     expect(valid({ ...row, estimated: undefined })).toBe(false);
+    // What one price buys is required and positive (plan 0259).
+    expect(valid({ ...row, paidFor: undefined })).toBe(false);
+    expect(valid({ ...row, paidFor: 0 })).toBe(false);
   });
 });
 
@@ -3826,5 +3898,50 @@ describe('a decision may expect what the row says (plan 0277)', () => {
         ],
       }).valid
     ).toBe(true);
+  });
+});
+
+describe('a create from a queued row may state its piece count (plan 0285)', () => {
+  const perRow = (pieceCount?: unknown) =>
+    validateMessageRequest('sourceEntry.createItem', {
+      userId: 'owner',
+      entryId: 'e',
+      ...(pieceCount === undefined ? {} : { pieceCount }),
+    }).valid;
+  const bulk = (pieceCount?: unknown) =>
+    validateMessageRequest('sourceEntry.applyDecisions', {
+      userId: 'owner',
+      operations: [
+        {
+          op: 'createItem',
+          entryId: 'e',
+          ref: 'r',
+          item: pieceCount === undefined ? {} : { pieceCount },
+          expect: {
+            status: 'UNRESOLVED',
+            lastSeenAt: '2026-01-01T00:00:00.000Z',
+          },
+        },
+      ],
+    }).valid;
+
+  it.each([
+    ['the per row route', perRow],
+    ['the bulk createItem operation', bulk],
+  ])('%s takes it absent, null and in bounds', (_, valid) => {
+    expect(valid()).toBe(true);
+    expect(valid(null)).toBe(true);
+    expect(valid(2)).toBe(true);
+    expect(valid(50)).toBe(true);
+    expect(valid(10000)).toBe(true);
+  });
+
+  it.each([
+    ['the per row route', perRow],
+    ['the bulk createItem operation', bulk],
+  ])('%s refuses 1, 10001 and 2.5', (_, valid) => {
+    expect(valid(1)).toBe(false);
+    expect(valid(10001)).toBe(false);
+    expect(valid(2.5)).toBe(false);
   });
 });

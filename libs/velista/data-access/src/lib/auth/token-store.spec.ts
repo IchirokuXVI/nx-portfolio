@@ -136,16 +136,32 @@ describe('TokenStore', () => {
     httpMock.expectOne(REFRESH_URL).flush(null, { status, statusText: 'no' });
   }
 
+  /** The wait between the two tries of a refresh that got no answer. */
+  const RETRY_WAIT_MS = 500;
+
+  /**
+   * Answer a refresh with no response on both of its tries, the second presented
+   * after the wait of velista `0213`. Needs Jest's fake timers.
+   */
+  async function answerBothTriesWithNoResponse(): Promise<void> {
+    answerWithNoResponse();
+    await jest.advanceTimersByTimeAsync(RETRY_WAIT_MS);
+    answerWithNoResponse();
+  }
+
   describe('a refresh that reached no server', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
     it('keeps the session', async () => {
       // Plan 0035's bug. The pair thrown away here is the only way back into the
       // account, and the refresh token was not spent, because nothing received it.
       const store = restore();
-      const refreshing = store.ensureFreshToken();
+      const refreshing = store.freshToken();
 
-      answerWithNoResponse();
+      await answerBothTriesWithNoResponse();
 
-      expect(await refreshing).toBeNull();
+      expect(await refreshing).toEqual({ state: 'unavailable' });
       expect(store.hasSession()).toBe(true);
       expect(store.tokens()?.refreshToken).toBe('refresh-1');
       expect(storage.get(StorageKeys.session)).toContain('refresh-1');
@@ -157,9 +173,64 @@ describe('TokenStore', () => {
       const store = restore('TEMPORARY');
       const gate = store.authorizeOptionalAuthCall();
 
-      answerWithNoResponse();
+      await answerBothTriesWithNoResponse();
 
       expect(await gate).toEqual({ state: 'unavailable' });
+    });
+
+    /**
+     * Velista `0213`, section 2.1. The answer that was lost may have been a rotation
+     * the server already made, and backend `0229` gives that token one fresh pair
+     * inside its grace.
+     */
+    it('presents the same pair one more time after the wait, and only then', async () => {
+      const store = restore();
+      const refreshing = store.freshToken();
+
+      answerWithNoResponse();
+      await jest.advanceTimersByTimeAsync(RETRY_WAIT_MS - 1);
+      httpMock.expectNone(REFRESH_URL);
+
+      await jest.advanceTimersByTimeAsync(1);
+      const second = httpMock.expectOne(REFRESH_URL);
+      expect(second.request.body).toEqual({ refreshToken: 'refresh-1' });
+      second.flush(pairFromElsewhere('refresh-2'));
+
+      const fresh = await refreshing;
+      expect(fresh.state).toBe('token');
+      expect(store.tokens()?.refreshToken).toBe('refresh-2');
+    });
+
+    it('tries no third time', async () => {
+      const store = restore();
+      const refreshing = store.freshToken();
+
+      await answerBothTriesWithNoResponse();
+      await jest.advanceTimersByTimeAsync(60_000);
+
+      httpMock.expectNone(REFRESH_URL);
+      expect(await refreshing).toEqual({ state: 'unavailable' });
+    });
+
+    it('ends the session when the second try is refused', async () => {
+      const store = restore();
+      const refreshing = store.freshToken();
+
+      answerWithNoResponse();
+      await jest.advanceTimersByTimeAsync(RETRY_WAIT_MS);
+      answerWithRejection(401);
+
+      expect(await refreshing).toEqual({ state: 'ended' });
+      expect(store.hasSession()).toBe(false);
+    });
+
+    it('does not count a refresh that reached no server', async () => {
+      const store = restore();
+      const refreshing = store.refresh();
+      await answerBothTriesWithNoResponse();
+      await refreshing;
+
+      expect(store.refused()).toBe(0);
     });
   });
 
@@ -175,11 +246,11 @@ describe('TokenStore', () => {
       ['the request was throttled', 429],
     ])('keeps the session when %s', async (_case, status) => {
       const store = restore();
-      const refreshing = store.ensureFreshToken();
+      const refreshing = store.freshToken();
 
       answerWithRejection(status);
 
-      expect(await refreshing).toBeNull();
+      expect(await refreshing).toEqual({ state: 'unavailable' });
       expect(store.hasSession()).toBe(true);
       expect(storage.get(StorageKeys.session)).toContain('refresh-1');
     });
@@ -190,12 +261,39 @@ describe('TokenStore', () => {
       // a session, so the refresh fails; it is not a refusal, so the pair stays. If it
       // really was spent, the next attempt is answered 401 and cleared then.
       const store = restore();
-      const refreshing = store.ensureFreshToken();
+      const refreshing = store.freshToken();
 
       httpMock.expectOne(REFRESH_URL).flush({ data: { nonsense: true } });
 
-      expect(await refreshing).toBeNull();
+      expect(await refreshing).toEqual({ state: 'unavailable' });
       expect(store.hasSession()).toBe(true);
+    });
+
+    describe('is not tried again (velista 0213)', () => {
+      beforeEach(() => jest.useFakeTimers());
+      afterEach(() => jest.useRealTimers());
+
+      it('after a 5xx', async () => {
+        const store = restore();
+        const refreshing = store.freshToken();
+
+        answerWithRejection(503);
+        await jest.advanceTimersByTimeAsync(60_000);
+
+        httpMock.expectNone(REFRESH_URL);
+        expect(await refreshing).toEqual({ state: 'unavailable' });
+      });
+
+      it('after a body it could not read', async () => {
+        const store = restore();
+        const refreshing = store.freshToken();
+
+        httpMock.expectOne(REFRESH_URL).flush({ data: { nonsense: true } });
+        await jest.advanceTimersByTimeAsync(60_000);
+
+        httpMock.expectNone(REFRESH_URL);
+        expect(await refreshing).toEqual({ state: 'unavailable' });
+      });
     });
 
     it('reports a held session as unavailable rather than anonymous', async () => {
@@ -219,11 +317,11 @@ describe('TokenStore', () => {
       // The case the old bare catch was written for, and the only one left: a refresh
       // token is single use, so one the server rejected is spent or revoked either way.
       const store = restore();
-      const refreshing = store.ensureFreshToken();
+      const refreshing = store.freshToken();
 
       answerWithRejection(status);
 
-      expect(await refreshing).toBeNull();
+      expect(await refreshing).toEqual({ state: 'ended' });
       expect(store.hasSession()).toBe(false);
       expect(storage.has(StorageKeys.session)).toBe(false);
     });
@@ -240,15 +338,6 @@ describe('TokenStore', () => {
     it('does not count a sign out', () => {
       const store = restore();
       store.clear();
-
-      expect(store.refused()).toBe(0);
-    });
-
-    it('does not count a refresh that reached no server', async () => {
-      const store = restore();
-      const refreshing = store.refresh();
-      answerWithNoResponse();
-      await refreshing;
 
       expect(store.refused()).toBe(0);
     });
@@ -310,10 +399,10 @@ describe('TokenStore', () => {
         JSON.stringify(pairFromElsewhere('refresh-9'))
       );
 
-      const token = await store.ensureFreshToken();
+      const fresh = await store.freshToken();
 
       httpMock.expectNone(REFRESH_URL);
-      expect(token).not.toBeNull();
+      expect(fresh.state).toBe('token');
       expect(store.tokens()?.refreshToken).toBe('refresh-9');
     });
 
@@ -321,7 +410,7 @@ describe('TokenStore', () => {
       // Both documents refreshed on the same resume. This one lost, so its 401 is
       // real, and the account behind it is perfectly fine.
       const store = restore();
-      const refreshing = store.ensureFreshToken();
+      const refreshing = store.freshToken();
 
       const rotated = {
         ...pairFromElsewhere('refresh-3'),
@@ -336,9 +425,38 @@ describe('TokenStore', () => {
       expect(retry.request.body).toEqual({ refreshToken: 'refresh-3' });
       retry.flush({ ...pairFromElsewhere('refresh-4') });
 
-      expect(await refreshing).not.toBeNull();
+      expect((await refreshing).state).toBe('token');
       expect(store.hasSession()).toBe(true);
       expect(store.tokens()?.refreshToken).toBe('refresh-4');
+    });
+
+    it('answers unavailable when the restart it was allowed is spent', async () => {
+      // Velista `0213`: the other document rotated twice under this one. The pair it
+      // adopted is kept, and nobody is told the session is gone.
+      const store = restore();
+      const refreshing = store.freshToken();
+
+      storage.set(
+        StorageKeys.session,
+        JSON.stringify({
+          ...pairFromElsewhere('refresh-3'),
+          accessToken: staleToken(),
+        })
+      );
+      answerWithRejection();
+      await settle();
+
+      storage.set(
+        StorageKeys.session,
+        JSON.stringify({
+          ...pairFromElsewhere('refresh-5'),
+          accessToken: staleToken(),
+        })
+      );
+      answerWithRejection();
+
+      expect(await refreshing).toEqual({ state: 'unavailable' });
+      expect(store.tokens()?.refreshToken).toBe('refresh-5');
     });
   });
 
@@ -371,7 +489,14 @@ describe('TokenStore', () => {
     );
     const store = TestBed.inject(TokenStore);
 
-    await expect(store.ensureFreshToken()).resolves.not.toBeNull();
+    expect((await store.freshToken()).state).toBe('token');
+    httpMock.expectNone(REFRESH_URL);
+  });
+
+  it('answers none when no session was held, and asks nobody', async () => {
+    const store = TestBed.inject(TokenStore);
+
+    expect(await store.freshToken()).toEqual({ state: 'none' });
     httpMock.expectNone(REFRESH_URL);
   });
 });

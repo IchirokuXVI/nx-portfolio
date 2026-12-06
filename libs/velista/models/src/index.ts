@@ -48,6 +48,7 @@ export * from './lib/product-group';
 export * from './lib/product-set-change';
 export * from './lib/purchases';
 export * from './lib/requests';
+export * from './lib/settlement-spend';
 export * from './lib/shop';
 export * from './lib/shop-map';
 export * from './lib/shop-section';

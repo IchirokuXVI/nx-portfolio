@@ -7,6 +7,7 @@ import {
   COMMENT_TRANSCRIPTION_FALLBACK,
   COMMENT_TRANSCRIPTIONS,
   COMPARABLE_BASES,
+  defaultPaidFor,
   GENERATION_SCOPE_FALLBACK,
   GENERATION_SCOPES,
   LINE_APPROVAL_STATUS_FALLBACK,
@@ -56,6 +57,7 @@ import {
   type ItemLists,
   type Line,
   type LineSettlement,
+  type LineUnit,
   type ListAccessEntry,
   type ListPermission,
   type ListPresence,
@@ -608,6 +610,9 @@ export function toLineSettlement(raw: unknown): LineSettlement | null {
     return null;
   }
 
+  const quantity = numOr(raw['quantity'], 0);
+  const unit = oneOf(raw['unit'], LINE_UNITS, LINE_UNIT_FALLBACK);
+  const applied = nullableNum(raw['applied']);
   return {
     id,
     lineId,
@@ -618,8 +623,11 @@ export function toLineSettlement(raw: unknown): LineSettlement | null {
       SETTLEMENT_OUTCOMES,
       SETTLEMENT_OUTCOME_FALLBACK
     ),
-    quantity: numOr(raw['quantity'], 0),
-    unit: oneOf(raw['unit'], LINE_UNITS, LINE_UNIT_FALLBACK),
+    quantity,
+    unit,
+    // What met the ask (backend `0274`). Absent, the whole buy did: a server
+    // before that plan has no over buy to report.
+    applied: applied === null ? quantity : Math.min(quantity, applied),
     // Only a JSON `true` is an estimate: a server before backend `0246` priced
     // counts alone, and a count at its price is exact.
     estimated: raw['estimated'] === true,
@@ -630,7 +638,20 @@ export function toLineSettlement(raw: unknown): LineSettlement | null {
     revertedAt: date(raw['revertedAt']),
     // Both or neither: an amount in no currency cannot be printed honestly.
     ...paidOf(raw['pricePaidCents'], raw['pricePaidCurrency']),
+    // What one price buys (backend `0259`). Absent, the unit's default, so a
+    // settlement from before that plan costs what it did.
+    paidFor: paidForOf(raw['paidFor'], unit),
   };
+}
+
+/**
+ * `paidFor` from the wire: a positive integer, or the unit's default (backend
+ * `0259`, section 1). A zero or a fraction is not a figure a spend can divide by.
+ */
+export function paidForOf(raw: unknown, unit: LineUnit): number {
+  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1
+    ? raw
+    : defaultPaidFor(unit);
 }
 
 /** A unit price and its currency, or two nulls when either is missing. */

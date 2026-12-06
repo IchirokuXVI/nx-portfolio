@@ -1,6 +1,7 @@
 import {
   SettlementOutcome,
   type ItemSnapshot,
+  type LineUnit,
   type SettlementPaid,
 } from '@portfolio/luna-shopper/contracts';
 import { isUuid, ValidationException } from '@portfolio/luna-shopper/platform';
@@ -8,34 +9,82 @@ import { isUuid, ValidationException } from '@portfolio/luna-shopper/platform';
 /** ISO 4217 as catalog stores it: three upper case letters. */
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 
-/** The five columns a settle writes, on every row it writes. */
+/** The price columns a settle writes, on every row it writes. */
 export interface SettlementPaidColumns {
   pricePaidCents: number | null;
+  /**
+   * The base units of the row's unit that one {@link pricePaidCents} buys
+   * (plan 0259, section 1). The unit's default when no price is recorded.
+   */
+  paidFor: number;
   pricePaidCurrency: string | null;
   priceScopeId: string | null;
   supermarketLocationId: string | null;
   /** The shop's chain, set exactly when the shop is (plan 0163, section 5). */
   supermarketId: string | null;
   /**
-   * Whether the price recorded makes an estimate of what was spent (plan 0246
-   * M7). False whenever no price is recorded: there is no cost to estimate.
+   * Whether the price of one is itself an estimate (plan 0259 M3): a loose
+   * product, or a piece the scale decides. False whenever no price is
+   * recorded: there is no cost to estimate. A row adds the second half of M3
+   * through {@link estimatedFor} before it is written.
    */
   estimated: boolean;
 }
 
+/**
+ * What one of a unit is when nothing says otherwise (plan 0259 M6): a piece
+ * for `UNIT`, a kilo or a litre for `GRAM` and `MILLILITER`. It is what a row
+ * with no price stores, and what every row from before plan 0259 was given.
+ */
+export function defaultPaidFor(unit: LineUnit): number {
+  return unit === 'UNIT' ? 1 : 1000;
+}
+
 /** Nothing was recorded, which is an ordinary settle. */
-const NOTHING_PAID: SettlementPaidColumns = {
-  pricePaidCents: null,
-  pricePaidCurrency: null,
-  priceScopeId: null,
-  supermarketLocationId: null,
-  supermarketId: null,
-  estimated: false,
-};
+function nothingPaid(unit: LineUnit): SettlementPaidColumns {
+  return {
+    pricePaidCents: null,
+    paidFor: defaultPaidFor(unit),
+    pricePaidCurrency: null,
+    priceScopeId: null,
+    supermarketLocationId: null,
+    supermarketId: null,
+    estimated: false,
+  };
+}
 
 /**
- * What the two settles write into the four price columns (plan 0143, section
- * 4.3).
+ * Whether a row of `quantity` at these columns is an estimate of what was
+ * spent (plan 0259 M3 and O3): the price of one is an estimate, or the row
+ * holds a part of what one price buys. No till charges a fraction of a pack,
+ * so a weighed row that is not whole packs was weighed at the scale or came
+ * out of a split. A `UNIT` row has `paidFor` 1 and the second half is always
+ * false. A row with no price is never an estimate.
+ */
+export function estimatedFor(
+  paid: Pick<SettlementPaidColumns, 'pricePaidCents' | 'paidFor' | 'estimated'>,
+  quantity: number
+): boolean {
+  if (paid.pricePaidCents === null) {
+    return false;
+  }
+  return paid.estimated || quantity % paid.paidFor !== 0;
+}
+
+/**
+ * The columns a row of `quantity` writes: {@link paidColumns} with M3's second
+ * half folded into `estimated` (plan 0259).
+ */
+export function paidColumnsFor(
+  paid: SettlementPaidColumns,
+  quantity: number
+): SettlementPaidColumns {
+  return { ...paid, estimated: estimatedFor(paid, quantity) };
+}
+
+/**
+ * What the two settles write into the price columns (plan 0143, section 4.3;
+ * plan 0259, section 3.1).
  *
  * **Core validates the shape and nothing else.** It never reads a price, never
  * asks catalog whether a scope is real, and never decides what a product costs:
@@ -60,10 +109,11 @@ const NOTHING_PAID: SettlementPaidColumns = {
  */
 export function paidColumns(
   paid: SettlementPaid | undefined,
-  outcome: SettlementOutcome
+  outcome: SettlementOutcome,
+  unit: LineUnit
 ): SettlementPaidColumns {
   if (!paid) {
-    return NOTHING_PAID;
+    return nothingPaid(unit);
   }
 
   if (!isUuid(paid.priceScopeId)) {
@@ -124,6 +174,23 @@ export function paidColumns(
     );
   }
 
+  // What one price buys (plan 0259, section 3.1): required beside a price,
+  // as its currency is, because a price that does not say what it is the
+  // price of cannot say what was spent. With no price it is the unit's
+  // default, whatever was sent.
+  if (
+    paid.pricePaidCents !== null &&
+    (paid.paidFor === undefined ||
+      paid.paidFor === null ||
+      !Number.isInteger(paid.paidFor) ||
+      paid.paidFor <= 0)
+  ) {
+    throw new ValidationException(
+      'paidFor must be a positive whole number beside a price',
+      { messageArgs: { field: 'paidFor' } }
+    );
+  }
+
   // The close case, stated after the validation rather than before it: a
   // malformed message is a bug wherever it lands, and dropping the price
   // silently first would hide it on exactly the outcome nobody looks at.
@@ -133,15 +200,17 @@ export function paidColumns(
       messageArgs: { field: 'estimated' },
     });
   }
+  const priced = bought && paid.pricePaidCents !== null;
   return {
     pricePaidCents: bought ? paid.pricePaidCents : null,
+    paidFor: priced ? paid.paidFor : defaultPaidFor(unit),
     pricePaidCurrency: bought ? paid.pricePaidCurrency : null,
     priceScopeId: paid.priceScopeId,
     supermarketLocationId: paid.supermarketLocationId,
     supermarketId,
-    // Kept only beside a price (plan 0246 M7): absent reads as exact.
-    estimated:
-      bought && paid.pricePaidCents !== null && paid.estimated === true,
+    // The price's own half of M3 (plan 0259), kept only beside a price:
+    // absent reads as exact. The row's half is `estimatedFor`.
+    estimated: priced && paid.estimated === true,
   };
 }
 

@@ -786,7 +786,7 @@ test.describe('session tokens', () => {
     // /en/auth/callback#accessToken=... with another account's pair keeps G's
     // pair. And the history does not keep a URL carrying a live token.
     const zone = await api.post('/v1/zones', {
-      data: { name: 'Session spec' },
+      data: { name: 'Session spec', anonymous: true },
     });
     expect(zone.status(), await zone.text()).toBe(201);
     const guest = ((await zone.json()) as { tokens: Pair }).tokens;
@@ -866,7 +866,7 @@ test.describe('session tokens', () => {
     const { basketId, secret } = await sharedLiveBasket(api, owner);
 
     const joined = await api.post(`/v1/share-links/${secret}/join`, {
-      data: {},
+      data: { anonymous: true },
     });
     expect(joined.status(), await joined.text()).toBe(201);
     const join = (await joined.json()) as {

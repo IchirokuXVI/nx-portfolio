@@ -4,9 +4,13 @@ import {
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
   input,
+  linkedSignal,
   output,
+  signal,
+  viewChild,
 } from '@angular/core';
 import {
   RokuLocaleStore,
@@ -16,41 +20,60 @@ import {
 import {
   basketMatchRange,
   basketRowProduct,
+  inLocale,
   isCrossedOutRow,
+  lineAmount,
+  lineAmountProductOf,
   priceWordsText,
-  shownOffer,
+  rowPreferredChain,
+  rowPrice,
   soldAs,
   STATUS_FLIP_SHIELD_MS,
   type BasketListRef,
   type BasketParticipant,
   type BasketPriceMark,
+  type BasketPriceScope,
   type BasketProduct,
   type BasketRowEntry,
   type BasketRow as BasketRowModel,
   type BasketRowState,
   type BasketShelfMark,
+  type ListRowLayout,
   type PriceWords,
 } from '@portfolio/velista/models';
-import { exactAmount, formatMoney } from '@portfolio/velista/platform';
+import {
+  exactAmount,
+  formatAmount,
+  formatMoney,
+} from '@portfolio/velista/platform';
 import {
   AmountFigure,
+  ChainLogo,
   CheckFilledIcon,
+  ChevronDownIcon,
   CircleIcon,
+  ClockFilledIcon,
   ClockIcon,
+  CommentIcon,
   HalfCircleIcon,
+  PencilIcon,
   priceWords,
   ProductPicture,
   SlashCircleIcon,
   SwapIcon,
+  unitPriceWords,
+  type ChainLogoView,
 } from '@portfolio/velista/ui';
 import {
   basketRowName,
+  buyerLine,
   crossedOutNoteKey,
   listsCaption,
   quantityCaption,
   skipCaption,
   touchedCaption,
 } from '../basket-labels';
+import { RowPrices, type RowPriceOption } from './row-prices';
 
 /**
  * Which of the five shapes the status control draws.
@@ -67,41 +90,8 @@ import {
  * (velista `0052`, section 6.3), and the words beside each of them say the same
  * thing again.
  */
-/**
- * How many of a row's units the server's newest first revert walk reaches before
- * it meets somebody else's buy, for a revert sent by `meId` (velista `0151`).
- *
- * The walk is the server's: it takes `BOUGHT` settlements back newest first and
- * asks nothing about who made them. So the entries holding units are read newest
- * act first, and the count stops at the first one whose last act is not this
- * person's buy. Zero means the newest units are somebody else's.
- *
- * An entry knows only its last act, so an entry two people bought on counts as
- * the last one's. That mixed entry is the gap the plan leaves to the owner. A row
- * whose entries carry no act at all cannot tell, and answers `bought` as before.
- */
-export function ownBoughtUnits(row: BasketRowModel, meId: string): number {
-  const held = row.entries.filter((entry) => entry.bought > 0);
-  if (held.every((entry) => (entry.act ?? null) === null)) {
-    return row.bought;
-  }
-
-  const instant = (entry: BasketRowEntry): number => {
-    const at = entry.act ? Date.parse(entry.act.at) : Number.NaN;
-    return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
-  };
-  let units = 0;
-  for (const entry of [...held].sort((a, b) => instant(b) - instant(a))) {
-    if (entry.act?.participantId !== meId || entry.act.outcome !== 'BOUGHT') {
-      break;
-    }
-    units += entry.bought;
-  }
-  return units;
-}
-
 /** What a press on the status control does (velista `0151`). */
-type StatusPress = 'settle' | 'revert' | 'open';
+type StatusPress = 'settle' | 'revert';
 
 export type BasketStatusGlyph =
   | 'wanted'
@@ -203,19 +193,30 @@ const STATES_ON_STATUS: Readonly<Record<BasketStatusGlyph, string>> = {
   selector: 'lib-basket-row',
   imports: [
     AmountFigure,
+    ChainLogo,
     CheckFilledIcon,
+    ChevronDownIcon,
     CircleIcon,
+    ClockFilledIcon,
     ClockIcon,
+    CommentIcon,
     HalfCircleIcon,
     NgTemplateOutlet,
+    PencilIcon,
     ProductPicture,
     RokuTranslatorPipe,
+    RowPrices,
     SlashCircleIcon,
     SwapIcon,
   ],
   templateUrl: './basket-row.html',
   styleUrl: './basket-row.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '[attr.data-layout]': 'layout()',
+    '[class.is-tint-done]': "tint() === 'done'",
+    '[class.is-tint-held]': "tint() === 'held'",
+  },
 })
 export class BasketRow {
   private readonly _translator = inject(RokuTranslatorService);
@@ -270,6 +271,14 @@ export class BasketRow {
    * number is the product's `atShop` price, which the server decided.
    */
   readonly atShop = input(false);
+
+  /**
+   * Whether a shop is chosen, also while the read at it has not answered. True
+   * keeps the price off the lines' preferred chain (velista `0211`, D4): the shop's
+   * price once {@link atShop}, the cheapest until then, which is what a buy
+   * records in that window.
+   */
+  readonly shopChosen = input(false);
 
   /**
    * The section of the shop the basket is read at that holds this row's product,
@@ -544,73 +553,102 @@ export class BasketRow {
   });
 
   /**
-   * Who stands behind the state the control is drawn from: the entry's last act
-   * under a list heading, the row's everywhere else (velista `0151`).
-   */
-  private readonly _actor = computed(() => {
-    const entry = this.entry();
-    return entry === null
-      ? this.row().touchedBy
-      : (entry.act?.participantId ?? null);
-  });
-
-  /**
    * What a press on the status control does, from the row as it now stands.
    *
-   * **A finished row undoes only what this person did** (velista `0151`). One
-   * somebody else bought or closed opens the sheet, which names who did it and
-   * offers the undo on purpose. So does a bought row whose newest units are
-   * somebody else's, because the server takes units back newest first.
+   * **A finished row reverts, whoever finished it** (the owner's change of
+   * 2026-12-03, which replaced velista `0151`): anyone on the basket, guests
+   * included, takes back any buy or close made through it from the row.
    */
   private readonly _press = computed<StatusPress>(() => {
     const state = this.state();
-    if (state !== 'DONE' && state !== 'NOT_AVAILABLE') {
-      return 'settle';
-    }
-    const me = this.meId();
-    if (me === null || this._actor() !== me) {
-      return 'open';
-    }
-    return state === 'DONE' && ownBoughtUnits(this.row(), me) === 0
-      ? 'open'
-      : 'revert';
+    return state === 'DONE' || state === 'NOT_AVAILABLE' ? 'revert' : 'settle';
   });
 
-  /** The press the control was last drawn for, and until when it is deaf. */
-  private _drawnPress: StatusPress | null = null;
+  /**
+   * What a press on this row would do on an open trip, on every control that
+   * sends one: the round status control of the compact row, and the Bought part
+   * and the second part of the default row's bar. Read off the same values the
+   * handlers act on, so an amount, a caption, a price or a comment count holds
+   * nothing.
+   *
+   * **The key holds the acts of both views, whichever is drawn.** So a switch
+   * between the views changes nothing and holds nothing, and the price of that
+   * is a hold wider than the drawn view: another person's Not today changes the
+   * bar's second part, and so holds the compact round control too, though its
+   * own press stays a settle.
+   *
+   * **A trip that finishes or reopens holds nothing**, whoever did it. The
+   * parts read `none` on a finished trip, so the key is built from what they do
+   * on an open one: the page writes a Finish or a Reopen with no busy row, and
+   * a key that saw it would hold every row after this person's own Reopen.
+   */
+  private readonly _acts = computed(
+    () =>
+      `${this._press()} ${this._boughtOpenPress()} ${this._secondOpenPress()}`
+  );
+
+  /** The acts the controls were last drawn for, and until when they are deaf. */
+  private _drawnActs: string | null = null;
   private _flipDeafUntil = 0;
 
   /**
-   * Whether this person's own settle or revert is still on its way back. The
-   * store is not optimistic, so the flip it causes arrives later, and after an
-   * undo it arrives with somebody else's act (or none) standing on the entry.
-   * The next flip clears it and starts no hold.
+   * Whether a press of this person on this row has not yet been seen to start
+   * its write. Counted in {@link _presses} so the watch runs after every press.
+   * The store marks the row busy as the press is sent, so the watch that runs
+   * next either sees the write out, which {@link busy} then carries, or sees no
+   * write at all (a buy held for the shop question) and lets the press go.
    */
-  private _ownPress = false;
+  private _pressPending = false;
+  private readonly _presses = signal(0);
+
+  /** Whether a write of this person on this row was out when the watch last ran. */
+  private _wasBusy = false;
 
   /**
-   * A change somebody else made that turns the control into another act holds
-   * it deaf for a beat (velista `0151`): a finger already on its way
-   * lands on nothing rather than on the act the change just put under it. The
-   * person's own press moves the control too, and holds nothing, also when it
-   * was an undo that leaves somebody else's act standing.
+   * A change that turns any control of the row into another act holds the row
+   * deaf for a beat (velista `0151`), unless this person caused it: a finger
+   * already on its way lands on nothing rather than on the act the change just
+   * put under it. On the bar that includes the second part, which another
+   * person's Not today turns from a skip into its take back.
+   *
+   * **Mine is told by the request and never by the act left standing.** A
+   * revert leaves no act of its own, so after somebody else takes a row back
+   * the standing act can be this person's, and after this person's own undo it
+   * can be somebody else's. A flip is this person's when it lands while a write
+   * of theirs on this row is out, in the same pass the write came back, or
+   * before the watch ran after their press. Any other flip holds. A write from
+   * the settle sheet does not hold: the sheet's writes mark the row busy too,
+   * so a flip they cause reads as this person's own.
    */
   private readonly _flipWatch = effect(() => {
-    const press = this._press();
-    if (this._drawnPress !== null && press !== this._drawnPress) {
-      this._holdIfRemote();
+    const busy = this.busy();
+    this._presses();
+    this._seeFlip();
+    if (!busy) {
+      this._pressPending = false;
     }
-    this._drawnPress = press;
+    this._wasBusy = busy;
   });
 
-  private _holdIfRemote(): void {
-    if (this._ownPress) {
-      this._ownPress = false;
-      return;
-    }
-    if (this._actor() !== this.meId()) {
+  /** Take in the acts the row now stands for, and hold if somebody else moved them. */
+  private _seeFlip(): void {
+    const acts = this._acts();
+    const flipped = this._drawnActs !== null && acts !== this._drawnActs;
+    if (flipped && !this._ownWrite()) {
       this._flipDeafUntil = Date.now() + STATUS_FLIP_SHIELD_MS;
     }
+    this._drawnActs = acts;
+  }
+
+  /** Whether a write of this person on this row is out, or just came back. */
+  private _ownWrite(): boolean {
+    return this._pressPending || this.busy() || this._wasBusy;
+  }
+
+  /** A press of this person that sends a write on this row. */
+  private _markPress(): void {
+    this._pressPending = true;
+    this._presses.update((count) => count + 1);
   }
 
   /** A press on the words, which opens the sheet. */
@@ -793,28 +831,21 @@ export class BasketRow {
    * the page sends: the two directions are one gesture aimed at different things,
    * and which thing is the state's to say.
    *
-   * Only this person's own finish reverts (velista `0151`). A row somebody else
-   * finished opens the sheet, and a tap inside the hold after a remote change
-   * does nothing.
+   * Whoever finished the row, a press reverts it (the owner's change of
+   * 2026-12-03). A tap inside the hold after a remote change does nothing.
    */
   protected toggle(): void {
+    // The row can have moved before the screen caught up: the finger aimed at
+    // what was drawn, so a flip somebody else made holds this tap too.
     const press = this._press();
-    if (this._drawnPress !== null && press !== this._drawnPress) {
-      // The row moved and the screen has not caught up: the finger aimed at
-      // what was drawn, so this tap starts the hold.
-      this._holdIfRemote();
-      this._drawnPress = press;
-    }
+    this._seeFlip();
     if (Date.now() < this._flipDeafUntil) {
       return;
     }
+    this._markPress();
     if (press === 'revert') {
-      this._ownPress = true;
       this.revert.emit();
-    } else if (press === 'open') {
-      this.open.emit();
     } else {
-      this._ownPress = true;
       this.settle.emit();
     }
   }
@@ -867,7 +898,7 @@ export class BasketRow {
   protected readonly productPrice = computed<PriceWords | null>(() => {
     // The same lookup a settle reads its scope from (velista `0095`, section 6).
     const product = this._product();
-    const offer = shownOffer(product, this.atShop());
+    const offer = this._price().shown;
     if (product === null || offer === null) {
       return null;
     }
@@ -884,7 +915,7 @@ export class BasketRow {
    */
   protected readonly unitPriceCaption = computed<PriceWords | null>(() => {
     const product = this._product();
-    const offer = shownOffer(product, this.atShop());
+    const offer = this._price().shown;
     if (
       product === null ||
       offer === null ||
@@ -1014,6 +1045,25 @@ export class BasketRow {
     )
   );
 
+  /**
+   * Who got the row on the default row's second line, named only from a `BOUGHT`
+   * act (velista `0211`, target state 4); see {@link buyerLine}. Under a list
+   * heading the entry answers for itself, as {@link progressCaption} does.
+   */
+  private readonly _buyerLine = computed(() =>
+    buyerLine(
+      this.row(),
+      this.people(),
+      this._translator,
+      this._locale(),
+      this.meId(),
+      this.ownName(),
+      this.entry()
+    )
+  );
+
+  protected readonly buyer = computed(() => this._buyerLine()?.text ?? null);
+
   protected readonly touched = computed(() =>
     touchedCaption(
       this.row(),
@@ -1051,6 +1101,7 @@ export class BasketRow {
    * who hears the row and one who sees it are told the same thing.
    */
   protected readonly label = computed(() => {
+    const isDefault = this.layout() === 'default';
     const parts = [
       this.name(),
       this._translator.t(
@@ -1059,7 +1110,11 @@ export class BasketRow {
         this._locale(),
         { name: this.name() }
       ),
-      this.progressCaption(),
+      // Said once: in the default layout a buyer sentence that carries "1 of 3"
+      // already says it, further on.
+      isDefault && this._buyerLine()?.saysProgress === true
+        ? ''
+        : this.progressCaption(),
       // The price, the lists and what the row says about the shop, each a
       // sentence of its own, in the order the caption draws them: a mark is words
       // beside a number and a reader who hears the row hears it (velista `0078`,
@@ -1072,7 +1127,7 @@ export class BasketRow {
       this.groupCaption() ?? '',
       // What the shop is known not to have, said as it is drawn (velista `0102`).
       this._shelfLabel(),
-      this.touched() ?? '',
+      (isDefault ? this.buyer() : this.touched()) ?? '',
       // How often it was bought here, said as it is drawn (velista `0104`).
       this.usualCaption() ?? '',
       // Said with the rest of the row, because a reader moving by button hears
@@ -1114,6 +1169,741 @@ export class BasketRow {
       this._locale(),
       { name: this.name() }
     );
+  }
+  // --- The two views (velista `0211`) ----------------------------------------
+
+  /**
+   * Which row is drawn (velista `0211`, target state 1): `'compact'` is the row
+   * this component always drew, `'default'` the three line block with its bar.
+   * A crossed row is the same in both.
+   */
+  readonly layout = input<ListRowLayout>('default');
+
+  /**
+   * The read's scopes by id, which name the chain of each price (velista
+   * `0211`, target state 2). Empty draws no chain and finds no preferred one.
+   */
+  readonly scopes = input<ReadonlyMap<string, BasketPriceScope>>(new Map());
+
+  /**
+   * The chain of the shop the basket is read at, for the logo beside "Not sold
+   * here" and "No price here", or null.
+   */
+  readonly shopChain = input<ChainLogoView | null>(null);
+
+  /** Whether the reader is a guest, whose comments part is off. */
+  readonly guest = input(false);
+
+  /**
+   * What the last supermarket choice on this row came to (velista `0211`, target
+   * state 7), or null: the sentence's key, the chain and the list names it names,
+   * and the value Undo writes back, or null for no Undo.
+   */
+  readonly supermarketNotice = input<{
+    readonly key: string;
+    readonly chain: string | null;
+    readonly lists: string;
+    readonly undo: {
+      readonly supermarketId: string | null;
+      readonly lineIds: readonly string[];
+    } | null;
+  } | null>(null);
+
+  /** Not today, from the bar. */
+  readonly skip = output<void>();
+
+  /** Not today taken back, from the bar. */
+  readonly unskip = output<void>();
+
+  /**
+   * Not today over a buy, whoever made it (backend `0282`), with the units the bar
+   * saw bought, which the page sends as `bought`.
+   */
+  readonly skipOverBuy = output<number>();
+
+  /** A chain chosen in the prices popover, or null to clear it. */
+  readonly chooseSupermarket = output<string | null>();
+
+  /** The notice's Undo: the value the lines had, and the lines. */
+  readonly undoSupermarket = output<{
+    readonly supermarketId: string | null;
+    readonly lineIds: readonly string[];
+  }>();
+
+  /** The comments part was pressed (velista `0212`). */
+  readonly openComments = output<void>();
+
+  /**
+   * The ground of the row by state, in both views (velista `0211`, target state
+   * 10): the bought tint on a bought row, the held tint on a skipped, not
+   * available or partly bought one, none on a wanted or crossed row.
+   */
+  protected readonly tint = computed<'done' | 'held' | null>(() => {
+    if (this.crossed()) {
+      return null;
+    }
+    switch (this.state()) {
+      case 'DONE':
+        return 'done';
+      case 'SKIPPED':
+      case 'NOT_AVAILABLE':
+      case 'PARTLY':
+        return 'held';
+      default:
+        return null;
+    }
+  });
+
+  /** The row's price by the one rule (velista `0211`, target state 2). */
+  private readonly _price = computed(() =>
+    rowPrice(
+      this._product(),
+      this.row().entries ?? [],
+      this.scopes(),
+      this.atShop(),
+      this.shopChosen()
+    )
+  );
+
+  /** A chain's name and logo from the scopes, or null for a chain none names. */
+  private _chain(supermarketId: string | null): ChainLogoView | null {
+    if (supermarketId === null) {
+      return null;
+    }
+    for (const scope of this.scopes().values()) {
+      if (scope.supermarketId === supermarketId) {
+        return {
+          logoUrl: scope.logoUrl,
+          name: inLocale(scope.supermarketName, this._locale()),
+          store: false,
+        };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The words of the price line, split around the chain so its logo sits before
+   * its name (velista `0211`, target state 6), or null for a row with no product,
+   * which keeps the line empty at its height.
+   *
+   * `before` holds the price and the words before the chain, `chain` the chain's
+   * logo and name, `after` anything a language puts after it. A line with no
+   * chain is all `before`.
+   */
+  protected readonly priceLine = computed<{
+    readonly before: string;
+    readonly chain: ChainLogoView | null;
+    readonly after: string;
+    /** Whether the chain's name is drawn beside its logo; false draws the logo alone. */
+    readonly named: boolean;
+    /** What the line says, for its accessible name. */
+    readonly said: string;
+    readonly marks: string;
+    readonly choosable: boolean;
+    readonly opens: boolean;
+  } | null>(() => {
+    const product = this._product();
+    if (product === null) {
+      return null;
+    }
+    const locale = this._locale();
+    const price = this._price();
+    const mark = this.priceMark();
+    const marks = [this._marksAfterPrice(), this.groupCaption() ?? '']
+      .filter((part) => part !== '')
+      .join(' · ');
+    const opens = this.priceOptions().length > 0;
+    const choosable = this.canChoose();
+
+    if (
+      price.source === 'shop' &&
+      (mark?.kind === 'unlisted' || mark?.kind === 'noPriceHere')
+    ) {
+      // The shop's chain logo and the words, with no chain name drawn (target
+      // state 6); the accessible name says the chain in a sentence.
+      const chain = this.shopChain();
+      const words = this._translator.t(
+        mark.kind === 'noPriceHere'
+          ? 'basket.row.noPriceHere'
+          : 'basket.row.notSoldHere',
+        undefined,
+        locale
+      );
+      return {
+        before: '',
+        chain,
+        after: words,
+        named: false,
+        said:
+          chain === null
+            ? words
+            : this._translator.t(
+                mark.kind === 'noPriceHere'
+                  ? 'basket.defaultRow.noPriceAtShop'
+                  : 'basket.defaultRow.notSoldAt',
+                undefined,
+                locale,
+                { chain: chain.name }
+              ),
+        marks,
+        choosable,
+        opens,
+      };
+    }
+
+    const chain =
+      this._chain(price.supermarketId) ??
+      (price.source === 'shop' ? this.shopChain() : null);
+    const words = this.productPrice();
+    if (words === null) {
+      if (price.source === 'preferred' && chain !== null) {
+        return {
+          ...this._around('basket.defaultRow.noPriceAt', {}, chain),
+          named: true,
+          marks,
+          choosable,
+          opens,
+        };
+      }
+      const none = this._translator.t('list.row.noPrice', undefined, locale);
+      return {
+        before: none,
+        chain: null,
+        after: '',
+        named: true,
+        said: none,
+        marks,
+        choosable,
+        opens,
+      };
+    }
+
+    const amount = priceWordsText(words);
+    const unit = this.unitPriceCaption();
+    const shown =
+      unit === null ? amount : `${amount} · ${priceWordsText(unit)}`;
+    if (chain === null) {
+      return {
+        before: shown,
+        chain: null,
+        after: '',
+        named: true,
+        said: shown,
+        marks,
+        choosable,
+        opens,
+      };
+    }
+    return {
+      ...this._around('catalog.row.priceAt', { price: shown }, chain),
+      named: true,
+      marks,
+      choosable,
+      opens,
+    };
+  });
+
+  /** A sentence with a chain in it, split around the chain's name. */
+  private _around(
+    key: string,
+    args: Record<string, unknown>,
+    chain: ChainLogoView
+  ): { before: string; chain: ChainLogoView; after: string; said: string } {
+    const marker = '\u0000';
+    const locale = this._locale();
+    const said = this._translator.t(key, undefined, locale, {
+      ...args,
+      chain: marker,
+    });
+    const whole = this._translator.t(key, undefined, locale, {
+      ...args,
+      chain: chain.name,
+    });
+    const at = said.indexOf(marker);
+    return at < 0
+      ? { before: said, chain, after: '', said: whole }
+      : {
+          before: said.slice(0, at),
+          chain,
+          after: said.slice(at + marker.length),
+          said: whole,
+        };
+  }
+
+  /**
+   * The cheaper mark after the price, whole: "cheaper at Mercadona €0.45", and
+   * at a shop that has none, the cheapest elsewhere.
+   */
+  private _marksAfterPrice(): string {
+    const mark = this.priceMark();
+    if (mark === null) {
+      return '';
+    }
+    const locale = this._locale();
+    if (mark.kind === 'cheaper') {
+      return this._translator.t('basket.price.cheaperAt', undefined, locale, {
+        price: this._markPrice(mark.price, mark.currency),
+        chain: mark.chain,
+      });
+    }
+    const elsewhere = mark.elsewhere;
+    return elsewhere === null
+      ? ''
+      : this._translator.t('basket.price.cheaperAt', undefined, locale, {
+          price: this._markPrice(elsewhere.price, elsewhere.currency),
+          chain: elsewhere.chain,
+        });
+  }
+
+  /**
+   * The price line's accessible name: "Price: €3.99 at El Jamón. Price at your
+   * supermarkets", with its marks whole.
+   */
+  protected readonly priceLineLabel = computed(() => {
+    const said = this.priceTextLabel();
+    return said === ''
+      ? ''
+      : `${said}. ${this._translator.t(
+          'catalog.product.pricesTitle',
+          undefined,
+          this._locale()
+        )}`;
+  });
+
+  /**
+   * What the price line says when it is plain text, with no popover behind it:
+   * the button's sentence without the popover's name, so the chain the logo
+   * stands for is heard on both paths.
+   */
+  protected readonly priceTextLabel = computed(() => {
+    const line = this.priceLine();
+    if (line === null) {
+      return '';
+    }
+    return [
+      this._translator.t(
+        'basket.defaultRow.priceLabel',
+        undefined,
+        this._locale(),
+        { price: line.said }
+      ),
+      line.marks,
+    ]
+      .filter((part) => part !== '')
+      .join('. ');
+  });
+
+  /**
+   * Whether the popover is a choice: every entry of the row may choose its
+   * chain (backend `0283`). A guest, a reader and a writer whose choice would
+   * reopen approval get the plain list.
+   */
+  protected readonly canChoose = computed(() => {
+    const entries = this.row().entries ?? [];
+    return (
+      !this.guest() &&
+      !this.finished() &&
+      entries.length > 0 &&
+      entries.every((entry) => entry.canChooseSupermarket === true)
+    );
+  });
+
+  /**
+   * One row per chain that lists the product, cheapest first (velista `0211`,
+   * target state 7): the lowest price among the chain's scopes, "Cheapest" on the
+   * lowest only when the prices differ, and "Selected" on the chain every line
+   * prefers.
+   */
+  protected readonly priceOptions = computed<readonly RowPriceOption[]>(() => {
+    const product = this._product();
+    if (product === null) {
+      return [];
+    }
+    const locale = this._locale();
+    const translate = (key: string) =>
+      this._translator.t(key, undefined, locale);
+    const scopes = this.scopes();
+    const byChain = new Map<string, (typeof product.offers)[number]>();
+    for (const offer of product.offers) {
+      const chain = scopes.get(offer.priceScopeId)?.supermarketId ?? null;
+      if (chain === null) {
+        continue;
+      }
+      const held = byChain.get(chain);
+      if (
+        held === undefined ||
+        (offer.price !== null &&
+          (held.price === null || offer.price < held.price))
+      ) {
+        byChain.set(chain, offer);
+      }
+    }
+    const prices = [...byChain.values()]
+      .map((offer) => offer.price)
+      .filter((price): price is number => price !== null);
+    const lowest = prices.length === 0 ? null : Math.min(...prices);
+    const differ = new Set(prices).size > 1;
+    const selected = rowPreferredChain(this.row().entries ?? []);
+    const count = this.shownAmount();
+    const sized = lineAmountProductOf(product);
+
+    return [...byChain.entries()]
+      .map(([supermarketId, offer]): RowPriceOption => {
+        const logo = this._chain(supermarketId) ?? {
+          logoUrl: null,
+          name: supermarketId,
+          store: false,
+        };
+        const total =
+          offer.price === null || this.unit() !== 'UNIT' || count <= 1
+            ? null
+            : lineAmount(count, 'UNIT', sized, {
+                price: offer.price,
+                piecePrice: offer.piecePrice,
+              });
+        return {
+          supermarketId,
+          name: logo.name,
+          logo,
+          price: priceWords(offer, product, locale, translate),
+          unitPrice: unitPriceWords(
+            offer,
+            { ...product, unitBasis: offer.unitBasis ?? null },
+            locale,
+            translate
+          ),
+          total:
+            total === null
+              ? null
+              : this._translator.t(
+                  'basket.defaultRow.forCount',
+                  undefined,
+                  locale,
+                  {
+                    total: formatMoney(
+                      total.cents / 100,
+                      offer.currency,
+                      locale
+                    ),
+                    count,
+                  }
+                ),
+          selected: supermarketId === selected,
+          cheapest: differ && offer.price !== null && offer.price === lowest,
+        };
+      })
+      .sort(
+        (a, b) =>
+          (byChain.get(a.supermarketId)?.price ?? Number.POSITIVE_INFINITY) -
+          (byChain.get(b.supermarketId)?.price ?? Number.POSITIVE_INFINITY)
+      );
+  });
+
+  /** "Everyone on Weekly shop sees your choice", with the row's list names. */
+  protected readonly everyone = computed(() =>
+    this._translator.t(
+      'basket.defaultRow.everyone',
+      undefined,
+      this._locale(),
+      {
+        lists:
+          listsCaption(
+            this.row(),
+            this.lists(),
+            this._translator,
+            this._locale()
+          ) ?? '',
+      }
+    )
+  );
+
+  private readonly _priceButton = viewChild<string, ElementRef<HTMLElement>>(
+    'priceButton',
+    { read: ElementRef }
+  );
+
+  protected readonly priceOrigin = computed(
+    () => this._priceButton()?.nativeElement ?? null
+  );
+
+  /**
+   * Whether the prices popover is open. **Closed again whenever its button goes or
+   * comes back**: a row that is crossed out, or loses its price options, destroys
+   * the button, and a popover left open would return open with it and take focus.
+   */
+  protected readonly pricesOpen = linkedSignal({
+    source: this.priceOrigin,
+    computation: () => false,
+  });
+
+  protected togglePrices(): void {
+    this.pricesOpen.update((open) => !open);
+  }
+
+  protected choosePrice(supermarketId: string | null): void {
+    this.pricesOpen.set(false);
+    this.chooseSupermarket.emit(supermarketId);
+  }
+
+  /** The notice's Undo. */
+  protected undoChoice(): void {
+    const undo = this.supermarketNotice()?.undo ?? null;
+    if (undo !== null) {
+      this.undoSupermarket.emit(undo);
+    }
+  }
+
+  /** The notice about the last choice, said. */
+  protected readonly supermarketSaid = computed(() => {
+    const notice = this.supermarketNotice();
+    return notice === null
+      ? null
+      : this._translator.t(notice.key, undefined, this._locale(), {
+          chain: notice.chain ?? '',
+          lists: notice.lists,
+        });
+  });
+
+  // --- The default block's second line ---------------------------------------
+
+  /**
+   * What happened, after the list names on the second line (velista `0211`,
+   * target state 4): who got it or said they had none, skipped for now, waiting
+   * for approval, then the section, the shelf and the usual note. The first to
+   * give way when the line is short.
+   */
+  protected readonly statusParts = computed(() => {
+    const locale = this._locale();
+    return [
+      this.buyer(),
+      this.skipCaption(),
+      this.row().awaitingApproval
+        ? this._translator.t('basket.units.pending', undefined, locale)
+        : null,
+      this.section(),
+      this.shelfCaption() === null
+        ? null
+        : this._translator.t('basket.shelf.unavailable', undefined, locale),
+      this.usualCaption(),
+    ].filter((part): part is string => part !== null && part !== '');
+  });
+
+  // --- The bar (velista `0211`, target state 8) -------------------------------
+
+  /** What the Bought part does on an open trip, read by the part and the hold. */
+  private readonly _boughtOpenPress = computed(() =>
+    this.state() === 'DONE' ? ('revert' as const) : ('settle' as const)
+  );
+
+  /** What the second part does on an open trip, read by the part and the hold. */
+  private readonly _secondOpenPress = computed(() => {
+    const state = this.state();
+    if (state === 'NOT_AVAILABLE') {
+      return 'revert' as const;
+    }
+    if (state === 'SKIPPED') {
+      return 'unskip' as const;
+    }
+    // Over the buy only when the whole row has nothing left: under a list
+    // heading the entry can be done while another list still asks, and backend
+    // `0282` refuses `bought` on such a row. There an ordinary skip skips only
+    // what is left (question O2).
+    return state === 'DONE' && this.row().left === 0
+      ? ('skipOverBuy' as const)
+      : ('skip' as const);
+  });
+
+  /**
+   * The Bought part: its glyph, whether it is pressed, what a press does and its
+   * name. A static part on a finished trip carries no `aria-pressed`.
+   *
+   * **On a bought row it takes the buy back, whoever made it** (the owner's
+   * change of 2026-12-03, which replaced velista `0151`): anyone on the basket,
+   * guests included, undoes any buy made through it from the row.
+   */
+  protected readonly boughtPart = computed(() => {
+    const state = this.state();
+    const name = this.name();
+    const locale = this._locale();
+    const t = (key: string, args: Record<string, unknown> = {}) =>
+      this._translator.t(key, undefined, locale, { name, ...args });
+    const fixed = this.finished();
+    const press = fixed ? ('none' as const) : this._boughtOpenPress();
+
+    if (state === 'DONE') {
+      return {
+        glyph: 'bought' as const,
+        pressed: fixed ? null : ('true' as const),
+        filled: !fixed,
+        press,
+        label: fixed
+          ? t(STATES_ON_STATUS.bought)
+          : t('basket.defaultRow.boughtTakeBack'),
+      };
+    }
+    if (state === 'PARTLY') {
+      const entry = this.entry() ?? this.row();
+      return {
+        glyph: 'partly' as const,
+        pressed: fixed ? null : ('mixed' as const),
+        filled: false,
+        press,
+        label: fixed
+          ? t(STATES_ON_STATUS.partly)
+          : t('basket.defaultRow.boughtPart', {
+              // "Bought 500 g of 1 kg" for a weight, "Bought 1 of 3" for packs.
+              bought: formatAmount(entry.bought, entry.unit, locale),
+              asked: formatAmount(entry.asked, entry.unit, locale),
+            }),
+      };
+    }
+    return {
+      glyph: 'wanted' as const,
+      pressed: fixed ? null : ('false' as const),
+      filled: false,
+      press,
+      label: fixed ? t(STATES_ON_STATUS.wanted) : t('basket.defaultRow.bought'),
+    };
+  });
+
+  /**
+   * The second part: Not today, or They had none on a row the shop had none of.
+   * Whoever bought the row or said they had none, the part acts the same (the
+   * owner's change of 2026-12-03).
+   */
+  protected readonly secondPart = computed(() => {
+    const state = this.state();
+    const name = this.name();
+    const locale = this._locale();
+    const t = (key: string) =>
+      this._translator.t(key, undefined, locale, { name });
+    const fixed = this.finished();
+    const press = fixed ? ('none' as const) : this._secondOpenPress();
+
+    if (state === 'NOT_AVAILABLE') {
+      return {
+        kind: 'none' as const,
+        pressed: fixed ? null : ('true' as const),
+        filled: !fixed,
+        press,
+        label: fixed
+          ? t(STATES_ON_STATUS.unavailable)
+          : t('basket.defaultRow.none'),
+      };
+    }
+    if (state === 'SKIPPED') {
+      return {
+        kind: 'skipped' as const,
+        pressed: fixed ? null : ('true' as const),
+        filled: !fixed,
+        press,
+        label: fixed
+          ? t('basket.defaultRow.skippedState')
+          : t('basket.defaultRow.notTodayOn'),
+      };
+    }
+    return {
+      kind: 'skip' as const,
+      pressed: fixed ? null : ('false' as const),
+      filled: false,
+      press,
+      // On a finished trip the part is a statement, named by state as the
+      // compact row's static glyph is, and never as an act it cannot do.
+      label: fixed
+        ? t('basket.defaultRow.notSkippedState')
+        : t('basket.defaultRow.notToday'),
+    };
+  });
+
+  /** The row's comments, the sum of the counts that are not null (backend `0281`). */
+  protected readonly commentCount = computed(() =>
+    (this.row().entries ?? []).reduce(
+      (sum, entry) => sum + (entry.commentCount ?? 0),
+      0
+    )
+  );
+
+  protected readonly commentsLabel = computed(() => {
+    const locale = this._locale();
+    if (this.guest()) {
+      return this._translator.t(
+        'basket.defaultRow.commentsGuest',
+        undefined,
+        locale
+      );
+    }
+    const count = this.commentCount();
+    return count === 0
+      ? this._translator.t(
+          'basket.defaultRow.commentsNone',
+          undefined,
+          locale,
+          {
+            name: this.name(),
+          }
+        )
+      : this._translator.t('basket.defaultRow.comments', undefined, locale, {
+          name: this.name(),
+          count,
+        });
+  });
+
+  /** The pencil's name: "Edit Strawberry yogurt". */
+  protected readonly editLabel = computed(() =>
+    this._translator.t('basket.defaultRow.edit', undefined, this._locale(), {
+      name: this.name(),
+    })
+  );
+
+  /** Whether a press on the bar is heard: not while busy, nor inside the hold. */
+  private _heard(): boolean {
+    if (this.busy()) {
+      return false;
+    }
+    this._seeFlip();
+    return Date.now() >= this._flipDeafUntil;
+  }
+
+  protected onBought(): void {
+    const part = this.boughtPart();
+    if (part.press === 'none' || !this._heard()) {
+      return;
+    }
+    this._markPress();
+    if (part.press === 'revert') {
+      this.revert.emit();
+    } else {
+      this.settle.emit();
+    }
+  }
+
+  protected onSecond(): void {
+    const part = this.secondPart();
+    if (part.press === 'none' || !this._heard()) {
+      return;
+    }
+    this._markPress();
+    switch (part.press) {
+      case 'revert':
+        this.revert.emit();
+        return;
+      case 'unskip':
+        this.unskip.emit();
+        return;
+      case 'skipOverBuy':
+        this.skipOverBuy.emit(this.row().bought);
+        return;
+      default:
+        this.skip.emit();
+    }
+  }
+
+  protected onComments(): void {
+    if (this.guest() || this.busy()) {
+      return;
+    }
+    this.openComments.emit();
   }
 }
 

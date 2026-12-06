@@ -30,7 +30,11 @@ import {
 import { assertLineUnit, requireLineUnit } from '../lists/line-unit-rules';
 import { LineService } from '../lists/line.service';
 import { toLineSettlementView, toLineView } from '../lists/list.mappers';
-import { itemSnapshotColumn, paidColumns } from '../lists/settlement-paid';
+import {
+  itemSnapshotColumn,
+  paidColumns,
+  paidColumnsFor,
+} from '../lists/settlement-paid';
 import { basketScopeOf, type BasketScope } from './basket-line-facts';
 import { elsewhereGapOf } from './basket-read.service';
 import { COVERED_LINES_BY_ID_SQL } from './basket-read.sql';
@@ -148,7 +152,7 @@ export class BasketBuyForListService {
       );
     }
 
-    const paid = paidColumns(req.paid, SettlementOutcome.BOUGHT);
+    const paid = paidColumns(req.paid, SettlementOutcome.BOUGHT, unit);
     const itemSnapshot = itemSnapshotColumn(req.itemSnapshot);
     // Read before the transaction, on the pool, for the reason every read of
     // the context is (plan 0130, section 13).
@@ -234,7 +238,8 @@ export class BasketBuyForListService {
           revertedAt: null,
           revertedByParticipantId: null,
           basketId: opened.basket.id,
-          ...paid,
+          // `estimated` takes M3's second half for this row (plan 0259).
+          ...paidColumnsFor(paid, quantity),
           itemSnapshot,
           replacesSettlementId: null,
         })

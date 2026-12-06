@@ -99,7 +99,9 @@ format apart, and rule 1 merges anything they do not separate.
 - `entry.sizeUnit` is the unit of `entry.unitSize`, from the unit vocabulary below, or
   null. If it is present, trust it over the printed string. A size printed `75 cl` can
   carry `unitSize` 750 and `sizeUnit` `MILLILITER`. That is 750 ml and not 7,500.
-- `entry.packCount` is the number of pieces in the pack, or null.
+- `entry.packCount` is the number of units the pack holds, as the chain's own field stated
+  it, or null. It is a pack count, never a count of small pieces, but a chain can write a
+  count of pieces there. "Which count it is" below says how to tell.
 - `entry.soldByWeight` is true when the chain sells the product by weight: a piece of
   cheese, a tray of meat, loose fruit. The weight is not the same on every pack, so it is
   not a format. The entry has no `unitSize`, and its prices are the price of a kilo. A
@@ -143,10 +145,12 @@ A candidate carrying `"proposedByLadder": true` is the product the deterministic
 itself proposed. It is the answer the queue is most often waiting on, so read it first, and
 still judge it by rule 1 exactly like any other candidate.
 
-A candidate's `packCount` is the number of pieces in its pack, or null. One chain sizes a
-box of capsules by count, `16 ud`. Another chain sizes the same box by weight, 160 g. Only
-the pack count joins the two sizes. A candidate of 160 g with `packCount` 16 is the same
-box as an entry of 16 units. A candidate of 160 g with no `packCount` is not.
+A candidate's `packCount` is the number of units its pack holds, or null. Its `pieceCount`
+is the number of small pieces the whole product holds, or null. One chain sizes a box of
+capsules by count, `16 ud`. Another chain sizes the same box by weight, 160 g. Only a count
+joins the two sizes. A candidate of 160 g with `packCount` 16 is the same box as an entry of
+16 units. A candidate of 35 g with `pieceCount` 50 is the same bag as an entry of 50 units.
+A candidate of 160 g or 35 g with neither count is not.
 
 A candidate's `eans` lists every barcode the product holds, and `ean` is the first of them.
 A maker prints a new barcode when it changes a factory, a supplier or a label, and the
@@ -203,9 +207,34 @@ list and you `LINK` onto it.
   a tablecloth (`125x157 cm`) and the capacity of a container (a 25 litre bin, a 70 litre
   storage box, a bottle sold empty) say how big the object is. Such a product is `UNIT`
   with `unitSize` null.
-- `item.packCount` is optional, and is a whole number from 2 to 1000. If the entry states
-  the number of pieces and `entry.packCount` is null or wrong, write it. In every other
-  case leave it out, and the product takes `entry.packCount`. Never guess one.
+- A wash is never the size. A count of washes, servings or sheets (`40 lavados`,
+  `10 raciones`, `200 hojas`) says what the maker claims, not how much the product holds.
+  Such a product is `UNIT` with `unitSize` null, no `packCount` and no `pieceCount`, and
+  the count stays out of the name. `2x40 lavados` is not a pack of 2.
+- `item.packCount` is optional, and is a whole number from 2 to 1000: the units a shopper
+  uses one at a time, each with a weight worth knowing, such as a burger, a carton, a bag
+  or a capsule. Write it when the entry states such a count and `entry.packCount` is null
+  or wrong. Write `null` when the product has no pack count and `entry.packCount` holds a
+  number. In every other case leave it out, and the product takes `entry.packCount`. Never
+  guess one.
+- `item.pieceCount` is optional, and is a whole number from 2 to 10000: small pieces whose
+  number matters more than their weight, such as candies or treats, counted across the
+  whole product. Write it only on a product with a `unitSize` in `GRAM` or `MILLILITER`,
+  and only greater than the pack count when the product has both. In every other case
+  leave it out. Never guess one, and never read one out of a name alone.
+- Which count it is. A unit you use one at a time and whose weight is worth knowing is the
+  pack count. A small piece you count rather than weigh is the piece count. So:
+  - A tray of 4 burgers: 360 `GRAM`, `packCount` 4, no `pieceCount`.
+  - A bag of 50 candies: 35 `GRAM`, no `packCount`, `pieceCount` 50.
+  - 2 bags of 35 g holding 100 candies: 70 `GRAM`, `packCount` 2, `pieceCount` 100.
+  - 6 cartons of 1 L: 6000 `MILLILITER`, `packCount` 6, no `pieceCount`.
+
+  When `entry.packCount` holds a number that is plainly a count of pieces, write
+  `item.packCount` `null` and the number in `item.pieceCount`.
+
+- A count you can place is an ordinary answer: a bag of candies is a `CREATE` with a
+  `pieceCount`, not a `REVIEW`. Answer `REVIEW` for a count only when you cannot tell which
+  of the two it is.
 - A name never says `pack`. The pack count carries it. `Cerveza pack` and `Cerveza 6 pack`
   are both `nameEs` "Cerveza", and the 6 is the pack count.
 - `item.categorySlugs` is a list of one or more slugs from the category vocabulary below,
@@ -245,6 +274,12 @@ send it:
   vocabularies below. Copy those strings exactly.
 - `NOT_A_BASE_UNIT`: a `CREATE` with a sized `KILOGRAM`, any `LITER` or any `PACK`. Write
   the size in `GRAM`, `MILLILITER` or `UNIT`. `KILOGRAM` with `unitSize` null is allowed.
+- `PIECE_COUNT_NOT_ALLOWED`: an `item.pieceCount` outside 2 to 10000, on a product with no
+  `unitSize`, on a unit other than `GRAM` or `MILLILITER`, or not greater than the pack count
+  the product is saved with. That pack count is `item.packCount` when you write one, `null`
+  included, else `entry.packCount`.
+- `WASH_AS_SIZE`: a `CREATE` that writes a `unitSize`, a `packCount` or a `pieceCount` for
+  an entry whose `entry.sizeFormat` is a wash count, such as `40 lavados`.
 - `PRIVATE_LABEL_CROSSES_CHAIN`: rule 6.
 - `BRAND_UNREGISTERED`: a `CREATE` whose `item.brand` the registry does not hold. A null
   brand is never this, because plenty of products carry none.

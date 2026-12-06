@@ -48,7 +48,10 @@ export function entryErrorKey(
   }
 
   // The credentials this request carried were refused and have been deleted, so the
-  // caller is signed out and the same tap will now work. A guest never reaches this:
+  // caller is signed out and the same tap will now work. True because `unauthorized`
+  // reaches a page only when the session ended: a session that could not be proven
+  // fails as a `NetworkError` and is never sent bare (velista `0213`). A guest never
+  // reaches this:
   // `ZoneApi` answers that case with `guest-account-lost` and the whole panel, because
   // for a guest there is nothing left to sign back in to. Before the split for the same
   // reason as the throttle, since being signed out is not about the operation.

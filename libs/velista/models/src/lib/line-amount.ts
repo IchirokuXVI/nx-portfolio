@@ -139,6 +139,37 @@ function packBridgeOf(
   return null;
 }
 
+/**
+ * The price of a kilo or a litre a product charges on a weighed line, in the
+ * offer's major unit, or null (velista `0184`): a loose product's own price, a
+ * kilo piece's price per kilo, and a pack's price over what one pack holds, so
+ * a 750 g pack at 1,39 reads 1,853. Null for a count, which has no per kilo,
+ * and for a product that cannot serve the unit.
+ */
+export function perKiloPrice(
+  unit: LineUnit,
+  product: LineAmountProduct,
+  offer: LineAmountOffer
+): number | null {
+  if (!isMeasured(unit) || offer.price === null) {
+    return null;
+  }
+  const { kind } = product;
+  if (
+    (unit === 'GRAM' && (kind === 'BY_THE_KILO' || kind === 'KILO_PIECE')) ||
+    (unit === 'MILLILITER' && kind === 'BY_THE_LITRE')
+  ) {
+    return offer.price;
+  }
+  if (kind !== 'PACK') {
+    return null;
+  }
+  const bridge = packBridgeOf(product);
+  return bridge === null || bridge.unit !== unit
+    ? null
+    : (offer.price * 1000) / bridge.amount;
+}
+
 /** A size in its base unit, as the contracts' `toBaseUnit` reads it. */
 function toBaseUnit(
   size: number | null,

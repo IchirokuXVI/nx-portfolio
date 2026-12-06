@@ -61,6 +61,8 @@
       </button>
     }
   </div>
+} @else if (layout() === 'default') {
+  <ng-container [ngTemplateOutlet]="defaultRow" />
 } @else {
   <div
     [attr.aria-busy]="busy() ? 'true' : null"
@@ -121,13 +123,17 @@
     }
 
     <!--
-      The product's picture (velista 0164), the list rows' 44 px square. Not a
-      control and hidden from a screen reader: the body's name already says what
-      the product is. A row with no product keeps the place as an empty dashed
-      square, so the names of all rows start at one edge.
+      The product's picture (velista 0164), the list rows' 44 px square. A photo
+      opens large on a press, as on a list row; the icon of a product with no
+      photo stays decoration. A row with no product keeps the place as an empty
+      dashed square, so the names of all rows start at one edge.
     -->
     @if (isProduct()) {
-      <lib-product-picture [imageUrl]="imageUrl()" class="picture" />
+      <lib-product-picture
+        [imageUrl]="imageUrl()"
+        [zoom]="name()"
+        class="picture"
+      />
     } @else {
       <span aria-hidden="true" class="picture is-empty"></span>
     }
@@ -355,6 +361,22 @@
 }
 
 <!--
+  What the last supermarket choice came to (velista 0211, target state 7), with
+  Undo only when the lines had one value before it. A refusal says its words in
+  the same place, with no Undo.
+-->
+@if (supermarketSaid(); as said) {
+  <p class="line-notice supermarket-notice">
+    <span>{{ said }}</span>
+    @if (supermarketNotice()?.undo) {
+      <button (click)="undoChoice()" class="notice-undo" type="button">
+        {{ 'basket.defaultRow.undo' | rokuT }}
+      </button>
+    }
+  </p>
+}
+
+<!--
   The name of a crossed out row and the line that says why, for both of its
   shapes. The name is the product on a product row, cut to one line, and the
   line's own words otherwise (velista 0139).
@@ -395,4 +417,239 @@
       <lib-clock-icon class="status-glyph is-skipped" />
     }
   }
+</ng-template>
+
+<!--
+  The default row (velista 0211, target states 4 to 8). A 64 px photo beside a
+  block of three lines: the name; the list names, then what happened; the price
+  line. The amount as text at the top of the right column and the pencil at its
+  bottom, the one way from this row to its sheet. The row itself opens nothing.
+  Under the block, the bar of Bought, Not today (or They had none) and comments.
+
+  The block is a group named by the row's whole label, so a screen reader hears
+  the row before its controls.
+-->
+<ng-template #defaultRow>
+  <div
+    [attr.aria-busy]="busy() ? 'true' : null"
+    [class.is-done]="drawnDone()"
+    class="row is-default"
+  >
+    <div [attr.aria-label]="label()" class="block" role="group">
+      @if (isProduct()) {
+        <lib-product-picture
+          [imageUrl]="imageUrl()"
+          [zoom]="name()"
+          class="picture is-large"
+        />
+      } @else {
+        <span aria-hidden="true" class="picture is-empty is-large"></span>
+      }
+
+      <div aria-hidden="true" class="lines">
+        <span [class.is-product]="isProduct()" class="content">
+          <span class="name">
+            @if (highlighted(); as parts) {
+              <span>{{ parts.before }}</span
+              ><mark class="match">{{ parts.match }}</mark
+              ><span>{{ parts.after }}</span>
+            } @else {
+              {{ name() }}
+            }
+          </span>
+          @if (markWord(); as word) {
+            <span class="mark">
+              <span class="mark-dot"></span>{{ word | rokuT }}
+            </span>
+          }
+        </span>
+
+        <!--
+          The list names, then what happened. One line: the status gives way
+          first, and the list names only when they alone do not fit.
+        -->
+        <span class="facts">
+          @if (listsText(); as names) {
+            <span class="facts-lists">{{ names }}</span>
+          }
+          @if (statusParts().length > 0) {
+            <span class="facts-status">{{ statusParts().join(' · ') }}</span>
+          }
+        </span>
+      </div>
+
+      <!--
+        The price line, outside the hidden words because it is a control. A row
+        with no product keeps the line empty at its height, so every row is one
+        height.
+      -->
+      <div class="price-line">
+        @if (priceLine(); as line) {
+          @if (line.opens) {
+            <button
+              (click)="togglePrices()"
+              [attr.aria-expanded]="pricesOpen()"
+              [attr.aria-label]="priceLineLabel()"
+              [class.is-open]="pricesOpen()"
+              #priceButton
+              aria-haspopup="dialog"
+              class="price-button"
+              type="button"
+            >
+              <ng-container
+                [ngTemplateOutlet]="priceWordsTpl"
+                [ngTemplateOutletContext]="{ $implicit: line }"
+              />
+              <lib-chevron-down-icon
+                [class.is-open]="pricesOpen()"
+                class="price-chevron"
+              />
+              @if (line.marks) {
+                <span class="price-marks">{{ line.marks }}</span>
+              }
+            </button>
+          } @else {
+            <!--
+              Plain text: the logo is decorative and the chain's name may not be
+              drawn, so the same sentence as the button is read from a hidden
+              span, and the drawn words are hidden from assistive tech.
+            -->
+            <span class="visually-hidden">{{ priceTextLabel() }}</span>
+            <span aria-hidden="true" class="price-text">
+              <ng-container
+                [ngTemplateOutlet]="priceWordsTpl"
+                [ngTemplateOutletContext]="{ $implicit: line }"
+              />
+              @if (line.marks) {
+                <span class="price-marks">{{ line.marks }}</span>
+              }
+            </span>
+          }
+        }
+      </div>
+
+      <div class="side">
+        <span [class.took]="took()" aria-hidden="true" class="amount-text">
+          <lib-amount-figure
+            [quantity]="shownAmount()"
+            [speak]="false"
+            [unit]="unit()"
+            form="short"
+          />
+        </span>
+        <button
+          (click)="onBody()"
+          [attr.aria-label]="editLabel()"
+          class="pencil"
+          type="button"
+        >
+          <lib-pencil-icon class="pencil-glyph" />
+        </button>
+      </div>
+    </div>
+
+    <!--
+      The bar. Every part is a button; an off part and a busy bar are
+      aria-disabled rather than disabled, so focus stays where it was and a press
+      does nothing.
+    -->
+    <div [attr.aria-busy]="busy() ? 'true' : null" class="bar">
+      @let bought = boughtPart();
+      <button
+        (click)="onBought()"
+        [attr.aria-disabled]="busy() || bought.press === 'none' ? 'true' : null"
+        [attr.aria-label]="bought.label"
+        [attr.aria-pressed]="bought.pressed"
+        [class.is-filled]="bought.filled"
+        [class.is-static]="bought.press === 'none'"
+        class="part part-bought"
+        type="button"
+      >
+        @switch (bought.glyph) {
+          @case ('bought') {
+            <lib-check-filled-icon class="part-glyph is-bought" />
+          }
+          @case ('partly') {
+            <lib-half-circle-icon class="part-glyph is-partly" />
+          }
+          @default {
+            <lib-circle-icon class="part-glyph" />
+          }
+        }
+        <span class="part-words">{{ 'line.indicator.bought' | rokuT }}</span>
+      </button>
+
+      @let second = secondPart();
+      <button
+        (click)="onSecond()"
+        [attr.aria-disabled]="busy() || second.press === 'none' ? 'true' : null"
+        [attr.aria-label]="second.label"
+        [attr.aria-pressed]="second.pressed"
+        [class.is-filled]="second.filled"
+        [class.is-none]="second.kind === 'none'"
+        [class.is-static]="second.press === 'none'"
+        class="part part-second"
+        type="button"
+      >
+        @switch (second.kind) {
+          @case ('none') {
+            <lib-slash-circle-icon class="part-glyph" />
+            <span class="part-words">{{ 'basket.settle.none' | rokuT }}</span>
+          }
+          @case ('skipped') {
+            <lib-clock-filled-icon class="part-glyph is-skip" />
+            <span class="part-words">{{ 'basket.skip.action' | rokuT }}</span>
+          }
+          @default {
+            <lib-clock-icon class="part-glyph is-skip" />
+            <span class="part-words">{{ 'basket.skip.action' | rokuT }}</span>
+          }
+        }
+      </button>
+
+      <button
+        (click)="onComments()"
+        [attr.aria-disabled]="guest() || busy() ? 'true' : null"
+        [attr.aria-label]="commentsLabel()"
+        [class.is-off]="guest()"
+        class="part part-comments"
+        type="button"
+      >
+        <lib-comment-icon class="part-glyph" />
+        @if (commentCount() > 0) {
+          <span class="part-words">{{ commentCount() }}</span>
+        }
+      </button>
+    </div>
+
+    @if (busy()) {
+      <span class="visually-hidden">{{ 'basket.line.busy' | rokuT }}</span>
+    }
+  </div>
+
+  @if (priceOrigin(); as origin) {
+    <lib-row-prices
+      (chosen)="choosePrice($event)"
+      (closed)="pricesOpen.set(false)"
+      [choosable]="priceLine()?.choosable ?? false"
+      [everyone]="everyone()"
+      [open]="pricesOpen()"
+      [options]="priceOptions()"
+      [origin]="origin"
+    />
+  }
+</ng-template>
+
+<!-- The price line's words: the price and the chain's logo before its name. -->
+<ng-template #priceWordsTpl let-line>
+  <span class="price-words"
+    >{{ line.before }}
+    @if (line.chain; as chain) {
+      <lib-chain-logo [logo]="chain" class="price-logo" size="2xs" />
+      @if (line.named) {
+        <span class="price-chain">{{ chain.name }}</span>
+      }
+    }
+    {{ line.after }}</span
+  >
 </ng-template>

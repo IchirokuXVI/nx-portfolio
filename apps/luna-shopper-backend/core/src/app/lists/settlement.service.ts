@@ -35,7 +35,11 @@ import {
   toLineSettlementView,
   toLineView,
 } from './list.mappers';
-import { itemSnapshotColumn, paidColumns } from './settlement-paid';
+import {
+  itemSnapshotColumn,
+  paidColumns,
+  paidColumnsFor,
+} from './settlement-paid';
 import { ITEM_SETTLEMENTS_SQL, NOT_REPLACED } from './settlement.sql';
 
 /**
@@ -166,7 +170,7 @@ export class SettlementService {
     this.validateItemId(req.itemId);
     // Before the transaction, beside the other two shape checks: a malformed
     // message must be refused without a row locked (plan 0143, section 4.3).
-    const paid = paidColumns(req.paid, req.outcome);
+    const paid = paidColumns(req.paid, req.outcome, req.unit);
     const itemSnapshot = itemSnapshotColumn(req.itemSnapshot);
 
     const found = await this.listAccess.getLine(req.lineId);
@@ -256,7 +260,8 @@ export class SettlementService {
           // What the screen said one of it costs, and where, as the gateway
           // read it (plan 0143). Core stores it and never reads a price: it has
           // no catalog client and this plan does not give it one.
-          ...paid,
+          // `estimated` takes M3's second half for this row (plan 0259).
+          ...paidColumnsFor(paid, quantity),
           // What the product was called, as the gateway read it (plan 0202).
           // Stored only beside a product.
           itemSnapshot: itemId === null ? null : itemSnapshot,

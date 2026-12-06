@@ -365,6 +365,17 @@ function basketSheetRoutes(options: { finish: boolean }): Route[] {
           (m) => m.RowListsSheet
         ),
     }),
+    // The comments of every line of a row the reader can read, grouped by list
+    // (velista `0212`). The comments part of the row's bar opens it. Unguarded
+    // like its siblings: a guest who types the URL is told comments need an
+    // account by the sheet itself, which asks the server nothing for them.
+    sheet({
+      path: 'rows/:rowKey/comments',
+      loadComponent: () =>
+        import('@portfolio/velista/feature-shopping-lists').then(
+          (m) => m.RowCommentsSheet
+        ),
+    }),
     // Take another product for one list of a row, or for every list the reader
     // may change (velista `0140`, section 2). The detailed view opens both, and the
     // cheaper mark of a row the second. Which lines it may change is the sheet's

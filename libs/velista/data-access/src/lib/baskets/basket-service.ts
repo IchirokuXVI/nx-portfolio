@@ -211,8 +211,18 @@ export interface BasketServiceI {
    *
    * `PUT` because it is "ensure": skipping a row that is already skipped is the
    * state it asked for, not a second skip.
+   *
+   * **`bought` is not today over a buy** (backend `0282`): the units the person
+   * saw bought on the row. On a row with nothing left, the buy is taken back and
+   * the skip written in one write, whoever made the buy (the owner's change of
+   * 2026-12-03). A number that moved answers `stale_quantity`, and nothing is
+   * written.
    */
-  skip(basketId: string, target: BasketRowTarget): Promise<BasketRowResult>;
+  skip(
+    basketId: string,
+    target: BasketRowTarget,
+    bought?: number
+  ): Promise<BasketRowResult>;
 
   /**
    * Put a skipped row back (`DELETE` on the same route).
@@ -223,6 +233,23 @@ export interface BasketServiceI {
    * skip goes with the settle rather than needing this first.
    */
   unskip(basketId: string, target: BasketRowTarget): Promise<BasketRowResult>;
+
+  /**
+   * Make one chain the preferred supermarket of every named line, or clear it
+   * with null (`PUT` and `DELETE` on `/v1/baskets/:id/rows/:rowKey/supermarket`,
+   * backend `0283`).
+   *
+   * One write for the whole row, so a row of three lists cannot half change. A
+   * guest and a line on a list the reader does not write are `forbidden`; a line
+   * whose edit would send it back for approval is `basket_row_supermarket_locked`;
+   * a chain the catalog does not know is `validation_failed`. The answer carries
+   * the lines as the read does, with the new preference.
+   */
+  setRowSupermarket(
+    basketId: string,
+    target: BasketRowTarget,
+    supermarketId: string | null
+  ): Promise<BasketRowResult>;
 
   /**
    * Change what one list asks for (`POST /v1/baskets/:id/rows/:rowKey/demand`),

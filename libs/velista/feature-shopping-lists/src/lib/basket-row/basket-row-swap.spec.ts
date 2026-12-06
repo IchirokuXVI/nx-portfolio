@@ -66,6 +66,7 @@ async function render(inputs: { canChange?: boolean; groupCheaper?: boolean }) {
 
   const fixture = TestBed.createComponent(BasketRowComponent);
   fixture.componentRef.setInput('row', row());
+  fixture.componentRef.setInput('layout', 'compact');
   fixture.componentRef.setInput('people', new Map());
   fixture.componentRef.setInput('products', new Map([[MILK.id, MILK]]));
   fixture.componentRef.setInput('canChange', inputs.canChange ?? false);

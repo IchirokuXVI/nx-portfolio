@@ -6,7 +6,6 @@ import {
   BasketStatus,
   LineApprovalStatus,
   LineChangeKind,
-  ListPermission,
   MembershipStatus,
   ParticipantKind,
   SettlementOutcome,
@@ -43,6 +42,7 @@ import { BasketSettleService } from '../basket-settle.service';
 import { BasketSkipService } from '../basket-skip.service';
 import { BASKET_TRIP_ROWS_FREEZE_SQL } from '../basket-trip-rows.sql';
 import { BasketWriteContext } from '../basket-write.context';
+import { fakeOwnerListAccess } from '../list-access.fake';
 import { BasketChangesService } from './basket-changes.service';
 import { BasketMarksReader } from './basket-marks.reader';
 
@@ -128,20 +128,9 @@ describeIntegration(
         }),
       } as never;
 
-      const listAccess = {
-        permissionsAmong: async (_userId: string, listIds: readonly string[]) =>
-          new Map(
-            listIds.map((listId) => [
-              listId,
-              new Set([
-                ListPermission.READ,
-                ListPermission.WRITE,
-                ListPermission.DECIDE,
-                ListPermission.MANAGE,
-              ]),
-            ])
-          ),
-      } as never;
+      // The owner owns the zone and every basket here, so holds all four on
+      // each list; nobody else holds a grant (plans 0131 and 0281).
+      const listAccess = fakeOwnerListAccess(new Set([ids.owner])) as never;
 
       read = new BasketReadService(
         baskets,
@@ -192,7 +181,13 @@ describeIntegration(
         events,
         new LineChangeRecorder()
       );
-      skipService = new BasketSkipService(dataSource, context, claims, events);
+      skipService = new BasketSkipService(
+        dataSource,
+        context,
+        claims,
+        events,
+        new LineChangeRecorder()
+      );
 
       const zones = dataSource.getRepository(Zone);
       const zone = await zones.save(

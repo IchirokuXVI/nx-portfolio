@@ -152,7 +152,7 @@
     "reconnecting": "Reconectando las actualizaciones en directo",
     "lost": {
       "title": "Te has quedado sin conexión",
-      "body": "Comprueba tu wifi o tus datos móviles. Esta página se recargará sola en cuanto vuelvas a tener conexión.",
+      "body": "Comprueba tu wifi o tus datos móviles. La app seguirá donde estabas en cuanto vuelvas a tener conexión.",
       "reload": "Recargar ahora"
     }
   },
@@ -957,6 +957,7 @@
       "pause": "Pausar",
       "playFailed": "Esa grabación no se ha podido reproducir",
       "discardRecording": "Descartar esta grabación",
+      "notSent": "Grabación sin enviar",
       "sendAgain": "Enviar otra vez",
       "autoTranscript": "Escrito automáticamente a partir de la grabación",
       "limit": {
@@ -1155,6 +1156,7 @@
       "bought": "comprado",
       "between": "entre compras",
       "lastPaid": "último precio por uno",
+      "lastPaidPer": "último precio",
       "boughtYou": "Compraste {{count}}",
       "boughtBy": "{{who}} compró {{count}}",
       "noneYou": "No encontraste ninguno",
@@ -1163,6 +1165,7 @@
       "onList": "en {{list}}",
       "reverted": "Deshecho",
       "each": "{{count}} a {{price}} cada uno",
+      "over": "{{amount}} más de lo pedido",
       "older": "Ver más antiguas",
       "empty": "Todavía no se ha comprado nada.",
       "loading": "Cargando el historial de compras",
@@ -1214,7 +1217,8 @@
       "add": "Añadir",
       "addLabel": "Añadir {{count}} de {{name}} a la lista",
       "more": "Ver más sugerencias",
-      "added": "{{name}} añadido a la lista"
+      "added": "{{name}} añadido a la lista",
+      "addedNote": "Has añadido {{amount}} a la lista, toca para ir a la línea"
     },
     "row": {
       "noPrice": "Sin precio",
@@ -1794,7 +1798,7 @@
     "shopAsk": {
       "title": "¿Estás comprando aquí?",
       "noShop": "Sin tienda",
-      "noShopHint": "Se guarda el precio más barato",
+      "noShopHint": "Se guarda el precio que ves",
       "note": "También puedes elegir la tienda en el filtro de tu lista de la compra.",
       "never": "No volver a preguntar",
       "close": "Cerrar"
@@ -2014,6 +2018,7 @@
     },
     "row": {
       "boughtOf": "{{bought}} de {{asked}}",
+      "boughtOfOver": "{{bought}} de {{asked}} · {{over}} más",
       "gone": "Esa línea ya no está en esta lista.",
       "listsAndMore_one": "{{names}} y 1 lista más",
       "listsAndMore_other": "{{names}} y {{count}} listas más",
@@ -2177,7 +2182,8 @@
       "gotAtAmount": "Cogido hoy: {{amount}} a {{- price}}.",
       "gotAtShopAmount": "Cogido hoy: {{amount}} a {{- price}}, en {{- shop}}.",
       "gotAllAmount": "Ya lo tengo todo ({{amount}})",
-      "gotOtherAmount": "Ya tengo lo que falta ({{amount}})"
+      "gotOtherAmount": "Ya tengo lo que falta ({{amount}})",
+      "gotOver": "{{amount}} más de lo pedido."
     },
     "lists": {
       "open": "Listas y cantidades",
@@ -2189,6 +2195,53 @@
       "notInGroup": "Esta lista es de un grupo del que no formas parte. Solo sus miembros pueden cambiar lo que pide.",
       "ownGroup": "Lo que pide esta lista no se puede cambiar desde esta lista de la compra. Cámbialo en la propia lista.",
       "changeProduct": "Cambiar producto"
+    },
+    "defaultRow": {
+      "noPriceAt": "Sin precio en {{- chain}}",
+      "selected": "Elegido",
+      "cheapest": "Más barato",
+      "forCount": "{{- total}} por {{count}}",
+      "everyone": "Todos los que usan {{- lists}} ven tu elección",
+      "priceLabel": "Precio: {{- price}}",
+      "notSoldAt": "No lo venden en este {{- chain}}",
+      "noPriceAtShop": "No tiene precio en este {{- chain}}",
+      "chosen": "{{- chain}} para todos en {{- lists}}.",
+      "cleared": "El más barato para todos en {{- lists}}.",
+      "undo": "Deshacer",
+      "locked": "El supermercado de esta línea no se puede elegir desde aquí. Elígelo en la lista",
+      "invalid": "Ese supermercado no se puede elegir. Prueba con otro",
+      "skippedOverBuy": "Se quitó la compra. Hoy no",
+      "noneOverBuy": "Se quitó la compra. No había",
+      "bought": "Comprado, {{- name}}",
+      "boughtPart": "Comprado {{bought}} de {{asked}}, {{- name}}. Comprar el resto",
+      "boughtTakeBack": "Comprado, {{- name}}. Quitar la compra",
+      "notToday": "Hoy no, {{- name}}",
+      "notTodayOn": "Hoy no, {{- name}}. Volver a ponerlo",
+      "skippedState": "{{- name}}, saltado por ahora",
+      "notSkippedState": "{{- name}}, no saltado",
+      "none": "No había, {{- name}}. Quitarlo",
+      "comments_one": "1 comentario en {{- name}}",
+      "comments_other": "{{count}} comentarios en {{- name}}",
+      "commentsNone": "Comentarios de {{- name}}",
+      "commentsGuest": "Los comentarios necesitan una cuenta",
+      "edit": "Editar {{- name}}",
+      "productPage": "Ficha del producto",
+      "gotCount": "Se consiguió {{amount}}",
+      "gotCount_one": "Se consiguió {{amount}}",
+      "gotCount_other": "Se consiguieron {{amount}}",
+      "gotCountOf": "Se consiguió {{bought}} de {{asked}}",
+      "gotCountOf_one": "Se consiguió {{bought}} de {{asked}}",
+      "gotCountOf_other": "Se consiguieron {{bought}} de {{asked}}",
+      "gotSomeOf": "{{- name}} consiguió {{bought}} de {{asked}}"
+    },
+    "rowComments": {
+      "close": "Cerrar",
+      "earlier": "Comentarios anteriores",
+      "gone": "Esta lista ya no lo pide",
+      "others_one": "{{count}} lista más en esta fila. Solo sus miembros ven aquí sus comentarios.",
+      "others_other": "{{count}} listas más en esta fila. Solo sus miembros ven aquí sus comentarios.",
+      "commentOn": "Comentar en",
+      "chooseFirst": "Elige primero una lista"
     }
   },
   "getList": {

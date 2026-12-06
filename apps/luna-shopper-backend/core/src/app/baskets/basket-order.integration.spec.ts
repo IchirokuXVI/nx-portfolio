@@ -2,7 +2,6 @@ import {
   BasketKind,
   BasketStatus,
   LineApprovalStatus,
-  ListPermission,
   MembershipStatus,
   PURCHASE_SESSION_GAP_MS,
   SettlementOutcome,
@@ -16,9 +15,9 @@ import {
 import { randomUUID } from 'node:crypto';
 import { DataSource, In } from 'typeorm';
 import {
+  Basket,
   BasketSource,
   CORE_ENTITIES,
-  Basket,
   LineSettlement,
   ListLine,
   ShoppingList,
@@ -36,6 +35,7 @@ import { WALK_HISTORY_SQL, type WalkHistoryRow } from './basket-order.sql';
 import { BasketReadService } from './basket-read.service';
 import { BasketRedaction } from './basket-redaction';
 import { fakeBasketMarks } from './changes/basket-marks.fake';
+import { fakeOwnerListAccess } from './list-access.fake';
 
 /**
  * The order a shopper walks, against real Postgres (plan 0141, section 8).
@@ -578,6 +578,8 @@ describeIntegration('the order a shopper walks (real Postgres)', () => {
 
   describe('the rows the basket read answers (test 17)', () => {
     let read: BasketReadService;
+    /** The owner of each world, the only accounts holding a grant. */
+    const owners = new Set<string>();
 
     /** A world of its own: `uq_baskets_live_owner` is one per person. */
     async function world(kind: BasketKind): Promise<{
@@ -585,6 +587,7 @@ describeIntegration('the order a shopper walks (real Postgres)', () => {
       listIds: string[];
     }> {
       const owner = randomUUID();
+      owners.add(owner);
       const zoneId = await seedZone(owner, `Read ${kind}`);
       const listId = await seedList(zoneId, 'Weekly');
 
@@ -632,15 +635,9 @@ describeIntegration('the order a shopper walks (real Postgres)', () => {
           listParticipants: async () => ({ participants: [] }),
           liveParticipantById: async () => null,
         } as never,
-        {
-          permissionsAmong: async (
-            _userId: string,
-            listIds: readonly string[]
-          ) =>
-            new Map(
-              listIds.map((listId) => [listId, new Set([ListPermission.READ])])
-            ),
-        } as never,
+        // Each world's owner owns its zone and basket, so holds all four on
+        // its list; nobody else holds a grant (plans 0131 and 0281).
+        fakeOwnerListAccess(owners) as never,
         // The real thing, which is what this block is about.
         new BasketOrderService(dataSource),
         fakeBasketMarks(),

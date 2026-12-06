@@ -89,14 +89,15 @@ export class ErrorState {
 /**
  * The blocking screen for a lost connection.
  *
- * Deliberately minimal and explicitly temporary (plan 0001 D6, plan 0003 section 3.1):
- * no offline queue, no cached content behind it, and the app reloads itself when the
- * connection returns. Both plans record this as the weakest part of the design and the
- * first thing the PWA work should replace.
+ * Deliberately minimal (plan 0001 D6, plan 0003 section 3.1): no offline queue and no
+ * cached content behind it. It shows once the connection has been gone for a few
+ * seconds, and it goes by itself when the connection returns, with no reload: the page
+ * below keeps its search, its scroll position and its open sheet, and the stores read
+ * again quietly (plan 0214).
  *
- * The Reload now button is an addition to the brief, and it earns its place: the
- * automatic reload depends on an event that does not always fire on a flapping mobile
- * connection, and without a manual way out the user is stuck on a dead screen.
+ * The Reload now button is an addition to the brief, and it earns its place: a person
+ * with no connection for a minute still wants a way out that they control (plan 0214,
+ * D7).
  *
  * It covers the page, so it is rendered by the app layout rather than by any one page.
  */

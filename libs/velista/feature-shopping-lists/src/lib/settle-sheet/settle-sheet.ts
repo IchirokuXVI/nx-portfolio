@@ -13,7 +13,7 @@ import {
   viewChild,
   type ElementRef,
 } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   RokuLocaleStore,
   RokuTranslatorPipe,
@@ -23,6 +23,7 @@ import {
   BasketStore,
   BasketViewStore,
   GatewayError,
+  GroupMembers,
   ItemNames,
   LINE_SERVICE,
   SessionStore,
@@ -33,12 +34,16 @@ import {
   amountOfOne,
   APP_BASE_PATH,
   basketRowProduct,
+  cheaperForLineInGroup,
   isMeasured,
   LINE_CONTENT_MAX_LENGTH,
   lineAmount,
   lineAmountProductOf,
+  lineMemberOf,
   lineStepOf,
+  perKiloPrice,
   priceWordsText,
+  rowBoughtOver,
   shownOffer,
   soldAs,
   toSettlementRow,
@@ -49,18 +54,27 @@ import {
   type BasketRowResult,
   type LineUnit,
   type QuantityStep,
+  type RowChain,
   type SettlementOutcome,
   type SettlementRowVm,
 } from '@portfolio/velista/models';
 import {
   formatAmount,
   formatMoney,
+  ListSearchNavigation,
+  productPagePath,
   quantityRuns,
   rowKeyOf,
   SheetNavigation,
+  sheetSegments,
   type QuantityRun,
 } from '@portfolio/velista/platform';
-import { CheckIcon, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import {
+  CheckIcon,
+  lineAmountWords,
+  SheetShell,
+  SpinnerIcon,
+} from '@portfolio/velista/ui';
 import {
   basketErrorArgs,
   basketErrorKey,
@@ -74,7 +88,10 @@ import {
 } from '../basket-labels';
 import { basketLineStep } from '../basket-line-step';
 import { basketPath, settleSheetPath, shopAskPath } from '../basket-paths';
-import { changeableLineIds } from '../change-sheet/change-targets';
+import {
+  basketGroupScope,
+  changeableLineIds,
+} from '../change-sheet/change-targets';
 import { HeldBuy } from '../held-buy';
 import { RowEntries, type OtherListsState } from '../row-entries/row-entries';
 import { rowListsPath } from '../row-lists-sheet/row-lists-path';
@@ -190,7 +207,14 @@ interface FrozenFailure {
  */
 @Component({
   selector: 'lib-settle-sheet',
-  imports: [CheckIcon, RowEntries, RokuTranslatorPipe, SheetShell, SpinnerIcon],
+  imports: [
+    CheckIcon,
+    RouterLink,
+    RowEntries,
+    RokuTranslatorPipe,
+    SheetShell,
+    SpinnerIcon,
+  ],
   templateUrl: './settle-sheet.html',
   styleUrl: './settle-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -403,6 +427,15 @@ export class SettleSheet {
   protected readonly row = computed<BasketRowModel | null>(() =>
     this._store.rowFor(this._rowKey)
   );
+
+  /** What the price rule reads besides the product (velista `0211`). */
+  private _chain(): RowChain {
+    return {
+      entries: this.row()?.entries ?? [],
+      scopes: this._store.basket()?.scopes,
+      shopChosen: this._view.shop() !== null,
+    };
+  }
 
   /**
    * Whether this sheet has already left, so it leaves exactly once.
@@ -653,10 +686,14 @@ export class SettleSheet {
   });
 
   /**
-   * What the amount still to get comes to, for a weight or a volume: "≈ 1,49 €"
-   * for 750 g at 1,99 € a kilo (velista `0182`, section 3). Null for a count,
-   * whose price of one already says it, and for a row with nothing left or no
-   * price. Read off the row's `left`, so it moves when a saved amount lands.
+   * What the amount still to get comes to, for a weight or a volume, in the words
+   * of velista `0183`: "2 × 750 g · 2,78 €" for 1 kg of 750 g packs, the whole
+   * packs the server will record (velista `0184`, section 3), and "750 g · ≈ 1,49 €"
+   * for a loose product at 1,99 a kilo. The mark follows `amount.estimated`, so a
+   * sized pack has none. Null for a count, whose price of one already says it, and
+   * for a row with nothing left or no price. Read off the row's `left`, so it
+   * moves when a saved amount lands. Nothing is rounded here: the server rounds
+   * the settle (backend `0259` O2), and this only previews it.
    */
   protected readonly amountToGet = computed<string | null>(() => {
     const row = this.row();
@@ -670,7 +707,7 @@ export class SettleSheet {
     ) {
       return null;
     }
-    const offer = shownOffer(product, this._view.readAtShop());
+    const offer = shownOffer(product, this._view.readAtShop(), this._chain());
     if (offer === null) {
       return null;
     }
@@ -687,12 +724,28 @@ export class SettleSheet {
       return null;
     }
     const locale = this._locale();
-    const money = formatMoney(amount.cents / 100, offer.currency, locale);
-    return amount.estimated
-      ? this._translator.t('basket.sheet.about', undefined, locale, {
-          price: money,
-        })
-      : money;
+    const translate = (key: string, args?: Record<string, unknown>) =>
+      this._translator.t(key, undefined, locale, args);
+    const kind = soldAs(product.unit, product.size, product.approxWeight);
+    if (
+      amount.estimated &&
+      (kind === 'BY_THE_KILO' || kind === 'BY_THE_LITRE')
+    ) {
+      // The caption of `0183` draws a loose product's cost bare; before the scale
+      // weighs it, this sheet marks it (velista `0184`, section 3).
+      return translate('line.unit.costAbout', {
+        amount: formatAmount(row.left, row.unit, locale),
+        price: formatMoney(amount.cents / 100, offer.currency, locale),
+      });
+    }
+    return lineAmountWords(
+      amount,
+      { quantity: row.left, unit: row.unit },
+      product,
+      offer.currency,
+      locale,
+      translate
+    );
   });
 
   /**
@@ -724,8 +777,9 @@ export class SettleSheet {
           ? 'basket.sheet.gotAt'
           : 'basket.sheet.gotAtShop';
     // A weight says what was got in its words: "Got 250 g today" (velista `0182`).
+    // `bought` is what the server recorded, so two 750 g packs read "1,5 kg".
     const measured = isMeasured(row.unit);
-    return this._translator.t(
+    const got = this._translator.t(
       measured ? `${key}Amount` : key,
       undefined,
       locale,
@@ -737,6 +791,18 @@ export class SettleSheet {
           }
         : { count: row.bought, price: price ?? '', shop: where ?? '' }
     );
+    // And what of it was bought above the ask (velista `0184`, section 3).
+    const over = rowBoughtOver(row);
+    return over === 0
+      ? got
+      : `${got} ${this._translator.t(
+          'basket.sheet.gotOver',
+          undefined,
+          locale,
+          {
+            amount: measured ? formatAmount(over, row.unit, locale) : over,
+          }
+        )}`;
   });
 
   /**
@@ -746,32 +812,33 @@ export class SettleSheet {
    */
   private _onePrice(): string | null {
     const product = this._product();
-    const offer = shownOffer(product, this._view.readAtShop());
+    const offer = shownOffer(product, this._view.readAtShop(), this._chain());
     if (product === null || offer === null) {
       return null;
+    }
+    const locale = this._locale();
+    const unit = this.row()?.unit ?? 'UNIT';
+    if (isMeasured(unit)) {
+      // A weight's price is the price of a kilo, a volume's of a litre, and it says
+      // so: "1,99 € / kg". A pack's is its price over what it holds, so a 750 g
+      // pack at 1,39 reads "1,85 € / kg" and never "1,39 € / kg" (velista `0184`).
+      const perKilo = perKiloPrice(unit, lineAmountProductOf(product), offer);
+      return perKilo === null
+        ? null
+        : priceWordsText({
+            amount: formatMoney(perKilo, offer.currency, locale),
+            per: this._translator.t(
+              unit === 'GRAM' ? 'catalog.per.KILOGRAM' : 'catalog.per.LITER',
+              undefined,
+              locale
+            ),
+          });
     }
     const amount = amountOfOne(
       offer,
       soldAs(product.unit, product.size, product.approxWeight)
     );
-    if (amount === null) {
-      return null;
-    }
-    const locale = this._locale();
-    const money = formatMoney(amount, offer.currency, locale);
-    const unit = this.row()?.unit ?? 'UNIT';
-    // A weight's price of one is a kilo, a volume's a litre (backend `0246` M7), and
-    // it says so: "1,99 € / kg".
-    return isMeasured(unit)
-      ? priceWordsText({
-          amount: money,
-          per: this._translator.t(
-            unit === 'GRAM' ? 'catalog.per.KILOGRAM' : 'catalog.per.LITER',
-            undefined,
-            locale
-          ),
-        })
-      : money;
+    return amount === null ? null : formatMoney(amount, offer.currency, locale);
   }
 
   /**
@@ -1057,7 +1124,10 @@ export class SettleSheet {
     }
 
     this._failedOp.set(null);
-    const shop = this._view.settleShop(this._product()).supermarketLocationId;
+    const shop = this._view.settleShop(
+      this._product(),
+      this.row()?.entries
+    ).supermarketLocationId;
     const result = await this._store.buyForList(this._rowKey, {
       targetListId: list.listId,
       lineId: list.lineId,
@@ -1564,7 +1634,7 @@ export class SettleSheet {
     const product = this._product();
     return () => ({
       ...(itemId === null ? {} : { itemId }),
-      ...this._view.settleShop(product),
+      ...this._view.settleShop(product, this.row()?.entries),
     });
   }
 
@@ -1612,6 +1682,115 @@ export class SettleSheet {
   protected readonly canSkip = computed(() => {
     const state = this.row()?.state;
     return !this.basketFinished() && (state === 'WANTED' || state === 'PARTLY');
+  });
+
+  // --- Velista `0211`, target state 9 ----------------------------------------
+
+  /** The catalog's group reads, for whether Change product is drawn. */
+  private readonly _groupMembers = inject(GroupMembers);
+
+  /** The search kept open under the sheet, which Change product carries. */
+  private readonly _search = inject(ListSearchNavigation);
+
+  /**
+   * Whether They had none is drawn over a buy (backend `0282`): a bought row
+   * with nothing left, whoever made the buy (the owner's change of 2026-12-03,
+   * which replaced velista `0151`).
+   */
+  protected readonly noneOverBuy = computed(() => {
+    const row = this.row();
+    return (
+      row !== null &&
+      !this.basketFinished() &&
+      row.state === 'DONE' &&
+      row.left === 0 &&
+      row.bought > 0
+    );
+  });
+
+  /**
+   * They had none over a buy: the buy is taken back and the row
+   * closed, with the units the sheet saw bought as `bought`. The page says so.
+   */
+  protected async settleNoneOverBuy(): Promise<void> {
+    const row = this.row();
+    if (row === null) {
+      return;
+    }
+    const shop = this._view.shop();
+    const key = 'basket.defaultRow.noneOverBuy';
+    const said = this._translator.t(key, undefined, this._locale());
+    await this._run(async () => {
+      const result = await this._store.settle(this._rowKey, {
+        outcome: 'NOT_AVAILABLE',
+        from: 0,
+        bought: row.bought,
+        ...(shop === null ? {} : { supermarketLocationId: shop }),
+      });
+      if (result !== null) {
+        // Said in the page's live region and drawn under the row, as the bar's
+        // Not today over a buy is (target state 9).
+        this._store.handOver(said, { rowKey: row.rowKey, key });
+      }
+      return result;
+    });
+  }
+
+  /**
+   * Whether "Change product" is drawn at the sheet's top level (velista `0211`,
+   * D3): another product of the row's group is cheaper for what it asks, and the
+   * reader may change the product of one list of the row or more. The page's
+   * own test for the compact swap.
+   */
+  protected readonly canChange = computed(() => {
+    const row = this.row();
+    const product = this._product();
+    const groupId = product?.productGroupId ?? null;
+    if (row === null || product === null || groupId === null) {
+      return false;
+    }
+    const members = this._groupMembers.membersOf(
+      groupId,
+      basketGroupScope(this._store.basket()?.scopes)
+    );
+    return (
+      members !== null &&
+      cheaperForLineInGroup(
+        { quantity: row.asked, unit: row.unit },
+        product.id,
+        lineMemberOf(product),
+        members.map((member) => ({ id: member.id, ...lineMemberOf(member) }))
+      ) &&
+      this.changeable().size > 0
+    );
+  });
+
+  /** The change sheet for every list at once, over this one. */
+  protected openChange(): void {
+    const row = this.row();
+    if (row === null) {
+      return;
+    }
+    // With the search kept open under the page, as the page's own openChange
+    // passes it, so closing the change sheet comes back to that search.
+    const url = this._router.parseUrl(
+      `${basketPath(this._locale(), this._basePath, this._address())}/${sheetSegments(
+        'rows',
+        row.rowKey,
+        'change'
+      ).join('/')}`
+    );
+    url.queryParams = this._search.kept(this._route);
+    void this._router.navigateByUrl(url);
+  }
+
+  /** The product page of the row's product, or null for a guest or no product. */
+  protected readonly productPage = computed(() => {
+    const itemId = this.row()?.productId ?? null;
+    if (itemId === null || this._store.me()?.kind === 'GUEST') {
+      return null;
+    }
+    return productPagePath(this._locale(), this._basePath, itemId);
   });
 
   /** Whether this row is put off for now, which leads the pane with its undo. */
@@ -1832,8 +2011,15 @@ export class SettleSheet {
     outcome: SettlementOutcome;
     quantity: number;
     unit?: LineUnit;
+    estimated?: boolean;
     settledByUserId: string | null;
     settledAt: Date;
+    revertedAt?: Date | null;
+    unitPriceCents?: number | null;
+    currency?: string | null;
+    // What one price buys and what met the ask (velista `0184`, section 3).
+    paidFor?: number;
+    applied?: number;
   }): SettlementRowVm {
     const locale = this._locale();
     const byUserId = this._byUserId();

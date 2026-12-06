@@ -107,7 +107,7 @@ export class SettleBasketRowDto {
     minimum: 1,
     maximum: LINE_QUANTITY_MAX,
     description:
-      'Units bought. Absent means everything the row still asks for. Ignored for NOT_AVAILABLE, which is an outcome rather than a quantity. It is not capped at what the row asks for: buying three of a row that says two records three.',
+      'Units bought. Absent means everything the row still asks for. Ignored for NOT_AVAILABLE, which is an outcome rather than a quantity. It is not capped at what the row asks for: buying three of a row that says two records three. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259).',
   })
   @IsOptional()
   @IsInt()
@@ -126,6 +126,16 @@ export class SettleBasketRowDto {
   @IsInt()
   @Min(0)
   from!: number;
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    description:
+      'Read on NOT_AVAILABLE only: the sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say they had none on a bought row: when the row has nothing left (`from` is 0), the buys made through this basket on those lines in this trip are taken back, whoever on the basket made them, and the close is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. Leave it out for an ordinary close. Ignored on BOUGHT.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  bought?: number;
 
   @ApiPropertyOptional({
     format: 'uuid',
@@ -203,7 +213,7 @@ export class BuyForListBasketRowDto {
     minimum: 1,
     maximum: LINE_QUANTITY_MAX,
     description:
-      'Units bought. The line’s quantity stays at 0: what the list asks for does not move, and the buy is recorded against the line.',
+      'Units bought. The line’s quantity stays at 0: what the list asks for does not move, and the buy is recorded against the line. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259).',
   })
   @IsInt()
   @Min(1)
@@ -480,6 +490,16 @@ export class SkipBasketRowDto {
     'The list lines to put off. The `rowKey` of the path must be one of them.'
   )
   lineIds!: string[];
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    description:
+      'The sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say not today on a bought row: when the row has nothing left, the buys made through this basket on those lines in this trip are taken back, whoever on the basket made them, and a fresh skip is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. Leave it out for an ordinary skip.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  bought?: number;
 }
 
 /**
@@ -496,6 +516,42 @@ export class SkipBasketRowDto {
 export class UnskipBasketRowQueryDto {
   @LineIds(
     'The list lines to take the skip back from, comma separated. The `rowKey` of the path must be one of them.'
+  )
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.split(',') : value
+  )
+  lineIds!: string[];
+}
+
+/**
+ * Make one chain the preferred supermarket of every named line (plan 0283).
+ *
+ * The chain must be one catalog knows; an unknown one answers 400
+ * `validation_failed` naming `supermarketId`. It need not list the product.
+ */
+export class SetBasketRowSupermarketDto {
+  @LineIds(
+    'The list lines whose preferred supermarket is set. The `rowKey` of the path must be one of them.'
+  )
+  lineIds!: string[];
+
+  @ApiProperty({
+    format: 'uuid',
+    description: 'The chain, by its catalog id.',
+  })
+  @IsUUID()
+  supermarketId!: string;
+}
+
+/**
+ * Clear the preferred supermarket of the named lines (plan 0283).
+ *
+ * A query and not a body, for the reason {@link UnskipBasketRowQueryDto}
+ * gives: `?lineIds=a,b`.
+ */
+export class ClearBasketRowSupermarketQueryDto {
+  @LineIds(
+    'The list lines whose preferred supermarket is cleared, comma separated. The `rowKey` of the path must be one of them.'
   )
   @Transform(({ value }) =>
     typeof value === 'string' ? value.split(',') : value

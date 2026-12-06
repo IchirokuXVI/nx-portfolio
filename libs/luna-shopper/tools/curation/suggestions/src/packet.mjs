@@ -67,6 +67,11 @@ export function toCandidate(
     // How many the pack holds (backend plans 0162 and 0177). It is what lets a
     // box sized `16 ud` and the same box sized 160 g be read as one format.
     packCount: item.packCount ?? null,
+    // How many small pieces the whole product holds (backend plan 0278, plan
+    // 0007). A bag of 35 g holding 50 candies is the same bag as an entry
+    // sized `50 ud`. The entry carries no such field: a source entry holds
+    // none.
+    pieceCount: item.pieceCount ?? null,
     ean: item.ean ?? null,
     // Every barcode the product holds (backend plan 0185), `ean` first. A
     // maker prints a new barcode on the same product, so a candidate whose

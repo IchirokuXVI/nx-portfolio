@@ -62,8 +62,8 @@ test.describe('a buy on another phone', () => {
         quantity: 1,
         from: 12,
       });
-      await expect(amountCell(row(page, 'Eggs'))).toHaveAccessibleName(
-        'Amount of Eggs: 11'
+      await expect(amountCell(row(page, 'Eggs')).locator('.number')).toHaveText(
+        '11'
       );
     });
 

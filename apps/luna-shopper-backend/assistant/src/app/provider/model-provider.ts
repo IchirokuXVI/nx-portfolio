@@ -11,13 +11,13 @@
  * The shape here is deliberately close to what a tool calling chat API actually
  * exchanges (a conversation of typed parts, a catalog of function declarations,
  * a reply that is either text or a request to call something), rather than an
- * abstraction over "an assistant". Swapping Claude for another provider is a new
- * implementation of this file's interface and nothing else, once that provider's
- * terms allow a service that minors use (plan 0236, section 9).
+ * abstraction over "an assistant". Adding a provider is a new implementation of
+ * {@link TextProvider} and one row in `registry.ts` (plan 0226, section 2), once
+ * that provider's terms allow a service that minors use (plan 0236, section 9).
+ *
+ * Hearing is a separate seam, `Transcriber` in `transcriber.ts`, because a
+ * recording is a different job with a different engine (plan 0235).
  */
-
-/** The injection token, so nothing above this layer names a concrete provider. */
-export const MODEL_PROVIDER = Symbol('MODEL_PROVIDER');
 
 /** A JSON Schema fragment describing one tool's arguments. Hand written. */
 export type ToolParameterSchema = Record<string, unknown>;
@@ -97,24 +97,19 @@ export interface ModelRequest {
   tools: ModelToolDeclaration[];
   /** BCP 47, from `Accept-Language` (section 7). The reply is in this language. */
   locale: string;
-  /**
-   * `turn` (the default) when a person waits for the answer, `moderation` when
-   * the request checks a reply that is already written (plan 0236, section 4).
-   *
-   * Only the provider reads it, as only the transcriber reads a transcription's
-   * purpose: it picks the model, the ceiling, the thinking and the deadline. The
-   * service builds a moderation request with no tools and no history, so the
-   * neutral shape here needs nothing else to carry it.
-   */
-  purpose?: ModelRequestPurpose;
 }
 
-export type ModelRequestPurpose = 'turn' | 'moderation';
+/**
+ * The ceiling on a moderation answer (plan 0236, section 4.1): one word, `ok`
+ * or a category, and room for nothing else. The moderation job fixes it (plan
+ * 0226, section 3.1), and the allowance reserves for it.
+ */
+export const MODERATION_MAX_TOKENS = 16;
 
 /**
  * How long a moderation request may take before the reply it checks is dropped
- * (plan 0236, section 4.2). The provider aborts its call at this deadline, and
- * the service fails closed.
+ * (plan 0236, section 4.2). The moderation job gives its provider instance this
+ * deadline (plan 0226, section 3.1), and the service fails closed.
  *
  * Eight seconds, not the five the build started with: in about 121 checks the
  * build measured one at 4.3 s, one at 4.7 s and one that hit 5 s and dropped
@@ -144,6 +139,62 @@ export interface ModelReply {
   text: string;
   toolCalls: ModelToolCall[];
   usage: ModelUsage | null;
+  /**
+   * The provider and the model that answered (plan 0226, section 5).
+   *
+   * A provider never sets it; the job binding sets it on every reply it
+   * returns. So the service prices each call at the model that actually
+   * answered, which after plan 0227 need not be the first of the chain.
+   */
+  servedBy?: { provider: string; model: string };
+  /**
+   * Every entry of the chain that was skipped or failed before the one that
+   * served, in chain order (plan 0227, section 3). Absent when the first entry
+   * served. A fallback binding sets it, so the service can charge each attempt
+   * that may have been billed and the allowance never lets a fallback escape it
+   * (plan 0234, section 12).
+   */
+  fellBackFrom?: readonly FailedAttempt[];
+}
+
+/**
+ * What failed (plan 0227, section 1), as the breaker reads it.
+ *
+ * `not-found` is its own kind and not `request`, because a retired model
+ * answers 404 and moving to the next entry is what a chain is for. A
+ * misspelled id is still loud: the boot probe logs it.
+ */
+export type ProviderFaultKind =
+  /** 401, 403: the key is wrong, expired or lacks the permission. */
+  | 'auth'
+  /** A 400 whose error message says the credit balance is too low. */
+  | 'billing'
+  /** 404: the model is gone or misspelled. */
+  | 'not-found'
+  /** Any other 4xx: our request is wrong, and no other entry fixes that. */
+  | 'request'
+  /** 529, or a 503 the provider marks as overloaded. */
+  | 'overloaded'
+  /** Any other 5xx. */
+  | 'server'
+  /** The fetch threw before a response arrived. */
+  | 'network'
+  /** The deadline fired. */
+  | 'timeout';
+
+/**
+ * One entry of a chain that did not serve a call (plan 0227, section 3).
+ *
+ * `kind` is the fault, `'rate-limited'` for a 429, or `'open'` for an entry
+ * skipped because its breaker was not closed, which never reached the
+ * provider. `mayBeBilled` is {@link mayHaveBeenBilled} of the error, so the
+ * service charges the attempt at that model's worst case when it is true.
+ */
+export interface FailedAttempt {
+  provider: string;
+  model: string;
+  kind: ProviderFaultKind | 'rate-limited' | 'open';
+  mayBeBilled: boolean;
 }
 
 /**
@@ -164,11 +215,56 @@ export class ProviderRateLimitedError extends Error {
   }
 }
 
-/** The provider failed for any other reason: a timeout, a 5xx, a bad payload. */
+/**
+ * One text model, already chosen (plan 0226, section 2.2).
+ *
+ * An instance is built for one model with its merged settings, so the request
+ * says nothing about which model or how hard to think: a moderation binding is
+ * its own instance, built with the moderation job's fixed settings. Whether the
+ * deployment can answer at all is the job binding's `available`, decided at
+ * boot from the provider row, and never a question asked of an instance.
+ *
+ * Throws {@link ProviderRateLimitedError} and {@link ProviderUnavailableError},
+ * which the service maps to its answers (rule A5).
+ */
+export interface TextProvider {
+  generate(
+    request: ModelRequest,
+    options?: ProviderCallOptions
+  ): Promise<ModelReply>;
+}
+
+/**
+ * What one call may ask of an instance beyond the request (plan 0227, section
+ * 2.6).
+ *
+ * `timeoutMs` is the time this call may take. The instance uses it when it is
+ * smaller than the deadline it was built with, which stays the ceiling: a
+ * fallback binding hands each attempt what is left of its caller's budget, and
+ * a long budget never makes one call wait longer than its own deadline.
+ */
+export interface ProviderCallOptions {
+  timeoutMs?: number;
+}
+
+/**
+ * The provider failed for any other reason: a timeout, a 5xx, a bad payload.
+ *
+ * `kind` says what failed (plan 0227, section 1), and the fallback binding
+ * decides from it whether the next entry may answer. It defaults to `server`,
+ * the kind that trips the shortest cooldown, for a construction that says
+ * nothing more.
+ */
 export class ProviderUnavailableError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
+  readonly kind: ProviderFaultKind;
+
+  constructor(
+    message: string,
+    options?: { cause?: unknown; kind?: ProviderFaultKind }
+  ) {
     super(message);
     this.name = 'ProviderUnavailableError';
+    this.kind = options?.kind ?? 'server';
     if (options?.cause !== undefined) {
       (this as { cause?: unknown }).cause = options.cause;
     }
@@ -176,89 +272,21 @@ export class ProviderUnavailableError extends Error {
 }
 
 /**
- * A recording, on its way to being words (plan 0041, section 3.2).
+ * Whether a failed provider call may have been billed (plan 0234, section 15,
+ * item 4, and section 12 for a fallback).
  *
- * Separate from {@link ModelRequest} rather than an audio part on a
- * {@link ModelTurn}, because it is a different job: no tools, no history, and no
- * reply to parse. What comes back is the sentence and nothing else, and there is
- * nothing to carry about who spoke or what list they were looking at — that
- * absence is the contract rather than an omission.
- *
- * **Two callers, one seam.** A spoken assistant turn transcribes before running
- * the turn loop (plan 0041); a voice comment transcribes after the message is
- * already stored (plan 0045, section 4.1). Neither knows about the other.
- * `purpose` is the one thing that tells them apart, and only the transcriber
- * reads it: it picks the model and the lane (plan 0235, section 4).
+ * A 429 and any status the provider answered carry no bill. A call that never
+ * got an answer (a dropped connection, a deadline) may have run at the
+ * provider, and so may any error that is not one of the two provider errors,
+ * such as a 200 whose body could not be read. Counting too much is the safe
+ * error.
  */
-export interface TranscriptionRequest {
-  audio: Uint8Array;
-  /** What the browser recorded, checked against the service's whitelist first. */
-  mimeType: string;
-  /** BCP 47, the same locale the reply will be written in (section 2). */
-  locale: string;
-  /**
-   * `turn` when somebody is waiting for an answer, `comment` when nobody is.
-   * A turn runs on the fast model and ahead of every comment (plan 0235).
-   */
-  purpose: TranscriptionPurpose;
-}
-
-export type TranscriptionPurpose = 'turn' | 'comment';
-
-/**
- * What a recording said, and how long it was (plan 0235, section 7).
- *
- * `audioSeconds` is measured by the transcriber after decoding, so it is the
- * length of the speech and not a guess from the byte count. Plan 0234 counts it
- * against a person's allowance.
- */
-export interface Transcription {
-  text: string;
-  audioSeconds: number;
-}
-
-export interface ModelProvider {
-  /**
-   * False when the deployment has no key. The service answers 501 rather than
-   * pretending, and the pod still boots (plan 0026, applied in section 11).
-   */
-  readonly configured: boolean;
-
-  /**
-   * False when this provider cannot take audio at all (plan 0041, section 3.2).
-   *
-   * A **field rather than a thrown error**, because "this deployment will never
-   * transcribe anything" and "this transcription failed" are different facts
-   * with different answers, and both callers need to tell them apart:
-   *
-   * - a deployment pointed at a provider that does not do audio should lose the
-   *   microphone and **keep the assistant**, so the voice route answers 501
-   *   while the typed route goes on working;
-   * - a voice comment settles to `UNAVAILABLE` at once rather than waiting for a
-   *   transcript that is never coming (plan 0045, section 4.2), where a call
-   *   that merely failed is worth one bounded retry.
-   *
-   * Both are facts about the deployment, knowable before a request arrives. A
-   * throw would only ever tell somebody after they had spoken.
-   */
-  readonly transcriptionSupported: boolean;
-
-  generate(request: ModelRequest): Promise<ModelReply>;
-
-  /**
-   * The recording, as the words in it, or an empty `text` when the provider
-   * heard nothing.
-   *
-   * Empty is a real answer and not an error: it means the recording had nothing
-   * recognisable in it, which is a thing people genuinely upload. A spoken turn
-   * says so and runs no turn; a voice comment records that it has no transcript
-   * and stays playable.
-   *
-   * Throws {@link ProviderRateLimitedError} and {@link ProviderUnavailableError}
-   * exactly as {@link generate} does, so rule A5's answer needs no second
-   * implementation: a spoken turn rate limited during transcription produces the
-   * same problem body, with the same number in it, that a rate limited typed turn
-   * produces.
-   */
-  transcribe(request: TranscriptionRequest): Promise<Transcription>;
+export function mayHaveBeenBilled(error: unknown): boolean {
+  if (error instanceof ProviderRateLimitedError) {
+    return false;
+  }
+  if (error instanceof ProviderUnavailableError) {
+    return error.kind === 'network' || error.kind === 'timeout';
+  }
+  return true;
 }

@@ -146,10 +146,12 @@ const rowView = object(
     outcome: ref(ENUM_IDS.settlementOutcome),
     quantity: integer({ minimum: 0 }),
     // What `quantity` counts and whether the cost is an estimate (plan 0246,
-    // section 3.5). `pricePaid` is the price of one of `unit` (M7).
+    // section 3.5; plan 0259 M3). `pricePaid` is the price of one, and
+    // `paidFor` the base units of `unit` that one buys (plan 0259).
     unit: ref(ENUM_IDS.lineUnit),
     estimated: boolean(),
     pricePaid: nullableMoney(),
+    paidFor: integer({ minimum: 1 }),
     // The one read that serves a shop: the reader is the person the purchase is
     // about (plan 0143, section 6).
     priceScopeId: nullableString(),
@@ -170,6 +172,7 @@ const rowView = object(
     'unit',
     'estimated',
     'pricePaid',
+    'paidFor',
     'priceScopeId',
     'supermarketLocationId',
     'settledAt',

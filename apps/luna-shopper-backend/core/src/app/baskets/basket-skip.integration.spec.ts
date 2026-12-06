@@ -4,7 +4,6 @@ import {
   BasketRowState,
   BasketStatus,
   LineApprovalStatus,
-  ListPermission,
   MembershipStatus,
   ParticipantKind,
   RealtimeEvent,
@@ -45,6 +44,7 @@ import { BasketSettleService } from './basket-settle.service';
 import { BasketSkipService } from './basket-skip.service';
 import { BasketWriteContext } from './basket-write.context';
 import { fakeBasketMarks } from './changes/basket-marks.fake';
+import { fakeOwnerListAccess } from './list-access.fake';
 
 /**
  * The **real** announcer, wired to the same publisher fake the rest of this file
@@ -136,20 +136,9 @@ describeIntegration('skipping a basket row (real Postgres)', () => {
       }),
     } as never;
 
-    const listAccess = {
-      permissionsAmong: async (_userId: string, listIds: readonly string[]) =>
-        new Map(
-          listIds.map((listId) => [
-            listId,
-            new Set([
-              ListPermission.READ,
-              ListPermission.WRITE,
-              ListPermission.DECIDE,
-              ListPermission.MANAGE,
-            ]),
-          ])
-        ),
-    } as never;
+    // The shopper owns the zone and every basket here, so holds all four on
+    // each list; nobody else holds a grant (plans 0131 and 0281).
+    const listAccess = fakeOwnerListAccess(new Set([ids.shopper])) as never;
 
     read = new BasketReadService(
       baskets,
@@ -181,7 +170,8 @@ describeIntegration('skipping a basket row (real Postgres)', () => {
       dataSource,
       context,
       claims,
-      events as never
+      events as never,
+      new LineChangeRecorder()
     );
     settleService = new BasketSettleService(
       dataSource,
@@ -770,10 +760,7 @@ describeIntegration('skipping a basket row (real Postgres)', () => {
           listParticipants: async () => ({ participants: [] }),
           liveParticipantById: async () => null,
         } as never,
-        {
-          permissionsAmong: async (_u: string, ids: readonly string[]) =>
-            new Map(ids.map((id) => [id, new Set([ListPermission.MANAGE])])),
-        } as never,
+        fakeOwnerListAccess(new Set([ids.shopper])) as never,
         { order: async <T>(_u: string, rows: T[]) => rows } as never,
         fakeBasketMarks(),
         fakeCoreConfig(14 * 60 * 60 * 1000)

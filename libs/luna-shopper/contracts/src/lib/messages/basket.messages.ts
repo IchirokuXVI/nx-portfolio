@@ -125,6 +125,22 @@ export interface BasketListRef {
   zoneName: string;
 }
 
+/**
+ * A covered list the reader holds `READ` on and does not write, named so a
+ * client can group the comments of its lines (plan 0281).
+ *
+ * It tells the reader nothing new: a person with `READ` on a list is a member
+ * of its zone and sees the list on the zone page. It is never one of
+ * {@link BasketView.lists}, which keeps meaning "served".
+ */
+export interface BasketCommentListRef extends BasketListRef {
+  /**
+   * The reader holds `DECIDE` on the list, which lets them comment without
+   * `WRITE`.
+   */
+  canComment: boolean;
+}
+
 /** One covered list line inside a row (plan 0130, section 4). */
 export interface BasketRowEntryView {
   lineId: string;
@@ -189,6 +205,32 @@ export interface BasketRowEntryView {
    * permissions, and a guest has none of their own to ask about.
    */
   demandEditable: boolean;
+  /**
+   * How many comments the line has now, all of them and not only unread ones
+   * (plan 0281). Null when the reader does not hold `READ` on the line's list,
+   * on every entry for a guest, and on every entry of a read with no reader
+   * (the back office, the history counts, a finished trip).
+   */
+  commentCount: number | null;
+  /**
+   * The line's list, when the reader reads it and does not write it (plan
+   * 0281). It is named in {@link BasketView.commentLists}. Absent on a served
+   * entry, whose list is `listId`, and on an entry the reader cannot read.
+   */
+  commentListId?: string;
+  /**
+   * The chain the line prefers, or null for any (plan 0283; velista `0135`).
+   * Served to every reader, guests included: it names a chain and never a
+   * list or a person.
+   */
+  preferredSupermarketId: string | null;
+  /**
+   * Whether the reader may choose the chain of this line from the basket
+   * (plan 0283): they hold `WRITE` on its list, the basket is open, and the
+   * edit would not send the line back for approval. False for a guest, and on
+   * every entry of a read with no reader.
+   */
+  canChooseSupermarket: boolean;
 }
 
 /** What {@link BasketEntryAct.outcome} says for a skip, which is no settlement. */
@@ -395,6 +437,11 @@ export interface BasketView {
   rows: BasketRowView[];
   /** The covered lists this reader writes themselves, and no others. */
   lists: BasketListRef[];
+  /**
+   * The covered lists this reader reads and does not write (plan 0281), for
+   * the comments of their lines alone. Empty for a guest.
+   */
+  commentLists: BasketCommentListRef[];
   participants: BasketParticipantView[];
   me: BasketParticipantView;
   progress: BasketProgress;
@@ -799,6 +846,18 @@ export interface SettleBasketRowRequest {
    */
   from: number;
   /**
+   * The units the client saw bought on the row, the sum of `bought` over the
+   * named lines as drawn (plan 0282). Read on a `NOT_AVAILABLE` only, and
+   * ignored on a `BOUGHT`.
+   *
+   * Present, "they had none" over a buy: on a row with nothing left, the
+   * buys this basket made on the named lines in this trip, whoever on the
+   * basket made them, are taken back and the close is written in one
+   * transaction. It must equal those units and {@link from} must be zero,
+   * else `stale_quantity`. Absent, the settle behaves as before.
+   */
+  bought?: number;
+  /**
    * The product of the row as the client drew it. It can be a product that is
    * not on the line, which is a change for this trip only. The gateway refuses
    * an id the catalog does not know. Absent, the settle records the product
@@ -877,13 +936,23 @@ export interface ChangeBasketLinesProductRequest {
 export interface BasketScopePrice {
   priceScopeId: string;
   /**
-   * One of the buys' unit, in the minor unit of {@link pricePaidCurrency}:
-   * one piece or pack, or one kilo or litre (plan 0246 M7).
+   * The price of one, in the minor unit of {@link pricePaidCurrency}, where
+   * {@link paidFor} says what one is (plan 0259).
    */
   pricePaidCents: number;
+  /**
+   * The base units of the buys' unit that one {@link pricePaidCents} buys
+   * (plan 0259): 1 for `UNIT`, 1000 for a kilo or litre, the pack's size or
+   * the piece's weight for a pack or piece on a weighed line.
+   */
+  paidFor: number;
   /** ISO 4217. */
   pricePaidCurrency: string;
-  /** Whether the price makes the cost an estimate (plan 0246 M7). Absent is false. */
+  /**
+   * Whether the price of one is itself an estimate (plan 0259 M3). Core also
+   * marks a weighed row whose quantity is not a multiple of {@link paidFor}.
+   * Absent is false.
+   */
   estimated?: boolean;
 }
 
@@ -1121,6 +1190,41 @@ export interface SkipBasketRowRequest {
   rowKey: string;
   /** The lines to put off, or to take the skip back from (plan 0201). */
   lineIds: string[];
+  /**
+   * The units the client saw bought on the row, the sum of `bought` over the
+   * named lines as drawn (plan 0282). Read by the `PUT` only.
+   *
+   * Present, "not today" over a buy: on a row with nothing left, the buys
+   * this basket made on the named lines in this trip, whoever on the basket
+   * made them, are taken back and a fresh skip is written in one transaction.
+   * It must equal those units and the row must have nothing left, else
+   * `stale_quantity`. Absent, the skip behaves as before.
+   */
+  bought?: number;
+}
+
+/**
+ * Set one chain as the preferred supermarket of every named line, in one
+ * transaction (plan 0283). Refused unless every line allows it: a line whose
+ * approval the edit would reopen answers `basket_row_supermarket_locked`.
+ */
+export interface SetBasketRowSupermarketRequest {
+  basketId: string;
+  participantId: string;
+  /** One of {@link lineIds}. */
+  rowKey: string;
+  lineIds: string[];
+  /** A chain catalog knows. The gateway checks it before the write. */
+  supermarketId: string;
+}
+
+/** Clear the preferred supermarket of every named line (plan 0283). */
+export interface ClearBasketRowSupermarketRequest {
+  basketId: string;
+  participantId: string;
+  /** One of {@link lineIds}. */
+  rowKey: string;
+  lineIds: string[];
 }
 
 /**
@@ -1241,7 +1345,10 @@ export interface BasketRowResult {
   entries: BasketRowEntryView[];
   /** Counted by core alone. See {@link BasketProgress}. */
   progress: BasketProgress;
-  /** Set by a revert: entries whose line was deleted since, so no units went back. */
+  /**
+   * Set by a revert, and by a skip or a settle that took a buy back (plan
+   * 0282): entries whose line was deleted since, so no units went back.
+   */
   skippedCount?: number;
   /**
    * What the add did (plan 0260, section 2). Set by the line add alone and
@@ -1291,6 +1398,9 @@ export const BASKET_PATTERNS = {
   /** Put a row off for now, and take that back (plan 0137). */
   rowSkip: 'basket.row.skip',
   rowUnskip: 'basket.row.unskip',
+  /** Set the preferred chain of a row's lines, and clear it (plan 0283). */
+  rowSupermarketSet: 'basket.row.supermarket.set',
+  rowSupermarketClear: 'basket.row.supermarket.clear',
   lineAdd: 'basket.line.add',
   /** Change the product of basket lines (plan 0202, section 3). */
   linesProduct: 'basket.lines.product',

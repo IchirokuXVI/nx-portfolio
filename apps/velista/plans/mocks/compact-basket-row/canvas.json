@@ -1,0 +1,284 @@
+{
+  "title": "Velista: the basket's default and compact rows",
+  "lede": "The View picker of plan <code>0202</code> chooses Default or Compact, but the basket has only one row, so the choice changes nothing there. Today's row becomes the compact view. The default view is a bigger row: a photo beside the name, the list and the price at the preferred supermarket, a pencil that opens the row sheet, and a bar of Bought, Not today (or They had none) and comments. Drawn in English and Spanish, Day and Night, at 390 and 360 px. Every frame is a screenshot of <code>staging.velista.app</code> taken on 2026-12-02 from a guest group with real catalog products and prices; each design is a stylesheet and a few added elements on the live page, so the pixels and icons are the app's own. Generated from the committed <code>*.dc.html</code> artboards and the notes in <code>canvas.json</code>. Updated after the second review of 2026-12-02: larger text grows the third line and the bar, a finished trip draws static parts muted, a notice without Undo, and the comments sheet of plan <code>0212</code> with Earlier comments, a list with none, a list that went and text typed before a choice.",
+  "artboards": [
+    {
+      "file": "Default.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Default: English, Day"
+    },
+    {
+      "file": "DefaultEs.dc.html",
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Default: Spanish, Day"
+    },
+    {
+      "file": "Default360.dc.html",
+      "x": 940,
+      "y": 0,
+      "w": 360,
+      "h": 844,
+      "title": "Default: English at 360 px, They had none in the bar"
+    },
+    {
+      "file": "DefaultEs360.dc.html",
+      "x": 1380,
+      "y": 0,
+      "w": 360,
+      "h": 844,
+      "title": "Default: Spanish at 360 px, No había in the bar"
+    },
+    {
+      "file": "DefaultLargeText.dc.html",
+      "x": 1820,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Default: text 30% larger"
+    },
+    {
+      "file": "DefaultEs360Large.dc.html",
+      "x": 2290,
+      "y": 0,
+      "w": 360,
+      "h": 844,
+      "title": "Default: Spanish at 360 px, text 40% larger"
+    },
+    {
+      "file": "DefaultNight.dc.html",
+      "x": 0,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Default: English, Night"
+    },
+    {
+      "file": "DefaultEsNight.dc.html",
+      "x": 470,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Default: Spanish, Night"
+    },
+    {
+      "file": "States.dc.html",
+      "x": 940,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "States: bought by somebody else, two lists with the notice and Undo, bought in part"
+    },
+    {
+      "file": "NoticeNoUndo.dc.html",
+      "x": 1410,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "A choice on lists that had different supermarkets: no Undo"
+    },
+    {
+      "file": "Finished.dc.html",
+      "x": 1880,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "A finished trip: the static parts muted with no fill"
+    },
+    {
+      "file": "Guest.dc.html",
+      "x": 2350,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "A guest: comments off, the prices popover read only"
+    },
+    {
+      "file": "PricesSelected.dc.html",
+      "x": 0,
+      "y": 2600,
+      "w": 390,
+      "h": 844,
+      "title": "Prices popover: El Jamón selected, English, Day"
+    },
+    {
+      "file": "PricesBoth.dc.html",
+      "x": 470,
+      "y": 2600,
+      "w": 390,
+      "h": 844,
+      "title": "Prices popover: Mercadona selected and cheapest"
+    },
+    {
+      "file": "PricesNone.dc.html",
+      "x": 940,
+      "y": 2600,
+      "w": 390,
+      "h": 844,
+      "title": "Prices popover: nothing chosen, the row shows the cheapest"
+    },
+    {
+      "file": "PricesSelectedEsNight.dc.html",
+      "x": 1410,
+      "y": 2600,
+      "w": 390,
+      "h": 844,
+      "title": "Prices popover: El Jamón selected, Spanish, Night"
+    },
+    {
+      "file": "RowComments.dc.html",
+      "x": 0,
+      "y": 3900,
+      "w": 390,
+      "h": 844,
+      "title": "Row comments (0212): two lists, none chosen, Send off"
+    },
+    {
+      "file": "RowCommentsTyped.dc.html",
+      "x": 470,
+      "y": 3900,
+      "w": 390,
+      "h": 844,
+      "title": "Row comments (0212): text typed, no list chosen, Send still off"
+    },
+    {
+      "file": "RowCommentsChosen.dc.html",
+      "x": 940,
+      "y": 3900,
+      "w": 390,
+      "h": 844,
+      "title": "Row comments (0212): Office chosen, one list the person cannot read"
+    },
+    {
+      "file": "RowCommentsEarlier.dc.html",
+      "x": 1410,
+      "y": 3900,
+      "w": 390,
+      "h": 844,
+      "title": "Row comments (0212): Earlier comments, and a list with none"
+    },
+    {
+      "file": "RowCommentsGone.dc.html",
+      "x": 1880,
+      "y": 3900,
+      "w": 390,
+      "h": 844,
+      "title": "Row comments (0212): a list that no longer asks for it"
+    },
+    {
+      "file": "RowCommentsEsNight.dc.html",
+      "x": 2350,
+      "y": 3900,
+      "w": 390,
+      "h": 844,
+      "title": "Row comments (0212): one list, Spanish, Night"
+    },
+    {
+      "file": "Compact.dc.html",
+      "x": 0,
+      "y": 5200,
+      "w": 390,
+      "h": 844,
+      "title": "Compact: today’s row"
+    },
+    {
+      "file": "CompactNight.dc.html",
+      "x": 470,
+      "y": 5200,
+      "w": 390,
+      "h": 844,
+      "title": "Compact, Night"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "default",
+      "x": 0,
+      "y": -330,
+      "w": 390,
+      "text": "THE DEFAULT ROW. A 64 px photo beside three lines: the name; the lists, then what happened; the price of one pack by the shared rule (the shop, else the selected supermarket, else the cheapest). The amount at the top right is text, and the pencil under it opens the row sheet; the row itself opens nothing. A row with no product keeps its third line, so every row is one height. Under the block, the bar, inset 12 px like the photo: Bought (at least 35%), Not today, comments in the primary text. The bought row has 3 comments."
+    },
+    {
+      "id": "none",
+      "x": 940,
+      "y": -330,
+      "w": 390,
+      "text": "THEY HAD NONE. On a row the shop had none of, They had none takes the place of Not today: pressed, on the amber fill of a pressed Not today, its glyph and words in the red of a shop that had none. A press takes the close back. Bought stays unpressed there, and a press buys, which replaces the close. They had none is set only from the pencil’s sheet. The Spanish fits at 360."
+    },
+    {
+      "id": "large",
+      "x": 1820,
+      "y": -330,
+      "w": 860,
+      "text": "LARGER TEXT. Every line of the block, the reserved third line and the bar grow with the text, and nothing is cut. At 360 with the Spanish text 40% larger, Bought takes more than 35% so “Comprado” fits; a label wraps before it is cut."
+    },
+    {
+      "id": "states",
+      "x": 940,
+      "y": 970,
+      "w": 390,
+      "text": "MORE STATES (SAMPLE). Grated tomato, bought by Ana: drawn before the owner's change of 2026-12-03, when Bought opened the row sheet and Not today was off over somebody else's buy. Since then anyone on the basket, guests included, takes back any buy from the row: Bought is pressed and takes the buy back, and Not today takes it back and skips, whoever bought it. Olive oil biscuits, asked for by two lists that both had no supermarket: after Mercadona was chosen, the notice with Undo. The Nocilla, “Ana got 1 of 3”: the half circle, aria-pressed mixed; a press buys the rest."
+    },
+    {
+      "id": "noundo",
+      "x": 1410,
+      "y": 970,
+      "w": 390,
+      "text": "NO UNDO. The two lists had different supermarkets before the choice, so there is no one value to put back, and the notice has no Undo."
+    },
+    {
+      "id": "finished",
+      "x": 1880,
+      "y": 970,
+      "w": 390,
+      "text": "A FINISHED TRIP. The bar shows each row’s state, static: no fill and the muted text, so nothing looks pressed. Comments and the pencil’s sheet still open, to read. The header is a sample: the guest’s basket is a live one, which never finishes."
+    },
+    {
+      "id": "guest",
+      "x": 2350,
+      "y": 970,
+      "w": 390,
+      "text": "A GUEST. The comments part is drawn off, in the muted text against the primary text of a normal one; its name says comments need an account, and there is no link to register. The prices popover is read only: the prices and the chosen chain, with no line about why. A member whose change would send a line back for approval, and a reader, see the same."
+    },
+    {
+      "id": "prices",
+      "x": 0,
+      "y": 2270,
+      "w": 390,
+      "text": "THE PRICES POPOVER IS A CHOICE. A press on a supermarket chooses it for every line of the row, for everyone on those lists; a press on the chosen one clears it, and the row shows the cheapest. The chosen one has the quiet amber background, its name in the amber words, and Selected under its price per kg; when it is also the cheapest, “Selected · Cheapest”. No tick. The last line, in the secondary text, says who sees the choice."
+    },
+    {
+      "id": "samples",
+      "x": 940,
+      "y": 2270,
+      "w": 390,
+      "text": "REAL AND SAMPLE. The staging guest’s real data for postal code 14013 and its nearby codes, except the comment counts, the second list, Ana, the part bought, and the chosen supermarkets: the basket read does not carry them yet. The Nocilla is 2.95 at Mercadona and 3.99 at El Jamón. El Jamón’s logo address answers a blank image, so it draws its initial."
+    },
+    {
+      "id": "comments",
+      "x": 0,
+      "y": 3570,
+      "w": 860,
+      "text": "THE ROW’S COMMENTS, PLAN 0212. The comments part opens one sheet for the row: the comments of every list the person can read, as on the zone list, under the list’s name and count, oldest to newest. To write, choose a list first: with several, Send and the record button are off until one is chosen, also with text typed, and a hint says so. The chips are 44 px tall. With one list it is chosen already. A list the person reads but cannot write has its comments and no chip; the lists they cannot read are one quiet line."
+    },
+    {
+      "id": "comments-more",
+      "x": 1410,
+      "y": 3570,
+      "w": 860,
+      "text": "Earlier comments reads the next page of that list only, above the loaded ones. A list with none says so. A list that stops asking for the product while the sheet is open shows a message in place of its comments, and it can no longer be chosen. The comments, their authors and the lists are sample values: the staging guest has no account, so it cannot read comments."
+    },
+    {
+      "id": "compact",
+      "x": 0,
+      "y": 4870,
+      "w": 390,
+      "text": "THE COMPACT ROW is today’s row, with the tint and the done caption at full strength. A press on the row still opens the sheet, and its price stays in the caption, by the same rule as the default row, with no popover."
+    }
+  ]
+}

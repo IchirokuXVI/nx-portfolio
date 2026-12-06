@@ -28,6 +28,11 @@ export function refuseUnprovenSession(
   operation: string
 ): void {
   if (authorized.state === 'unavailable') {
-    throw new NetworkError(newCorrelationId(), operation);
+    throw new NetworkError(
+      newCorrelationId(),
+      operation,
+      true,
+      'session-unproven'
+    );
   }
 }

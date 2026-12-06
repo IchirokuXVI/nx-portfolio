@@ -116,8 +116,10 @@ export function listWritesPage(listId: string): string {
 /**
  * The writes this tab lost to the network, in `sessionStorage` (velista `0159`).
  *
- * The reconnect reloads the page, and the inline note of a row that did not save goes
- * with that document. This is what survives it. It is not an outbox (plan `0001` D6):
+ * A reconnect no longer reloads the page (plan 0214), so the inline note of a row that
+ * did not save stays on the row. The app can still be closed or updated before the
+ * person acts on it, and the note goes with that document. This is what survives it.
+ * It is not an outbox (plan `0001` D6):
  * nothing here sends anything, and the page reads its entries once and clears them.
  *
  * Every storage call is caught. A private window may refuse storage, and losing the
@@ -223,9 +225,10 @@ function isReplay(value: unknown): value is DroppedWriteReplay {
 }
 
 /**
- * Whether a failure carried no answer at all, which is the one kind a reconnect reload
- * hides. A 4xx or a 5xx proves the network works, so no reload follows and the inline
- * note on the row stays to say so.
+ * Whether a failure carried no answer at all, which is the one kind that comes with a
+ * lost connection, so the app may be closed or updated before the person sees its
+ * note. A 4xx or a 5xx proves the network works, and the inline note on the row says
+ * so.
  */
 function droppedByNetwork(error: unknown): boolean {
   return error instanceof NetworkError || error instanceof TimeoutError;
@@ -260,9 +263,10 @@ export class Mutations {
    *   without one can never report `overwritten`.
    * @param dropped what to write down if the network drops this write (velista
    *   `0159`). Its replay is kept only when the failure is a {@link NetworkError}
-   *   whose `refusedOffline` is true: the interceptor saw the browser offline at the
-   *   moment it handed the request on, so the request was refused before it left and
-   *   the server cannot have applied it. `onLine` is not read here, because the
+   *   whose `neverApplied` is true: the interceptor saw the browser offline at the
+   *   moment it handed the request on, or never dispatched it because its session
+   *   could not be proven (velista `0213`), so the server cannot have applied it.
+   *   `onLine` is not read here, because the
    *   request can leave later than `run` starts (a token refresh comes first). Any
    *   other failure, a timeout included, may have lost only the answer, so the entry
    *   then keeps no replay.
@@ -303,7 +307,7 @@ export class Mutations {
       // than swallowed here.
       if (dropped !== undefined && droppedByNetwork(error)) {
         const replay =
-          error instanceof NetworkError && error.refusedOffline
+          error instanceof NetworkError && error.neverApplied
             ? dropped.replay
             : null;
         this._dropped.record({ ...dropped, replay });

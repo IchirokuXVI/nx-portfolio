@@ -19,6 +19,9 @@
 // are alphas rather than colours, so they are not literals in the T1 sense.
 $app-status-fill: 10%;
 $app-status-line: 26%;
+// A basket row that is not wanted (velista 0211, target state 10): half a status
+// fill, so a pressed part of its bar, at the full fill, still stands out on it.
+$app-row-tint: 5%;
 
 /// The status block, factored out because it is five roles times three variants
 /// and writing it twice invites the two themes to drift.
@@ -183,6 +186,11 @@ $app-status-line: 26%;
     var(--app-white-rgb)
   );
 
+  // The ground of a basket row that is not wanted (velista 0211), over the same
+  // channels as this theme's success fill and the quiet amber fill.
+  --app-row-done-bg: rgb(var(--app-mint-400-rgb) / #{$app-row-tint});
+  --app-row-held-bg: rgb(var(--app-amber-500-rgb) / #{$app-row-tint});
+
 
   // The lines of a chart. A colour belongs to a series and not to a position.
   --app-chart-series-1: var(--app-chart-night-1);
@@ -282,6 +290,11 @@ $app-status-line: 26%;
     var(--app-neutral-600),
     var(--app-ink-900-rgb)
   );
+
+  // The ground of a basket row that is not wanted (velista 0211), over the same
+  // channels as this theme's success fill and the quiet amber fill.
+  --app-row-done-bg: rgb(var(--app-mint-600-rgb) / #{$app-row-tint});
+  --app-row-held-bg: rgb(var(--app-amber-500-rgb) / #{$app-row-tint});
 
 
   // The lines of a chart. A colour belongs to a series and not to a position.

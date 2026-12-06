@@ -3,7 +3,6 @@ import {
   BasketRowState,
   BasketStatus,
   LineApprovalStatus,
-  ListPermission,
   MembershipStatus,
   ParticipantKind,
   SettlementOutcome,
@@ -39,6 +38,7 @@ import { BasketRowResolver } from './basket-row-resolver';
 import { BasketSettleService } from './basket-settle.service';
 import { BasketWriteContext } from './basket-write.context';
 import { fakeBasketMarks } from './changes/basket-marks.fake';
+import { fakeOwnerListAccess } from './list-access.fake';
 
 /**
  * The **real** announcer, wired to the same publisher fake the rest of this file
@@ -146,20 +146,9 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
       }),
     } as never;
 
-    const listAccess = {
-      permissionsAmong: async (_userId: string, listIds: readonly string[]) =>
-        new Map(
-          listIds.map((listId) => [
-            listId,
-            new Set([
-              ListPermission.READ,
-              ListPermission.WRITE,
-              ListPermission.DECIDE,
-              ListPermission.MANAGE,
-            ]),
-          ])
-        ),
-    } as never;
+    // The shopper owns the zone and every basket here, so holds all four on
+    // each list; nobody else holds a grant (plans 0131 and 0281).
+    const listAccess = fakeOwnerListAccess(new Set([ids.shopper])) as never;
 
     const read = new BasketReadService(
       baskets,
@@ -575,6 +564,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
         priceScopeId: SCOPE,
         supermarketLocationId: SHOP,
         pricePaidCents: 129,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
       };
 
@@ -627,6 +617,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
         const [written] = await standingOf(row.id);
         expect(written).toMatchObject({
           pricePaidCents: null,
+          paidFor: 1,
           pricePaidCurrency: null,
           priceScopeId: SCOPE,
           supermarketLocationId: SHOP,
@@ -683,6 +674,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
             priceScopeId: SCOPE,
             supermarketLocationId: null,
             pricePaidCents: 100,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
           })
         ).rejects.toThrow();
@@ -753,6 +745,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
             supermarketLocationId: null,
             supermarketId: '0163abcd-1111-4000-a000-000000000003',
             pricePaidCents: null,
+            paidFor: 1,
             pricePaidCurrency: null,
           })
         ).rejects.toThrow(/ck_line_settlements_location_scope/);
@@ -776,6 +769,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
             priceScopeId: null,
             supermarketLocationId: SHOP,
             pricePaidCents: null,
+            paidFor: 1,
             pricePaidCurrency: null,
           })
         ).rejects.toThrow();
@@ -926,6 +920,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
         // The chain goes with the shop onto the half that stands (plan 0163).
         supermarketId: '0163abcd-1111-4000-a000-000000000003',
         pricePaidCents: 89,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
       };
 

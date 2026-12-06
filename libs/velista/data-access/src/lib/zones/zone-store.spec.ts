@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import type { ListPreview, MyZone, Zone } from '@portfolio/velista/models';
-import { provideFakeBrowserFacade } from '@portfolio/velista/platform';
+import {
+  ConnectionState,
+  provideFakeBrowserFacade,
+} from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
@@ -57,6 +60,9 @@ describe('ZoneStore', () => {
   /** When set, the list request never comes back, freezing the reconcile mid flight. */
   let holdList: boolean;
 
+  /** When set, the list request fails, which is a listing read while offline. */
+  let listFails: boolean;
+
   /** What the two mutations answer, and what they were called with. */
   let created: Zone;
   let createResult: ZoneCreationResult | 'throw' | null;
@@ -90,6 +96,7 @@ describe('ZoneStore', () => {
     authenticated = true;
     listCalls = 0;
     holdList = false;
+    listFails = false;
     created = {
       id: 'z-new',
       name: 'Flat 3B',
@@ -108,6 +115,9 @@ describe('ZoneStore', () => {
     const service: ZoneServiceI = {
       listMyZones: async () => {
         listCalls += 1;
+        if (listFails) {
+          throw new Error('offline');
+        }
         if (holdList) {
           // Never resolves, which is how "before the reload lands" is expressed as a
           // test: the reconcile has been started and has not come back.
@@ -1372,6 +1382,70 @@ describe('ZoneStore', () => {
 
       expect(listCalls).toBe(0);
       expect(getCalls).toEqual(['z1']);
+    });
+  });
+
+  describe('a recovery (velista 0214)', () => {
+    /** The connection came back, and the store has had a moment to react. */
+    async function recover(): Promise<void> {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+      await settle();
+    }
+
+    it('reads nothing when nothing was asked', async () => {
+      TestBed.tick();
+      await recover();
+
+      expect(listCalls).toBe(0);
+      expect(getCalls).toEqual([]);
+    });
+
+    it('reads the listing and each loaded detail again, quietly', async () => {
+      await store.load();
+      await store.loadZone('z2');
+      TestBed.tick();
+      listCalls = 0;
+      getCalls = [];
+
+      await recover();
+
+      expect(listCalls).toBe(1);
+      expect(getCalls).toEqual(['z2']);
+      expect(store.state()).toBe('loaded');
+      expect(store.zoneState().get('z2')).toBe('loaded');
+    });
+
+    it('tries a failed listing again through load', async () => {
+      listFails = true;
+      await store.load();
+      TestBed.tick();
+      expect(store.state()).toBe('failed');
+      listFails = false;
+      listCalls = 0;
+
+      await recover();
+
+      expect(listCalls).toBe(1);
+      expect(store.state()).toBe('loaded');
+      expect(store.myZones().map((z) => z.id)).toEqual(['z1', 'z2']);
+    });
+
+    it('tries each failed detail again through loadZone, once', async () => {
+      getResult = 'throw';
+      await store.loadZone('z1');
+      TestBed.tick();
+      expect(store.zoneState().get('z1')).toBe('failed');
+      getResult = null;
+      getCalls = [];
+
+      await recover();
+
+      expect(getCalls).toEqual(['z1']);
+      expect(listCalls).toBe(0);
+      expect(store.zoneState().get('z1')).toBe('loaded');
     });
   });
 });

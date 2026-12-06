@@ -382,6 +382,7 @@ export type CreateItemFromEntryDto = {
   ean?: string | null;
   unitSize?: number | null;
   packCount?: number | null;
+  pieceCount?: number | null;
   categorySlugs?: string[];
   defaultUnit?: 'UNIT' | 'GRAM' | 'KILOGRAM' | 'MILLILITER' | 'LITER' | 'PACK';
 };
@@ -487,6 +488,7 @@ export type CreateZoneDto = {
   name: string;
   username?: string;
   acceptedTermsVersion?: string;
+  anonymous?: boolean;
 };
 
 /**
@@ -582,6 +584,7 @@ export type ItemRefreshBodyDto = {
  */
 export type JoinBasketDto = {
   displayName?: string;
+  anonymous?: boolean;
 };
 
 /**
@@ -591,6 +594,7 @@ export type JoinZoneDto = {
   joinCode: string;
   username?: string;
   acceptedTermsVersion?: string;
+  anonymous?: boolean;
 };
 
 /**
@@ -681,6 +685,7 @@ export type MergeItemDto = {
 export type MintGoogleNonceDto = {
   silent?: boolean;
   acceptedTermsVersion?: string;
+  anonymous?: boolean;
 };
 
 /**
@@ -689,6 +694,7 @@ export type MintGoogleNonceDto = {
 export type MintOAuthStateDto = {
   codeChallenge: string;
   acceptedTermsVersion?: string;
+  anonymous?: boolean;
 };
 
 /**
@@ -734,6 +740,7 @@ export type ProblemDetails = {
     | 'basket_line_already_in_row'
     | 'basket_row_has_no_product'
     | 'basket_product_has_no_name'
+    | 'basket_row_supermarket_locked'
     | 'catalog_unavailable'
     | 'stale_quantity'
     | 'account_locked'
@@ -1027,6 +1034,14 @@ export type SetBasketRowDemandDto = {
 };
 
 /**
+ * `SetBasketRowSupermarketDto` in the gateway's OpenAPI document.
+ */
+export type SetBasketRowSupermarketDto = {
+  lineIds: string[];
+  supermarketId: string;
+};
+
+/**
  * `SetHarvestScheduleEnabledDto` in the gateway's OpenAPI document.
  */
 export type SetHarvestScheduleEnabledDto = {
@@ -1117,6 +1132,7 @@ export type SettleBasketRowDto = {
   quantity?: number;
   unit: 'UNIT' | 'GRAM' | 'MILLILITER';
   from: number;
+  bought?: number;
   itemId?: string;
   priceScopeId?: string;
   supermarketLocationId?: string;
@@ -1160,6 +1176,7 @@ export type SignInWithGoogleIdTokenDto = {
  */
 export type SkipBasketRowDto = {
   lineIds: string[];
+  bought?: number;
 };
 
 /**
@@ -2372,6 +2389,17 @@ export type BasketBasketChangesAcknowledged = {
 };
 
 /**
+ * `basket.BasketCommentListRef` in the gateway's OpenAPI document.
+ */
+export type BasketBasketCommentListRef = {
+  listId: string;
+  name: string;
+  zoneId: string;
+  zoneName: string;
+  canComment: boolean;
+};
+
+/**
  * `basket.BasketEntryAct` in the gateway's OpenAPI document.
  */
 export type BasketBasketEntryAct = {
@@ -2548,6 +2576,7 @@ export type BasketBasketResult = {
   createdAt: string;
   rows: BasketBasketRowView[];
   lists: BasketBasketListRef[];
+  commentLists: BasketBasketCommentListRef[];
   participants: BasketSharingParticipantView[];
   me: BasketSharingParticipantView;
   progress: BasketBasketProgress;
@@ -2584,6 +2613,10 @@ export type BasketBasketRowEntryView = {
   favoriteItemId: string | null;
   canWrite: boolean;
   demandEditable: boolean;
+  commentCount: number | null;
+  commentListId?: string;
+  preferredSupermarketId: string | null;
+  canChooseSupermarket: boolean;
 };
 
 /**
@@ -2694,6 +2727,7 @@ export type BasketBasketView = {
   createdAt: string;
   rows: BasketBasketRowView[];
   lists: BasketBasketListRef[];
+  commentLists: BasketBasketCommentListRef[];
   participants: BasketSharingParticipantView[];
   me: BasketSharingParticipantView;
   progress: BasketBasketProgress;
@@ -5747,12 +5781,14 @@ export type ListLineSettlementHistoryView = {
   outcome: EnumsSettlementOutcome;
   quantity: number;
   unit: EnumsLineUnit;
+  applied: number;
   estimated: boolean;
   settledByUserId: string;
   settledByParticipantId: string | null;
   settledAt: string;
   revertedAt: string | null;
   pricePaidCents: number | null;
+  paidFor: number;
   pricePaidCurrency: string | null;
   priceScopeId: string | null;
   supermarketLocationId: string | null;
@@ -5788,12 +5824,14 @@ export type ListLineSettlementView = {
   outcome: EnumsSettlementOutcome;
   quantity: number;
   unit: EnumsLineUnit;
+  applied: number;
   estimated: boolean;
   settledByUserId: string;
   settledByParticipantId: string | null;
   settledAt: string;
   revertedAt: string | null;
   pricePaidCents: number | null;
+  paidFor: number;
   pricePaidCurrency: string | null;
   priceScopeId: string | null;
   supermarketLocationId: string | null;
@@ -6268,6 +6306,7 @@ export type PurchasePurchaseRowView = {
   unit: EnumsLineUnit;
   estimated: boolean;
   pricePaid: PurchaseMoneyView | null;
+  paidFor: number;
   priceScopeId: string | null;
   supermarketLocationId: string | null;
   settledAt: string;

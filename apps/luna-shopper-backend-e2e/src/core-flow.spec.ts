@@ -36,7 +36,7 @@ test.describe('Luna Shopper core flow', () => {
 
     // 1. Create a zone anonymously: mints a temporary owner and returns a token.
     const createRes = await ctx.post('/v1/zones', {
-      data: { name: 'E2E Zone', username: 'owner' },
+      data: { name: 'E2E Zone', username: 'owner', anonymous: true },
     });
     expect(createRes.ok()).toBeTruthy();
     const created = await createRes.json();
@@ -48,7 +48,7 @@ test.describe('Luna Shopper core flow', () => {
 
     // 2. A second identity joins with the code (lands PENDING, gets its token).
     const joinRes = await ctx.post('/v1/zones/join', {
-      data: { joinCode, username: 'member' },
+      data: { joinCode, username: 'member', anonymous: true },
     });
     expect(joinRes.ok()).toBeTruthy();
     const joined = await joinRes.json();

@@ -17,6 +17,7 @@ import {
   BASKET_PATTERNS,
   BASKET_SCHEMA_IDS,
   CONTENT_LOCALES,
+  SettlementOutcome,
   type AcknowledgeBasketChangesRequest,
   type AddBasketLineRequest,
   type BasketChangePage,
@@ -33,6 +34,7 @@ import {
   type BuyForListBasketRequest,
   type CatalogSuggestResponse,
   type ChangeBasketLinesProductRequest,
+  type ClearBasketRowSupermarketRequest,
   type CountBasketRowExtraRequest,
   type GetBasketMarksRequest,
   type GetBasketProductListsRequest,
@@ -43,6 +45,7 @@ import {
   type RenameBasketRowRequest,
   type RevertBasketRowRequest,
   type SetBasketRowDemandRequest,
+  type SetBasketRowSupermarketRequest,
   type SettleBasketRowRequest,
   type SkipBasketRowRequest,
 } from '@portfolio/luna-shopper/contracts';
@@ -81,10 +84,12 @@ import {
   BasketReadQueryDto,
   BuyForListBasketRowDto,
   ChangeBasketLinesProductDto,
+  ClearBasketRowSupermarketQueryDto,
   CountBasketRowExtraDto,
   RenameBasketRowDto,
   RevertBasketRowDto,
   SetBasketRowDemandDto,
+  SetBasketRowSupermarketDto,
   SettleBasketRowDto,
   SkipBasketRowDto,
   UnskipBasketRowQueryDto,
@@ -92,6 +97,7 @@ import {
 import {
   pricedItemId,
   SettlePriceService,
+  settleQuantityOf,
   type RewriteChoice,
   type SettleChoice,
 } from './settle-price.service';
@@ -376,6 +382,8 @@ export class BasketController {
     finishedBasket: true,
     shopLocked: true,
     lineUnitMismatch: true,
+    // `from` and, since plan 0282, `bought` can be stale.
+    staleQuantity: true,
   })
   async settle(
     @Participant() participant: BasketParticipantContext,
@@ -406,9 +414,19 @@ export class BasketController {
       rowKey,
       lineIds: dto.lineIds,
       outcome: dto.outcome,
-      quantity: dto.quantity,
+      // Whole packs when what served the row comes whole (plan 0259 O2). The
+      // allocation sheet is what the shopper typed per line and is not
+      // rounded, and neither is a close or a settle with no quantity, whose
+      // amount only core knows.
+      quantity:
+        dto.outcome === SettlementOutcome.BOUGHT &&
+        dto.quantity !== undefined &&
+        dto.allocations === undefined
+          ? settleQuantityOf(dto.quantity, chosen)
+          : dto.quantity,
       unit: dto.unit,
       from: dto.from,
+      ...(dto.bought === undefined ? {} : { bought: dto.bought }),
       itemId: dto.itemId,
       allocations: dto.allocations,
       paid: chosen.paid ?? undefined,
@@ -608,7 +626,8 @@ export class BasketController {
       // The product priced and named above, built here and never read from
       // the body. Core refuses the write when the row holds another by then.
       expectedItemId: itemId ?? null,
-      quantity: dto.quantity,
+      // Whole packs, as a settle (plan 0259 O2).
+      quantity: settleQuantityOf(dto.quantity, chosen),
       unit: dto.unit,
       ...(content ? { content } : {}),
       // Core turns this into 503 `catalog_unavailable` when it must make the
@@ -910,6 +929,9 @@ export class BasketController {
     // A row bought to zero while the sheet was open has nothing left to skip,
     // which is a plain conflict beside the finished basket's own code.
     conflict: true,
+    // Not today over a buy (plan 0282): a `bought` the row no longer matches
+    // is stale.
+    staleQuantity: true,
     finishedBasket: true,
   })
   skip(
@@ -923,6 +945,7 @@ export class BasketController {
       participantId: participant.participantId,
       rowKey,
       lineIds: dto.lineIds,
+      ...(dto.bought === undefined ? {} : { bought: dto.bought }),
     };
     return this.nats.send<BasketRowResult>(BASKET_PATTERNS.rowSkip, req);
   }
@@ -956,6 +979,95 @@ export class BasketController {
       lineIds: query.lineIds,
     };
     return this.nats.send<BasketRowResult>(BASKET_PATTERNS.rowUnskip, req);
+  }
+
+  /**
+   * Make one chain the preferred supermarket of every line of a row (plan
+   * 0283), for everyone in those lists, in one transaction.
+   *
+   * Refused unless every line allows it: a guest, or a person without `WRITE`
+   * on a line's list, is refused with 403 `forbidden`, and a line whose
+   * approval the edit would reopen with 409 `basket_row_supermarket_locked`.
+   * The basket never reopens an approval; the line page of the list does.
+   *
+   * The chain is checked against catalog first: an unknown one answers 400
+   * `validation_failed` naming `supermarketId`, and a catalog that cannot say
+   * answers 503 `catalog_unavailable`. Neither writes anything. The chain need
+   * not list the product. A line that already prefers it is not written.
+   */
+  @Put(':id/rows/:rowKey/supermarket')
+  @ParticipantThrottle(PARTICIPANT_THROTTLE_LIMITS.write)
+  @UseGuards(ParticipantThrottlerGuard)
+  @ApiContractResponse(BASKET_PATTERNS.rowSupermarketSet)
+  @ApiProblemResponses({
+    auth: true,
+    participant: true,
+    body: true,
+    membership: true,
+    finishedBasket: true,
+    rowSupermarket: 'set',
+  })
+  async setSupermarket(
+    @Participant() participant: BasketParticipantContext,
+    @UuidParam('id') id: string,
+    @Param('rowKey') rowKey: string,
+    @Body() dto: SetBasketRowSupermarketDto
+  ): Promise<BasketRowResult> {
+    // A guest has no account to ask catalog with, and core refuses them
+    // before anything is read, so the check is only for an account.
+    if (participant.userId) {
+      await this.catalog.assertKnownChain(
+        participant.userId,
+        dto.supermarketId
+      );
+    }
+    const req: SetBasketRowSupermarketRequest = {
+      basketId: id,
+      participantId: participant.participantId,
+      rowKey,
+      lineIds: dto.lineIds,
+      supermarketId: dto.supermarketId,
+    };
+    return this.nats.send<BasketRowResult>(
+      BASKET_PATTERNS.rowSupermarketSet,
+      req
+    );
+  }
+
+  /**
+   * Clear the preferred supermarket of every line of a row (plan 0283).
+   *
+   * The lines are named in the query, comma separated (`?lineIds=a,b`). The
+   * refusals are the `PUT`'s, less the catalog.
+   */
+  @Delete(':id/rows/:rowKey/supermarket')
+  @ParticipantThrottle(PARTICIPANT_THROTTLE_LIMITS.write)
+  @UseGuards(ParticipantThrottlerGuard)
+  @ApiContractResponse(BASKET_PATTERNS.rowSupermarketClear)
+  @ApiProblemResponses({
+    auth: true,
+    participant: true,
+    body: true,
+    membership: true,
+    finishedBasket: true,
+    rowSupermarket: 'clear',
+  })
+  clearSupermarket(
+    @Participant() participant: BasketParticipantContext,
+    @UuidParam('id') id: string,
+    @Param('rowKey') rowKey: string,
+    @Query() query: ClearBasketRowSupermarketQueryDto
+  ): Promise<BasketRowResult> {
+    const req: ClearBasketRowSupermarketRequest = {
+      basketId: id,
+      participantId: participant.participantId,
+      rowKey,
+      lineIds: query.lineIds,
+    };
+    return this.nats.send<BasketRowResult>(
+      BASKET_PATTERNS.rowSupermarketClear,
+      req
+    );
   }
 
   /**

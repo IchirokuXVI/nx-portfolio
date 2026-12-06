@@ -21,6 +21,11 @@
   user-select: none;
 }
 
+// A logo inside a line of text (velista 0211): the price line of a basket row.
+:host(.is-2xs) {
+  --logo-size: var(--app-chain-logo-2xs);
+}
+
 :host(.is-xs) {
   --logo-size: var(--app-chain-logo-xs);
 }

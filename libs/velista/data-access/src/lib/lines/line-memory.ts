@@ -3,6 +3,7 @@ import {
   ADD_CHOICE_MAX,
   addAmount,
   ALSO_ON_MAX_LISTS,
+  defaultPaidFor,
   foldName,
   LINE_ITEM_SET_MAX,
   LINE_QUANTITY_MAX,
@@ -789,6 +790,8 @@ export class LineMemory implements LineServiceI {
       outcome,
       quantity: bought,
       unit: line.unit ?? 'UNIT',
+      // What met the ask (backend `0274`): what the line asked, at most.
+      applied: outcome === 'BOUGHT' ? Math.min(bought, line.quantity) : 0,
       // Unpriced, so nothing to estimate.
       estimated: false,
       settledByUserId: this._lists.callerUserId(),
@@ -800,6 +803,7 @@ export class LineMemory implements LineServiceI {
       // A hand settle on a zone list names no scope, so nothing records a price.
       unitPriceCents: null,
       currency: null,
+      paidFor: defaultPaidFor(line.unit ?? 'UNIT'),
     };
     this._settlements = [settlement, ...this._settlements];
 

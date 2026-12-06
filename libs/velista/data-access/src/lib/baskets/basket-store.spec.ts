@@ -15,6 +15,7 @@ import {
 } from '@portfolio/velista/models';
 import {
   AppResumed,
+  ConnectionState,
   provideFakeBrowserFacade,
 } from '@portfolio/velista/platform';
 import { Subject } from 'rxjs';
@@ -121,14 +122,43 @@ class FakeSocket {
   readonly events = new Subject<RealtimeEvent>();
   readonly connected = signal(false);
   readonly revoked = signal(false);
+  readonly revokedReason = signal<BasketAccessEnded | null>(null);
+  readonly degraded = signal(false);
   /** Comings **back**, which the store reads as a reason to ask again. */
   readonly reconnects = signal(0);
 
   readonly opened: string[] = [];
   closes = 0;
+  /**
+   * What the store asked of the socket, in order, and the reads a spec chooses to
+   * log beside it (velista `0214`): the retry has to come before the read.
+   */
+  readonly log: string[] = [];
+  /** How many times the store asked for the plain retry, on a resume or a recovery. */
+  retries = 0;
+  /** How many times the store asked for the retry after a read (velista `0213`). */
+  afterReads = 0;
 
   open(basketId: string): void {
     this.opened.push(basketId);
+  }
+
+  /** As the real one: re-arms the failure latch and never moves `revoked`. */
+  retry(): void {
+    this.log.push('retry');
+    this.retries += 1;
+    if (!this.revoked()) {
+      this.degraded.set(false);
+    }
+  }
+
+  /** As the real one: the one path that clears `revoked`. */
+  retryAfterRead(): void {
+    this.log.push('retryAfterRead');
+    this.afterReads += 1;
+    this.revoked.set(false);
+    this.revokedReason.set(null);
+    this.degraded.set(false);
   }
 
   close(): void {
@@ -175,8 +205,10 @@ function build(
     settle: (id, target, body) => memory.settle(id, target, body),
     revert: (id, target, body) => memory.revert(id, target, body),
     renameRow: (id, target, body) => memory.renameRow(id, target, body),
-    skip: (id, target) => memory.skip(id, target),
+    skip: (id, target, bought) => memory.skip(id, target, bought),
     unskip: (id, target) => memory.unskip(id, target),
+    setRowSupermarket: (id, target, supermarketId) =>
+      memory.setRowSupermarket(id, target, supermarketId),
     setDemand: (id, body) => memory.setDemand(id, body),
     countExtra: (id, body) => memory.countExtra(id, body),
     changeProduct: (id, body) => memory.changeProduct(id, body),
@@ -242,6 +274,14 @@ function idsAlone(lineIds: readonly string[]): RealtimeEvent {
     entries: null,
     marksMoved: false,
   };
+}
+
+/** One rise of `ConnectionState.recoveries`: a request got no answer, then one did. */
+function recover(): void {
+  const connection = TestBed.inject(ConnectionState);
+  connection.reportNetworkFailure();
+  connection.reportReachable();
+  TestBed.flushEffects();
 }
 
 /** Let the promises a timer started settle. */
@@ -334,21 +374,6 @@ describe('BasketStore', () => {
    * joined yet, which is not a failure and must not be reported as one.
    */
   describe('a 401', () => {
-    it('reads as revoked when this browser held a credential', async () => {
-      const sessions = new FakeSessions();
-      sessions.seed('basket-saturday');
-      const { store } = build(
-        {
-          getBasket: () => Promise.reject(unauthorized()),
-        },
-        sessions
-      );
-
-      await store.open('basket-saturday');
-
-      expect(store.state()).toBe('revoked');
-    });
-
     /** The reader's account, as the one signal the store reads off it. */
     const account = (signedIn: boolean): Provider => ({
       provide: SessionStore,
@@ -361,6 +386,30 @@ describe('BasketStore', () => {
         status: 401,
         correlationId: 'spec',
       });
+
+    const expired = (): GatewayError =>
+      new GatewayError({
+        code: 'participant_expired',
+        status: 401,
+        correlationId: 'spec',
+      });
+
+    it('reads as revoked when this browser held a credential and was refused by name', async () => {
+      const sessions = new FakeSessions();
+      sessions.seed('basket-saturday');
+      const { store } = build(
+        {
+          getBasket: () => Promise.reject(notAParticipant()),
+        },
+        sessions
+      );
+
+      await store.open('basket-saturday');
+
+      expect(store.state()).toBe('revoked');
+      expect(store.accessEnded()).toBe('REMOVED');
+      expect(sessions.ended('basket-saturday')).toBe('REMOVED');
+    });
 
     it('asks a signed out reader who held none to sign in', async () => {
       const { store } = build(
@@ -392,16 +441,7 @@ describe('BasketStore', () => {
 
     it('says a visit ran out even with no credential behind it', async () => {
       const { store } = build(
-        {
-          getBasket: () =>
-            Promise.reject(
-              new GatewayError({
-                code: 'participant_expired',
-                status: 401,
-                correlationId: 'spec',
-              })
-            ),
-        },
+        { getBasket: () => Promise.reject(expired()) },
         undefined,
         undefined,
         undefined,
@@ -412,6 +452,36 @@ describe('BasketStore', () => {
 
       expect(store.state()).toBe('revoked');
       expect(store.accessEnded()).toBe('EXPIRED');
+    });
+
+    it('leaves the expired marker in the place of a held credential', async () => {
+      const sessions = new FakeSessions();
+      sessions.seed('basket-saturday');
+      const { store } = build(
+        { getBasket: () => Promise.reject(expired()) },
+        sessions
+      );
+
+      await store.open('basket-saturday');
+
+      expect(store.state()).toBe('revoked');
+      expect(store.accessEnded()).toBe('EXPIRED');
+      expect(sessions.ended('basket-saturday')).toBe('EXPIRED');
+      expect(sessions.read('basket-saturday')).toBeNull();
+    });
+
+    it('asks a signed out reader who held none to sign in when refused by name', async () => {
+      const { store } = build(
+        { getBasket: () => Promise.reject(notAParticipant()) },
+        undefined,
+        undefined,
+        undefined,
+        [account(false)]
+      );
+
+      await store.open('basket-saturday');
+
+      expect(store.state()).toBe('needsSignIn');
     });
 
     it('still reads as revoked after a reload, from the marker it left', async () => {
@@ -428,7 +498,7 @@ describe('BasketStore', () => {
 
       TestBed.resetTestingModule();
       const reloaded = build(
-        { getBasket: () => Promise.reject(unauthorized()) },
+        { getBasket: () => Promise.reject(notAParticipant()) },
         sessions,
         undefined,
         undefined,
@@ -440,11 +510,127 @@ describe('BasketStore', () => {
       expect(reloaded.store.accessEnded()).toBe('REMOVED');
     });
 
-    it('drops the credential either way, so no tap is refused twice', async () => {
+    /**
+     * Velista `0213`, section 2.4, rows 3 and 4. A 401 that does not name an
+     * ending is not one. The owner of a basket whose refresh got no answer had her
+     * requests sent with no credential, read the refusal as "removed", and was
+     * shown that over her own basket.
+     */
+    describe('that names no ending (velista 0213)', () => {
+      it('never turns an old marker into "removed"', async () => {
+        const sessions = new FakeSessions();
+        sessions.end('basket-saturday', 'REMOVED');
+        const { store } = build(
+          { getBasket: () => Promise.reject(unauthorized()) },
+          sessions,
+          undefined,
+          undefined,
+          [account(true)]
+        );
+
+        await store.open('basket-saturday');
+
+        expect(store.state()).toBe('failed');
+        expect(store.accessEnded()).toBeNull();
+      });
+
+      it('asks a signed out reader with no credential to sign in', async () => {
+        const { store } = build(
+          { getBasket: () => Promise.reject(unauthorized()) },
+          undefined,
+          undefined,
+          undefined,
+          [account(false)]
+        );
+
+        await store.open('basket-saturday');
+
+        expect(store.state()).toBe('needsSignIn');
+      });
+
+      it('asks a signed out reader to sign in when the record they hold has no secret', async () => {
+        // `refreshSocketToken` writes a record with no secret for a registered
+        // reader, and that record presents nothing once the account is gone.
+        const sessions = new FakeSessions();
+        sessions.write({
+          basketId: 'basket-saturday',
+          participantId: 'p-dana',
+          secret: null,
+          socketToken: 'socket',
+          socketTokenExpiresAt: null,
+        });
+        const { store } = build(
+          { getBasket: () => Promise.reject(unauthorized()) },
+          sessions,
+          undefined,
+          undefined,
+          [account(false)]
+        );
+
+        await store.open('basket-saturday');
+
+        expect(store.state()).toBe('needsSignIn');
+        expect(sessions.ended('basket-saturday')).toBeNull();
+      });
+
+      it('keeps the basket of a signed in owner on screen, with no marker', async () => {
+        // The incident of 2026-12-04, against the store alone.
+        const sessions = new FakeSessions();
+        sessions.write({
+          basketId: 'basket-saturday',
+          participantId: 'p-owner',
+          secret: null,
+          socketToken: 'socket',
+          socketTokenExpiresAt: null,
+        });
+        let refuse = false;
+        const memory = new BasketMemory();
+        const { store } = build(
+          {
+            getBasket: () =>
+              refuse ? Promise.reject(unauthorized()) : memory.getBasket(),
+          },
+          sessions,
+          undefined,
+          undefined,
+          [account(true)]
+        );
+        await store.open('basket-saturday');
+        refuse = true;
+
+        await store.refresh();
+
+        expect(store.state()).toBe('ready');
+        expect(store.basket()).not.toBeNull();
+        expect(store.accessEnded()).toBeNull();
+        expect(sessions.ended('basket-saturday')).toBeNull();
+        expect(sessions.read('basket-saturday')).not.toBeNull();
+      });
+
+      it('reads as a failure for a guest who holds a secret, and keeps it', async () => {
+        const sessions = new FakeSessions();
+        sessions.seed('basket-saturday');
+        const { store } = build(
+          { getBasket: () => Promise.reject(unauthorized()) },
+          sessions,
+          undefined,
+          undefined,
+          [account(false)]
+        );
+
+        await store.open('basket-saturday');
+
+        expect(store.state()).toBe('failed');
+        expect(store.accessEnded()).toBeNull();
+        expect(sessions.read('basket-saturday')?.secret).toBe('secret');
+      });
+    });
+
+    it('drops the credential, so no tap is refused twice', async () => {
       const sessions = new FakeSessions();
       sessions.seed('basket-saturday');
       const { store } = build(
-        { getBasket: () => Promise.reject(unauthorized()) },
+        { getBasket: () => Promise.reject(notAParticipant()) },
         sessions
       );
 
@@ -474,8 +660,8 @@ describe('BasketStore', () => {
       const { store } = build(
         {
           getBasket: () =>
-            revoked ? Promise.reject(unauthorized()) : memory.getBasket(),
-          settle: () => Promise.reject(unauthorized()),
+            revoked ? Promise.reject(notAParticipant()) : memory.getBasket(),
+          settle: () => Promise.reject(notAParticipant()),
         },
         sessions
       );
@@ -847,6 +1033,117 @@ describe('BasketStore', () => {
    * basket at once, whichever of the two it was, and the answer's row is not
    * always the row the rename addressed.
    */
+  describe('the chain of a row and a buy taken back (velista 0211)', () => {
+    it('chooses a chain for every line of the row and folds the answer', async () => {
+      const { store } = build();
+      await store.open('basket-saturday');
+
+      await store.chooseRowSupermarket(
+        rowOf(store, 'Milk').rowKey,
+        'chain-dia'
+      );
+
+      expect(
+        rowOf(store, 'Milk').entries.map(
+          (entry) => entry.preferredSupermarketId
+        )
+      ).toEqual(['chain-dia', 'chain-dia']);
+    });
+
+    it('writes only the named lines on an undo, and clears with null', async () => {
+      const sent: { lineIds: readonly string[]; id: string | null }[] = [];
+      const memory = new BasketMemory();
+      const { store } = build({
+        getBasket: () => memory.getBasket(),
+        setRowSupermarket: async (id, target, supermarketId) => {
+          sent.push({ lineIds: target.lineIds, id: supermarketId });
+          return memory.setRowSupermarket(id, target, supermarketId);
+        },
+      });
+      await store.open('basket-saturday');
+
+      await store.chooseRowSupermarket(rowOf(store, 'Milk').rowKey, null, [
+        'zl-2',
+      ]);
+
+      expect(sent).toEqual([{ lineIds: ['zl-2'], id: null }]);
+      expect(rowOf(store, 'Milk').entries).toHaveLength(2);
+    });
+
+    it('holds a locked refusal and reads the basket again', async () => {
+      const memory = new BasketMemory();
+      memory.managesLists = false;
+      let reads = 0;
+      const { store } = build({
+        getBasket: () => {
+          reads += 1;
+          return memory.getBasket();
+        },
+        setRowSupermarket: (id, target, supermarketId) =>
+          memory.setRowSupermarket(id, target, supermarketId),
+      });
+      await store.open('basket-saturday');
+      const before = reads;
+
+      const result = await store.chooseRowSupermarket(
+        rowOf(store, 'Milk').rowKey,
+        'chain-dia'
+      );
+
+      expect(result).toBeNull();
+      expect(store.error()?.code).toBe('basket_row_supermarket_locked');
+      expect(reads).toBeGreaterThan(before);
+    });
+
+    it('sends the bought units with not today, and the row comes back skipped', async () => {
+      const sent: (number | undefined)[] = [];
+      const memory = new BasketMemory();
+      const { store } = build({
+        getBasket: () => memory.getBasket(),
+        settle: (id, target, body) => memory.settle(id, target, body),
+        skip: (id, target, bought) => {
+          sent.push(bought);
+          return memory.skip(id, target, bought);
+        },
+      });
+      await store.open('basket-saturday');
+      const milk = rowOf(store, 'Milk');
+      await store.settle(milk.rowKey, {
+        outcome: 'BOUGHT',
+        quantity: milk.left,
+        from: milk.left,
+      });
+
+      await store.skip(milk.rowKey, rowOf(store, 'Milk').bought);
+      await flush();
+
+      expect(sent).toEqual([3]);
+      expect(rowOf(store, 'Milk').state).toBe('SKIPPED');
+    });
+
+    it('takes back a buy somebody else made (owner, 2026-12-03)', async () => {
+      const memory = new BasketMemory();
+      const { store } = build({
+        getBasket: () => memory.getBasket(),
+        settle: (id, target, body) => memory.settle(id, target, body),
+        skip: (id, target, bought) => memory.skip(id, target, bought),
+      });
+      await store.open('basket-saturday');
+      const milk = rowOf(store, 'Milk');
+      await store.settle(milk.rowKey, {
+        outcome: 'BOUGHT',
+        quantity: milk.left,
+        from: milk.left,
+      });
+      memory.me = { ...memory.me, id: 'p-somebody-else' };
+
+      expect(await store.skip(milk.rowKey, 3)).not.toBeNull();
+      await flush();
+      expect(store.error()).toBeNull();
+      expect(rowOf(store, 'Milk').state).toBe('SKIPPED');
+    });
+  });
+
   describe('renaming a row', () => {
     it('renames the lines of a row with no product, and keeps its key', async () => {
       const { store } = build();
@@ -1564,6 +1861,144 @@ describe('BasketStore', () => {
       });
 
       /**
+       * Velista `0213`, section 2.5, under the rule of `0214` section 8.3: the resume
+       * asks for the plain retry whatever the latches say.
+       */
+      it.each([['degraded'], ['revoked']] as const)(
+        'asks a %s socket to try again when the app comes back',
+        async (latch) => {
+          const counted = counting();
+          const resumed = new FakeResumed();
+          const socket = new FakeSocket();
+          const { store } = build(
+            counted.service,
+            new FakeSessions(),
+            socket,
+            resumed
+          );
+          await store.open('basket-saturday');
+          socket[latch].set(true);
+          const retriesBefore = socket.retries;
+
+          resumed.resumes.set(1);
+          TestBed.flushEffects();
+
+          expect(socket.retries).toBe(retriesBefore + 1);
+        }
+      );
+
+      it('asks a socket that has not given up to try again on a resume too', async () => {
+        // Unconditional: the plain retry is a no op on a healthy socket, and the
+        // store does not have to know which latch a phone that slept left behind.
+        const resumed = new FakeResumed();
+        const socket = new FakeSocket();
+        const { store } = build({}, new FakeSessions(), socket, resumed);
+        await store.open('basket-saturday');
+
+        resumed.resumes.set(1);
+        TestBed.flushEffects();
+        await flush();
+
+        expect(socket.retries).toBe(1);
+        expect(socket.afterReads).toBe(0);
+      });
+
+      it('asks a latched socket to try again after a read that succeeds', async () => {
+        // A participant read that succeeds contradicts the latch.
+        const socket = new FakeSocket();
+        const { store } = build({}, new FakeSessions(), socket);
+        await store.open('basket-saturday');
+        socket.revoked.set(true);
+
+        await store.refresh();
+
+        expect(socket.afterReads).toBe(1);
+        expect(socket.revoked()).toBe(false);
+      });
+
+      it('a read that succeeds clears a revoked latch and connects', async () => {
+        const socket = new FakeSocket();
+        const { store } = build({}, new FakeSessions(), socket);
+        await store.open('basket-saturday');
+        socket.revoked.set(true);
+        socket.revokedReason.set('REMOVED');
+        socket.degraded.set(true);
+        socket.log.length = 0;
+
+        await store.refresh();
+
+        // The after read form, which is the one that connects past a revocation.
+        expect(socket.log).toEqual(['retryAfterRead']);
+        expect(store.revoked()).toBe(false);
+        expect(store.accessEnded()).toBeNull();
+        expect(socket.degraded()).toBe(false);
+      });
+
+      it('a resume does not clear a revoked latch', async () => {
+        // A phone that just woke may get no answer to its read, and the removed
+        // card has to stay on the screen until the server says otherwise.
+        let fail = false;
+        const memory = new BasketMemory();
+        const resumed = new FakeResumed();
+        const socket = new FakeSocket();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return fail
+                ? Promise.reject(new Error('network down'))
+                : memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket,
+          resumed
+        );
+        await store.open('basket-saturday');
+        socket.revoked.set(true);
+        socket.revokedReason.set('REMOVED');
+        socket.log.length = 0;
+        fail = true;
+
+        resumed.resumes.set(1);
+        TestBed.flushEffects();
+        await flush();
+
+        expect(socket.log).toEqual(['retry', 'read']);
+        expect(store.revoked()).toBe(true);
+        expect(store.accessEnded()).toBe('REMOVED');
+      });
+
+      it('does not ask after a read that fails', async () => {
+        let fail = false;
+        const memory = new BasketMemory();
+        const socket = new FakeSocket();
+        const { store } = build(
+          {
+            getBasket: () =>
+              fail
+                ? Promise.reject(
+                    new GatewayError({
+                      code: 'internal',
+                      status: 500,
+                      correlationId: 'spec',
+                    })
+                  )
+                : memory.getBasket(),
+          },
+          new FakeSessions(),
+          socket
+        );
+        await store.open('basket-saturday');
+        socket.degraded.set(true);
+        fail = true;
+
+        await store.refresh();
+
+        expect(socket.afterReads).toBe(0);
+      });
+
+      /**
        * Both counters start at zero, which is what stops the first frame of a
        * visit from looking like a coming back: the effect's first run finds
        * nothing moved.
@@ -1601,11 +2036,87 @@ describe('BasketStore', () => {
 
         socket.reconnects.set(1);
         resumed.resumes.set(1);
-        TestBed.flushEffects();
+        recover();
         await Promise.resolve();
         await Promise.resolve();
 
         expect(counted.reads()).toBe(readsAfterLeave);
+        expect(socket.log).toEqual([]);
+      });
+
+      /**
+       * The connection coming back (velista `0214`). The socket is asked to try
+       * again first, because its latch may have given up while the network was
+       * gone, and only a reload of the document used to arm it again.
+       */
+      it('retries the socket, then reads, when the connection comes back', async () => {
+        const socket = new FakeSocket();
+        const memory = new BasketMemory();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket
+        );
+        await store.open('basket-saturday');
+        socket.log.length = 0;
+
+        recover();
+        await flush();
+
+        expect(socket.log).toEqual(['retry', 'read']);
+      });
+
+      it('retries the socket, then reads, when the app comes back', async () => {
+        const socket = new FakeSocket();
+        const resumed = new FakeResumed();
+        const memory = new BasketMemory();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket,
+          resumed
+        );
+        await store.open('basket-saturday');
+        socket.log.length = 0;
+
+        resumed.resumes.set(1);
+        TestBed.flushEffects();
+        await flush();
+
+        expect(socket.log).toEqual(['retry', 'read']);
+      });
+
+      it('reads without a retry when its own socket came back', async () => {
+        const socket = new FakeSocket();
+        const memory = new BasketMemory();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket
+        );
+        await store.open('basket-saturday');
+        socket.log.length = 0;
+
+        socket.reconnects.set(1);
+        TestBed.flushEffects();
+        await flush();
+
+        expect(socket.log).toEqual(['read']);
       });
     });
 
@@ -2056,6 +2567,55 @@ describe('BasketStore: sharing with people', () => {
 
       expect(store.state()).toBe('failed');
       expect(socket.opened).toEqual([]);
+    });
+
+    /**
+     * A failed first read with no id yet reads again when the connection comes
+     * back or the app does (velista `0214`, target 5): the read its Try again
+     * makes, which a reload of the document used to make by accident.
+     */
+    it('reads again after a failed read when the connection comes back', async () => {
+      let fail = true;
+      const memory = new BasketMemory();
+      const { store, socket } = build({
+        getLiveBasket: () =>
+          fail ? Promise.reject(new Error('offline')) : memory.getLiveBasket(),
+      });
+      await store.openLive();
+      expect(store.state()).toBe('failed');
+
+      fail = false;
+      recover();
+      await flush();
+
+      expect(store.state()).toBe('ready');
+      expect(store.basket()?.kind).toBe('LIVE');
+      expect(socket.opened).toEqual(['basket-live']);
+    });
+
+    it('reads again after a failed read when the app comes back', async () => {
+      let fail = true;
+      const memory = new BasketMemory();
+      const resumed = new FakeResumed();
+      const { store } = build(
+        {
+          getLiveBasket: () =>
+            fail
+              ? Promise.reject(new Error('offline'))
+              : memory.getLiveBasket(),
+        },
+        new FakeSessions(),
+        new FakeSocket(),
+        resumed
+      );
+      await store.openLive();
+
+      fail = false;
+      resumed.resumes.set(1);
+      TestBed.flushEffects();
+      await flush();
+
+      expect(store.state()).toBe('ready');
     });
 
     it('never offers a participant screen, because there is no participant to be', async () => {

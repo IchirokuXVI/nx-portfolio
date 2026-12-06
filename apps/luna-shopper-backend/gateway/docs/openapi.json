@@ -10895,7 +10895,7 @@
             }
           },
           "409": {
-            "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_shop_locked` — This basket was started at a shop, and that shop cannot be changed.\n\n`line_unit_mismatch` — This line counts in another unit now. Look at it again and change the amount there.",
+            "description": "`stale_quantity` — Somebody else changed this while you were looking at it. It is {current} now.\n\n`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_shop_locked` — This basket was started at a shop, and that shop cannot be changed.\n\n`line_unit_mismatch` — This line counts in another unit now. Look at it again and change the amount there.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11713,7 +11713,7 @@
             }
           },
           "409": {
-            "description": "`conflict` — That request conflicts with the current state.\n\n`basket_finished` — This basket is finished, so it cannot be changed.",
+            "description": "`conflict` — That request conflicts with the current state.\n\n`stale_quantity` — Somebody else changed this while you were looking at it. It is {current} now.\n\n`basket_finished` — This basket is finished, so it cannot be changed.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11826,6 +11826,256 @@
           },
           "409": {
             "description": "`basket_finished` — This basket is finished, so it cannot be changed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "baskets"
+        ]
+      }
+    },
+    "/v1/baskets/{id}/rows/{rowKey}/supermarket": {
+      "put": {
+        "operationId": "BasketController_setSupermarket_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rowKey",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetBasketRowSupermarketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The `basket.row.supermarket.set` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/basket.BasketRowResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed` — Some of the submitted values are invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.\n\n`not_a_participant` — You are no longer part of this shopping list.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_row_supermarket_locked` — This line needs approval again if it changes. Change the supermarket from the list.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`catalog_unavailable` — We could not reach the product catalog just now. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "baskets"
+        ]
+      },
+      "delete": {
+        "operationId": "BasketController_clearSupermarket_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rowKey",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lineIds",
+            "required": true,
+            "in": "query",
+            "description": "The list lines whose preferred supermarket is cleared, comma separated. The `rowKey` of the path must be one of them.",
+            "schema": {
+              "minItems": 1,
+              "maxItems": 100,
+              "uniqueItems": true,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The `basket.row.supermarket.clear` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/basket.BasketRowResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed` — Some of the submitted values are invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.\n\n`not_a_participant` — You are no longer part of this shopping list.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`basket_row_supermarket_locked` — This line needs approval again if it changes. Change the supermarket from the list.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13142,7 +13392,7 @@
             }
           },
           "401": {
-            "description": "`not_a_participant` — You are no longer part of this shopping list.",
+            "description": "`unauthorized` — You need to sign in to do that.\n\n`not_a_participant` — You are no longer part of this shopping list.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -31289,6 +31539,10 @@
             "minLength": 1,
             "maxLength": 64,
             "description": "The `terms.version` of `GET /v1/legal/settings` the person was shown beside this action. A version that is not the current one answers `terms_version_stale`; none, where the deployment requires acceptance, answers `terms_acceptance_missing`."
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
         },
         "required": [
@@ -31326,6 +31580,10 @@
             "minLength": 1,
             "maxLength": 64,
             "description": "The `terms.version` of `GET /v1/legal/settings` the person was shown beside this action. A version that is not the current one answers `terms_version_stale`; none, where the deployment requires acceptance, answers `terms_acceptance_missing`."
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
         }
       },
@@ -31590,6 +31848,10 @@
             "minLength": 1,
             "maxLength": 64,
             "description": "The `terms.version` of `GET /v1/legal/settings` the person was shown beside this action. A version that is not the current one answers `terms_version_stale`; none, where the deployment requires acceptance, answers `terms_acceptance_missing`."
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
         },
         "required": [
@@ -31612,6 +31874,10 @@
             "minLength": 1,
             "maxLength": 64,
             "description": "The `terms.version` of `GET /v1/legal/settings` the person was shown beside this action. A version that is not the current one answers `terms_version_stale`; none, where the deployment requires acceptance, answers `terms_acceptance_missing`."
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
         },
         "required": [
@@ -32022,7 +32288,7 @@
             "type": "number",
             "minimum": 1,
             "maximum": 99999,
-            "description": "How many were bought. Defaults to one, and may exceed what the line asks for: the extra unit is real and belongs in the consumption history. Not allowed when the shop did not have it."
+            "description": "How many were bought. Defaults to one, and may exceed what the line asks for: the extra unit is real and belongs in the consumption history. Not allowed when the shop did not have it. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259)."
           },
           "unit": {
             "type": "string",
@@ -32198,7 +32464,7 @@
             "type": "number",
             "minimum": 1,
             "maximum": 99999,
-            "description": "Units bought. Absent means everything the row still asks for. Ignored for NOT_AVAILABLE, which is an outcome rather than a quantity. It is not capped at what the row asks for: buying three of a row that says two records three."
+            "description": "Units bought. Absent means everything the row still asks for. Ignored for NOT_AVAILABLE, which is an outcome rather than a quantity. It is not capped at what the row asks for: buying three of a row that says two records three. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259)."
           },
           "unit": {
             "type": "string",
@@ -32213,6 +32479,11 @@
             "type": "number",
             "minimum": 0,
             "description": "The sum of `left` over the lines in `lineIds`, as you drew them. Refused with `stale_quantity` when somebody else moved it first, which is also what catches a double tap. It has no ceiling: it is what the lines hold, a sum of several lines or a line stored above the ceiling (plan 0262), and not what the settle writes."
+          },
+          "bought": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Read on NOT_AVAILABLE only: the sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say they had none on a bought row: when the row has nothing left (`from` is 0), the buys made through this basket on those lines in this trip are taken back, whoever on the basket made them, and the close is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. Leave it out for an ordinary close. Ignored on BOUGHT."
           },
           "itemId": {
             "type": "string",
@@ -32262,7 +32533,7 @@
             "type": "number",
             "minimum": 1,
             "maximum": 99999,
-            "description": "Units bought. The line’s quantity stays at 0: what the list asks for does not move, and the buy is recorded against the line."
+            "description": "Units bought. The line’s quantity stays at 0: what the list asks for does not move, and the buy is recorded against the line. On a line counted by weight or volume served by packs or pieces, the amount is rounded up to whole packs, and the settlement says what was recorded (plan 0259)."
           },
           "unit": {
             "type": "string",
@@ -32476,10 +32747,40 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "bought": {
+            "type": "number",
+            "minimum": 1,
+            "description": "The sum of `bought` over the lines in `lineIds`, as you drew them (plan 0282). Send it to say not today on a bought row: when the row has nothing left, the buys made through this basket on those lines in this trip are taken back, whoever on the basket made them, and a fresh skip is written in one write. A number that does not match, or a row with units left, answers 409 `stale_quantity` with nothing written. Leave it out for an ordinary skip."
           }
         },
         "required": [
           "lineIds"
+        ]
+      },
+      "SetBasketRowSupermarketDto": {
+        "type": "object",
+        "properties": {
+          "lineIds": {
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "description": "The list lines whose preferred supermarket is set. The `rowKey` of the path must be one of them.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "supermarketId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The chain, by its catalog id."
+          }
+        },
+        "required": [
+          "lineIds",
+          "supermarketId"
         ]
       },
       "AddBasketLineDto": {
@@ -32578,6 +32879,10 @@
             "type": "string",
             "maxLength": 40,
             "description": "What to call this person on the screen. Unverified text on an unauthenticated link, so it is never treated as identity; skipping it gets them \"Guest N\"."
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
         }
       },
@@ -35084,6 +35389,13 @@
             "minimum": 2,
             "maximum": 1000,
             "description": "Override the pack count the row read (plan 0162). Null creates the product with none."
+          },
+          "pieceCount": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 2,
+            "maximum": 10000,
+            "description": "How many loose pieces the product holds (plan 0278), stated by whoever decides the row (plan 0285). It has no fallback to the row, which holds no piece count: absent and null create the product with none. Catalog checks it against the product as it will be saved, with the pack count the row read when `packCount` is absent. On the per row route, catalog refuses a value its rules do not allow with `item_piece_count_not_allowed`. On the bulk decisions route, that refusal refuses the whole file at step `CREATE_ITEMS` with the sentence of catalog in the top level `error`, as it does for any product catalog refuses, and no operation carries a code."
           },
           "categorySlugs": {
             "minItems": 1,
@@ -38034,6 +38346,36 @@
         ],
         "additionalProperties": false
       },
+      "basket.BasketCommentListRef": {
+        "type": "object",
+        "properties": {
+          "listId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "zoneName": {
+            "type": "string"
+          },
+          "canComment": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "listId",
+          "name",
+          "zoneId",
+          "zoneName",
+          "canComment"
+        ],
+        "additionalProperties": false
+      },
       "basket.BasketEntryAct": {
         "type": "object",
         "properties": {
@@ -38684,6 +39026,12 @@
               "$ref": "#/components/schemas/basket.BasketListRef"
             }
           },
+          "commentLists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/basket.BasketCommentListRef"
+            }
+          },
           "participants": {
             "type": "array",
             "items": {
@@ -38752,6 +39100,7 @@
           "createdAt",
           "rows",
           "lists",
+          "commentLists",
           "participants",
           "me",
           "progress",
@@ -38846,6 +39195,26 @@
           },
           "demandEditable": {
             "type": "boolean"
+          },
+          "commentCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "commentListId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "preferredSupermarketId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "canChooseSupermarket": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -38865,7 +39234,10 @@
           "itemIds",
           "favoriteItemId",
           "canWrite",
-          "demandEditable"
+          "demandEditable",
+          "commentCount",
+          "preferredSupermarketId",
+          "canChooseSupermarket"
         ],
         "additionalProperties": false
       },
@@ -39261,6 +39633,12 @@
               "$ref": "#/components/schemas/basket.BasketListRef"
             }
           },
+          "commentLists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/basket.BasketCommentListRef"
+            }
+          },
           "participants": {
             "type": "array",
             "items": {
@@ -39304,6 +39682,7 @@
           "createdAt",
           "rows",
           "lists",
+          "commentLists",
           "participants",
           "me",
           "progress",
@@ -48751,6 +49130,10 @@
           "unit": {
             "$ref": "#/components/schemas/enums.LineUnit"
           },
+          "applied": {
+            "type": "integer",
+            "minimum": 0
+          },
           "estimated": {
             "type": "boolean"
           },
@@ -48780,6 +49163,10 @@
               "null"
             ],
             "minimum": 0
+          },
+          "paidFor": {
+            "type": "integer",
+            "minimum": 1
           },
           "pricePaidCurrency": {
             "type": [
@@ -48819,12 +49206,14 @@
           "outcome",
           "quantity",
           "unit",
+          "applied",
           "estimated",
           "settledByUserId",
           "settledByParticipantId",
           "settledAt",
           "revertedAt",
           "pricePaidCents",
+          "paidFor",
           "pricePaidCurrency",
           "priceScopeId",
           "supermarketLocationId",
@@ -48902,6 +49291,10 @@
           "unit": {
             "$ref": "#/components/schemas/enums.LineUnit"
           },
+          "applied": {
+            "type": "integer",
+            "minimum": 0
+          },
           "estimated": {
             "type": "boolean"
           },
@@ -48932,6 +49325,10 @@
             ],
             "minimum": 0
           },
+          "paidFor": {
+            "type": "integer",
+            "minimum": 1
+          },
           "pricePaidCurrency": {
             "type": [
               "string",
@@ -48960,12 +49357,14 @@
           "outcome",
           "quantity",
           "unit",
+          "applied",
           "estimated",
           "settledByUserId",
           "settledByParticipantId",
           "settledAt",
           "revertedAt",
           "pricePaidCents",
+          "paidFor",
           "pricePaidCurrency",
           "priceScopeId",
           "supermarketLocationId"
@@ -50111,6 +50510,7 @@
               "basket_line_already_in_row",
               "basket_row_has_no_product",
               "basket_product_has_no_name",
+              "basket_row_supermarket_locked",
               "catalog_unavailable",
               "stale_quantity",
               "account_locked",
@@ -50658,6 +51058,10 @@
               }
             ]
           },
+          "paidFor": {
+            "type": "integer",
+            "minimum": 1
+          },
           "priceScopeId": {
             "type": [
               "string",
@@ -50714,6 +51118,7 @@
           "unit",
           "estimated",
           "pricePaid",
+          "paidFor",
           "priceScopeId",
           "supermarketLocationId",
           "settledAt",

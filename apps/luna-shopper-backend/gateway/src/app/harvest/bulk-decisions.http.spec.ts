@@ -2,6 +2,8 @@ import { APP_FILTER } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import {
   BULK_DECISION_MAX_OPERATIONS,
+  PIECE_COUNT_MAX,
+  PIECE_COUNT_MIN,
   SourceEntryStatus,
   UnitOfMeasure,
 } from '@portfolio/luna-shopper/contracts';
@@ -378,6 +380,71 @@ describe('the bulk decision routes', () => {
         expect(context.send).not.toHaveBeenCalled();
       });
     });
+  });
+
+  describe('a create from a queued row may state its piece count (plan 0285)', () => {
+    const DECISIONS = '/v1/admin/harvest/entries/decisions';
+    const PER_ROW = `/v1/admin/harvest/entries/${ENTRY}/item`;
+
+    function bulk(item: Record<string, unknown>) {
+      return {
+        operations: [
+          {
+            op: 'createItem',
+            entryId: ENTRY,
+            ref: 'candy',
+            item,
+            expect: { status: SourceEntryStatus.UNRESOLVED, lastSeenAt: SEEN },
+          },
+        ],
+      };
+    }
+
+    it.each([PIECE_COUNT_MIN, 50, PIECE_COUNT_MAX, null])(
+      'forwards pieceCount %p on the per row route',
+      async (pieceCount) => {
+        const response = await post(context.origin, PER_ROW, { pieceCount });
+
+        expect(response.status).toBe(201);
+        const [subject, payload] = context.send.mock.calls[0] as [
+          string,
+          Record<string, unknown>,
+        ];
+        expect(subject).toBe('sourceEntry.createItem');
+        expect(payload['pieceCount']).toBe(pieceCount);
+      }
+    );
+
+    it.each([PIECE_COUNT_MIN, 50, PIECE_COUNT_MAX, null])(
+      'forwards pieceCount %p on a createItem operation',
+      async (pieceCount) => {
+        const response = await post(
+          context.origin,
+          DECISIONS,
+          bulk({ pieceCount })
+        );
+
+        expect(response.status).toBe(201);
+        const [, payload] = context.send.mock.calls[0] as [
+          string,
+          { operations: { item: Record<string, unknown> }[] },
+        ];
+        expect(payload.operations[0].item['pieceCount']).toBe(pieceCount);
+      }
+    );
+
+    it.each([PIECE_COUNT_MIN - 1, PIECE_COUNT_MAX + 1, 2.5])(
+      'refuses pieceCount %p on both routes, before the broker',
+      async (pieceCount) => {
+        expect(
+          (await post(context.origin, PER_ROW, { pieceCount })).status
+        ).toBe(400);
+        expect(
+          (await post(context.origin, DECISIONS, bulk({ pieceCount }))).status
+        ).toBe(400);
+        expect(context.send).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe('POST /v1/admin/catalog/items/batch', () => {

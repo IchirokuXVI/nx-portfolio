@@ -51,7 +51,8 @@
   color: var(--app-text-on-action);
   cursor: pointer;
 
-  &:disabled {
+  &:disabled,
+  &[aria-disabled='true'] {
     opacity: 0.4;
     cursor: default;
   }
@@ -60,6 +61,15 @@
     outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
     outline-offset: var(--app-focus-ring-offset);
   }
+}
+
+// Why the button is off (velista 0212), under the field in the muted text, as
+// quiet as the helper text it is.
+.hint {
+  margin: var(--app-space-2) 0 0;
+  font-size: var(--app-text-xs);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-muted);
 }
 
 // The warning and the cap message. They grow the composer rather than overlaying
@@ -102,7 +112,8 @@
   font-weight: 600;
   cursor: pointer;
 
-  &:disabled {
+  &:disabled,
+  &[aria-disabled='true'] {
     opacity: 0.4;
     cursor: default;
   }
@@ -110,6 +121,36 @@
   &:focus-visible {
     outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
     outline-offset: var(--app-focus-ring-offset);
+  }
+}
+
+// A recording kept unsent with no error (velista 0212): laid out as the error line,
+// in the secondary ink, and its Send again in the quiet action colours rather than
+// the danger ones, since the hint already says why.
+.held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-3);
+  margin: var(--app-space-2) 0 0;
+  font-size: var(--app-text-xs);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+
+  .retry {
+    border-color: var(--app-action-quiet-border);
+    background: var(--app-action-quiet-bg);
+    color: var(--app-action-quiet-fg);
+
+    // Off as the house draws an unavailable button: the sunken surface and the
+    // secondary ink keep their contrast where a faded one loses it.
+    &:disabled,
+    &[aria-disabled='true'] {
+      opacity: 1;
+      border-color: var(--app-border-strong);
+      background: var(--app-surface-sunken);
+      color: var(--app-text-secondary);
+    }
   }
 }
 

@@ -30,6 +30,7 @@ import {
   COMMENT_PATTERNS,
   LINE_PATTERNS,
   LIST_PATTERNS,
+  SettlementOutcome,
   type AddLineQuantityResult,
   type AddLineResult,
   type CommentAudioView,
@@ -72,6 +73,7 @@ import type { CurrentUser } from '../auth/jwt.strategy';
 import {
   pricedItemId,
   SettlePriceService,
+  settleQuantityOf,
 } from '../baskets/settle-price.service';
 import { ApiContractResponse, ApiProblemResponses } from '../docs';
 import { NatsClient } from '../messaging/nats-client';
@@ -735,7 +737,7 @@ export class LinesController {
     // no shop and no chain. `dto.priceScopeId` is not read. A shop that has no
     // price for the product records no shop, so naming a shop never fails a
     // purchase (velista `0114`).
-    const { paid, itemSnapshot } = await this.prices.choose({
+    const choice = await this.prices.choose({
       userId: user.userId,
       profileId: undefined,
       itemId: pricedItemId(
@@ -750,11 +752,18 @@ export class LinesController {
       // unit that is not the line's, so a price read in it is never written.
       unit: dto.unit,
     });
+    const { paid, itemSnapshot } = choice;
     const req: SettleLineRequest = {
       userId: user.userId,
       lineId: id,
       outcome: dto.outcome,
-      quantity: dto.quantity,
+      // Whole packs when what served the line comes whole (plan 0259 O2): the
+      // server decides what is written. A close holds no units and is never
+      // rounded, and neither is a settle with no price.
+      quantity:
+        dto.outcome === SettlementOutcome.BOUGHT && choice.whole
+          ? settleQuantityOf(dto.quantity ?? 1, choice)
+          : dto.quantity,
       unit: dto.unit,
       itemId: dto.itemId,
       paid: paid ?? undefined,

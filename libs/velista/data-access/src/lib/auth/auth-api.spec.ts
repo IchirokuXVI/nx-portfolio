@@ -460,13 +460,17 @@ describe('AuthApi', () => {
       await expect(result).resolves.toBe('s1');
     });
 
-    it('mints with no bearer when nobody is signed in', async () => {
+    it('mints with no bearer when nobody is signed in, and says so', async () => {
       const result = api.mintGoogleState('c'.repeat(43), null);
 
       const request = httpMock.expectOne(`${GATEWAY}/v1/auth/google/state`);
       expect(request.request.headers.has('Authorization')).toBe(false);
       // No terms published, no version: the field is left out, never sent empty.
-      expect(request.request.body).toEqual({ codeChallenge: 'c'.repeat(43) });
+      // Velista `0213`: with no session the body asks for a stranger's answer.
+      expect(request.request.body).toEqual({
+        codeChallenge: 'c'.repeat(43),
+        anonymous: true,
+      });
       request.flush({ state: 's1' });
 
       await expect(result).resolves.toBe('s1');
@@ -541,7 +545,7 @@ describe('AuthApi', () => {
       });
 
       const request = httpMock.expectOne(`${GATEWAY}/v1/auth/google/nonce`);
-      expect(request.request.body).toEqual({ silent: true });
+      expect(request.request.body).toEqual({ silent: true, anonymous: true });
       expect(request.request.headers.has('Authorization')).toBe(false);
       request.flush({ nonce: 'n1', clientId: 'web-client' });
 
@@ -549,6 +553,37 @@ describe('AuthApi', () => {
         nonce: 'n1',
         clientId: 'web-client',
       });
+    });
+
+    it('says nobody is signed in on an interactive nonce too (velista 0213)', async () => {
+      const result = api.mintGoogleNonce({
+        silent: false,
+        acceptedTermsVersion: '2026-10-29',
+      });
+
+      const request = httpMock.expectOne(`${GATEWAY}/v1/auth/google/nonce`);
+      expect(request.request.body).toEqual({
+        silent: false,
+        acceptedTermsVersion: '2026-10-29',
+        anonymous: true,
+      });
+      expect(request.request.headers.has('Authorization')).toBe(false);
+      request.flush({ nonce: 'n1', clientId: 'web-client' });
+      await result;
+    });
+
+    it('leaves the property out of a silent nonce that carries a bearer', async () => {
+      tokens.set(pair('u-guest', 'TEMPORARY'));
+      const result = api.mintGoogleNonce({
+        silent: true,
+        acceptedTermsVersion: null,
+      });
+
+      const request = httpMock.expectOne(`${GATEWAY}/v1/auth/google/nonce`);
+      expect(request.request.body).toEqual({ silent: true });
+      expect(request.request.headers.has('Authorization')).toBe(true);
+      request.flush({ nonce: 'n1', clientId: 'web-client' });
+      await result;
     });
 
     it('rejects a nonce answer without both strings (rule D4)', async () => {

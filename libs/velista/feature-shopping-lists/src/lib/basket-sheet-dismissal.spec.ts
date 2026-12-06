@@ -15,6 +15,7 @@ import {
   LINE_SERVICE,
   ListRowsStore,
   provideFakeCategoryStore,
+  provideFakeGroupMembers,
   provideFakeItemNames,
   provideFakeShopSectionsStore,
   provideFakeZoneStore,
@@ -215,6 +216,8 @@ async function render(
       // The view the settle sheet's entries draw by (velista `0204`).
       ListRowsStore,
       provideFakeCategoryStore(),
+      // The catalog's group reads, for the settle sheet's Change product.
+      provideFakeGroupMembers(),
       provideFakeItemNames(),
       provideFakeShopSectionsStore(),
       // And a fresh `Map` for what it remembers (`0076`), so no test in this file

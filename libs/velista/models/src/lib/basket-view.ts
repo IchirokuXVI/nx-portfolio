@@ -632,6 +632,30 @@ export interface BasketRowEntry {
    * control this gates; until then it is carried and not read.
    */
   readonly demandEditable: boolean;
+  /**
+   * How many comments the line has, all of them (backend `0281`), or null when
+   * the reader cannot read the line's list: every entry of a guest, and every
+   * entry of an older server. Per reader, so a room patch never carries it and
+   * both fold paths keep the last value a read or a write answered.
+   */
+  readonly commentCount: number | null;
+  /**
+   * The line's list when the reader reads it and does not write it (backend
+   * `0281`), named in {@link Basket.commentLists}, or null. Null on a served
+   * entry, whose list is {@link listId}, and on an entry the reader cannot read.
+   */
+  readonly commentListId: string | null;
+  /**
+   * The chain the line prefers (velista `0135`; backend `0283`), or null for any.
+   * It names a chain and never a person, so every reader gets it, a guest too.
+   */
+  readonly preferredSupermarketId: string | null;
+  /**
+   * Whether this reader may set the chain of this line from the basket (backend
+   * `0283`): they write its list, the edit would not send the line back for
+   * approval, and the basket is open. False for a guest and for an older server.
+   */
+  readonly canChooseSupermarket: boolean;
 }
 
 /**
@@ -776,6 +800,16 @@ export interface BasketListRef {
 }
 
 /**
+ * A covered list this reader reads and does not write (backend `0281`), named
+ * for the comments of its lines alone. Never one of {@link Basket.lists}, which
+ * keeps meaning "served".
+ */
+export interface BasketCommentListRef extends BasketListRef {
+  /** The reader holds `DECIDE` on the list, which lets them comment. */
+  readonly canComment: boolean;
+}
+
+/**
  * What one scope charges for a product, or null when that scope does not list it
  * (velista `0078`, section 2).
  *
@@ -909,48 +943,192 @@ export interface ShownPrice {
  */
 export function shownOffer(
   product: BasketProduct | null | undefined,
-  atShop: boolean
+  atShop: boolean,
+  chain?: RowChain
 ): ShownPrice | null {
-  if (product === null || product === undefined) {
+  return rowPrice(
+    product,
+    chain?.entries ?? [],
+    chain?.scopes,
+    atShop,
+    chain?.shopChosen ?? false
+  ).shown;
+}
+
+/**
+ * What the price rule needs beyond the product to read a row's preferred chain
+ * (velista `0211`, target state 2): the row's entries, whose
+ * `preferredSupermarketId` say which chain the lines prefer, the read's
+ * scopes, which name each offer's chain, and whether a shop is chosen.
+ */
+export interface RowChain {
+  readonly entries: readonly Pick<BasketRowEntry, 'preferredSupermarketId'>[];
+  readonly scopes: ReadonlyMap<string, BasketPriceScope> | undefined;
+  /**
+   * Whether a shop is chosen, also while the read at it has not answered. The
+   * preferred chain is read only with no shop chosen (velista `0211`, D4).
+   */
+  readonly shopChosen: boolean;
+}
+
+/** Where a row's price comes from (velista `0211`, target state 2). */
+export type RowPriceSource = 'shop' | 'preferred' | 'cheapest';
+
+/** A row's price, where it comes from, and the chain it is at. */
+export interface RowPrice {
+  /** The price, or null for none, which draws the row's words for no price. */
+  readonly shown: ShownPrice | null;
+  readonly source: RowPriceSource;
+  /**
+   * The chain of the price, or of the preferred chain that has no price for it;
+   * null when the source has no chain the scopes name.
+   */
+  readonly supermarketId: string | null;
+}
+
+/**
+ * The chain every entry of a row prefers, or null when they disagree or none
+ * names one (velista `0211`, question O3).
+ */
+export function rowPreferredChain(
+  entries: readonly Pick<BasketRowEntry, 'preferredSupermarketId'>[]
+): string | null {
+  const first = entries[0]?.preferredSupermarketId ?? null;
+  if (first === null) {
     return null;
+  }
+  return entries.every(
+    (entry) => (entry.preferredSupermarketId ?? null) === first
+  )
+    ? first
+    : null;
+}
+
+/**
+ * **The one price rule** (velista `0211`, target state 2): the price a row draws,
+ * the total sums and a buy records, in this order of choice.
+ *
+ * 1. The shop the basket is read at (`atShop`): the product's `atShop`, which the
+ *    server decided from that shop's stack, or no price when it has none.
+ * 2. Else, **with no shop chosen**, the preferred chain of the row's lines, when
+ *    every line names the same one and one of its scopes lists the product: the
+ *    lowest price among those scopes, or no price when it lists it without one
+ *    ("No price at Deza").
+ * 3. Else the cheapest at the run's scopes, the product's `offer`. Lines that
+ *    disagree, lines that name none, a preferred chain that does not list the
+ *    product, and a chosen shop whose read has not answered (still loading, failed,
+ *    or a shop the read cannot name) all land here, as before velista `0211`.
+ *
+ * **The piece price at a shop is read off {@link BasketProduct.offers}** (velista
+ * `0179`, section 2): the wire's at shop view carries no piece price, and the
+ * server's figure is on the offer of the scope `atShop` names. A kilo piece with
+ * no such offer is unpriced there, because velista never derives a piece price.
+ *
+ * @param entries The row's entries, every one of them also under a list heading:
+ *   a choice is written on every line of the row.
+ * @param scopes The read's scopes by id, which name each offer's chain. Without
+ *   them no preferred chain can be found, and the rule falls to the cheapest.
+ * @param atShop Whether the rows are read at a chosen shop, which is
+ *   `basketReadAtShop` and never a test of this product alone.
+ * @param shopChosen Whether a shop is chosen at all, read or not. True skips the
+ *   preferred chain, so the window before the read at the shop answers draws the
+ *   cheapest, which is what a buy records there.
+ */
+export function rowPrice(
+  product: BasketProduct | null | undefined,
+  entries: readonly Pick<BasketRowEntry, 'preferredSupermarketId'>[],
+  scopes: ReadonlyMap<string, BasketPriceScope> | undefined,
+  atShop: boolean,
+  shopChosen: boolean
+): RowPrice {
+  if (product === null || product === undefined) {
+    return {
+      shown: null,
+      source: atShop ? 'shop' : 'cheapest',
+      supermarketId: null,
+    };
   }
   if (atShop) {
     const here = product.atShop;
-    return here === null || here.price === null || here.priceScopeId === null
-      ? null
-      : {
-          price: here.price,
-          currency: here.currency,
-          priceScopeId: here.priceScopeId,
-          piecePrice:
-            product.offers.find(
-              (offer) => offer.priceScopeId === here.priceScopeId
-            )?.piecePrice ?? null,
-        };
+    const shown =
+      here === null || here.price === null || here.priceScopeId === null
+        ? null
+        : {
+            price: here.price,
+            currency: here.currency,
+            priceScopeId: here.priceScopeId,
+            piecePrice:
+              product.offers.find(
+                (offer) => offer.priceScopeId === here.priceScopeId
+              )?.piecePrice ?? null,
+          };
+    return {
+      shown,
+      source: 'shop',
+      supermarketId:
+        shown === null
+          ? null
+          : (scopes?.get(shown.priceScopeId)?.supermarketId ?? null),
+    };
   }
-  const offer = product.offer;
-  return offer === null || offer.price === null
-    ? null
-    : {
-        price: offer.price,
-        currency: offer.currency,
-        priceScopeId: offer.priceScopeId,
-        piecePrice: offer.piecePrice,
+
+  const preferred = shopChosen ? null : rowPreferredChain(entries);
+  if (preferred !== null && scopes !== undefined) {
+    const listed = product.offers.filter(
+      (offer) => scopes.get(offer.priceScopeId)?.supermarketId === preferred
+    );
+    if (listed.length > 0) {
+      const priced = listed
+        .filter((offer) => offer.price !== null)
+        .sort((a, b) => (a.price ?? 0) - (b.price ?? 0))[0];
+      return {
+        shown:
+          priced === undefined || priced.price === null
+            ? null
+            : {
+                price: priced.price,
+                currency: priced.currency,
+                priceScopeId: priced.priceScopeId,
+                piecePrice: priced.piecePrice,
+              },
+        source: 'preferred',
+        supermarketId: preferred,
       };
+    }
+  }
+
+  const offer = product.offer;
+  return {
+    shown:
+      offer === null || offer.price === null
+        ? null
+        : {
+            price: offer.price,
+            currency: offer.currency,
+            priceScopeId: offer.priceScopeId,
+            piecePrice: offer.piecePrice,
+          },
+    source: 'cheapest',
+    supermarketId:
+      offer === null
+        ? null
+        : (scopes?.get(offer.priceScopeId)?.supermarketId ?? null),
+  };
 }
 
 /**
  * The price scope a settle names (velista `0095`, section 6): exactly the scope of the
  * price the row drew, or undefined when it drew no price.
  *
- * Read through {@link shownOffer}, which the row draws from, so what is sent is what
- * was drawn by construction.
+ * Read through {@link rowPrice}, which the row draws from, so what is sent is what
+ * was drawn by construction (velista `0211`, D4).
  */
 export function shownPriceScope(
   product: BasketProduct | null | undefined,
-  atShop: boolean
+  atShop: boolean,
+  chain?: RowChain
 ): string | undefined {
-  return shownOffer(product, atShop)?.priceScopeId ?? undefined;
+  return shownOffer(product, atShop, chain)?.priceScopeId ?? undefined;
 }
 
 /**
@@ -969,13 +1147,17 @@ export function shownPriceScope(
  * @param shop The chosen shop's id, the basket's own on a basket started at one, or
  *   null for any of your shops.
  * @param atShop Whether the rows are read at that shop (`basketReadAtShop`).
+ * @param chain The row's entries, the read's scopes and whether a shop is chosen,
+ *   the same the row draws from, so a buy records the scope of the price the row
+ *   shows (velista `0211`, D4): the preferred chain's only with no shop chosen.
  */
 export function basketSettleShop(
   product: BasketProduct | null | undefined,
   shop: string | null,
-  atShop: boolean
+  atShop: boolean,
+  chain?: RowChain
 ): { readonly priceScopeId?: string; readonly supermarketLocationId?: string } {
-  const priceScopeId = shownPriceScope(product, shop !== null && atShop);
+  const priceScopeId = shownPriceScope(product, shop !== null && atShop, chain);
   return {
     ...(priceScopeId === undefined ? {} : { priceScopeId }),
     ...(shop === null ? {} : { supermarketLocationId: shop }),
@@ -1087,6 +1269,11 @@ export interface Basket {
    * this ref's `name`. One collection answers all three, so they cannot disagree.
    */
   readonly lists: readonly BasketListRef[];
+  /**
+   * The covered lists this reader reads and does not write (backend `0281`), for
+   * the comments of their lines. Empty for a guest and for an older server.
+   */
+  readonly commentLists: readonly BasketCommentListRef[];
   readonly participants: readonly BasketParticipant[];
   /** The reader's own row, so the screen can tell "you" from everybody else. */
   readonly me: BasketParticipant;
@@ -1262,6 +1449,13 @@ export interface BasketSettleRequest {
   readonly from: number;
   /** The unit {@link quantity} and {@link from} are in: the row's (velista `0182`). */
   readonly unit: LineUnit;
+  /**
+   * On a `NOT_AVAILABLE` only: the units the person saw bought on the row, to say
+   * they had none on a row they bought (backend `0282`). The server takes the buy
+   * back and writes the close in one write, whoever made the buy, or answers
+   * `stale_quantity` when the number moved.
+   */
+  readonly bought?: number;
   /**
    * The product of the row as it was drawn (backend `0201`, section 4). Absent for
    * a row with no product, and on every `NOT_AVAILABLE`.

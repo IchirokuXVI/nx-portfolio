@@ -2,7 +2,7 @@ import {
   LineApprovalStatus,
   ListPermission,
 } from '@portfolio/luna-shopper/contracts';
-import { canChangeDemand, canSettle } from './list-acts';
+import { canChangeDemand, canSettle, editReopensApproval } from './list-acts';
 
 /**
  * The rule of plan 0131, stated over every input it has.
@@ -116,5 +116,42 @@ describe('canChangeDemand', () => {
     for (const approval of APPROVALS) {
       expect(canChangeDemand(manage, approval)).toBe(true);
     }
+  });
+});
+
+describe('editReopensApproval (plan 0283)', () => {
+  const { APPROVED, PENDING, REJECTED } = LineApprovalStatus;
+  const writer = new Set([ListPermission.READ, ListPermission.WRITE]);
+
+  it('always reopens a rejected line', () => {
+    expect(
+      editReopensApproval(
+        REJECTED,
+        true,
+        new Set([...writer, ListPermission.MANAGE])
+      )
+    ).toBe(true);
+  });
+
+  it('never reopens a pending line', () => {
+    expect(editReopensApproval(PENDING, false, writer)).toBe(false);
+  });
+
+  it('reopens an approved line for a plain writer on a list that does not approve by itself', () => {
+    expect(editReopensApproval(APPROVED, false, writer)).toBe(true);
+  });
+
+  it('leaves an approved line approved on a list that approves by itself, or for a decider or a manager', () => {
+    expect(editReopensApproval(APPROVED, true, writer)).toBe(false);
+    expect(
+      editReopensApproval(
+        APPROVED,
+        false,
+        new Set([...writer, ListPermission.DECIDE])
+      )
+    ).toBe(false);
+    expect(
+      editReopensApproval(APPROVED, false, new Set([ListPermission.MANAGE]))
+    ).toBe(false);
   });
 });

@@ -2,14 +2,19 @@ import type { RokuTranslatorService } from '@portfolio/localization/rokutranslat
 import {
   basketRowLists,
   basketRowProduct,
+  boughtOver,
   catalogName,
   formatVisitMoment,
   isMeasured,
+  QUANTITY_COARSE_FROM,
+  rowBoughtOver,
   type BasketListRef,
   type BasketParticipant,
   type BasketProduct,
   type BasketRow,
+  type BasketRowEntry,
   type BasketRowState,
+  type LineUnit,
 } from '@portfolio/velista/models';
 import { formatAmount, formatQuantity } from '@portfolio/velista/platform';
 import { productSizeText, type ListPickerRow } from '@portfolio/velista/ui';
@@ -268,11 +273,185 @@ export function touchedCaption(
       });
 }
 
+/**
+ * Who got the row, for the default row's second line (velista `0211`, target
+ * state 4), or how much was got with no name.
+ *
+ * **Only a `BOUGHT` act names a buyer.** An entry carries its newest act alone,
+ * and `touchedBy` is the newest act of the row: after Ana bought 1 of 3 and Dana
+ * pressed Not today, both say Dana, who bought nothing. So a name is drawn only
+ * when every entry that holds a buy has a `BOUGHT` act, all by one person;
+ * otherwise the line says how much was got and names nobody. "They had none"
+ * stays {@link touchedCaption}'s: that act is the newest one by its nature.
+ *
+ * **Under a list heading the entry answers for itself**, as the state and the
+ * bar do: its own bought, asked and state, and its own act for the buyer. Pass
+ * the entry as `entry`; the row's figures are used everywhere else.
+ */
+export function buyerCaption(
+  row: BasketRow,
+  people: ReadonlyMap<string, BasketParticipant>,
+  translator: RokuTranslatorService,
+  locale: string,
+  meId: string | null,
+  ownName: string | null = null,
+  entry: BasketRowEntry | null = null
+): string | null {
+  return (
+    buyerLine(row, people, translator, locale, meId, ownName, entry)?.text ??
+    null
+  );
+}
+
+/** The default row's second line, and whether it says what was got of what was asked. */
+export interface BuyerLine {
+  readonly text: string;
+  /**
+   * The sentence carries both figures, "Ana got 1 of 3", so a reader who hears
+   * it needs no bare "1 of 3" beside it.
+   */
+  readonly saysProgress: boolean;
+}
+
+/** {@link buyerCaption}, with whether the sentence says the progress. */
+export function buyerLine(
+  whole: BasketRow,
+  people: ReadonlyMap<string, BasketParticipant>,
+  translator: RokuTranslatorService,
+  locale: string,
+  meId: string | null,
+  ownName: string | null = null,
+  entry: BasketRowEntry | null = null
+): BuyerLine | null {
+  // Under a list heading, the entry seen as a row of one: its numbers, its
+  // state and its act.
+  const row: BasketRow =
+    entry === null
+      ? whole
+      : {
+          ...whole,
+          state: entry.state,
+          bought: entry.bought,
+          asked: entry.asked,
+          left: entry.left,
+          unit: entry.unit,
+          touchedBy: entry.act?.participantId ?? null,
+          entries: [entry],
+        };
+  if (row.state === 'NOT_AVAILABLE') {
+    const text = touchedCaption(row, people, translator, locale, meId, ownName);
+    return text === null ? null : { text, saysProgress: false };
+  }
+  if (row.bought === 0) {
+    return null;
+  }
+
+  const holding = (row.entries ?? []).filter((held) => held.bought > 0);
+  const buyers = new Set(
+    holding.map((held) =>
+      held.act?.outcome === 'BOUGHT' ? held.act.participantId : null
+    )
+  );
+  const [only] = buyers;
+  const name =
+    buyers.size === 1 && only !== null && only !== undefined
+      ? participantName(people.get(only), translator, locale, {
+          ownName: only === meId ? ownName : null,
+        })
+      : '';
+  const say = (amount: number): string =>
+    formatAmount(amount, row.unit, locale);
+
+  if (row.state === 'DONE') {
+    return {
+      saysProgress: false,
+      text:
+        name === ''
+          ? translator.t('basket.defaultRow.gotCount', undefined, locale, {
+              count: drawnCount(row.bought, row.unit),
+              amount: say(row.bought),
+            })
+          : translator.t('basket.touched.got', undefined, locale, { name }),
+    };
+  }
+  // A row that is not done but asks nothing, or holds all it asks or more
+  // (skipped after buys, or one list bought above its ask): "Got 2 of 0" and
+  // "Got 3 of 3" would mislead, so the line says only what was got. So does a
+  // row where one list was bought above its ask while another still asks:
+  // "Ana got 4 of 6" would hide the 1 more, which only the bare progress says.
+  if (
+    row.asked <= 0 ||
+    row.bought >= row.asked ||
+    rowBoughtOver({ entries: row.entries ?? [] }) > 0
+  ) {
+    return {
+      saysProgress: false,
+      text:
+        name === ''
+          ? translator.t('basket.defaultRow.gotCount', undefined, locale, {
+              count: drawnCount(row.bought, row.unit),
+              amount: say(row.bought),
+            })
+          : translator.t('basket.touched.gotSome', undefined, locale, {
+              name,
+              count: say(row.bought),
+            }),
+    };
+  }
+  // Bought in part: what was got of what the row asks, "Ana got 1 of 3": the
+  // row's totals over all its lists, or the entry's under its list heading.
+  return {
+    saysProgress: true,
+    text:
+      name === ''
+        ? translator.t('basket.defaultRow.gotCountOf', undefined, locale, {
+            count: drawnCount(row.bought, row.unit),
+            bought: say(row.bought),
+            asked: say(row.asked),
+          })
+        : translator.t('basket.defaultRow.gotSomeOf', undefined, locale, {
+            name,
+            bought: say(row.bought),
+            asked: say(row.asked),
+          }),
+  };
+}
+
+/**
+ * The number an amount is drawn with, for the plural of its sentence: i18next
+ * skips plurals when `count` is a string, and a measured amount arrives
+ * formatted. 1000 g is drawn "1 kg" and is singular; 1500 g ("1,5 kg") and
+ * 250 g are plural.
+ */
+function drawnCount(amount: number, unit: LineUnit | undefined): number {
+  return isMeasured(unit) && amount >= QUANTITY_COARSE_FROM
+    ? amount / 1000
+    : amount;
+}
+
 export function quantityCaption(
-  row: Pick<BasketRow, 'state' | 'bought' | 'asked' | 'left' | 'unit'>,
+  row: Pick<BasketRow, 'state' | 'bought' | 'asked' | 'left' | 'unit'> & {
+    /** A row's entries; absent on an entry, which answers for itself. */
+    readonly entries?: BasketRow['entries'];
+  },
   translator: RokuTranslatorService,
   locale: string
 ): string {
+  // Bought above the ask (velista `0184`): "1,5 kg of 1 kg · 500 g more". `asked`
+  // counts only what met the ask (backend `0274`), so it is the ask as it stands.
+  const over =
+    row.entries === undefined
+      ? boughtOver(row)
+      : rowBoughtOver({ entries: row.entries });
+  if (over > 0 && row.state !== 'NOT_AVAILABLE') {
+    const say = (amount: number): string | number =>
+      isMeasured(row.unit) ? formatAmount(amount, row.unit, locale) : amount;
+    return translator.t('basket.row.boughtOfOver', undefined, locale, {
+      bought: say(row.bought),
+      asked: say(row.asked),
+      over: say(over),
+    });
+  }
   if (isMeasured(row.unit)) {
     return measuredCaption(row, translator, locale);
   }
@@ -417,6 +596,42 @@ export function listsCaption(
         names: named,
         count: others,
       });
+}
+
+/** `Intl.ListFormat`, which the TypeScript library of this workspace does not declare. */
+type ListFormatConstructor = new (
+  locale: string,
+  options: { readonly style: 'long'; readonly type: 'conjunction' }
+) => { format(items: readonly string[]): string };
+
+/**
+ * The row's lists as a sentence reads them, "Weekly shop and Office" or "Compra
+ * semanal y Oficina", for the supermarket notice (velista `0211`, target state
+ * 7, as its boards draw it). Joined by `Intl.ListFormat` in the reader's
+ * language. A row with lists this reader was not served says them as
+ * {@link listsCaption} does, "Weekly shop and 1 more list".
+ */
+export function listsSentence(
+  row: BasketRow,
+  lists: ReadonlyMap<string, BasketListRef>,
+  translator: RokuTranslatorService,
+  locale: string
+): string | null {
+  const { names, others } = basketRowLists(row, lists);
+  if (others > 0 || names.length < 2) {
+    return listsCaption(row, lists, translator, locale);
+  }
+  const ListFormat = (Intl as unknown as { ListFormat?: ListFormatConstructor })
+    .ListFormat;
+  try {
+    return ListFormat === undefined
+      ? names.join(', ')
+      : new ListFormat(locale, { style: 'long', type: 'conjunction' }).format(
+          names
+        );
+  } catch {
+    return names.join(', ');
+  }
 }
 
 /**

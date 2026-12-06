@@ -6,7 +6,10 @@ import type {
   Supermarket,
   WriteShoppingProfileRequest,
 } from '@portfolio/velista/models';
-import { provideVelistaTesting } from '@portfolio/velista/platform';
+import {
+  ConnectionState,
+  provideVelistaTesting,
+} from '@portfolio/velista/platform';
 import { GatewayError } from '../errors';
 import { Mutations } from '../mutations';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
@@ -887,6 +890,71 @@ describe('ShoppingProfileStore', () => {
       expect(await pending).toBe('failed');
       expect(store.selected()?.name).toBeNull();
       expect(store.selected()?.minSavingCents).toBe(300);
+    });
+  });
+
+  describe('a recovery (velista 0214)', () => {
+    const count = (
+      service: ReturnType<typeof fakeService>,
+      method: string
+    ): number => service.calls.filter((call) => call.method === method).length;
+
+    async function recover(): Promise<void> {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    it('reads the held profiles again, and not the chains', async () => {
+      const service = fakeService();
+      const { store } = setUp(service);
+      await store.load();
+      TestBed.tick();
+      const chains = count(service, 'listSupermarkets');
+
+      await recover();
+
+      expect(count(service, 'listProfiles')).toBe(2);
+      expect(count(service, 'listSupermarkets')).toBe(chains);
+      expect(store.state()).toBe('loaded');
+    });
+
+    it('tries a failed first read again through load', async () => {
+      const service = fakeService({
+        listRejectsWith: new GatewayError({
+          code: 'internal',
+          status: 500,
+          correlationId: 'c1',
+        }),
+      });
+      const { store } = setUp(service);
+      await store.load();
+      TestBed.tick();
+      expect(store.state()).toBe('failed');
+      service.listProfiles = async () => {
+        service.calls.push({ method: 'listProfiles' });
+        return [profile()];
+      };
+
+      await recover();
+
+      expect(count(service, 'listProfiles')).toBe(2);
+      expect(store.state()).toBe('loaded');
+      expect(store.profiles()).toHaveLength(1);
+    });
+
+    it('reads nothing when nothing was asked', async () => {
+      const service = fakeService();
+      setUp(service);
+      TestBed.tick();
+
+      await recover();
+
+      expect(service.calls).toEqual([]);
     });
   });
 });

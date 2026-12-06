@@ -168,7 +168,10 @@ describe('a token whose account is gone', () => {
       });
       const controller = new ZoneController({ send } as never);
 
-      const result = await controller.create(undefined, { name: 'Home' });
+      const result = await controller.create(undefined, {
+        name: 'Home',
+        anonymous: true,
+      });
 
       expect(result.tokens?.userId).toBe('guest');
       expect(calledWith(send, ZONE_PATTERNS.create)).toBe(true);

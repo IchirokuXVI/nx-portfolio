@@ -179,8 +179,10 @@ async function render(options: {
 
   const fixture = TestBed.createComponent(BasketRowComponent);
   fixture.componentRef.setInput('row', line());
+  fixture.componentRef.setInput('layout', 'compact');
   fixture.componentRef.setInput('people', new Map<string, BasketParticipant>());
   fixture.componentRef.setInput('row', options.row ?? line());
+  fixture.componentRef.setInput('layout', 'compact');
   fixture.componentRef.setInput(
     'products',
     new Map([

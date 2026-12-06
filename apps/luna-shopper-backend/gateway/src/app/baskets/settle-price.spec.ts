@@ -11,10 +11,13 @@ import {
 } from '@portfolio/luna-shopper/contracts';
 import { ValidationException } from '@portfolio/luna-shopper/platform';
 import {
+  paidOf,
   pricedItemId,
   SETTLE_PRICE_BUDGET_MS,
   SettlePriceService,
+  settleQuantityOf,
   snapshotOf,
+  wholeQuantityOf,
   type RewritePriceInput,
   type SettlePriceInput,
 } from './settle-price.service';
@@ -236,6 +239,7 @@ describe('what a settle with no shop records (plan 0202, section 2)', () => {
         // Catalog holds currency units with two decimals; the column is the
         // minor unit.
         pricePaidCents: 89,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
         estimated: false,
       },
@@ -363,6 +367,7 @@ describe('what a settle at a shop records (plan 0202, section 2)', () => {
         supermarketLocationId: SHOP,
         supermarketId: CHAIN,
         pricePaidCents: 110,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
         estimated: false,
       },
@@ -547,6 +552,7 @@ describe('what a settle of a kilo piece records (plan 0244, section 4)', () => {
         supermarketLocationId: null,
         supermarketId: null,
         pricePaidCents: 2094,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
         estimated: true,
       },
@@ -581,6 +587,7 @@ describe('what a settle of a kilo piece records (plan 0244, section 4)', () => {
       {
         priceScopeId: SCOPE,
         pricePaidCents: 2094,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
         estimated: true,
       },
@@ -620,7 +627,7 @@ describe('what a settle of a kilo piece records (plan 0244, section 4)', () => {
   });
 });
 
-describe('what a settle records in the unit of its line (plan 0246 M7, section 4.4)', () => {
+describe('what a settle records in the unit of its line (plan 0259, section 1)', () => {
   const sized = (over: Partial<ItemView>, offers: ItemOfferView[]): ItemView =>
     ({
       ...product(offers),
@@ -630,26 +637,31 @@ describe('what a settle records in the unit of its line (plan 0246 M7, section 4
       ...over,
     }) as ItemView;
 
-  it('records a GRAM settle of a product sold by the kilo at the price of a kilo, as an estimate', async () => {
-    // 750 g of loose cheese at 9,95 the kilo: 995 cents, the price of one
-    // kilo, and the spend of 746 is what the purchases read works out.
+  it('records a GRAM settle of a product sold by the kilo at the price of a kilo, for 1000, as an estimate', async () => {
+    // 750 g of loose cheese at 9,95 the kilo: 995 cents for 1000 g, and the
+    // spend of 746 is what the purchases read works out.
     const w = build({
       items: [
         sized({ defaultUnit: UnitOfMeasure.KILOGRAM }, [offer(SCOPE, 9.95)]),
       ],
     });
 
-    expect((await w.service.choose(input({ unit: 'GRAM' }))).paid).toEqual({
+    const chosen = await w.service.choose(input({ unit: 'GRAM' }));
+
+    expect(chosen.paid).toEqual({
       priceScopeId: SCOPE,
       supermarketLocationId: null,
       supermarketId: null,
       pricePaidCents: 995,
+      paidFor: 1000,
       pricePaidCurrency: 'EUR',
       estimated: true,
     });
+    // The scale decides, so nothing is rounded.
+    expect(chosen.whole).toBeUndefined();
   });
 
-  it('records a UNIT settle of a kilo piece at its piece price, as before, and as an estimate', async () => {
+  it('records a UNIT settle of a kilo piece at its piece price, for 1, as an estimate', async () => {
     const w = build({
       items: [
         sized({ defaultUnit: UnitOfMeasure.KILOGRAM, approxWeight: 1560 }, [
@@ -658,31 +670,101 @@ describe('what a settle records in the unit of its line (plan 0246 M7, section 4
       ],
     });
 
-    expect(
-      (await w.service.choose(input({ unit: 'UNIT' }))).paid
-    ).toMatchObject({ pricePaidCents: 2094, estimated: true });
+    const chosen = await w.service.choose(input({ unit: 'UNIT' }));
+
+    expect(chosen.paid).toMatchObject({
+      pricePaidCents: 2094,
+      paidFor: 1,
+      estimated: true,
+    });
+    expect(chosen.whole).toBeUndefined();
   });
 
-  it('records a GRAM settle of a kilo piece at the price of its kilo', async () => {
+  it('records a GRAM settle of a kilo piece at its piece price, for its weight, whole and estimated', async () => {
     const w = build({
       items: [
-        sized({ defaultUnit: UnitOfMeasure.KILOGRAM, approxWeight: 1560 }, [
-          offer(SCOPE, 13.42, { piecePrice: 20.94 }),
+        sized({ defaultUnit: UnitOfMeasure.KILOGRAM, approxWeight: 700 }, [
+          offer(SCOPE, 1.99, { piecePrice: 1.39 }),
         ]),
       ],
     });
 
-    expect(
-      (await w.service.choose(input({ unit: 'GRAM' }))).paid
-    ).toMatchObject({ pricePaidCents: 1342, estimated: true });
+    const chosen = await w.service.choose(input({ unit: 'GRAM' }));
+
+    expect(chosen.paid).toMatchObject({
+      pricePaidCents: 139,
+      paidFor: 700,
+      estimated: true,
+    });
+    expect(chosen.whole).toBe(true);
   });
 
-  it('records a GRAM settle of a pack sized in grams at its price over its size, as an estimate', async () => {
-    // 2,00 for 500 g is 4,00 the kilo. Every weight settlement is an
-    // estimate (M7): the till charged whole packs, not that kilo.
+  it('records a GRAM settle of a kilo piece with no piece price at its kilo, not whole', async () => {
+    // The price of a kilo is never written as the price of a piece, so the
+    // piece is read as loose.
     const w = build({
       items: [
-        sized({ defaultUnit: UnitOfMeasure.GRAM, unitSize: 500 }, [
+        sized({ defaultUnit: UnitOfMeasure.KILOGRAM, approxWeight: 1560 }, [
+          offer(SCOPE, 13.42),
+        ]),
+      ],
+    });
+
+    const chosen = await w.service.choose(input({ unit: 'GRAM' }));
+
+    expect(chosen.paid).toMatchObject({
+      pricePaidCents: 1342,
+      paidFor: 1000,
+      estimated: true,
+    });
+    expect(chosen.whole).toBeUndefined();
+  });
+
+  it('records a GRAM settle of a 750 g pack at the pack price, for 750, whole and exact', async () => {
+    // The defect of plan 0259: 1,39 for 750 g used to be written as 1,85 the
+    // kilo and marked an estimate.
+    const w = build({
+      items: [
+        sized({ defaultUnit: UnitOfMeasure.GRAM, unitSize: 750 }, [
+          offer(SCOPE, 1.39),
+        ]),
+      ],
+    });
+
+    const chosen = await w.service.choose(input({ unit: 'GRAM' }));
+
+    expect(chosen.paid).toMatchObject({
+      pricePaidCents: 139,
+      paidFor: 750,
+      estimated: false,
+    });
+    expect(chosen.whole).toBe(true);
+  });
+
+  it('records a GRAM settle at a shop as whole too', async () => {
+    const w = build({
+      items: [
+        sized({ defaultUnit: UnitOfMeasure.GRAM, unitSize: 750 }, [
+          offer(SCOPE, 1.39),
+        ]),
+      ],
+    });
+
+    const chosen = await w.service.choose(atShop({ unit: 'GRAM' }));
+
+    expect(chosen.paid).toMatchObject({
+      supermarketLocationId: SHOP,
+      pricePaidCents: 139,
+      paidFor: 750,
+      estimated: false,
+    });
+    expect(chosen.whole).toBe(true);
+  });
+
+  it('records a GRAM settle of a pack sized in kilos at its size in grams', async () => {
+    const w = build({
+      items: [
+        sized({ defaultUnit: UnitOfMeasure.KILOGRAM, unitSize: 0.5 }, [
           offer(SCOPE, 2),
         ]),
       ],
@@ -690,26 +772,29 @@ describe('what a settle records in the unit of its line (plan 0246 M7, section 4
 
     expect(
       (await w.service.choose(input({ unit: 'GRAM' }))).paid
-    ).toMatchObject({ pricePaidCents: 400, estimated: true });
+    ).toMatchObject({ pricePaidCents: 200, paidFor: 500, estimated: false });
   });
 
-  it('records a GRAM settle of a 700 g piece priced as one at its kilo, as an estimate', async () => {
-    // 1,39 for about 700 g is 1,99 the kilo (M7).
+  it('records a GRAM settle of a piece priced as one at its price, for its weight, whole and estimated', async () => {
     const w = build({
       items: [
-        sized({ defaultUnit: UnitOfMeasure.UNIT, approxWeight: 700 }, [
-          offer(SCOPE, 1.39),
+        sized({ defaultUnit: UnitOfMeasure.UNIT, approxWeight: 1800 }, [
+          offer(SCOPE, 2.5),
         ]),
       ],
     });
 
-    expect(
-      (await w.service.choose(input({ unit: 'GRAM' }))).paid
-    ).toMatchObject({ pricePaidCents: 199, estimated: true });
+    const chosen = await w.service.choose(input({ unit: 'GRAM' }));
+
+    expect(chosen.paid).toMatchObject({
+      pricePaidCents: 250,
+      paidFor: 1800,
+      estimated: true,
+    });
+    expect(chosen.whole).toBe(true);
   });
 
-  it('records a MILLILITER settle of a pack sized in millilitres, as an estimate', async () => {
-    // 1,20 for 1500 ml is 0,80 the litre.
+  it('records a MILLILITER settle of a pack sized in millilitres, whole and exact', async () => {
     const w = build({
       items: [
         sized({ defaultUnit: UnitOfMeasure.MILLILITER, unitSize: 1500 }, [
@@ -718,27 +803,37 @@ describe('what a settle records in the unit of its line (plan 0246 M7, section 4
       ],
     });
 
-    expect(
-      (await w.service.choose(input({ unit: 'MILLILITER' }))).paid
-    ).toMatchObject({ pricePaidCents: 80, estimated: true });
+    const chosen = await w.service.choose(input({ unit: 'MILLILITER' }));
+
+    expect(chosen.paid).toMatchObject({
+      pricePaidCents: 120,
+      paidFor: 1500,
+      estimated: false,
+    });
+    expect(chosen.whole).toBe(true);
   });
 
-  it('records a MILLILITER settle of a product sold by the litre at its litre, as an estimate', async () => {
+  it('records a MILLILITER settle of a product sold by the litre at its litre, for 1000, as an estimate', async () => {
     const w = build({
       items: [sized({ defaultUnit: UnitOfMeasure.LITER }, [offer(SCOPE, 2.4)])],
     });
 
     expect(
       (await w.service.choose(input({ unit: 'MILLILITER' }))).paid
-    ).toMatchObject({ pricePaidCents: 240, estimated: true });
+    ).toMatchObject({ pricePaidCents: 240, paidFor: 1000, estimated: true });
   });
 
-  it('records a UNIT settle of a pack as exact', async () => {
+  it('records a UNIT settle of a pack at its price, for 1, exact', async () => {
     const w = build({ items: [product([offer(SCOPE, 0.95)])] });
 
-    expect(
-      (await w.service.choose(input({ unit: 'UNIT' }))).paid
-    ).toMatchObject({ pricePaidCents: 95, estimated: false });
+    const chosen = await w.service.choose(input({ unit: 'UNIT' }));
+
+    expect(chosen.paid).toMatchObject({
+      pricePaidCents: 95,
+      paidFor: 1,
+      estimated: false,
+    });
+    expect(chosen.whole).toBeUndefined();
   });
 
   it('records no price for a product that cannot serve the unit, and still the name', async () => {
@@ -748,13 +843,16 @@ describe('what a settle records in the unit of its line (plan 0246 M7, section 4
     const chosen = await w.service.choose(input({ unit: 'GRAM' }));
 
     expect(chosen.paid).toBeNull();
+    expect(chosen.whole).toBeUndefined();
     expect(chosen.itemSnapshot).not.toBeNull();
   });
 
-  it('prices a rewritten buy in the unit of the row', async () => {
+  it('prices a rewritten buy in the unit of the row, with what one price buys', async () => {
     const w = build({
       items: [
-        sized({ defaultUnit: UnitOfMeasure.KILOGRAM }, [offer(SCOPE, 9.95)]),
+        sized({ defaultUnit: UnitOfMeasure.GRAM, unitSize: 500 }, [
+          offer(SCOPE, 1.39),
+        ]),
       ],
     });
 
@@ -768,11 +866,170 @@ describe('what a settle records in the unit of its line (plan 0246 M7, section 4
     expect(rewrite.prices).toEqual([
       {
         priceScopeId: SCOPE,
-        pricePaidCents: 995,
+        pricePaidCents: 139,
+        paidFor: 500,
         pricePaidCurrency: 'EUR',
-        estimated: true,
+        estimated: false,
       },
     ]);
+  });
+});
+
+describe('paidOf (plan 0259, section 2.1)', () => {
+  const item = (over: Partial<ItemView>): ItemView =>
+    ({
+      ...product([]),
+      unitSize: null,
+      packCount: null,
+      approxWeight: null,
+      ...over,
+    }) as ItemView;
+  const at = (price: number | null, piecePrice: number | null = null) =>
+    offer(SCOPE, price, { piecePrice });
+
+  it.each([
+    [
+      'UNIT, a pack',
+      item({ defaultUnit: UnitOfMeasure.LITER, unitSize: 1 }),
+      at(0.95),
+      'UNIT' as const,
+      { price: 0.95, paidFor: 1, whole: false, estimated: false },
+    ],
+    [
+      'UNIT, a kilo piece',
+      item({ defaultUnit: UnitOfMeasure.KILOGRAM, approxWeight: 700 }),
+      at(1.99, 1.39),
+      'UNIT' as const,
+      { price: 1.39, paidFor: 1, whole: false, estimated: true },
+    ],
+    [
+      'UNIT, a loose product from before plan 0246',
+      item({ defaultUnit: UnitOfMeasure.KILOGRAM }),
+      at(1.99),
+      'UNIT' as const,
+      { price: 1.99, paidFor: 1, whole: false, estimated: true },
+    ],
+    [
+      'GRAM, a loose product',
+      item({ defaultUnit: UnitOfMeasure.KILOGRAM }),
+      at(1.99),
+      'GRAM' as const,
+      { price: 1.99, paidFor: 1000, whole: false, estimated: true },
+    ],
+    [
+      'GRAM, a sized pack of 750 g',
+      item({ defaultUnit: UnitOfMeasure.GRAM, unitSize: 750 }),
+      at(1.39),
+      'GRAM' as const,
+      { price: 1.39, paidFor: 750, whole: true, estimated: false },
+    ],
+    [
+      'GRAM, a sized pack of 500 g',
+      item({ defaultUnit: UnitOfMeasure.GRAM, unitSize: 500 }),
+      at(1.39),
+      'GRAM' as const,
+      { price: 1.39, paidFor: 500, whole: true, estimated: false },
+    ],
+    [
+      'GRAM, a piece priced as one, about 1,8 kg',
+      item({ defaultUnit: UnitOfMeasure.UNIT, approxWeight: 1800 }),
+      at(2.5),
+      'GRAM' as const,
+      { price: 2.5, paidFor: 1800, whole: true, estimated: true },
+    ],
+    [
+      'GRAM, a kilo piece of about 700 g',
+      item({ defaultUnit: UnitOfMeasure.KILOGRAM, approxWeight: 700 }),
+      at(1.99, 1.39),
+      'GRAM' as const,
+      { price: 1.39, paidFor: 700, whole: true, estimated: true },
+    ],
+    [
+      'MILLILITER, a product by the litre',
+      item({ defaultUnit: UnitOfMeasure.LITER }),
+      at(2.4),
+      'MILLILITER' as const,
+      { price: 2.4, paidFor: 1000, whole: false, estimated: true },
+    ],
+    [
+      'MILLILITER, a sized pack of 1500 ml',
+      item({ defaultUnit: UnitOfMeasure.MILLILITER, unitSize: 1500 }),
+      at(1.2),
+      'MILLILITER' as const,
+      { price: 1.2, paidFor: 1500, whole: true, estimated: false },
+    ],
+  ])('%s', (_name, sizedItem, offered, unit, expected) => {
+    expect(paidOf(sizedItem, offered, unit)).toEqual(expected);
+  });
+
+  it.each([
+    [
+      'GRAM, a pack with no weight',
+      item({ defaultUnit: UnitOfMeasure.UNIT }),
+      at(0.95),
+      'GRAM' as const,
+    ],
+    [
+      'MILLILITER, a pack sized in grams',
+      item({ defaultUnit: UnitOfMeasure.GRAM, unitSize: 750 }),
+      at(1.39),
+      'MILLILITER' as const,
+    ],
+    [
+      'UNIT, a kilo piece with no piece price',
+      item({ defaultUnit: UnitOfMeasure.KILOGRAM, approxWeight: 700 }),
+      at(1.99),
+      'UNIT' as const,
+    ],
+    [
+      'GRAM, a pack with no price',
+      item({ defaultUnit: UnitOfMeasure.GRAM, unitSize: 750 }),
+      at(null),
+      'GRAM' as const,
+    ],
+  ])('null for %s', (_name, sizedItem, offered, unit) => {
+    expect(paidOf(sizedItem, offered, unit)).toBeNull();
+  });
+
+  it('null with no offer', () => {
+    expect(paidOf(item({}), null, 'UNIT')).toBeNull();
+  });
+});
+
+describe('wholeQuantityOf (plan 0259, section 2.2)', () => {
+  const pack = { paidFor: 750, whole: true };
+
+  it('leaves a loose product as sent', () => {
+    expect(wholeQuantityOf(1000, { paidFor: 1000, whole: false })).toBe(1000);
+  });
+
+  it('rounds 1000 g of 750 g packs up to 1500', () => {
+    expect(wholeQuantityOf(1000, pack)).toBe(1500);
+  });
+
+  it('keeps 1500 g of 750 g packs at 1500', () => {
+    expect(wholeQuantityOf(1500, pack)).toBe(1500);
+  });
+
+  it('rounds 1 g of 750 g packs up to one pack', () => {
+    expect(wholeQuantityOf(1, pack)).toBe(750);
+  });
+
+  it('leaves the quantity as sent with no paid', () => {
+    expect(wholeQuantityOf(1000, null)).toBe(1000);
+  });
+
+  it('rounds through settleQuantityOf only when the choice says whole', () => {
+    const paid = {
+      priceScopeId: SCOPE,
+      supermarketLocationId: null,
+      pricePaidCents: 139,
+      paidFor: 750,
+      pricePaidCurrency: 'EUR',
+    };
+    expect(settleQuantityOf(1000, { paid, whole: true })).toBe(1500);
+    expect(settleQuantityOf(1000, { paid })).toBe(1000);
+    expect(settleQuantityOf(1000, { paid: null, whole: true })).toBe(1000);
   });
 });
 
@@ -950,6 +1207,7 @@ describe('what a change of product records (plan 0202, section 3)', () => {
         {
           priceScopeId: SCOPE,
           pricePaidCents: 95,
+          paidFor: 1,
           pricePaidCurrency: 'EUR',
           estimated: false,
         },
@@ -957,6 +1215,7 @@ describe('what a change of product records (plan 0202, section 3)', () => {
           priceScopeId: FAR_SCOPE,
           // Rounded to the cent, as a settle is.
           pricePaidCents: 111,
+          paidFor: 1,
           pricePaidCurrency: 'EUR',
           estimated: false,
         },
@@ -1004,6 +1263,7 @@ describe('what a change of product records (plan 0202, section 3)', () => {
       {
         priceScopeId: FAR_SCOPE,
         pricePaidCents: 110,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
         estimated: false,
       },
@@ -1025,6 +1285,7 @@ describe('what a change of product records (plan 0202, section 3)', () => {
           {
             priceScopeId: FAR_SCOPE,
             pricePaidCents: 110,
+            paidFor: 1,
             pricePaidCurrency: 'EUR',
             estimated: false,
           },
@@ -1034,6 +1295,7 @@ describe('what a change of product records (plan 0202, section 3)', () => {
           supermarketLocationId: null,
           supermarketId: null,
           pricePaidCents: 89,
+          paidFor: 1,
           pricePaidCurrency: 'EUR',
           estimated: false,
         },
@@ -1067,6 +1329,7 @@ describe('what a change of product records (plan 0202, section 3)', () => {
         supermarketLocationId: SHOP,
         supermarketId: CHAIN,
         pricePaidCents: 110,
+        paidFor: 1,
         pricePaidCurrency: 'EUR',
         estimated: false,
       });
@@ -1086,6 +1349,7 @@ describe('what a change of product records (plan 0202, section 3)', () => {
           supermarketLocationId: null,
           supermarketId: null,
           pricePaidCents: 95,
+          paidFor: 1,
           pricePaidCurrency: 'EUR',
           estimated: false,
         },

@@ -13,7 +13,7 @@ import {
   type Trip,
   type TripRow,
 } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import { GatewayError } from '../errors';
 import {
   REALTIME_CLIENT,
@@ -56,6 +56,7 @@ export type TripLoadMoreOutcome =
 export class TripStore {
   private readonly _service = inject<TripServiceI>(TRIP_SERVICE);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
+  private readonly _connection = inject(ConnectionState);
 
   private readonly _listId = signal<string | null>(null);
   private readonly _state = signal<TripLoadState>('idle');
@@ -113,6 +114,11 @@ export class TripStore {
     // `0169`). `refetch` reads nothing while no list is open, and rereads the rows
     // that were opened.
     onEdge(this._realtime.reconnects, () => this.refetch());
+
+    // A lost connection that came back is the same catch up (velista `0214`). The
+    // same `refetch` also retries heads that failed, with their skeleton, because it
+    // reads as a load whenever the heads are not loaded.
+    onEdge(this._connection.recoveries, () => this.refetch());
   }
 
   /** One trip's rows in list order, or undefined until they arrive. */

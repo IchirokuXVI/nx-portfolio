@@ -60,3 +60,28 @@ export function canChangeDemand(
   }
   return permissions.has(ListPermission.WRITE);
 }
+
+/**
+ * Whether an edit of a line by this caller sends its approval back to pending
+ * (plan 0283, item 2). The one rule the line edit and the basket's
+ * supermarket choice both read, so the two cannot disagree.
+ *
+ * A rejected line always reopens. An approved line reopens unless its list
+ * approves lines by itself or the caller decides or manages the list. A pending
+ * line has nothing to reopen.
+ */
+export function editReopensApproval(
+  approvalStatus: LineApprovalStatus,
+  autoApproveLines: boolean,
+  permissions: ReadonlySet<ListPermission>
+): boolean {
+  if (approvalStatus === LineApprovalStatus.REJECTED) {
+    return true;
+  }
+  return (
+    approvalStatus === LineApprovalStatus.APPROVED &&
+    !autoApproveLines &&
+    !permissions.has(ListPermission.DECIDE) &&
+    !permissions.has(ListPermission.MANAGE)
+  );
+}

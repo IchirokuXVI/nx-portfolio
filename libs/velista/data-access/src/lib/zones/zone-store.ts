@@ -12,7 +12,7 @@ import {
   type Zone,
   type ZoneRole,
 } from '@portfolio/velista/models';
-import { onEdge } from '@portfolio/velista/platform';
+import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import { Mutations } from '../mutations';
 import {
@@ -105,6 +105,7 @@ export type ZoneWriteOutcome =
 export class ZoneStore {
   private readonly _zones = inject<ZoneServiceI>(ZONE_SERVICE);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
+  private readonly _connection = inject(ConnectionState);
   private readonly _session = inject(SessionStore);
   private readonly _mutations = inject(Mutations);
   private readonly _destroyRef = inject(DestroyRef);
@@ -218,6 +219,25 @@ export class ZoneStore {
     // Rooms come back on a reconnect and the events sent while the socket was down
     // do not (velista `0169`), so what the store holds is read again, quietly.
     onEdge(this._realtime.reconnects, () => void this.refresh());
+
+    // A lost connection that came back is the same catch up (velista `0214`). A read
+    // that failed while it was down is tried again through the method its retry
+    // calls: the listing through `load`, and each failed detail through `loadZone`.
+    // The failures are read before `refresh` runs, so a detail is never read twice.
+    onEdge(this._connection.recoveries, () => {
+      const listingFailed = this._state() === 'failed';
+      const failedDetails = [...this._zoneState()]
+        .filter(([, state]) => state === 'failed')
+        .map(([zoneId]) => zoneId);
+
+      void this.refresh();
+      if (listingFailed) {
+        void this.load();
+      }
+      for (const zoneId of failedDetails) {
+        void this.loadZone(zoneId);
+      }
+    });
   }
 
   /**

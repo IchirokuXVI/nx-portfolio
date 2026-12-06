@@ -18,8 +18,10 @@ import {
   addInTheAisle,
   amountCell,
   amountField,
+  chooseBasketView,
   expectBasketUrl,
   generateBasket,
+  gotButton,
   newVisitor,
   openListsAndAmounts,
   openSettleSheet,
@@ -30,6 +32,7 @@ import {
   sheet,
   signIn,
   stepAmount,
+  undoGotButton,
 } from './support/app';
 
 /**
@@ -128,6 +131,11 @@ test.describe('a registered participant', () => {
       await people.getByRole('button', { name: 'Close', exact: true }).click();
       await expectBasketUrl(dana, basketId);
 
+      // Dana shops in the Compact view (velista `0211`) and Alice in the
+      // Default one, so this case covers the compact row of a member: the press
+      // on the row below, and the crossed out row of step 4.
+      await chooseBasketView(dana, 'Compact');
+
       // What a guest never gets: the lists behind the row on the settle sheet,
       // with the list that asks for the line named (velista `0139`, section 3).
       const dialog = await openSettleSheet(dana, 'Milk');
@@ -166,9 +174,7 @@ test.describe('a registered participant', () => {
         (key) => localStorage.removeItem(key),
         SHOP_ASK_OFF_KEY
       );
-      await row(page, aisleLine)
-        .getByRole('button', { name: `Mark ${aisleLine} as got` })
-        .click();
+      await gotButton(row(page, aisleLine), aisleLine).click();
 
       // The plain picker, or the question once a shop near the device is found.
       await expect(page).toHaveURL(/\/sheet\/shop(\?.*)?$/);
@@ -185,9 +191,7 @@ test.describe('a registered participant', () => {
 
       // The buy waited for the answer, and was written with no shop.
       await expect(
-        row(page, aisleLine).getByRole('button', {
-          name: `${aisleLine} is got. Undo it`,
-        })
+        undoGotButton(row(page, aisleLine), aisleLine)
       ).toBeVisible();
       // Bought, as the backend records it and not only as the row draws it.
       await expect

@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import type { Membership } from '@portfolio/velista/models';
-import { provideVelistaTesting } from '@portfolio/velista/platform';
+import {
+  ConnectionState,
+  provideVelistaTesting,
+} from '@portfolio/velista/platform';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
 import {
@@ -320,6 +323,87 @@ describe('MembershipStore', () => {
       expect(ids(store.membersIn(ZONE))).toEqual(['a', 'b']);
       expect(store.stateOf(ZONE)).toBe('loaded');
       expect(store.errorOf(ZONE)).toBeNull();
+    });
+  });
+
+  describe('a recovered connection (velista 0214)', () => {
+    const reads = (service: ReturnType<typeof setup>['service']) =>
+      service.calls.filter((call) => call.method === 'listMembers');
+
+    async function recover(): Promise<void> {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+      for (let turn = 0; turn < 5; turn += 1) {
+        await Promise.resolve();
+      }
+    }
+
+    it('reads nothing when no zone was asked for', async () => {
+      const { service } = setup();
+      TestBed.tick();
+
+      await recover();
+
+      expect(reads(service)).toEqual([]);
+    });
+
+    it('reads every loaded zone again under its last statuses, keeping the state', async () => {
+      const { store, service } = setup();
+      await store.load(ZONE, ['APPROVED', 'PENDING']);
+      TestBed.tick();
+      const before = reads(service).length;
+
+      await recover();
+
+      expect(reads(service).slice(before)).toEqual([
+        {
+          method: 'listMembers',
+          zoneId: ZONE,
+          statuses: ['APPROVED', 'PENDING'],
+        },
+      ]);
+      expect(ids(store.membersIn(ZONE))).toEqual(['a', 'b']);
+      expect(store.stateOf(ZONE)).toBe('loaded');
+    });
+
+    it('loads again a zone whose first read failed, under the statuses it asked for', async () => {
+      const { store, service } = setup();
+      const served = service.listMembers;
+      service.listMembers = async () => {
+        throw new Error('offline');
+      };
+      await expect(store.load(ZONE, ['APPROVED', 'PENDING'])).rejects.toThrow(
+        'offline'
+      );
+      service.listMembers = served;
+      TestBed.tick();
+
+      await recover();
+
+      expect(reads(service)).toEqual([
+        {
+          method: 'listMembers',
+          zoneId: ZONE,
+          statuses: ['APPROVED', 'PENDING'],
+        },
+      ]);
+      expect(ids(store.membersIn(ZONE))).toEqual(['a', 'b']);
+      expect(store.stateOf(ZONE)).toBe('loaded');
+    });
+
+    it('swallows a retry that fails again, leaving the zone failed', async () => {
+      const { store, service } = setup();
+      service.listMembers = async () => {
+        throw new Error('offline');
+      };
+      await expect(store.load(ZONE)).rejects.toThrow('offline');
+      TestBed.tick();
+
+      await recover();
+
+      expect(store.stateOf(ZONE)).toBe('failed');
     });
   });
 });

@@ -36,6 +36,7 @@ import {
   type UserUsernameView,
 } from '@portfolio/luna-shopper/contracts';
 import { UuidParam } from '@portfolio/luna-shopper/platform';
+import { requireCallerOrAnonymous } from '../auth/anonymous-caller';
 import { AuthUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard, OptionalJwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { CurrentUser } from '../auth/jwt.strategy';
@@ -333,7 +334,8 @@ export class ShareLinkController {
    * Join, as a guest or as yourself.
    *
    * `OptionalJwtAuthGuard` is what makes both work on one route: no token is the
-   * ordinary case and mints a guest, and a token that is present but bad is a 401
+   * ordinary case and mints a guest when the body carries `anonymous: true`
+   * (velista plan 0213), and a token that is present but bad is a 401
    * rather than a quiet fall through to the guest path, which would turn an
    * expired session into a second identity on somebody's basket.
    *
@@ -346,13 +348,19 @@ export class ShareLinkController {
   @ApiComposedResponse(BASKET_SHARING_SCHEMA_IDS.joinResult, {
     status: HttpStatus.CREATED,
   })
-  @ApiProblemResponses({ body: true, participant: true, notFound: true })
+  @ApiProblemResponses({
+    auth: true,
+    body: true,
+    participant: true,
+    notFound: true,
+  })
   async join(
     @Param('secret') secret: string,
     @Body() dto: JoinBasketDto,
     @AuthUser() user: CurrentUser | undefined,
     @Headers('user-agent') userAgent?: string
   ): Promise<BasketJoinResult> {
+    requireCallerOrAnonymous(user, dto.anonymous);
     const req: JoinBasketRequest = {
       secret,
       displayName: dto.displayName,

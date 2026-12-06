@@ -411,18 +411,20 @@ export class RealtimeSocket implements RealtimeClientI {
     const generation = this._generation;
 
     try {
-      const token = await this._tokens.ensureFreshToken();
+      const fresh = await this._tokens.freshToken();
       if (generation !== this._generation) {
         return;
       }
 
-      if (token === null) {
-        // No token to offer. Counted like a rejection rather than retried freely:
-        // connecting without one is a guaranteed drop, so an uncounted retry here is
-        // the same forever-loop R2 exists to prevent, just one step earlier.
+      if (fresh.state !== 'token') {
+        // No token to offer, whichever of the three reasons it is (velista `0213`).
+        // Counted like a rejection rather than retried freely: connecting without one
+        // is a guaranteed drop, so an uncounted retry here is the same forever-loop R2
+        // exists to prevent, just one step earlier.
         this._onAttemptFailed();
         return;
       }
+      const token = fresh.accessToken;
 
       const socket = this._factory(this._urls.realtime('/'), {
         auth: { token },

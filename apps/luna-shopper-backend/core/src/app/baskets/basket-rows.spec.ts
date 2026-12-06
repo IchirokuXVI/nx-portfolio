@@ -32,6 +32,8 @@ import {
   type BasketFacts,
   type BasketSettlementFact,
   type BasketSkipFact,
+  type EntryContext,
+  type EntryReader,
 } from './basket-rows';
 import { NO_PICKS, type BasketPicks } from './line-dedup';
 
@@ -68,6 +70,7 @@ function entry(over: Partial<BasketEntry> = {}): BasketEntry {
     version: 1,
     itemSetHash: null,
     favoriteItemId: null,
+    preferredSupermarketId: null,
     approvalStatus: LineApprovalStatus.APPROVED,
     // Distinct and increasing, so `(createdAt, id)` has one answer.
     createdAt: new Date(2026, 0, 1, 0, 0, seq),
@@ -642,6 +645,45 @@ describe('demandEditable is the owner’s answer (plan 0131)', () => {
     const entries = toRowView(group, context).entries;
     expect(entries[0].demandEditable).toBe(false);
     expect(entries[1].demandEditable).toBe(true);
+  });
+});
+
+describe('the comments of an entry are the reader’s (plan 0281)', () => {
+  const served = entry({ content: 'Milk', listId: 'list-a' });
+  const readOnly = entry({ content: 'Milk', listId: 'list-b' });
+  const hidden = entry({ content: 'Milk', listId: 'list-c' });
+  const group = groupEntries([served, readOnly, hidden])[0];
+
+  it('counts a readable line, names a list read and not written apart', () => {
+    const entries = toRowView(group, {
+      ...OPEN_CONTEXT,
+      servedListIds: new Set(['list-a']),
+      reader: {
+        readableListIds: new Set(['list-a', 'list-b']),
+        commentCounts: new Map([[readOnly.lineId, 3]]),
+      },
+    }).entries;
+
+    // Served: its list in `listId`, and a line with no comment reads 0.
+    expect(entries[0]).toMatchObject({ listId: 'list-a', commentCount: 0 });
+    expect(entries[0]).not.toHaveProperty('commentListId');
+    // Read, not written: `commentListId` and never `listId`.
+    expect(entries[1]).toMatchObject({
+      commentListId: 'list-b',
+      commentCount: 3,
+    });
+    expect(entries[1]).not.toHaveProperty('listId');
+    // Not readable: null, and neither list field.
+    expect(entries[2].commentCount).toBeNull();
+    expect(entries[2]).not.toHaveProperty('listId');
+    expect(entries[2]).not.toHaveProperty('commentListId');
+  });
+
+  it('a read with no reader counts nothing', () => {
+    for (const view of toRowView(group, OPEN_CONTEXT).entries) {
+      expect(view.commentCount).toBeNull();
+      expect(view).not.toHaveProperty('commentListId');
+    }
   });
 });
 
@@ -1325,6 +1367,123 @@ describe('what a patch and an entry both state (plan 0204)', () => {
       canWrite: true,
       demandEditable: true,
       listId: only.listId,
+      // A read with no reader counts no comments (plan 0281).
+      commentCount: null,
+      // Every reader is told the chain, and a read with no reader may choose
+      // none (plan 0283).
+      preferredSupermarketId: null,
+      canChooseSupermarket: false,
+    });
+  });
+
+  describe('the supermarket of an entry (plan 0283)', () => {
+    const reader = (
+      granted: ListPermission[],
+      overrides: Partial<EntryReader> = {}
+    ): EntryReader => ({
+      readableListIds: new Set(['list-a']),
+      commentCounts: new Map(),
+      permissions: new Map([['list-a', new Set(granted)]]),
+      autoApproveListIds: new Set(),
+      open: true,
+      ...overrides,
+    });
+    const served = (entryReader: EntryReader | undefined): EntryContext => ({
+      ...OPEN_CONTEXT,
+      servedListIds: new Set(['list-a']),
+      reader: entryReader,
+    });
+    const line = (approvalStatus: LineApprovalStatus) =>
+      entry({
+        listId: 'list-a',
+        approvalStatus,
+        preferredSupermarketId: 'chain-1',
+      });
+
+    it('tells every reader the chain, a guest included', () => {
+      const view = toEntryView(line(LineApprovalStatus.APPROVED), {
+        ...OPEN_CONTEXT,
+        servedListIds: new Set<string>(),
+      });
+
+      expect(view.preferredSupermarketId).toBe('chain-1');
+      expect(view.canChooseSupermarket).toBe(false);
+    });
+
+    it('lets a writer choose on a pending line', () => {
+      const view = toEntryView(
+        line(LineApprovalStatus.PENDING),
+        served(reader([ListPermission.READ, ListPermission.WRITE]))
+      );
+
+      expect(view.canChooseSupermarket).toBe(true);
+    });
+
+    it('refuses a plain writer an approved line, where an edit reopens it', () => {
+      const view = toEntryView(
+        line(LineApprovalStatus.APPROVED),
+        served(reader([ListPermission.READ, ListPermission.WRITE]))
+      );
+
+      expect(view.canChooseSupermarket).toBe(false);
+    });
+
+    it('lets a writer choose on an approved line of a list that approves by itself', () => {
+      const view = toEntryView(
+        line(LineApprovalStatus.APPROVED),
+        served(
+          reader([ListPermission.READ, ListPermission.WRITE], {
+            autoApproveListIds: new Set(['list-a']),
+          })
+        )
+      );
+
+      expect(view.canChooseSupermarket).toBe(true);
+    });
+
+    it('lets a decider or a manager choose on an approved line', () => {
+      for (const extra of [ListPermission.DECIDE, ListPermission.MANAGE]) {
+        const view = toEntryView(
+          line(LineApprovalStatus.APPROVED),
+          served(reader([ListPermission.READ, ListPermission.WRITE, extra]))
+        );
+
+        expect(view.canChooseSupermarket).toBe(true);
+      }
+    });
+
+    it('never offers a choice on a rejected line', () => {
+      const view = toEntryView(
+        line(LineApprovalStatus.REJECTED),
+        served(
+          reader(
+            [ListPermission.READ, ListPermission.WRITE, ListPermission.MANAGE],
+            { autoApproveListIds: new Set(['list-a']) }
+          )
+        )
+      );
+
+      expect(view.canChooseSupermarket).toBe(false);
+    });
+
+    it('offers no choice on a basket that is not open', () => {
+      const view = toEntryView(
+        line(LineApprovalStatus.PENDING),
+        served(
+          reader([ListPermission.READ, ListPermission.WRITE], { open: false })
+        )
+      );
+
+      expect(view.canChooseSupermarket).toBe(false);
+    });
+
+    it('offers no choice on a list that is not served', () => {
+      const view = toEntryView(line(LineApprovalStatus.PENDING), {
+        ...served(reader([ListPermission.READ, ListPermission.WRITE])),
+        servedListIds: new Set<string>(),
+      });
+
+      expect(view.canChooseSupermarket).toBe(false);
     });
   });
 

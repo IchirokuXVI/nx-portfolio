@@ -332,3 +332,27 @@ function maxOf(error: unknown): number | null {
 export function correlationIdOf(error: unknown): string | null {
   return error instanceof GatewayError ? error.correlationId : null;
 }
+
+/**
+ * The sentence for a comment read or write that failed on a row's comments sheet
+ * (velista `0212`), in the list's copy, since a comment is the same act there.
+ *
+ * Its own small switch rather than `listErrorKey`, which `@portfolio/velista/feature-lists`
+ * does export: reaching it would put an edge from this feature library to another,
+ * which this library never takes, for the reason {@link correlationIdOf} gives.
+ */
+export function rowCommentErrorKey(error: unknown): string {
+  if (!(error instanceof GatewayError)) {
+    return 'list.error.failed';
+  }
+  switch (error.code) {
+    case 'not_found':
+      return 'list.error.notAvailable';
+    case 'forbidden':
+      return 'list.error.readOnly';
+    case 'rate_limited':
+      return 'list.error.tooFast';
+    default:
+      return 'list.error.failed';
+  }
+}

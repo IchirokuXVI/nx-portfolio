@@ -133,25 +133,48 @@ describe('BasketApi.join', () => {
     // The whole of the fix: the guard needs this header to attach the account
     // rather than mint a stranger.
     expect(req.request.headers.get('Authorization')).toBe(`Bearer ${account}`);
+    // Velista `0213`: the property is left out, never sent false.
+    expect(req.request.body).toEqual({});
     req.flush(REGISTERED_ANSWER);
 
     const session = await done;
     expect(session.participantId).toBe('p-dana');
   });
 
-  it('carries no bearer when there is no session to send', async () => {
+  it('carries no bearer when there is no session to send, and says so', async () => {
     // A visitor on a link, which is the other half of one route: the interceptor
-    // attaches a token only when the store holds one, so the same call sends
-    // nothing and the server mints the guest it always did.
+    // attaches a token only when the store holds one, so the same call sends no
+    // token, and the body asks for a stranger's answer (velista `0213`, section
+    // 2.6). The server mints the guest it always did.
     const done = api.join(SECRET, 'Sam');
     const req = httpMock.expectOne(`${GATEWAY}/v1/share-links/${SECRET}/join`);
 
     expect(req.request.headers.has('Authorization')).toBe(false);
-    expect(req.request.body).toEqual({ displayName: 'Sam' });
+    expect(req.request.body).toEqual({ displayName: 'Sam', anonymous: true });
     req.flush(GUEST_ANSWER);
 
     const session = await done;
     expect(session.participantId).toBe('p-guest-9');
+  });
+
+  it('leaves the property out for a signed in person who gives a name', async () => {
+    tokens.set(pair(accountToken()));
+
+    const done = api.join(SECRET, 'Dana');
+    const req = httpMock.expectOne(`${GATEWAY}/v1/share-links/${SECRET}/join`);
+
+    expect(req.request.body).toEqual({ displayName: 'Dana' });
+    req.flush(REGISTERED_ANSWER);
+    await done;
+  });
+
+  it('sends a stranger with no name only the property', async () => {
+    const done = api.join(SECRET);
+    const req = httpMock.expectOne(`${GATEWAY}/v1/share-links/${SECRET}/join`);
+
+    expect(req.request.body).toEqual({ anonymous: true });
+    req.flush(GUEST_ANSWER);
+    await done;
   });
 
   it('stores the session either way, null secret and all', async () => {
@@ -352,6 +375,60 @@ describe('BasketApi, the writes on a row', () => {
     expect(req.request.params.get('lineIds')).toBe('zl-1,zl-2');
     req.flush(ANSWER);
     await done;
+  });
+
+  it('sends bought with a skip over a buy, whoever made it (backend 0282)', async () => {
+    const done = api.skip(BASKET, TARGET, 3);
+    const req = httpMock.expectOne(skipUrl);
+
+    expect(req.request.body).toEqual({ lineIds: ['zl-1', 'zl-2'], bought: 3 });
+    req.flush(ANSWER);
+    await done;
+  });
+
+  it('sends bought on a close and never on a buy (backend 0282)', async () => {
+    const close = api.settle(BASKET, TARGET, {
+      outcome: 'NOT_AVAILABLE',
+      from: 0,
+      bought: 2,
+      unit: 'UNIT',
+    });
+    const closeReq = httpMock.expectOne(`${rowUrl}/settle`);
+    expect(closeReq.request.body).toMatchObject({ bought: 2 });
+    closeReq.flush(ANSWER);
+    await close;
+
+    const buy = api.settle(BASKET, TARGET, {
+      outcome: 'BOUGHT',
+      quantity: 1,
+      from: 1,
+      bought: 2,
+      unit: 'UNIT',
+    });
+    const buyReq = httpMock.expectOne(`${rowUrl}/settle`);
+    expect(buyReq.request.body).not.toHaveProperty('bought');
+    buyReq.flush(ANSWER);
+    await buy;
+  });
+
+  it('puts a chain on the row’s supermarket route, and clears it with DELETE (backend 0283)', async () => {
+    const url = `${rowUrl}/supermarket`;
+    const set = api.setRowSupermarket(BASKET, TARGET, 'chain-1');
+    const setReq = httpMock.expectOne(url);
+    expect(setReq.request.method).toBe('PUT');
+    expect(setReq.request.body).toEqual({
+      lineIds: ['zl-1', 'zl-2'],
+      supermarketId: 'chain-1',
+    });
+    setReq.flush(ANSWER);
+    await set;
+
+    const clear = api.setRowSupermarket(BASKET, TARGET, null);
+    const clearReq = httpMock.expectOne((candidate) => candidate.url === url);
+    expect(clearReq.request.method).toBe('DELETE');
+    expect(clearReq.request.params.get('lineIds')).toBe('zl-1,zl-2');
+    clearReq.flush(ANSWER);
+    await clear;
   });
 
   it('posts a demand under its own line, with lineId, quantity and from', async () => {

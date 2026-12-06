@@ -42,9 +42,9 @@ import {
   type BasketShareLink,
   type CatalogSuggestion,
 } from '@portfolio/velista/models';
-import { AppResumed } from '@portfolio/velista/platform';
+import { AppResumed, ConnectionState } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
-import { endedReasonOf, GatewayError, hasResponse } from '../errors';
+import { GatewayError, hasResponse } from '../errors';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -163,6 +163,9 @@ export class BasketStore {
   /** The app coming back, which is one of the two edges that read again. */
   private readonly _resumed = inject(AppResumed);
 
+  /** The connection coming back after a request got no answer (velista `0214`). */
+  private readonly _connection = inject(ConnectionState);
+
   /** The products chosen for this trip on this device (velista `0140`). */
   private readonly _choices = inject(HeldProductChoices);
 
@@ -185,6 +188,7 @@ export class BasketStore {
   private readonly _handedOver = signal<{
     readonly text: string;
     readonly seq: number;
+    readonly notice?: { readonly rowKey: string; readonly key: string };
   } | null>(null);
   private _handedOverSeq = 0;
 
@@ -242,6 +246,11 @@ export class BasketStore {
    */
   private _actedOnReconnects = 0;
   private _actedOnResumes = 0;
+  /**
+   * Seeded with the current count rather than zero: `ConnectionState` is app wide, so
+   * a recovery before this basket page was opened is not one it has to read again for.
+   */
+  private _actedOnRecoveries = untracked(() => this._connection.recoveries());
 
   /**
    * How many times this store has changed the basket by any path other than a
@@ -333,8 +342,8 @@ export class BasketStore {
       }
     });
 
-    // The two edges, in one effect, compared against what it last acted on
-    // (velista `0090`, section 7.1).
+    // The three edges, in one effect, compared against what it last acted on
+    // (velista `0090`, section 7.1, and `0214` for the connection coming back).
     //
     // An `effect` and not `toObservable`: `@angular/core/rxjs-interop` is a
     // secondary entry point module federation does not dedupe, and a service
@@ -342,22 +351,37 @@ export class BasketStore {
     // graph. `effect` is core.
     //
     // The route injector is never destroyed by the router, so this outlives the
-    // page. It does nothing while `_id` is null, which {@link leave} guarantees,
-    // so a basket nobody is looking at is never read again.
+    // page. It does nothing while `_id` is null and no `live` address is held,
+    // which {@link leave} guarantees, so a basket nobody is looking at is never read
+    // again. A null `_id` under `live` is a failed {@link openLive}, and that one
+    // reads again: it is the read its Try again makes (velista `0214`, target 5).
     effect(() => {
       const reconnects = this._socket.reconnects();
       const resumes = this._resumed.resumes();
+      const recoveries = this._connection.recoveries();
       untracked(() => {
+        const resumed = resumes !== this._actedOnResumes;
+        const recovered = recoveries !== this._actedOnRecoveries;
         const moved =
-          reconnects !== this._actedOnReconnects ||
-          resumes !== this._actedOnResumes;
+          reconnects !== this._actedOnReconnects || resumed || recovered;
         this._actedOnReconnects = reconnects;
         this._actedOnResumes = resumes;
-        // Both counters start at zero and this effect runs once on creation, so
-        // the first run moves nothing and reads nothing.
-        if (moved && this._id !== null) {
-          void this.refresh();
+        this._actedOnRecoveries = recoveries;
+        // The first run finds nothing moved for a counter that has not risen since
+        // this store was made, and reads nothing.
+        if (!moved || (this._id === null && this._address() !== 'live')) {
+          return;
         }
+        // The socket first, so a failure latch that gave up while the network was
+        // gone or the phone was asleep is armed again before the read (velista
+        // `0214`, target 4, and `0213`). Unconditional: the plain retry is a no op
+        // on a healthy socket. It never moves `revoked`: only the server's answer
+        // about this participant does, and the read below is the one that can clear
+        // it. Its own reconnect needs none: a socket that came back is not latched.
+        if (resumed || recovered) {
+          this._socket.retry();
+        }
+        void this.refresh();
       });
     });
 
@@ -763,9 +787,22 @@ export class BasketStore {
    */
   readonly handedOver = this._handedOver.asReadonly();
 
-  /** Hand one sentence to the page. See {@link handedOver}. */
-  handOver(text: string): void {
-    this._handedOver.set({ text, seq: (this._handedOverSeq += 1) });
+  /**
+   * Hand one sentence to the page. See {@link handedOver}.
+   *
+   * @param notice The row and the copy key of the notice the page draws under
+   *   that row as well, when the sentence is about one row (velista `0211`,
+   *   target state 9). The sentence is still said in the page's live region.
+   */
+  handOver(
+    text: string,
+    notice?: { readonly rowKey: string; readonly key: string }
+  ): void {
+    this._handedOver.set({
+      text,
+      seq: (this._handedOverSeq += 1),
+      ...(notice === undefined ? {} : { notice }),
+    });
   }
 
   /**
@@ -1056,6 +1093,9 @@ export class BasketStore {
       this._landed += 1;
       this._state.set('ready');
       this._error.set(null);
+      // A participant read that succeeds contradicts a latch that says this
+      // reader is off the basket, or that the room cannot be reached.
+      this._retryLatchedSocket();
 
       if (again && this._queued === 'none') {
         this._queued = 'rows';
@@ -1292,9 +1332,11 @@ export class BasketStore {
    * settle's is, so whether the row came back `SKIPPED` or `WANTED` with a note
    * is the server's answer rather than this side's arithmetic.
    */
-  async skip(rowKey: string): Promise<BasketRowResult | null> {
+  async skip(rowKey: string, bought?: number): Promise<BasketRowResult | null> {
+    // `bought` is not today over a buy, whoever made it (backend `0282`): the
+    // units they saw bought, which the server checks as it checks a `from`.
     return this._rowWrite(rowKey, (id, target) =>
-      this._service.skip(id, target)
+      this._service.skip(id, target, bought)
     );
   }
 
@@ -1303,6 +1345,59 @@ export class BasketStore {
     return this._rowWrite(rowKey, (id, target) =>
       this._service.unskip(id, target)
     );
+  }
+
+  /**
+   * Make one chain the preferred supermarket of every line of a row, or clear it
+   * with null (backend `0283`; velista `0211`).
+   *
+   * Every line of the row, also when the row is drawn under one list's heading:
+   * the choice is the row's. The answer carries the new preference, which a
+   * patch does not, so it is folded whole and the rows are read after it.
+   *
+   * @param lineIds The lines to write, by default every line of the row. Undo
+   *   names the lines the choice was made on, which can differ from the row's
+   *   lines by then.
+   */
+  async chooseRowSupermarket(
+    rowKey: string,
+    supermarketId: string | null,
+    lineIds?: readonly string[]
+  ): Promise<BasketRowResult | null> {
+    const whole = this.targetOf(rowKey);
+    if (whole === null) {
+      return null;
+    }
+    const target =
+      lineIds === undefined ? whole : this._narrowed(whole, lineIds);
+    return this._write(whole.rowKey, async (id) => {
+      const result = await this._service.setRowSupermarket(
+        id,
+        target,
+        supermarketId
+      );
+      // Not patchable: a patch carries no preference.
+      this._fold(result, target.lineIds, false);
+      return result;
+    });
+  }
+
+  /**
+   * A row's target cut to the named lines that are still on it. The key stays
+   * one of the lines, as every row write needs.
+   */
+  private _narrowed(
+    target: BasketRowTarget,
+    lineIds: readonly string[]
+  ): BasketRowTarget {
+    const kept = target.lineIds.filter((lineId) => lineIds.includes(lineId));
+    if (kept.length === 0) {
+      return target;
+    }
+    return {
+      rowKey: kept.includes(target.rowKey) ? target.rowKey : kept[0],
+      lineIds: kept,
+    };
   }
 
   /**
@@ -1885,7 +1980,11 @@ export class BasketStore {
       error instanceof GatewayError &&
       (error.code === 'stale_quantity' ||
         error.code === 'basket_finished' ||
-        error.code === 'basket_shop_locked')
+        error.code === 'basket_shop_locked' ||
+        // A line's approval moved under a choice of chain (backend `0283`): the
+        // row as drawn is not the row any more, for the same reason as a stale
+        // number.
+        error.code === 'basket_row_supermarket_locked')
     ) {
       await this.refresh();
       this._error.set(error);
@@ -1997,6 +2096,21 @@ export class BasketStore {
     }
   }
 
+  /**
+   * After a basket read that succeeds, ask a latched socket to try again, only while
+   * it is `degraded` or `revoked` (velista `0213`, section 2.5).
+   *
+   * The one place that clears `revoked`: a participant read that succeeds is the
+   * server's answer about this participant, and it contradicts a latch that says
+   * they are off the basket. A resume or a recovery only re-arms the failure latch
+   * (velista `0214`, section 8.3).
+   */
+  private _retryLatchedSocket(): void {
+    if (this._socket.degraded() || this._socket.revoked()) {
+      this._socket.retryAfterRead();
+    }
+  }
+
   /** Forget every read and marks read that was waiting. One that is out lands. */
   private _cancelReads(): void {
     this._eventReads.cancel();
@@ -2010,11 +2124,23 @@ export class BasketStore {
   /**
    * Turn a failed participant request into a state the screen has a treatment for.
    *
-   * A 401 here means one thing: the credential this browser holds no longer names
-   * a live participant, because it was revoked, or the link that minted it was
-   * revoked with the cascade ticked. The stored secret is replaced by an ended
-   * marker at the same moment, so the person is told what happened, on this load
-   * and the next, rather than shown a basket that refuses every tap.
+   * A 401 on a basket by id is read by **what its body says** (velista `0213`,
+   * section 2.4), in this order:
+   *
+   * 1. `participant_expired`: the visit ran out, and the screen says so.
+   * 2. `not_a_participant`: the credential this browser holds no longer names a live
+   *    participant, because it was revoked, or the link that minted it was revoked
+   *    with the cascade ticked. A held record is replaced by an ended marker at the
+   *    same moment, so the person is told what happened, on this load and the next,
+   *    rather than shown a basket that refuses every tap.
+   * 3. Any other 401 from somebody with no session and no stored secret: they are
+   *    asked to sign in.
+   * 4. Any other 401: the request failed, and nothing is concluded from it.
+   *
+   * No reading concludes "removed" from a 401 that did not say so. A held record
+   * proves nothing for an owner or a registered participant, because
+   * `refreshSocketToken` writes one for every reader, and a 401 that names no code is
+   * what a signed in owner got back when her request went out with no credential.
    */
   private _fail(basketId: string | null, error: unknown): void {
     this._error.set(error);
@@ -2022,54 +2148,71 @@ export class BasketStore {
     // A null id is the read of the caller's **own** basket, which is account
     // authenticated and holds no participant session: a 401 there is a session
     // that has ended, which the interceptor already answers for the whole app,
-    // and neither of the two readings below is about this reader.
+    // and none of the readings below is about this reader.
     if (
       basketId !== null &&
       hasResponse(error) &&
       (error as { status: number }).status === 401
     ) {
-      // The readings of one status, told apart by what this browser was holding
-      // and by whether the reader is signed in, all read before anything is
-      // dropped (velista `0154`). A credential that has stopped working was
-      // **revoked**, and the person should be told so. A marker left by an
-      // earlier refusal says the same after a reload. With neither, a signed out
-      // reader is asked to sign in, and a signed in one is told the list is not
-      // theirs.
+      // All read before anything is dropped (velista `0154`).
       const held = this._sessions.read(basketId);
-      const endedBefore = this._sessions.ended(basketId);
+      const code = error instanceof GatewayError ? error.code : null;
+
+      if (code === 'participant_expired' || code === 'not_a_participant') {
+        if (held === null && this._state() === 'revoked') {
+          // The credential is gone because an earlier refusal of this basket just
+          // dropped it, not because this is a stranger. A revoked guest's tap and
+          // the read their own removal's event asked for both come back 401, in
+          // either order, and the second must not turn "You are no longer on this
+          // list" into the join screen's "This link is no longer accepting people".
+          return;
+        }
+
+        if (code === 'participant_expired') {
+          // A visit that ran out names itself, credential or not (backend `0140`,
+          // section 8).
+          if (held !== null) {
+            this._sessions.end(basketId, 'EXPIRED');
+          }
+          this._accessEnded.set('EXPIRED');
+          this._state.set('revoked');
+          return;
+        }
+
+        if (held !== null) {
+          this._sessions.end(basketId, 'REMOVED');
+          this._accessEnded.set('REMOVED');
+          this._state.set('revoked');
+          return;
+        }
+
+        // A marker left by an earlier refusal says the same after a reload. Read
+        // under this code only: an old marker must not turn an unrelated 401 into
+        // "removed".
+        const endedBefore = this._sessions.ended(basketId);
+        if (endedBefore !== null) {
+          this._accessEnded.set(endedBefore);
+          this._state.set('revoked');
+          return;
+        }
+
+        const signedIn = this._account?.isAuthenticated() ?? false;
+        this._state.set(signedIn ? 'notYours' : 'needsSignIn');
+        return;
+      }
+
+      // A 401 that names no ending, from somebody who holds nothing to present:
+      // signing in is the answer.
       const signedIn = this._account?.isAuthenticated() ?? false;
-      if (held === null && this._state() === 'revoked') {
-        // The credential is gone because an earlier refusal of this basket just
-        // dropped it, not because this is a stranger. A revoked guest's tap and the
-        // read their own removal's event asked for both come back 401, in either
-        // order, and the second must not turn "You are no longer on this list"
-        // into the join screen's "This link is no longer accepting people".
+      if (!signedIn && (held === null || held.secret === null)) {
+        this._state.set('needsSignIn');
         return;
       }
-      if (held !== null) {
-        // Which of the two endings it was, from the code the server put on the
-        // refusal (backend `0140`, section 8). Anything else, including a 401
-        // with no readable body, falls back to the reason that draws the
-        // ordinary sentence.
-        const reason = endedReasonOf(error);
-        this._sessions.end(basketId, reason);
-        this._accessEnded.set(reason);
-        this._state.set('revoked');
-        return;
-      }
-      if (endedBefore !== null) {
-        this._accessEnded.set(endedBefore);
-        this._state.set('revoked');
-        return;
-      }
-      if (endedReasonOf(error) === 'EXPIRED') {
-        // A visit that ran out names itself, credential or not.
-        this._accessEnded.set('EXPIRED');
-        this._state.set('revoked');
-        return;
-      }
-      this._state.set(signedIn ? 'notYours' : 'needsSignIn');
-      return;
+
+      // Any other 401 is a request that failed. After velista `0213` the gateway of
+      // today does not answer one here, and it stays so that a 401 with no name can
+      // never draw the removed card again: the last line decides as for any other
+      // failure.
     }
 
     // Anything else is a network or a server problem, and the basket that is

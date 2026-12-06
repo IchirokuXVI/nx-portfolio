@@ -8,9 +8,12 @@ import type {
 } from '@portfolio/velista/models';
 import {
   basketRowName,
+  buyerCaption,
+  buyerLine,
   crossedOutNoteKey,
   listPickerRows,
   listsCaption,
+  listsSentence,
   participantInitials,
   participantName,
   quantityCaption,
@@ -457,6 +460,120 @@ describe('quantityCaption', () => {
   });
 
   /**
+   * Velista `0184`, criterion 5: a row bought above its ask says what of it was
+   * the extra. `asked` counts only what met the ask (backend `0274`), so two
+   * 750 g packs on a line that asked a kilo read "1,5 kg of 1 kg · 500 g more".
+   */
+  describe('a row bought above its ask (velista 0184)', () => {
+    it('says the extra beside what was got of what was asked', () => {
+      expect(
+        quantityCaption(
+          row({
+            unit: 'GRAM',
+            state: 'DONE',
+            bought: 1500,
+            left: 0,
+            asked: 1000,
+            entries: [
+              entry('l-1', {
+                unit: 'GRAM',
+                bought: 1500,
+                left: 0,
+                asked: 1000,
+              }),
+            ],
+          }),
+          translator,
+          'es'
+        )
+      ).toBe(
+        'basket.row.boughtOfOver:{"bought":"1,5 kg","asked":"1 kg","over":"500 g"}'
+      );
+    });
+
+    it('says a count bought above its ask the same way', () => {
+      expect(
+        quantityCaption(
+          row({
+            state: 'DONE',
+            bought: 4,
+            left: 0,
+            asked: 3,
+            entries: [entry('l-1', { bought: 4, left: 0, asked: 3 })],
+          }),
+          translator,
+          'en'
+        )
+      ).toBe('basket.row.boughtOfOver:{"bought":4,"asked":3,"over":1}');
+    });
+
+    it('sums the extra per list, so a list that still asks cancels nothing', () => {
+      expect(
+        quantityCaption(
+          row({
+            unit: 'GRAM',
+            state: 'PARTLY',
+            bought: 1500,
+            left: 750,
+            asked: 1750,
+            entries: [
+              entry('l-1', {
+                unit: 'GRAM',
+                bought: 1500,
+                left: 0,
+                asked: 1000,
+              }),
+              entry('l-2', { unit: 'GRAM', bought: 0, left: 750, asked: 750 }),
+            ],
+          }),
+          translator,
+          'es'
+        )
+      ).toContain('"over":"500 g"');
+    });
+
+    it('is unchanged with nothing over', () => {
+      expect(
+        quantityCaption(
+          row({
+            unit: 'GRAM',
+            state: 'DONE',
+            bought: 1000,
+            left: 0,
+            asked: 1000,
+            entries: [
+              entry('l-1', {
+                unit: 'GRAM',
+                bought: 1000,
+                left: 0,
+                asked: 1000,
+              }),
+            ],
+          }),
+          translator,
+          'es'
+        )
+      ).toBe('basket.row.boughtOf:{"bought":"1 kg","asked":"1 kg"}');
+    });
+
+    it('reads an entry handed alone by its own numbers', () => {
+      expect(
+        quantityCaption(
+          entry('l-1', {
+            unit: 'GRAM',
+            state: 'DONE',
+            bought: 1500,
+            left: 0,
+            asked: 1000,
+          }),
+          translator,
+          'es'
+        )
+      ).toContain('basket.row.boughtOfOver');
+    });
+  });
+
+  /**
    * Velista `0182`, criterion 5: a weight draws its amount always, at one gram as
    * at a kilo, because "1 kg" is the fact and "×1" was the noise.
    */
@@ -832,6 +949,525 @@ describe('a row bought outside this shopping list (velista 0142)', () => {
   it('keeps "No longer on the list" for a REMOVED row', () => {
     expect(crossedOutNoteKey({ state: 'REMOVED', note: null })).toBe(
       'basket.line.removed'
+    );
+  });
+});
+
+/**
+ * The default row's second line names a buyer only from a `BOUGHT` act (velista
+ * `0211`, target state 4): an entry carries its newest act alone.
+ */
+describe('buyerCaption', () => {
+  const alice = person({ id: 'p-alice', kind: 'MEMBER', displayName: 'Alice' });
+  const dana = person({ id: 'p-dana', kind: 'MEMBER', displayName: 'Dana' });
+  const people = new Map([
+    [alice.id, alice],
+    [dana.id, dana],
+  ]);
+  const act = (participantId: string, outcome: string) => ({
+    participantId,
+    outcome,
+    at: '2026-12-01T10:00:00Z',
+  });
+
+  it('names nobody after somebody else skipped a row another person bought part of', () => {
+    const skipped = row({
+      state: 'SKIPPED',
+      bought: 1,
+      left: 2,
+      touchedBy: dana.id,
+      entries: [
+        entry('list-a', {
+          state: 'SKIPPED',
+          bought: 1,
+          left: 2,
+          act: act(dana.id, 'SKIPPED'),
+        }),
+      ],
+    });
+
+    const said = buyerCaption(skipped, people, translator, 'en', null);
+    expect(said).toBe(
+      'basket.defaultRow.gotCountOf:{"count":1,"bought":"1","asked":"3"}'
+    );
+    expect(said).not.toContain('Dana');
+  });
+
+  it('names the buyer when every entry holding a buy has a BOUGHT act by them', () => {
+    const partly = row({
+      state: 'PARTLY',
+      bought: 1,
+      left: 2,
+      touchedBy: alice.id,
+      entries: [
+        entry('list-a', {
+          state: 'PARTLY',
+          bought: 1,
+          left: 2,
+          act: act(alice.id, 'BOUGHT'),
+        }),
+      ],
+    });
+
+    expect(buyerCaption(partly, people, translator, 'en', null)).toBe(
+      'basket.defaultRow.gotSomeOf:{"name":"Alice","bought":"1","asked":"3"}'
+    );
+  });
+
+  it('names nobody when two people bought, or one entry holding a buy has another act', () => {
+    const two = row({
+      state: 'PARTLY',
+      bought: 2,
+      left: 4,
+      asked: 6,
+      entries: [
+        entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
+        entry('list-b', { bought: 1, act: act(dana.id, 'BOUGHT') }),
+      ],
+    });
+    const mixed = row({
+      state: 'PARTLY',
+      bought: 2,
+      left: 4,
+      asked: 6,
+      entries: [
+        entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
+        entry('list-b', { bought: 1, act: act(dana.id, 'SKIPPED') }),
+      ],
+    });
+
+    for (const held of [two, mixed]) {
+      expect(buyerCaption(held, people, translator, 'en', null)).toBe(
+        'basket.defaultRow.gotCountOf:{"count":2,"bought":"2","asked":"6"}'
+      );
+    }
+  });
+
+  /** A translator over the app's own copy, because the testing one echoes keys. */
+  async function realTranslator(lng: string): Promise<RokuTranslatorService> {
+    const { readFileSync } = await import('fs');
+    const { resolve } = await import('path');
+    const i18next = (await import('i18next')).default;
+    const file = resolve(__dirname, `../../../ui/assets/i18n/${lng}.json`);
+    const instance = i18next.createInstance();
+    await instance.init({
+      lng,
+      resources: {
+        [lng]: { translation: JSON.parse(readFileSync(file, 'utf8')) },
+      },
+    });
+    return {
+      t: (key: string, _ns?: string, _locale?: string, values?: object) =>
+        instance.t(key, { ...values }),
+    } as unknown as RokuTranslatorService;
+  }
+
+  /**
+   * The copy through a real i18next: the plural follows the number drawn, so
+   * 1000 g is "1 kg" and singular, and both amounts are drawn formatted.
+   */
+  it.each([
+    ['es', 'GRAM', 250, 1000, 'Se consiguieron 250 g de 1 kg'],
+    ['es', 'GRAM', 1000, 2000, 'Se consiguió 1 kg de 2 kg'],
+    ['es', 'MILLILITER', 1000, 2000, 'Se consiguió 1 l de 2 l'],
+    ['es', 'GRAM', 1500, 2000, 'Se consiguieron 1,5 kg de 2 kg'],
+    ['es', undefined, 1, 3, 'Se consiguió 1 de 3'],
+    ['es', undefined, 2, 3, 'Se consiguieron 2 de 3'],
+    ['en', 'GRAM', 250, 1000, 'Got 250 g of 1 kg'],
+    ['en', undefined, 1, 3, 'Got 1 of 3'],
+  ] as const)(
+    'reads in %s for a %s row bought in part, %i of %i, by nobody named',
+    async (lng, unit, bought, asked, said) => {
+      const got = row({
+        state: 'PARTLY',
+        bought,
+        left: asked - bought,
+        asked,
+        ...(unit ? { unit } : {}),
+        entries: [
+          entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
+          entry('list-b', { bought: 1, act: act(dana.id, 'BOUGHT') }),
+        ],
+      });
+
+      // Intl may join the number and its unit with a no break space.
+      expect(
+        buyerCaption(
+          got,
+          people,
+          await realTranslator(lng),
+          lng,
+          null
+        )?.replace(/\s/g, ' ')
+      ).toBe(said);
+    }
+  );
+
+  it.each([
+    ['es', 'GRAM', 1000, 'Se consiguió 1 kg'],
+    ['es', 'MILLILITER', 1000, 'Se consiguió 1 l'],
+    ['es', 'GRAM', 1500, 'Se consiguieron 1,5 kg'],
+    ['es', 'GRAM', 250, 'Se consiguieron 250 g'],
+    ['es', undefined, 1, 'Se consiguió 1'],
+    ['en', 'GRAM', 250, 'Got 250 g'],
+  ] as const)(
+    'reads in %s for a %s row bought out, %i, by nobody named',
+    async (lng, unit, bought, said) => {
+      const got = row({
+        state: 'DONE',
+        bought,
+        left: 0,
+        asked: bought,
+        ...(unit ? { unit } : {}),
+        entries: [
+          entry('list-a', { bought: 1, act: act(alice.id, 'BOUGHT') }),
+          entry('list-b', { bought: 1, act: act(dana.id, 'BOUGHT') }),
+        ],
+      });
+
+      expect(
+        buyerCaption(
+          got,
+          people,
+          await realTranslator(lng),
+          lng,
+          null
+        )?.replace(/\s/g, ' ')
+      ).toBe(said);
+    }
+  );
+
+  it.each([
+    ['es', 'GRAM', 250, 1000, 'Alice consiguió 250 g de 1 kg'],
+    ['es', undefined, 1, 3, 'Alice consiguió 1 de 3'],
+    ['en', 'GRAM', 1000, 2000, 'Alice got 1 kg of 2 kg'],
+    ['en', undefined, 1, 3, 'Alice got 1 of 3'],
+  ] as const)(
+    'reads in %s for a %s row bought in part, %i of %i, by one named buyer',
+    async (lng, unit, bought, asked, said) => {
+      const got = row({
+        state: 'PARTLY',
+        bought,
+        left: asked - bought,
+        asked,
+        ...(unit ? { unit } : {}),
+        entries: [
+          entry('list-a', {
+            bought,
+            left: asked - bought,
+            asked,
+            ...(unit ? { unit } : {}),
+            act: act(alice.id, 'BOUGHT'),
+          }),
+        ],
+      });
+
+      expect(
+        buyerCaption(
+          got,
+          people,
+          await realTranslator(lng),
+          lng,
+          null
+        )?.replace(/\s/g, ' ')
+      ).toBe(said);
+    }
+  );
+
+  /**
+   * A row asking 6 over two lists, 3 each: list A bought out by Alice, list B
+   * bought 1 of 3 by Dana. Under a list heading the line answers for that list.
+   */
+  describe('under a list heading', () => {
+    const listA = entry('list-a', {
+      state: 'DONE',
+      bought: 3,
+      left: 0,
+      act: act(alice.id, 'BOUGHT'),
+    });
+    const listB = entry('list-b', {
+      state: 'PARTLY',
+      bought: 1,
+      left: 2,
+      act: act(dana.id, 'BOUGHT'),
+    });
+    const both = row({
+      state: 'PARTLY',
+      bought: 4,
+      left: 2,
+      asked: 6,
+      touchedBy: dana.id,
+      entries: [listA, listB],
+    });
+
+    it('says the entry’s own figures and its own buyer', () => {
+      expect(
+        buyerCaption(both, people, translator, 'en', null, null, listB)
+      ).toBe(
+        'basket.defaultRow.gotSomeOf:{"name":"Dana","bought":"1","asked":"3"}'
+      );
+    });
+
+    it('says a list bought out is got, by its own buyer', () => {
+      expect(
+        buyerCaption(both, people, translator, 'en', null, null, listA)
+      ).toBe('basket.touched.got:{"name":"Alice"}');
+    });
+
+    it('keeps the row’s totals with no entry', () => {
+      expect(buyerCaption(both, people, translator, 'en', null)).toBe(
+        'basket.defaultRow.gotCountOf:{"count":4,"bought":"4","asked":"6"}'
+      );
+    });
+
+    it('says the entry’s figures in the entry’s own unit', () => {
+      const weighed = entry('list-b', {
+        state: 'PARTLY',
+        unit: 'GRAM',
+        bought: 1500,
+        asked: 3000,
+        left: 1500,
+        act: act(dana.id, 'BOUGHT'),
+      });
+      expect(
+        buyerCaption(
+          row({ ...both, unit: 'UNIT', entries: [listA, weighed] }),
+          people,
+          translator,
+          'en',
+          null,
+          null,
+          weighed
+        )
+      ).toBe(
+        'basket.defaultRow.gotSomeOf:{"name":"Dana","bought":"1.5 kg","asked":"3 kg"}'
+      );
+    });
+
+    it('names who said a list had none from the entry’s act', () => {
+      const none = entry('list-b', {
+        state: 'NOT_AVAILABLE',
+        act: act(dana.id, 'NOT_AVAILABLE'),
+      });
+      expect(
+        buyerCaption(
+          row({ touchedBy: alice.id, entries: [listA, none] }),
+          people,
+          translator,
+          'en',
+          null,
+          null,
+          none
+        )
+      ).toBe('basket.touched.none:{"name":"Dana"}');
+    });
+  });
+
+  it('says whether the sentence carries what was got of what was asked', () => {
+    const partly = row({
+      state: 'PARTLY',
+      bought: 1,
+      left: 2,
+      entries: [
+        entry('list-a', {
+          state: 'PARTLY',
+          bought: 1,
+          left: 2,
+          act: act(alice.id, 'BOUGHT'),
+        }),
+      ],
+    });
+    expect(
+      buyerLine(partly, people, translator, 'en', null)?.saysProgress
+    ).toBe(true);
+    expect(
+      buyerLine(
+        row({ ...partly, state: 'DONE', bought: 3, left: 0 }),
+        people,
+        translator,
+        'en',
+        null
+      )?.saysProgress
+    ).toBe(false);
+  });
+
+  /**
+   * "Got 2 of 0" and "Got 3 of 3" on a row that is not done: the line says only
+   * what was got.
+   */
+  describe('with figures an "of" would misstate', () => {
+    const held = (
+      over: Partial<BasketRow>,
+      buyers: readonly string[]
+    ): BasketRow =>
+      row({
+        ...over,
+        entries: buyers.map((buyer, at) =>
+          entry(`list-${at}`, { bought: 1, act: act(buyer, 'BOUGHT') })
+        ),
+      });
+
+    it.each([
+      ['asks nothing', { state: 'SKIPPED', bought: 2, asked: 0, left: 0 }],
+      ['holds all it asks', { state: 'SKIPPED', bought: 3, asked: 3, left: 0 }],
+      ['holds more than it asks', { state: 'PARTLY', bought: 4, asked: 3 }],
+    ] as const)('names the buyer and no "of" on a row that %s', (_, over) => {
+      const line = buyerLine(
+        held(over, [alice.id]),
+        people,
+        translator,
+        'en',
+        null
+      );
+      expect(line).toEqual({
+        text: `basket.touched.gotSome:{"name":"Alice","count":"${over.bought}"}`,
+        saysProgress: false,
+      });
+    });
+
+    /**
+     * List A asked 3 and was bought 4; list B asks 3 and holds none. The row's
+     * totals, 4 of 6, read as progress, but "Ana got 4 of 6" would hide the 1
+     * more that only the bare progress says.
+     */
+    describe('with one list bought above its ask while another still asks', () => {
+      const overA = entry('list-a', {
+        state: 'DONE',
+        bought: 4,
+        asked: 3,
+        left: 0,
+        act: act(alice.id, 'BOUGHT'),
+      });
+      const askingB = entry('list-b', { state: 'WANTED', bought: 0, left: 3 });
+      const mixed = row({
+        state: 'PARTLY',
+        bought: 4,
+        asked: 6,
+        left: 3,
+        entries: [overA, askingB],
+      });
+
+      it('names the buyer with no "of" and leaves the progress to the row', () => {
+        expect(buyerLine(mixed, people, translator, 'en', null)).toEqual({
+          text: 'basket.touched.gotSome:{"name":"Alice","count":"4"}',
+          saysProgress: false,
+        });
+      });
+
+      it('says no "of" for the list bought above its ask under its heading', () => {
+        expect(
+          buyerLine(
+            row({ ...mixed, state: 'PARTLY' }),
+            people,
+            translator,
+            'en',
+            null,
+            null,
+            { ...overA, state: 'PARTLY' }
+          )
+        ).toEqual({
+          text: 'basket.touched.gotSome:{"name":"Alice","count":"4"}',
+          saysProgress: false,
+        });
+      });
+    });
+
+    it.each([
+      ['asks nothing', { state: 'SKIPPED', bought: 2, asked: 0, left: 0 }],
+      ['holds all it asks', { state: 'SKIPPED', bought: 3, asked: 3, left: 0 }],
+    ] as const)('names nobody and no "of" on a row that %s', (_, over) => {
+      expect(
+        buyerCaption(
+          held(over, [alice.id, dana.id]),
+          people,
+          translator,
+          'en',
+          null
+        )
+      ).toBe(
+        `basket.defaultRow.gotCount:{"count":${over.bought},"amount":"${over.bought}"}`
+      );
+    });
+
+    it.each([
+      ['es', 'GRAM', 1000, 'Se consiguió 1 kg'],
+      ['es', undefined, 2, 'Se consiguieron 2'],
+      ['en', undefined, 3, 'Got 3'],
+    ] as const)(
+      'reads in %s for a %s row skipped holding all it asked, %i',
+      async (lng, unit, bought, said) => {
+        expect(
+          buyerCaption(
+            held(
+              {
+                state: 'SKIPPED',
+                bought,
+                asked: bought,
+                left: 0,
+                ...(unit ? { unit } : {}),
+              },
+              [alice.id, dana.id]
+            ),
+            people,
+            await realTranslator(lng),
+            lng,
+            null
+          )?.replace(/\s/g, ' ')
+        ).toBe(said);
+      }
+    );
+  });
+
+  it('says nothing when nothing was bought, and keeps who said they had none', () => {
+    expect(buyerCaption(row(), people, translator, 'en', null)).toBeNull();
+    const none = row({
+      state: 'NOT_AVAILABLE',
+      touchedBy: dana.id,
+      entries: [entry('list-a', { act: act(dana.id, 'NOT_AVAILABLE') })],
+    });
+    expect(buyerCaption(none, people, translator, 'en', null)).toBe(
+      'basket.touched.none:{"name":"Dana"}'
+    );
+  });
+});
+
+/** The supermarket notice joins the lists as a sentence (velista `0211`). */
+describe('listsSentence', () => {
+  const lists = new Map([
+    ['list-a', ref('list-a', 'Weekly shop')],
+    ['list-b', ref('list-b', 'Office')],
+    ['list-c', ref('list-c', 'Groceries')],
+  ]);
+
+  it('joins the list names with the language’s own word, in English and Spanish', () => {
+    const two = row({ entries: [entry('list-a'), entry('list-b')] });
+    const three = row({
+      entries: [entry('list-a'), entry('list-b'), entry('list-c')],
+    });
+
+    expect(listsSentence(two, lists, translator, 'en')).toBe(
+      'Weekly shop and Office'
+    );
+    expect(listsSentence(two, lists, translator, 'es')).toBe(
+      'Weekly shop y Office'
+    );
+    expect(listsSentence(three, lists, translator, 'en')).toBe(
+      'Weekly shop, Office, and Groceries'
+    );
+  });
+
+  it('says one list as it is, and a list the reader was not served as the caption does', () => {
+    expect(
+      listsSentence(
+        row({ entries: [entry('list-a')] }),
+        lists,
+        translator,
+        'en'
+      )
+    ).toBe('Weekly shop');
+    const more = row({ entries: [entry('list-a'), entry(null)] });
+    expect(listsSentence(more, lists, translator, 'en')).toBe(
+      listsCaption(more, lists, translator, 'en')
     );
   });
 });

@@ -1,10 +1,9 @@
+import type { ModelReply, ModelRequest, TextProvider } from './model-provider';
 import type {
-  ModelProvider,
-  ModelReply,
-  ModelRequest,
+  Transcriber,
   Transcription,
   TranscriptionRequest,
-} from './model-provider';
+} from './transcriber';
 
 /** The length every scripted recording reports (plan 0235, section 7). */
 export const FAKE_AUDIO_SECONDS = 2.5;
@@ -12,17 +11,25 @@ export const FAKE_AUDIO_SECONDS = 2.5;
 /**
  * The provider the suite runs against (rule A4).
  *
- * It exists so that everything above {@link ModelProvider} — the turn loop, the
- * three tools, list resolution, the link, the limiters, the error mapping, is
- * tested exhaustively and offline, while the one thing that genuinely needs a
- * network is a single class with no logic in it.
+ * It exists so that everything above the provider seam (the turn loop, the
+ * tools, list resolution, the link, the limiters, the error mapping) is tested
+ * exhaustively and offline, while the one thing that genuinely needs a network
+ * is a single class with no logic in it.
+ *
+ * **One fake, three jobs.** `fakeJobs(fake)` in `fake-jobs.ts` binds the turn
+ * job to {@link generate}, the moderation job to {@link moderate} and the
+ * transcription job to {@link transcribe} (plan 0226, section 4). A request no
+ * longer says what it is for, so which method was called is what tells a turn
+ * from a check. The bindings call these methods when the service calls them,
+ * not when `fakeJobs` runs, so a spec may replace `fake.generate` or
+ * `fake.moderate` after building the service.
  *
  * Scripted rather than clever: hand it the replies you want in order, and it
  * hands them back one per call, recording what it was asked. A test that runs out
  * of scripted replies fails loudly, because silently repeating the last one turns
  * a loop bug into a passing test.
  */
-export class FakeModelProvider implements ModelProvider {
+export class FakeModelProvider implements TextProvider, Transcriber {
   readonly requests: ModelRequest[] = [];
   /**
    * The transcriptions asked for, in order (plan 0041).
@@ -42,12 +49,11 @@ export class FakeModelProvider implements ModelProvider {
    * should not have to skip past the check to find the request it means.
    */
   readonly moderations: ModelRequest[] = [];
-  configured = true;
-  transcriptionSupported = true;
 
   private readonly replies: (ModelReply | Error)[];
   private readonly heard: (string | Error)[];
-  private readonly verdicts: (string | Error | Promise<never>)[] = [];
+  private readonly verdicts: (string | ModelReply | Error | Promise<never>)[] =
+    [];
 
   constructor(
     replies: (ModelReply | Error)[] = [],
@@ -72,15 +78,17 @@ export class FakeModelProvider implements ModelProvider {
 
   /**
    * Script what the next moderation checks answer: a word the classifier
-   * would write, an error to throw, or a promise that never settles (a hung
-   * call).
+   * would write, a whole reply (to give the check a usage that is priced), an
+   * error to throw, or a promise that never settles (a hung call).
    *
    * **Unlike the other two scripts, running out answers `ok`.** The check runs
    * after every turn that ends in model written words, so a default that threw
    * would make every test of the turn script a verdict it is not about. A test
    * about moderation scripts what it means.
    */
-  willModerate(...verdicts: (string | Error | Promise<never>)[]): this {
+  willModerate(
+    ...verdicts: (string | ModelReply | Error | Promise<never>)[]
+  ): this {
     this.verdicts.push(...verdicts);
     return this;
   }
@@ -107,15 +115,8 @@ export class FakeModelProvider implements ModelProvider {
     return { text: '', toolCalls: [{ name, args, ...handles }], usage: null };
   }
 
+  /** A turn's call: the next scripted reply, recorded in {@link requests}. */
   async generate(request: ModelRequest): Promise<ModelReply> {
-    if (request.purpose === 'moderation') {
-      this.moderations.push(request);
-      const verdict = this.verdicts.shift() ?? 'ok';
-      if (verdict instanceof Error) {
-        throw verdict;
-      }
-      return FakeModelProvider.says(await verdict);
-    }
     this.requests.push(request);
     const next = this.replies.shift();
     if (next === undefined) {
@@ -127,6 +128,20 @@ export class FakeModelProvider implements ModelProvider {
       throw next;
     }
     return next;
+  }
+
+  /**
+   * A moderation check's call: the next scripted verdict, `ok` when none is
+   * left, recorded in {@link moderations}.
+   */
+  async moderate(request: ModelRequest): Promise<ModelReply> {
+    this.moderations.push(request);
+    const verdict = this.verdicts.shift() ?? 'ok';
+    if (verdict instanceof Error) {
+      throw verdict;
+    }
+    const answer = await verdict;
+    return typeof answer === 'string' ? FakeModelProvider.says(answer) : answer;
   }
 
   /**

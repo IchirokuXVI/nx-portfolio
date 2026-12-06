@@ -32,6 +32,14 @@ Another person's buy is undone from the settle sheet, on purpose. A write that t
 refuses because somebody else moved first, or because the trip finished, is named in one
 sentence next to the control that sent it.
 
+> **Correction, 2026-12-03 (owner).** The rule of this plan no longer holds. Anyone on the
+> basket, guests included, takes back anyone's buy from the row, without the settle sheet.
+> Not today and They had none over a buy somebody else made work as over the person's own.
+> The round control of a `DONE` or `NOT_AVAILABLE` row always reverts, and a revert sends
+> the row's whole buy (`row.bought`). `ownBoughtUnits` is gone. The 250 ms hold of item 3
+> stays. Built on PR #1153 (velista `0211`); items 1, 2 and the choice "The sheet, not a
+> confirm" below are replaced by it.
+
 ### Context
 
 - **The control decides from what is drawn.** `BasketRow.toggle()` (`basket-row.ts:794-800`)
@@ -74,10 +82,11 @@ sentence next to the control that sent it.
 
 ### Target state
 
-1. `toggle()` on a row whose state is `DONE` or `NOT_AVAILABLE` and whose `touchedBy` is
-   not `meId` emits `open` (the settle sheet) and never `revert`. The sheet already offers
+1. (Replaced on 2026-12-03, see the correction under Objective.) `toggle()` on a row whose
+   state is `DONE` or `NOT_AVAILABLE` and whose `touchedBy` is not `meId` emits `open` (the
+   settle sheet) and never `revert`. The sheet already offers
    the undo of another person's buy with the person named.
-2. A revert sent from the row is scoped to the person's own units: the client sends
+2. (Replaced on 2026-12-03, see the correction under Objective.) A revert sent from the row is scoped to the person's own units: the client sends
    `units` equal to the units this person bought on the row when the row can tell, else
    `row.bought` as today. If the row cannot tell, the behaviour of item 1 already keeps
    another person's buy safe in the common case, and the mixed row stays a known gap
@@ -110,8 +119,8 @@ sentence next to the control that sent it.
 - No backend change. The revert route keeps its `from` check. If item 2 needs a server
   side scope on the settler, record it in "What the build decided" as a question for the
   owner and build items 1, 3, 4 and 5.
-- The settle sheet stays the place where another person's buy is undone. Do not add a
-  confirm dialog to the row.
+- The settle sheet stays the place where another person's buy is undone (replaced on
+  2026-12-03, see the correction under Objective). Do not add a confirm dialog to the row.
 - Dates and copy follow the velista rules (`Intl`, short sentences, the reason before the
   request). Keep the existing keys where they say the right thing.
 - Do not use `@angular/core/rxjs-interop`.
@@ -160,6 +169,8 @@ sentence next to the control that sent it.
 
 ## What the build decided
 
+Items 1, 2 and 8 below were replaced on 2026-12-03 (the correction under Objective).
+
 1. **Who acted is the entry's last act under a list heading, and `touchedBy` elsewhere.** A
    row whose actor is not `meId`, or whose `meId` is unknown, opens the sheet. A row whose
    newest units are somebody else's also opens the sheet, even if this person acted on the
@@ -173,6 +184,8 @@ sentence next to the control that sent it.
    people's units on **one** entry count as the last person's, and the revert still takes
    the newest units, whoever bought them. The exact answer is a revert scoped to the caller's
    own settlements in `basket-revert.service.ts`. That is a backend rule and the owner's call.
+   Since the owner's change of 2026-12-03 the mixed row is no longer a gap: anyone takes back
+   any buy, so a revert that takes the row's whole buy, whoever made it, is the rule.
 4. **The hold is a second field, not `_deafUntil`.** The status control and the words keep
    separate beats, so a reel that closed itself does not silence the tick. An effect watches
    the press that is drawn. `toggle()` also catches a flip that no frame has drawn yet. A
