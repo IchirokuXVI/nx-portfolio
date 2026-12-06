@@ -12,7 +12,7 @@ import {
   type InviteLink,
   type InviteLinkOptions,
 } from '@portfolio/velista/models';
-import { from, Observable } from 'rxjs';
+import { from, type Observable } from 'rxjs';
 import { ApiUrl } from '../api-url';
 import { GatewayError } from '../errors';
 import { InviteLinkApi } from './invite-link-api';
