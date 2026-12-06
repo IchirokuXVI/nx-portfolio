@@ -19,7 +19,6 @@ function zone(overrides: Partial<MyZone> = {}): MyZone {
   return {
     id: 'z1',
     name: 'Flat 3B',
-    joinCode: 'FLAT3B',
     status: 'ACTIVE',
     ownerUserId: 'user-me',
     myRole: 'OWNER',
@@ -100,7 +99,6 @@ describe('ZoneStore', () => {
     created = {
       id: 'z-new',
       name: 'Flat 3B',
-      joinCode: 'HK7M2QPD',
       status: 'ACTIVE',
       ownerUserId: 'user-me',
     };
@@ -200,7 +198,6 @@ describe('ZoneStore', () => {
       return {
         id: zoneId,
         name: found?.name ?? '',
-        joinCode: found?.joinCode ?? '',
         status: found?.status ?? 'ACTIVE',
         ownerUserId: found?.ownerUserId ?? null,
       };
@@ -359,7 +356,6 @@ describe('ZoneStore', () => {
       realtime.emit('zone.updated', {
         id: 'z1',
         name: 'Flat 3C',
-        joinCode: 'FLAT3B',
         status: 'ACTIVE',
         ownerUserId: 'user-me',
       });
@@ -489,7 +485,6 @@ describe('ZoneStore', () => {
       realtime.emit('zone.ownershipChanged', {
         id: 'z2',
         name: "Mum and Dad's",
-        joinCode: 'FLAT3B',
         status: 'ACTIVE',
         ownerUserId: 'user-me',
       });
@@ -501,7 +496,6 @@ describe('ZoneStore', () => {
       realtime.emit('zone.ownershipChanged', {
         id: 'z1',
         name: 'Flat 3B',
-        joinCode: 'FLAT3B',
         status: 'ACTIVE',
         ownerUserId: 'someone-else',
       });
@@ -516,7 +510,6 @@ describe('ZoneStore', () => {
       realtime.emit('zone.ownershipChanged', {
         id: 'z2',
         name: "Mum and Dad's",
-        joinCode: 'FLAT3B',
         status: 'ACTIVE',
         ownerUserId: 'someone-else',
       });
@@ -533,7 +526,6 @@ describe('ZoneStore', () => {
       realtime.emit('zone.ownershipChanged', {
         id: 'z2',
         name: "Mum and Dad's",
-        joinCode: 'FLAT3B',
         status: 'ACTIVE',
         ownerUserId: 'user-me',
       });
@@ -722,15 +714,11 @@ describe('ZoneStore', () => {
   describe('events addressed to the caller', () => {
     it('puts a group created in another tab at the top of the dashboard', async () => {
       await store.load();
-      zones = [
-        ...zones,
-        zone({ id: 'z3', name: 'The Boat', joinCode: 'BOAT9999' }),
-      ];
+      zones = [...zones, zone({ id: 'z3', name: 'The Boat' })];
 
       realtime.emit('zone.created', {
         id: 'z3',
         name: 'The Boat',
-        joinCode: 'BOAT9999',
         status: 'ACTIVE',
         ownerUserId: 'user-me',
       });
@@ -751,7 +739,6 @@ describe('ZoneStore', () => {
       realtime.emit('zone.created', {
         id: 'z9',
         name: 'Not Mine',
-        joinCode: 'NOTMINE1',
         status: 'ACTIVE',
         ownerUserId: 'someone-else',
       });

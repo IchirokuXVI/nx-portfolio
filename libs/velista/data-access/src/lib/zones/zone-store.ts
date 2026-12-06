@@ -555,7 +555,6 @@ export class ZoneStore {
     this._patch(zone.id, (current) => ({
       ...current,
       name: zone.name,
-      joinCode: zone.joinCode,
       status: zone.status,
       ownerUserId: zone.ownerUserId,
     }));
@@ -1023,7 +1022,6 @@ function withZoneFields(zone: MyZone, next: Zone): MyZone {
   return {
     ...zone,
     name: next.name,
-    joinCode: next.joinCode,
     status: next.status,
     ownerUserId: next.ownerUserId,
   };

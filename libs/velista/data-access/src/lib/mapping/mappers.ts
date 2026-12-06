@@ -137,7 +137,6 @@ export function toZone(raw: unknown): Zone | null {
   return {
     id,
     name: strOr(raw['name'], ''),
-    joinCode: strOr(raw['joinCode'], ''),
     status: oneOf(raw['status'], ZONE_STATUSES, ZONE_STATUS_FALLBACK),
     ownerUserId: nullableStr(raw['ownerUserId']),
   };

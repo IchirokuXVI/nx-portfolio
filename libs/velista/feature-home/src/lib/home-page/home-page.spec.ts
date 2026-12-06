@@ -52,7 +52,6 @@ function zone(overrides: Partial<MyZone> = {}): MyZone {
   return {
     id: 'z1',
     name: 'Flat 3B',
-    joinCode: 'FLAT3B',
     status: 'ACTIVE',
     ownerUserId: 'u1',
     myRole: 'OWNER',
@@ -915,7 +914,7 @@ describe('HomePage', () => {
     it('leads with the way to invite people, because a group of one is useless', async () => {
       // Velista `0215`: one button in place of the card, and no code anywhere.
       const fixture = await render({
-        zones: [zone({ id: 'z-new', name: 'Flat 3B', joinCode: 'HK7M2QPD' })],
+        zones: [zone({ id: 'z-new', name: 'Flat 3B' })],
         lastEntry: { kind: 'created', zoneId: 'z-new' },
       });
 

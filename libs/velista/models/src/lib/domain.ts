@@ -40,11 +40,6 @@ export interface Page<T> {
 export interface Zone {
   readonly id: string;
   readonly name: string;
-  /**
-   * The old eight character code. Still read, and drawn nowhere since velista `0215`
-   * shares a group with a link. Optional, because backend `0289` stops sending it.
-   */
-  readonly joinCode?: string;
   readonly status: ZoneStatus;
   readonly ownerUserId: string | null;
 }

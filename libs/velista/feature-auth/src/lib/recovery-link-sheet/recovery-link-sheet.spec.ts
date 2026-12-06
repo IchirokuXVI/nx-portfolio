@@ -26,7 +26,6 @@ function zone(id: string): MyZone {
   return {
     id,
     name: `Group ${id}`,
-    joinCode: 'ABCD1234',
     status: 'ACTIVE',
     ownerUserId: 'u1',
     myRole: 'OWNER',
