@@ -260,11 +260,11 @@ $app-landing-short: 700px;
   --app-basket-row-comments-min: calc(
     2 * var(--app-space-4) + var(--app-icon-md) + var(--app-space-3) + 2ch + 1px
   );
-  // The widest the comments part grows: room for three digits of count.
-  --app-basket-row-comments-max: calc(var(--app-basket-row-comments-min) + 1ch);
-  // The gap and the side padding of each part of the bar at the largest text.
-  --app-basket-row-part-gap-tight: var(--app-space-2);
-  --app-basket-row-part-inset-tight: var(--app-space-2);
+  // The widest the comments part grows: room for "99+", the longest count it
+  // draws. A plus is up to 1.3ch wide in the common system fonts (Segoe UI).
+  --app-basket-row-comments-max: calc(
+    var(--app-basket-row-comments-min) + 1.3ch
+  );
   // The amount at the top of the right column, and the pencil's visible box
   // under it: 40 px at the normal size, with its 44 px target reaching 4 px into
   // the gap above the bar.

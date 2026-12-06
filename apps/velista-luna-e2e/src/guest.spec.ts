@@ -157,7 +157,7 @@ test.describe('the owner and a guest', () => {
         dialog.getByRole('button', { name: 'Show line history' })
       ).toHaveCount(0);
       await expect(
-        dialog.getByRole('button', { name: 'They had none', exact: true })
+        dialog.getByRole('button', { name: 'No stock', exact: true })
       ).toBeVisible();
       await guest.keyboard.press('Escape');
       await expectBasketUrl(guest, basketId);
