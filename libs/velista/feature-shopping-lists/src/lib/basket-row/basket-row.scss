@@ -769,12 +769,21 @@
 
 // The bar: one bordered container on the raised surface, split into three parts
 // by the same light line as its border.
+//
+// Every part has the same width in every row: the widths come from the bar and
+// the text size only, never from a label or a count. The comments part takes a
+// fixed width that fits its glyph and two digits, with or without a count, and
+// grows for a longer count up to a stated maximum. Bought and the second part
+// share the rest in two equal columns; a grid rather than flex, so the hairline
+// of the second part comes out of its own column and the two stay exactly
+// equal. A label that needs more than its column wraps between its words and
+// the bar grows taller.
 .bar {
-  // A container, so the cap of the second label below is measured against the
-  // bar. The bar is stretched across the row, so its width never comes from
-  // its parts.
+  // A container, so the queries below read the room the bar really has. The bar
+  // is stretched across the row, so its width never comes from its parts.
   container-type: inline-size;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: stretch;
   overflow: hidden;
   border: 1px solid var(--app-border-subtle);
@@ -809,57 +818,48 @@
   border-inline-start: 1px solid var(--app-border-subtle);
 }
 
-// Bought and the second part share what the comments leave in two equal halves.
-// A part whose glyph and label need more than half keeps that width, and the
-// other one gives up the difference: the second label stays on one line and
-// Bought gets narrower, but never narrower than its own word and glyph. No
-// label ever breaks inside a word, because the least width of each part is its
-// glyph and its longest word.
-//
-// The second label claims its one line only up to a cap: the bar less Bought at
-// its longest word, the comments with their count, and its own glyph and
-// padding. Past the cap the label wraps between its words and the bar grows
-// taller, so the two parts never add up to more than the bar.
-.part-bought,
-.part-second {
-  flex: 1 1 0;
-  min-inline-size: min-content;
-}
-
-.part-second .part-words {
-  inline-size: max-content;
-  min-inline-size: min-content;
-  max-inline-size: var(--app-basket-row-second-cap);
-}
-
-.bar:has(.part-comments .part-words) .part-second .part-words {
-  max-inline-size: calc(
-    var(--app-basket-row-second-cap) - var(--app-basket-row-count-room)
-  );
+// The last resort for a single word wider than its whole part, at the largest
+// text: the word breaks rather than spill out of its part.
+.part-words {
+  overflow-wrap: anywhere;
 }
 
 .part-comments {
-  flex: 0 0 auto;
+  min-inline-size: var(--app-basket-row-comments-min);
+  max-inline-size: var(--app-basket-row-comments-max);
 }
 
-// The last resort, for text so large that the three parts cannot stand side by
-// side even with the second label wrapped: each glyph goes above its words and
-// the padding narrows, so the bar grows taller and nothing is cut off. The
-// width is in the bar's own type, so it reads "fewer than about eighteen
-// letters of room": Comprado, the glyphs, the padding and a count with the
-// longest word of the second label. A container query cannot read a custom
-// property, which is why this number is written here and not in a token.
-@container (inline-size < 18em) {
-  .part {
-    flex-direction: column;
-    gap: var(--app-space-1);
-    padding-inline: var(--app-space-2);
-  }
+// A count too long for the maximum ends in an ellipsis inside its part. The full
+// count is in the part's accessible name.
+.part-comments .part-words {
+  min-inline-size: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-  .part-second .part-words,
-  .bar:has(.part-comments .part-words) .part-second .part-words {
-    inline-size: auto;
-    max-inline-size: none;
+// A container query cannot read a custom property, so its widths are written
+// here and not in tokens. They are in the bar's own type, so they follow the
+// text size.
+//
+// Under 20.5em the comments part leaves and its column closes: at the normal
+// text size, that is where Bought's column (the bar less the comments part, over
+// two) stops fitting its padding, glyph, gap and "Comprado" on one line. Hidden,
+// the part leaves the tab order. The basket then offers no other way to the
+// row's comments; each line's comments stay on the line page of its list.
+@container (inline-size < 20.5em) {
+  .part-comments {
+    display: none;
+  }
+}
+
+// Under 15em, which only the largest text reaches on a phone, the padding and
+// the gap of each part narrow so that a single word keeps its line for longer.
+@container (inline-size < 15em) {
+  .part {
+    gap: var(--app-basket-row-part-gap-tight);
+    padding-inline: var(--app-basket-row-part-inset-tight);
   }
 }
 
