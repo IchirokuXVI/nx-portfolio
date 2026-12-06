@@ -12,6 +12,7 @@ import {
   ForbiddenException,
   InviteLinkLimitBelowUsesException,
   InviteLinkNotWorkingException,
+  NotFoundException,
 } from '@portfolio/luna-shopper/platform';
 import {
   describeIntegration,
@@ -645,5 +646,55 @@ describeIntegration('a group has invite links (real Postgres)', () => {
         { zoneId: g.zone }
       );
     });
+  });
+
+  it('14. a link of another group is not found on a change, a revoke and an operator revoke', async () => {
+    const mine = await makeGroup();
+    const theirs = await makeGroup();
+    const foreign = await links.current({
+      userId: theirs.owner,
+      zoneId: theirs.zone,
+    });
+    events.emit.mockClear();
+
+    // The caller is staff of their own group and names it, with the id of a
+    // link that belongs to the other group.
+    await expect(
+      links.update({
+        userId: mine.owner,
+        zoneId: mine.zone,
+        linkId: foreign.id,
+        maxUses: 5,
+      })
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      links.revoke({
+        userId: mine.owner,
+        zoneId: mine.zone,
+        linkId: foreign.id,
+      })
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      links.revokeAsOperator(mine.zone, foreign.id, randomUUID())
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    // The other group's link is untouched, and nobody was told anything.
+    const [row] = await dataSource.query(
+      `SELECT "maxUses", "revokedAt", "revokedByUserId" FROM "zone_invite_links"
+        WHERE "id" = $1`,
+      [foreign.id]
+    );
+    expect(row).toEqual({
+      maxUses: null,
+      revokedAt: null,
+      revokedByUserId: null,
+    });
+    const audit = await dataSource.query(
+      `SELECT 1 FROM "core_audit"
+        WHERE "entity" = 'zone_invite_links' AND "entityId" = $1`,
+      [foreign.id]
+    );
+    expect(audit).toEqual([]);
+    expect(events.emit).not.toHaveBeenCalled();
   });
 });

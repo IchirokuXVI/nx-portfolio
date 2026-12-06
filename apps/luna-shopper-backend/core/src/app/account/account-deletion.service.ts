@@ -19,7 +19,7 @@ import { ProcessedEventStore } from '../events/idempotency.store';
 import { announceTripsChanged } from '../lists/trips/trips.announce';
 import { ZoneCountsService } from '../zones/zone-counts.service';
 import { toMembershipView, toZoneView } from '../zones/zone.mappers';
-import { anonymizedUsername } from './anonymize';
+import { ANONYMIZED_USERNAME_PREFIX, anonymizedUsername } from './anonymize';
 
 /**
  * The dedupe key of one deletion (plan 0232, section 5): the sha256 of the user
@@ -213,9 +213,9 @@ export class AccountDeletionService {
     const kicked: Announcements['kicked'] = [];
     for (const zoneId of zoneIds) {
       const tombstone = tombstoneOfZone.get(zoneId) as string;
-      await this.rewriteZone(manager, userId, zoneId, tombstone);
-
       const name = anonymizedNameOfZone.get(zoneId);
+      await this.rewriteZone(manager, userId, zoneId, tombstone, name);
+
       const theirs = participants
         .filter((row) => row.zoneId === zoneId)
         .map((row) => row.id);
@@ -338,16 +338,20 @@ export class AccountDeletionService {
   /**
    * Every user column of section 2 in one zone, from the user id to the zone's
    * tombstone: the statements of `merge.service.ts` scoped by zone, plus the
-   * change log, the approvals and the merge requests.
+   * change log, the approvals, the merge requests and the invite links.
    *
    * Raw SQL, so the soft deleted lines are reached too: a deleted line must not
    * keep its author when everything else forgot them (plan 0132).
+   *
+   * `name` is the anonymized name the person's membership of the zone takes,
+   * absent when they hold none there.
    */
   private async rewriteZone(
     manager: EntityManager,
     userId: string,
     zoneId: string,
-    tombstone: string
+    tombstone: string,
+    name: string | undefined
   ): Promise<void> {
     const parameters = [userId, tombstone, zoneId];
     await manager.query(
@@ -409,6 +413,26 @@ export class AccountDeletionService {
       `UPDATE "line_settlements" SET "settledByUserId" = $2::uuid
         WHERE "settledByUserId" = $1::uuid
           AND "listId" IN (SELECT "id" FROM "shopping_lists" WHERE "zoneId" = $3::uuid)`,
+      parameters
+    );
+    // The links they made stay and keep working (backend plan 0287); the token
+    // is untouched. "Made by" takes the name the member list now shows. Only a
+    // member of staff makes a link, and the membership row outlives a leave, so
+    // a maker always holds one here; the name from the link's id is the
+    // defensive case. `updatedAt` stays: a used up link ends at it.
+    await manager.query(
+      `UPDATE "zone_invite_links" SET
+         "createdByUserId" = $2::uuid,
+         "createdByUsername" = COALESCE($4::varchar,
+                                        $5::varchar || ' ' || left("id"::text, 8))
+        WHERE "zoneId" = $3::uuid AND "createdByUserId" = $1::uuid`,
+      [...parameters, name ?? null, ANONYMIZED_USERNAME_PREFIX]
+    );
+    // A revoke by the person, a member of staff or an operator who is in no
+    // membership of the zone.
+    await manager.query(
+      `UPDATE "zone_invite_links" SET "revokedByUserId" = $2::uuid
+        WHERE "zoneId" = $3::uuid AND "revokedByUserId" = $1::uuid`,
       parameters
     );
   }
@@ -498,6 +522,9 @@ const TOUCHED_ZONES_SQL = `
     SELECT l."zoneId" FROM "line_settlements" s
       JOIN "shopping_lists" l ON l."id" = s."listId"
      WHERE s."settledByUserId" = $1::uuid
+    UNION
+    SELECT k."zoneId" FROM "zone_invite_links" k
+     WHERE $1::uuid IN (k."createdByUserId", k."revokedByUserId")
   ) t`;
 
 /**
