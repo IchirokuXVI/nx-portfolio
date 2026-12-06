@@ -143,12 +143,24 @@ export class SourceProbeStore {
    *
    * **The lock is on the source rows**, with `FOR UPDATE SKIP LOCKED`, so a
    * second harvester skips every row the first is still claiming. The lock
-   * alone does not prevent a double claim. Under READ COMMITTED a second
-   * process can lock the row just after the first committed, take its first
-   * snapshot before the new `RUNNING` row was visible, leave `RUNNING` rows
-   * out of the newest probes, and decide the source is due. The insert is
-   * thus `ON CONFLICT DO NOTHING` on `uq_source_probe_running`: that process
-   * inserts nothing, the claim answers null, and its tick starts nothing.
+   * alone does not prevent a double claim. The claim writes nothing on the
+   * source row, so Postgres does not check the row again when it locks it.
+   * Under READ COMMITTED a second process can take the snapshot of its
+   * locking statement before the first committed its `RUNNING` probe, and
+   * lock the row just after that commit, with a `NOT EXISTS` that is stale.
+   *
+   * **Whether a source is due is thus read after the lock**, in one statement
+   * over every probe of the candidates, `RUNNING` ones included. That
+   * statement starts after the first claim committed, so it sees the probe
+   * of that claim, running or already finished: a running one takes the
+   * source out, and a finished one is the newest probe the due rule reads.
+   * Reading the finished probes alone, as this claim once did, let the first
+   * probe finish between that read and the insert, so the insert met no
+   * `RUNNING` row and a second probe was written (the flake of 2026-12-06).
+   *
+   * The insert stays `ON CONFLICT DO NOTHING` on `uq_source_probe_running`,
+   * for a manual start that races the claim: then it inserts nothing, the
+   * claim answers null, and its tick starts nothing.
    */
   async claimDue(
     now: Date,
@@ -166,18 +178,23 @@ export class SourceProbeStore {
       if (candidates.length === 0) {
         return null;
       }
-      const newest: Array<NewestProbe & { sourceId: string }> =
-        await manager.query(
-          `SELECT DISTINCT ON ("sourceId")
-                  "sourceId", "status", "attempt", "startedAt"
-             FROM "source_probes"
-            WHERE "sourceId" = ANY($1)
-              AND "status" <> 'RUNNING'
-            ORDER BY "sourceId", "startedAt" DESC, "id" DESC`,
-          [candidates.map((source) => source.id)]
-        );
+      // Read again now that the rows are locked: see the doc comment.
+      const newest: Array<
+        NewestProbe & { sourceId: string; running: boolean }
+      > = await manager.query(
+        `SELECT DISTINCT ON ("sourceId")
+                "sourceId", "status", "attempt", "startedAt",
+                bool_or("status" = 'RUNNING')
+                  OVER (PARTITION BY "sourceId") AS "running"
+           FROM "source_probes"
+          WHERE "sourceId" = ANY($1)
+          ORDER BY "sourceId", ("status" = 'RUNNING') ASC,
+                   "startedAt" DESC, "id" DESC`,
+        [candidates.map((source) => source.id)]
+      );
       const newestOf = new Map(newest.map((row) => [row.sourceId, row]));
       const due = candidates
+        .filter((source) => !newestOf.get(source.id)?.running)
         .map((source) => {
           const last = newestOf.get(source.id) ?? null;
           return {
