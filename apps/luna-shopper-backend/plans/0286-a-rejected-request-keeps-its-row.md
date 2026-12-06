@@ -1,3 +1,5 @@
+> **PR:** [#1173](https://github.com/IchirokuXVI/nx-portfolio/pull/1173)
+
 # 0286: a rejected request keeps its row
 
 > Decided on 2026-12-06, with the invite links of backend `0287` and `0288`. Today an admin who
