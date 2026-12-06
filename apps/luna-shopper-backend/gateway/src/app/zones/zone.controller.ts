@@ -218,8 +218,9 @@ export class ZoneController {
     @Body() dto: JoinZoneDto
   ): Promise<WithMaybeToken<JoinedMembershipView>> {
     // Before anything else, and above all before a guest is minted: a body
-    // with both or neither is refused (backend plan 0288, section 2).
-    if ((dto.inviteToken === undefined) === (dto.joinCode === undefined)) {
+    // with both or neither is refused (backend plan 0288, section 2). A null
+    // passes `@IsOptional`, so null counts as absent, as core reads it.
+    if ((dto.inviteToken == null) === (dto.joinCode == null)) {
       throw new ValidationException(
         'Send exactly one of inviteToken and joinCode'
       );
@@ -231,7 +232,7 @@ export class ZoneController {
       dto.acceptedTermsVersion
     );
     const req: JoinZoneRequest =
-      dto.inviteToken !== undefined
+      dto.inviteToken != null
         ? { userId, inviteToken: dto.inviteToken, username }
         : { userId, joinCode: dto.joinCode, username };
     const membership = await this.nats.send<JoinedMembershipView>(

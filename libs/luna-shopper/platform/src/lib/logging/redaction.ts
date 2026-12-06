@@ -21,6 +21,10 @@ export const REDACTION_PATHS: string[] = [
   '*.refreshToken',
   'clientSecret',
   '*.clientSecret',
+  // The bound values of a failed query (TypeORM `QueryFailedError.parameters`),
+  // such as the token of an invite link (backend plan 0288). The SQL, the
+  // message and the Postgres code stay.
+  'err.parameters',
   // HTTP headers as serialized by pino-http (req.headers / res.headers).
   'req.headers.authorization',
   'req.headers.cookie',

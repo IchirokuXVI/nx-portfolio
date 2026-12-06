@@ -10,9 +10,12 @@ import {
   ValidationException,
   WithholdBodyMiddleware,
 } from '@portfolio/luna-shopper/platform';
+import express from 'express';
+import type { AddressInfo } from 'node:net';
 import {
+  INVITE_LINK_PREVIEW_MOUNT,
   InviteLinkController,
-  withheldInviteLinkUrl,
+  WITHHELD_INVITE_LINK_URL,
   withholdInviteTokenFromLogs,
 } from './invite-link.controller';
 import { ZoneController } from './zone.controller';
@@ -81,21 +84,40 @@ describe('GET /v1/invite-links/:token (backend plan 0288, section 1)', () => {
     ).toBe(bucket.limit);
   });
 
-  it('never lets the token reach a log line', () => {
-    const req: { originalUrl: string; url: string } = {
-      originalUrl: `/v1/invite-links/${TOKEN}?x=1`,
-      url: `/v1/invite-links/${TOKEN}?x=1`,
-    };
+  it.each([
+    ['a plain path', `/v1/invite-links/${TOKEN}`],
+    ['a mixed case path', `/V1/Invite-Links/${TOKEN}`],
+    ['a query string', `/v1/invite-links/${TOKEN}?x=${TOKEN}`],
+    ['a trailing slash', `/v1/invite-links/${TOKEN}/`],
+    ['a percent encoded token', `/v1/invite-links/%6B${TOKEN.slice(1)}`],
+  ])('never lets the token reach a log line: %s', (_name, url) => {
+    const req = { originalUrl: url, url };
     const next = jest.fn();
 
     withholdInviteTokenFromLogs(req, undefined, next);
 
     expect(next).toHaveBeenCalled();
-    expect(loggedUrl(req)).toBe('/v1/invite-links/[Withheld]?x=1');
-    expect(loggedUrl(req)).not.toContain(TOKEN);
-    expect(withheldInviteLinkUrl(`/v1/invite-links/${TOKEN}`)).toBe(
-      '/v1/invite-links/[Withheld]'
-    );
+    expect(loggedUrl(req)).toBe(WITHHELD_INVITE_LINK_URL);
+    expect(loggedUrl(req)).toBe('/v1/invite-links/[Withheld]');
+  });
+
+  it('is reached by a mixed case path through the Express mount', async () => {
+    const app = express();
+    let seen: string | undefined;
+    app.use(INVITE_LINK_PREVIEW_MOUNT, withholdInviteTokenFromLogs);
+    app.use((req, res) => {
+      seen = loggedUrl(req);
+      res.end();
+    });
+    const server = app.listen(0);
+    try {
+      const { port } = server.address() as AddressInfo;
+      await fetch(`http://127.0.0.1:${port}/V1/Invite-Links/${TOKEN}?a=1`);
+    } finally {
+      server.close();
+    }
+
+    expect(seen).toBe(WITHHELD_INVITE_LINK_URL);
   });
 
   it('marks the body of the join for the logs in the module', () => {
@@ -143,19 +165,24 @@ describe('POST /v1/zones/join with an invite link (backend plan 0288)', () => {
   });
 
   it.each([
-    ['both', { inviteToken: TOKEN, joinCode: 'ABCD1234', anonymous: true }],
-    ['neither', { anonymous: true }],
-  ])(
-    '12. refuses %s of inviteToken and joinCode before a guest is minted',
-    async (_name, dto) => {
-      const { zones, send } = build();
+    [
+      'both of inviteToken and joinCode',
+      { inviteToken: TOKEN, joinCode: 'ABCD1234', anonymous: true },
+    ],
+    ['neither of inviteToken and joinCode', { anonymous: true }],
+    ['a null inviteToken, as absent', { inviteToken: null, anonymous: true }],
+    [
+      'a null inviteToken and a null joinCode',
+      { inviteToken: null, joinCode: null, anonymous: true },
+    ],
+  ])('12. refuses %s before a guest is minted', async (_name, dto) => {
+    const { zones, send } = build();
 
-      await expect(zones.join(undefined, dto)).rejects.toBeInstanceOf(
-        ValidationException
-      );
-      expect(send).not.toHaveBeenCalled();
-    }
-  );
+    await expect(zones.join(undefined, dto as never)).rejects.toBeInstanceOf(
+      ValidationException
+    );
+    expect(send).not.toHaveBeenCalled();
+  });
 
   it('13. a join with a code sends the code and no token', async () => {
     const { zones, send } = build();

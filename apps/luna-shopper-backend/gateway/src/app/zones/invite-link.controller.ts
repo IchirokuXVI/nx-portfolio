@@ -17,13 +17,13 @@ import { ApiContractResponse, ApiProblemResponses } from '../docs';
 import { NatsClient } from '../messaging/nats-client';
 
 /**
- * The token of an invite link in an address, as a log line may show it: the
- * segment after `invite-links/` (backend plan 0288). The path and the query
- * around it stay, so a line still says which route answered.
+ * What a log line prints for every request under the preview's mount (backend
+ * plan 0288). One fixed address and nothing read from the request: Express
+ * matches the mount without regard to case and Nest routes the same way, so a
+ * pattern over the real address could miss a spelling that still reaches the
+ * handler. The query is dropped with it.
  */
-export function withheldInviteLinkUrl(url: string): string {
-  return url.replace(/(\/invite-links\/)[^/?#]+/, '$1[Withheld]');
-}
+export const WITHHELD_INVITE_LINK_URL = '/v1/invite-links/[Withheld]';
 
 /**
  * Marks every request of the preview so no log line prints its token (backend
@@ -35,14 +35,11 @@ export function withheldInviteLinkUrl(url: string): string {
  * middleware of this app, so a mark made later reaches no request line.
  */
 export function withholdInviteTokenFromLogs(
-  req: { originalUrl?: string; url?: string },
+  req: object,
   _res: unknown,
   next: () => void
 ): void {
-  withholdUrlFromLogs(
-    req,
-    withheldInviteLinkUrl(req.originalUrl ?? req.url ?? '')
-  );
+  withholdUrlFromLogs(req, WITHHELD_INVITE_LINK_URL);
   next();
 }
 

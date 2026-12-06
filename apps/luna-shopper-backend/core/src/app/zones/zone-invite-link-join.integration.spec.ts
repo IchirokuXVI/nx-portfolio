@@ -26,11 +26,13 @@ import { fakeBasketAnnouncer } from '../baskets/basket-announcer.fake';
 import {
   CORE_ENTITIES,
   ListAccess,
+  MergeRequest,
   ShoppingList,
   Zone,
   ZoneMembership,
 } from '../entities';
 import { SharedListGrantService } from '../lists/shared-list-grant.service';
+import { MergeService } from '../merge/merge.service';
 import { MembershipService } from './membership.service';
 import { ZoneAuthzService } from './zone-authz.service';
 import { ZoneCountsService } from './zone-counts.service';
@@ -57,6 +59,8 @@ describeIntegration(
     let joins: ZoneInviteLinkJoinService;
     let memberships: MembershipService;
     let controller: ZoneController;
+    let zoneService: ZoneService;
+    let merges: MergeService;
     const emitted: string[] = [];
     const events = {
       emit: jest.fn((event: RealtimeEvent) => {
@@ -223,6 +227,15 @@ describeIntegration(
         announcer
       );
       controller = new ZoneController(zones, joins);
+      zoneService = zones;
+      merges = new MergeService(
+        dataSource,
+        dataSource.getRepository(MergeRequest),
+        repo,
+        authz,
+        events as never,
+        announcer
+      );
     });
 
     afterAll(async () => {
@@ -642,6 +655,58 @@ describeIntegration(
       expect((await membershipOf(g, guest)).inviteLinkId).toBeNull();
       expect(await useCount(l.id)).toBe(0);
       expect(emitted).not.toContain(RealtimeEvent.ZoneInviteLinksChanged);
+    });
+
+    it('a merge that kicks its source sets the use of its link to KICKED and announces the links', async () => {
+      const g = await makeGroup();
+      const l = await link(g);
+      const guest = randomUUID();
+      await join(l.token as string, guest);
+      const before = await useOf(l.id, guest);
+      expect(before?.outcome).toBe(InviteLinkUseOutcome.JOINED);
+      const request = await merges.request({
+        userId: g.owner,
+        zoneId: g.zone,
+        sourceUserId: guest,
+        targetUserId: g.member,
+      });
+      emitted.length = 0;
+
+      await merges.approve({ userId: g.owner, mergeId: request.id });
+
+      expect((await membershipOf(g, guest)).status).toBe(
+        MembershipStatus.KICKED
+      );
+      const after = await useOf(l.id, guest);
+      expect(after?.outcome).toBe(InviteLinkUseOutcome.KICKED);
+      expect(after?.joinedAt).toEqual(before?.joinedAt);
+      expect(emitted).toContain(RealtimeEvent.ZoneInviteLinksChanged);
+    });
+
+    it('an ownership transfer to a person who waits on a link sets the use to JOINED and announces the links', async () => {
+      const g = await makeGroup();
+      const l = await link(g, { requiresApproval: true });
+      const guest = randomUUID();
+      const waiting = await join(l.token as string, guest);
+      expect(waiting.status).toBe(MembershipStatus.PENDING);
+      expect((await useOf(l.id, guest))?.outcome).toBe(
+        InviteLinkUseOutcome.WAITING
+      );
+      emitted.length = 0;
+
+      await zoneService.transferOwnership({
+        userId: g.owner,
+        zoneId: g.zone,
+        membershipId: waiting.id,
+      });
+
+      expect((await membershipOf(g, guest)).status).toBe(
+        MembershipStatus.APPROVED
+      );
+      const after = await useOf(l.id, guest);
+      expect(after?.outcome).toBe(InviteLinkUseOutcome.JOINED);
+      expect(after?.joinedAt).not.toBeNull();
+      expect(emitted).toContain(RealtimeEvent.ZoneInviteLinksChanged);
     });
   }
 );

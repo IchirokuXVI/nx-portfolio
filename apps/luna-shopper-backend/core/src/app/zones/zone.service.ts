@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  InviteLinkUseOutcome,
   MembershipStatus,
   RealtimeEvent,
   ZoneRole,
@@ -46,6 +47,7 @@ import { BasketAnnouncer } from '../baskets/basket-announcer.service';
 import { Zone, ZoneMembership } from '../entities';
 import { CoreEventsPublisher } from '../events/core-events.publisher';
 import { generateJoinCode } from './join-code';
+import { followInviteLinkUse } from './membership.service';
 import { ZoneAuthzService } from './zone-authz.service';
 import { ZoneCountsService } from './zone-counts.service';
 import { zoneDeletionAudience } from './zone-deletion-audience';
@@ -586,6 +588,8 @@ export class ZoneService {
       throw new ValidationException('That member already owns this zone');
     }
 
+    const approvedThroughLink =
+      target.status === MembershipStatus.PENDING && !!target.inviteLinkId;
     const { view, outgoing, incoming } = await write(async (manager, trail) => {
       const wasOutgoing = outgoingOwner ? { ...outgoingOwner } : null;
       const wasTarget = { ...target };
@@ -599,6 +603,16 @@ export class ZoneService {
         .save(outgoingOwner ? [outgoingOwner, target] : [target]);
       const incoming = saved[saved.length - 1];
       const outgoing = outgoingOwner ? saved[0] : null;
+      // A PENDING target is approved by the transfer, so the use of the invite
+      // link it came through follows, as an approval's does (backend plan
+      // 0288, section 6). An approved target's use is left as it was.
+      if (wasTarget.status === MembershipStatus.PENDING) {
+        await followInviteLinkUse(
+          manager,
+          incoming,
+          InviteLinkUseOutcome.JOINED
+        );
+      }
 
       const zone = await manager
         .getRepository(Zone)
@@ -632,6 +646,11 @@ export class ZoneService {
     // 0139, section 5). Once for the zone, because the announcement names the
     // household rather than either person.
     await this.baskets.coverageMoved(zoneId);
+    if (approvedThroughLink) {
+      this.events.emit(RealtimeEvent.ZoneInviteLinksChanged, zoneId, {
+        zoneId,
+      });
+    }
     return view;
   }
 
