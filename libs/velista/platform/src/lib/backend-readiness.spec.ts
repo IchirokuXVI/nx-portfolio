@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { BackendReadiness, STARTUP_SLOW_AFTER_MS } from './backend-readiness';
-import { ConnectionState } from './connection-state';
+import { COVER_AFTER_MS, ConnectionState } from './connection-state';
 import { provideFakeBrowserFacade } from './testing/velista-testing';
 
 describe('BackendReadiness', () => {
@@ -60,6 +60,9 @@ describe('BackendReadiness', () => {
       readiness.reportReady();
 
       TestBed.inject(ConnectionState).reportNetworkFailure();
+      // One failure is only a suspicion; the app is offline once it has held for
+      // the cover delay (plan 0214, D2).
+      jest.advanceTimersByTime(COVER_AFTER_MS);
       TestBed.tick();
 
       expect(readiness.state()).toBe('unreachable');

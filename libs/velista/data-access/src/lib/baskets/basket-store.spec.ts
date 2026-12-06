@@ -15,6 +15,7 @@ import {
 } from '@portfolio/velista/models';
 import {
   AppResumed,
+  ConnectionState,
   provideFakeBrowserFacade,
 } from '@portfolio/velista/platform';
 import { Subject } from 'rxjs';
@@ -128,16 +129,35 @@ class FakeSocket {
 
   readonly opened: string[] = [];
   closes = 0;
-  /** How many times the store asked a latched socket to try again. */
+  /**
+   * What the store asked of the socket, in order, and the reads a spec chooses to
+   * log beside it (velista `0214`): the retry has to come before the read.
+   */
+  readonly log: string[] = [];
+  /** How many times the store asked for the plain retry, on a resume or a recovery. */
   retries = 0;
+  /** How many times the store asked for the retry after a read (velista `0213`). */
+  afterReads = 0;
 
   open(basketId: string): void {
     this.opened.push(basketId);
   }
 
+  /** As the real one: re-arms the failure latch and never moves `revoked`. */
   retry(): void {
+    this.log.push('retry');
     this.retries += 1;
+    if (!this.revoked()) {
+      this.degraded.set(false);
+    }
+  }
+
+  /** As the real one: the one path that clears `revoked`. */
+  retryAfterRead(): void {
+    this.log.push('retryAfterRead');
+    this.afterReads += 1;
     this.revoked.set(false);
+    this.revokedReason.set(null);
     this.degraded.set(false);
   }
 
@@ -254,6 +274,14 @@ function idsAlone(lineIds: readonly string[]): RealtimeEvent {
     entries: null,
     marksMoved: false,
   };
+}
+
+/** One rise of `ConnectionState.recoveries`: a request got no answer, then one did. */
+function recover(): void {
+  const connection = TestBed.inject(ConnectionState);
+  connection.reportNetworkFailure();
+  connection.reportReachable();
+  TestBed.flushEffects();
 }
 
 /** Let the promises a timer started settle. */
@@ -1832,7 +1860,10 @@ describe('BasketStore', () => {
         expect(counted.reads()).toBe(readsAfterOpen + 1);
       });
 
-      /** Velista `0213`, section 2.5. */
+      /**
+       * Velista `0213`, section 2.5, under the rule of `0214` section 8.3: the resume
+       * asks for the plain retry whatever the latches say.
+       */
       it.each([['degraded'], ['revoked']] as const)(
         'asks a %s socket to try again when the app comes back',
         async (latch) => {
@@ -1856,7 +1887,9 @@ describe('BasketStore', () => {
         }
       );
 
-      it('leaves a socket that has not given up alone on a resume', async () => {
+      it('asks a socket that has not given up to try again on a resume too', async () => {
+        // Unconditional: the plain retry is a no op on a healthy socket, and the
+        // store does not have to know which latch a phone that slept left behind.
         const resumed = new FakeResumed();
         const socket = new FakeSocket();
         const { store } = build({}, new FakeSessions(), socket, resumed);
@@ -1866,7 +1899,8 @@ describe('BasketStore', () => {
         TestBed.flushEffects();
         await flush();
 
-        expect(socket.retries).toBe(0);
+        expect(socket.retries).toBe(1);
+        expect(socket.afterReads).toBe(0);
       });
 
       it('asks a latched socket to try again after a read that succeeds', async () => {
@@ -1878,8 +1912,61 @@ describe('BasketStore', () => {
 
         await store.refresh();
 
-        expect(socket.retries).toBe(1);
+        expect(socket.afterReads).toBe(1);
         expect(socket.revoked()).toBe(false);
+      });
+
+      it('a read that succeeds clears a revoked latch and connects', async () => {
+        const socket = new FakeSocket();
+        const { store } = build({}, new FakeSessions(), socket);
+        await store.open('basket-saturday');
+        socket.revoked.set(true);
+        socket.revokedReason.set('REMOVED');
+        socket.degraded.set(true);
+        socket.log.length = 0;
+
+        await store.refresh();
+
+        // The after read form, which is the one that connects past a revocation.
+        expect(socket.log).toEqual(['retryAfterRead']);
+        expect(store.revoked()).toBe(false);
+        expect(store.accessEnded()).toBeNull();
+        expect(socket.degraded()).toBe(false);
+      });
+
+      it('a resume does not clear a revoked latch', async () => {
+        // A phone that just woke may get no answer to its read, and the removed
+        // card has to stay on the screen until the server says otherwise.
+        let fail = false;
+        const memory = new BasketMemory();
+        const resumed = new FakeResumed();
+        const socket = new FakeSocket();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return fail
+                ? Promise.reject(new Error('network down'))
+                : memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket,
+          resumed
+        );
+        await store.open('basket-saturday');
+        socket.revoked.set(true);
+        socket.revokedReason.set('REMOVED');
+        socket.log.length = 0;
+        fail = true;
+
+        resumed.resumes.set(1);
+        TestBed.flushEffects();
+        await flush();
+
+        expect(socket.log).toEqual(['retry', 'read']);
+        expect(store.revoked()).toBe(true);
+        expect(store.accessEnded()).toBe('REMOVED');
       });
 
       it('does not ask after a read that fails', async () => {
@@ -1908,7 +1995,7 @@ describe('BasketStore', () => {
 
         await store.refresh();
 
-        expect(socket.retries).toBe(0);
+        expect(socket.afterReads).toBe(0);
       });
 
       /**
@@ -1949,11 +2036,87 @@ describe('BasketStore', () => {
 
         socket.reconnects.set(1);
         resumed.resumes.set(1);
-        TestBed.flushEffects();
+        recover();
         await Promise.resolve();
         await Promise.resolve();
 
         expect(counted.reads()).toBe(readsAfterLeave);
+        expect(socket.log).toEqual([]);
+      });
+
+      /**
+       * The connection coming back (velista `0214`). The socket is asked to try
+       * again first, because its latch may have given up while the network was
+       * gone, and only a reload of the document used to arm it again.
+       */
+      it('retries the socket, then reads, when the connection comes back', async () => {
+        const socket = new FakeSocket();
+        const memory = new BasketMemory();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket
+        );
+        await store.open('basket-saturday');
+        socket.log.length = 0;
+
+        recover();
+        await flush();
+
+        expect(socket.log).toEqual(['retry', 'read']);
+      });
+
+      it('retries the socket, then reads, when the app comes back', async () => {
+        const socket = new FakeSocket();
+        const resumed = new FakeResumed();
+        const memory = new BasketMemory();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket,
+          resumed
+        );
+        await store.open('basket-saturday');
+        socket.log.length = 0;
+
+        resumed.resumes.set(1);
+        TestBed.flushEffects();
+        await flush();
+
+        expect(socket.log).toEqual(['retry', 'read']);
+      });
+
+      it('reads without a retry when its own socket came back', async () => {
+        const socket = new FakeSocket();
+        const memory = new BasketMemory();
+        const { store } = build(
+          {
+            getBasket: () => {
+              socket.log.push('read');
+              return memory.getBasket();
+            },
+          },
+          new FakeSessions(),
+          socket
+        );
+        await store.open('basket-saturday');
+        socket.log.length = 0;
+
+        socket.reconnects.set(1);
+        TestBed.flushEffects();
+        await flush();
+
+        expect(socket.log).toEqual(['read']);
       });
     });
 
@@ -2404,6 +2567,55 @@ describe('BasketStore: sharing with people', () => {
 
       expect(store.state()).toBe('failed');
       expect(socket.opened).toEqual([]);
+    });
+
+    /**
+     * A failed first read with no id yet reads again when the connection comes
+     * back or the app does (velista `0214`, target 5): the read its Try again
+     * makes, which a reload of the document used to make by accident.
+     */
+    it('reads again after a failed read when the connection comes back', async () => {
+      let fail = true;
+      const memory = new BasketMemory();
+      const { store, socket } = build({
+        getLiveBasket: () =>
+          fail ? Promise.reject(new Error('offline')) : memory.getLiveBasket(),
+      });
+      await store.openLive();
+      expect(store.state()).toBe('failed');
+
+      fail = false;
+      recover();
+      await flush();
+
+      expect(store.state()).toBe('ready');
+      expect(store.basket()?.kind).toBe('LIVE');
+      expect(socket.opened).toEqual(['basket-live']);
+    });
+
+    it('reads again after a failed read when the app comes back', async () => {
+      let fail = true;
+      const memory = new BasketMemory();
+      const resumed = new FakeResumed();
+      const { store } = build(
+        {
+          getLiveBasket: () =>
+            fail
+              ? Promise.reject(new Error('offline'))
+              : memory.getLiveBasket(),
+        },
+        new FakeSessions(),
+        new FakeSocket(),
+        resumed
+      );
+      await store.openLive();
+
+      fail = false;
+      resumed.resumes.set(1);
+      TestBed.flushEffects();
+      await flush();
+
+      expect(store.state()).toBe('ready');
     });
 
     it('never offers a participant screen, because there is no participant to be', async () => {

@@ -116,8 +116,10 @@ export function listWritesPage(listId: string): string {
 /**
  * The writes this tab lost to the network, in `sessionStorage` (velista `0159`).
  *
- * The reconnect reloads the page, and the inline note of a row that did not save goes
- * with that document. This is what survives it. It is not an outbox (plan `0001` D6):
+ * A reconnect no longer reloads the page (plan 0214), so the inline note of a row that
+ * did not save stays on the row. The app can still be closed or updated before the
+ * person acts on it, and the note goes with that document. This is what survives it.
+ * It is not an outbox (plan `0001` D6):
  * nothing here sends anything, and the page reads its entries once and clears them.
  *
  * Every storage call is caught. A private window may refuse storage, and losing the
@@ -223,9 +225,10 @@ function isReplay(value: unknown): value is DroppedWriteReplay {
 }
 
 /**
- * Whether a failure carried no answer at all, which is the one kind a reconnect reload
- * hides. A 4xx or a 5xx proves the network works, so no reload follows and the inline
- * note on the row stays to say so.
+ * Whether a failure carried no answer at all, which is the one kind that comes with a
+ * lost connection, so the app may be closed or updated before the person sees its
+ * note. A 4xx or a 5xx proves the network works, and the inline note on the row says
+ * so.
  */
 function droppedByNetwork(error: unknown): boolean {
   return error instanceof NetworkError || error instanceof TimeoutError;

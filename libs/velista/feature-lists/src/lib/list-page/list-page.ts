@@ -1272,7 +1272,7 @@ export class ListPage {
   }
 
   // Velista `0159`: the quantity changes an earlier document of this tab lost to the
-  // network. The reconnect reloads the page and the row's own note goes with it, so
+  // network. The row's own note goes with a document that was closed or updated, so
   // the store wrote each one down, and this page reads its own once and clears them.
   // Taken again when the list in the URL changes, so another list's entries wait.
   private readonly _droppedLedger = inject(DroppedWrites);

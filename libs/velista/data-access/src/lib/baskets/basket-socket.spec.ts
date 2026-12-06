@@ -453,8 +453,42 @@ describe('BasketSocket', () => {
     });
   });
 
-  /** Velista `0213`, section 2.5: the latches are cleared by a try, not by a guess. */
-  describe('retry', () => {
+  /**
+   * The plain retry, on a resume and on a recovery (velista `0214`, and `0213`
+   * section 2.5). It re-arms the failure latch and never moves `revoked`.
+   */
+  describe('retry, when the connection or the app comes back', () => {
+    it('connects again after the latch, with a fresh token and a clean count', async () => {
+      const client = TestBed.inject(BasketSocket);
+      client.open('basket-saturday');
+      await settle();
+
+      socket().driveConnectError();
+      jest.advanceTimersByTime(60_000);
+      await settle();
+      socket().driveConnectError();
+      await settle();
+      expect(client.degraded()).toBe(true);
+      const attempts = sockets.length;
+
+      client.retry();
+      await settle();
+
+      expect(client.degraded()).toBe(false);
+      expect(sockets).toHaveLength(attempts + 1);
+      expect(refreshes).toHaveLength(attempts + 1);
+
+      // The count starts over, so one failure after the retry backs off rather than
+      // latching again at once.
+      socket().driveConnectError();
+      await settle();
+      expect(client.degraded()).toBe(false);
+
+      jest.advanceTimersByTime(60_000);
+      await settle();
+      expect(sockets).toHaveLength(attempts + 2);
+    });
+
     it('clears a degraded latch and connects again', async () => {
       refreshAnswer = () => Promise.reject(new Error('network down'));
       const client = TestBed.inject(BasketSocket);
@@ -473,7 +507,7 @@ describe('BasketSocket', () => {
       expect(sockets).toHaveLength(1);
     });
 
-    it('clears a revoked latch, and the mint latches it again for somebody removed', async () => {
+    it('does nothing after a revocation', async () => {
       refreshAnswer = () => Promise.reject(refusal('not_a_participant'));
       const client = TestBed.inject(BasketSocket);
       client.open('basket-saturday');
@@ -481,14 +515,13 @@ describe('BasketSocket', () => {
       expect(client.revoked()).toBe(true);
 
       client.retry();
-      expect(client.revoked()).toBe(false);
-      expect(client.revokedReason()).toBeNull();
       await settle();
 
-      // One request, and the answer is the same.
-      expect(refreshes).toHaveLength(2);
       expect(client.revoked()).toBe(true);
       expect(client.revokedReason()).toBe('REMOVED');
+      expect(client.degraded()).toBe(true);
+      expect(refreshes).toHaveLength(1);
+      expect(sockets).toEqual([]);
     });
 
     it('does nothing with no basket held', async () => {
@@ -506,6 +539,45 @@ describe('BasketSocket', () => {
       socket().driveConnect();
 
       client.retry();
+      await settle();
+
+      expect(refreshes).toHaveLength(1);
+      expect(sockets).toHaveLength(1);
+      expect(client.connected()).toBe(true);
+    });
+  });
+
+  /**
+   * The retry after a basket read that succeeds (velista `0213`, section 2.5): the one
+   * path that clears `revoked`, because the read is the server's answer about this
+   * participant.
+   */
+  describe('retryAfterRead', () => {
+    it('clears a revoked latch, and the mint latches it again for somebody removed', async () => {
+      refreshAnswer = () => Promise.reject(refusal('not_a_participant'));
+      const client = TestBed.inject(BasketSocket);
+      client.open('basket-saturday');
+      await settle();
+      expect(client.revoked()).toBe(true);
+
+      client.retryAfterRead();
+      expect(client.revoked()).toBe(false);
+      expect(client.revokedReason()).toBeNull();
+      await settle();
+
+      // One request, and the answer is the same.
+      expect(refreshes).toHaveLength(2);
+      expect(client.revoked()).toBe(true);
+      expect(client.revokedReason()).toBe('REMOVED');
+    });
+
+    it('leaves the latch alone while a socket is held', async () => {
+      const client = TestBed.inject(BasketSocket);
+      client.open('basket-saturday');
+      await settle();
+      socket().driveConnect();
+
+      client.retryAfterRead();
       await settle();
 
       expect(refreshes).toHaveLength(1);

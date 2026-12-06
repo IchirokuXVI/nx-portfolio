@@ -413,7 +413,9 @@ export class TokenStore {
         // it without a credential. Only a request that got no answer at all raises
         // the blocking screen. The interceptor reports any status as reachable, so a
         // 5xx here raises none, and the session is simply still there when auth
-        // answers again.
+        // answers again. No reload follows either way: the page stays, and after a
+        // request that got no answer the stores read again when the connection
+        // recovers (plan 0214).
         return null;
       }
 

@@ -34,6 +34,7 @@ import type {
 } from '@portfolio/velista/models';
 import {
   AUDIO_CAPTURE,
+  ConnectionState,
   provideVelistaTesting,
   type AudioCaptureI,
   type AudioCaptureSession,
@@ -460,6 +461,64 @@ describe('CommentsSheet', () => {
 
       expect(bodies(fixture)).toEqual(['which bread?', 'the sourdough one']);
       expect(lines.commentCountOf(LINE_ID)).toBe(2);
+    });
+  });
+
+  describe('a recovery (velista 0214)', () => {
+    function recover(): void {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+    }
+
+    it('reads the held comments again, quietly', async () => {
+      const { fixture, lines, commentReads } = await render();
+      const recorded = jest.spyOn(lines, 'recordComments');
+
+      recover();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(commentReads).toEqual([LINE_ID, LINE_ID]);
+      expect(recorded).toHaveBeenCalledWith(LINE_ID, expect.any(Array));
+      expect(bodies(fixture)).toHaveLength(3);
+    });
+
+    it('tries a failed first read again, and takes its error line away', async () => {
+      const { fixture, commentReads } = await render({
+        answerRead: (read) =>
+          read === 0 ? Promise.reject(new Error('offline')) : undefined,
+      });
+      await settled();
+      fixture.detectChanges();
+      expect(fixture.componentInstance.errorKey()).not.toBeNull();
+      expect(bodies(fixture)).toHaveLength(0);
+
+      recover();
+      await settled();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(commentReads).toEqual([LINE_ID, LINE_ID]);
+      expect(fixture.componentInstance.errorKey()).toBeNull();
+      expect(bodies(fixture)).toHaveLength(3);
+    });
+
+    it('keeps the error line when the retry fails too', async () => {
+      const { fixture, commentReads } = await render({
+        answerRead: (read) => Promise.reject(new Error(`offline ${read}`)),
+      });
+      await settled();
+      const shown = fixture.componentInstance.errorKey();
+      expect(shown).not.toBeNull();
+
+      recover();
+      await settled();
+      await fixture.whenStable();
+
+      expect(commentReads).toEqual([LINE_ID, LINE_ID]);
+      expect(fixture.componentInstance.errorKey()).toBe(shown);
     });
   });
 

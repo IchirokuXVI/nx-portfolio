@@ -230,28 +230,59 @@ export class BasketSocket {
   }
 
   /**
-   * Try again after {@link degraded} or {@link revoked} latched (velista `0213`,
-   * section 2.5).
+   * Try again after the connection came back or the app was resumed (velista `0214`,
+   * and `0213` section 2.5).
    *
-   * Clears both latches and the failure count and starts a connect, when a basket is
-   * held and no socket is. Safe to call against somebody who really was removed: the
-   * connect mints a token first, the mint is the revocation check, and they latch
-   * again after that one request.
+   * Re-arms the latch of {@link MAX_CONSECUTIVE_FAILURES}: the failure count and
+   * {@link degraded} are cleared, and a basket that is held with no socket and no
+   * connect in flight connects at once rather than after a backoff it may never get.
+   * Before plan 0214 only a reload did this, by accident.
    *
-   * `BasketStore` calls it on a resume and after a basket read that succeeds, and only
-   * while one of the latches is set. A participant read that succeeds contradicts a
-   * latch that says this person is no longer on the basket.
+   * **It never moves {@link revoked}.** Only the server's answer about this participant
+   * moves that latch: a named refusal sets it, and a participant read that succeeds
+   * clears it through {@link retryAfterRead}. A resume or a network recovery is no
+   * such answer, and on a phone that just woke the mint may get none, so clearing the
+   * latch here would take the removed card off the screen with nothing to put it back.
+   *
+   * The counters are cleared after the guard, not before it. A socket that exists or
+   * a connect in flight has latched nothing, and zeroing `_failures` under a live
+   * socket would undo the count {@link HEALTHY_AFTER_MS} keeps against a server that
+   * accepts a revoked participant and drops them at once.
    */
   retry(): void {
+    if (this._revoked()) {
+      return;
+    }
+    this._restart();
+  }
+
+  /**
+   * {@link retry}, after a basket read that succeeds (velista `0213`, section 2.5).
+   *
+   * Also clears {@link revoked} and {@link revokedReason} first. The read is the
+   * server's answer about this participant, and it contradicts a latch that says they
+   * are off the basket. Safe to call against somebody who really was removed: the
+   * connect mints a token first, the mint is the revocation check, and they latch
+   * again after that one request, provided that request gets an answer.
+   */
+  retryAfterRead(): void {
+    if (this._id === null || this._socket !== null || this._connecting) {
+      return;
+    }
+    this._revoked.set(false);
+    this._revokedReason.set(null);
+    this._restart();
+  }
+
+  /** The shared half of both retries: 0213's guard, then a fresh connect. */
+  private _restart(): void {
     if (this._id === null || this._socket !== null || this._connecting) {
       return;
     }
 
     this._clearTimer('_retryTimer');
-    this._degraded.set(false);
-    this._revoked.set(false);
-    this._revokedReason.set(null);
     this._failures = 0;
+    this._degraded.set(false);
     this._start();
   }
 

@@ -44,6 +44,7 @@ import {
 } from '@portfolio/velista/models';
 import {
   AudioRecorder,
+  ConnectionState,
   onEdge,
   RECORDING_LIMITS,
   rowKeyOf,
@@ -185,6 +186,7 @@ export class RowCommentsSheet {
   private readonly _lines = inject(LineStore);
   private readonly _names = inject(MemberNames);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
+  private readonly _connection = inject(ConnectionState);
   private readonly _session = inject(SessionStore);
   private readonly _operator = inject(OperatorSettingsStore);
   private readonly _sheet = inject(SheetNavigation);
@@ -551,6 +553,22 @@ export class RowCommentsSheet {
       for (const [lineId, read] of this._pages()) {
         if (read.firstIds !== null && !this._gone().has(lineId)) {
           void this._readFirst(lineId, true);
+        }
+      }
+    });
+
+    // A lost connection that came back is the same catch up (velista `0214`), and a
+    // group whose first read failed while it was down is read again through its own
+    // Try again.
+    onEdge(this._connection.recoveries, () => {
+      for (const [lineId, read] of this._pages()) {
+        if (this._gone().has(lineId)) {
+          continue;
+        }
+        if (read.firstIds !== null) {
+          void this._readFirst(lineId, true);
+        } else if (read.status === 'failed') {
+          this.retry(lineId);
         }
       }
     });

@@ -7,7 +7,10 @@ import {
   type PurchaseEntryPage,
   type PurchaseEntryRow,
 } from '@portfolio/velista/models';
-import { provideVelistaTesting } from '@portfolio/velista/platform';
+import {
+  ConnectionState,
+  provideVelistaTesting,
+} from '@portfolio/velista/platform';
 import { GatewayError } from '../errors';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
@@ -377,6 +380,64 @@ describe('PurchaseStore (velista 0095)', () => {
       expect(fake.heads).toHaveLength(2);
       expect(fake.heads[1].cursor).toBeUndefined();
       expect(store.state()).toBe('loaded');
+    });
+  });
+
+  describe('a recovery (velista 0214)', () => {
+    function recover(): void {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+    }
+
+    it('reads nothing when the tab never asked', async () => {
+      jest.useFakeTimers();
+      const { store, fake } = await build();
+      TestBed.tick();
+
+      recover();
+      jest.advanceTimersByTime(PURCHASES_REFETCH_QUIET_MS);
+
+      expect(fake.heads).toHaveLength(0);
+      expect(store.state()).toBe('idle');
+    });
+
+    it('reads the held first page again, quietly', async () => {
+      jest.useFakeTimers();
+      const { store, fake } = await loaded({
+        items: [entry('s-1')],
+        nextCursor: null,
+      });
+      TestBed.tick();
+
+      recover();
+      expect(store.state()).toBe('loaded');
+      jest.advanceTimersByTime(PURCHASES_REFETCH_QUIET_MS);
+
+      expect(fake.heads).toHaveLength(2);
+      expect(fake.heads[1].cursor).toBeUndefined();
+      expect(store.state()).toBe('loaded');
+    });
+
+    it('tries a failed first page again through reload', async () => {
+      jest.useFakeTimers();
+      const { store, fake } = await build();
+      const first = store.loadFirst();
+      fake.heads[0].answer.reject(new Error('offline'));
+      await first;
+      TestBed.tick();
+      expect(store.state()).toBe('failed');
+
+      recover();
+
+      expect(fake.heads).toHaveLength(2);
+      expect(store.state()).toBe('loading');
+      fake.heads[1].answer.resolve({ items: [entry('s-1')], nextCursor: null });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(store.state()).toBe('loaded');
+      expect(store.entries().map((item) => item.id)).toEqual(['s-1']);
     });
   });
 });

@@ -8,7 +8,10 @@ import {
   type TripPage,
   type TripRow,
 } from '@portfolio/velista/models';
-import { provideVelistaTesting } from '@portfolio/velista/platform';
+import {
+  ConnectionState,
+  provideVelistaTesting,
+} from '@portfolio/velista/platform';
 import { GatewayError } from '../errors';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
@@ -406,6 +409,67 @@ describe('TripStore (velista 0088)', () => {
       expect(fake.heads).toHaveLength(2);
       expect(fake.heads[1].options?.cursor).toBeUndefined();
       expect(store.state()).toBe('loaded');
+    });
+  });
+
+  describe('a recovery (velista 0214)', () => {
+    function recover(): void {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+      TestBed.tick();
+    }
+
+    it('reads nothing with no list open', async () => {
+      jest.useFakeTimers();
+      const { fake } = await build();
+      TestBed.tick();
+
+      recover();
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+
+      expect(fake.heads).toHaveLength(0);
+    });
+
+    it('reads the heads of the open list again, quietly', async () => {
+      jest.useFakeTimers();
+      const { store, fake } = await opened({
+        live: [],
+        items: [trip('b-old')],
+        nextCursor: null,
+      });
+      TestBed.tick();
+
+      recover();
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+
+      expect(fake.heads).toHaveLength(2);
+      expect(fake.heads[1].options?.cursor).toBeUndefined();
+      expect(store.state()).toBe('loaded');
+    });
+
+    it('tries failed heads again, with their skeleton', async () => {
+      jest.useFakeTimers();
+      const { store, fake } = await build();
+      store.open(LIST);
+      fake.heads[0].answer.reject(new Error('offline'));
+      await flush();
+      TestBed.tick();
+      expect(store.state()).toBe('failed');
+
+      recover();
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+
+      expect(fake.heads).toHaveLength(2);
+      expect(store.state()).toBe('loading');
+      fake.heads[1].answer.resolve({
+        live: [],
+        items: [trip('b-old')],
+        nextCursor: null,
+      });
+      await flush();
+      expect(store.state()).toBe('loaded');
+      expect(store.past().map((item) => item.id)).toEqual(['b-old']);
     });
   });
 });

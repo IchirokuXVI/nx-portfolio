@@ -32,6 +32,7 @@ import type {
 } from '@portfolio/velista/models';
 import {
   AUDIO_CAPTURE,
+  ConnectionState,
   provideVelistaTesting,
   SheetNavigation,
   type AudioCaptureI,
@@ -1703,6 +1704,71 @@ describe('RowCommentsSheet', () => {
       'said ln-weekly-1',
       'said ln-weekly-2',
     ]);
+  });
+
+  describe('a recovery (velista 0214)', () => {
+    function recover(): void {
+      const connection = TestBed.inject(ConnectionState);
+      connection.reportNetworkFailure();
+      connection.reportReachable();
+    }
+
+    it('reads each held group again, quietly', async () => {
+      const { fixture, reads } = await render({
+        entries: [WEEKLY, OFFICE, CLUB],
+      });
+      const before = reads.length;
+
+      recover();
+      await settle(fixture);
+
+      expect(
+        reads
+          .slice(before)
+          .map((read) => read.lineId)
+          .sort()
+      ).toEqual(['ln-club', 'ln-office', 'ln-weekly']);
+      expect(bodiesIn(group(fixture, 'Weekly shop'))).toEqual([
+        'said ln-weekly-1',
+        'said ln-weekly-2',
+      ]);
+    });
+
+    it('tries a group whose first read failed again, as Try again does', async () => {
+      const { fixture, reads } = await render({
+        entries: [WEEKLY, OFFICE],
+        failFirst: ['ln-weekly'],
+      });
+      expect(
+        group(fixture, 'Weekly shop').querySelector('.error')
+      ).not.toBeNull();
+      const before = reads.length;
+
+      recover();
+      await settle(fixture);
+
+      expect(
+        reads
+          .slice(before)
+          .map((read) => read.lineId)
+          .sort()
+      ).toEqual(['ln-office', 'ln-weekly']);
+      expect(group(fixture, 'Weekly shop').querySelector('.error')).toBeNull();
+      expect(bodiesIn(group(fixture, 'Weekly shop'))).toEqual([
+        'said ln-weekly-1',
+        'said ln-weekly-2',
+      ]);
+    });
+
+    it('reads nothing while no group was asked for', async () => {
+      const { fixture, reads } = await render({ state: 'loading' });
+      expect(reads).toEqual([]);
+
+      recover();
+      await settle(fixture);
+
+      expect(reads).toEqual([]);
+    });
   });
 
   it('goes back to the basket on Cancel', async () => {
