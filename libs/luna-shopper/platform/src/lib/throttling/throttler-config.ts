@@ -133,8 +133,12 @@ export const THROTTLE_LIMITS = {
    * per address limit is the answer to that, and section 9 leaves it unbuilt.
    */
   passwordReset: bucket(minutes(1), 1),
-  /** Join code redemption (enumeration protection). */
-  joinCode: bucket(seconds(30), 5),
+  /**
+   * The public lookups keyed on a secret: the join code preview and the
+   * invite link preview (enumeration protection). Named `joinCode` until
+   * backend plan 0288 put the link preview on it.
+   */
+  inviteLink: bucket(seconds(30), 5),
   /**
    * The public platform totals (plan 0017, section 8.2). Tighter than the
    * default because an unauthenticated endpoint is the cheapest thing to hammer,

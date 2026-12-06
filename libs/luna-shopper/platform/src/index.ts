@@ -10,6 +10,7 @@ export * from './lib/platform.module';
 export * from './lib/logging/logger.options';
 export * from './lib/logging/redaction';
 export * from './lib/logging/withheld-body';
+export * from './lib/logging/withheld-url';
 
 // Request context / correlation
 export * from './lib/context/client-address';

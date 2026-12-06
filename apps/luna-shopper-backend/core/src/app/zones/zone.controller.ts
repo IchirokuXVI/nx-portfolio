@@ -4,6 +4,7 @@ import {
   ZONE_PATTERNS,
   type CreateZoneRequest,
   type GetZoneByCodeRequest,
+  type JoinedMembershipView,
   type JoinZoneRequest,
   type ListMyZonesRequest,
   type MembershipActionRequest,
@@ -18,6 +19,8 @@ import {
   type ZonePage,
   type ZoneView,
 } from '@portfolio/luna-shopper/contracts';
+import { ValidationException } from '@portfolio/luna-shopper/platform';
+import { ZoneInviteLinkJoinService } from './zone-invite-link-join.service';
 import { ZoneService } from './zone.service';
 
 /**
@@ -27,16 +30,32 @@ import { ZoneService } from './zone.service';
  */
 @Controller()
 export class ZoneController {
-  constructor(private readonly zones: ZoneService) {}
+  constructor(
+    private readonly zones: ZoneService,
+    // A join with an invite link (backend plan 0288).
+    private readonly linkJoins: ZoneInviteLinkJoinService
+  ) {}
 
   @MessagePattern(ZONE_PATTERNS.create)
   create(@Payload() req: CreateZoneRequest): Promise<ZoneView> {
     return this.zones.create(req);
   }
 
+  /**
+   * Exactly one of `inviteToken` and `joinCode` (backend plan 0288, section
+   * 2). The gateway refuses both or neither before it mints a guest; this is
+   * the check for a caller that is not the gateway.
+   */
   @MessagePattern(ZONE_PATTERNS.join)
-  join(@Payload() req: JoinZoneRequest): Promise<MembershipView> {
-    return this.zones.join(req);
+  join(@Payload() req: JoinZoneRequest): Promise<JoinedMembershipView> {
+    const hasToken = req.inviteToken !== undefined && req.inviteToken !== null;
+    const hasCode = req.joinCode !== undefined && req.joinCode !== null;
+    if (hasToken === hasCode) {
+      throw new ValidationException(
+        'Send exactly one of inviteToken and joinCode'
+      );
+    }
+    return hasToken ? this.linkJoins.join(req) : this.zones.join(req);
   }
 
   /** The only zone message with no `userId`: the route behind it is public. */

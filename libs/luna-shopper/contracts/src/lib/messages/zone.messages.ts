@@ -1,4 +1,5 @@
 import type {
+  JoinWaitReason,
   MembershipStatus,
   ZoneRole,
   ZoneStatus,
@@ -51,6 +52,12 @@ export const ZONE_PATTERNS = {
   /** Any staff member may revoke any link of the group. */
   inviteLinkRevoke: 'zone.inviteLink.revoke',
   inviteLinkHistory: 'zone.inviteLink.history',
+  /**
+   * What a link says before anybody uses it (backend plan 0288, section 1).
+   * Public: `userId` is present only with a session. Read only, so a chat app
+   * that opens the link to draw a preview joins nobody.
+   */
+  inviteLinkPreview: 'zone.inviteLink.preview',
 } as const;
 
 export const MEMBERSHIP_PATTERNS = {
@@ -202,10 +209,25 @@ export interface GetZoneByCodeRequest {
   joinCode: string;
 }
 
+/**
+ * Join a zone with exactly one of `inviteToken` (backend plan 0288) and
+ * `joinCode`. Both or neither is refused. The code goes with backend plan 0289.
+ */
 export interface JoinZoneRequest {
   userId: string;
-  joinCode: string;
+  joinCode?: string;
+  /** The token of an invite link (backend plan 0288). */
+  inviteToken?: string;
   username: string;
+}
+
+/**
+ * What `zone.join` answers (backend plan 0288, section 4): the membership and,
+ * for a join with a link, why the person waits. `waitReason` is null when they
+ * are in, and absent on a join with a code, which always waits as it did.
+ */
+export interface JoinedMembershipView extends MembershipView {
+  waitReason?: JoinWaitReason | null;
 }
 
 export interface UpdateZoneRequest {

@@ -5811,11 +5811,11 @@
         },
         "responses": {
           "201": {
-            "description": "The pending membership. `tokens` is present when the caller was anonymous.",
+            "description": "The membership. With `inviteToken` it is `APPROVED` and `waitReason` is null when the person is in, else `PENDING` with the reason they wait. With `joinCode` it is `PENDING` with no `waitReason`. `tokens` is present when the caller was anonymous.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/zone.MembershipView.WithMaybeToken"
+                  "$ref": "#/components/schemas/zone.JoinedMembershipView.WithMaybeToken"
                 }
               }
             }
@@ -5851,7 +5851,7 @@
             }
           },
           "404": {
-            "description": "`not_found` — The requested resource was not found.",
+            "description": "`not_found` — The requested resource was not found.\n\n`invite_link_not_found` — This invite link no longer works.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7831,6 +7831,76 @@
             "access-token": []
           }
         ],
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/v1/invite-links/{token}": {
+      "get": {
+        "operationId": "InviteLinkController_preview_v1",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The group behind the link. A link that ended, was revoked, is used up or never existed is the same 404.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/zone.InviteLinkPreviewView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`invite_link_not_found` — This invite link no longer works.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
         "tags": [
           "zones"
         ]
@@ -32530,7 +32600,14 @@
         "type": "object",
         "properties": {
           "joinCode": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 32,
+            "description": "The join code. Send this or `inviteToken`, never both."
+          },
+          "inviteToken": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The token of an invite link. Send this or `joinCode`, never both."
           },
           "username": {
             "type": "string",
@@ -32547,10 +32624,7 @@
             "type": "boolean",
             "description": "True when the caller holds no session and asks to be served as nobody. A request with no token and without this property answers 401 `unauthorized`. With a token it changes nothing. Only a JSON true counts."
           }
-        },
-        "required": [
-          "joinCode"
-        ]
+        }
       },
       "UpdateZoneDto": {
         "type": "object",
@@ -44975,6 +45049,17 @@
           "LEFT"
         ]
       },
+      "enums.InviteLinkViewer": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "MEMBER",
+          "WAITING",
+          "KICKED",
+          "REJECTED",
+          "BANNED"
+        ]
+      },
       "enums.ItemImageSource": {
         "type": "string",
         "enum": [
@@ -44998,6 +45083,14 @@
           "MANUAL",
           "SHARED_EAN",
           "NAME_WORDS_SIZE"
+        ]
+      },
+      "enums.JoinWaitReason": {
+        "type": "string",
+        "enum": [
+          "LINK",
+          "KICKED",
+          "REJECTED"
         ]
       },
       "enums.LineApprovalStatus": {
@@ -51293,6 +51386,7 @@
               "price_not_refreshable",
               "invite_link_not_working",
               "invite_link_limit_below_uses",
+              "invite_link_not_found",
               "internal"
             ],
             "description": "The stable machine code the client branches on."
@@ -52025,6 +52119,115 @@
         ],
         "additionalProperties": false
       },
+      "zone.InviteLinkPreviewView": {
+        "type": "object",
+        "properties": {
+          "zoneName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "invitedBy": {
+            "type": "string"
+          },
+          "requiresApproval": {
+            "type": "boolean"
+          },
+          "viewer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/enums.InviteLinkViewer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "zoneName",
+          "invitedBy",
+          "requiresApproval",
+          "viewer"
+        ],
+        "additionalProperties": false
+      },
+      "zone.JoinedMembershipView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "userId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "username": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "$ref": "#/components/schemas/enums.ZoneRole"
+          },
+          "status": {
+            "$ref": "#/components/schemas/enums.MembershipStatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "waitReason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/enums.JoinWaitReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "zoneId",
+          "userId",
+          "username",
+          "role",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "zone.JoinedMembershipView.WithMaybeToken": {
+        "type": "object",
+        "description": "The result, plus the identity minted for the caller. `tokens` is present only when the request arrived without an `Authorization` header: the endpoint created a temporary user to own the operation, and these are the only credentials that will ever be issued for it. An authenticated caller gets `data` alone.",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "tokens": {
+            "$ref": "#/components/schemas/auth.AuthTokens",
+            "description": "Present only when the caller was anonymous."
+          },
+          "data": {
+            "$ref": "#/components/schemas/zone.JoinedMembershipView"
+          }
+        }
+      },
       "zone.MembershipPage": {
         "type": "object",
         "description": "A cursor paginated page. `nextCursor` is null on the last page; otherwise pass it back as the `cursor` query parameter to fetch the next one.",
@@ -52093,23 +52296,6 @@
           "updatedAt"
         ],
         "additionalProperties": false
-      },
-      "zone.MembershipView.WithMaybeToken": {
-        "type": "object",
-        "description": "The result, plus the identity minted for the caller. `tokens` is present only when the request arrived without an `Authorization` header: the endpoint created a temporary user to own the operation, and these are the only credentials that will ever be issued for it. An authenticated caller gets `data` alone.",
-        "required": [
-          "data"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "tokens": {
-            "$ref": "#/components/schemas/auth.AuthTokens",
-            "description": "Present only when the caller was anonymous."
-          },
-          "data": {
-            "$ref": "#/components/schemas/zone.MembershipView"
-          }
-        }
       },
       "zone.MyZoneCounts": {
         "type": "object",

@@ -698,6 +698,12 @@ export const ERROR_CODES = {
    * used the link (backend plan 0287, section 9). Nothing was written.
    */
   INVITE_LINK_LIMIT_BELOW_USES: 'invite_link_limit_below_uses',
+  /**
+   * An invite link that does not work, for a preview or a join: it ended, was
+   * revoked, is used up or never existed (backend plan 0288, section 1). One
+   * code for all four, so a dead link and an invented one read the same.
+   */
+  INVITE_LINK_NOT_FOUND: 'invite_link_not_found',
   INTERNAL: 'internal',
 } as const;
 
@@ -933,5 +939,6 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   // the link, which moved under the caller (backend plan 0287, section 9).
   [ERROR_CODES.INVITE_LINK_NOT_WORKING]: HttpStatus.CONFLICT,
   [ERROR_CODES.INVITE_LINK_LIMIT_BELOW_USES]: HttpStatus.CONFLICT,
+  [ERROR_CODES.INVITE_LINK_NOT_FOUND]: HttpStatus.NOT_FOUND,
   [ERROR_CODES.INTERNAL]: HttpStatus.INTERNAL_SERVER_ERROR,
 };

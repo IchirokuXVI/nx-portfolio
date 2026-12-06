@@ -11,6 +11,7 @@ import { StatsController } from './stats.controller';
 import { StatsService } from './stats.service';
 import { ZoneAuthzService } from './zone-authz.service';
 import { ZoneCountsService } from './zone-counts.service';
+import { ZoneInviteLinkJoinService } from './zone-invite-link-join.service';
 import { ZoneInviteLinkSweepService } from './zone-invite-link-sweep.service';
 import { ZoneInviteLinkController } from './zone-invite-link.controller';
 import { ZoneInviteLinkService } from './zone-invite-link.service';
@@ -54,6 +55,8 @@ import { ZoneService } from './zone.service';
     StatsService,
     ZoneInviteLinkService,
     ZoneInviteLinkSweepService,
+    // The preview and the join with a link (plan 0288).
+    ZoneInviteLinkJoinService,
   ],
   // Exported so the lists slice (plan 0007) reuses membership resolution, the
   // event publisher and the zone counts rather than re-implementing them.

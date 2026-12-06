@@ -1,6 +1,7 @@
 import type {
   InviteLinkState,
   InviteLinkUseOutcome,
+  InviteLinkViewer,
 } from '../enums/zone.enums';
 
 /**
@@ -107,4 +108,27 @@ export interface ZoneInviteLinkRequest {
 /** Payload of `RealtimeEvent.ZoneInviteLinksChanged` (section 11). No token. */
 export interface ZoneInviteLinksChangedPayload {
   zoneId: string;
+}
+
+/** Read the preview of a link (backend plan 0288, section 1). */
+export interface InviteLinkPreviewRequest {
+  token: string;
+  /** The caller, only with a session. */
+  userId?: string;
+}
+
+/**
+ * What a link says before anybody uses it (backend plan 0288, section 1): the
+ * group's name and one username, nothing more about the group. A link that
+ * does not work is a 404 `invite_link_not_found` instead, whatever the reason.
+ */
+export interface InviteLinkPreviewView {
+  zoneName: string;
+  /** The name of the link's maker in the group when they made it. */
+  invitedBy: string;
+  requiresApproval: boolean;
+  /** Null with no session, else the caller's standing in the group. */
+  viewer: InviteLinkViewer | null;
+  /** Present only for a `MEMBER` or a `WAITING` viewer. */
+  zoneId?: string;
 }
