@@ -40,6 +40,7 @@ import { LineUnit1756004100000 } from './1756004100000-LineUnit';
 import { SettlementApplied1756004200000 } from './1756004200000-SettlementApplied';
 import { SettlementPaidFor1756004300000 } from './1756004300000-SettlementPaidFor';
 import { MembershipRejected1756004400000 } from './1756004400000-MembershipRejected';
+import { ZoneInviteLinks1756004500000 } from './1756004500000-ZoneInviteLinks';
 
 /**
  * Every core migration, in the order TypeORM must apply them (plan 0027,
@@ -218,4 +219,9 @@ export const CORE_MIGRATIONS = [
   // and no statement names the value, which Postgres would refuse before the
   // commit (backend plan 0286, section 5).
   MembershipRejected1756004400000,
+  // Two new tables, one new enum type, and one nullable column on
+  // `zone_memberships`. It reads and writes no row, and names no value of
+  // `membership_status`, so it may share the one transaction with plan 0286's
+  // `ADD VALUE` (backend plan 0287, sections 1 to 3).
+  ZoneInviteLinks1756004500000,
 ];

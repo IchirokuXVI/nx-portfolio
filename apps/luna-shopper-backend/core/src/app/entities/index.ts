@@ -28,6 +28,8 @@ import { ProfileSupermarketPreference } from './profile-supermarket-preference.e
 import { ShoppingList } from './shopping-list.entity';
 import { ShoppingProfile } from './shopping-profile.entity';
 import { UserAppState } from './user-app-state.entity';
+import { ZoneInviteLinkUse } from './zone-invite-link-use.entity';
+import { ZoneInviteLink } from './zone-invite-link.entity';
 import { ZoneMembership } from './zone-membership.entity';
 import { Zone } from './zone.entity';
 
@@ -66,6 +68,8 @@ export { ProfileSupermarketPreference } from './profile-supermarket-preference.e
 export { ShoppingList } from './shopping-list.entity';
 export { ShoppingProfile } from './shopping-profile.entity';
 export { UserAppState } from './user-app-state.entity';
+export { ZoneInviteLinkUse } from './zone-invite-link-use.entity';
+export { ZoneInviteLink } from './zone-invite-link.entity';
 export { ZoneMembership } from './zone-membership.entity';
 export { Zone } from './zone.entity';
 
@@ -73,6 +77,10 @@ export { Zone } from './zone.entity';
 export const CORE_ENTITIES = [
   Zone,
   ZoneMembership,
+  // A group's invite links and who used each (plan 0287). After the zone they
+  // cascade with; a membership names a link by a column of its own.
+  ZoneInviteLink,
+  ZoneInviteLinkUse,
   ShoppingList,
   ListAccess,
   ListLine,

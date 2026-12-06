@@ -39,6 +39,8 @@ import {
   type MembershipView,
   type NearbyPostalCodesView,
   type PostalCodeUsageListView,
+  type ZoneInviteLinkHistory,
+  type ZoneInviteLinkView,
   type ZoneView,
 } from '@portfolio/luna-shopper/contracts';
 import { UuidParam } from '@portfolio/luna-shopper/platform';
@@ -197,6 +199,42 @@ export class AdminZonesController {
       ...adminCredential(admin),
       zoneId: id,
     });
+  }
+
+  /**
+   * Every invite link of the zone and its people, the history its own staff
+   * read (backend plan 0287, section 12).
+   */
+  @Get(':id/invite-links')
+  @ApiContractResponse(ADMIN_ZONE_PATTERNS.inviteLinkHistory)
+  inviteLinkHistory(
+    @ActingAdmin() admin: CurrentAdmin,
+    @UuidParam('id') id: string
+  ): Promise<ZoneInviteLinkHistory> {
+    return this.nats.send<ZoneInviteLinkHistory>(
+      ADMIN_ZONE_PATTERNS.inviteLinkHistory,
+      { ...adminCredential(admin), zoneId: id }
+    );
+  }
+
+  /**
+   * Revoke one working invite link, the write the zone's own staff make, with
+   * an audit line (backend plan 0287, section 12).
+   */
+  @Post(':id/invite-links/:linkId/revoke')
+  @ApiContractResponse(ADMIN_ZONE_PATTERNS.revokeInviteLink, {
+    status: HttpStatus.CREATED,
+  })
+  @ApiProblemResponses({ auth: true, membership: true, conflict: true })
+  revokeInviteLink(
+    @ActingAdmin() admin: CurrentAdmin,
+    @UuidParam('id') id: string,
+    @UuidParam('linkId') linkId: string
+  ): Promise<ZoneInviteLinkView> {
+    return this.nats.send<ZoneInviteLinkView>(
+      ADMIN_ZONE_PATTERNS.revokeInviteLink,
+      { ...adminCredential(admin), zoneId: id, linkId }
+    );
   }
 
   /**

@@ -21,6 +21,7 @@ import {
   type AdminMembershipPage,
   type AdminZoneDetailView,
   type AdminZoneIdRequest,
+  type AdminZoneInviteLinkRequest,
   type AdminZoneMemberView,
   type AdminZonePage,
   type DeleteAdminListLineRequest,
@@ -45,8 +46,11 @@ import {
   type UpdateAdminListRequest,
   type UpdateAdminMembershipRequest,
   type UpdateAdminZoneRequest,
+  type ZoneInviteLinkHistory,
+  type ZoneInviteLinkView,
   type ZoneView,
 } from '@portfolio/luna-shopper/contracts';
+import { AdminInviteLinkService } from './admin-invite-link.service';
 import { AdminListService } from './admin-list.service';
 import { AdminPostalCodeService } from './admin-postal-code.service';
 import { AdminZoneService } from './admin-zone.service';
@@ -80,7 +84,10 @@ export class CoreAdminController {
     private readonly zones: AdminZoneService,
     private readonly lists: AdminListService,
     private readonly postalCodes: AdminPostalCodeService,
-    private readonly dashboard: CoreDashboardService
+    private readonly dashboard: CoreDashboardService,
+    // A zone's invite links (plan 0287). Last, so no positional construction
+    // has to shift an argument to take it.
+    private readonly inviteLinks: AdminInviteLinkService
   ) {}
 
   /**
@@ -128,6 +135,22 @@ export class CoreAdminController {
   @MessagePattern(ADMIN_ZONE_PATTERNS.regenerateJoinCode)
   regenerateJoinCode(@Payload() req: AdminZoneIdRequest): Promise<ZoneView> {
     return this.zones.regenerateJoinCode(req);
+  }
+
+  /** The history of a zone's invite links (plan 0287, section 12). */
+  @MessagePattern(ADMIN_ZONE_PATTERNS.inviteLinkHistory)
+  inviteLinkHistory(
+    @Payload() req: AdminZoneIdRequest
+  ): Promise<ZoneInviteLinkHistory> {
+    return this.inviteLinks.history(req);
+  }
+
+  /** Revoke one invite link, with an audit line (plan 0287, section 12). */
+  @MessagePattern(ADMIN_ZONE_PATTERNS.revokeInviteLink)
+  revokeInviteLink(
+    @Payload() req: AdminZoneInviteLinkRequest
+  ): Promise<ZoneInviteLinkView> {
+    return this.inviteLinks.revoke(req);
   }
 
   @MessagePattern(ADMIN_ZONE_PATTERNS.transferOwnership)

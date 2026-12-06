@@ -73,6 +73,7 @@ export * from './lib/messages/realtime.messages';
 export * from './lib/messages/reconciliation.messages';
 export * from './lib/messages/shop-walk.messages';
 export * from './lib/messages/stats.messages';
+export * from './lib/messages/zone-invite-link.messages';
 export * from './lib/messages/zone.messages';
 
 // Events

@@ -48,4 +48,12 @@ export class ZoneMembership extends BaseEntity {
 
   @Column({ type: 'uuid', nullable: true })
   approvedByUserId!: string | null;
+
+  /**
+   * The invite link this membership last came through, or null (backend plan
+   * 0287, section 3). Set to null when the link is deleted. Backend plan 0288
+   * writes it.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  inviteLinkId!: string | null;
 }

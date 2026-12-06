@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BasketCoverageModule } from '../baskets/basket-coverage.module';
-import { Zone, ZoneMembership } from '../entities';
+import { Zone, ZoneInviteLink, ZoneMembership } from '../entities';
 import { CoreEventsModule } from '../events/core-events.module';
 import { SharedListGrantModule } from '../lists/shared-list-grant.module';
 import { MemberListingService } from './member-listing.service';
@@ -11,6 +11,9 @@ import { StatsController } from './stats.controller';
 import { StatsService } from './stats.service';
 import { ZoneAuthzService } from './zone-authz.service';
 import { ZoneCountsService } from './zone-counts.service';
+import { ZoneInviteLinkSweepService } from './zone-invite-link-sweep.service';
+import { ZoneInviteLinkController } from './zone-invite-link.controller';
+import { ZoneInviteLinkService } from './zone-invite-link.service';
 import { ZoneController } from './zone.controller';
 import { ZoneService } from './zone.service';
 
@@ -21,7 +24,7 @@ import { ZoneService } from './zone.service';
  */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Zone, ZoneMembership]),
+    TypeOrmModule.forFeature([Zone, ZoneMembership, ZoneInviteLink]),
     // Approving somebody into a zone grants them its shared lists (plan 0042,
     // section 2.3). The grant lives in a module of its own precisely so this
     // import is not `ListsModule`, which imports this one.
@@ -35,7 +38,13 @@ import { ZoneService } from './zone.service';
     // which is the property that lets this import exist.
     BasketCoverageModule,
   ],
-  controllers: [ZoneController, MembershipController, StatsController],
+  controllers: [
+    ZoneController,
+    MembershipController,
+    StatsController,
+    // A group's invite links (plan 0287).
+    ZoneInviteLinkController,
+  ],
   providers: [
     ZoneService,
     MembershipService,
@@ -43,6 +52,8 @@ import { ZoneService } from './zone.service';
     ZoneAuthzService,
     ZoneCountsService,
     StatsService,
+    ZoneInviteLinkService,
+    ZoneInviteLinkSweepService,
   ],
   // Exported so the lists slice (plan 0007) reuses membership resolution, the
   // event publisher and the zone counts rather than re-implementing them.
@@ -64,6 +75,8 @@ import { ZoneService } from './zone.service';
     CoreEventsModule,
     ZoneService,
     MembershipService,
+    // The operator's history and revoke (plan 0287, section 12).
+    ZoneInviteLinkService,
   ],
 })
 export class ZonesModule {}

@@ -38,6 +38,19 @@ export const ZONE_PATTERNS = {
    * shared with.
    */
   contacts: 'zone.contacts',
+  /**
+   * The invite links of a group (backend plan 0287). Staff only: the caller is
+   * an APPROVED owner or admin. `current` answers the caller's newest link that
+   * works and creates one when there is none, because the sheet opens with a
+   * link ready.
+   */
+  inviteLinkCurrent: 'zone.inviteLink.current',
+  inviteLinkCreate: 'zone.inviteLink.create',
+  /** Only the admin who made the link may change it. */
+  inviteLinkUpdate: 'zone.inviteLink.update',
+  /** Any staff member may revoke any link of the group. */
+  inviteLinkRevoke: 'zone.inviteLink.revoke',
+  inviteLinkHistory: 'zone.inviteLink.history',
 } as const;
 
 export const MEMBERSHIP_PATTERNS = {

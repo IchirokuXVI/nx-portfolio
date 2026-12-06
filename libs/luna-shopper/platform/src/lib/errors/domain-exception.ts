@@ -258,6 +258,22 @@ export class PriceNotRefreshableException extends DomainException {
 }
 
 /**
+ * A change or a revoke named an invite link that no longer works (backend plan
+ * 0287, section 9). Renders as 409.
+ */
+export class InviteLinkNotWorkingException extends DomainException {
+  readonly code = ERROR_CODES.INVITE_LINK_NOT_WORKING;
+}
+
+/**
+ * A change asked for a limit of people at or below the link's count of uses
+ * (backend plan 0287, section 9). Renders as 409.
+ */
+export class InviteLinkLimitBelowUsesException extends DomainException {
+  readonly code = ERROR_CODES.INVITE_LINK_LIMIT_BELOW_USES;
+}
+
+/**
  * The account has failed too many times in a row and is refusing attempts (plan
  * 0071, section 7).
  *
