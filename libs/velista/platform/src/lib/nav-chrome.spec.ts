@@ -16,7 +16,7 @@ const routes: Routes = [
     data: { [NAV_CHROME]: NO_NAV_CHROME },
   },
   {
-    path: 'join/:code',
+    path: 'join/:token',
     component: TestPage,
     data: { [NAV_CHROME]: NO_NAV_CHROME },
   },

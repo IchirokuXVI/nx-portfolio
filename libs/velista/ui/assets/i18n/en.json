@@ -347,24 +347,44 @@
       "submitting": "Creating",
       "mintingAccount": "We are setting up an account on this phone so the group has an owner. You can add an email to it whenever you like"
     },
-    "joinZone": {
-      "title": "Enter the code",
-      "body": "Whoever set the group up can find its code on the group's page",
-      "label": "Join code",
-      "hint": "Letters and numbers. Never O, I or L",
-      "submit": "Ask to join",
-      "submitting": "Asking",
-      "paste": "Paste"
-    },
     "joinLink": {
-      "title": "Someone wants you on their list",
-      "body": "Ask to join, and whoever runs the group lets you in. You will see the group and its lists once they do",
-      "codeLabel": "The code in your link",
+      "title": "{{name}} invited you to {{group}}",
+      "body": "Join and you will see the group and its lists right away.",
+      "bodyApproval": "Ask to join, and whoever runs the group lets you in. You will see its lists once they do.",
+      "google": "Sign in with Google and join {{group}}",
+      "googleApproval": "Sign in with Google and ask to join {{group}}",
+      "moreWays": "More ways to join",
+      "guest": "Join {{group}} as a guest",
+      "guestApproval": "Ask to join {{group}} as a guest",
+      "email": "Sign in with email",
+      "guestTerms": "Joining as a guest makes an account on this phone, and you accept the [Terms]. Add an email to it later so you do not lose it.",
+      "guestNotice": "Joining as a guest makes an account on this phone. Add an email to it later so you do not lose it.",
+      "signedInAs": "You are signed in as {{name}}.",
+      "join": "Join {{group}}",
+      "ask": "Ask to join",
+      "joining": "Joining",
+      "asking": "Asking",
       "decline": "Not now",
-      "guestNotice": "Asking makes an account on this phone. Add an email to it later so you do not lose it",
       "installAndJoin": "Install and join",
       "joinOnly": "Join without installing",
-      "installNote": "Installing keeps Velista on your home screen. Either way you are asking to join the same group"
+      "installNote": "Installing keeps Velista on your home screen. Either way you join the same group.",
+      "waitsTitle": "You asked to join {{group}}",
+      "kicked": "You were removed from this group before, so an admin has to let you in first. You will see the group once they do.",
+      "rejected": "You were rejected from this group before, so an admin has to let you in first. You will see the group once they do.",
+      "understood": "Understood, go to Velista",
+      "memberTitle": "You are already in {{group}}",
+      "open": "Open {{group}}",
+      "waitingTitle": "You already asked to join {{group}}",
+      "waitingBody": "Whoever runs the group lets you in. You will see its lists once they do.",
+      "bannedTitle": "You cannot join {{group}}",
+      "bannedBody": "Ask whoever runs it.",
+      "deadTitle": "This link no longer works",
+      "deadBody": "Ask for a new link to join the group. Set sail in search of the link, for the list needs to be filled!",
+      "goHome": "Go to Velista",
+      "checking": "Checking the link",
+      "unreachableTitle": "We could not check the link",
+      "unreachableBody": "Check that you are online, then try again.",
+      "retry": "Try again"
     },
     "invite": {
       "title": "{{name}} is yours",
@@ -380,7 +400,6 @@
     },
     "cancel": "Cancel",
     "error": {
-      "noSuchZone": "No group has that code. Check it with whoever sent it. Codes never use O, I or L",
       "alreadyAsked": "You have already asked to join this group",
       "notAllowed": "You cannot join this group. Ask whoever runs it",
       "tooMany": "Too many tries. Wait a minute and try again",
@@ -673,11 +692,9 @@
     },
     "action": {
       "createZone": "Create a group",
-      "joinCode": "Join with a code",
       "google": "Continue with Google",
       "emailSignIn": "Sign in with email",
       "newZone": "New group",
-      "joinZone": "Join group",
       "generateList": "Get shopping list",
       "history": "History",
       "account": "Your account",
@@ -738,7 +755,7 @@
     },
     "empty": {
       "title": "No groups yet",
-      "body": "A group is the household or flatmates you share lists with. Start one, or join someone else's with their code."
+      "body": "A group is the household or flatmates you share lists with. Start one, or open the link somebody sent you to join theirs."
     },
     "error": {
       "title": "We could not load your groups",

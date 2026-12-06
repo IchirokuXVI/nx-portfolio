@@ -28,7 +28,7 @@ import { basename, extname, join, relative, sep } from 'node:path';
  * ## What is outside
  *
  * The pages drawn before a person is inside the app, or outside its chrome: the
- * landing page, `auth/*`, `setup/*`, `join/:code`, `s/:secret` and `lab/walk/*`
+ * landing page, `auth/*`, `setup/*`, `join/:token`, `s/:secret` and `lab/walk/*`
  * (section 8 of the plan). They have no bottom bar, and most of them draw the wordmark
  * and put their title in the body. Making them match is a different decision, and a
  * second plan.
@@ -59,7 +59,7 @@ const PAGE_HEADER = 'ui/src/lib/layout/page-header.html';
  */
 const OUTSIDE = [
   'feature-auth/',
-  // `join/:code` only. The two sheets beside it draw over home, so they are inside.
+  // `join/:token` only. The create sheet beside it draws over home, so it is inside.
   'feature-entry/src/lib/join-link-page/',
   'feature-landing/',
   'feature-setup/',

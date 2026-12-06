@@ -240,7 +240,9 @@ function addListSheetRoutes(): Route[] {
 }
 
 /**
- * The two sheets, as children of whichever page they cover (plan 0008, rule E1).
+ * The entry sheet, as a child of whichever page it covers (plan 0008, rule E1). It was
+ * two until velista `0216` removed the sheet that asked for a join code: a group is
+ * joined from its link, on the page `join/:token` draws.
  *
  * They are routes rather than a signal toggling a template branch, and the reason
  * that decides it is the Android back button: nothing was pushed onto the history
@@ -263,12 +265,6 @@ function entrySheetRoutes(returnTo: 'landing' | 'home'): Route[] {
         import('@portfolio/velista/feature-entry').then(
           (m) => m.CreateGroupSheet
         ),
-    }),
-    sheet({
-      path: 'zones/join',
-      data: { returnTo },
-      loadComponent: () =>
-        import('@portfolio/velista/feature-entry').then((m) => m.JoinCodeSheet),
     }),
   ];
 }
@@ -1884,7 +1880,7 @@ export const AppShellRoutes: Route[] = [
              * `shopping-lists/`: a stranger holding this link has no shopping lists
              * and is not browsing a section of the app.
              *
-             * Public and full screen, like `join/:code` below it and for the same
+             * Public and full screen, like `join/:token` below it and for the same
              * reason: it is a cold arrival from somebody else's message, so there is
              * no page underneath to render over (plan 0008, section 4.1).
              *
@@ -1903,8 +1899,10 @@ export const AppShellRoutes: Route[] = [
           {
             // A cold arrival on somebody else's invite link, and the one way in that is
             // not a sheet: there is no page underneath to cover (plan 0008, section 4.1).
-            // Public, because the whole point is that the recipient has no account.
-            path: 'join/:code',
+            // Public, because the whole point is that the recipient has no account. The
+            // segment is the link's token (velista `0216`); an old link carries an eight
+            // character code there and reads as a dead link.
+            path: 'join/:token',
             data: { [NAV_CHROME]: NO_NAV_CHROME },
             loadComponent: () =>
               import('@portfolio/velista/feature-entry').then(

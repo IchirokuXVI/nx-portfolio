@@ -66,13 +66,6 @@
   }
 }
 
-.secondary {
-  background: transparent;
-  border: 1px solid var(--app-border-strong);
-  color: var(--app-text-primary);
-  font-weight: 500;
-}
-
 // Google's guidelines want their mark on a light, neutral button in either theme, so
 // this one is deliberately not themed. It is the only surface in the app that is not.
 .google {

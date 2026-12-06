@@ -69,7 +69,7 @@ describe('AppShellRoutes', () => {
    *
    * The front door's path is `''`, so it consumes no segments and then offers its own
    * children whatever is left. Declared before its siblings it would swallow `home`
-   * and `join/:code`, which is the trap `0001` section 6.1 documents in the shell.
+   * and `join/:token`, which is the trap `0001` section 6.1 documents in the shell.
    *
    * One assertion about the order rather than a test per route: it cannot be satisfied
    * by accident, it costs nothing as the table grows, and it fails the moment somebody
@@ -154,24 +154,24 @@ describe('AppShellRoutes', () => {
   });
 
   describe('the ways in', () => {
-    it('offers both sheets over the front door, publicly', () => {
+    it('offers the create sheet over the front door, publicly', () => {
       const front = pages.find((route) => route.path === '');
 
+      // The join code sheet is gone (velista 0216): a group is joined from its link.
       expect(sheetsOf('').map((route) => route.path)).toEqual([
         'sheet/zones/new',
-        'sheet/zones/join',
       ]);
-      // The front door's own guard is `anonymousOnlyGuard`; neither sheet adds one,
-      // because a person with no account is exactly who these two are for.
+      // The front door's own guard is `anonymousOnlyGuard`; the sheet adds none,
+      // because a person with no account is exactly who it is for.
       expect(front?.canActivate).toHaveLength(1);
       expect(
         sheetsOf('').every((route) => route.canActivate === undefined)
       ).toBe(true);
     });
 
-    it('offers the same two over the dashboard, and the sign in link sheet', () => {
-      // Both pages offer both entry actions, so those two copies come from one
-      // function and cannot drift apart.
+    it('offers the same one over the dashboard, and the sign in link sheet', () => {
+      // Both pages offer the entry action, so the two copies come from one function
+      // and cannot drift apart.
       //
       // Get shopping list is **not** among them any more (velista 0097, section 6):
       // the button that opened it was in home's bottom row, and that row went when
@@ -182,7 +182,6 @@ describe('AppShellRoutes', () => {
       // this phone goes home, and this sheet asks before the link is spent.
       expect(sheetsOf('home').map((route) => route.path)).toEqual([
         'sheet/zones/new',
-        'sheet/zones/join',
         'sheet/recovery-link',
       ]);
     });
@@ -242,13 +241,12 @@ describe('AppShellRoutes', () => {
       // on a URL, and correctly for a deep link with no history behind it.
       expect(sheetsOf('').map((route) => route.data?.['returnTo'])).toEqual([
         'landing',
-        'landing',
       ]);
       expect(
         sheetsOf('home')
           .filter((route) => route.path !== 'sheet/recovery-link')
           .map((route) => route.data?.['returnTo'])
-      ).toEqual(['home', 'home']);
+      ).toEqual(['home']);
       expect(
         sheetsOf('shopping-lists').map((route) => route.data?.['returnTo'])
       ).toEqual(['shopping-lists']);
@@ -305,7 +303,7 @@ describe('AppShellRoutes', () => {
     it('keeps the shared link page public and full screen', () => {
       // A cold arrival from somebody else's message: no guard, and no parent page to
       // render over, which is why it is not a sheet (section 4.1).
-      const link = pages.find((route) => route.path === 'join/:code');
+      const link = pages.find((route) => route.path === 'join/:token');
 
       expect(link).toBeDefined();
       expect(link?.canActivate).toBeUndefined();
@@ -481,7 +479,7 @@ describe('AppShellRoutes', () => {
   /**
    * Plan 0010, rule G1, and the ordering trap it exists to defuse.
    *
-   * `zones/new` and `zones/join` are children of `''` and of `home`, and `''` is
+   * `zones/new` is a child of `''` and of `home`, and `''` is
    * declared last. A `zones/:zoneId` added in the obvious place is therefore offered
    * `/zones/new` first, matches it with `zoneId` set to the string `new`, and makes
    * the create sheet unreachable. Reordering cannot fix it, so the parameterised route
@@ -1523,7 +1521,9 @@ describe('the sheets and their exit animation', () => {
     // `0200` added the detailed view of a row's lists, over both baskets: two more.
     //
     // `0212` added a row's comments, over both baskets: two more.
-    expect(sheets).toHaveLength(77);
+    //
+    // `0216` took away the join code sheet, over the front door and home: two fewer.
+    expect(sheets).toHaveLength(75);
   });
 
   it('holds the navigation off every sheet until the panel has fallen', () => {
@@ -1636,7 +1636,7 @@ describe('the bottom bar', () => {
     // Velista 0133: the two pages of a support session are dead ends on purpose.
     'auth/impersonate',
     'auth/support-ended',
-    'join/:code',
+    'join/:token',
     's/:secret',
     'lab/walk',
     // Velista 0123: the map needs the height, and Done is the way out.

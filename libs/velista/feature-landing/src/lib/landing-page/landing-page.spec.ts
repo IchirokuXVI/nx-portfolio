@@ -69,7 +69,7 @@ interface Options {
    * Whether the backend has answered (plan 0071, section 5.1).
    *
    * Defaults to true, so every spec that is about this screen rather than about the
-   * startup gate reads as it did before: the four ways in are ordinary controls. The
+   * startup gate reads as it did before: the three ways in are ordinary controls. The
    * gate's own specs pass false and assert that they are held.
    */
   readonly backendReady?: boolean;
@@ -210,10 +210,10 @@ describe('LandingPage', () => {
       expect(query(fixture, 'lib-bottom-action-bar')).toBeNull();
     });
 
-    it('offers exactly four ways in', async () => {
+    it('offers exactly three ways in', async () => {
       const { fixture } = await render();
 
-      expect(queryAll(fixture, 'lib-auth-actions button')).toHaveLength(4);
+      expect(queryAll(fixture, 'lib-auth-actions button')).toHaveLength(3);
     });
 
     it('shows the locale switch rather than the account button', async () => {
@@ -358,10 +358,10 @@ describe('LandingPage', () => {
   });
 
   describe('wiring', () => {
-    it('sends the two built entry actions to their sheets', async () => {
-      // Relative paths, so neither the locale segment nor the app's mount appears in
-      // a page (extraction contract, item 5), and the same two lines are correct in
-      // the standalone build.
+    it('sends create a group to its sheet', async () => {
+      // A relative path, so neither the locale segment nor the app's mount appears in
+      // a page (extraction contract, item 5), and the same line is correct in the
+      // standalone build.
       const { fixture, router } = await render();
 
       const buttons = queryAll(
@@ -369,12 +369,20 @@ describe('LandingPage', () => {
         'lib-auth-actions button'
       ) as HTMLButtonElement[];
       buttons[0]?.click();
-      buttons[1]?.click();
 
       expect(router.navigate.mock.calls.map(([commands]) => commands)).toEqual([
         ['sheet', 'zones', 'new'],
-        ['sheet', 'zones', 'join'],
       ]);
+    });
+
+    it('offers no way to type a code (velista 0216)', async () => {
+      // A group is joined with the link somebody sent, never with a code.
+      const { fixture } = await render();
+
+      const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+      expect(text).not.toContain('joinCode');
+      expect(text).not.toContain('home.action.joinZone');
+      expect(queryAll(fixture, 'lib-auth-actions button')).toHaveLength(3);
     });
 
     it('sends the email action to the sign in screen', async () => {
@@ -387,7 +395,7 @@ describe('LandingPage', () => {
         fixture,
         'lib-auth-actions button'
       ) as HTMLButtonElement[];
-      buttons[3]?.click();
+      buttons[2]?.click();
 
       // The query goes with it: a refused deep link left its page there as
       // `returnUrl` (velista 0154).
@@ -494,7 +502,7 @@ describe('LandingPage', () => {
 
         expect(googleButton(fixture)).not.toBeNull();
         expect(query(fixture, 'lib-auth-actions .divider')).not.toBeNull();
-        expect(queryAll(fixture, 'lib-auth-actions button')).toHaveLength(4);
+        expect(queryAll(fixture, 'lib-auth-actions button')).toHaveLength(3);
       });
 
       it('lets go and says nothing when the system sheet is closed (velista 0177)', async () => {
@@ -514,7 +522,7 @@ describe('LandingPage', () => {
 
     /**
      * Velista 0177, target 5. In the Android app, signed out, the front door tries
-     * once to sign in with no tap, and holds the four ways in while it does.
+     * once to sign in with no tap, and holds the three ways in while it does.
      */
     describe('the automatic Google sign in', () => {
       function heldButtons(fixture: ComponentFixture<LandingPage>) {
@@ -537,7 +545,7 @@ describe('LandingPage', () => {
 
         expect(google.trySilent).toHaveBeenCalledTimes(1);
         expect(fixture.componentInstance.signingInSilently()).toBe(true);
-        expect(heldButtons(fixture)).toHaveLength(4);
+        expect(heldButtons(fixture)).toHaveLength(3);
         expect(
           query(fixture, 'lib-auth-actions button.google')?.getAttribute(
             'aria-busy'
@@ -633,7 +641,7 @@ describe('LandingPage', () => {
           await jest.advanceTimersByTimeAsync(GOOGLE_SILENT_DEADLINE_MS - 1);
           fixture.detectChanges();
           expect(fixture.componentInstance.signingInSilently()).toBe(true);
-          expect(heldButtons(fixture)).toHaveLength(4);
+          expect(heldButtons(fixture)).toHaveLength(3);
 
           await jest.advanceTimersByTimeAsync(1);
           fixture.detectChanges();
@@ -646,10 +654,10 @@ describe('LandingPage', () => {
     /**
      * Plan 0071, section 5.1. This is the one screen that draws before the app knows
      * whether it can reach the backend, so it is the one place a control could act on
-     * a backend nobody has heard from, and the first of these four creates a group.
+     * a backend nobody has heard from, and the first of these three creates a group.
      */
     describe('while the backend has not answered', () => {
-      it('holds the four ways in without disabling them', async () => {
+      it('holds the three ways in without disabling them', async () => {
         const { fixture, router, google } = await render({
           backendReady: false,
         });

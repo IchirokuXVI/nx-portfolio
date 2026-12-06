@@ -10,6 +10,7 @@ import type { SessionTokens } from '@portfolio/velista/models';
 import {
   BrowserFacade,
   provideVelistaTesting,
+  StorageKeys,
 } from '@portfolio/velista/platform';
 import { AuthCallbackPage } from './auth-callback-page';
 
@@ -39,6 +40,8 @@ async function render(
   options: {
     verifier?: string;
     exchange?: (code: string, verifier: string) => Promise<SessionTokens>;
+    /** A join record a press on an invite link page wrote (velista `0216`). */
+    joinIntent?: { token: string; at: number };
   } = {}
 ) {
   TestBed.resetTestingModule();
@@ -50,6 +53,9 @@ async function render(
   const session = new Map<string, string>();
   if (options.verifier !== undefined) {
     session.set(GOOGLE_VERIFIER_KEY, options.verifier);
+  }
+  if (options.joinIntent !== undefined) {
+    session.set(StorageKeys.joinIntent, JSON.stringify(options.joinIntent));
   }
   const browser = {
     readSessionStorage: (key: string) => session.get(key) ?? null,
@@ -87,6 +93,45 @@ async function render(
  * stores nothing that came in the URL.
  */
 describe('AuthCallbackPage', () => {
+  /**
+   * Velista `0216`, target 5: a Google sign in pressed on an invite link page comes
+   * back to that page, which then joins. The record is not spent here: the page spends
+   * it, and only after the session is there.
+   */
+  describe('back to an invite link', () => {
+    it('lands on the link page a fresh join record names', async () => {
+      const { router, session } = await render('code=abc', {
+        verifier: VERIFIER,
+        joinIntent: { token: 'tok_9f3a2c', at: Date.now() },
+      });
+
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        '/en/join/tok_9f3a2c',
+        REPLACE
+      );
+      expect(session.has(StorageKeys.joinIntent)).toBe(true);
+    });
+
+    it('goes home for a record older than 30 minutes', async () => {
+      const { router } = await render('code=abc', {
+        verifier: VERIFIER,
+        joinIntent: { token: 'tok_9f3a2c', at: Date.now() - 31 * 60 * 1000 },
+      });
+
+      expect(router.navigateByUrl).toHaveBeenCalledWith('/en/home', REPLACE);
+    });
+
+    it('goes to the front door, not the link, when the exchange fails', async () => {
+      const { router } = await render('code=abc', {
+        verifier: VERIFIER,
+        joinIntent: { token: 'tok_9f3a2c', at: Date.now() },
+        exchange: () => Promise.reject(new Error('refused')),
+      });
+
+      expect(router.navigateByUrl).toHaveBeenCalledWith('/en', REPLACE);
+    });
+  });
+
   it('sends the visitor to the front door without a fragment', async () => {
     const { router, held, api } = await render(null);
 
