@@ -29,4 +29,9 @@ export enum MembershipStatus {
   APPROVED = 'APPROVED',
   KICKED = 'KICKED',
   BANNED = 'BANNED',
+  /**
+   * Asked to join and an admin said no: never was a member, may ask again
+   * (backend plan 0286). Gives no access and is in no list a member reads.
+   */
+  REJECTED = 'REJECTED',
 }

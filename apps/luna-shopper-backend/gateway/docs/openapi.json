@@ -6133,7 +6133,8 @@
                   "PENDING",
                   "APPROVED",
                   "KICKED",
-                  "BANNED"
+                  "BANNED",
+                  "REJECTED"
                 ]
               }
             }
@@ -44349,7 +44350,8 @@
           "PENDING",
           "APPROVED",
           "KICKED",
-          "BANNED"
+          "BANNED",
+          "REJECTED"
         ]
       },
       "enums.MergeRequestStatus": {

@@ -288,9 +288,9 @@ describe('an operator approval and an owner’s are one write', () => {
   });
 });
 
-describe('an operator rejection removes the row', () => {
-  it('deletes it and announces it to the zone and the applicant', async () => {
-    const { service, deleted, events, recounted } = makeService(
+describe('an operator rejection keeps the row as REJECTED (backend plan 0286)', () => {
+  it('saves the row as REJECTED and announces it to the zone and the applicant', async () => {
+    const { service, deleted, saved, events, recounted } = makeService(
       membership({ status: MembershipStatus.PENDING })
     );
 
@@ -298,10 +298,45 @@ describe('an operator rejection removes the row', () => {
       service.rejectAsOperator('z1', 'm-target', ACTOR)
     ).resolves.toEqual({ id: 'm-target' });
 
-    expect(deleted).toEqual([{ id: 'm-target' }]);
+    expect(deleted).toEqual([]);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      id: 'm-target',
+      status: MembershipStatus.REJECTED,
+    });
     expect(events[0][0]).toBe(RealtimeEvent.MemberRejected);
     expect(events[0][2]).toEqual({ id: 'm-target', userId: 'u-target' });
     expect(recounted).toEqual(['z1']);
+  });
+
+  it('leaves the same row and event as the owner’s rejection', async () => {
+    const viaMember = makeService(
+      membership({ status: MembershipStatus.PENDING })
+    );
+    const viaOperator = makeService(
+      membership({ status: MembershipStatus.PENDING })
+    );
+
+    await viaMember.service.reject({
+      userId: 'u-owner',
+      zoneId: 'z1',
+      membershipId: 'm-target',
+    });
+    await viaOperator.service.rejectAsOperator('z1', 'm-target', ACTOR);
+
+    expect(viaOperator.saved).toEqual(viaMember.saved);
+    expect(viaOperator.events).toEqual(viaMember.events);
+  });
+
+  it('refuses a row that is not pending, as today', async () => {
+    const { service, saved } = makeService(
+      membership({ status: MembershipStatus.REJECTED })
+    );
+
+    await expect(
+      service.rejectAsOperator('z1', 'm-target', ACTOR)
+    ).rejects.toThrow('That member is not pending approval');
+    expect(saved).toEqual([]);
   });
 });
 
@@ -364,22 +399,23 @@ describe('the trail an operator write leaves (plan 0077, section 8)', () => {
     ]);
   });
 
-  it('records what a rejection removed, rather than only its id', async () => {
+  it('records a rejection as the status it moved', async () => {
     const { service, recorded } = makeService(
       membership({ status: MembershipStatus.PENDING })
     );
 
     await service.rejectAsOperator('z1', 'm-target', ACTOR);
 
-    expect(recorded).toHaveLength(1);
-    expect(recorded[0]).toMatchObject({
-      actorId: ACTOR,
-      action: 'DELETE',
-      entity: 'zone_memberships',
-      entityId: 'm-target',
-      after: null,
-    });
-    expect(recorded[0].before).toMatchObject({ username: 'Marta' });
+    expect(recorded).toEqual([
+      {
+        actorId: ACTOR,
+        action: 'UPDATE',
+        entity: 'zone_memberships',
+        entityId: 'm-target',
+        before: { status: MembershipStatus.PENDING },
+        after: { status: MembershipStatus.REJECTED },
+      },
+    ]);
   });
 
   it('records nothing for a write that changes nothing', async () => {

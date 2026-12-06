@@ -176,20 +176,24 @@ export class MembershipService {
     return saved;
   }
 
-  /** Reject a PENDING member: removes the pending membership. */
+  /**
+   * Reject a PENDING member: the row stays, with status `REJECTED` (backend
+   * plan 0286). The invite history names the person as rejected, apart from
+   * somebody who joined and was kicked, and a later join reuses the row.
+   */
   async reject(req: MembershipActionRequest): Promise<{ id: string }> {
     const target = await this.governable(req);
     return this.applyRejection(target, async (membership) => {
-      await this.memberships.delete({ id: membership.id });
+      await this.memberships.save(membership);
     });
   }
 
   /**
    * Reject a PENDING member, for an operator (plan 0077, section 4.4).
    *
-   * The row goes, as it does on the member facing path: a rejection is not a
-   * status, and keeping the row would leave somebody who may re-request looking
-   * like somebody who was removed.
+   * The same write as the member facing path: the row stays as `REJECTED`
+   * (backend plan 0286), so somebody who may ask again is told apart from
+   * somebody who was removed by the status and not by a missing row.
    */
   async rejectAsOperator(
     zoneId: string,
@@ -197,23 +201,24 @@ export class MembershipService {
     actorId: string
   ): Promise<{ id: string }> {
     const target = await this.loadTarget(zoneId, membershipId);
-    return this.applyRejection(target, (membership) =>
-      this.audit.write(actorId, (tx) => tx.delete(ZoneMembership, membership))
-    );
+    const before = { ...target };
+    return this.applyRejection(target, async (membership) => {
+      await this.audit.write(actorId, (tx) =>
+        tx.update(ZoneMembership, before, membership)
+      );
+    });
   }
 
   private async applyRejection(
     target: ZoneMembership,
-    remove: (membership: ZoneMembership) => Promise<void>
+    persist: (membership: ZoneMembership) => Promise<void>
   ): Promise<{ id: string }> {
     if (target.status !== MembershipStatus.PENDING) {
       throw new ValidationException('That member is not pending approval');
     }
-    // Read before the removal: the trail's delete strips the primary key off the
-    // object it is handed, so an id read afterwards is undefined.
-    const id = target.id;
-    const { zoneId, userId } = target;
-    await remove(target);
+    const { id, zoneId, userId } = target;
+    target.status = MembershipStatus.REJECTED;
+    await persist(target);
     this.events.emitTo(
       RealtimeEvent.MemberRejected,
       { zoneId, userIds: [userId] },

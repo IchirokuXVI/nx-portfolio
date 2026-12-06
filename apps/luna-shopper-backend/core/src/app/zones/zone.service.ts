@@ -172,7 +172,7 @@ export class ZoneService {
   /**
    * Join a zone by code (plan 0006, section 3). Lands in PENDING with no access
    * until an owner/admin approves. A prior BANNED membership blocks rejoining; a
-   * KICKED one may re-request. The `username` is whatever the gateway resolved:
+   * KICKED or REJECTED one may re-request. The `username` is whatever the gateway resolved:
    * the caller's own choice, or their global username when the body omitted one
    * (plan 0018, section 9). It is not unique within the zone.
    */
@@ -195,7 +195,14 @@ export class ZoneService {
       ) {
         throw new ConflictException('You are already a member of this zone');
       }
-      // KICKED: allow a fresh request.
+      // KICKED or REJECTED (backend plan 0286): allow a fresh request on the
+      // same row. Named, so a status added later is not let in by default.
+      if (
+        existing.status !== MembershipStatus.KICKED &&
+        existing.status !== MembershipStatus.REJECTED
+      ) {
+        throw new ConflictException('You are already a member of this zone');
+      }
       existing.status = MembershipStatus.PENDING;
       existing.username = req.username;
       const saved = await this.memberships.save(existing);

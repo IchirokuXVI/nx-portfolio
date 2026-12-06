@@ -112,8 +112,8 @@ describe('who hears a membership event', () => {
 
     await svc.reject(action);
 
-    // The membership row is gone, so this event carries the two ids it always
-    // has rather than a view; only the audience is new.
+    // The event carries the two ids it always has rather than a view, also
+    // now that the row stays as REJECTED (backend plan 0286).
     expect(events.emitTo).toHaveBeenCalledWith(
       RealtimeEvent.MemberRejected,
       { zoneId: ZONE, userIds: ['u1'] },
