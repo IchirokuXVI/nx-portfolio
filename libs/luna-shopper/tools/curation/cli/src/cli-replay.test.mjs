@@ -419,6 +419,118 @@ test('a decisions part refused at a step other than VALIDATE fails the run, with
   assert.equal(written.decisions.lines[0].class, 'refused');
 });
 
+test('a replayed CREATE sends its item as recorded, piece count and null pack count included (suggestions plan 0007)', async () => {
+  const { dir, file } = changeFile();
+  const decisionsFile = join(dir, 'decisions.jsonl');
+  const observed = {
+    name: 'Caramelos de fresa',
+    brand: null,
+    ean: null,
+    sizeFormat: '35 g',
+    unitSize: 35,
+    sizeUnit: 'GRAM',
+    packCount: 50,
+    soldByWeight: false,
+    approxWeight: null,
+    packaging: null,
+  };
+  const item = (overrides) => ({
+    nameEs: 'Caramelos de fresa',
+    nameEn: 'Strawberry candies',
+    brand: null,
+    ean: null,
+    unitSize: 35,
+    defaultUnit: 'GRAM',
+    categorySlugs: ['sweets'],
+    categoryIds: ['c-sweets'],
+    ...overrides,
+  });
+  writeFileSync(
+    decisionsFile,
+    [
+      { header: true, runId: 'r', mainUrl: 'http://localhost:3000' },
+      {
+        entryId: 'e1',
+        decision: 'CREATE',
+        ref: 'ref-e1',
+        item: item({ packCount: null, pieceCount: 50 }),
+        expect: { status: 'CANDIDATE', observed },
+      },
+      {
+        entryId: 'e2',
+        decision: 'CREATE',
+        ref: 'ref-e2',
+        item: item({ unitSize: 70, packCount: 2, pieceCount: 100 }),
+        expect: { status: 'CANDIDATE', observed },
+      },
+      // Recorded before the plan: no piece count, no stated pack count.
+      {
+        entryId: 'e3',
+        decision: 'CREATE',
+        ref: 'ref-e3',
+        item: item({ rowPackCount: 50 }),
+        expect: { status: 'CANDIDATE', observed },
+      },
+    ]
+      .map((line) => `${JSON.stringify(line)}\n`)
+      .join('')
+  );
+  const gateway = fakeGateway();
+  const sent = [];
+  const fetchImpl = async (url, init = {}) => {
+    if (new URL(url).pathname === '/v1/admin/harvest/entries/decisions') {
+      sent.push(JSON.parse(init.body));
+      return new Response(
+        JSON.stringify({
+          runId: 'r',
+          applied: false,
+          failedStep: 'APPLY',
+          error: 'stop here',
+          results: [],
+          orphanedItemIds: [],
+        }),
+        { status: 201, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return gateway.fetchImpl(url, init);
+  };
+  await assert.rejects(() =>
+    main(
+      [
+        '--replay',
+        file,
+        '--target-url',
+        TARGET,
+        '--write',
+        '--confirm-host',
+        'localhost',
+        '--decisions',
+        decisionsFile,
+        '--report',
+        join(dir, 'report.json'),
+      ],
+      {
+        stderr: sink(),
+        env: { [REPLAY_PASSWORD_ENV]: 'p' },
+        isTty: false,
+        fetchImpl,
+        spawn: async () => ({ code: 1, stdout: '', stderr: '' }),
+        sleep: async () => undefined,
+      }
+    )
+  );
+  assert.equal(sent.length, 1);
+  const items = sent[0].operations.map((operation) => operation.item);
+  assert.equal(items[0].packCount, null);
+  assert.equal(items[0].pieceCount, 50);
+  assert.equal(items[1].packCount, 2);
+  assert.equal(items[1].pieceCount, 100);
+  // The old record is sent as it always was: the route takes the row's count.
+  assert.equal('packCount' in items[2], false);
+  assert.equal('pieceCount' in items[2], false);
+  assert.equal('rowPackCount' in items[2], false);
+});
+
 test('--replay-identity refuses a report of another url before it signs in', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'curation-replay-'));
   const report = join(dir, 'report.json');

@@ -20,6 +20,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { AnonymousCaller } from '../auth/anonymous-caller';
 import { AcceptedTermsVersion } from '../legal/accepted-terms-version.decorator';
 
 /**
@@ -54,6 +55,10 @@ export class CreateZoneDto {
   /** Read only when the caller is anonymous and a guest is minted (plan 0231). */
   @AcceptedTermsVersion()
   acceptedTermsVersion?: string;
+
+  /** Required with no token (velista plan 0213, section 3). */
+  @AnonymousCaller()
+  anonymous?: boolean;
 }
 
 /** Join a zone by code (plan 0006, section 3). */
@@ -74,6 +79,10 @@ export class JoinZoneDto {
   /** Read only when the caller is anonymous and a guest is minted (plan 0231). */
   @AcceptedTermsVersion()
   acceptedTermsVersion?: string;
+
+  /** Required with no token (velista plan 0213, section 3). */
+  @AnonymousCaller()
+  anonymous?: boolean;
 }
 
 /** Rename one membership in a zone (plan 0018, section 5). */

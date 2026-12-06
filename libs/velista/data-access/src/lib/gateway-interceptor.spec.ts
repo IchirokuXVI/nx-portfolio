@@ -320,7 +320,8 @@ describe('gatewayInterceptor', () => {
           .error(new ProgressEvent('error'), { status: 0 });
 
         const error = (await failure) as NetworkError;
-        expect(error.refusedOffline).toBe(true);
+        expect(error.neverApplied).toBe(true);
+        expect(error.reason).toBe('no-response');
       });
 
       it('does not when the connection came back during a token refresh', async () => {
@@ -346,7 +347,7 @@ describe('gatewayInterceptor', () => {
 
         const error = (await failure) as NetworkError;
         expect(error).toBeInstanceOf(NetworkError);
-        expect(error.refusedOffline).toBe(false);
+        expect(error.neverApplied).toBe(false);
       });
 
       it('does not when the browser cannot say', async () => {
@@ -361,7 +362,7 @@ describe('gatewayInterceptor', () => {
           .expectOne(`${GATEWAY}/v1/zones`)
           .error(new ProgressEvent('error'), { status: 0 });
 
-        expect(((await failure) as NetworkError).refusedOffline).toBe(false);
+        expect(((await failure) as NetworkError).neverApplied).toBe(false);
       });
     });
 
@@ -580,7 +581,9 @@ describe('gatewayInterceptor', () => {
       expect(storage.has(StorageKeys.session)).toBe(false);
     });
 
-    it('clears the session when the refresh itself is rejected', async () => {
+    it('clears the session and sends nothing when the refresh itself is rejected', async () => {
+      // Velista `0213`, section 2.2: `ended`. The request is not dispatched and
+      // fails with the 401 the retry builds, which moves the person off the page.
       tokens.set(pair(staleToken()));
 
       const failure = expectFailure(http.get(`${GATEWAY}/v1/zones`));
@@ -592,26 +595,21 @@ describe('gatewayInterceptor', () => {
           { code: 'unauthorized' },
           { status: 401, statusText: 'Unauthorized' }
         );
-      await tick();
 
-      const req = httpMock.expectOne(`${GATEWAY}/v1/zones`);
-      expect(req.request.headers.has('Authorization')).toBe(false);
-      req.flush(
-        { code: 'unauthorized' },
-        { status: 401, statusText: 'Unauthorized' }
-      );
-
-      // The 401 retry path refreshes again; with no session that resolves to null
-      // without another HTTP call, so the original 401 surfaces.
-      await failure;
+      const error = (await failure) as GatewayError;
+      expect(error).toBeInstanceOf(GatewayError);
+      expect(error.status).toBe(401);
+      expect(error.code).toBe('unauthorized');
+      httpMock.expectNone(`${GATEWAY}/v1/zones`);
       expect(tokens.tokens()).toBeNull();
     });
 
-    it('keeps the session when the refresh could not be answered for', async () => {
+    it('keeps the session and sends nothing when the refresh could not be answered for', async () => {
       // Plan 0067, section 2. This is the shape of every deploy: the request that woke
-      // the app is refused because its access token lapsed in the background, and the
-      // refresh behind it meets an auth service that is still restarting. The request
-      // fails, as it should. The account must not.
+      // the app finds its access token lapsed in the background, and the refresh
+      // behind it meets an auth service that is still restarting. The request fails,
+      // as it should, and never without its credential (velista `0213`). The account
+      // must not fail with it.
       tokens.set(pair(staleToken(), 'TEMPORARY'));
 
       const failure = expectFailure(http.get(`${GATEWAY}/v1/zones`));
@@ -620,22 +618,234 @@ describe('gatewayInterceptor', () => {
       httpMock
         .expectOne(`${GATEWAY}/v1/auth/refresh`)
         .flush(null, { status: 503, statusText: 'Service Unavailable' });
-      await tick();
 
-      // No token to send, so the request goes out bare and is refused.
-      const req = httpMock.expectOne(`${GATEWAY}/v1/zones`);
-      expect(req.request.headers.has('Authorization')).toBe(false);
-      req.flush(null, { status: 401, statusText: 'Unauthorized' });
-      await tick();
-
-      // The 401 path refreshes again, and meets the same wall.
-      httpMock
-        .expectOne(`${GATEWAY}/v1/auth/refresh`)
-        .flush(null, { status: 503, statusText: 'Service Unavailable' });
-
-      await failure;
+      const error = (await failure) as NetworkError;
+      expect(error).toBeInstanceOf(NetworkError);
+      expect(error.neverApplied).toBe(true);
+      expect(error.reason).toBe('session-unproven');
+      httpMock.expectNone(`${GATEWAY}/v1/zones`);
       expect(tokens.tokens()?.refreshToken).toBe('refresh-1');
       expect(storage.get(StorageKeys.session)).toContain('refresh-1');
+    });
+  });
+
+  /**
+   * Velista `0213`: a request that starts with a session held never leaves the device
+   * without a credential. On 2026-12-04 a basket owner's waiting requests were sent
+   * bare after a refresh got no answer, and the gateway refused her as not a
+   * participant of her own basket.
+   */
+  describe('a held session that cannot be proven', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    /** Lets promises and due timers run, under the fake clock. */
+    const advance = (ms = 0) => jest.advanceTimersByTimeAsync(ms);
+    const REFRESH = `${GATEWAY}/v1/auth/refresh`;
+
+    /** Each way a refresh can fail with the session kept, played out. */
+    const failures: readonly (readonly [string, () => Promise<void>])[] = [
+      [
+        'no answer on both tries',
+        async () => {
+          httpMock
+            .expectOne(REFRESH)
+            .error(new ProgressEvent('error'), { status: 0 });
+          await advance(500);
+          httpMock
+            .expectOne(REFRESH)
+            .error(new ProgressEvent('error'), { status: 0 });
+        },
+      ],
+      [
+        'a 5xx',
+        async () => {
+          httpMock
+            .expectOne(REFRESH)
+            .flush(null, { status: 500, statusText: 'Internal Server Error' });
+        },
+      ],
+      [
+        'an unreadable 200',
+        async () => {
+          httpMock.expectOne(REFRESH).flush('<html>wifi login</html>');
+        },
+      ],
+      [
+        'a restart that is spent',
+        async () => {
+          // The other document rotates the pair under this one twice.
+          storage.set(
+            StorageKeys.session,
+            JSON.stringify({ ...pair(staleToken()), refreshToken: 'refresh-3' })
+          );
+          httpMock
+            .expectOne(REFRESH)
+            .flush(
+              { code: 'unauthorized' },
+              { status: 401, statusText: 'Unauthorized' }
+            );
+          await advance();
+          storage.set(
+            StorageKeys.session,
+            JSON.stringify({ ...pair(staleToken()), refreshToken: 'refresh-5' })
+          );
+          httpMock
+            .expectOne(REFRESH)
+            .flush(
+              { code: 'unauthorized' },
+              { status: 401, statusText: 'Unauthorized' }
+            );
+        },
+      ],
+    ];
+
+    it.each(failures)(
+      'sends none of the waiting requests after %s',
+      async (_case, fail) => {
+        tokens.set(pair(staleToken()));
+
+        const first = expectFailure(
+          http.get(`${GATEWAY}/v1/baskets/b1/basket`)
+        );
+        const second = expectFailure(
+          http.post(`${GATEWAY}/v1/baskets/b1/rows/r1/settle`, {})
+        );
+        await advance();
+
+        await fail();
+        await advance();
+
+        httpMock.expectNone(`${GATEWAY}/v1/baskets/b1/basket`);
+        httpMock.expectNone(`${GATEWAY}/v1/baskets/b1/rows/r1/settle`);
+        for (const failure of [first, second]) {
+          const error = (await failure) as NetworkError;
+          expect(error).toBeInstanceOf(NetworkError);
+          expect(error.neverApplied).toBe(true);
+          expect(error.reason).toBe('session-unproven');
+        }
+        expect(tokens.hasSession()).toBe(true);
+        expect(storage.has(StorageKeys.session)).toBe(true);
+      }
+    );
+
+    it('sends the waiting requests with the new bearer when the second try is answered', async () => {
+      tokens.set(pair(staleToken()));
+      const renewed = freshToken();
+
+      const first = firstValue(http.get(`${GATEWAY}/v1/baskets/b1/basket`));
+      const second = firstValue(http.get(`${GATEWAY}/v1/zones`));
+      await advance();
+
+      httpMock.expectOne(REFRESH).error(new ProgressEvent('error'), {
+        status: 0,
+      });
+      await advance(500);
+      httpMock.expectOne(REFRESH).flush({
+        userId: 'u1',
+        kind: 'REGISTERED',
+        accessToken: renewed,
+        refreshToken: 'refresh-2',
+      });
+      await advance();
+
+      for (const url of [
+        `${GATEWAY}/v1/baskets/b1/basket`,
+        `${GATEWAY}/v1/zones`,
+      ]) {
+        const req = httpMock.expectOne(url);
+        expect(req.request.headers.get('Authorization')).toBe(
+          `Bearer ${renewed}`
+        );
+        req.flush({});
+      }
+      await Promise.all([first, second]);
+    });
+
+    it('sends a request that carries a participant secret without a bearer', async () => {
+      // The secret is its credential, and `ParticipantGuard` reads it first. A guest
+      // in a shop is not stopped by an account session the request does not need.
+      tokens.set(pair(staleToken()));
+
+      const done = firstValue(
+        http.get(`${GATEWAY}/v1/baskets/b1/basket`, {
+          headers: { 'x-participant-secret': 'the-secret' },
+        })
+      );
+      await advance();
+      httpMock
+        .expectOne(REFRESH)
+        .flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await advance();
+
+      const req = httpMock.expectOne(`${GATEWAY}/v1/baskets/b1/basket`);
+      expect(req.request.headers.has('Authorization')).toBe(false);
+      expect(req.request.headers.get('x-participant-secret')).toBe(
+        'the-secret'
+      );
+      req.flush({});
+      await done;
+    });
+
+    it('sends nothing again after a 401 whose refresh could not be answered', async () => {
+      // The first attempt was refused, so it was not applied either.
+      tokens.set(pair(freshToken()));
+
+      const failure = expectFailure(http.get(`${GATEWAY}/v1/zones`));
+      httpMock
+        .expectOne(`${GATEWAY}/v1/zones`)
+        .flush(
+          { code: 'unauthorized' },
+          { status: 401, statusText: 'Unauthorized' }
+        );
+      await advance();
+      httpMock
+        .expectOne(REFRESH)
+        .flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await advance();
+
+      httpMock.expectNone(`${GATEWAY}/v1/zones`);
+      const error = (await failure) as NetworkError;
+      expect(error).toBeInstanceOf(NetworkError);
+      expect(error.neverApplied).toBe(true);
+      expect(error.reason).toBe('session-unproven');
+      expect(tokens.hasSession()).toBe(true);
+    });
+
+    it('keeps the session when the retry is refused as not a participant', async () => {
+      // A member really removed, whose first attempt was answered `unauthorized`.
+      // The retry's refusal is about the basket, and used to sign them out.
+      tokens.set(pair(freshToken()));
+      const renewed = freshToken();
+
+      const failure = expectFailure(
+        http.get(`${GATEWAY}/v1/baskets/b1/basket`)
+      );
+      httpMock
+        .expectOne(`${GATEWAY}/v1/baskets/b1/basket`)
+        .flush(
+          { code: 'unauthorized' },
+          { status: 401, statusText: 'Unauthorized' }
+        );
+      await advance();
+      httpMock.expectOne(REFRESH).flush({
+        userId: 'u1',
+        kind: 'REGISTERED',
+        accessToken: renewed,
+        refreshToken: 'refresh-2',
+      });
+      await advance();
+      httpMock
+        .expectOne(`${GATEWAY}/v1/baskets/b1/basket`)
+        .flush(
+          { code: 'not_a_participant' },
+          { status: 401, statusText: 'Unauthorized' }
+        );
+
+      const error = (await failure) as GatewayError;
+      expect(error.code).toBe('not_a_participant');
+      expect(tokens.tokens()?.refreshToken).toBe('refresh-2');
+      expect(storage.has(StorageKeys.session)).toBe(true);
     });
   });
 

@@ -1,3 +1,5 @@
+> **PR:** [#1163](https://github.com/IchirokuXVI/nx-portfolio/pull/1163)
+
 # 0213: a held session never sends a bare request
 
 > On 2026-12-04 in production the owner of a basket opened the app after 31 minutes in the
@@ -303,12 +305,19 @@ into "removed".
 
 - `_connect` latches `revoked` only when the mint's refusal is `not_a_participant` or
   `participant_expired`. Any other failure, a 401 included, goes to `_onAttemptFailed()`.
-- `retry()` clears `degraded`, `revoked`, `revokedReason` and the failure count and starts
-  a connect, when a basket is held and no socket is. The mint is the revocation check, so
-  a person who really was removed latches again after one request.
-- `BasketStore` calls `retry()` in the effect that reads `AppResumed.resumes`, and after a
-  basket read that succeeds, in both cases only while the socket is `degraded` or
-  `revoked`. A participant read that succeeds contradicts the latch.
+- `retryAfterRead()` clears `degraded`, `revoked`, `revokedReason` and the failure count
+  and starts a connect, when a basket is held and no socket is. The mint is the revocation
+  check, so a person who really was removed latches again after one request, provided that
+  request gets an answer.
+- `BasketStore` calls `retryAfterRead()` after a basket read that succeeds, only while the
+  socket is `degraded` or `revoked`. A participant read that succeeds contradicts the
+  latch, and it is the only thing that clears `revoked`. A resume no longer clears it: the
+  effect that reads `AppResumed.resumes` calls the plain `retry()`, which re-arms the
+  failure latch and leaves `revoked` alone.
+
+  Plan `0214` changed these two bullets on the owner's decision of 2026-12-06, when the two
+  plans met on `dev`: only the server's answer about this participant moves the revoked
+  latch.
 
 The two failure latch itself stays. Removing it as `0168` did for the account socket is
 another plan.

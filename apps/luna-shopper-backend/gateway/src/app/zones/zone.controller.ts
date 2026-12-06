@@ -28,6 +28,7 @@ import {
   type ZoneView,
 } from '@portfolio/luna-shopper/contracts';
 import { THROTTLE_LIMITS, UuidParam } from '@portfolio/luna-shopper/platform';
+import { requireCallerOrAnonymous } from '../auth/anonymous-caller';
 import { AuthUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard, OptionalJwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { CurrentUser } from '../auth/jwt.strategy';
@@ -152,6 +153,7 @@ export class ZoneController {
     @AuthUser() user: CurrentUser | undefined,
     @Body() dto: CreateZoneDto
   ): Promise<WithMaybeToken<ZoneView>> {
+    requireCallerOrAnonymous(user, dto.anonymous);
     const { userId, username, tokens } = await this.resolveIdentity(
       user,
       dto.username,
@@ -185,6 +187,7 @@ export class ZoneController {
     @AuthUser() user: CurrentUser | undefined,
     @Body() dto: JoinZoneDto
   ): Promise<WithMaybeToken<MembershipView>> {
+    requireCallerOrAnonymous(user, dto.anonymous);
     const { userId, username, tokens } = await this.resolveIdentity(
       user,
       dto.username,

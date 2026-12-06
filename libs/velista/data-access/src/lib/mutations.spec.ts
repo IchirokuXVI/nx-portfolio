@@ -194,6 +194,33 @@ describe('a write the network dropped', () => {
     });
   });
 
+  it('keeps the replay of a write that was never sent for want of a proven session', async () => {
+    // Velista `0213`: a session is held and no fresh token could be had, so the
+    // interceptor never dispatched the request. The server cannot have applied it.
+    const { mutations, ledger } = build();
+
+    await mutations.run(
+      null,
+      async () => {
+        throw new NetworkError(
+          'c1',
+          'lines.quantity',
+          true,
+          'session-unproven'
+        );
+      },
+      undefined,
+      undefined,
+      draft()
+    );
+
+    expect(ledger.take(PAGE)).toEqual([
+      expect.objectContaining({
+        replay: { kind: 'line-quantity', lineId: 'ln1', delta: 1 },
+      }),
+    ]);
+  });
+
   it('keeps no replay when the request may have reached the server', async () => {
     // Online as it was handed on, so the answer may have been lost on the way back.
     // The route has no idempotency key, and a second +1 would be a double increment.

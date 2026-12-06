@@ -302,6 +302,9 @@ Built on 2026-12-05 on `dev` at `f3f4de557`. Every line reference of this plan w
 there. The plan itself was not on `dev` yet (PR #1164), so the build branch carries its
 commit.
 
+The branch then merged `dev` at `be9c29a83`, the merge of plan `0213`, and resolved five files under
+`libs/velista/data-access/src/lib`: `auth/token-store.ts` and four under `baskets/`.
+
 ### 8.1 `ConnectionState`
 
 - **One event is one recovery.** A response that clears the failing flag and drops the
@@ -342,9 +345,16 @@ commit.
 - **`BasketStore` seeds the recovery counter with its current value.** `ConnectionState`
   lives for the whole app and a `BasketStore` for one page, so a recovery from before the
   page opened is not an edge.
-- **`BasketSocket.retry()` connects at once** and cancels a backoff timer that waits. The
-  store does not call it on the socket's own reconnect, because that socket is not
-  latched.
+- **`BasketSocket.retry()` only re-arms the failure latch.** The store calls it
+  unconditionally on a resume and on a recovery, before the read. It never moves `revoked`:
+  a revoked socket stays as it is. Its guard is plan `0213`'s (`_id === null`, a socket
+  held, or a connect in flight), and it clears `_failures` and `degraded` after the guard,
+  because a socket that exists or connects has latched nothing. It connects at once and
+  cancels a backoff timer that waits. The store does not call it on the socket's own
+  reconnect, because that socket is not latched. The after read path of plan `0213`
+  (`retryAfterRead()`, after a basket read that succeeds while a latch is set) is the one
+  place that clears `revoked`. The owner decided this on 2026-12-06, when the two plans met
+  on `dev`: only the server's answer about this participant moves the revoked latch.
 - **The comments sheet clears `errorKey` on a recovery reread that succeeds, and on that
   edge only.** `errorKey` is one slot for a failed read and a failed typed send, so the
   line of a failed send goes too. The reconnect line is unchanged. To tell the two apart

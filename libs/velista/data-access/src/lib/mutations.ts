@@ -263,9 +263,10 @@ export class Mutations {
    *   without one can never report `overwritten`.
    * @param dropped what to write down if the network drops this write (velista
    *   `0159`). Its replay is kept only when the failure is a {@link NetworkError}
-   *   whose `refusedOffline` is true: the interceptor saw the browser offline at the
-   *   moment it handed the request on, so the request was refused before it left and
-   *   the server cannot have applied it. `onLine` is not read here, because the
+   *   whose `neverApplied` is true: the interceptor saw the browser offline at the
+   *   moment it handed the request on, or never dispatched it because its session
+   *   could not be proven (velista `0213`), so the server cannot have applied it.
+   *   `onLine` is not read here, because the
    *   request can leave later than `run` starts (a token refresh comes first). Any
    *   other failure, a timeout included, may have lost only the answer, so the entry
    *   then keeps no replay.
@@ -306,7 +307,7 @@ export class Mutations {
       // than swallowed here.
       if (dropped !== undefined && droppedByNetwork(error)) {
         const replay =
-          error instanceof NetworkError && error.refusedOffline
+          error instanceof NetworkError && error.neverApplied
             ? dropped.replay
             : null;
         this._dropped.record({ ...dropped, replay });

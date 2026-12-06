@@ -648,6 +648,189 @@ test('a CREATE carries a pack count through the rehearsal and into the bulk oper
   assert.equal(operations[1].item.packCount, 6);
 });
 
+test('a CREATE of 2 bags holding 100 candies carries both counts through the rehearsal, the bulk operation and a resume (plan 0007)', async () => {
+  const dir = runDir();
+  const w = world({
+    entries: [
+      entry('e1', 'Caramelos de fresa 2x35 g', {
+        unitSize: 70,
+        sizeUnit: 'GRAM',
+        sizeFormat: '2x35 g',
+        packCount: 2,
+      }),
+    ],
+  });
+  await startIn(dir, w);
+
+  const answer = await decide({
+    runDir: dir,
+    entryId: 'e1',
+    input: {
+      ...CREATE_MILK,
+      item: {
+        ...CREATE_MILK.item,
+        nameEs: 'Caramelos de fresa',
+        nameEn: 'Strawberry candies',
+        unitSize: 70,
+        defaultUnit: 'GRAM',
+        packCount: 2,
+        pieceCount: 100,
+      },
+    },
+    gateways: w.gateways,
+    vocabularies: VOCABULARIES,
+  });
+  assert.equal(answer.accepted, true);
+
+  // The rehearsal product holds both counts, so a later row of the run is
+  // compared against what the catalog will hold.
+  assert.deepEqual(
+    w.rehearsalCatalog.rows.map(({ packCount, pieceCount }) => ({
+      packCount,
+      pieceCount,
+    })),
+    [{ packCount: 2, pieceCount: 100 }]
+  );
+
+  const [, row] = readJsonl(join(dir, 'decisions.jsonl'));
+  assert.equal(row.item.packCount, 2);
+  assert.equal(row.item.pieceCount, 100);
+
+  // The main write.
+  const [operation] = buildOperations([row]);
+  assert.equal(operation.item.packCount, 2);
+  assert.equal(operation.item.pieceCount, 100);
+
+  // A resume rebuilds the rehearsal product from the recorded item alone
+  // (`cli/src/run-files.mjs`), and sends the same.
+  const resumed = toCreateItemBody(row.item);
+  assert.equal(resumed.packCount, 2);
+  assert.equal(resumed.pieceCount, 100);
+});
+
+test('a piece count written as the row pack count moves to pieceCount, and the row count is not written (plan 0007)', async () => {
+  const dir = runDir();
+  const w = world({
+    entries: [
+      // A chain that wrote the 50 candies of a 35 g bag as its pack count.
+      entry('e1', 'Caramelos de fresa 35 g', {
+        unitSize: 35,
+        sizeUnit: 'GRAM',
+        sizeFormat: '35 g',
+        packCount: 50,
+      }),
+    ],
+  });
+  await startIn(dir, w);
+
+  const answer = await decide({
+    runDir: dir,
+    entryId: 'e1',
+    input: {
+      ...CREATE_MILK,
+      item: {
+        ...CREATE_MILK.item,
+        nameEs: 'Caramelos de fresa',
+        nameEn: 'Strawberry candies',
+        unitSize: 35,
+        defaultUnit: 'GRAM',
+        packCount: null,
+        pieceCount: 50,
+      },
+    },
+    gateways: w.gateways,
+    vocabularies: VOCABULARIES,
+  });
+  assert.equal(answer.accepted, true);
+  assert.deepEqual(
+    w.rehearsalCatalog.rows.map(({ packCount, pieceCount }) => ({
+      packCount,
+      pieceCount,
+    })),
+    [{ packCount: null, pieceCount: 50 }]
+  );
+
+  const [, row] = readJsonl(join(dir, 'decisions.jsonl'));
+  const [operation] = buildOperations([row]);
+  // A null, not an absent key: the bulk route would otherwise take the 50.
+  assert.equal('packCount' in operation.item, true);
+  assert.equal(operation.item.packCount, null);
+  assert.equal(operation.item.pieceCount, 50);
+  assert.equal('packCount' in toCreateItemBody(row.item), false);
+});
+
+test('a wash row is created with no pack count, even when the row still holds one (plan 0007)', async () => {
+  const dir = runDir();
+  const w = world({
+    entries: [
+      // A row read before backend plan 0270, which still holds the 2.
+      entry('e1', 'Detergente líquido 2x40 lavados', {
+        sizeFormat: '2x40 lavados',
+        packCount: 2,
+      }),
+    ],
+  });
+  await startIn(dir, w);
+
+  const answer = await decide({
+    runDir: dir,
+    entryId: 'e1',
+    input: {
+      ...CREATE_MILK,
+      item: {
+        ...CREATE_MILK.item,
+        nameEs: 'Detergente líquido',
+        nameEn: 'Liquid detergent',
+        unitSize: null,
+        defaultUnit: 'UNIT',
+      },
+    },
+    gateways: w.gateways,
+    vocabularies: VOCABULARIES,
+  });
+  assert.equal(answer.accepted, true);
+  assert.equal(w.rehearsalCatalog.rows[0].packCount, null);
+
+  const [, row] = readJsonl(join(dir, 'decisions.jsonl'));
+  assert.equal(row.item.packCount, null);
+  assert.equal('rowPackCount' in row.item, false);
+  const [operation] = buildOperations([row]);
+  assert.equal(operation.item.packCount, null);
+});
+
+test('a wash row decided with a size is a REVIEW, and writes nothing (plan 0007)', async () => {
+  const dir = runDir();
+  const w = world({
+    entries: [
+      entry('e1', 'Detergente 40 lavados', { sizeFormat: '40 lavados' }),
+    ],
+  });
+  await startIn(dir, w);
+
+  const answer = await decide({
+    runDir: dir,
+    entryId: 'e1',
+    input: {
+      ...CREATE_MILK,
+      item: {
+        ...CREATE_MILK.item,
+        nameEs: 'Detergente',
+        nameEn: 'Detergent',
+        unitSize: 40,
+        defaultUnit: 'UNIT',
+      },
+    },
+    gateways: w.gateways,
+    vocabularies: VOCABULARIES,
+  });
+  assert.equal(answer.decision.decision, 'REVIEW');
+  assert.equal(answer.decision.proposedDecision, 'CREATE');
+  assert.equal(w.rehearsalCatalog.rows.length, 0);
+  const [, row] = readJsonl(join(dir, 'decisions.jsonl'));
+  assert.equal(row.decision, 'REVIEW');
+  assert.ok(row.issues.some((entry) => entry.code === 'WASH_AS_SIZE'));
+});
+
 test('a decided row carries what the entry said, and buildOperations copies it (backend plan 0277)', async () => {
   const dir = runDir();
   const w = world({

@@ -116,7 +116,7 @@ describe('zone entry points with a stale token', () => {
     const { controller, send } = build();
 
     const result = (await throughGuard(undefined, (user) =>
-      controller.create(user, { name: 'Home' })
+      controller.create(user, { name: 'Home', anonymous: true })
     )) as { tokens?: { userId: string } };
 
     expect(calledWith(send, AUTH_PATTERNS.createTemporaryUser)).toBe(true);

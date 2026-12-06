@@ -2,7 +2,7 @@ import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 import type { BasketAccessEnded } from '@portfolio/velista/models';
 import { Subject, type Observable } from 'rxjs';
 import { ApiUrl } from '../api-url';
-import { endedReasonOf, hasResponse } from '../errors';
+import { endedReasonOf, GatewayError } from '../errors';
 import { toRealtimeEvent } from '../realtime/realtime-event-mapper';
 import {
   REALTIME_EVENT_NAMES,
@@ -230,29 +230,59 @@ export class BasketSocket {
   }
 
   /**
-   * Try again after the connection came back or the app was resumed (velista `0214`).
+   * Try again after the connection came back or the app was resumed (velista `0214`,
+   * and `0213` section 2.5).
    *
    * Re-arms the latch of {@link MAX_CONSECUTIVE_FAILURES}: the failure count and
-   * {@link degraded} are cleared, and a basket that is open and not connected connects
-   * at once rather than after a backoff it may never get. Before that plan only a reload
-   * did this, by accident.
+   * {@link degraded} are cleared, and a basket that is held with no socket and no
+   * connect in flight connects at once rather than after a backoff it may never get.
+   * Before plan 0214 only a reload did this, by accident.
    *
-   * **Never after a revocation.** A refused renewal is the server's answer about this
-   * participant and no network event changes it, so a revoked socket stays as it is.
+   * **It never moves {@link revoked}.** Only the server's answer about this participant
+   * moves that latch: a named refusal sets it, and a participant read that succeeds
+   * clears it through {@link retryAfterRead}. A resume or a network recovery is no
+   * such answer, and on a phone that just woke the mint may get none, so clearing the
+   * latch here would take the removed card off the screen with nothing to put it back.
+   *
+   * The counters are cleared after the guard, not before it. A socket that exists or
+   * a connect in flight has latched nothing, and zeroing `_failures` under a live
+   * socket would undo the count {@link HEALTHY_AFTER_MS} keeps against a server that
+   * accepts a revoked participant and drops them at once.
    */
   retry(): void {
     if (this._revoked()) {
       return;
     }
+    this._restart();
+  }
 
-    this._failures = 0;
-    this._degraded.set(false);
+  /**
+   * {@link retry}, after a basket read that succeeds (velista `0213`, section 2.5).
+   *
+   * Also clears {@link revoked} and {@link revokedReason} first. The read is the
+   * server's answer about this participant, and it contradicts a latch that says they
+   * are off the basket. Safe to call against somebody who really was removed: the
+   * connect mints a token first, the mint is the revocation check, and they latch
+   * again after that one request, provided that request gets an answer.
+   */
+  retryAfterRead(): void {
+    if (this._id === null || this._socket !== null || this._connecting) {
+      return;
+    }
+    this._revoked.set(false);
+    this._revokedReason.set(null);
+    this._restart();
+  }
 
-    if (this._id === null || this._connected()) {
+  /** The shared half of both retries: 0213's guard, then a fresh connect. */
+  private _restart(): void {
+    if (this._id === null || this._socket !== null || this._connecting) {
       return;
     }
 
     this._clearTimer('_retryTimer');
+    this._failures = 0;
+    this._degraded.set(false);
     this._start();
   }
 
@@ -321,7 +351,7 @@ export class BasketSocket {
 
       this._socket = null;
 
-      if (hasResponse(error) && (error as { status: number }).status === 401) {
+      if (endsTheVisit(error)) {
         // Not a transient. The credential this browser holds no longer names a live
         // participant, and no number of retries changes that answer, so this latches
         // rather than backing off.
@@ -329,6 +359,11 @@ export class BasketSocket {
         // The refusal also says which ending it was, and the socket is where the
         // reader usually learns it first: this refresh runs ahead of their next
         // tap (velista `0094`, section 5).
+        //
+        // Only when the refusal says so (velista `0213`). Any other failure, a 401
+        // with another code included, is an attempt that failed: a request the
+        // interceptor refused to send for want of a proven session says nothing
+        // about this basket.
         this._revokedReason.set(endedReasonOf(error));
         this._revoked.set(true);
         this._degraded.set(true);
@@ -456,4 +491,16 @@ export class BasketSocket {
       this[which] = null;
     }
   }
+}
+
+/**
+ * Whether the mint's refusal names the end of this visit: `not_a_participant` or
+ * `participant_expired`, the two codes a 401 on a basket may carry about its reader.
+ */
+function endsTheVisit(error: unknown): boolean {
+  return (
+    error instanceof GatewayError &&
+    error.status === 401 &&
+    (error.code === 'not_a_participant' || error.code === 'participant_expired')
+  );
 }

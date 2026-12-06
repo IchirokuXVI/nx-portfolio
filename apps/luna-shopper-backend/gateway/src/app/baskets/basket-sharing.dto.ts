@@ -14,6 +14,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { AnonymousCaller } from '../auth/anonymous-caller';
 
 /**
  * The longest search term the composer may send (plan 0055, section 5).
@@ -72,6 +73,10 @@ export class JoinBasketDto {
   @IsString()
   @MaxLength(BASKET_SHARING_LIMITS.displayNameMaxLength)
   displayName?: string;
+
+  /** Required with no token (velista plan 0213, section 3). */
+  @AnonymousCaller()
+  anonymous?: boolean;
 }
 
 /**

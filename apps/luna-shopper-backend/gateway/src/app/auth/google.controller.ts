@@ -34,6 +34,7 @@ import {
 import type { GatewayConfig } from '../config/app-config';
 import { ApiContractResponse, ApiProblemResponses } from '../docs';
 import { NatsClient } from '../messaging/nats-client';
+import { requireCallerOrAnonymous } from './anonymous-caller';
 import { appUrl } from './app-url';
 import {
   ExchangeGoogleSignInDto,
@@ -136,6 +137,7 @@ export class GoogleController {
     @Body() dto: MintOAuthStateDto,
     @AuthUser() user?: CurrentUser
   ): Promise<MintOAuthStateResult> {
+    requireCallerOrAnonymous(user, dto.anonymous);
     const request: MintOAuthStateRequest = {
       // From the verified token or not at all. A body could name somebody else,
       // and linking a Google identity onto an account is permanent.
@@ -369,6 +371,7 @@ export class GoogleController {
     @Body() dto: MintGoogleNonceDto,
     @AuthUser() user?: CurrentUser
   ): Promise<MintGoogleNonceResult> {
+    requireCallerOrAnonymous(user, dto.anonymous);
     const request: MintGoogleNonceRequest = {
       // From the verified token or not at all, as on the state mint.
       userId: user?.userId,

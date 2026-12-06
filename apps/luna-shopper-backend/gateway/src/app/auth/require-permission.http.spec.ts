@@ -226,7 +226,7 @@ describeIntegration('granting a role, end to end (live stack)', () => {
   it('grants admin from the back office, refreshes, and passes the guarded route', async () => {
     // A guest: a zone created with no token mints one.
     const zone = await call<{ tokens: Tokens }>('POST', '/v1/zones', {
-      body: { name: 'Plan 0175 zone', username: 'mapper' },
+      body: { name: 'Plan 0175 zone', username: 'mapper', anonymous: true },
     });
     expect(zone.status).toBe(201);
     const guest = zone.body.tokens;
