@@ -771,11 +771,11 @@
 // by the same light line as its border.
 //
 // Every part has the same width in every row: the widths come from the bar and
-// the text size only, never from a label or a count. Bought and the second part
-// share what the comments part leaves in two equal columns; a grid rather than
-// flex, so the hairline of the second part comes out of its own column and the
-// two stay exactly equal. "No stock" and "Hoy no" may wrap between their words,
-// and the bar grows taller.
+// the text size only, never from a label or a count. The comments part has one
+// fixed width; Bought and the second part share the rest in two equal columns, a
+// grid rather than flex, so the hairline of the second part comes out of its own
+// column and the two stay exactly equal. "No stock" and "Hoy no" may wrap
+// between their words, and the bar grows taller.
 .bar {
   // A container, so the queries below read the room the bar really has. The bar
   // is stretched across the row, so its width never comes from its parts.
@@ -816,12 +816,11 @@
   border-inline-start: 1px solid var(--app-border-subtle);
 }
 
-// The comments part: a least width that fits its glyph and two digits, kept with
-// no count, and a maximum that fits "99+", the widest count the bar draws. The
-// true count is in the part's accessible name.
+// The comments part is always shown, at one width with any count or none: room
+// for its glyph and "99+", the widest count it draws, centred. The true count is
+// in the part's accessible name.
 .part-comments {
-  min-inline-size: var(--app-basket-row-comments-min);
-  max-inline-size: var(--app-basket-row-comments-max);
+  inline-size: var(--app-basket-row-comments-inline);
   overflow: hidden;
 }
 
@@ -830,32 +829,21 @@
   white-space: nowrap;
 }
 
-// Three tiers on the bar's width, the same in every language. A container query
-// cannot read a custom property, so its widths are written here and not in
-// tokens. They are in the bar's own type, so they follow the text size.
+// Two tiers on the bar's width, the same in every language. A container query
+// cannot read a custom property, so its width is written here and not in a
+// token. It is in the bar's own type, so it follows the text size.
 //
-// From 20.5em the bar shows every part with its words. Under it the comments part
-// leaves and its column closes: at the normal text size, that is where Bought's
-// column (the bar less the comments part, over two) stops fitting its padding,
-// glyph, gap and "Comprado" on one line. Hidden, the part leaves the tab order,
-// and each line's comments stay on the line page of its list.
+// From 20.5em the bar shows every part with its words. Under it Bought's column
+// (the bar less the comments part, over two) no longer fits its padding, glyph,
+// gap and "Comprado" on one line at the normal text size, and the bar is glyphs
+// only: Bought and the second part draw no words and keep their names, their
+// glyphs and colours tell the states apart, and the comments part keeps its
+// glyph and its count.
 //
 // A word never breaks inside. Where a column is a little short of its word, as
-// "Comprado" beside "99+" just above 20.5em, the word takes some of its part's
-// padding and stays on one line.
-@container (16em <= inline-size < 20.5em) {
-  .part-comments {
-    display: none;
-  }
-}
-
-// Under 16em half the bar no longer fits "Comprado" with its glyph, gap and
-// padding on one line at the normal text size (2 x 127px is 15.9em, rounded up
-// for a font a little wider than Segoe UI). From there the bar is glyphs only,
-// in every language: Bought and the second part draw no words and keep their
-// names, their glyphs and colours tell the states apart, and the comments part
-// comes back with its glyph and its count.
-@container (inline-size < 16em) {
+// "Comprado" just above 20.5em, the word takes some of its part's padding and
+// stays on one line.
+@container (inline-size < 20.5em) {
   .part-bought .part-words,
   .part-second .part-words {
     display: none;

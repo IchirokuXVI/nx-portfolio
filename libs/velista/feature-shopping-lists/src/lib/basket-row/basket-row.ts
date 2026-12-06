@@ -1829,8 +1829,8 @@ export class BasketRow {
 
   /**
    * The count as the bar draws it: at most two digits, so a count over 99 reads
-   * "99+" and the comments part never grows past that. The part's name keeps the
-   * true count.
+   * "99+", the widest text the comments part's fixed width is made for. The
+   * part's name keeps the true count.
    */
   protected readonly commentCountShown = computed(() => {
     const count = this.commentCount();
