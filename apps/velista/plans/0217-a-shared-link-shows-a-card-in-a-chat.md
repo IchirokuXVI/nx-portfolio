@@ -1,3 +1,5 @@
+> **PR:** [#1172](https://github.com/IchirokuXVI/nx-portfolio/pull/1172)
+
 # 0217: a shared link shows a card in a chat
 
 > Decided on 2026-12-06. An invite link pasted into WhatsApp or another chat shows as a bare
