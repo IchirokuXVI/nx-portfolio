@@ -4286,7 +4286,8 @@ export type EnumsMembershipStatus =
   | 'PENDING'
   | 'APPROVED'
   | 'KICKED'
-  | 'BANNED';
+  | 'BANNED'
+  | 'REJECTED';
 
 /**
  * `enums.MergeRequestStatus` in the gateway's OpenAPI document.

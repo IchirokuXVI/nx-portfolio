@@ -2739,7 +2739,7 @@
             "name": "userId",
             "required": false,
             "in": "query",
-            "description": "Only zones this person is in, as owner or as a member of any status. A banned membership counts: \"why can this person not see their zone\" is a question this screen exists to answer.",
+            "description": "Only zones this person is in, as owner or as a member of any status but REJECTED. A banned membership counts: \"why can this person not see their zone\" is a question this screen exists to answer.",
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -6133,7 +6133,8 @@
                   "PENDING",
                   "APPROVED",
                   "KICKED",
-                  "BANNED"
+                  "BANNED",
+                  "REJECTED"
                 ]
               }
             }
@@ -44349,7 +44350,8 @@
           "PENDING",
           "APPROVED",
           "KICKED",
-          "BANNED"
+          "BANNED",
+          "REJECTED"
         ]
       },
       "enums.MergeRequestStatus": {

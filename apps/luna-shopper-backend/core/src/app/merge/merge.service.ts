@@ -297,7 +297,9 @@ export class MergeService {
     const membership = await this.memberships.findOne({
       where: { zoneId, userId },
     });
-    if (!membership) {
+    // A REJECTED row answers as no row, as it did before backend plan 0286
+    // kept it: a person who was told no is not a member to merge.
+    if (!membership || membership.status === MembershipStatus.REJECTED) {
       throw new ValidationException(
         `The ${which} account is not a member of this zone`
       );

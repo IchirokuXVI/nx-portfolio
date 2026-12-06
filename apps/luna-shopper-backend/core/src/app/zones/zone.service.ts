@@ -172,7 +172,7 @@ export class ZoneService {
   /**
    * Join a zone by code (plan 0006, section 3). Lands in PENDING with no access
    * until an owner/admin approves. A prior BANNED membership blocks rejoining; a
-   * KICKED one may re-request. The `username` is whatever the gateway resolved:
+   * KICKED or REJECTED one may re-request. The `username` is whatever the gateway resolved:
    * the caller's own choice, or their global username when the body omitted one
    * (plan 0018, section 9). It is not unique within the zone.
    */
@@ -195,7 +195,14 @@ export class ZoneService {
       ) {
         throw new ConflictException('You are already a member of this zone');
       }
-      // KICKED: allow a fresh request.
+      // KICKED or REJECTED (backend plan 0286): allow a fresh request on the
+      // same row. Named, so a status added later is not let in by default.
+      if (
+        existing.status !== MembershipStatus.KICKED &&
+        existing.status !== MembershipStatus.REJECTED
+      ) {
+        throw new ConflictException('You are already a member of this zone');
+      }
       existing.status = MembershipStatus.PENDING;
       existing.username = req.username;
       const saved = await this.memberships.save(existing);
@@ -470,6 +477,11 @@ export class ZoneService {
       );
     }
     const target = await this.loadTargetMembership(zoneId, membershipId);
+    // A REJECTED row stands for a request that used to be deleted (backend plan
+    // 0286), so it answers as a missing row did.
+    if (target.status === MembershipStatus.REJECTED) {
+      throw new NotFoundException('Membership not found in this zone');
+    }
     if (target.role === ZoneRole.OWNER) {
       throw new ForbiddenException('Cannot change the owner’s role here');
     }
@@ -551,6 +563,12 @@ export class ZoneService {
       work: (manager: EntityManager, trail: Trail) => Promise<OwnershipTransfer>
     ) => Promise<OwnershipTransfer>
   ): Promise<ZoneView> {
+    // A REJECTED row stands for a request that used to be deleted (backend plan
+    // 0286), so it answers as a missing row did, rather than becoming an
+    // approved owner below.
+    if (target.status === MembershipStatus.REJECTED) {
+      throw new NotFoundException('Membership not found in this zone');
+    }
     // Transferring a zone to the member who already owns it would otherwise save
     // two instances of one row with opposite roles, and which of them landed
     // would depend on the order the repository wrote them in.

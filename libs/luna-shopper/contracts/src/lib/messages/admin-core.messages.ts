@@ -289,7 +289,10 @@ export interface AdminZoneDetailView extends AdminZoneView {
  * looking for what to claim or reap needs to be able to list them.
  */
 export interface ListAdminZonesRequest extends AdminCredential, PageQuery {
-  /** The user whose zones these are, as owner or as member of any status. */
+  /**
+   * The user whose zones these are, as owner or as member of any status but
+   * `REJECTED` (backend plan 0286).
+   */
   targetUserId?: string;
   /** The user who owns these zones. Narrower than `targetUserId` on purpose. */
   ownerUserId?: string;

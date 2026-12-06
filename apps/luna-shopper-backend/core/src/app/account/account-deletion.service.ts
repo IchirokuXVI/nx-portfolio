@@ -185,9 +185,9 @@ export class AccountDeletionService {
 
     // Every zone that holds a row naming the person, and not only the zones
     // they hold a membership in (plan 0232, section 3, the last paragraph).
-    // Leaving keeps the row, but rejecting a pending member deletes it
-    // (`MembershipService.reject`), and a merge request names them before any
-    // approval.
+    // Leaving keeps the row, and so does a rejection since backend plan 0286,
+    // but a rejection before that plan deleted it, and a merge request names
+    // them before any approval.
     const zoneIds = (
       (await manager.query(TOUCHED_ZONES_SQL, [userId])) as ZoneRow[]
     ).map((row) => row.zoneId);
@@ -226,8 +226,17 @@ export class AccountDeletionService {
       // Retire the membership: the anonymized name, no access, and the
       // tombstone in place of the user id. What they wrote resolves to it, and
       // the KICKED row keeps it drawing as "former member".
+      //
+      // A REJECTED row (backend plan 0286) keeps its status: the person never
+      // was a member, so "former member" would be wrong, and the row gave no
+      // access and held no room. It is anonymized and announced to nobody,
+      // as nothing was announced when a rejection still deleted the row.
       const membership = memberships.find((m) => m.zoneId === zoneId);
-      if (membership) {
+      if (membership?.status === MembershipStatus.REJECTED) {
+        membership.username = anonymizedUsername(membership.id);
+        membership.userId = tombstone;
+        await manager.getRepository(ZoneMembership).save(membership);
+      } else if (membership) {
         membership.username = anonymizedUsername(membership.id);
         membership.status = MembershipStatus.KICKED;
         membership.userId = tombstone;

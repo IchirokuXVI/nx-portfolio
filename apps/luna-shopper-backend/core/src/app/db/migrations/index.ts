@@ -39,6 +39,7 @@ import { AssistantAllowance1756004000000 } from './1756004000000-AssistantAllowa
 import { LineUnit1756004100000 } from './1756004100000-LineUnit';
 import { SettlementApplied1756004200000 } from './1756004200000-SettlementApplied';
 import { SettlementPaidFor1756004300000 } from './1756004300000-SettlementPaidFor';
+import { MembershipRejected1756004400000 } from './1756004400000-MembershipRejected';
 
 /**
  * Every core migration, in the order TypeORM must apply them (plan 0027,
@@ -213,4 +214,8 @@ export const CORE_MIGRATIONS = [
   // fills every row from its own `unit` and reads no other table (plan 0259,
   // section 3.7).
   SettlementPaidFor1756004300000,
+  // One value on the enum type of `zone_memberships.status`. It writes no row
+  // and no statement names the value, which Postgres would refuse before the
+  // commit (backend plan 0286, section 5).
+  MembershipRejected1756004400000,
 ];
