@@ -132,8 +132,8 @@ describe('ZoneStore', () => {
         }
         return createResult ?? { state: 'created', zone: created };
       },
-      joinZone: async (joinCode, username) => {
-        joinArgs = [...joinArgs, [joinCode, username] as const];
+      joinZone: async (inviteToken, username) => {
+        joinArgs = [...joinArgs, [inviteToken, username] as const];
         if (joinResult === 'throw') {
           throw new Error('boom');
         }
@@ -148,9 +148,17 @@ describe('ZoneStore', () => {
               role: 'MEMBER',
               status: 'PENDING',
             },
+            waitReason: 'LINK',
           }
         );
       },
+      previewInviteLink: async () => ({
+        zoneName: 'Casa Ferrer',
+        invitedBy: 'Núria',
+        requiresApproval: false,
+        viewer: null,
+        zoneId: null,
+      }),
 
       // Plan 0010. The group page reads one zone and writes to it, and each write
       // answers whatever the server would have: the store patches its cache from the
@@ -955,29 +963,55 @@ describe('ZoneStore', () => {
     });
   });
 
-  describe('asking to join a group', () => {
+  describe('joining a group with a link (velista 0216)', () => {
     it('waits for the reload, because that is where the name comes from', async () => {
-      // `MembershipView` carries a `zoneId` and no name, and no endpoint turns a code
-      // into a zone (sections 5.6 and 5.7). `listMine` returns PENDING memberships
-      // with the zone row joined, so the reload is what names the group.
+      // `MembershipView` carries a `zoneId` and no name. `listMine` returns PENDING
+      // memberships with the zone row joined, so the reload is what names the group.
       zones = [
         ...zones,
         zone({ id: 'z9', name: 'Casa Ferrer', myStatus: 'PENDING' }),
       ];
 
-      const outcome = await store.joinZone('GTBN4KRW');
+      const outcome = await store.joinZone('tok_ferrer');
 
-      expect(outcome).toEqual({ state: 'joined', zoneId: 'z9' });
+      expect(outcome).toEqual({
+        state: 'joined',
+        zoneId: 'z9',
+        waitReason: 'LINK',
+      });
       expect(store.myZones().find((z) => z.id === 'z9')?.name).toBe(
         'Casa Ferrer'
       );
       expect(store.lastEntry()).toEqual({ kind: 'joined', zoneId: 'z9' });
     });
 
+    it('says nothing on home about asking for a person who is in', async () => {
+      // They go to the group itself; the notice that they asked would be wrong.
+      joinResult = {
+        state: 'joined',
+        membership: {
+          id: 'm1',
+          zoneId: 'z9',
+          userId: 'user-me',
+          username: 'You',
+          role: 'MEMBER',
+          status: 'APPROVED',
+        },
+        waitReason: null,
+      };
+
+      expect(await store.joinZone('tok_ferrer')).toEqual({
+        state: 'joined',
+        zoneId: 'z9',
+        waitReason: null,
+      });
+      expect(store.lastEntry()).toBeNull();
+    });
+
     it('reports a lost guest account rather than a failure', async () => {
       joinResult = { state: 'guest-account-lost' };
 
-      expect(await store.joinZone('GTBN4KRW')).toEqual({
+      expect(await store.joinZone('tok_ferrer')).toEqual({
         state: 'guest-account-lost',
       });
     });
@@ -985,16 +1019,16 @@ describe('ZoneStore', () => {
     it('hands a failure back with its error', async () => {
       joinResult = 'throw';
 
-      expect(await store.joinZone('NOSUCHXX')).toEqual({
+      expect(await store.joinZone('tok_ended')).toEqual({
         state: 'failed',
         error: expect.any(Error),
       });
     });
 
     it('never sends a username the person did not type', async () => {
-      await store.joinZone('GTBN4KRW');
+      await store.joinZone('tok_ferrer');
 
-      expect(joinArgs).toEqual([['GTBN4KRW', undefined]]);
+      expect(joinArgs).toEqual([['tok_ferrer', undefined]]);
     });
   });
 

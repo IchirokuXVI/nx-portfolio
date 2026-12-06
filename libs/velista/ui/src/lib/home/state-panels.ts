@@ -207,7 +207,7 @@ export class StartupScreen {
  * which looks like being offline and is not, so this is drawn ahead of
  * `ConnectionLost` and ahead of `StartupScreen` because it is the one that tells the
  * truth about why nothing works. It replaces the app rather than covering it (D1 and
- * D8), landing included: all four landing actions end in a request the server will
+ * D8), landing included: all three landing actions end in a request the server will
  * not answer, so there is nothing worth showing behind it.
  *
  * ## The two faces, and no spinner between them

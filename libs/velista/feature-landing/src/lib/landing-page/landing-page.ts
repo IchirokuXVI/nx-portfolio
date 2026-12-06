@@ -125,7 +125,7 @@ export class LandingPage {
   readonly googleError = signal<string | null>(null);
 
   /**
-   * Whether the four ways in may act yet (plan 0071, section 5.1).
+   * Whether the three ways in may act yet (plan 0071, section 5.1).
    *
    * `!== 'ready'`, so it covers `unreachable` as well as `connecting`, which is right:
    * the actions cannot work either way. A connection lost mid session is a different
@@ -298,7 +298,8 @@ export class LandingPage {
   }
 
   /**
-   * The two ways in that need no credentials, which plan 0008 built.
+   * The way in that needs no credentials, which plan 0008 built. Joining somebody
+   * else's group starts from their link (velista `0216`), so it is not offered here.
    *
    * A navigation rather than a `routerLink` on the button, because the control is an
    * `AuthActions` output rather than an anchor, and because the destination is a
@@ -309,12 +310,6 @@ export class LandingPage {
    */
   createZone(): void {
     void this._router.navigate(sheetSegments('zones', 'new'), {
-      relativeTo: this._route,
-    });
-  }
-
-  joinZone(): void {
-    void this._router.navigate(sheetSegments('zones', 'join'), {
       relativeTo: this._route,
     });
   }

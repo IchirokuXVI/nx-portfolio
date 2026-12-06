@@ -1,6 +1,8 @@
 import { inject } from '@angular/core';
 import { serviceToken } from '@portfolio/shared/data-access';
 import type {
+  InviteLinkPreview,
+  JoinWaitReason,
   Membership,
   MyZone,
   MyZoneOrder,
@@ -43,14 +45,25 @@ export interface ZoneServiceI {
   ): Promise<ZoneCreationResult>;
 
   /**
-   * Join a zone by its code. Same guest handshake and the same rule D3 hazard, and the
-   * same `acceptedTermsVersion` as {@link createZone}.
+   * Join a zone with the token of an invite link (backend `0288`). Same guest handshake
+   * and the same rule D3 hazard, and the same `acceptedTermsVersion` as
+   * {@link createZone}.
    */
   joinZone(
-    joinCode: string,
+    inviteToken: string,
     username?: string,
     acceptedTermsVersion?: string | null
   ): Promise<ZoneJoinResult>;
+
+  /**
+   * What an invite link names (`GET /v1/invite-links/:token`): the group, who invited,
+   * whether the link asks first, and where the caller stands. A link that ended, was
+   * revoked, is used up or never existed rejects with one 404 (velista `0216`).
+   *
+   * A `GET`, so it joins nobody: a chat app that opens the link to draw a preview
+   * changes nothing.
+   */
+  previewInviteLink(inviteToken: string): Promise<InviteLinkPreview>;
 
   /**
    * One zone, with the caller's standing in it (`GET /v1/zones/:id`).
@@ -99,7 +112,12 @@ export type ZoneCreationResult =
   | { readonly state: 'guest-account-lost' };
 
 export type ZoneJoinResult =
-  | { readonly state: 'joined'; readonly membership: Membership }
+  | {
+      readonly state: 'joined';
+      readonly membership: Membership;
+      /** Null when the person is in, else why they wait (backend `0288`). */
+      readonly waitReason: JoinWaitReason | null;
+    }
   | { readonly state: 'guest-account-lost' };
 
 /**

@@ -38,7 +38,7 @@ export interface CreateZoneRequest {
 }
 
 export interface JoinZoneRequest {
-  readonly joinCode: string;
+  readonly inviteToken: string;
   readonly username?: string;
 }
 

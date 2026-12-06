@@ -27,7 +27,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * **Rule G1 (plan 0010, section 4.1): `zones/:zoneId` matches only a UUID.**
  *
  * `0008` predicted half of this problem by name and the larger half runs the other way.
- * `zones/new` and `zones/join` are children of `''` and of `home` (rule E1), and `''`
+ * `zones/new` is a child of `''` and of `home` (rule E1), and `''`
  * is declared last. So a `zones/:zoneId` added in the obvious place, before `''`, is
  * offered the URL `/zones/new` first, matches it with `zoneId` set to the string
  * `new`, consumes every segment and wins. The create sheet becomes unreachable and the

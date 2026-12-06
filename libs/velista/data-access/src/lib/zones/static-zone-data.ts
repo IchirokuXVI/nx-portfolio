@@ -199,22 +199,20 @@ export const SEED_JOINABLE_ZONE: Zone = {
 };
 
 /**
- * Codes that make each row of plan 0008 section 5.4 reachable with no gateway running.
- *
- * The acceptance criterion asks that every one of those messages be verified against
- * `ZoneMemory` rather than a live backend, and a fake that can only succeed cannot do
- * that. Each of these is a real code shape, so the field accepts them and the sheet is
- * exercised exactly as a real one would be.
+ * Invite link tokens that make each state of the page a link opens reachable with no
+ * gateway running (velista `0216`). Any other token is a dead link.
  */
-export const SEED_JOIN_CODES = {
-  /** Succeeds, and lands PENDING. */
-  joinable: SEED_JOINABLE_ZONE.joinCode,
-  /** A zone the caller already belongs to, so asking again is a `conflict`. */
-  alreadyIn: 'HK7M2QPD',
-  /** A zone the caller has already asked to join, which is the same `conflict`. */
-  alreadyAsked: 'M3XKPFHD',
+export const SEED_INVITE_TOKENS = {
+  /** A link that lets people straight in, to {@link SEED_JOINABLE_ZONE}. */
+  joinable: 'seed-link-ferrer',
+  /** The same group, on a link that asks first: the join lands PENDING. */
+  asksFirst: 'seed-link-ferrer-asks',
+  /** A link to a zone the caller already belongs to, so a join is a `conflict`. */
+  alreadyIn: 'seed-link-flat',
+  /** A link to a zone the caller has already asked to join. */
+  alreadyAsked: 'seed-link-climbing',
   /** A membership that was BANNED, which the gateway answers `forbidden`. */
-  banned: 'BNDXQ7VM',
+  banned: 'seed-link-banned',
   /** The eleventh attempt in a minute. */
-  rateLimited: 'TMNY83WK',
+  rateLimited: 'seed-link-throttled',
 } as const;

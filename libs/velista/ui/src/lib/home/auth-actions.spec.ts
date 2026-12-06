@@ -26,15 +26,12 @@ function buttons(fixture: ComponentFixture<AuthActions>): HTMLButtonElement[] {
 }
 
 describe('AuthActions', () => {
-  it('emits all four when the app is not held', async () => {
+  it('emits all three when the app is not held', async () => {
     const fixture = await createFixture();
     const emitted: string[] = [];
 
     fixture.componentInstance.createZone.subscribe(() =>
       emitted.push('createZone')
-    );
-    fixture.componentInstance.joinZone.subscribe(() =>
-      emitted.push('joinZone')
     );
     fixture.componentInstance.continueWithGoogle.subscribe(() =>
       emitted.push('google')
@@ -47,7 +44,7 @@ describe('AuthActions', () => {
       button.click();
     }
 
-    expect(emitted).toEqual(['createZone', 'joinZone', 'google', 'email']);
+    expect(emitted).toEqual(['createZone', 'google', 'email']);
   });
 
   /**
@@ -72,9 +69,6 @@ describe('AuthActions', () => {
 
       fixture.componentInstance.createZone.subscribe(() =>
         emitted.push('createZone')
-      );
-      fixture.componentInstance.joinZone.subscribe(() =>
-        emitted.push('joinZone')
       );
       fixture.componentInstance.continueWithGoogle.subscribe(() =>
         emitted.push('google')
@@ -158,7 +152,7 @@ describe('AuthActions', () => {
 
       expect(host.querySelector('.divider')).toBeNull();
       expect(host.querySelector('button.google')).toBeNull();
-      expect(buttons(fixture)).toHaveLength(3);
+      expect(buttons(fixture)).toHaveLength(2);
     });
 
     it('marks the button busy while a start is on its way', async () => {

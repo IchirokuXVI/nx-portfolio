@@ -6,18 +6,19 @@ import {
   output,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
-import { GoogleIcon, JoinCodeIcon, PlusIcon } from '../icons/icons';
+import { GoogleIcon, PlusIcon } from '../icons/icons';
 import { LinkedText } from '../legal/linked-text';
 
 /**
- * The four ways in, on the anonymous screen.
+ * The three ways in, on the anonymous screen.
  *
- * Exactly four, and the order is the argument: create and join come first and are the
- * only ones that need no account at all, because the fastest thing this product can do
- * for a stranger is get them into a list. Google and email sit below a divider, for
- * people who already have an account.
+ * Exactly three, and the order is the argument: create comes first and is the only one
+ * that needs no account at all, because the fastest thing this product can do for a
+ * stranger is get them into a list. Google and email sit below a divider, for people
+ * who already have an account. Joining somebody else's group is not here: it starts
+ * from the link they sent (velista `0216`).
  *
- * All four sit in the bottom third, in thumb reach, since the whole app is used one
+ * All three sit in the bottom third, in thumb reach, since the whole app is used one
  * handed on a phone (plan 0003, section 7).
  *
  * The Google button is drawn here rather than by Google's own script: the exchange is
@@ -30,21 +31,20 @@ import { LinkedText } from '../legal/linked-text';
  * ## Held, while the app cannot reach the backend
  *
  * Landing is the one screen that draws before the startup probe has answered
- * (plan 0071 D4), because it is the front door and must appear at once. All four of
+ * (plan 0071 D4), because it is the front door and must appear at once. All three of
  * these act on a backend that may not be there, and one of them creates an account, so
  * while the app is not ready they are **held**: they keep their handlers, they keep
  * their place in the tab order, and a press answers with a sentence instead of an act.
  */
 @Component({
   selector: 'lib-auth-actions',
-  imports: [RokuTranslatorPipe, PlusIcon, JoinCodeIcon, GoogleIcon, LinkedText],
+  imports: [RokuTranslatorPipe, PlusIcon, GoogleIcon, LinkedText],
   templateUrl: './auth-actions.html',
   styleUrl: './auth-actions.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AuthActions {
   readonly createZone = output<void>();
-  readonly joinZone = output<void>();
   readonly continueWithGoogle = output<void>();
   readonly signInWithEmail = output<void>();
 
@@ -102,7 +102,7 @@ export class AuthActions {
    * grey control, nothing would happen, and the app would have said nothing. Held, the
    * control still receives the press, still holds focus, and answers.
    */
-  act(action: 'createZone' | 'joinZone' | 'google' | 'email'): void {
+  act(action: 'createZone' | 'google' | 'email'): void {
     if (this.held()) {
       return;
     }
@@ -110,9 +110,6 @@ export class AuthActions {
     switch (action) {
       case 'createZone':
         this.createZone.emit();
-        break;
-      case 'joinZone':
-        this.joinZone.emit();
         break;
       case 'google':
         this.continueWithGoogle.emit();

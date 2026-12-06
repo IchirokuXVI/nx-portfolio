@@ -7,6 +7,7 @@ import {
   BrowserFacade,
   GOOGLE_CREDENTIAL,
   type GoogleCredentialI,
+  JoinIntent,
   StorageKeys,
 } from '@portfolio/velista/platform';
 import { ApiUrl } from '../api-url';
@@ -70,6 +71,7 @@ export class GoogleSignIn {
   private readonly _router = inject(Router);
   private readonly _locale = inject(RokuLocaleStore).locale;
   private readonly _basePath = inject(APP_BASE_PATH);
+  private readonly _joinIntent = inject(JoinIntent);
 
   /** Whether this document already spent its one silent attempt (velista `0177`, D3). */
   private _silentSpent = false;
@@ -213,10 +215,20 @@ export class GoogleSignIn {
    * In the Android app the same press takes the native path instead (see the class
    * comment). It answers `cancelled` when the person closed the system sheet, so the
    * page lets go of its busy state and says nothing, and `leaving` everywhere else.
+   *
+   * `fromJoinLink` is true only on the page an invite link opens, which recorded its
+   * join just before (velista `0216`). A start from anywhere else forgets any such
+   * record, so a press somebody abandoned there never lands a later sign in on that
+   * page and joins.
    */
   async start(options: {
     readonly acceptedTermsVersion: string | null;
+    readonly fromJoinLink?: boolean;
   }): Promise<GoogleStartOutcome> {
+    if (options.fromJoinLink !== true) {
+      this._joinIntent.clear();
+    }
+
     if (this._credential !== null) {
       return this._startNative(this._credential, options.acceptedTermsVersion);
     }
@@ -279,12 +291,25 @@ export class GoogleSignIn {
     this._tokens.set(await this._api.signInWithGoogleIdToken(idToken));
     // A deliberate Google sign in turns the automatic one back on (D4).
     this._browser.removeStorage(StorageKeys.googleAutoSignInOff);
-    await this._router.navigateByUrl(this._home());
+    await this._router.navigateByUrl(this._afterPress());
     return 'leaving';
   }
 
   private _home(): string {
     return appPath(this._locale(), this._basePath, 'home');
+  }
+
+  /**
+   * Where a pressed sign in lands: the invite link page the press was made on, when a
+   * fresh join record names one (velista `0216`, target 5), else home. The page then
+   * spends the record and joins. The web flow lands the same way through the
+   * callback page.
+   */
+  private _afterPress(): string {
+    const token = this._joinIntent.peek();
+    return token === null
+      ? this._home()
+      : appPath(this._locale(), this._basePath, 'join', token);
   }
 
   /**

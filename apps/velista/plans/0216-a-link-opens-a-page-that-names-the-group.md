@@ -1,3 +1,5 @@
+> **PR:** [#1178](https://github.com/IchirokuXVI/nx-portfolio/pull/1178)
+
 # 0216: a link opens a page that names the group
 
 > Decided on 2026-12-06, with the mock `apps/velista/plans/mocks/invite-links/` (frames 13 to

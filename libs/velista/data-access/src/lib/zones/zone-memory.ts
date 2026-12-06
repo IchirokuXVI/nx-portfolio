@@ -1,18 +1,18 @@
 import { inject, Injectable, signal } from '@angular/core';
-import {
-  JOIN_CODE_ALPHABET,
-  JOIN_CODE_LENGTH,
-  type Membership,
-  type MyZone,
-  type MyZoneOrder,
-  type Page,
-  type Zone,
+import type {
+  InviteLinkPreview,
+  InviteLinkViewer,
+  Membership,
+  MyZone,
+  MyZoneOrder,
+  Page,
+  Zone,
 } from '@portfolio/velista/models';
 import { TokenStore } from '../auth/token-store';
 import { refuseUnprovenSession } from '../auth/unproven-session';
 import { GatewayError } from '../errors';
 import {
-  SEED_JOIN_CODES,
+  SEED_INVITE_TOKENS,
   SEED_JOINABLE_ZONE,
   SEED_USER_ID,
   SEED_ZONES,
@@ -108,59 +108,47 @@ export class ZoneMemory implements ZoneServiceI {
   }
 
   /**
-   * Ask to join by code, including every way that can fail.
-   *
-   * The failures are the point. Plan 0008 keys its copy on the error **code plus the
-   * operation**, and its acceptance criterion asks that each of those messages be
-   * verified here rather than against a live gateway, which a fake that could only
-   * succeed would make impossible. The codes that produce each one are named in
-   * `SEED_JOIN_CODES`, and each is a real code shape, so the field accepts them and the
-   * sheet is driven exactly as it would be by a person typing.
-   *
-   * The mapping mirrors what core actually does, which is what makes it worth
-   * asserting against: only one thing in the backend produces each of these on this
-   * route (section 5.4). A KICKED membership is deliberately absent, because it is not
-   * a failure there either: core moves it back to PENDING and the ask succeeds.
+   * Join with an invite link's token, including every way that can fail (velista
+   * `0216`). The tokens that reach each outcome are named in `SEED_INVITE_TOKENS`; any
+   * other token is the one 404 a dead link answers.
    */
-  async joinZone(joinCode: string, username?: string): Promise<ZoneJoinResult> {
+  async joinZone(
+    inviteToken: string,
+    username?: string
+  ): Promise<ZoneJoinResult> {
     const authorized = await this._tokens.authorizeOptionalAuthCall();
     if (authorized.state === 'guest-account-lost') {
       return { state: 'guest-account-lost' };
     }
     refuseUnprovenSession(authorized, 'zones.join');
 
-    const code = joinCode.toUpperCase();
-
-    if (code === SEED_JOIN_CODES.rateLimited) {
+    if (inviteToken === SEED_INVITE_TOKENS.rateLimited) {
       throw memoryFailure('rate_limited', 429);
     }
-    if (code === SEED_JOIN_CODES.banned) {
+    if (inviteToken === SEED_INVITE_TOKENS.banned) {
       throw memoryFailure('forbidden', 403);
     }
-
-    const mine = this._zones().find((zone) => zone.joinCode === code);
-    if (mine !== undefined) {
-      // Already APPROVED here, or already waiting. One code, one message, because
-      // the person cannot act differently on the two.
+    if (
+      inviteToken === SEED_INVITE_TOKENS.alreadyIn ||
+      inviteToken === SEED_INVITE_TOKENS.alreadyAsked
+    ) {
+      // Already APPROVED here, or already waiting: the 409 of today.
       throw memoryFailure('conflict', 409);
     }
 
-    if (code !== SEED_JOINABLE_ZONE.joinCode) {
+    const asksFirst = inviteToken === SEED_INVITE_TOKENS.asksFirst;
+    if (inviteToken !== SEED_INVITE_TOKENS.joinable && !asksFirst) {
       throw memoryFailure('not_found', 404);
     }
 
     const userId = this._tokens.tokens()?.userId ?? SEED_USER_ID;
+    const status = asksFirst ? 'PENDING' : 'APPROVED';
 
-    // The zone joins the caller's list immediately, still PENDING, because that is
-    // what the real `listMine` returns for a membership that is waiting: it selects
-    // APPROVED and PENDING alike and inner joins the zone row for both. That is also
-    // where the group's name comes from, and the fake would be misleading if the name
-    // appeared any earlier than the reload (section 5.6).
     this._zones.update((current) => [
       {
         ...SEED_JOINABLE_ZONE,
         myRole: 'MEMBER',
-        myStatus: 'PENDING',
+        myStatus: status,
         counts: {
           memberCount: 3,
           // A pending member may read nothing here yet, and zero says exactly that.
@@ -175,19 +163,73 @@ export class ZoneMemory implements ZoneServiceI {
     ]);
 
     const membership: Membership = {
-      id: `membership-${code}`,
+      id: `membership-${inviteToken}`,
       zoneId: SEED_JOINABLE_ZONE.id,
       userId,
       // Absent means "use my global username", which the backend resolves. The
       // fake has no user directory, so it stands in with a placeholder.
       username: username ?? 'You',
       role: 'MEMBER',
-      // Joining lands you pending until an owner approves, which is the state the
-      // dashed card in `0003` renders.
-      status: 'PENDING',
+      status,
     };
 
-    return { state: 'joined', membership };
+    return {
+      state: 'joined',
+      membership,
+      waitReason: asksFirst ? 'LINK' : null,
+    };
+  }
+
+  /** What each seeded token names, with the caller's standing (velista `0216`). */
+  async previewInviteLink(inviteToken: string): Promise<InviteLinkPreview> {
+    const signedIn = this._tokens.hasSession();
+    const standing = (viewer: InviteLinkViewer): InviteLinkViewer | null =>
+      signedIn ? viewer : null;
+
+    switch (inviteToken) {
+      case SEED_INVITE_TOKENS.joinable:
+      case SEED_INVITE_TOKENS.asksFirst:
+      case SEED_INVITE_TOKENS.rateLimited:
+        return {
+          zoneName: SEED_JOINABLE_ZONE.name,
+          invitedBy: 'Núria',
+          requiresApproval: inviteToken === SEED_INVITE_TOKENS.asksFirst,
+          viewer: standing('NONE'),
+          zoneId: null,
+        };
+      case SEED_INVITE_TOKENS.banned:
+        return {
+          zoneName: SEED_JOINABLE_ZONE.name,
+          invitedBy: 'Núria',
+          requiresApproval: false,
+          viewer: standing('BANNED'),
+          zoneId: null,
+        };
+      case SEED_INVITE_TOKENS.alreadyIn:
+      case SEED_INVITE_TOKENS.alreadyAsked: {
+        const zone = this._zones().find(
+          (candidate) =>
+            candidate.id ===
+            (inviteToken === SEED_INVITE_TOKENS.alreadyIn
+              ? 'zone-flat'
+              : 'zone-climbing')
+        );
+        if (zone !== undefined) {
+          return {
+            zoneName: zone.name,
+            invitedBy: 'Sam',
+            requiresApproval: false,
+            viewer: standing(
+              zone.myStatus === 'APPROVED' ? 'MEMBER' : 'WAITING'
+            ),
+            zoneId: signedIn ? zone.id : null,
+          };
+        }
+        break;
+      }
+    }
+
+    throw memoryFailure('not_found', 404);
   }
 
   /**
@@ -320,11 +362,19 @@ function stripMine(zone: MyZone): Zone {
   };
 }
 
+/**
+ * The characters and the length of the server's join codes, for the codes this fake
+ * mints for the `Zone` it answers. Nothing in the app reads or types a code any more
+ * (velista `0216`), so they live with the one fake that still makes one.
+ */
+const FAKE_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const FAKE_CODE_LENGTH = 8;
+
 function randomJoinCode(): string {
   return Array.from(
-    { length: JOIN_CODE_LENGTH },
+    { length: FAKE_CODE_LENGTH },
     () =>
-      JOIN_CODE_ALPHABET[Math.floor(Math.random() * JOIN_CODE_ALPHABET.length)]
+      FAKE_CODE_ALPHABET[Math.floor(Math.random() * FAKE_CODE_ALPHABET.length)]
   ).join('');
 }
 

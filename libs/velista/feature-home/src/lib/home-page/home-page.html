@@ -100,9 +100,6 @@
           <button (click)="createZone()" class="empty-primary" type="button">
             {{ 'home.action.createZone' | rokuT }}
           </button>
-          <button (click)="joinZone()" class="empty-secondary" type="button">
-            {{ 'home.action.joinCode' | rokuT }}
-          </button>
         </lib-empty-state>
       </div>
     }
@@ -165,21 +162,14 @@
 
         <section class="zones" libTourAnchor="groups">
           <!--
-            Both ways into a group sit here, side by side, because they are the same
-            kind of act: one makes a group, the other asks to be let into one. Joining
-            used to be the icon button in the dock, where it was a glyph with no label
-            and nobody could say what it did. The dock now carries the history instead.
+            Making a group is the one way into a group this page offers. Joining
+            somebody else's starts from the link they sent (velista 0216).
           -->
           <div class="zones-head">
             <h2 class="section-label">{{ 'home.section.zones' | rokuT }}</h2>
-            <div class="zones-actions">
-              <button (click)="joinZone()" class="new-zone" type="button">
-                {{ 'home.action.joinZone' | rokuT }}
-              </button>
-              <button (click)="createZone()" class="new-zone" type="button">
-                {{ 'home.action.newZone' | rokuT }}
-              </button>
-            </div>
+            <button (click)="createZone()" class="new-zone" type="button">
+              {{ 'home.action.newZone' | rokuT }}
+            </button>
           </div>
 
           @for (zone of page.zones; track zone.id) {

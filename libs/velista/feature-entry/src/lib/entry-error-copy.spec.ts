@@ -15,9 +15,11 @@ function gateway(code: GatewayError['code'], status: number): GatewayError {
  */
 describe('entryErrorKey', () => {
   describe('on a join', () => {
-    it('says no group has that code for a 404', () => {
+    it('falls back for a 404, which the link page draws as a dead link', () => {
+      // Velista 0216: there is no code to check any more, and the page answers a 404
+      // with its own dead link state before it asks for a sentence.
       expect(entryErrorKey(gateway('not_found', 404), 'zones.join')).toBe(
-        'entry.error.noSuchZone'
+        'entry.error.failed'
       );
     });
 

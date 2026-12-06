@@ -7,6 +7,7 @@ import type {
   CatalogItem,
   Comment,
   Identity,
+  InviteLinkPreview,
   Line,
   LineApprovalStatus,
   LineSettlement,
@@ -152,6 +153,13 @@ export interface FakeZoneStateOptions {
     call: ZoneMutationCall
   ) => ZoneEntryOutcome | Promise<ZoneEntryOutcome>;
 
+  /**
+   * What an invite link preview answers (velista `0216`). A function, so a spec can
+   * answer a 404 or a network failure by throwing, or hold the page in its loading
+   * state with a promise that never settles.
+   */
+  readonly preview?: (inviteToken: string) => Promise<InviteLinkPreview>;
+
   /** A zone the caller has just lost, for the page that has to leave and say why. */
   readonly departure?: ZoneDeparture | null;
 
@@ -165,7 +173,7 @@ export interface FakeZoneStateOptions {
 /** One recorded call to a faked mutation. */
 export type ZoneMutationCall =
   | { readonly method: 'createZone'; readonly name: string }
-  | { readonly method: 'joinZone'; readonly joinCode: string };
+  | { readonly method: 'joinZone'; readonly inviteToken: string };
 
 /** One recorded governance write, or a count nudge that followed one (plan 0010). */
 export type ZoneWriteCall =
@@ -222,7 +230,7 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
   const calls: {
     method: 'createZone' | 'joinZone';
     name?: string;
-    joinCode?: string;
+    inviteToken?: string;
   }[] = [];
 
   const termsVersions: (string | null)[] = [];
@@ -232,7 +240,10 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
     ((call: ZoneMutationCall): ZoneEntryOutcome =>
       call.method === 'createZone'
         ? { state: 'created', zoneId: 'zone-new' }
-        : { state: 'joined', zoneId: 'zone-joined' });
+        : { state: 'joined', zoneId: 'zone-joined', waitReason: null });
+
+  /** Every preview asked for, in order (velista `0216`). */
+  const previews: string[] = [];
 
   /** Records a governance write and answers however the spec asked. */
   function record(call: ZoneWriteCall): ZoneWriteOutcome {
@@ -254,8 +265,11 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
     mutations: calls as readonly {
       readonly method: 'createZone' | 'joinZone';
       readonly name?: string;
-      readonly joinCode?: string;
+      readonly inviteToken?: string;
     }[],
+
+    /** The tokens the page asked a preview for (velista `0216`). */
+    previews: previews as readonly string[],
 
     load: async () => {
       loads.update((count) => count + 1);
@@ -274,12 +288,27 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
       return respond({ method: 'createZone', name });
     },
     joinZone: async (
-      joinCode: string,
+      inviteToken: string,
       acceptedTermsVersion: string | null = null
     ): Promise<ZoneEntryOutcome> => {
-      calls.push({ method: 'joinZone', joinCode });
+      calls.push({ method: 'joinZone', inviteToken });
       termsVersions.push(acceptedTermsVersion);
-      return respond({ method: 'joinZone', joinCode });
+      return respond({ method: 'joinZone', inviteToken });
+    },
+    previewInviteLink: async (
+      inviteToken: string
+    ): Promise<InviteLinkPreview> => {
+      previews.push(inviteToken);
+      if (options.preview !== undefined) {
+        return options.preview(inviteToken);
+      }
+      return {
+        zoneName: 'Casa',
+        invitedBy: 'Marta',
+        requiresApproval: false,
+        viewer: null,
+        zoneId: null,
+      };
     },
     clearLastEntry: () => lastEntry.set(null),
 
