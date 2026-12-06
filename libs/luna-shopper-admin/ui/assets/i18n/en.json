@@ -2304,7 +2304,6 @@
       "id": "Identifier",
       "name": "Name",
       "owner": "Owner",
-      "joinCode": "Join code",
       "memberCount": "Members",
       "listCount": "Lists",
       "markedForDeletionAt": "Marked for deletion",
@@ -2322,6 +2321,39 @@
         "zone": "Zone",
         "state": "State",
         "settings": "Settings"
+      },
+      "inviteLinks": {
+        "heading": "Invite links",
+        "working": "Working",
+        "ended": "Ended",
+        "empty": "No invite link of this zone works, and nobody came through a link that ended.",
+        "failed": "The invite links could not be read.",
+        "made": "Made by {{name}}, {{when}}",
+        "ends": "Ends {{when}}",
+        "noEnd": "No end date",
+        "endedAt": "Ended {{when}}",
+        "usedOf": "Used {{used}} of {{max}}",
+        "usedNoLimit": "Used {{used}}, no limit",
+        "asks": "Asks for approval",
+        "letsIn": "Lets people in without approval",
+        "token": "Token",
+        "people": "People ({{count}})",
+        "nobody": "Nobody has used this link.",
+        "state": {
+          "WORKING": "Working",
+          "EXPIRED": "Expired",
+          "REVOKED": "Revoked",
+          "USED_UP": "Used up"
+        },
+        "outcome": {
+          "JOINED": "Joined {{when}}",
+          "joinedUndated": "Joined",
+          "WAITING": "Waiting to be let in",
+          "REJECTED": "Rejected",
+          "KICKED": "Removed",
+          "BANNED": "Banned",
+          "LEFT": "Left"
+        }
       },
       "state": {
         "requests_one": "{{count}} request",
@@ -2357,16 +2389,16 @@
         "createdBefore": "Created on or before"
       },
       "action": {
-        "regenerateJoinCode": "New join code",
+        "revokeInviteLink": "Revoke",
         "deleteZone": "Delete this zone",
         "markForDeletion": "Mark for deletion",
         "restore": "Restore"
       },
       "confirm": {
-        "regenerateJoinCode": {
-          "heading": "Replace the join code?",
-          "body": "{{name}} gets a new join code. Anybody holding the old one can no longer use it, including a link somebody was sent an hour ago.",
-          "confirm": "Replace it"
+        "revokeInviteLink": {
+          "heading": "Revoke this invite link?",
+          "body": "The link {{name}} made for {{zone}} stops working at once. Anybody who holds it can no longer use it, and nothing brings it back. The people who came through it stay.",
+          "confirm": "Revoke the link"
         },
         "deleteZone": {
           "heading": "Delete this zone?",
@@ -2382,7 +2414,6 @@
       "config": "Configuration",
       "configHelp": "The zone’s own configuration, as a JSON object. It is replaced whole rather than merged, which is what saving does for the zone’s owner too.",
       "ownerHelp": "Fixed here. Handing the zone to somebody is “Make owner” in a member’s menu on the Members tab, because it is two role changes and this value in one transaction. A zone with no owner is an ordinary state, and that action is what rescues it.",
-      "joinCodeHelp": "Fixed here. It is unique and random on purpose, so it is minted rather than typed: “New join code” replaces it and invalidates every invitation already handed out.",
       "statusHelp": "Fixed here. It is written together with “Marked for deletion” in one transaction, and “Mark for deletion” and “Restore” on the zone’s page are how it moves. Writing one of the pair alone leaves a zone the reaper either never removes or removes anyway.",
       "markedForDeletionAtHelp": "Fixed here, and the other half of the pair above. “Mark for deletion” sets both and “Restore” clears both.",
       "memberCountHelp": "Counted from the members who are in the zone. Add or remove a member to change it.",
@@ -2564,7 +2595,7 @@
         },
         "reject": {
           "heading": "Reject this request?",
-          "body": "{{name}} stops waiting and the request is removed. They can ask again with the join code.",
+          "body": "{{name}} stops waiting and the request is removed. They can ask again with an invite link.",
           "confirm": "Reject it"
         },
         "kick": {

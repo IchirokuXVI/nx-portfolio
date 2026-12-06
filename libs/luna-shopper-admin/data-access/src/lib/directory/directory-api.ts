@@ -17,6 +17,7 @@ import {
   type ImpersonationSession,
   type ImpersonationStart,
   type LineApproval,
+  type ZoneInviteLinks,
 } from './directory-service';
 import { toImpersonationSession } from './impersonation-session';
 import {
@@ -151,13 +152,34 @@ export class DirectoryApi implements DirectoryServiceI {
     await this._send('delete', `${ADMIN_ZONES_PATH}/${part(zoneId)}`);
   }
 
-  async regenerateJoinCode(zoneId: string): Promise<string> {
-    const zone = await this._send<Wire.ZoneZoneView>(
+  /**
+   * The history as the gateway answers it. The wire type is the view model
+   * here (admin plan 0004, section 2), so the only thing read is that both
+   * lists are there: a list that is missing is an empty one.
+   */
+  async zoneInviteLinks(zoneId: string): Promise<ZoneInviteLinks> {
+    let body: Partial<Wire.ZoneZoneInviteLinkHistory> | null;
+    try {
+      body = await firstValueFrom(
+        this._http.get<Partial<Wire.ZoneZoneInviteLinkHistory> | null>(
+          this._urls.gateway(`${ADMIN_ZONES_PATH}/${part(zoneId)}/invite-links`)
+        )
+      );
+    } catch (error) {
+      throw toGatewayError(error);
+    }
+    return {
+      working: Array.isArray(body?.working) ? body.working : [],
+      ended: Array.isArray(body?.ended) ? body.ended : [],
+    };
+  }
+
+  async revokeZoneInviteLink(zoneId: string, linkId: string): Promise<void> {
+    await this._send(
       'post',
-      `${ADMIN_ZONES_PATH}/${part(zoneId)}/join-code`,
+      `${ADMIN_ZONES_PATH}/${part(zoneId)}/invite-links/${part(linkId)}/revoke`,
       {}
     );
-    return zone.joinCode;
   }
 
   async transferOwnership(zoneId: string, membershipId: string): Promise<void> {

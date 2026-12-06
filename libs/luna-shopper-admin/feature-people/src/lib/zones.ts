@@ -11,6 +11,10 @@ import {
 import { ZONE_SEED, type ZoneRow } from './people-seed';
 import { ZONE_CAUTION, ZONE_MEMBERS_TAB } from './shopper-params';
 import { ShoppersStatus } from './shoppers-status';
+import {
+  ZONE_INVITE_LINKS_PANEL,
+  ZoneInviteLinksPanel,
+} from './zone-invite-links-panel';
 import { ZoneMembersTab } from './zone-members-tab';
 
 /** A household, as the back office reads one. */
@@ -46,12 +50,16 @@ const ZONE_STATUS_OPTIONS = [
  * sake of its other answer: "none" is the zones nobody owns, which is what an
  * owner's deletion leaves behind and the one orphaned row these screens hold.
  *
- * **Two fields change and the other six do not** (plan 0009, section 3.1).
+ * **Two fields change and the others do not** (plan 0009, section 3.1).
  * `name` and `config` are the whole of what a zone's own owner may change, and
- * an operator gets exactly the same two. The join code is regenerated rather
- * than typed, ownership is transferred rather than assigned, and the two
- * deletion columns are a pair written in one transaction. Each of the six says
- * so on the form rather than sitting there looking like a missing feature.
+ * an operator gets exactly the same two. Ownership is transferred rather than
+ * assigned, and the two deletion columns are a pair written in one
+ * transaction. Each of the others says so on the form rather than sitting
+ * there looking like a missing feature.
+ *
+ * **The invite links are a panel of Details** (admin plan 0076). An operator
+ * reads every link and who came through each, and revokes one that works.
+ * Nothing here makes or changes a link.
  *
  * The owner column is the one place plan 0074's second call shows through.
  * Zones live in core's database and users live in auth's, with no foreign key
@@ -106,14 +114,6 @@ export const ZONES = defineResource<Zone>({
       help: 'people.zones.ownerHelp',
       resource: 'users',
       nameFrom: 'ownerName',
-      editable: false,
-    },
-    {
-      kind: 'text',
-      name: 'joinCode',
-      label: 'people.zones.joinCode',
-      help: 'people.zones.joinCodeHelp',
-      format: 'code',
       editable: false,
     },
     {
@@ -282,7 +282,7 @@ export const ZONES = defineResource<Zone>({
     sections: [
       {
         title: 'people.zones.section.zone',
-        fields: ['name', 'ownerUserId', 'joinCode'],
+        fields: ['name', 'ownerUserId'],
       },
       {
         title: 'people.zones.section.state',
@@ -311,6 +311,14 @@ export const ZONES = defineResource<Zone>({
         by: 'zoneId',
         label: 'people.zones.tabs.baskets',
       },
+      {
+        // On Details, under the zone's own sections: every link of the zone
+        // and who came through each (admin plan 0076).
+        as: 'panel',
+        name: ZONE_INVITE_LINKS_PANEL,
+        label: 'people.zones.inviteLinks.heading',
+        component: ZoneInviteLinksPanel,
+      },
     ],
     facts: { added: 'createdAt', changed: 'updatedAt' },
   },
@@ -325,21 +333,6 @@ export const ZONES = defineResource<Zone>({
       const injector = inject(Injector);
 
       return [
-        {
-          name: 'regenerate-join-code',
-          label: 'people.zones.action.regenerateJoinCode',
-          // Every invitation that was sent stops working, and nothing brings
-          // the old code back.
-          danger: true,
-          confirm: {
-            heading: 'people.zones.confirm.regenerateJoinCode.heading',
-            body: 'people.zones.confirm.regenerateJoinCode.body',
-            confirm: 'people.zones.confirm.regenerateJoinCode.confirm',
-          },
-          run: async (row) => {
-            await directory.regenerateJoinCode(row.id);
-          },
-        },
         {
           // The pair `status` and `markedForDeletionAt`, written together.
           // Typing either alone produces a zone the reaper either never removes

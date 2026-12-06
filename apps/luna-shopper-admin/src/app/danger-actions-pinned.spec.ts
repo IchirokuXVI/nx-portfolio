@@ -74,12 +74,7 @@ const PINNED: Readonly<
     ],
   },
   zones: {
-    danger: [
-      // Every invitation that was sent stops working.
-      'regenerate-join-code',
-      'mark-for-deletion',
-      'delete-zone',
-    ],
+    danger: ['mark-for-deletion', 'delete-zone'],
     // The undo of the mark.
     plain: ['restore-zone'],
   },
