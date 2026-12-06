@@ -14,7 +14,7 @@ import {
 } from '@portfolio/luna-shopper/contracts';
 import { Logger } from 'nestjs-pino';
 import { firstValueFrom } from 'rxjs';
-import { DataSource, LessThan } from 'typeorm';
+import { DataSource } from 'typeorm';
 import type { AuthConfig } from '../config/app-config';
 import { User } from '../entities';
 import { NATS_EVENTS } from '../events/identity-events.publisher';
@@ -24,9 +24,11 @@ import { IdentityService } from '../identity/identity.service';
  * Orphan temporary-user reaper (plan 0011, section 3). A temporary user is minted
  * only when someone creates or joins a zone; if that membership is later removed
  * (or the join was abandoned), the throwaway account is left holding nothing. This
- * job periodically deletes temporary users that are older than a grace period and
- * hold no zone membership. Core is the authority on membership, so the job asks it
- * which aged candidates are truly memberless before deleting them.
+ * job periodically deletes temporary users that were not used for a grace period
+ * and hold no zone membership. Core is the authority on membership, so the job asks
+ * it which candidates are truly memberless before deleting them. Since plan 0290 the
+ * age is the age of the last use, and only a member or a person who waits to join
+ * counts as holding a membership.
  *
  * It is a self-contained interval loop (no `@nestjs/schedule` dependency), matching
  * the raw-timer style used elsewhere in the backend: `unref`ed so it never keeps
@@ -80,15 +82,21 @@ export class OrphanUserReaperService
   }
 
   /**
-   * Delete one batch of aged, memberless temporary users. Returns how many were
+   * Delete one batch of unused, memberless temporary users. Returns how many were
    * deleted. Public so it can be unit tested and, later, triggered on demand.
    */
   async reap(): Promise<number> {
     const cutoff = new Date(Date.now() - this.cfg.graceMs);
-    const candidates = await this.dataSource.getRepository(User).find({
-      where: { kind: UserKind.TEMPORARY, createdAt: LessThan(cutoff) },
-      take: this.cfg.batchSize,
-    });
+    // The age that counts is the age of the last use (plan 0290). An account
+    // with no recorded use is judged by when it was made.
+    const candidates = await this.dataSource
+      .getRepository(User)
+      .createQueryBuilder('u')
+      .select('u.id')
+      .where('u.kind = :kind', { kind: UserKind.TEMPORARY })
+      .andWhere('COALESCE(u."lastSeenAt", u."createdAt") < :cutoff', { cutoff })
+      .take(this.cfg.batchSize)
+      .getMany();
     if (candidates.length === 0) {
       return 0;
     }
