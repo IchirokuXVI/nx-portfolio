@@ -21,27 +21,27 @@ import { ConfirmSheet, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
 import { shouldRefetch, zoneErrorKey } from '../zone-error-copy';
 
 /** Which confirm, if any, is covering the settings sheet. */
-type Pending = 'regenerate' | 'delete' | null;
+type Pending = 'delete' | null;
 
 /**
- * Rename the group, mint a new code, or delete it.
+ * Rename the group, or delete it.
  *
- * Three governance actions in one sheet rather than three entries on the group page,
+ * Both governance actions in one sheet rather than two entries on the group page,
  * because the header is about the group's identity and a toolbar of destructive
- * controls above the lists would be a permanent invitation to a mistake.
+ * controls above the lists would be a permanent invitation to a mistake. The join
+ * code and its "Make a new join code" left this sheet with velista `0215`: a group is
+ * shared through the invite sheet now.
  *
- * ## Two of these get a confirm, and one of those gets the name typed in
+ * ## Delete gets a confirm with the name typed in
  *
- * Renaming is reversible by doing it again, so it saves directly. Regenerating is not
- * destructive to data and **strands every invite already sent**, which is invisible
- * unless the copy says so. Deleting takes every list, line and comment for every member
- * with it, with no undo anywhere in the product, so it asks for the group's name to be
- * typed: an ordinary destructive confirm is a two tap gesture that a phone in a pocket
- * can complete (section 5.7).
+ * Renaming is reversible by doing it again, so it saves directly. Deleting takes every
+ * list, line and comment for every member with it, with no undo anywhere in the
+ * product, so it asks for the group's name to be typed: an ordinary destructive confirm
+ * is a two tap gesture that a phone in a pocket can complete (section 5.7).
  *
  * ## Delete is owner only and this sheet is staff
  *
- * An admin sees rename and regenerate and no delete, from `myRole` (rule G2). Core
+ * An admin sees rename and no delete, from `myRole` (rule G2). Core
  * refuses them anyway, which is the half that actually protects the group; hiding the
  * button is the half that stops somebody being offered something that cannot work.
  */
@@ -100,28 +100,6 @@ export class GroupSettingsSheet {
     }
   }
 
-  /**
-   * Mint a new join code.
-   *
-   * The group page and the dashboard both pick the new code up from the store, which
-   * this write patches from the server's answer. Nothing refetches, and the
-   * `zone.updated` broadcast that follows says the same thing to every other device.
-   *
-   * **Closes both sheets**, exactly as `save()` does after a rename, rather than
-   * dropping the confirm and leaving the settings sheet showing the name field. The
-   * write is the end of the task, not a step in one, and the card that holds the new
-   * code is behind two layers until this closes. The store has already patched
-   * `joinCode`, so the group page's invite card is drawing it before the panel has
-   * finished falling.
-   */
-  async regenerate(): Promise<void> {
-    await this._run(() => this._zones.regenerateJoinCode(this.zoneId()));
-
-    if (this.errorKey() === null) {
-      await this.dismiss();
-    }
-  }
-
   /** Delete the group, then leave for the dashboard: there is nothing behind this. */
   async remove(): Promise<void> {
     await this._run(() => this._zones.deleteZone(this.zoneId()));
@@ -154,7 +132,7 @@ export class GroupSettingsSheet {
     this._typedName.set((event.target as HTMLInputElement).value);
   }
 
-  /** The shared shape of all three writes: busy, run, translate the failure. */
+  /** The shared shape of both writes: busy, run, translate the failure. */
   private async _run(
     send: () => Promise<{ state: 'succeeded' | 'failed'; error?: unknown }>
   ): Promise<void> {

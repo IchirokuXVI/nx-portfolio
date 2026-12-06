@@ -1106,7 +1106,7 @@ export const AppShellRoutes: Route[] = [
                   ),
               }),
               sheet({
-                // Rename, regenerate the code, delete. Staff, and delete is owner only,
+                // Rename and delete. Staff, and delete is owner only,
                 // which the sheet itself decides from `myRole` (rule G2).
                 path: 'settings',
                 canActivate: [zoneStaffGuard],
@@ -1114,6 +1114,28 @@ export const AppShellRoutes: Route[] = [
                   import('@portfolio/velista/feature-zones').then(
                     (m) => m.GroupSettingsSheet
                   ),
+              }),
+              sheet({
+                // The invite sheet (velista `0215`): staff only. One sheet with three
+                // addresses, the link, the code to scan and the history. The panes
+                // are children that carry nothing but their name, so a move between
+                // them keeps the sheet up and the fall guard lets it fall only when
+                // the sheet is left. The guard above covers all three.
+                path: 'invite',
+                canActivate: [zoneStaffGuard],
+                loadComponent: () =>
+                  import('@portfolio/velista/feature-zones').then(
+                    (m) => m.InviteSheet
+                  ),
+                children: [
+                  { path: '', data: { invitePane: 'link' }, children: [] },
+                  { path: 'qr', data: { invitePane: 'qr' }, children: [] },
+                  {
+                    path: 'history',
+                    data: { invitePane: 'history' },
+                    children: [],
+                  },
+                ],
               }),
             ],
           },

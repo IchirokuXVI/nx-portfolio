@@ -180,10 +180,6 @@ describe('ZoneStore', () => {
         writeArgs = [...writeArgs, ['renameZone', zoneId] as const];
         return { ...stripMine(zoneId), name };
       },
-      regenerateJoinCode: async (zoneId) => {
-        writeArgs = [...writeArgs, ['regenerateJoinCode', zoneId] as const];
-        return { ...stripMine(zoneId), joinCode: 'NEWCODE1' };
-      },
       deleteZone: async (zoneId) => {
         writeArgs = [...writeArgs, ['deleteZone', zoneId] as const];
         return zoneId;
@@ -1226,17 +1222,6 @@ describe('ZoneStore', () => {
       });
       expect(writeArgs).toEqual([['renameZone', 'z1']]);
       expect(store.zoneById('z1')?.name).toBe('Flat 3C');
-    });
-
-    it('updates the join code in place, with no refetch', async () => {
-      // The acceptance criterion: the invite card on this page and on the dashboard
-      // both pick it up from the store rather than from a reload.
-      await store.load();
-
-      await store.regenerateJoinCode('z1');
-
-      expect(store.zoneById('z1')?.joinCode).toBe('NEWCODE1');
-      expect(listCalls).toBe(1);
     });
 
     it('removes a deleted group from the cache without recording a departure', async () => {

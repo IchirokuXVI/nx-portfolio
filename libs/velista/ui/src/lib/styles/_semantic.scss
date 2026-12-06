@@ -660,6 +660,14 @@ $app-landing-short: 700px;
   // find it. Both values are intentionally the same in both themes.
   --app-google-button-bg: var(--app-neutral-50);
   --app-google-button-fg: var(--app-ink-900);
+
+  // The code to scan on the invite sheet (velista `0215`), the second surface that
+  // must not follow the theme: a camera reads dark modules on a light ground, so the
+  // tile is white and the modules near black in Day and in Night alike. Declared here
+  // for the Google button's reason, so a component still names no primitive.
+  --app-qr-tile-bg: var(--app-white);
+  --app-qr-module: var(--app-ink-900);
+  --app-qr-tile-size: 248px;
 }
 
 /// The focus ring, as a mixin rather than as three declarations a component

@@ -1218,3 +1218,21 @@ export class StarFilledIcon {
       import('./star-filled-icon.svg?raw')
   );
 }
+
+/**
+ * The code to scan (velista `0215`): three finder squares and a few modules, in the
+ * title row of the invite sheet. The button it sits in carries its name.
+ */
+@Component({
+  selector: 'lib-qr-code-icon',
+  template: TEMPLATE,
+  styleUrl: './icon.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class QrCodeIcon {
+  readonly svg = inlineSvg(
+    () =>
+      // @ts-expect-error the `?raw` suffix does not match the ambient `*.svg` decl
+      import('./qr-code-icon.svg?raw')
+  );
+}

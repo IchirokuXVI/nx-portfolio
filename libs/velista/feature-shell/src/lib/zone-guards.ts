@@ -176,7 +176,7 @@ function requireRole(
   };
 }
 
-/** Rename, regenerate, delete, and every row action: OWNER or ADMIN (section 5.4). */
+/** Rename, invite, delete, and every row action: OWNER or ADMIN (section 5.4). */
 export const zoneStaffGuard: CanActivateFn = requireRole(
   (role) => role === 'OWNER' || role === 'ADMIN'
 );

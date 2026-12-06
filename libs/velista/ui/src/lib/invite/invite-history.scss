@@ -1,0 +1,187 @@
+@use '../styles/tokens' as tokens;
+
+:host {
+  display: block;
+}
+
+// A heading of the history, not a row: smaller, bolder and in the secondary colour,
+// sitting on the line of the first row below it.
+.heading {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--app-space-3);
+  inline-size: 100%;
+  min-block-size: var(--app-touch-target);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 0 var(--app-space-3);
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--app-text-secondary);
+  text-align: start;
+}
+
+// The second heading folds the ended links. The room above it is the only thing
+// that separates the two lists.
+.second {
+  margin-block-start: var(--app-space-5);
+  cursor: pointer;
+
+  @include tokens.app-focus-ring;
+}
+
+.heading-label {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.heading-chevron {
+  flex: none;
+  font-size: var(--app-icon-sm);
+  transition: transform var(--app-motion-fast) var(--app-motion-ease);
+}
+
+.second.open .heading-chevron {
+  transform: rotate(180deg);
+}
+
+.empty {
+  margin: 0;
+  padding: var(--app-space-5) 0;
+  border-block-start: 1px solid var(--app-border-subtle);
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+  text-wrap: pretty;
+}
+
+.row {
+  border-block-start: 1px solid var(--app-border-subtle);
+}
+
+// A row is a link: the day it was made over who joined, and its end at the side.
+.row-button {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  inline-size: 100%;
+  min-block-size: var(--app-list-row-height);
+  box-sizing: border-box;
+  padding: var(--app-space-2) 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  @include tokens.app-focus-ring;
+}
+
+.row-text {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.row-made {
+  font-size: var(--app-text-base);
+  color: var(--app-text-primary);
+}
+
+.row-joined {
+  font-size: var(--app-text-sm);
+  color: var(--app-text-secondary);
+}
+
+// The end of a link. Green while it works, with no year and no hour; muted once it
+// has ended, because an ended link is history rather than news.
+.row-end {
+  flex: none;
+  font-size: var(--app-text-sm);
+  color: var(--app-text-muted);
+
+  &.working {
+    font-weight: 600;
+    color: var(--app-status-success-fg);
+  }
+}
+
+.row-chevron {
+  flex: none;
+  font-size: var(--app-icon-sm);
+  color: var(--app-text-secondary);
+  transition: transform var(--app-motion-fast) var(--app-motion-ease);
+}
+
+.row.open .row-chevron {
+  transform: rotate(180deg);
+}
+
+.more {
+  padding-block-end: var(--app-space-2);
+}
+
+.by {
+  margin: 0 0 var(--app-space-2);
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+}
+
+.people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.person {
+  display: flex;
+  align-items: baseline;
+  gap: var(--app-space-3);
+  min-block-size: calc(var(--app-space-8) + var(--app-space-2));
+  font-size: var(--app-text-sm);
+}
+
+.person-name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-text-primary);
+}
+
+.person-state {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text-secondary);
+
+  &.attention {
+    color: var(--app-status-attention-fg);
+  }
+
+  &.muted {
+    color: var(--app-text-muted);
+  }
+}
+
+.revoke {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--app-touch-target);
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--app-status-danger-fg);
+  cursor: pointer;
+
+  @include tokens.app-focus-ring;
+}

@@ -36,7 +36,6 @@ export interface GroupHeaderVm {
    * Empty draws nothing, and everything here empties at once when the socket goes.
    */
   readonly online: readonly string[];
-  readonly joinCode: string;
   /** OWNER or ADMIN. Decides whether the governance row is drawn at all. */
   readonly isStaff: boolean;
   /** OWNER. Decides delete, transfer and every role control (section 5.4). */

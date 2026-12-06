@@ -261,19 +261,6 @@ export class ZoneApi implements ZoneServiceI {
     return required(toZone(body), 'zones.rename');
   }
 
-  /** `POST /v1/zones/:id/regenerate-code`. */
-  async regenerateJoinCode(zoneId: string): Promise<Zone> {
-    const body = await firstValueFrom(
-      this._http.post<unknown>(
-        this._urls.gateway(`/v1/zones/${zoneId}/regenerate-code`),
-        {},
-        { context: operation('zones.regenerateCode') }
-      )
-    );
-
-    return required(toZone(body), 'zones.regenerateCode');
-  }
-
   /**
    * `DELETE /v1/zones/:id`.
    *

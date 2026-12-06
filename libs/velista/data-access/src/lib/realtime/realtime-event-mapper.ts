@@ -66,6 +66,12 @@ export function toRealtimeEvent(
       return zoneId === null ? null : { type: name, zoneId };
     }
 
+    case 'zone.inviteLinksChanged': {
+      // `{ zoneId }` and nothing else: the sheet reads what changed.
+      const zoneId = isRecord(payload) ? str(payload['zoneId']) : null;
+      return zoneId === null ? null : { type: name, zoneId };
+    }
+
     case 'zone.countsUpdated': {
       if (!isRecord(payload)) {
         return null;

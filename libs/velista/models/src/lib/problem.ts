@@ -239,6 +239,17 @@ export const ERROR_CODES = [
    */
   'google_sign_in_needs_consent',
   /**
+   * A change or a revoke named an invite link that no longer works: it ended, was
+   * revoked or is used up (backend `0287`), as a 409. The invite sheet reads its link
+   * again (velista `0215`).
+   */
+  'invite_link_not_working',
+  /**
+   * A limit at or below the number of people who already used the link (backend
+   * `0287`), as a 409. Nothing was changed.
+   */
+  'invite_link_limit_below_uses',
+  /**
    * A buy for another list named a line that is already an entry of the row
    * (backend `0273`), as a 409. Nothing was written. The sheet reads the basket
    * again, and the list then steps among the row's lists (velista `0201`).

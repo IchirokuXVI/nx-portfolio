@@ -81,11 +81,6 @@
         "body": "Pasará a ser el dueño y tú administrador. Solo esa persona podrá devolvértelo",
         "action": "Ceder el grupo"
       },
-      "regenerate": {
-        "title": "¿Crear un código nuevo?",
-        "body": "El código antiguo dejará de funcionar, así que quien ya lo tenga necesitará el nuevo",
-        "action": "Crear un código nuevo"
-      },
       "delete": {
         "title": "¿Eliminar {{name}}?",
         "body": "Se irán todas las listas del grupo, para todos sus miembros. Esto no se puede deshacer",
@@ -103,7 +98,6 @@
       "title": "Ajustes del grupo",
       "rename": "Nombre del grupo",
       "save": "Guardar",
-      "regenerate": "Crear un código de acceso nuevo",
       "delete": "Eliminar el grupo"
     },
     "newList": {
@@ -337,6 +331,113 @@
       }
     }
   },
+  "invite": {
+    "open": "Invitar a gente",
+    "openFor": "Invitar a gente a {{name}}",
+    "close": "Cerrar",
+    "retry": "Intentar de nuevo",
+    "backToLink": "Volver al enlace",
+    "link": {
+      "title": "Invitar a {{name}}",
+      "history": "Historial",
+      "showQr": "Mostrar un código para escanear",
+      "body": "Manda este enlace a la gente con la que compras. Quien lo abra entra en el grupo.",
+      "bodyApproval": "Manda este enlace a la gente con la que compras. Piden entrar y un administrador les deja pasar.",
+      "copy": "Copiar el enlace",
+      "copied": "Enlace copiado",
+      "send": "Enviar el enlace",
+      "loading": "Preparando tu enlace",
+      "failed": "Ahora mismo no hemos podido conseguir un enlace."
+    },
+    "until": {
+      "day": "Funciona hasta el {{date}}.",
+      "dayFor_one": "Funciona hasta el {{date}}, para {{count}} persona.",
+      "dayFor_other": "Funciona hasta el {{date}}, para {{count}} personas.",
+      "today": "Funciona hasta hoy a las {{time}}.",
+      "todayFor_one": "Funciona hasta hoy a las {{time}}, para {{count}} persona.",
+      "todayFor_other": "Funciona hasta hoy a las {{time}}, para {{count}} personas.",
+      "never": "Funciona hasta que lo revoques.",
+      "neverFor_one": "Funciona hasta que lo revoques, para {{count}} persona.",
+      "neverFor_other": "Funciona hasta que lo revoques, para {{count}} personas."
+    },
+    "ttl": {
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours_one": "{{count}} hora",
+      "hours_other": "{{count}} horas",
+      "days_one": "{{count}} día",
+      "days_other": "{{count}} días",
+      "never": "Nunca"
+    },
+    "limit": {
+      "none": "Sin límite",
+      "people_one": "{{count}} persona",
+      "people_other": "{{count}} personas"
+    },
+    "options": {
+      "title": "Opciones del enlace",
+      "ttl": "Deja de funcionar tras",
+      "limit": "Cuántas personas pueden entrar con él",
+      "approvalLabel": "Pedir aprobación manual",
+      "approvalHint": "Con esta opción, quien use este enlace tiene que esperar a que un administrador le deje entrar.",
+      "makeNew": "Crear un enlace nuevo",
+      "makeNewHint": "El enlace de arriba sigue funcionando hasta que termine o lo revoques.",
+      "noEnd": "sin fecha de fin",
+      "approval": "aprobación manual",
+      "changeFailed": "No se ha guardado, así que el enlace sigue como estaba.",
+      "limitBelowUses": "Ya han usado este enlace más personas. Elige un número más alto.",
+      "notWorking": "Este enlace ha dejado de funcionar, así que aquí tienes uno nuevo con las mismas opciones.",
+      "newFailed": "No se ha creado un enlace nuevo. Inténtalo otra vez."
+    },
+    "qr": {
+      "title": "Escanea para entrar en {{name}}",
+      "body": "Desde otro móvil, escanea esto con la cámara o con una app de escáner para entrar en el grupo.",
+      "approval": "Tú apruebas a cada persona cuando pida entrar.",
+      "label": "Un código para escanear que abre el enlace para entrar en {{name}}"
+    },
+    "history": {
+      "title": "Historial de invitaciones",
+      "loading": "Cargando el historial",
+      "failed": "Ahora mismo no hemos podido cargar el historial.",
+      "workingHeading": "Enlaces que funcionan ({{count}})",
+      "endedHeading": "Enlaces que han terminado ({{count}})",
+      "none": "Ahora mismo no funciona ningún enlace. Vuelve atrás para conseguir uno nuevo.",
+      "madeToday": "Creado hoy, {{time}}",
+      "made": "Creado el {{date}}",
+      "nobody": "Nadie ha entrado todavía",
+      "joined_one": "{{count}} ha entrado",
+      "joined_other": "{{count}} han entrado",
+      "joinedOf_one": "{{count}} de {{max}} ha entrado",
+      "joinedOf_other": "{{count}} de {{max}} han entrado",
+      "waiting_one": "{{count}} esperando",
+      "waiting_other": "{{count}} esperando",
+      "noEnd": "Sin fecha de fin",
+      "untilTime": "Hasta las {{time}}",
+      "until": "Hasta el {{date}}",
+      "ended": "Terminó el {{date}}",
+      "endedUndated": "Terminado",
+      "revoked": "Revocado",
+      "usedUp": "Agotado",
+      "madeBy": "Creado por {{name}}",
+      "madeByYou": "Creado por ti",
+      "joinedNoDate": "Ha entrado",
+      "waitingApproval": "Esperando aprobación",
+      "rejected": "Rechazado",
+      "kicked": "Expulsado",
+      "banned": "Bloqueado",
+      "left": "Se fue",
+      "revoke": "Revocar este enlace"
+    },
+    "revoke": {
+      "title": "¿Revocar este enlace?",
+      "body": "Nadie más podrá entrar con él.",
+      "stays_one": "{{names}} sigue en {{group}}.",
+      "stays_other": "{{names}} siguen en {{group}}.",
+      "action": "Revocar el enlace",
+      "keep": "Mantenerlo",
+      "failed": "No se ha revocado el enlace. Inténtalo otra vez."
+    }
+  },
   "entry": {
     "createZone": {
       "title": "Ponle nombre al grupo",
@@ -385,14 +486,6 @@
       "unreachableTitle": "No hemos podido comprobar el enlace",
       "unreachableBody": "Comprueba que tienes conexión y vuelve a intentarlo.",
       "retry": "Inténtalo de nuevo"
-    },
-    "invite": {
-      "title": "{{name}} es tuyo",
-      "body": "Envía este código a quien compre contigo. Lo escriben para pedir entrar",
-      "copy": "Copiar código",
-      "copied": "Copiado",
-      "newCode": "Este es tu nuevo código. El anterior ya no funciona",
-      "share": "Compartir el enlace"
     },
     "asked": {
       "title": "Has pedido entrar en {{name}}",

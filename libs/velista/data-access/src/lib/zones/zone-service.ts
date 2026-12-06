@@ -82,14 +82,6 @@ export interface ZoneServiceI {
   renameZone(zoneId: string, name: string): Promise<Zone>;
 
   /**
-   * Mint a new join code (`POST /v1/zones/:id/regenerate-code`). OWNER or ADMIN.
-   *
-   * Not destructive to data and destructive to every invite already sent, which is
-   * invisible unless the copy says so. Hence a confirm (section 5.7).
-   */
-  regenerateJoinCode(zoneId: string): Promise<Zone>;
-
-  /**
    * Delete it (`DELETE /v1/zones/:id`). **OWNER only**, and there is no undo anywhere
    * in the product. Answers the deleted id.
    */

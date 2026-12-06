@@ -108,20 +108,23 @@
       <div class="content">
         <!--
           Above everything, including the guest banner: a group of one is useless, so
-          the code to share leads. Both outcomes of plan 0008 land here rather than on
-          a screen of their own, which would have to be dismissed before the person
-          could see what they had just made.
+          the way to invite people leads. Both outcomes of plan 0008 land here rather
+          than on a screen of their own, which would have to be dismissed before the
+          person could see what they had just made.
+
+          A group just created draws one button in place of the card that held its
+          code (velista `0215`, target 2). It opens the invite sheet over the group.
         -->
         @if (entry(); as arrival) {
           @if (arrival.kind === 'created') {
-            <lib-invite-card
-              (copyCode)="copyCode(arrival.zone.joinCode)"
-              (share)="shareCode(arrival.zone.joinCode)"
-              [copied]="codeCopied()"
-              [joinCode]="arrival.zone.joinCode"
-              [shareable]="canShare"
-              [zoneName]="arrival.zone.name"
-            />
+            <button
+              (click)="inviteTo(arrival.zone.id)"
+              class="invite"
+              type="button"
+            >
+              <lib-member-add-icon class="invite-glyph" />
+              {{ 'invite.openFor' | rokuT: { name: arrival.zone.name } }}
+            </button>
           } @else {
             <lib-asked-notice [zoneName]="arrival.zone.name" />
           }

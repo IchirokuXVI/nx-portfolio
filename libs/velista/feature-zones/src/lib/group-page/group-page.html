@@ -133,19 +133,18 @@
       </section>
     }
 
-    @if (showInvite() && header(); as group) {
-      <lib-invite-card
-        (copyCode)="copyCode(group.joinCode)"
-        (share)="shareCode(group.joinCode)"
-        [copied]="codeCopied()"
-        [isNew]="codeIsNew()"
-        [joinCode]="group.joinCode"
-        [shareable]="canShare"
-        [zoneName]="group.name"
-      />
+    <!--
+      Where the invite card was (velista `0215`, target 2): one button in the voice of
+      "New list" above it, for staff. The sheet it opens holds the link.
+    -->
+    @if (showInvite()) {
+      <button (click)="openInvite()" class="invite" type="button">
+        <lib-member-add-icon class="invite-glyph" />
+        {{ 'invite.open' | rokuT }}
+      </button>
     }
   }
 </main>
 
-<!-- The sheets this page covers: a new list, and the group's settings (rule E1). -->
+<!-- The sheets this page covers: a new list, the group's settings and its invite sheet (rule E1). -->
 <router-outlet />

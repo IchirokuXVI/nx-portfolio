@@ -22,8 +22,8 @@ import { RoleChip } from './role-chip';
  *
  * **Rule G2 is drawn here and decided elsewhere.** This component renders a governance
  * row when `isStaff` is true and does not, itself, know what a role is worth. It is
- * also the reason the row is one control and not five: the settings sheet holds rename,
- * regenerate and delete together, so this carries a way in rather than a toolbar.
+ * also the reason the row is one control and not five: the settings sheet holds rename
+ * and delete together, so this carries a way in rather than a toolbar.
  *
  * It emits and injects nothing (rule D1). The page above it owns every store.
  */

@@ -81,11 +81,6 @@
         "body": "They become the owner and you become an admin. Only they can hand it back",
         "action": "Hand it over"
       },
-      "regenerate": {
-        "title": "Make a new code?",
-        "body": "The old code stops working, so anyone you already sent it to will need the new one",
-        "action": "Make a new code"
-      },
       "delete": {
         "title": "Delete {{name}}?",
         "body": "Every list in this group goes, for everyone in it. This cannot be undone",
@@ -103,7 +98,6 @@
       "title": "Group settings",
       "rename": "Group name",
       "save": "Save",
-      "regenerate": "Make a new join code",
       "delete": "Delete this group"
     },
     "newList": {
@@ -337,6 +331,113 @@
       }
     }
   },
+  "invite": {
+    "open": "Invite people",
+    "openFor": "Invite people to {{name}}",
+    "close": "Close",
+    "retry": "Try again",
+    "backToLink": "Back to the link",
+    "link": {
+      "title": "Invite to {{name}}",
+      "history": "Invite history",
+      "showQr": "Show a code to scan",
+      "body": "Send this link to the people you shop with. Whoever opens it joins the group.",
+      "bodyApproval": "Send this link to the people you shop with. They ask to join, and an admin lets them in.",
+      "copy": "Copy the link",
+      "copied": "Link copied",
+      "send": "Send the link",
+      "loading": "Getting your link",
+      "failed": "We could not get a link right now."
+    },
+    "until": {
+      "day": "Works until {{date}}.",
+      "dayFor_one": "Works until {{date}}, for {{count}} person.",
+      "dayFor_other": "Works until {{date}}, for {{count}} people.",
+      "today": "Works until {{time}} today.",
+      "todayFor_one": "Works until {{time}} today, for {{count}} person.",
+      "todayFor_other": "Works until {{time}} today, for {{count}} people.",
+      "never": "Works until you revoke it.",
+      "neverFor_one": "Works until you revoke it, for {{count}} person.",
+      "neverFor_other": "Works until you revoke it, for {{count}} people."
+    },
+    "ttl": {
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "never": "Never"
+    },
+    "limit": {
+      "none": "No limit",
+      "people_one": "{{count}} person",
+      "people_other": "{{count}} people"
+    },
+    "options": {
+      "title": "Link options",
+      "ttl": "It stops working after",
+      "limit": "How many people can join with it",
+      "approvalLabel": "Require manual approval",
+      "approvalHint": "With this option, new members who use this link need to be let in by an admin.",
+      "makeNew": "Make a new link",
+      "makeNewHint": "The link above keeps working until it ends or you revoke it.",
+      "noEnd": "no end date",
+      "approval": "manual approval",
+      "changeFailed": "That did not save, so the link keeps its old setting.",
+      "limitBelowUses": "More people have already used this link. Choose a higher number.",
+      "notWorking": "This link stopped working, so here is a new one with the same options.",
+      "newFailed": "No new link was made. Try again."
+    },
+    "qr": {
+      "title": "Scan to join {{name}}",
+      "body": "From another phone, scan this with the camera or a scanner app to join the group.",
+      "approval": "You approve each person once they ask to join.",
+      "label": "A code to scan that opens the link to join {{name}}"
+    },
+    "history": {
+      "title": "Invite history",
+      "loading": "Getting the history",
+      "failed": "We could not get the history right now.",
+      "workingHeading": "Links that work ({{count}})",
+      "endedHeading": "Links that ended ({{count}})",
+      "none": "No link is working right now. Go back to get a new one.",
+      "madeToday": "Made today, {{time}}",
+      "made": "Made {{date}}",
+      "nobody": "Nobody has joined yet",
+      "joined_one": "{{count}} joined",
+      "joined_other": "{{count}} joined",
+      "joinedOf_one": "{{count}} of {{max}} joined",
+      "joinedOf_other": "{{count}} of {{max}} joined",
+      "waiting_one": "{{count}} waiting",
+      "waiting_other": "{{count}} waiting",
+      "noEnd": "No end date",
+      "untilTime": "Until {{time}}",
+      "until": "Until {{date}}",
+      "ended": "Ended {{date}}",
+      "endedUndated": "Ended",
+      "revoked": "Revoked",
+      "usedUp": "Used up",
+      "madeBy": "Made by {{name}}",
+      "madeByYou": "Made by you",
+      "joinedNoDate": "Joined",
+      "waitingApproval": "Waiting for approval",
+      "rejected": "Rejected",
+      "kicked": "Kicked",
+      "banned": "Banned",
+      "left": "Left",
+      "revoke": "Revoke this link"
+    },
+    "revoke": {
+      "title": "Revoke this link?",
+      "body": "Nobody else can join with it.",
+      "stays_one": "{{names}} stays in {{group}}.",
+      "stays_other": "{{names}} stay in {{group}}.",
+      "action": "Revoke the link",
+      "keep": "Keep it",
+      "failed": "The link was not revoked. Try again."
+    }
+  },
   "entry": {
     "createZone": {
       "title": "Name your group",
@@ -385,14 +486,6 @@
       "unreachableTitle": "We could not check the link",
       "unreachableBody": "Check that you are online, then try again.",
       "retry": "Try again"
-    },
-    "invite": {
-      "title": "{{name}} is yours",
-      "body": "Send this code to the people you shop with. They enter it to ask to join",
-      "copy": "Copy code",
-      "copied": "Copied",
-      "newCode": "This is your new code. The old one has stopped working",
-      "share": "Share the link"
     },
     "asked": {
       "title": "You asked to join {{name}}",

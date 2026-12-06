@@ -53,8 +53,8 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--app-radius-full);
-  // The tint and the ink `InviteCard` already pairs: the attention fill is violet and
-  // the ink on it is the amber action colour. Taking the attention *foreground* here
+  // A tint paired with an ink: the attention fill is violet and the ink on it is the
+  // amber action colour. Taking the attention *foreground* here
   // would make the whole screen violet, which is the status hue and not the app's.
   background: var(--app-status-attention-bg);
   color: var(--app-action-quiet-fg);
