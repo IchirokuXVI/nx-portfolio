@@ -4,8 +4,8 @@ import {
   Component,
   computed,
   input,
+  model,
   output,
-  signal,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
 import type {
@@ -60,10 +60,13 @@ export class InviteHistory {
 
   readonly revoke = output<InviteLink>();
 
-  /** The ended links start folded, every time the history is drawn. */
-  readonly endedOpen = signal(false);
-  /** The row open in place, by link id, or null. One at a time. */
-  readonly openId = signal<string | null>(null);
+  /**
+   * Whether the ended links are open. They start folded. A model, so the sheet can
+   * hold it while the revoke confirm covers the history and give it back after.
+   */
+  readonly endedOpen = model(false);
+  /** The row open in place, by link id, or null. One at a time. A model, as above. */
+  readonly openId = model<string | null>(null);
 
   readonly working = computed(() => this._rows(this.history().working));
   readonly ended = computed(() => this._rows(this.history().ended));

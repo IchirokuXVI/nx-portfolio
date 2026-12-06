@@ -431,6 +431,37 @@ describe('InviteSheet', () => {
     expect(shownUrl(host)).not.toBe(before);
   });
 
+  it('comes back from "Keep it" on the row that was pressed, with the ended links as they were (frame 12)', async () => {
+    const harness = await render();
+    const { host } = harness;
+    const expanded = (selector: string) =>
+      host.querySelector(selector)?.getAttribute('aria-expanded');
+
+    await harness.goTo('history');
+    press(host, 'lib-invite-history .heading.second');
+    press(host, 'lib-invite-history .row-button');
+    await harness.settle();
+    press(host, 'lib-invite-history .revoke');
+    await harness.settle();
+    expect(host.querySelector('lib-invite-history')).toBeNull();
+
+    // What the confirm's cancel reports once its panel has gone.
+    harness.fixture.componentInstance.keepLink();
+    await harness.settle();
+
+    expect(expanded('lib-invite-history .row-button')).toBe('true');
+    expect(expanded('lib-invite-history .heading.second')).toBe('true');
+    expect(host.querySelector('lib-invite-history .revoke')).not.toBeNull();
+
+    // A new visit to the history starts closed again.
+    press(host, '.icon-button.back');
+    await harness.goTo('link');
+    press(host, '.history-action');
+    await harness.goTo('history');
+    expect(expanded('lib-invite-history .row-button')).toBe('false');
+    expect(expanded('lib-invite-history .heading.second')).toBe('false');
+  });
+
   it('moves between panes in place, and closes the whole sheet', async () => {
     const harness = await render();
 

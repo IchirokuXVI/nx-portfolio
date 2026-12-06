@@ -167,6 +167,15 @@ export class InviteSheet {
   readonly revokeErrorKey = signal<string | null>(null);
 
   /**
+   * The row open in the history and whether its ended links are open. Held here, not
+   * in the history, because the revoke confirm takes the place of the whole sheet and
+   * the history is drawn again after "Keep it". Both start closed on each open of the
+   * history pane.
+   */
+  readonly historyOpenId = signal<string | null>(null);
+  readonly historyEndedOpen = signal(false);
+
+  /**
    * The address to hand somebody: `{origin}{mount}/join/{token}`, with no locale, so
    * the reader's own language is put in on arrival (`shareUrl`). The same rule the
    * invite card followed: inside a native shell the app's own origin, which has no
@@ -266,6 +275,8 @@ export class InviteSheet {
   }
 
   openHistory(): void {
+    this.historyOpenId.set(null);
+    this.historyEndedOpen.set(false);
     this._toPane('history');
   }
 

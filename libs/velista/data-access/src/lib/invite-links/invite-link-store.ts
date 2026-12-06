@@ -5,10 +5,11 @@ import {
   signal,
   type Signal,
 } from '@angular/core';
-import type {
-  InviteLink,
-  InviteLinkHistory,
-  InviteLinkOptions,
+import {
+  INVITE_USUAL_TTL_SECONDS,
+  type InviteLink,
+  type InviteLinkHistory,
+  type InviteLinkOptions,
 } from '@portfolio/velista/models';
 import { onEdge } from '@portfolio/velista/platform';
 import { GatewayError } from '../errors';
@@ -140,7 +141,9 @@ export class InviteLinkStore {
 
   /**
    * Make another link with the options of the one on screen, and show it. The link
-   * that was on screen keeps working.
+   * that was on screen keeps working. A link with no end gives one of 7 days, as a
+   * copied link does (backend plan 0287 point 7): nobody makes a link that never ends
+   * without choosing "Never" for it.
    */
   async makeNew(): Promise<InviteWriteOutcome> {
     const zoneId = this._zoneId;
@@ -155,7 +158,7 @@ export class InviteLinkStore {
         link === null
           ? {}
           : {
-              ttlSeconds: link.ttlSeconds,
+              ttlSeconds: link.ttlSeconds ?? INVITE_USUAL_TTL_SECONDS,
               maxUses: link.maxUses,
               requiresApproval: link.requiresApproval,
             }

@@ -94,13 +94,19 @@ describe('InviteLinkStore', () => {
   });
 
   it('shows a new link with the options of the one on screen, which keeps working', async () => {
-    const { store } = build();
+    const { store, memory } = build();
     await store.ensureLink();
     await store.change({ ttlSeconds: 1800, requiresApproval: true });
     const first = store.link();
+    const create = jest.spyOn(memory, 'create');
 
     await store.makeNew();
 
+    expect(create).toHaveBeenCalledWith(ZONE, {
+      ttlSeconds: 1800,
+      maxUses: null,
+      requiresApproval: true,
+    });
     expect(store.link()?.id).not.toBe(first?.id);
     expect(store.link()?.token).not.toBe(first?.token);
     expect(store.link()).toMatchObject({
@@ -109,6 +115,24 @@ describe('InviteLinkStore', () => {
     });
     await store.loadHistory();
     expect(store.history()?.working).toHaveLength(2);
+  });
+
+  it('gives a new link 7 days when the one on screen never ends', async () => {
+    const { store, memory } = build();
+    await store.ensureLink();
+    await store.change({ ttlSeconds: null, maxUses: 5 });
+    expect(store.link()?.ttlSeconds).toBeNull();
+    const create = jest.spyOn(memory, 'create');
+
+    await store.makeNew();
+
+    expect(create).toHaveBeenCalledWith(ZONE, {
+      ttlSeconds: 604800,
+      maxUses: 5,
+      requiresApproval: false,
+    });
+    expect(store.link()).toMatchObject({ ttlSeconds: 604800, maxUses: 5 });
+    expect(store.link()?.expiresAt).not.toBeNull();
   });
 
   it('gets a new link the next time a pane asks, after the one on screen was revoked', async () => {

@@ -1,8 +1,9 @@
 @if (revoking(); as target) {
   <!--
-    Revoke covers the history rather than replacing it, so "Keep it" puts the person
-    back on the row they pressed (frame 12). It says what stops and who stays: a
-    revoke never removes anybody.
+    The confirm takes the place of the sheet. The sheet holds the open row and the
+    fold of the ended links, so "Keep it" draws the history again with the row they
+    pressed still open (frame 12). It says what stops and who stays: a revoke never
+    removes anybody.
   -->
   <lib-confirm-sheet
     (confirm)="revoke()"
@@ -195,6 +196,8 @@
         @if (history(); as links) {
           <lib-invite-history
             (revoke)="askRevoke($event)"
+            [(endedOpen)]="historyEndedOpen"
+            [(openId)]="historyOpenId"
             [history]="links"
             [locale]="locale()"
           />
