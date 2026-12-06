@@ -3708,18 +3708,13 @@ export class ItemService {
     locale: SupportedLocale,
     cursor?: ItemCursor
   ): void {
-    if (order === 'created') {
-      qb.orderBy('i.createdAt', 'DESC').addOrderBy('i.id', 'DESC');
+    if (order === 'created' || order === 'updated') {
+      const key = millisecondsOf(
+        order === 'created' ? 'i."createdAt"' : 'i."updatedAt"'
+      );
+      qb.orderBy(key, 'DESC').addOrderBy('i.id', 'DESC');
       if (cursor) {
-        qb.andWhere('(i."createdAt", i.id) < (:cv, :cid)', {
-          cv: cursor.value,
-          cid: cursor.id,
-        });
-      }
-    } else if (order === 'updated') {
-      qb.orderBy('i.updatedAt', 'DESC').addOrderBy('i.id', 'DESC');
-      if (cursor) {
-        qb.andWhere('(i."updatedAt", i.id) < (:cv, :cid)', {
+        qb.andWhere(`(${key}, i.id) < (:cv, :cid)`, {
           cv: cursor.value,
           cid: cursor.id,
         });
@@ -3748,6 +3743,20 @@ export class ItemService {
     }
     return displayName(row.name, locale);
   }
+}
+
+/**
+ * A timestamp column cut to milliseconds, for the `created` and `updated`
+ * orders.
+ *
+ * The cursor is cut from a JS Date, which holds milliseconds. The column holds
+ * microseconds. Rows written by one statement share one timestamp, so a seek
+ * on the raw column found every remaining row of that timestamp greater than
+ * the cursor, and the next page came back empty. The order and the seek both
+ * use this expression, so they have the cursor's precision.
+ */
+function millisecondsOf(column: string): string {
+  return `date_trunc('milliseconds', ${column})`;
 }
 
 /** A product as a view, with what the page's two lookups found for it. */
