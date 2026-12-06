@@ -1,3 +1,5 @@
+> **PR:** [#1183](https://github.com/IchirokuXVI/nx-portfolio/pull/1183)
+
 # 0289: the join code goes
 
 > Decided on 2026-12-06. With invite links (backend `0287`, `0288`) a group has no more use
