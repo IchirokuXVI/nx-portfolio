@@ -23,7 +23,9 @@
 } @else {
   <lib-sheet-shell
     (dismiss)="close()"
+    (stepBack)="backToLink()"
     [hasFooter]="true"
+    [stepsBack]="pane() !== 'link'"
     #shell
     labelledBy="invite-title"
   >

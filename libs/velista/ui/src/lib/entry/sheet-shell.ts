@@ -156,6 +156,20 @@ export class SheetShell implements FallingSheet {
   readonly dismiss = output<void>();
 
   /**
+   * Whether the sheet stands on an inner step of its own, one address above the step
+   * a back press returns to (the code and the history of the invite sheet).
+   *
+   * A native back press is then {@link stepBack} and not {@link dismiss}, so it walks
+   * one step down as the browser's back button does, and the sheet stays up. Escape,
+   * the scrim and a drag still close the whole sheet. False by default, so every other
+   * sheet keeps closing on the press.
+   */
+  readonly stepsBack = input(false);
+
+  /** A native back press while {@link stepsBack} is true. */
+  readonly stepBack = output<void>();
+
+  /**
    * The body scrolled.
    *
    * The scroll belongs to the shell now, so the event does too: a sheet that follows
@@ -254,10 +268,17 @@ export class SheetShell implements FallingSheet {
 
     // A native back press is the same gesture as Escape (velista `0166`). Taken even
     // while the sheet may not close, so the press does not fall through to the page
-    // beneath while a request is in flight.
+    // beneath while a request is in flight. On an inner step the press walks down
+    // to the step below instead.
     handleBackWhile(
       () => true,
-      () => this.requestDismiss()
+      () => {
+        if (this.stepsBack() && !this.closing()) {
+          this.stepBack.emit();
+          return;
+        }
+        this.requestDismiss();
+      }
     );
 
     afterNextRender(() => {
