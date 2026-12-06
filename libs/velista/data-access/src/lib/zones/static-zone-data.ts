@@ -25,7 +25,6 @@ export const SEED_ZONES: readonly MyZone[] = [
   {
     id: 'zone-flat',
     name: 'Flat 3B',
-    joinCode: 'HK7M2QPD',
     status: 'ACTIVE',
     ownerUserId: 'user-me',
     myRole: 'OWNER',
@@ -56,7 +55,6 @@ export const SEED_ZONES: readonly MyZone[] = [
   {
     id: 'zone-parents',
     name: "Mum and Dad's",
-    joinCode: 'RQ4TBVCN',
     status: 'ACTIVE',
     ownerUserId: 'user-mum',
     myRole: 'MEMBER',
@@ -95,7 +93,6 @@ export const SEED_ZONES: readonly MyZone[] = [
     // Long enough to check truncation against the role badge at 320px, which plan
     // 0003 section 6 calls out as needing checking in Spanish too.
     name: 'Wednesday climbing crew',
-    joinCode: 'M3XKPFHD',
     status: 'ACTIVE',
     ownerUserId: 'user-sam',
     myRole: 'MEMBER',
@@ -115,7 +112,6 @@ export const SEED_ZONES: readonly MyZone[] = [
   {
     id: 'zone-lab',
     name: 'El Laboratorio',
-    joinCode: 'JT8QRMVP',
     status: 'ACTIVE',
     ownerUserId: 'user-sam',
     // An **admin**, which is the third governance view and the one most easily got
@@ -138,7 +134,6 @@ export const SEED_ZONES: readonly MyZone[] = [
   {
     id: 'zone-rescue',
     name: 'Casa del Puerto',
-    joinCode: 'PVR2NKQT',
     // Its owner deleted their account. An ADMIN, and only an admin, may take it on,
     // which is the only action anywhere in the product that gets a zone out of this
     // state (plan 0010, section 3.5). This caller is that admin.
@@ -157,7 +152,6 @@ export const SEED_ZONES: readonly MyZone[] = [
   {
     id: 'zone-old-houseshare',
     name: 'Old houseshare',
-    joinCode: 'W9NPTCZR',
     // The owner deleted their account. Plan 0003 open question 2: render it as a
     // plain, non tappable card and do not crash. That is the whole requirement.
     status: 'MARKED_FOR_DELETION',
@@ -193,7 +187,6 @@ export const SEED_USER_ID = 'user-me';
 export const SEED_JOINABLE_ZONE: Zone = {
   id: 'zone-ferrer',
   name: 'Casa Ferrer',
-  joinCode: 'GTBN4KRW',
   status: 'ACTIVE',
   ownerUserId: 'user-nuria',
 };

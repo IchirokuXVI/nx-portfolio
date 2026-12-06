@@ -386,9 +386,9 @@ export class PencilIcon {
  *
  * Plan 0008 section 4.2 counts two missing icons, the share and the clock, because
  * those are the two its new components need. These two are missing as well and the
- * mock draws both, in the rejected state of `JoinCode.dc.html` and in the guest
- * notices on `CreateGroup.dc.html` and `JoinLink.dc.html`. Leaving them out would
- * build a screen the approved design does not show.
+ * mock draws both, in a rejected state among the entry mocks and in the guest notices
+ * on `CreateGroup.dc.html` and `JoinLink.dc.html`. Leaving them out would build a
+ * screen the approved design does not show.
  */
 @Component({
   selector: 'lib-alert-icon',

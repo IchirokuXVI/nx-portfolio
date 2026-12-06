@@ -50,7 +50,6 @@ function zone(role: ZoneRole = 'OWNER'): MyZone {
   return {
     id: ZONE_ID,
     name: 'Casa',
-    joinCode: 'HK7M2QPD',
     status: 'ACTIVE',
     ownerUserId: 'u1',
     myRole: role,

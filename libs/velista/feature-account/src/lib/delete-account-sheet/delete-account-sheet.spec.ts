@@ -32,7 +32,6 @@ function zone(id: string, myRole: ZoneRole): MyZone {
   return {
     id,
     name: `Group ${id}`,
-    joinCode: 'HK7M2QPD',
     status: 'ACTIVE',
     ownerUserId: myRole === 'OWNER' ? ME : 'u-other',
     myRole,

@@ -88,7 +88,6 @@ export class ZoneMemory implements ZoneServiceI {
     const zone: MyZone = {
       id: `zone-${crypto.randomUUID?.() ?? Date.now()}`,
       name,
-      joinCode: randomJoinCode(),
       status: 'ACTIVE',
       ownerUserId: this._tokens.tokens()?.userId ?? SEED_USER_ID,
       myRole: 'OWNER',
@@ -356,26 +355,9 @@ function stripMine(zone: MyZone): Zone {
   return {
     id: zone.id,
     name: zone.name,
-    joinCode: zone.joinCode,
     status: zone.status,
     ownerUserId: zone.ownerUserId,
   };
-}
-
-/**
- * The characters and the length of the server's join codes, for the codes this fake
- * mints for the `Zone` it answers. Nothing in the app reads or types a code any more
- * (velista `0216`), so they live with the one fake that still makes one.
- */
-const FAKE_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const FAKE_CODE_LENGTH = 8;
-
-function randomJoinCode(): string {
-  return Array.from(
-    { length: FAKE_CODE_LENGTH },
-    () =>
-      FAKE_CODE_ALPHABET[Math.floor(Math.random() * FAKE_CODE_ALPHABET.length)]
-  ).join('');
 }
 
 /**

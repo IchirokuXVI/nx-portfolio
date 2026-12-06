@@ -142,7 +142,6 @@ function myZone(): MyZone {
   return {
     id: ZONE_ID,
     name: 'Realtime Probe',
-    joinCode: 'XV9DMWJP',
     status: 'ACTIVE',
     ownerUserId: 'd54a5df1-31f3-4514-b75f-85ec9879bb62',
     myRole: 'OWNER',

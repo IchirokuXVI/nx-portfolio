@@ -71,22 +71,23 @@ describe('rule D4: mappers never throw and never trust', () => {
 });
 
 describe('toZone', () => {
-  it('maps a well formed zone', () => {
-    expect(
-      toZone({
-        id: 'z1',
-        name: 'Flat',
-        joinCode: 'ABC123',
-        status: 'ACTIVE',
-        ownerUserId: 'u1',
-      })
-    ).toEqual({
+  it('maps a well formed zone and leaves the join code on the wire', () => {
+    // The gateway still sends `joinCode` until backend plan 0289.
+    const zone = toZone({
       id: 'z1',
       name: 'Flat',
       joinCode: 'ABC123',
       status: 'ACTIVE',
       ownerUserId: 'u1',
     });
+
+    expect(zone).toEqual({
+      id: 'z1',
+      name: 'Flat',
+      status: 'ACTIVE',
+      ownerUserId: 'u1',
+    });
+    expect(zone).not.toHaveProperty('joinCode');
   });
 
   it('drops a record with no id, because nothing can be tapped or reconciled', () => {

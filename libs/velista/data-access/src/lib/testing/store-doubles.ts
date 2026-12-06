@@ -2119,7 +2119,6 @@ export function fakeMembershipService(options: FakeMembershipOptions = {}) {
       return {
         id: zoneId,
         name: 'Flat 3B',
-        joinCode: 'HK7M2QPD',
         status: 'ACTIVE',
         ownerUserId: 'u-other',
       };
