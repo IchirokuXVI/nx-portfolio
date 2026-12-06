@@ -14,9 +14,13 @@ import {
   type UrlTree,
 } from '@angular/router';
 import { ProfileStore, SessionStore } from '@portfolio/velista/data-access';
+import { RETURN_URL_PARAM } from '@portfolio/velista/platform';
 
 /** The setup's path, relative to the app's locale. */
 const SETUP_PATH = 'setup';
+
+/** Where the setup ends when it carries no other page, relative to the locale. */
+const HOME_PATH = 'home';
 
 /**
  * What the setup guard remembers for the length of one document.
@@ -157,6 +161,11 @@ function destination(router: Router): string {
  * Neither the mount nor the locale may be written down (extraction contract item 5,
  * plan 0001), so this keeps whatever is above the guarded page and replaces the rest,
  * the same way `authenticatedGuard` finds the front door.
+ *
+ * The refused page rides along as `returnUrl`, the way `authenticatedGuard` carries it
+ * to sign in, so the setup ends on the page the person was going to: the group a link
+ * let them straight into, say. Home carries nothing, because home is where the setup
+ * ends anyway. `SetupFlow` decides whether to trust the value.
  */
 function setupTree(
   router: Router,
@@ -169,15 +178,23 @@ function setupTree(
     .slice(0, -1)
     .reduce((count, ancestor) => count + ancestor.url.length, 0);
 
+  let refusedHome = false;
   if (primary !== undefined) {
+    const refused = primary.segments.slice(above);
+    refusedHome =
+      refused.length === 1 &&
+      refused[0].path === HOME_PATH &&
+      Object.keys(primary.children).length === 0 &&
+      Object.keys(tree.queryParams).length === 0;
     primary.segments = [
       ...primary.segments.slice(0, above),
       new UrlSegment(SETUP_PATH, {}),
     ];
     // A sheet's outlet or a query on the refused page has no meaning on the setup.
+    // Both are kept in the page to come back to.
     primary.children = {};
   }
-  tree.queryParams = {};
+  tree.queryParams = refusedHome ? {} : { [RETURN_URL_PARAM]: url };
   tree.fragment = null;
 
   return tree;

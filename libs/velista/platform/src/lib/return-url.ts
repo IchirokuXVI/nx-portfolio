@@ -1,9 +1,9 @@
 /**
  * The query parameter that carries a page to come back to (velista `0154`).
  *
- * Written as a literal by whoever sends somebody to sign in (the share link page,
- * the basket page, `authenticatedGuard`), because none of them may import this
- * lazily loaded library.
+ * Read by sign in and register, and by the setup, which ends on the page its guard
+ * refused. Some senders still write it as a literal (the share link page, the basket
+ * page, `authenticatedGuard`), from when this lived in the lazily loaded auth library.
  */
 export const RETURN_URL_PARAM = 'returnUrl';
 

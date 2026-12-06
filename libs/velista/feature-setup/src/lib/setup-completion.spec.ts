@@ -177,6 +177,43 @@ describe('leaving the setup', () => {
     expect(profile.setupPending()).toBe(false);
   });
 
+  it('Not now ends on the page the guard refused, when it carried one', async () => {
+    // A new account a link let straight into a group: the setup came first, and the
+    // group is where the person was going.
+    const { harness } = await arrive(
+      `/en/setup?returnUrl=${encodeURIComponent('/en/zones/z1')}`
+    );
+
+    press(harness, '.later');
+    await settle(harness);
+
+    expect(TestBed.inject(Router).url).toBe('/en/zones/z1');
+  });
+
+  it('No, thank you ends there too, after the steps dropped it from the address', async () => {
+    const { harness } = await arrive(
+      `/en/setup?returnUrl=${encodeURIComponent('/en/zones/z1')}`
+    );
+
+    await harness.navigateByUrl('/en/setup/done');
+    await settle(harness);
+    press(harness, '.secondary');
+    await settle(harness);
+
+    expect(TestBed.inject(Router).url).toBe('/en/zones/z1');
+  });
+
+  it('goes home instead of a page that is not inside the app', async () => {
+    const { harness } = await arrive(
+      `/en/setup?returnUrl=${encodeURIComponent('//evil.example/en/home')}`
+    );
+
+    press(harness, '.later');
+    await settle(harness);
+
+    expect(TestBed.inject(Router).url).toBe('/en/home');
+  });
+
   it('moving between the setup screens marks nothing', async () => {
     const { harness, stamps } = await arrive('/en/setup');
 

@@ -51,6 +51,7 @@ import {
 } from '@portfolio/velista/models';
 import { ProfileStore } from '../account/profile-store';
 import { AccountNotice } from '../auth/account-notice';
+import { AfterSignIn } from '../auth/after-sign-in';
 import {
   AUTH_SERVICE,
   type AuthServiceI,
@@ -2285,6 +2286,58 @@ export function provideFakeProfileStore(
   store: FakeProfileStore = fakeProfileStore()
 ): Provider {
   return { provide: ProfileStore, useValue: store };
+}
+
+/**
+ * An `AfterSignIn` that answers at once, or holds until a spec lets it go.
+ *
+ * The real step has its own spec. A page's spec asks one question of it: was the wait
+ * over before the page navigated. `hold()` keeps the next waits open, `release()`
+ * lets every open one go, and `log` records both ends in order.
+ */
+export function fakeAfterSignIn() {
+  const log: Array<'settle' | 'settled'> = [];
+  const open: Array<() => void> = [];
+  let holding = false;
+
+  return {
+    settle: (): Promise<void> => {
+      log.push('settle');
+      if (!holding) {
+        log.push('settled');
+        return Promise.resolve();
+      }
+
+      return new Promise<void>((resolve) => {
+        open.push(() => {
+          log.push('settled');
+          resolve();
+        });
+      });
+    },
+
+    /** Keep every later wait open until {@link release}. */
+    hold: () => {
+      holding = true;
+    },
+
+    /** Let every open wait go, and stop holding. */
+    release: () => {
+      holding = false;
+      open.splice(0).forEach((resolve) => resolve());
+    },
+
+    log: log as readonly ('settle' | 'settled')[],
+  };
+}
+
+export type FakeAfterSignIn = ReturnType<typeof fakeAfterSignIn>;
+
+/** {@link fakeAfterSignIn} bound to the real class. */
+export function provideFakeAfterSignIn(
+  fake: FakeAfterSignIn = fakeAfterSignIn()
+): Provider {
+  return { provide: AfterSignIn, useValue: fake };
 }
 
 /**

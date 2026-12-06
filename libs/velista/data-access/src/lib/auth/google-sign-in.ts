@@ -11,6 +11,7 @@ import {
   StorageKeys,
 } from '@portfolio/velista/platform';
 import { ApiUrl } from '../api-url';
+import { AfterSignIn } from './after-sign-in';
 import { AuthApi } from './auth-api';
 import { TokenStore } from './token-store';
 
@@ -72,6 +73,7 @@ export class GoogleSignIn {
   private readonly _locale = inject(RokuLocaleStore).locale;
   private readonly _basePath = inject(APP_BASE_PATH);
   private readonly _joinIntent = inject(JoinIntent);
+  private readonly _afterSignIn = inject(AfterSignIn);
 
   /** Whether this document already spent its one silent attempt (velista `0177`, D3). */
   private _silentSpent = false;
@@ -162,7 +164,12 @@ export class GoogleSignIn {
       }
 
       this._tokens.set(tokens);
-      void this._router.navigateByUrl(this._home());
+      // The profile first, as after every sign in. An answer that came after the
+      // deadline leaves only while the front door is still what the person sees.
+      await this._afterSignIn.settle();
+      if (!abandoned || this._onFrontDoor()) {
+        void this._router.navigateByUrl(this._home());
+      }
       return true;
     })().catch(() => false);
 
@@ -291,6 +298,8 @@ export class GoogleSignIn {
     this._tokens.set(await this._api.signInWithGoogleIdToken(idToken));
     // A deliberate Google sign in turns the automatic one back on (D4).
     this._browser.removeStorage(StorageKeys.googleAutoSignInOff);
+    // The profile first, with the page's Google button still busy (see `AfterSignIn`).
+    await this._afterSignIn.settle();
     await this._router.navigateByUrl(this._afterPress());
     return 'leaving';
   }

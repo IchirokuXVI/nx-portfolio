@@ -4,6 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import { RokuTranslatorTestingModule } from '@portfolio/localization/rokutranslator-angular';
 import {
   AccountNotice,
+  fakeAfterSignIn,
   fakeAuthService,
   fakeOperatorSettingsStore,
   GatewayError,
@@ -11,6 +12,7 @@ import {
   MEMORY_OPERATOR_SETTINGS,
   NetworkError,
   provideAccountNotice,
+  provideFakeAfterSignIn,
   provideFakeAuthService,
   provideFakeOperatorSettingsStore,
   provideFakeSessionStore,
@@ -41,6 +43,7 @@ async function render(options: Options = {}) {
   TestBed.resetTestingModule();
 
   const auth = options.auth ?? fakeAuthService();
+  const afterSignIn = fakeAfterSignIn();
   const google = options.google ?? {
     start: jest.fn().mockResolvedValue(undefined),
   };
@@ -56,6 +59,7 @@ async function render(options: Options = {}) {
       provideFakeAuthService(auth),
       provideFakeSessionStore(options.identity ?? 'anonymous'),
       provideAccountNotice(),
+      provideFakeAfterSignIn(afterSignIn),
       { provide: GoogleSignIn, useValue: google },
       { provide: APP_RUNTIME, useValue: options.runtime ?? 'web' },
       provideFakeOperatorSettingsStore(settings),
@@ -75,6 +79,7 @@ async function render(options: Options = {}) {
     router,
     google,
     settings,
+    afterSignIn,
     notice: TestBed.inject(AccountNotice),
   };
 }
@@ -188,6 +193,27 @@ describe('RegisterPage', () => {
       expect(auth.calls).toEqual([
         { method: 'register', email: 'marta@example.com' },
       ]);
+      expect(router.navigateByUrl).toHaveBeenCalledWith('/en/home');
+    });
+
+    it('waits for the profile, busy, with the notice already set, before it leaves', async () => {
+      // A new account owes the setup, and the guard has to hold that answer before
+      // home is built, or home is torn down under the setup and takes the notice.
+      const { fixture, router, afterSignIn, notice } = await render();
+      afterSignIn.hold();
+
+      fill(fixture, 'marta@example.com', 'password123');
+      submit(fixture);
+      await fixture.whenStable();
+
+      expect(afterSignIn.log).toEqual(['settle']);
+      expect(notice.notice()?.kind).toBe('registered');
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.submitting()).toBe(true);
+
+      afterSignIn.release();
+      await fixture.whenStable();
+
       expect(router.navigateByUrl).toHaveBeenCalledWith('/en/home');
     });
 

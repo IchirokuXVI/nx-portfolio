@@ -5,8 +5,10 @@ import {
   Router,
   type ActivatedRouteSnapshot,
   type RouterStateSnapshot,
+  type Routes,
   type UrlTree,
 } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import {
   fakeProfileStore,
   profileFor,
@@ -116,7 +118,24 @@ describe('setupGuard', () => {
   it('builds the same URL in the standalone build, where the mount is empty', () => {
     const { run } = setUp('REGISTERED', FRESH);
 
-    expect(run('/en', 'zones/z1/lists/l1')).toBe('/en/setup');
+    expect(run('/en', 'home')).toBe('/en/setup');
+  });
+
+  it('carries any page but home as the page to come back to', () => {
+    // A new account a link let straight into a group ends the setup on that group.
+    const { run } = setUp('REGISTERED', FRESH);
+
+    expect(run('/en', 'zones/z1/lists/l1')).toBe(
+      `/en/setup?returnUrl=${encodeURIComponent('/en/zones/z1/lists/l1')}`
+    );
+  });
+
+  it('carries home too when it has more than its own address, a sheet say', () => {
+    const { run } = setUp('REGISTERED', FRESH);
+
+    expect(run('/en', 'home/sheet/join')).toBe(
+      `/en/setup?returnUrl=${encodeURIComponent('/en/home/sheet/join')}`
+    );
   });
 
   it('asks only once per document', () => {
@@ -178,7 +197,9 @@ describe('setupGuard', () => {
 
       expect(navigate).not.toHaveBeenCalled();
       // Not asked yet, so the next page it guards still offers it, once.
-      expect(run('/velista/en', 'account')).toBe('/velista/en/setup');
+      expect(run('/velista/en', 'account')).toBe(
+        `/velista/en/setup?returnUrl=${encodeURIComponent('/velista/en/account')}`
+      );
     });
 
     it('does nothing when the profile says the setup was done', async () => {
@@ -192,5 +213,69 @@ describe('setupGuard', () => {
 
       expect(navigate).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * With the answer already held, which is what every sign in now arranges before it
+ * navigates: the router never builds home under the setup.
+ */
+describe('setupGuard, with the profile already held', () => {
+  let homesBuilt = 0;
+
+  @Component({ template: '<p class="home">home</p>' })
+  class Home {
+    constructor() {
+      homesBuilt += 1;
+    }
+  }
+
+  @Component({ template: '<p class="welcome">welcome</p>' })
+  class Welcome {}
+
+  const ROUTES: Routes = [
+    {
+      path: 'en',
+      children: [
+        { path: 'home', canActivate: [setupGuard], component: Home },
+        { path: 'setup', component: Welcome },
+      ],
+    },
+  ];
+
+  async function arrive(appState: AppState) {
+    TestBed.resetTestingModule();
+    homesBuilt = 0;
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(ROUTES),
+        provideFakeSessionStore('REGISTERED', { userId: 'u1' }),
+        provideFakeProfileStore(
+          fakeProfileStore({ profile: profileFor({ userId: 'u1', appState }) })
+        ),
+      ],
+    });
+    return RouterTestingHarness.create();
+  }
+
+  it('sends a new account asking for home to the setup, and home is never built', async () => {
+    const harness = await arrive(FRESH);
+
+    await harness.navigateByUrl('/en/home');
+
+    expect(TestBed.inject(Router).url).toBe('/en/setup');
+    expect(homesBuilt).toBe(0);
+    expect(
+      (harness.routeNativeElement as HTMLElement).querySelector('.welcome')
+    ).not.toBeNull();
+  });
+
+  it('lets an account that was set up straight into home', async () => {
+    const harness = await arrive(DONE);
+
+    await harness.navigateByUrl('/en/home');
+
+    expect(TestBed.inject(Router).url).toBe('/en/home');
+    expect(homesBuilt).toBe(1);
   });
 });

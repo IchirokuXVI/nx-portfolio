@@ -16,6 +16,10 @@ import {
 import { webcrypto } from 'node:crypto';
 import { ApiUrl } from '../api-url';
 import { GatewayError } from '../errors';
+import {
+  fakeAfterSignIn,
+  provideFakeAfterSignIn,
+} from '../testing/store-doubles';
 import { AuthApi } from './auth-api';
 import {
   base64url,
@@ -105,6 +109,7 @@ function setup(
     }),
     hasSession: () => held !== null,
   };
+  const afterSignIn = fakeAfterSignIn();
   // Starts on the front door, which a late silent answer checks (velista 0177).
   const router = {
     url: '/velista/en',
@@ -128,6 +133,7 @@ function setup(
       { provide: TokenStore, useValue: tokens },
       { provide: Router, useValue: router },
       { provide: RokuLocaleStore, useValue: { locale: signal('en') } },
+      provideFakeAfterSignIn(afterSignIn),
       ...(options.credential === undefined
         ? []
         : [{ provide: GOOGLE_CREDENTIAL, useValue: options.credential }]),
@@ -143,6 +149,7 @@ function setup(
     api,
     tokens,
     router,
+    afterSignIn,
   };
 }
 
@@ -280,6 +287,32 @@ describe('GoogleSignIn', () => {
       expect(calls).toEqual([`remove ${StorageKeys.joinIntent}`]);
     });
 
+    it('waits for the profile, after the pair is stored, before it navigates', async () => {
+      // The setup guard decides from the profile it holds, so the read is over before
+      // the navigation, and the page's Google button stays busy meanwhile.
+      const { google, tokens, router, afterSignIn } = setup(undefined, {
+        credential: picker(),
+      });
+      afterSignIn.hold();
+
+      let outcome: string | undefined;
+      void google
+        .start({ acceptedTermsVersion: null })
+        .then((value) => (outcome = value));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(tokens.set).toHaveBeenCalledWith(PAIR);
+      expect(afterSignIn.log).toEqual(['settle']);
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+      expect(outcome).toBeUndefined();
+
+      afterSignIn.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(router.navigateByUrl).toHaveBeenCalledWith('/velista/en/home');
+      expect(outcome).toBe('leaving');
+    });
+
     it('goes back to the invite link page a fresh join record names (velista 0216)', async () => {
       // A press on Google on the page a link opens: the picker signs in and the app
       // lands on that page, which then joins. The record is the page's to spend.
@@ -412,6 +445,22 @@ describe('GoogleSignIn', () => {
           silent: true,
         });
         expect(tokens.set).toHaveBeenCalledWith(PAIR);
+        expect(router.navigateByUrl).toHaveBeenCalledWith('/velista/en/home');
+      });
+
+      it('reads the profile before it goes home, and leaves only from the front door', async () => {
+        const { google, router, afterSignIn } = setup(undefined, {
+          credential: picker(),
+        });
+        afterSignIn.hold();
+
+        const answer = google.trySilent();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(afterSignIn.log).toEqual(['settle']);
+        expect(router.navigateByUrl).not.toHaveBeenCalled();
+
+        afterSignIn.release();
+        await expect(answer).resolves.toBe(true);
         expect(router.navigateByUrl).toHaveBeenCalledWith('/velista/en/home');
       });
 

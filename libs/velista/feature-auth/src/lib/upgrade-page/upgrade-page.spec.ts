@@ -5,6 +5,7 @@ import { provideRouter, Router } from '@angular/router';
 import { RokuTranslatorTestingModule } from '@portfolio/localization/rokutranslator-angular';
 import {
   AccountNotice,
+  AfterSignIn,
   fakeAuthService,
   fakeOperatorSettingsStore,
   fakeZoneStore,
@@ -15,6 +16,7 @@ import {
   provideAccountNotice,
   provideFakeAuthService,
   provideFakeOperatorSettingsStore,
+  provideFakeSessionStore,
   provideFakeZoneStore,
   TokenStore,
   type FakeAuthService,
@@ -114,6 +116,10 @@ async function render(options: Options = {}) {
       { provide: TokenStore, useValue: tokens },
       { provide: GoogleSignIn, useValue: google },
       { provide: ProfileStore, useValue: profile },
+      // The real step, over the stub above: the session it sees is the account the
+      // upgrade just made, no longer a guest.
+      AfterSignIn,
+      provideFakeSessionStore('REGISTERED', { userId: GUEST_ID }),
     ],
   }).compileComponents();
 
@@ -241,6 +247,29 @@ describe('UpgradePage', () => {
       kind: 'upgraded',
       email: 'marta@example.com',
     });
+  });
+
+  it('reads the profile, busy, before it leaves for the dashboard', async () => {
+    // The account is no longer a guest, so the setup guard asks about it, and it
+    // decides from the profile it holds: the read is over before the navigation.
+    const { fixture, router, profile } = await render();
+    let answer: () => void = () => undefined;
+    profile.load.mockReturnValueOnce(
+      new Promise<void>((resolve) => (answer = resolve))
+    );
+
+    fill(fixture, 'marta@example.com', 'password123');
+    submit(fixture);
+    await fixture.whenStable();
+
+    expect(profile.load).toHaveBeenCalledTimes(1);
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.submitting()).toBe(true);
+
+    answer();
+    await fixture.whenStable();
+
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/en/home');
   });
 
   it('does not submit until both fields have something in them', async () => {
