@@ -477,6 +477,11 @@ export class ZoneService {
       );
     }
     const target = await this.loadTargetMembership(zoneId, membershipId);
+    // A REJECTED row stands for a request that used to be deleted (backend plan
+    // 0286), so it answers as a missing row did.
+    if (target.status === MembershipStatus.REJECTED) {
+      throw new NotFoundException('Membership not found in this zone');
+    }
     if (target.role === ZoneRole.OWNER) {
       throw new ForbiddenException('Cannot change the owner’s role here');
     }
@@ -558,6 +563,12 @@ export class ZoneService {
       work: (manager: EntityManager, trail: Trail) => Promise<OwnershipTransfer>
     ) => Promise<OwnershipTransfer>
   ): Promise<ZoneView> {
+    // A REJECTED row stands for a request that used to be deleted (backend plan
+    // 0286), so it answers as a missing row did, rather than becoming an
+    // approved owner below.
+    if (target.status === MembershipStatus.REJECTED) {
+      throw new NotFoundException('Membership not found in this zone');
+    }
     // Transferring a zone to the member who already owns it would otherwise save
     // two instances of one row with opposite roles, and which of them landed
     // would depend on the order the repository wrote them in.

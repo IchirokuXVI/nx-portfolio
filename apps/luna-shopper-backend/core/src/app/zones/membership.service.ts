@@ -17,7 +17,7 @@ import {
 import { DataSource, Repository, type EntityManager } from 'typeorm';
 import { CoreAuditService } from '../audit/core-audit.service';
 import { BasketAnnouncer } from '../baskets/basket-announcer.service';
-import { ZoneMembership } from '../entities';
+import { ListAccess, ZoneMembership } from '../entities';
 import { CoreEventsPublisher } from '../events/core-events.publisher';
 import { SharedListGrantService } from '../lists/shared-list-grant.service';
 import { ZoneAuthzService } from './zone-authz.service';
@@ -183,9 +183,12 @@ export class MembershipService {
    */
   async reject(req: MembershipActionRequest): Promise<{ id: string }> {
     const target = await this.governable(req);
-    return this.applyRejection(target, async (membership) => {
-      await this.memberships.save(membership);
-    });
+    return this.applyRejection(target, (membership) =>
+      this.dataSource.transaction(async (manager) => {
+        await manager.getRepository(ZoneMembership).save(membership);
+        await dropListAccess(manager, membership.id);
+      })
+    );
   }
 
   /**
@@ -203,9 +206,10 @@ export class MembershipService {
     const target = await this.loadTarget(zoneId, membershipId);
     const before = { ...target };
     return this.applyRejection(target, async (membership) => {
-      await this.audit.write(actorId, (tx) =>
-        tx.update(ZoneMembership, before, membership)
-      );
+      await this.audit.write(actorId, async (tx) => {
+        await tx.update(ZoneMembership, before, membership);
+        await dropListAccess(tx.manager, membership.id);
+      });
     });
   }
 
@@ -338,6 +342,12 @@ export class MembershipService {
     event: RealtimeEvent,
     persist: (membership: ZoneMembership) => Promise<ZoneMembership>
   ): Promise<MembershipView> {
+    // A REJECTED row stands for a request that used to be deleted (backend plan
+    // 0286), so it answers as a missing row did. Kicking or banning it would
+    // erase the record and announce a member who never was one.
+    if (target.status === MembershipStatus.REJECTED) {
+      throw new NotFoundException('Membership not found in this zone');
+    }
     if (target.role === ZoneRole.OWNER) {
       throw new ForbiddenException('The owner cannot be removed');
     }
@@ -493,4 +503,18 @@ export class MembershipService {
       toMembershipView(membership)
     );
   }
+}
+
+/**
+ * Remove the list access rows of a membership a rejection just kept (backend
+ * plan 0286). Before that plan a rejection deleted the row, and the foreign key
+ * `fk_access_membership` cascaded to these. The kept `REJECTED` row must not
+ * carry them into the share sheet or back into a later rejoin, so the rejection
+ * deletes them itself, in its own transaction.
+ */
+async function dropListAccess(
+  manager: EntityManager,
+  membershipId: string
+): Promise<void> {
+  await manager.getRepository(ListAccess).delete({ membershipId });
 }

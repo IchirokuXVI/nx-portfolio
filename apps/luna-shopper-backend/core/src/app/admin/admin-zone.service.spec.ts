@@ -114,15 +114,17 @@ describe('AdminZoneService.list', () => {
     expect(filter?.sql).toContain('m."userId" = :uid');
   });
 
-  it('does not filter on membership status, so a banned member still finds their zone', async () => {
+  it('leaves out only REJECTED rows, so a banned member still finds their zone', async () => {
     const { service, qb } = makeService({ zones: [] });
 
     await service.list({ ...CREDENTIAL, targetUserId: 'u-banned' });
 
     // "Why can this person not see their zone" is a question this screen exists
-    // to answer, and a status predicate would hide exactly the answer.
+    // to answer, so kicked and banned rows count. A refused request does not
+    // (backend plan 0286): it used to delete its row.
     const filter = qb.clauses.find((c) => c.params?.uid === 'u-banned');
-    expect(filter?.sql).not.toContain('m.status');
+    expect(filter?.sql).toContain('m.status <> :rejected');
+    expect(filter?.params?.rejected).toBe(MembershipStatus.REJECTED);
   });
 
   /** Admin plan 0012, section 3: the owner alone, narrower than `targetUserId`. */

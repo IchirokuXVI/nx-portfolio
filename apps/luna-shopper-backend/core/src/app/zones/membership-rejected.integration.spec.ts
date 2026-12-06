@@ -1,4 +1,5 @@
 import {
+  ListPermission,
   MembershipStatus,
   RealtimeEvent,
   ZoneRole,
@@ -17,7 +18,13 @@ import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { CoreAuditService } from '../audit/core-audit.service';
 import { fakeBasketAnnouncer } from '../baskets/basket-announcer.fake';
-import { CORE_ENTITIES, Zone, ZoneMembership } from '../entities';
+import {
+  CORE_ENTITIES,
+  ListAccess,
+  ShoppingList,
+  Zone,
+  ZoneMembership,
+} from '../entities';
 import { SharedListGrantService } from '../lists/shared-list-grant.service';
 import { MemberListingService } from './member-listing.service';
 import { MembershipService } from './membership.service';
@@ -39,6 +46,15 @@ describeIntegration('a rejected request keeps its row (real Postgres)', () => {
   let authz: ZoneAuthzService;
   let counts: ZoneCountsService;
   const emitted: [RealtimeEvent, unknown, unknown][] = [];
+  const events = {
+    emit: jest.fn(),
+    emitToUsers: jest.fn(),
+    emitTo: jest.fn(
+      (event: RealtimeEvent, audience: unknown, payload: unknown) => {
+        emitted.push([event, audience, payload]);
+      }
+    ),
+  };
 
   const ids = {
     zone: '',
@@ -46,6 +62,9 @@ describeIntegration('a rejected request keeps its row (real Postgres)', () => {
     member: randomUUID(),
     applicant: randomUUID(),
     secondApplicant: randomUUID(),
+    thirdApplicant: randomUUID(),
+    sharedApplicant: randomUUID(),
+    operatorSharedApplicant: randomUUID(),
     operator: randomUUID(),
   };
   let joinCode = '';
@@ -60,15 +79,6 @@ describeIntegration('a rejected request keeps its row (real Postgres)', () => {
     await dataSource.initialize();
 
     const repo = dataSource.getRepository(ZoneMembership);
-    const events = {
-      emit: jest.fn(),
-      emitToUsers: jest.fn(),
-      emitTo: jest.fn(
-        (event: RealtimeEvent, audience: unknown, payload: unknown) => {
-          emitted.push([event, audience, payload]);
-        }
-      ),
-    };
     const audit = new CoreAuditService(dataSource);
     const announcer = fakeBasketAnnouncer();
     authz = new ZoneAuthzService(repo);
@@ -133,6 +143,9 @@ describeIntegration('a rejected request keeps its row (real Postgres)', () => {
 
   beforeEach(() => {
     emitted.length = 0;
+    events.emit.mockClear();
+    events.emitToUsers.mockClear();
+    events.emitTo.mockClear();
   });
 
   async function rowsOf(userId: string): Promise<ZoneMembership[]> {
@@ -308,5 +321,179 @@ describeIntegration('a rejected request keeps its row (real Postgres)', () => {
         memberships.rejectAsOperator(ids.zone, membershipId, ids.operator)
       ).rejects.toBeInstanceOf(ValidationException);
     });
+  });
+
+  describe('a mutator aimed at a REJECTED row', () => {
+    let membershipId = '';
+    let before: ZoneMembership;
+
+    beforeAll(async () => {
+      membershipId = await ask(ids.thirdApplicant, 'Third');
+      await memberships.reject({
+        userId: ids.owner,
+        zoneId: ids.zone,
+        membershipId,
+      });
+      [before] = await rowsOf(ids.thirdApplicant);
+      expect(before.status).toBe(MembershipStatus.REJECTED);
+    });
+
+    const attempts: [string, () => Promise<unknown>][] = [
+      [
+        'kick',
+        () =>
+          memberships.kick({
+            userId: ids.owner,
+            zoneId: ids.zone,
+            membershipId,
+          }),
+      ],
+      [
+        'ban',
+        () =>
+          memberships.ban({
+            userId: ids.owner,
+            zoneId: ids.zone,
+            membershipId,
+          }),
+      ],
+      [
+        'kickAsOperator',
+        () => memberships.kickAsOperator(ids.zone, membershipId, ids.operator),
+      ],
+      [
+        'banAsOperator',
+        () => memberships.banAsOperator(ids.zone, membershipId, ids.operator),
+      ],
+      [
+        'setRole',
+        () =>
+          zones.setRole({
+            userId: ids.owner,
+            zoneId: ids.zone,
+            membershipId,
+            role: ZoneRole.ADMIN,
+          }),
+      ],
+      [
+        'setRoleAsOperator',
+        () =>
+          zones.setRoleAsOperator(
+            ids.zone,
+            membershipId,
+            ZoneRole.ADMIN,
+            ids.operator
+          ),
+      ],
+      [
+        'transferOwnership',
+        () =>
+          zones.transferOwnership({
+            userId: ids.owner,
+            zoneId: ids.zone,
+            membershipId,
+          }),
+      ],
+      [
+        'transferOwnershipAsOperator',
+        () =>
+          zones.transferOwnershipAsOperator(
+            ids.zone,
+            membershipId,
+            ids.operator
+          ),
+      ],
+    ];
+
+    it.each(attempts)(
+      '%s answers the 404 a deleted row gave, changes nothing and emits nothing',
+      async (_name, attempt) => {
+        await expect(attempt()).rejects.toThrow(
+          new NotFoundException('Membership not found in this zone')
+        );
+
+        const [row] = await rowsOf(ids.thirdApplicant);
+        expect(row).toMatchObject({
+          status: MembershipStatus.REJECTED,
+          role: before.role,
+          updatedAt: before.updatedAt,
+        });
+        const zone = await dataSource
+          .getRepository(Zone)
+          .findOneByOrFail({ id: ids.zone });
+        expect(zone.ownerUserId).toBe(ids.owner);
+        expect(events.emit).not.toHaveBeenCalled();
+        expect(events.emitToUsers).not.toHaveBeenCalled();
+        expect(events.emitTo).not.toHaveBeenCalled();
+
+        const trail = (await dataSource.query(
+          `SELECT 1 FROM "core_audit" WHERE "entityId" = $1::uuid`,
+          [membershipId]
+        )) as unknown[];
+        expect(trail).toEqual([]);
+      }
+    );
+  });
+
+  describe('the list access rows of a rejected request', () => {
+    let listId = '';
+
+    beforeAll(async () => {
+      const lists = dataSource.getRepository(ShoppingList);
+      const list = await lists.save(
+        lists.create({
+          zoneId: ids.zone,
+          name: 'Shared before approval',
+          createdByUserId: ids.owner,
+        })
+      );
+      listId = list.id;
+    });
+
+    async function grantTo(membershipId: string): Promise<void> {
+      const access = dataSource.getRepository(ListAccess);
+      await access.save(
+        access.create({
+          listId,
+          membershipId,
+          permissions: [ListPermission.READ, ListPermission.WRITE],
+        })
+      );
+      expect(await access.countBy({ membershipId })).toBe(1);
+    }
+
+    it.each([
+      ['the owner', 'owner'],
+      ['an operator', 'operator'],
+    ] as const)(
+      'are deleted when %s rejects, as the cascade did, and do not return on rejoin',
+      async (_label, by) => {
+        const person =
+          by === 'owner' ? ids.sharedApplicant : ids.operatorSharedApplicant;
+        const membershipId = await ask(person, `Shared ${by}`);
+        await grantTo(membershipId);
+
+        if (by === 'owner') {
+          await memberships.reject({
+            userId: ids.owner,
+            zoneId: ids.zone,
+            membershipId,
+          });
+        } else {
+          await memberships.rejectAsOperator(
+            ids.zone,
+            membershipId,
+            ids.operator
+          );
+        }
+
+        const access = dataSource.getRepository(ListAccess);
+        expect(await access.countBy({ membershipId })).toBe(0);
+
+        const again = await ask(person, `Shared ${by} again`);
+        expect(again).toBe(membershipId);
+        expect(await access.countBy({ membershipId })).toBe(0);
+      }
+    );
   });
 });

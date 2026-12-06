@@ -5,7 +5,7 @@ import {
 } from '@portfolio/luna-shopper/contracts';
 import { fakeAudit, type RecordedChange } from '../audit/core-audit.testing';
 import { fakeBasketAnnouncer } from '../baskets/basket-announcer.fake';
-import { ZoneMembership } from '../entities';
+import { ListAccess, ZoneMembership } from '../entities';
 import type { CoreEventsPublisher } from '../events/core-events.publisher';
 import type { SharedListGrantService } from '../lists/shared-list-grant.service';
 import { MembershipService } from './membership.service';
@@ -62,6 +62,7 @@ interface Harness {
   recounted: string[];
   recorded: RecordedChange[];
   deleted: unknown[];
+  accessDeleted: unknown[];
 }
 
 function makeService(target: ZoneMembership): Harness {
@@ -69,6 +70,7 @@ function makeService(target: ZoneMembership): Harness {
   const events: [RealtimeEvent, unknown, unknown][] = [];
   const recounted: string[] = [];
   const deleted: unknown[] = [];
+  const accessDeleted: unknown[] = [];
 
   const memberships = {
     findOne: jest.fn(async () => target),
@@ -102,17 +104,29 @@ function makeService(target: ZoneMembership): Harness {
   // Bound to the repository the spec already asserts on, so an operator write
   // saves exactly the row a member facing one saves and the trail is the only
   // thing it adds.
+  // A rejection deletes the membership's list access rows in its own
+  // transaction (backend plan 0286), which the cascade of a deleted row did.
+  const listAccess = {
+    delete: jest.fn(async (criteria: unknown) => {
+      accessDeleted.push(criteria);
+      return { affected: 0 };
+    }),
+  };
   const audit = fakeAudit([
     [
       ZoneMembership,
       { name: 'zone_memberships', repository: memberships as never },
     ],
+    [ListAccess, { name: 'list_access', repository: listAccess as never }],
   ]);
   // Every approval, member facing or not, opens one transaction and grants the
   // zone's shared lists inside it (plan 0042, section 2.3).
   const dataSource = {
     transaction: async <T>(run: (m: unknown) => Promise<T>) =>
-      run({ getRepository: () => memberships }),
+      run({
+        getRepository: (entity: unknown) =>
+          entity === ListAccess ? listAccess : memberships,
+      }),
   };
   const sharedGrant = { grantZoneSharedLists: jest.fn(async () => []) };
 
@@ -133,6 +147,7 @@ function makeService(target: ZoneMembership): Harness {
     recounted,
     recorded: audit.recorded,
     deleted,
+    accessDeleted,
   };
 }
 
@@ -290,15 +305,15 @@ describe('an operator approval and an owner’s are one write', () => {
 
 describe('an operator rejection keeps the row as REJECTED (backend plan 0286)', () => {
   it('saves the row as REJECTED and announces it to the zone and the applicant', async () => {
-    const { service, deleted, saved, events, recounted } = makeService(
-      membership({ status: MembershipStatus.PENDING })
-    );
+    const { service, deleted, accessDeleted, saved, events, recounted } =
+      makeService(membership({ status: MembershipStatus.PENDING }));
 
     await expect(
       service.rejectAsOperator('z1', 'm-target', ACTOR)
     ).resolves.toEqual({ id: 'm-target' });
 
     expect(deleted).toEqual([]);
+    expect(accessDeleted).toEqual([{ membershipId: 'm-target' }]);
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({
       id: 'm-target',
@@ -326,6 +341,7 @@ describe('an operator rejection keeps the row as REJECTED (backend plan 0286)', 
 
     expect(viaOperator.saved).toEqual(viaMember.saved);
     expect(viaOperator.events).toEqual(viaMember.events);
+    expect(viaOperator.accessDeleted).toEqual(viaMember.accessDeleted);
   });
 
   it('refuses a row that is not pending, as today', async () => {

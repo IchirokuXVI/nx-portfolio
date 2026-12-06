@@ -28,7 +28,7 @@ import {
   NotFoundException,
   ValidationException,
 } from '@portfolio/luna-shopper/platform';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { ZoneReaperService } from '../account/zone-reaper.service';
 import { ShoppingList, Zone, ZoneMembership } from '../entities';
 import { MembershipService } from '../zones/membership.service';
@@ -115,6 +115,10 @@ export class AdminZoneService {
    * they made, and they want a banned membership to show up too, since "why can
    * this person not see their zone" is one of the questions this screen exists to
    * answer.
+   *
+   * A `REJECTED` row is the one status left out. It records a request an admin
+   * refused, which used to delete the row, and backend plan 0286 keeps it out of
+   * every list a deleted row was not in.
    */
   async list(req: ListAdminZonesRequest): Promise<AdminZonePage> {
     await this.gate.requireAdmin(req);
@@ -131,8 +135,9 @@ export class AdminZoneService {
       qb.andWhere(
         `(z."ownerUserId" = :uid OR EXISTS (
             SELECT 1 FROM zone_memberships m
-            WHERE m."zoneId" = z.id AND m."userId" = :uid))`,
-        { uid: req.targetUserId }
+            WHERE m."zoneId" = z.id AND m."userId" = :uid
+              AND m.status <> :rejected))`,
+        { uid: req.targetUserId, rejected: MembershipStatus.REJECTED }
       );
     }
     if (req.ownerUserId) {
@@ -213,7 +218,9 @@ export class AdminZoneService {
    *
    * Every membership is listed, kicked and banned rows included. Those rows are
    * the historical record an operator is usually looking at this screen to
-   * understand.
+   * understand. `REJECTED` rows are not: a refused request used to delete its
+   * row, and backend plan 0286 keeps the row without showing it anywhere the
+   * deleted row was not.
    */
   async get(req: GetAdminZoneRequest): Promise<AdminZoneDetailView> {
     await this.gate.requireAdmin(req);
@@ -224,7 +231,7 @@ export class AdminZoneService {
     }
 
     const members = await this.memberships.find({
-      where: { zoneId: zone.id },
+      where: { zoneId: zone.id, status: Not(MembershipStatus.REJECTED) },
       order: { createdAt: 'ASC', id: 'ASC' },
     });
     const lists = await this.lists
@@ -338,6 +345,11 @@ export class AdminZoneService {
    * `requireZone` runs only when a zone is named: with none there is no parent
    * to prove exists, and an unknown one is still a 404 rather than an empty
    * page.
+   *
+   * `REJECTED` rows are left out, as in {@link get}: backend plan 0286 turned a
+   * refused request from a deleted row into a kept one, and this list did not
+   * show the deleted row. The request has no status filter, so nothing asks for
+   * them here.
    */
   async listMemberships(
     req: ListAdminMembershipsRequest
@@ -354,7 +366,8 @@ export class AdminZoneService {
       .orderBy('m."zoneId"', 'ASC')
       .addOrderBy('m."createdAt"', 'ASC')
       .addOrderBy('m.id', 'ASC')
-      .take(limit + 1);
+      .take(limit + 1)
+      .where('m.status <> :rejected', { rejected: MembershipStatus.REJECTED });
     if (req.zoneId !== undefined) {
       qb.andWhere('m."zoneId" = :zoneId', { zoneId: req.zoneId });
     }
@@ -463,7 +476,10 @@ export class AdminZoneService {
     );
   }
 
-  /** Reject a pending member, which removes the row (plan 0077, section 4.4). */
+  /**
+   * Reject a pending member (plan 0077, section 4.4). The row stays, as
+   * `REJECTED` (backend plan 0286).
+   */
   async reject(req: AdminMembershipActionRequest): Promise<{ id: string }> {
     const actorId = await this.gate.requireAdmin(req);
     await this.requireZone(req.zoneId);

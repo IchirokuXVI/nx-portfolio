@@ -7,7 +7,7 @@ import {
 import { ValidationException } from '@portfolio/luna-shopper/platform';
 import type { DataSource, EntityManager } from 'typeorm';
 import { fakeBasketAnnouncer } from '../baskets/basket-announcer.fake';
-import type { ZoneMembership } from '../entities';
+import { ListAccess, type ZoneMembership } from '../entities';
 import type { CoreEventsPublisher } from '../events/core-events.publisher';
 import type { SharedListGrantService } from '../lists/shared-list-grant.service';
 import { MembershipService } from './membership.service';
@@ -142,9 +142,14 @@ describe('MembershipService republishes the counts', () => {
     // 2.3). The manager hands back the same membership double, so the assertions
     // about what was saved are unchanged, and the grant itself is stubbed: what it
     // writes is `shared-list-grant.spec.ts`'s subject, not this file's.
+    // A rejection also deletes the membership's list access rows (backend plan
+    // 0286), which this file does not assert on.
     const dataSource = {
       transaction: async <T>(run: (m: EntityManager) => Promise<T>) =>
-        run({ getRepository: () => memberships } as unknown as EntityManager),
+        run({
+          getRepository: (entity: unknown) =>
+            entity === ListAccess ? { delete: async () => ({}) } : memberships,
+        } as unknown as EntityManager),
     } as unknown as DataSource;
     const sharedGrant = {
       grantZoneSharedLists: async () => [],

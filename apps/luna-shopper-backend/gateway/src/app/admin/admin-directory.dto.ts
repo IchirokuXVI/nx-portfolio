@@ -122,7 +122,7 @@ export class ListAdminZonesQueryDto extends PageQueryDto {
   @ApiPropertyOptional({
     format: 'uuid',
     description:
-      'Only zones this person is in, as owner or as a member of any status. A banned membership counts: "why can this person not see their zone" is a question this screen exists to answer.',
+      'Only zones this person is in, as owner or as a member of any status but REJECTED. A banned membership counts: "why can this person not see their zone" is a question this screen exists to answer.',
   })
   @IsOptional()
   @IsUUID()
