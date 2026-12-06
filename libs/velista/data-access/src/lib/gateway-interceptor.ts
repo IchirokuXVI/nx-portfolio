@@ -13,6 +13,7 @@ import {
   APP_VERSION,
   CLIENT_VERSION_HEADER,
   CORRELATION_ID_HEADER,
+  type ErrorCode,
   isOlderThan,
   MIN_CLIENT_VERSION_HEADER,
 } from '@portfolio/velista/models';
@@ -25,6 +26,7 @@ import {
 import {
   catchError,
   from,
+  map,
   type Observable,
   of,
   switchMap,
@@ -34,9 +36,36 @@ import {
 import { ApiUrl } from './api-url';
 import { OPERATION, SKIP_AUTH } from './auth/http-context';
 import { ImpersonationSession } from './auth/impersonation-session';
-import { TokenStore } from './auth/token-store';
+import { type FreshToken, TokenStore } from './auth/token-store';
+import { PARTICIPANT_SECRET_HEADER } from './baskets/basket-api';
 import { newCorrelationId } from './correlation-id';
 import { GatewayError, NetworkError, toGatewayError } from './errors';
+
+/**
+ * The 401s that are about something other than the bearer the request carried
+ * (velista `0213`, section 2.2). The first attempt and the retry both read this one
+ * list: neither refreshes for them, and a retry refused with one of them never ends
+ * the session.
+ *
+ * - `not_a_participant`: a basket refusing this person is a 401 about the basket and
+ *   not about the account. A member removed from a shared list still holds a good
+ *   token, and a refresh and a retry would be refused the same way. That second
+ *   refusal is what `reportRejected` reads as a dead account, so a removed member was
+ *   signed out of the whole app.
+ * - `participant_expired`: the same fact one reason further on (backend `0140`,
+ *   section 8), a visit that ran out. The account behind it is in perfect health.
+ * - `invalid_google_token`: about the Google ID token a native sign in posted, not
+ *   about the bearer beside it (backend `0238`). A retry would post the same refused
+ *   token again, and its second refusal would sign a guest out and lose their groups.
+ * - `impersonation_ended`: the support session is over (backend `0194`), and a
+ *   refresh does not revive it.
+ */
+const RESOURCE_CODES: readonly ErrorCode[] = [
+  'not_a_participant',
+  'participant_expired',
+  'invalid_google_token',
+  'impersonation_ended',
+];
 
 /**
  * Every outgoing header is decided here. Nothing is set at a call site.
@@ -106,7 +135,9 @@ export const gatewayInterceptor: HttpInterceptorFn = (req, next) => {
   const needsRefresh = !skipAuth && ready === null && tokens.hasSession();
 
   const accessToken$ = needsRefresh
-    ? from(tokens.ensureFreshToken())
+    ? from(tokens.freshToken()).pipe(
+        map((fresh) => credentialFor(fresh, stamped, correlationId, operation))
+      )
     : of(ready);
 
   return accessToken$.pipe(
@@ -127,47 +158,31 @@ export const gatewayInterceptor: HttpInterceptorFn = (req, next) => {
         connection.reportNetworkFailure();
         return throwError(
           () =>
-            new NetworkError(correlationId, operation, attempt.refusedOffline())
+            new NetworkError(
+              correlationId,
+              operation,
+              attempt.offlineAtHandOff()
+            )
         );
       }
 
       connection.reportReachable();
 
       if (error.status === 401 && !skipAuth) {
-        // A basket refusing this person is a 401 about the basket and not about the
-        // account: a member removed from a shared list still holds a good token.
-        // Refreshing and retrying would be refused the same way, and that second
-        // refusal is what `reportRejected` reads as a dead account, so a removed
-        // member was signed out of the whole app. It goes straight to the caller.
-        //
-        // `participant_expired` is the same fact one reason further on (backend
-        // `0140`, section 8): a visit that ran out. It is listed beside the
-        // other because the account behind it is in perfect health, and signing
-        // somebody out of velista because their twelve hours on a flatmate's
-        // basket elapsed is exactly the bug above with a different cause.
-        //
-        // `invalid_google_token` is a 401 about the Google ID token a native sign in
-        // posted, not about the bearer beside it (backend `0238`). A guest who picks
-        // Google sends both, and a retry would post the same refused token again,
-        // whose second refusal would sign the guest out and lose their groups.
+        // A 401 that names a resource or another credential goes straight to the
+        // caller, with no refresh and no retry (see `RESOURCE_CODES`).
         const refused = toGatewayError(
           errorBody(error),
           error.status,
           correlationId
         );
-        if (
-          refused.code === 'not_a_participant' ||
-          refused.code === 'participant_expired' ||
-          refused.code === 'invalid_google_token'
-        ) {
-          return throwError(() => refused);
-        }
-
-        // The support session is over (backend `0194`). A refresh does not revive it,
-        // so none is tried: the tab drops the pair and draws the ended page
-        // (velista `0133`, target 7).
-        if (refused.code === 'impersonation_ended') {
-          injector.get(ImpersonationSession, null)?.endedByServer();
+        if (RESOURCE_CODES.includes(refused.code)) {
+          // The support session is over (backend `0194`). A refresh does not revive
+          // it, so none is tried: the tab drops the pair and draws the ended page
+          // (velista `0133`, target 7).
+          if (refused.code === 'impersonation_ended') {
+            injector.get(ImpersonationSession, null)?.endedByServer();
+          }
           return throwError(() => refused);
         }
 
@@ -254,9 +269,60 @@ function noticeRefusal(
 }
 
 /**
+ * The bearer for a request that started with a session held and needed a refresh
+ * (velista `0213`, section 2.2), or a throw when there is none to give.
+ *
+ * **A request that starts with a session held never leaves the device without a
+ * credential.** Sent bare, the server reads it as a stranger, and on a route that
+ * serves strangers it creates an identity for a person who already has one, or a
+ * basket refuses its own owner as "not a participant".
+ *
+ * - `unavailable`: the session could not be proven now. The request is not
+ *   dispatched and fails as never applied. Nothing is reported to `ConnectionState`,
+ *   because the refresh passed through this interceptor and reported its own result.
+ * - `ended`: the server refused the session. The request fails with the same 401
+ *   `unauthorized` the retry builds, and `leavePageWhenSessionRefused` moves the
+ *   person.
+ * - `none`: nobody is signed in any more, so the request goes out as a stranger's.
+ *
+ * One exception: a request that carries the participant secret leaves without a
+ * bearer when none can be had. The secret is its credential and `ParticipantGuard`
+ * reads it first, so a guest in a shop is not stopped by an account session that the
+ * request does not need.
+ */
+function credentialFor(
+  fresh: FreshToken,
+  req: HttpRequest<unknown>,
+  correlationId: string,
+  operation: string
+): string | null {
+  switch (fresh.state) {
+    case 'token':
+      return fresh.accessToken;
+    case 'none':
+      return null;
+    case 'unavailable':
+      if (req.headers.has(PARTICIPANT_SECRET_HEADER)) {
+        return null;
+      }
+      throw new NetworkError(
+        correlationId,
+        operation,
+        true,
+        'session-unproven'
+      );
+    case 'ended':
+      if (req.headers.has(PARTICIPANT_SECRET_HEADER)) {
+        return null;
+      }
+      throw toGatewayError(null, 401, correlationId);
+  }
+}
+
+/**
  * One retry, and only one.
  *
- * `ensureFreshToken` already refreshes proactively, so a 401 here means the token was
+ * `freshToken` already refreshes proactively, so a 401 here means the token was
  * rejected despite looking valid: revoked, signed by a key that has rotated, or naming
  * an account that no longer exists. The retry is sent with `SKIP_AUTH` semantics for
  * its own error handling, so a second 401 ends the request instead of starting another
@@ -270,7 +336,14 @@ function noticeRefusal(
  *
  * A refresh that produced no pair no longer implies a cleared session. It can equally
  * be an auth service that is restarting, and the session outlives that (plan 0067,
- * section 2), so the original 401 is reported and the store is left alone.
+ * section 2), so the store is left alone. With the session still held the request
+ * fails as never applied, because the first attempt was refused and so not applied
+ * (velista `0213`); with no session left it fails with the original 401.
+ *
+ * A 401 on the retry that names one of `RESOURCE_CODES` is about the resource, not
+ * the pair, and ends nothing: a member really removed from a basket, whose first
+ * attempt was answered `unauthorized`, used to be signed out by the retry's
+ * `not_a_participant`.
  */
 function retryAfterRefresh(
   req: HttpRequest<unknown>,
@@ -284,9 +357,21 @@ function retryAfterRefresh(
   return from(tokens.refresh()).pipe(
     switchMap((refreshed) => {
       if (refreshed === null) {
-        // Either the store cleared the session or it could not prove it. Report the
-        // original 401 either way: this request was refused, and which of the two it
-        // was is a question for the page, off `SessionStore`.
+        // The store could not prove the session, and kept it. The request is not
+        // sent again without a credential.
+        if (tokens.hasSession()) {
+          return throwError(
+            () =>
+              new NetworkError(
+                correlationId,
+                operation,
+                true,
+                'session-unproven'
+              )
+          );
+        }
+
+        // The store cleared the session: the original 401, as the page expects.
         return throwError(() => toGatewayError(null, 401, correlationId));
       }
 
@@ -309,21 +394,28 @@ function retryAfterRefresh(
                   new NetworkError(
                     correlationId,
                     operation,
-                    attempt.refusedOffline()
+                    attempt.offlineAtHandOff()
                   )
               );
             }
 
             connection.reportReachable();
 
-            if (error.status === 401) {
+            const refused = toGatewayError(
+              errorBody(error),
+              error.status,
+              correlationId
+            );
+
+            if (
+              error.status === 401 &&
+              !RESOURCE_CODES.includes(refused.code)
+            ) {
               // Refused twice, the second time holding a pair issued between the two.
               tokens.reportRejected(refreshed);
             }
 
-            return throwError(() =>
-              toGatewayError(errorBody(error), error.status, correlationId)
-            );
+            return throwError(() => refused);
           })
         );
     })
@@ -390,7 +482,7 @@ function decorate(
 interface Dispatcher {
   send(req: HttpRequest<unknown>): Observable<HttpEvent<unknown>>;
   /** Whether the last attempt was handed on while the browser said offline. */
-  refusedOffline(): boolean;
+  offlineAtHandOff(): boolean;
 }
 
 function dispatcher(next: HttpHandlerFn, browser: BrowserFacade): Dispatcher {
@@ -400,7 +492,7 @@ function dispatcher(next: HttpHandlerFn, browser: BrowserFacade): Dispatcher {
       offline = !isOnline(browser);
       return next(req);
     },
-    refusedOffline: () => offline,
+    offlineAtHandOff: () => offline,
   };
 }
 

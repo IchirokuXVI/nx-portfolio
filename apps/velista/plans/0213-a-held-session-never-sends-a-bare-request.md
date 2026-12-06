@@ -1,3 +1,5 @@
+> **PR:** [#1163](https://github.com/IchirokuXVI/nx-portfolio/pull/1163)
+
 # 0213: a held session never sends a bare request
 
 > On 2026-12-04 in production the owner of a basket opened the app after 31 minutes in the

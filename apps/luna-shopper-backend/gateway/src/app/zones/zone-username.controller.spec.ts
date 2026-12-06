@@ -84,7 +84,10 @@ describe('ZoneController username defaulting', () => {
   it('an anonymous caller joins under the name minted with their guest identity', async () => {
     const { controller, send } = build();
 
-    const result = await controller.create(undefined, { name: 'Home' });
+    const result = await controller.create(undefined, {
+      name: 'Home',
+      anonymous: true,
+    });
 
     expect(sentTo(send, ZONE_PATTERNS.create).username).toBe('Quiet Lantern');
     expect(result.tokens?.username).toBe('Quiet Lantern');
@@ -97,6 +100,7 @@ describe('ZoneController username defaulting', () => {
 
     const result = await controller.join(undefined, {
       joinCode: 'ABCD1234',
+      anonymous: true,
       username: 'Mamá',
     });
 
@@ -113,6 +117,7 @@ describe('ZoneController Terms version (plan 0231, section 4.2)', () => {
 
     await controller.create(undefined, {
       name: 'Home',
+      anonymous: true,
       acceptedTermsVersion: VERSION,
     });
 

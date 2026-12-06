@@ -11,6 +11,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { AcceptedTermsVersion } from '../legal/accepted-terms-version.decorator';
+import { AnonymousCaller } from './anonymous-caller';
 
 /** Email + password registration (plan 0005, section 4.2). */
 export class RegisterDto {
@@ -176,6 +177,10 @@ export class MintOAuthStateDto {
    */
   @AcceptedTermsVersion()
   acceptedTermsVersion?: string;
+
+  /** Required with no token (velista plan 0213, section 3). */
+  @AnonymousCaller()
+  anonymous?: boolean;
 }
 
 /**
@@ -227,6 +232,10 @@ export class MintGoogleNonceDto {
    */
   @AcceptedTermsVersion()
   acceptedTermsVersion?: string;
+
+  /** Required with no token (velista plan 0213, section 3). */
+  @AnonymousCaller()
+  anonymous?: boolean;
 }
 
 /**

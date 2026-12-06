@@ -49,7 +49,7 @@ test.describe('POST /v1/assistant/voice', () => {
 
     ctx = await request.newContext({ baseURL: GATEWAY_URL });
     const created = await ctx.post('/v1/zones', {
-      data: { name: 'E2E Voice Zone', username: 'owner' },
+      data: { name: 'E2E Voice Zone', username: 'owner', anonymous: true },
     });
     expect(created.ok()).toBeTruthy();
     token = (await created.json()).tokens.accessToken;

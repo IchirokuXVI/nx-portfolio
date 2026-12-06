@@ -8,7 +8,7 @@ import {
   provideFakeBrowserFacade,
 } from '@portfolio/velista/platform';
 import { ApiUrl } from '../api-url';
-import { TokenStore } from '../auth/token-store';
+import { type FreshToken, TokenStore } from '../auth/token-store';
 import type { RealtimeEvent } from './realtime-events';
 import { RealtimeSocket } from './realtime-socket';
 import {
@@ -144,7 +144,7 @@ describe('RealtimeSocket', () => {
   let token: string | null;
   let tokenCalls: number;
 
-  /** When set, `ensureFreshToken` hangs until `releaseToken` is called. */
+  /** When set, `freshToken` hangs until `releaseToken` is called. */
   let holdToken: boolean;
   let releaseToken: (() => void) | null;
 
@@ -212,14 +212,18 @@ describe('RealtimeSocket', () => {
         {
           provide: TokenStore,
           useValue: {
-            ensureFreshToken: async () => {
+            freshToken: async (): Promise<FreshToken> => {
               tokenCalls += 1;
               if (holdToken) {
                 await new Promise<void>((resolve) => {
                   releaseToken = resolve;
                 });
               }
-              return token;
+              // Velista `0213`: a null here stands for every state that carries no
+              // token, which the socket counts alike.
+              return token === null
+                ? { state: 'unavailable' }
+                : { state: 'token', accessToken: token };
             },
             // R1's authentication check. It reads the pair here rather than through
             // the session store, so the socket stays below the session in the DI
