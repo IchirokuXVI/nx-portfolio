@@ -31,8 +31,10 @@ import {
 } from '@portfolio/velista/models';
 import {
   APP_RUNTIME,
+  AppHistory,
   appPath,
   BrowserFacade,
+  PageNavigation,
   SHARE_TARGET,
   shareUrl,
   SheetNavigation,
@@ -72,10 +74,17 @@ export const INVITE_PANE = 'invitePane';
  * `sheet/invite`, `sheet/invite/qr` and `sheet/invite/history` are one route with
  * three children that carry nothing but the pane. So the sheet, its store and its
  * panel stay up while the pane changes, and the fall guard lets the panel fall only
- * when the sheet is left. A move between panes **replaces** the entry rather than
- * pushing one: the sheet is one entry above the group page, so Close, Escape and the
- * back button all leave the whole sheet, and the chevron of a pane goes back to the
- * link.
+ * when the sheet is left.
+ *
+ * Each pane is its own address, so opening the code or the history from the link
+ * **pushes** an entry, and back from a pane loads the link again, as back does over
+ * any other sheet: the browser's button, a native back press (through the shell's
+ * `stepBack`) and the chevron alike. The chevron pops only onto the link entry this
+ * document pushed, and otherwise puts the link in place of the pane, so it never
+ * leaves the app.
+ *
+ * Close, Escape and the scrim leave the whole sheet from any pane, past every entry
+ * the sheet pushed, so no later back press opens it again (see {@link close}).
  *
  * ## A link is ready before the press
  *
@@ -112,6 +121,8 @@ export class InviteSheet {
   private readonly _store = inject(InviteLinkStore);
   private readonly _zones = inject(ZoneStore);
   private readonly _sheet = inject(SheetNavigation);
+  private readonly _pages = inject(PageNavigation);
+  private readonly _history = inject(AppHistory);
   private readonly _router = inject(Router);
   private readonly _route = inject(ActivatedRoute);
   private readonly _browser = inject(BrowserFacade);
@@ -174,6 +185,24 @@ export class InviteSheet {
    */
   readonly historyOpenId = signal<string | null>(null);
   readonly historyEndedOpen = signal(false);
+
+  /**
+   * The lowest `AppHistory` depth this sheet has stood on: the entry it opened with.
+   * Null until the navigation that drew it has ended. Close walks back below it.
+   */
+  private _sheetDepth: number | null = null;
+
+  /**
+   * The depth the link pane stood on when it last showed, or null when it has not
+   * shown in this sheet. The chevron pops only when the entry below is this one.
+   */
+  private _linkDepth: number | null = null;
+
+  /**
+   * Set while Close walks back down to the sheet's first entry on the floor, so the
+   * sheet is left from there once the walk has landed (see {@link close}).
+   */
+  private _leaveOnArrival = false;
 
   /**
    * The address to hand somebody: `{origin}{mount}/join/{token}`, with no locale, so
@@ -239,11 +268,19 @@ export class InviteSheet {
 
     // The pane follows the address. The sheet itself is not rebuilt by a move between
     // its panes, so it listens for the navigation rather than reading once.
+    // It also notes where the sheet and its link pane stand in the history, which
+    // `AppHistory` has already counted by the time this runs: it subscribed first.
     const navigations = this._router.events.subscribe((event) => {
       if (event instanceof NavigationEnd) {
-        this.pane.set(paneOf(this._route.snapshot));
+        this._arrived(paneOf(this._route.snapshot));
       }
     });
+    // Drawn after its navigation ended, as on a cold arrival, where the group page
+    // and its outlet are made in the same pass: that end was never heard, and the
+    // entry it counted is the one on screen.
+    if (this._router.getCurrentNavigation() === null) {
+      this._note(this.pane());
+    }
     inject(DestroyRef).onDestroy(() => navigations.unsubscribe());
 
     // What each pane needs, asked for when it shows. A link revoked from the history
@@ -284,9 +321,20 @@ export class InviteSheet {
     this._toPane('qr');
   }
 
-  /** The chevron of the code and of the history: back to the link, in place. */
+  /**
+   * The chevron of the code and of the history, and a native back press there: back
+   * to the link. A pop when the entry below is the link this document pushed or
+   * loaded on, which is what the browser's back button does from the same place.
+   * Otherwise the pane was reached by its own address (a shared link, a reload), and
+   * the link takes its entry, so the chevron never leaves the app.
+   */
   backToLink(): void {
-    this._toPane('link');
+    const link = this._linkDepth;
+    if (link !== null && this._history.depth() === link + 1) {
+      void this._pages.backTo(link, this._paneUrl('link'));
+      return;
+    }
+    void this._sheet.leaveTo(this._paneUrl('link'));
   }
 
   toggleOptions(): void {
@@ -402,22 +450,72 @@ export class InviteSheet {
     this.revokeErrorKey.set('invite.revoke.failed');
   }
 
-  /** Close, Escape, the scrim and the back button: the whole sheet goes. */
+  /**
+   * Close, Escape and the scrim: the whole sheet goes, from any pane.
+   *
+   * On the entry the sheet opened with, that is `SheetNavigation.dismiss`, as for any
+   * sheet. On a pane pushed above it, the walk goes past every entry of the sheet in
+   * one jump to the entry below, so none of them is left for a later back press to
+   * open again. When the sheet opened on the floor there is nothing of ours below to
+   * jump to: the walk lands on the sheet's first entry, and the arrival then leaves
+   * from there as `dismiss` does on the floor, putting the group page in its place.
+   */
   close(): void {
-    void this._sheet.dismiss(this._groupUrl());
+    const first = this._sheetDepth;
+    const above = first === null ? 0 : this._history.depth() - first;
+    if (first === null || above <= 0) {
+      void this._sheet.dismiss(this._groupUrl());
+      return;
+    }
+    if (first >= 0) {
+      void this._pages.backTo(first - 1, this._groupUrl());
+      return;
+    }
+    this._leaveOnArrival = true;
+    void this._pages.backTo(first, this._groupUrl());
   }
 
-  private _toPane(pane: InvitePane): void {
+  /** A navigation inside the sheet ended on `pane`. */
+  private _arrived(pane: InvitePane): void {
+    const depth = this._note(pane);
+    if (pane !== 'history') {
+      // A back press from the revoke confirm leaves the history, and the confirm
+      // with it: it asks about a row that is no longer on screen.
+      this.revoking.set(null);
+      this.revokeErrorKey.set(null);
+    }
+    this.pane.set(pane);
+
+    if (this._leaveOnArrival && depth <= (this._sheetDepth ?? depth)) {
+      this._leaveOnArrival = false;
+      void this._sheet.dismiss(this._groupUrl());
+    }
+  }
+
+  /** Where the sheet and its link stand, with `pane` on screen. Returns the depth. */
+  private _note(pane: InvitePane): number {
+    const depth = this._history.depth();
+    this._sheetDepth =
+      this._sheetDepth === null ? depth : Math.min(this._sheetDepth, depth);
+    if (pane === 'link') {
+      this._linkDepth = depth;
+    }
+    return depth;
+  }
+
+  /** Open a pane from the link: a push, so back returns to the link. */
+  private _toPane(pane: Exclude<InvitePane, 'link'>): void {
+    void this._router.navigateByUrl(this._paneUrl(pane));
+  }
+
+  private _paneUrl(pane: InvitePane): string {
     const segments = pane === 'link' ? [] : [pane];
-    void this._router.navigateByUrl(
-      appPath(
-        this.locale(),
-        this._basePath,
-        'zones',
-        this.zoneId(),
-        ...sheetSegments('invite', ...segments)
-      ),
-      { replaceUrl: true }
+    return appPath(
+      this.locale(),
+      this._basePath,
+      'zones',
+      this.zoneId(),
+      ...sheetSegments('invite', ...segments)
     );
   }
 

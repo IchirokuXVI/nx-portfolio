@@ -1,12 +1,23 @@
-import { signal } from '@angular/core';
+import { Location } from '@angular/common';
+import { provideLocationMocks } from '@angular/common/testing';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  provideEnvironmentInitializer,
+  signal,
+} from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import {
   ActivatedRoute,
   convertToParamMap,
   NavigationEnd,
+  provideRouter,
   Router,
+  RouterOutlet,
   type Event as RouterEvent,
 } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import {
   RokuLocaleStore,
   RokuTranslatorTestingModule,
@@ -27,6 +38,8 @@ import {
 } from '@portfolio/velista/models';
 import {
   APP_RUNTIME,
+  AppHistory,
+  BackStack,
   provideFakeBrowserFacade,
   provideVelistaTesting,
   SHARE_TARGET,
@@ -37,7 +50,7 @@ import {
 import { drawQr, loadQrEncoder } from '@portfolio/velista/ui';
 import qrcode from 'qrcode-generator';
 import { of, Subject } from 'rxjs';
-import { InviteSheet, type InvitePane } from './invite-sheet';
+import { INVITE_PANE, InviteSheet, type InvitePane } from './invite-sheet';
 
 /**
  * The invite sheet (velista `0215`, section 1). The link and its rules come from the
@@ -117,6 +130,7 @@ async function render(options: Options = {}): Promise<Harness> {
   const router = {
     events: events.asObservable(),
     navigateByUrl: jest.fn().mockResolvedValue(true),
+    getCurrentNavigation: () => null,
   };
   const sheets = {
     dismiss: jest.fn().mockResolvedValue(undefined),
@@ -462,25 +476,23 @@ describe('InviteSheet', () => {
     expect(expanded('lib-invite-history .heading.second')).toBe('false');
   });
 
-  it('moves between panes in place, and closes the whole sheet', async () => {
+  it('pushes each pane it opens, and with no history to pop the chevron puts the link in its place', async () => {
     const harness = await render();
 
     press(harness.host, '.history-action');
     expect(harness.router.navigateByUrl).toHaveBeenLastCalledWith(
-      `/velista/en/zones/${ZONE_ID}/sheet/invite/history`,
-      { replaceUrl: true }
+      `/velista/en/zones/${ZONE_ID}/sheet/invite/history`
     );
     press(harness.host, '.icon-button.edge');
     expect(harness.router.navigateByUrl).toHaveBeenLastCalledWith(
-      `/velista/en/zones/${ZONE_ID}/sheet/invite/qr`,
-      { replaceUrl: true }
+      `/velista/en/zones/${ZONE_ID}/sheet/invite/qr`
     );
 
+    // `AppHistory` is not watching here, so nothing is behind: the fallback.
     await harness.goTo('qr');
     press(harness.host, '.icon-button.back');
-    expect(harness.router.navigateByUrl).toHaveBeenLastCalledWith(
-      `/velista/en/zones/${ZONE_ID}/sheet/invite`,
-      { replaceUrl: true }
+    expect(harness.sheets.leaveTo).toHaveBeenLastCalledWith(
+      `/velista/en/zones/${ZONE_ID}/sheet/invite`
     );
 
     harness.fixture.componentInstance.close();
@@ -508,5 +520,229 @@ describe('InviteSheet', () => {
     expect(harness.sheets.leaveTo).toHaveBeenCalledWith(
       `/velista/en/zones/${ZONE_ID}`
     );
+  });
+});
+
+@Component({
+  selector: 'lib-test-group-page',
+  imports: [RouterOutlet],
+  template: '<p class="group">group</p><router-outlet />',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class TestGroupPage {}
+
+@Component({
+  selector: 'lib-test-home-page',
+  template: '<p class="home">home</p>',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class TestHomePage {}
+
+/**
+ * The sheet under a real router, a location double and a watching `AppHistory`, so
+ * back, the chevron and Close are asserted by where the history ends up.
+ */
+describe('InviteSheet, its history', () => {
+  const HOME = '/velista/en/home';
+  const GROUP = `/velista/en/zones/${ZONE_ID}`;
+  const LINK = `${GROUP}/sheet/invite`;
+  const QR = `${LINK}/qr`;
+  const HISTORY = `${LINK}/history`;
+
+  /**
+   * Every URL in `path`, navigated to in order. The first is the entry the document
+   * loaded on; each next one is a push, as a press in the app makes.
+   */
+  async function routed(...path: string[]) {
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [RokuTranslatorTestingModule.forTesting()],
+      providers: [
+        provideRouter([
+          {
+            path: 'velista/en/zones/:zoneId',
+            component: TestGroupPage,
+            children: [
+              { path: '', children: [] },
+              {
+                path: 'sheet/invite',
+                component: InviteSheet,
+                children: [
+                  { path: '', data: { [INVITE_PANE]: 'link' }, children: [] },
+                  { path: 'qr', data: { [INVITE_PANE]: 'qr' }, children: [] },
+                  {
+                    path: 'history',
+                    data: { [INVITE_PANE]: 'history' },
+                    children: [],
+                  },
+                ],
+              },
+            ],
+          },
+          { path: 'velista/en/home', component: TestHomePage },
+        ]),
+        provideLocationMocks(),
+        provideVelistaTesting({ basePath: '/velista' }),
+        provideFakeBrowserFacade(undefined, {
+          location: { origin: 'https://ichirokuxvi.com' },
+        } as never),
+        provideEnvironmentInitializer(() => inject(AppHistory).watch()),
+        provideFakeZoneStore(fakeZoneStore({ zones: [zone()] })),
+        { provide: INVITE_LINK_SERVICE, useValue: new InviteLinkMemory() },
+        { provide: REALTIME_CLIENT, useValue: new RealtimeMemory() },
+        {
+          provide: SHARE_TARGET,
+          useValue: {
+            canShare: () => true,
+            share: () => Promise.resolve('shared'),
+          },
+        },
+        { provide: RokuLocaleStore, useValue: { locale: signal('en') } },
+        { provide: APP_STANDALONE_ORIGIN, useValue: '' },
+        { provide: APP_RUNTIME, useValue: 'web' },
+      ],
+    }).compileComponents();
+
+    const harness = await RouterTestingHarness.create();
+    TestBed.inject(Router).setUpLocationChangeListener();
+    for (const url of path) {
+      await harness.navigateByUrl(url);
+    }
+    await settle(harness);
+
+    return {
+      harness,
+      host: harness.fixture.nativeElement as HTMLElement,
+      location: TestBed.inject(Location),
+      history: TestBed.inject(AppHistory),
+    };
+  }
+
+  async function settle(harness: RouterTestingHarness): Promise<void> {
+    for (let i = 0; i < 3; i++) {
+      await new Promise<void>((resolve) => setTimeout(resolve));
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+    }
+  }
+
+  const title = (host: HTMLElement) =>
+    host.querySelector('lib-invite-sheet h2')?.textContent ?? '';
+
+  describe.each([
+    ['the code', '.icon-button.edge', QR, 'invite.qr.title'],
+    ['the history', '.history-action', HISTORY, 'invite.history.title'],
+  ])('%s, opened from the link', (_name, opener, paneUrl, paneTitle) => {
+    async function onPane() {
+      const routedSheet = await routed(HOME, GROUP, LINK);
+      press(routedSheet.host, opener);
+      await settle(routedSheet.harness);
+      expect(routedSheet.location.path()).toBe(paneUrl);
+      expect(title(routedSheet.host)).toContain(paneTitle);
+      return routedSheet;
+    }
+
+    it('is a new entry: the browser’s back button returns to the link, and the next one leaves the sheet', async () => {
+      const { harness, host, location } = await onPane();
+
+      location.back();
+      await settle(harness);
+      expect(location.path()).toBe(LINK);
+      expect(title(host)).toContain('invite.link.title');
+
+      location.back();
+      await settle(harness);
+      expect(location.path()).toBe(GROUP);
+      expect(host.querySelector('lib-invite-sheet')).toBeNull();
+    });
+
+    it('a native back press returns to the link, not off the sheet', async () => {
+      const { harness, host, location, history } = await onPane();
+
+      expect(TestBed.inject(BackStack).handle()).toBe(true);
+      await settle(harness);
+
+      expect(location.path()).toBe(LINK);
+      expect(history.depth()).toBe(1);
+      expect(title(host)).toContain('invite.link.title');
+    });
+
+    it('the chevron pops onto the link', async () => {
+      const { harness, host, location, history } = await onPane();
+
+      press(host, '.icon-button.back');
+      await settle(harness);
+
+      expect(location.path()).toBe(LINK);
+      expect(history.depth()).toBe(1);
+      // Back from the link is the group page, with no pane left in between.
+      location.back();
+      await settle(harness);
+      expect(location.path()).toBe(GROUP);
+    });
+
+    it('Close lands on the group page, and the next back leaves it rather than opening the sheet again', async () => {
+      const { harness, host, location, history } = await onPane();
+
+      press(host, '.footer .quiet');
+      await settle(harness);
+
+      expect(location.path()).toBe(GROUP);
+      expect(history.depth()).toBe(0);
+      expect(host.querySelector('lib-invite-sheet')).toBeNull();
+
+      location.back();
+      await settle(harness);
+      expect(location.path()).toBe(HOME);
+    });
+  });
+
+  it('Close from a pane of a sheet the document loaded on puts the group page on that entry', async () => {
+    const { harness, host, location, history } = await routed(LINK);
+    press(host, '.icon-button.edge');
+    await settle(harness);
+    expect(location.path()).toBe(QR);
+
+    press(host, '.footer .quiet');
+    await settle(harness);
+
+    expect(location.path()).toBe(GROUP);
+    expect(history.depth()).toBe(-1);
+    expect(host.querySelector('lib-invite-sheet')).toBeNull();
+  });
+
+  it.each([
+    ['the code', QR],
+    ['the history', HISTORY],
+  ])(
+    '%s opened by its own address: the chevron puts the link in its place and never pops off the app',
+    async (_name, paneUrl) => {
+      const { harness, host, location, history } = await routed(paneUrl);
+      const pops = jest.spyOn(location, 'historyGo');
+      const backs = jest.spyOn(location, 'back');
+
+      press(host, '.icon-button.back');
+      await settle(harness);
+
+      expect(pops).not.toHaveBeenCalled();
+      expect(backs).not.toHaveBeenCalled();
+      expect(location.path()).toBe(LINK);
+      expect(history.depth()).toBe(-1);
+      expect(title(host)).toContain('invite.link.title');
+    }
+  );
+
+  it('a pane opened by its own address over the group page: the chevron replaces it, and back leaves for the group', async () => {
+    const { harness, host, location, history } = await routed(GROUP, QR);
+
+    press(host, '.icon-button.back');
+    await settle(harness);
+    expect(location.path()).toBe(LINK);
+    expect(history.depth()).toBe(0);
+
+    location.back();
+    await settle(harness);
+    expect(location.path()).toBe(GROUP);
+    expect(host.querySelector('lib-invite-sheet')).toBeNull();
   });
 });
