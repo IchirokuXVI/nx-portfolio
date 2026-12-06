@@ -302,13 +302,22 @@ export function sameDay(a: Date, b: Date): boolean {
   );
 }
 
+/**
+ * An hour, held on one line: "9:26 AM" broke between its two words at 360 wide with
+ * the text larger, because the browser's `Intl` puts a plain space there.
+ */
 function timeOf(at: Date, locale: string): string {
-  return format(at, locale, { timeStyle: 'short' });
+  return unbroken(format(at, locale, { timeStyle: 'short' }));
 }
 
-/** "13 Dec", with no year and no hour, as a history row says it. */
+/** "13 Dec", with no year and no hour, as a history row says it, on one line. */
 function shortDateOf(at: Date, locale: string): string {
-  return format(at, locale, { day: 'numeric', month: 'short' });
+  return unbroken(format(at, locale, { day: 'numeric', month: 'short' }));
+}
+
+/** Every space of one short value made a no-break space. */
+function unbroken(text: string): string {
+  return text.replace(/ /g, ' ');
 }
 
 /** A day, with the year only when it is not this year. */

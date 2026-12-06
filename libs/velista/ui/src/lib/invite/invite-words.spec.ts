@@ -117,7 +117,8 @@ describe('the words of the invite sheet', () => {
 
       expect(endWords(link(), 'en', NOW)).toEqual({
         key: 'invite.history.until',
-        args: { date: 'Dec 13' },
+        // A no-break space: a short date never breaks across two lines.
+        args: { date: 'Dec 13' },
         working: true,
       });
       expect(endWords(link({ expiresAt: null }), 'en', NOW)).toEqual({
@@ -135,7 +136,7 @@ describe('the words of the invite sheet', () => {
         )
       ).toEqual({
         key: 'invite.history.ended',
-        args: { date: 'Dec 1' },
+        args: { date: 'Dec 1' },
         working: false,
       });
       expect(endWords(link({ state: 'REVOKED' }), 'en', NOW).key).toBe(
