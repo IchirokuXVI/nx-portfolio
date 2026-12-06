@@ -16,6 +16,7 @@ import {
   provideFakeOperatorSettingsStore,
   provideFakeSessionStore,
   provideFakeZoneStore,
+  SessionStore,
   TokenStore,
   type FakeIdentity,
   type FakeOperatorSettingsStore,
@@ -59,6 +60,8 @@ interface Options {
   /** What this tab's `sessionStorage` holds before the page loads. */
   readonly session?: Map<string, string>;
   readonly google?: { start: jest.Mock };
+  /** A session store of the spec's own, in place of the fixed identity. */
+  readonly sessionStore?: object;
   /** Write a sentence's arguments out beside its key, to see the names. */
   readonly echo?: boolean;
 }
@@ -136,9 +139,11 @@ async function render(options: Options = {}): Promise<Rendered> {
       // Listed after the testing module's own, which is what makes it win.
       ...(options.echo === true ? [ECHOING_TRANSLATOR] : []),
       // Anonymous by default: the page is reached from somebody else's message.
-      provideFakeSessionStore(options.identity ?? 'anonymous', {
-        username: 'Pablo',
-      }),
+      options.sessionStore === undefined
+        ? provideFakeSessionStore(options.identity ?? 'anonymous', {
+            username: 'Pablo',
+          })
+        : { provide: SessionStore, useValue: options.sessionStore },
       { provide: Router, useValue: router },
       { provide: TokenStore, useValue: tokens },
       { provide: RokuLocaleStore, useValue: { locale: signal('en') } },
@@ -299,6 +304,26 @@ describe('JoinLinkPage', () => {
 
       expect(store.previews).toEqual([TOKEN, TOKEN]);
       expect(text(fixture)).toContain('entry.joinLink.title');
+    });
+
+    it('says too many tries, not offline, after a 429, and keeps the retry', async () => {
+      const { fixture } = await render({
+        preview: () =>
+          Promise.reject(
+            new GatewayError({
+              code: 'rate_limited',
+              status: 429,
+              correlationId: 'ref',
+            })
+          ),
+      });
+
+      expect(text(fixture)).toContain('entry.joinLink.unreachableTitle');
+      expect(text(fixture)).toContain('entry.error.tooMany');
+      expect(text(fixture)).not.toContain('entry.joinLink.unreachableBody');
+      expect(query(fixture, '.primary')?.textContent).toContain(
+        'entry.joinLink.retry'
+      );
     });
   });
 
@@ -473,7 +498,57 @@ describe('JoinLinkPage', () => {
 
       expect(google.start).toHaveBeenCalledWith({
         acceptedTermsVersion: MEMORY_OPERATOR_SETTINGS.terms.version,
+        fromJoinLink: true,
       });
+    });
+
+    it('joins once with no second press when the Android picker signs in here', async () => {
+      // The picker signs in inside this document and asks the router for this very
+      // page, which the router ignores: the page has to load again by itself.
+      const signedIn = signal(false);
+      const sessionStore = {
+        identity: () =>
+          signedIn()
+            ? { kind: 'REGISTERED', userId: 'u1', username: 'Pablo' }
+            : { kind: 'anonymous' },
+        username: () => (signedIn() ? 'Pablo' : null),
+        isAuthenticated: signedIn,
+        isGuest: () => false,
+        userId: () => (signedIn() ? 'u1' : null),
+      };
+      const google = {
+        start: jest.fn(() => {
+          signedIn.set(true);
+          return Promise.resolve('leaving');
+        }),
+      };
+      const { fixture, store, router, session } = await render({
+        sessionStore,
+        google,
+      });
+
+      await press(fixture, '.google');
+
+      expect(google.start).toHaveBeenCalledTimes(1);
+      expect(store.previews).toEqual([TOKEN, TOKEN]);
+      expect(store.mutations).toEqual([
+        { method: 'joinZone', inviteToken: TOKEN },
+      ]);
+      expect(session.has(StorageKeys.joinIntent)).toBe(false);
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        '/velista/en/zones/zone-casa'
+      );
+    });
+
+    it('does not load again when the web flow leaves the document', async () => {
+      const { fixture, store, session } = await render();
+
+      await press(fixture, '.google');
+
+      expect(store.previews).toEqual([TOKEN]);
+      expect(store.mutations).toEqual([]);
+      // Kept for the callback page, which lands back here.
+      expect(session.has(StorageKeys.joinIntent)).toBe(true);
     });
 
     it('sets returnUrl to this page for the email sign in, the token in its path only', async () => {
@@ -530,13 +605,39 @@ describe('JoinLinkPage', () => {
       expect(store.mutations).toEqual([]);
     });
 
-    it('never joins on load with no session, record or not', async () => {
+    it('never joins on load with no session, and spends the record', async () => {
+      // A press somebody abandoned: no later sign in may join through it.
       const session = intentFor(TOKEN);
       const { store } = await render({ session });
 
       expect(store.mutations).toEqual([]);
-      // Kept for the sign in it is waiting for.
-      expect(session.has(StorageKeys.joinIntent)).toBe(true);
+      expect(session.has(StorageKeys.joinIntent)).toBe(false);
+    });
+
+    it('spends the record on a dead link too', async () => {
+      const session = intentFor(TOKEN);
+      await render({
+        identity: 'REGISTERED',
+        session,
+        preview: () => Promise.reject(notFound()),
+      });
+
+      expect(session.has(StorageKeys.joinIntent)).toBe(false);
+    });
+
+    it('forgets a press on Not now', async () => {
+      const { fixture, router, session } = await render({
+        identity: 'REGISTERED',
+      });
+      session.set(
+        StorageKeys.joinIntent,
+        JSON.stringify({ token: TOKEN, at: Date.now() })
+      );
+
+      await press(fixture, '.quiet');
+
+      expect(router.navigateByUrl).toHaveBeenCalledWith('/velista/en/home');
+      expect(session.has(StorageKeys.joinIntent)).toBe(false);
     });
 
     it('does not join a member on load, and spends the record', async () => {
@@ -592,6 +693,26 @@ describe('JoinLinkPage', () => {
       await press(fixture, '.primary');
 
       expect(text(fixture)).toContain('entry.joinLink.deadTitle');
+    });
+
+    it('shows the terms refusal of a 400, not the dead link', async () => {
+      const { fixture } = await render({
+        respond: () => ({
+          state: 'failed',
+          error: new GatewayError({
+            code: 'terms_acceptance_missing',
+            status: 400,
+            correlationId: 'ref',
+          }),
+        }),
+      });
+
+      await press(fixture, '.more');
+      await press(fixture, '.ways .secondary');
+
+      expect(text(fixture)).not.toContain('entry.joinLink.deadTitle');
+      expect(text(fixture)).toContain('entry.joinLink.title');
+      expect(text(fixture)).toContain('legal.accept.missing');
     });
 
     it('covers the page when the guest account is gone', async () => {

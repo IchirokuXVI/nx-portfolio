@@ -20,7 +20,7 @@
             <lib-alert-icon class="mark-glyph" />
           </span>
           <h1 class="title">{{ 'entry.joinLink.unreachableTitle' | rokuT }}</h1>
-          <p class="body">{{ 'entry.joinLink.unreachableBody' | rokuT }}</p>
+          <p class="body">{{ unreachableBody() | rokuT }}</p>
           <div class="actions">
             <button (click)="retry()" class="primary" type="button">
               {{ 'entry.joinLink.retry' | rokuT }}

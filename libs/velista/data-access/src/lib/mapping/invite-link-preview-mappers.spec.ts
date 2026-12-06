@@ -68,5 +68,12 @@ describe('toJoinWaitReason', () => {
 
   it('never sends somebody who waits to a group page over a missing reason', () => {
     expect(toJoinWaitReason(undefined, 'PENDING')).toBe('LINK');
+    expect(toJoinWaitReason(null, 'PENDING')).toBe('LINK');
+  });
+
+  it('never sends somebody who is in home over a reason beside APPROVED', () => {
+    expect(toJoinWaitReason('BOARDED', 'APPROVED')).toBeNull();
+    expect(toJoinWaitReason('LINK', 'APPROVED')).toBeNull();
+    expect(toJoinWaitReason('KICKED', 'APPROVED')).toBeNull();
   });
 });

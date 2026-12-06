@@ -44,17 +44,17 @@ export function toInviteLinkPreview(raw: unknown): InviteLinkPreview | null {
  * The `waitReason` of a join through a link (backend `0288`, target 4): null when the
  * person is in, else why they wait.
  *
- * The status the same answer carries is the floor. A membership that is not
- * `APPROVED` waits whatever the reason field says, so a missing or unknown reason
- * beside it reads as the plain wait, and nobody is sent to a group page they cannot
- * open.
+ * The status the same answer carries decides. An `APPROVED` membership is in,
+ * whatever the reason field says, so nobody who is in is sent home. A membership that
+ * is not `APPROVED` waits, so a missing or unknown reason beside it reads as the plain
+ * wait, and nobody is sent to a group page they cannot open.
  */
 export function toJoinWaitReason(
   raw: unknown,
   status: MembershipStatus
 ): JoinWaitReason | null {
-  if (raw === null || raw === undefined) {
-    return status === 'APPROVED' ? null : JOIN_WAIT_REASON_FALLBACK;
+  if (status === 'APPROVED') {
+    return null;
   }
 
   return oneOf(raw, JOIN_WAIT_REASONS, JOIN_WAIT_REASON_FALLBACK);

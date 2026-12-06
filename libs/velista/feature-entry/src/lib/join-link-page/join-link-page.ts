@@ -54,7 +54,7 @@ import { entryTerms, isTermsSentence } from '../entry-terms';
  */
 type LinkState =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'unreachable' }
+  | { readonly kind: 'unreachable'; readonly bodyKey: string }
   | { readonly kind: 'dead' }
   | { readonly kind: 'ready'; readonly preview: InviteLinkPreview }
   | {
@@ -189,6 +189,14 @@ export class JoinLinkPage {
     }
   });
 
+  /** The sentence under "We could not check the link": offline, or too many tries. */
+  readonly unreachableBody = computed(() => {
+    const state = this._state();
+    return state.kind === 'unreachable'
+      ? state.bodyKey
+      : 'entry.joinLink.unreachableBody';
+  });
+
   /** Why the person waits, on the page a press left them on (frames 16 and 17). */
   readonly waitReason = computed(() => {
     const state = this._state();
@@ -281,15 +289,26 @@ export class JoinLinkPage {
     this.googleStarting.set(true);
     this.errorKey.set(null);
     this._intent.record(this._token);
+    const signedInBefore = this.signedIn();
 
     try {
       const outcome = await this._google.start({
         acceptedTermsVersion: this._terms.version(),
+        fromJoinLink: true,
       });
       // The system sheet closed in the Android app (velista `0177`): nothing to say.
       if (outcome === 'cancelled') {
         this.googleStarting.set(false);
         this._intent.clear();
+        return;
+      }
+
+      // The Android picker signed in inside this document and asked the router for
+      // this very page, which the router ignores. Load again here, with the session:
+      // that spends the record and joins, as a return from the web flow does.
+      if (!signedInBefore && this.signedIn()) {
+        this.googleStarting.set(false);
+        await this._load();
       }
     } catch (error) {
       this.googleStarting.set(false);
@@ -326,8 +345,12 @@ export class JoinLinkPage {
     );
   }
 
-  /** Not now, and every "Go to Velista": home with a session, the front door without. */
+  /**
+   * Not now, and every "Go to Velista": home with a session, the front door without.
+   * Forgets any press on Google or email, so it cannot join later.
+   */
   goHome(): void {
+    this._intent.clear();
     void this._router.navigateByUrl(
       this.signedIn()
         ? appPath(this._locale(), this._basePath, 'home')
@@ -341,6 +364,11 @@ export class JoinLinkPage {
   }
 
   private async _load(): Promise<void> {
+    // Every load spends the record first, with a session or without, whatever it
+    // says, so a press somebody abandoned never joins later. Only a fresh one for this
+    // token, with a session, joins, and only somebody the join can take.
+    const pressed = this._intent.consume(this._token) && this.signedIn();
+
     if (this._token === '') {
       this._state.set({ kind: 'dead' });
       return;
@@ -353,20 +381,17 @@ export class JoinLinkPage {
       preview = await this._zones.previewInviteLink(this._token);
     } catch (error) {
       this._state.set(
-        isDeadLink(error) ? { kind: 'dead' } : { kind: 'unreachable' }
+        isDeadLink(error)
+          ? { kind: 'dead' }
+          : { kind: 'unreachable', bodyKey: unreachableBodyKey(error) }
       );
       return;
     }
 
     this._state.set({ kind: 'ready', preview });
 
-    // Back from signing in: the record is spent first, whatever it says, and only a
-    // fresh one for this token joins, and only for somebody the join can take.
-    if (this.signedIn()) {
-      const pressed = this._intent.consume(this._token);
-      if (pressed && this.view() === 'invite') {
-        await this.join();
-      }
+    if (pressed && this.view() === 'invite') {
+      await this.join();
     }
   }
 
@@ -437,12 +462,17 @@ export class JoinLinkPage {
 
 /**
  * A link that ended, was revoked, is used up or never existed: backend `0288` answers
- * all four with one 404, and an old link's eight character code is one of them. A 400
- * is a token the gateway would not even look up, which is as dead.
+ * all four with one 404, and an old link's eight character code is one of them. Only
+ * a 404: a 400 on the join is a refusal with its own sentence (the terms, say).
  */
 function isDeadLink(error: unknown): boolean {
-  return (
-    error instanceof GatewayError &&
-    (error.status === 404 || error.status === 400)
-  );
+  return error instanceof GatewayError && error.status === 404;
+}
+
+/** Too many tries is not being offline: say which, and keep the retry either way. */
+function unreachableBodyKey(error: unknown): string {
+  return error instanceof GatewayError &&
+    (error.status === 429 || error.code === 'rate_limited')
+    ? 'entry.error.tooMany'
+    : 'entry.joinLink.unreachableBody';
 }

@@ -215,10 +215,20 @@ export class GoogleSignIn {
    * In the Android app the same press takes the native path instead (see the class
    * comment). It answers `cancelled` when the person closed the system sheet, so the
    * page lets go of its busy state and says nothing, and `leaving` everywhere else.
+   *
+   * `fromJoinLink` is true only on the page an invite link opens, which recorded its
+   * join just before (velista `0216`). A start from anywhere else forgets any such
+   * record, so a press somebody abandoned there never lands a later sign in on that
+   * page and joins.
    */
   async start(options: {
     readonly acceptedTermsVersion: string | null;
+    readonly fromJoinLink?: boolean;
   }): Promise<GoogleStartOutcome> {
+    if (options.fromJoinLink !== true) {
+      this._joinIntent.clear();
+    }
+
     if (this._credential !== null) {
       return this._startNative(this._credential, options.acceptedTermsVersion);
     }
