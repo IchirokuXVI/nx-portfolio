@@ -197,6 +197,15 @@ export const StorageKeys = {
    * this screen and this person's eyes, not a fact about one trip. Not on the server.
    */
   listRows: `list-rows:${APP_KEY}`,
+  /**
+   * The invite link a person pressed Google or "Sign in with email" on, and when
+   * (velista `0216`), as `{ token, at }`.
+   *
+   * In `sessionStorage`, so it dies with the tab. It is the only thing that lets the
+   * page join on load: a session plus a record that names the page's token and is
+   * less than 30 minutes old. The page removes it before it joins, so it joins once.
+   */
+  joinIntent: `join-intent:${APP_KEY}`,
 } as const;
 
 export type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];

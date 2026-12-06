@@ -65,10 +65,9 @@ export function entryErrorKey(
     return error.code === 'conflict' ? 'entry.error.createClash' : GENERIC;
   }
 
+  // A 404 on a join is a dead link, which the link page draws as its own state before
+  // it asks for a sentence (velista `0216`), so it falls to the generic one here.
   switch (error.code) {
-    case 'not_found':
-      // No ACTIVE zone has that code.
-      return 'entry.error.noSuchZone';
     case 'conflict':
       // Already APPROVED here, or already PENDING. One message, because the person
       // cannot act differently on the two.

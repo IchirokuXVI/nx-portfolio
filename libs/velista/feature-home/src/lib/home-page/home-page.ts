@@ -589,19 +589,13 @@ export class HomePage {
   }
 
   /**
-   * The two ways in, as sibling routes of this page (plan 0008, rule E1).
+   * Making a group, as a sibling route of this page (plan 0008, rule E1).
    *
    * `relativeTo` this route, so the URL becomes `home/zones/new` without the locale
    * segment or the app's mount being written down here (extraction contract, item 5).
    */
   createZone(): void {
     void this._router.navigate(sheetSegments('zones', 'new'), {
-      relativeTo: this._route,
-    });
-  }
-
-  joinZone(): void {
-    void this._router.navigate(sheetSegments('zones', 'join'), {
       relativeTo: this._route,
     });
   }

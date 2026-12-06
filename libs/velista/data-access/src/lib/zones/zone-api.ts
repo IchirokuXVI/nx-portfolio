@@ -1,6 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type {
+  InviteLinkPreview,
   MyZone,
   MyZoneOrder,
   Page,
@@ -14,6 +15,10 @@ import { operation } from '../auth/http-context';
 import { TokenStore } from '../auth/token-store';
 import { refuseUnprovenSession } from '../auth/unproven-session';
 import { GatewayError } from '../errors';
+import {
+  toInviteLinkPreview,
+  toJoinWaitReason,
+} from '../mapping/invite-link-preview-mappers';
 import {
   toDeletedId,
   toMembership,
@@ -155,11 +160,14 @@ export class ZoneApi implements ZoneServiceI {
   }
 
   /**
-   * `POST /v1/zones/join`. Same handshake, the same rule D3 gate, the same net, and the
-   * version of the terms on the anonymous branch only, as on {@link createZone}.
+   * `POST /v1/zones/join` with the token of an invite link (backend `0288`). Same
+   * handshake, the same rule D3 gate, the same net, and the version of the terms on
+   * the anonymous branch only, as on {@link createZone}.
+   *
+   * The token goes in the body and nowhere else: never in a query, never in a log.
    */
   async joinZone(
-    joinCode: string,
+    inviteToken: string,
     username?: string,
     acceptedTermsVersion?: string | null
   ): Promise<ZoneJoinResult> {
@@ -177,7 +185,7 @@ export class ZoneApi implements ZoneServiceI {
         this._http.post<unknown>(
           this._urls.gateway('/v1/zones/join'),
           {
-            joinCode,
+            inviteToken,
             ...(username === undefined ? {} : { username }),
             ...(authorized.state === 'anonymous'
               ? { ...withTermsVersion(acceptedTermsVersion), anonymous: true }
@@ -195,12 +203,38 @@ export class ZoneApi implements ZoneServiceI {
 
     this._persistMintedTokens(body);
 
-    const membership = toMembership(isRecord(body) ? body['data'] : null);
+    const data = isRecord(body) ? body['data'] : null;
+    const membership = toMembership(data);
     if (membership === null) {
       throw new Error('zones.join returned an unusable membership');
     }
 
-    return { state: 'joined', membership };
+    return {
+      state: 'joined',
+      membership,
+      waitReason: toJoinWaitReason(
+        isRecord(data) ? data['waitReason'] : null,
+        membership.status
+      ),
+    };
+  }
+
+  /**
+   * `GET /v1/invite-links/:token`. The interceptor sends the bearer when there is a
+   * session, so the answer says where the caller stands; with none it goes bare and
+   * `viewer` is null.
+   */
+  async previewInviteLink(inviteToken: string): Promise<InviteLinkPreview> {
+    const body = await firstValueFrom(
+      this._http.get<unknown>(
+        this._urls.gateway(
+          `/v1/invite-links/${encodeURIComponent(inviteToken)}`
+        ),
+        { context: operation('zones.previewInviteLink') }
+      )
+    );
+
+    return required(toInviteLinkPreview(body), 'zones.previewInviteLink');
   }
 
   /** `GET /v1/zones/:id`. The group page's header, counts and list previews. */

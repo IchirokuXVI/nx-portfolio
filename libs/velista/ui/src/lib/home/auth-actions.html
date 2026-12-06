@@ -1,6 +1,6 @@
 <div class="actions">
   <!--
-    `aria-disabled` and never `disabled`, on all four (plan 0071 D5). A disabled button
+    `aria-disabled` and never `disabled`, on all three (plan 0071 D5). A disabled button
     swallows its own click, so the sentence below could never be triggered by the
     control the user actually pressed.
   -->
@@ -13,17 +13,6 @@
   >
     <lib-plus-icon class="glyph" />
     {{ 'home.action.createZone' | rokuT }}
-  </button>
-
-  <button
-    (click)="act('joinZone')"
-    [attr.aria-disabled]="held() ? 'true' : null"
-    [class.held]="held()"
-    class="button secondary"
-    type="button"
-  >
-    <lib-join-code-icon class="glyph" />
-    {{ 'home.action.joinCode' | rokuT }}
   </button>
 
   <p class="explainer">{{ 'home.zoneExplainer' | rokuT }}</p>

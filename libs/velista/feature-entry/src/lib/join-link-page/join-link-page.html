@@ -6,126 +6,360 @@
          never seen the product and the first thing they should learn is its name. -->
     <header class="head"><lib-brand-wordmark /></header>
 
-    <main class="content">
-      <span aria-hidden="true" class="mark">
-        <lib-member-add-icon class="mark-glyph" />
-      </span>
-
-      <h1 class="title">{{ 'entry.joinLink.title' | rokuT }}</h1>
-      <p class="body">{{ 'entry.joinLink.body' | rokuT }}</p>
-
-      @if (usable) {
-        <section class="code-card">
-          <h2 class="code-label">{{ 'entry.joinLink.codeLabel' | rokuT }}</h2>
-          <p class="code">{{ code }}</p>
-        </section>
-      }
-
-      @if (errorKey(); as key) {
-        <!-- Under the card rather than under a field, because there is no field.
-             The message set is the join sheet's, unchanged. -->
-        <p class="error" role="alert">
-          <lib-alert-icon aria-hidden="true" class="glyph" />
-          <!-- A refusal about the terms links them (velista 0173). -->
-          <span>
-            <lib-linked-text [href]="termsUrl()" [text]="key | rokuT" />
-          </span>
-        </p>
-      }
-
-      @if (usable && mintingAccount()) {
-        @if (termsUrl(); as terms) {
-          <!--
-            What the press makes, before it is pressed (velista 0173, target 5): an
-            account on this phone, and the terms accepted. Above the buttons, read on
-            the way to them. It replaces the account note that stood at the foot.
-          -->
-          <p class="terms-notice" id="join-link-notice">
-            <lib-info-icon aria-hidden="true" class="glyph" />
-            <span>
-              <lib-linked-text
-                [href]="terms"
-                [text]="'legal.accept.joinNotice' | rokuT"
-              />
-            </span>
+    <main [attr.aria-busy]="view() === 'loading'" class="content">
+      @switch (view()) {
+        @case ('loading') {
+          <p class="checking" role="status">
+            <lib-spinner-icon aria-hidden="true" class="glyph" />
+            {{ 'entry.joinLink.checking' | rokuT }}
           </p>
         }
-      }
 
-      @if (usable) {
-        @if (canInstall()) {
-          <!--
-            One press does both (plan 0033 D6). This is the single best moment to ask:
-            somebody is arriving at the product for the first time, from a message in
-            another app, and they are about to want it again tomorrow.
-          -->
-          <button
-            (click)="installAndJoin()"
-            [attr.aria-busy]="submitting()"
-            [disabled]="!canSubmit()"
-            class="primary"
-            type="button"
-          >
-            @if (submitting()) {
-              <lib-spinner-icon class="glyph" />
-              {{ 'entry.joinZone.submitting' | rokuT }}
-            } @else {
-              {{ 'entry.joinLink.installAndJoin' | rokuT }}
-            }
-          </button>
-
-          <!--
-            A real button and a full alternative, not a quiet link. It is not a lesser
-            choice: somebody on a shared or a work phone should not have to decline
-            something in order to accept the thing they came for.
-          -->
-          <button
-            (click)="submit()"
-            [disabled]="!canSubmit()"
-            class="alternative"
-            type="button"
-          >
-            {{ 'entry.joinLink.joinOnly' | rokuT }}
-          </button>
-
-          <p class="install-note">{{ 'entry.joinLink.installNote' | rokuT }}</p>
-        } @else {
-          <button
-            (click)="submit()"
-            [attr.aria-busy]="submitting()"
-            [disabled]="!canSubmit()"
-            class="primary"
-            type="button"
-          >
-            @if (submitting()) {
-              <lib-spinner-icon class="glyph" />
-              {{ 'entry.joinZone.submitting' | rokuT }}
-            } @else {
-              {{ 'entry.joinZone.submit' | rokuT }}
-            }
-          </button>
+        @case ('unreachable') {
+          <span aria-hidden="true" class="mark">
+            <lib-alert-icon class="mark-glyph" />
+          </span>
+          <h1 class="title">{{ 'entry.joinLink.unreachableTitle' | rokuT }}</h1>
+          <p class="body">{{ 'entry.joinLink.unreachableBody' | rokuT }}</p>
+          <div class="actions">
+            <button (click)="retry()" class="primary" type="button">
+              {{ 'entry.joinLink.retry' | rokuT }}
+            </button>
+          </div>
         }
-      }
 
-      <button (click)="decline()" class="decline" type="button">
-        {{ 'entry.joinLink.decline' | rokuT }}
-      </button>
+        @case ('dead') {
+          <!-- Frame 18. One page for every dead link, an old link's code included. -->
+          <span aria-hidden="true" class="mark">
+            <lib-member-add-icon class="mark-glyph" />
+          </span>
+          <h1 class="title">{{ 'entry.joinLink.deadTitle' | rokuT }}</h1>
+          <p class="body">{{ 'entry.joinLink.deadBody' | rokuT }}</p>
+          <div class="actions">
+            <button (click)="goHome()" class="secondary" type="button">
+              {{ 'entry.joinLink.goHome' | rokuT }}
+            </button>
+          </div>
+        }
 
-      @if (mintingAccount() && termsUrl() === null) {
-        <!-- No terms published: the account is still told about, as before. -->
-        <p class="notice">
-          <lib-info-icon aria-hidden="true" class="glyph" />
-          {{ 'entry.joinLink.guestNotice' | rokuT }}
-        </p>
+        @case ('member') {
+          @if (preview(); as link) {
+            <span aria-hidden="true" class="mark">
+              <lib-member-add-icon class="mark-glyph" />
+            </span>
+            <h1 class="title">
+              {{
+                'entry.joinLink.memberTitle' | rokuT: { group: link.zoneName }
+              }}
+            </h1>
+            <div class="actions">
+              <button (click)="openGroup()" class="primary" type="button">
+                {{ 'entry.joinLink.open' | rokuT: { group: link.zoneName } }}
+              </button>
+            </div>
+          }
+        }
+
+        @case ('waiting') {
+          @if (preview(); as link) {
+            <span aria-hidden="true" class="mark">
+              <lib-member-add-icon class="mark-glyph" />
+            </span>
+            <h1 class="title">
+              {{
+                'entry.joinLink.waitingTitle' | rokuT: { group: link.zoneName }
+              }}
+            </h1>
+            <p class="body">{{ 'entry.joinLink.waitingBody' | rokuT }}</p>
+            <div class="actions">
+              <button (click)="goHome()" class="secondary" type="button">
+                {{ 'entry.joinLink.goHome' | rokuT }}
+              </button>
+            </div>
+          }
+        }
+
+        @case ('banned') {
+          @if (preview(); as link) {
+            <span aria-hidden="true" class="mark is-bad">
+              <lib-alert-icon class="mark-glyph" />
+            </span>
+            <h1 class="title">
+              {{
+                'entry.joinLink.bannedTitle' | rokuT: { group: link.zoneName }
+              }}
+            </h1>
+            <p class="body">{{ 'entry.joinLink.bannedBody' | rokuT }}</p>
+            <div class="actions">
+              <button (click)="goHome()" class="secondary" type="button">
+                {{ 'entry.joinLink.goHome' | rokuT }}
+              </button>
+            </div>
+          }
+        }
+
+        @case ('waits') {
+          <!-- Frames 16 and 17: removed or rejected before, on a link that lets
+               people straight in. The danger colour is on the mark only. -->
+          @if (preview(); as link) {
+            <span aria-hidden="true" class="mark is-bad">
+              <lib-warning-icon class="mark-glyph" />
+            </span>
+            <h1 class="title">
+              {{
+                'entry.joinLink.waitsTitle' | rokuT: { group: link.zoneName }
+              }}
+            </h1>
+            <p class="body">
+              {{
+                (waitReason() === 'KICKED'
+                  ? 'entry.joinLink.kicked'
+                  : 'entry.joinLink.rejected'
+                ) | rokuT
+              }}
+            </p>
+            <div class="actions">
+              <button (click)="goHome()" class="primary" type="button">
+                {{ 'entry.joinLink.understood' | rokuT }}
+              </button>
+            </div>
+          }
+        }
+
+        @case ('invite') {
+          @if (preview(); as link) {
+            <span aria-hidden="true" class="mark">
+              <lib-member-add-icon class="mark-glyph" />
+            </span>
+            <h1 class="title">
+              {{
+                'entry.joinLink.title'
+                  | rokuT: { name: link.invitedBy, group: link.zoneName }
+              }}
+            </h1>
+            <p class="body">
+              {{
+                (asks() ? 'entry.joinLink.bodyApproval' : 'entry.joinLink.body')
+                  | rokuT
+              }}
+            </p>
+
+            <div class="actions">
+              @if (signedIn()) {
+                <!-- Frame 15. One button and the name it joins as. Never a way to
+                     another account, a guest included (rule C2). -->
+                @if (username(); as name) {
+                  <p class="as-me">
+                    {{ 'entry.joinLink.signedInAs' | rokuT: { name: name } }}
+                  </p>
+                }
+                <ng-container
+                  [ngTemplateOutlet]="joinButtons"
+                  [ngTemplateOutletContext]="{
+                    label: asks()
+                      ? ('entry.joinLink.ask' | rokuT)
+                      : ('entry.joinLink.join'
+                        | rokuT: { group: link.zoneName }),
+                  }"
+                />
+                <button (click)="goHome()" class="quiet" type="button">
+                  {{ 'entry.joinLink.decline' | rokuT }}
+                </button>
+              } @else if (googleFirst()) {
+                <!-- Frames 13 and 14: Google is the one solid button, and it says
+                     it also joins. -->
+                <ng-container [ngTemplateOutlet]="googleButton" />
+                <ng-container [ngTemplateOutlet]="error" />
+                <ng-container [ngTemplateOutlet]="moreToggle" />
+                @if (moreOpen()) {
+                  <div class="ways" id="join-link-ways">
+                    <button
+                      (click)="join()"
+                      [attr.aria-busy]="submitting()"
+                      [disabled]="submitting()"
+                      class="secondary"
+                      type="button"
+                    >
+                      @if (submitting()) {
+                        <lib-spinner-icon aria-hidden="true" class="glyph" />
+                      }
+                      {{
+                        (asks()
+                          ? 'entry.joinLink.guestApproval'
+                          : 'entry.joinLink.guest'
+                        ) | rokuT: { group: link.zoneName }
+                      }}
+                    </button>
+                    <button
+                      (click)="signInWithEmail()"
+                      class="secondary"
+                      type="button"
+                    >
+                      {{ 'entry.joinLink.email' | rokuT }}
+                    </button>
+                  </div>
+                  <ng-container [ngTemplateOutlet]="guestNotice" />
+                }
+              } @else {
+                <!-- Inside a chat app's browser, where Google refuses to sign in,
+                     or where the deployment has no Google: the guest button is the
+                     solid one. -->
+                <ng-container
+                  [ngTemplateOutlet]="joinButtons"
+                  [ngTemplateOutletContext]="{
+                    label:
+                      (asks()
+                        ? 'entry.joinLink.guestApproval'
+                        : 'entry.joinLink.guest'
+                      ) | rokuT: { group: link.zoneName },
+                  }"
+                />
+                <ng-container [ngTemplateOutlet]="guestNotice" />
+                <ng-container [ngTemplateOutlet]="moreToggle" />
+                @if (moreOpen()) {
+                  <div class="ways" id="join-link-ways">
+                    @if (googleOffered()) {
+                      <ng-container [ngTemplateOutlet]="googleButton" />
+                    }
+                    <button
+                      (click)="signInWithEmail()"
+                      class="secondary"
+                      type="button"
+                    >
+                      {{ 'entry.joinLink.email' | rokuT }}
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+
+            <ng-template #googleButton>
+              <button
+                (click)="continueWithGoogle()"
+                [attr.aria-busy]="googleStarting()"
+                [class.solid]="googleFirst()"
+                [disabled]="googleStarting()"
+                class="google"
+                type="button"
+              >
+                @if (googleStarting()) {
+                  <lib-spinner-icon aria-hidden="true" class="glyph" />
+                } @else {
+                  <lib-google-icon aria-hidden="true" class="glyph" />
+                }
+                {{
+                  (asks()
+                    ? 'entry.joinLink.googleApproval'
+                    : 'entry.joinLink.google'
+                  ) | rokuT: { group: link.zoneName }
+                }}
+              </button>
+              <!-- The terms line of velista 0173, with the button and never
+                   without it. -->
+              @if (termsUrl(); as terms) {
+                <p class="terms-line">
+                  <lib-linked-text
+                    [href]="terms"
+                    [text]="'legal.accept.google' | rokuT"
+                  />
+                </p>
+              }
+            </ng-template>
+          }
+        }
       }
     </main>
 
     <!--
-      A sibling of the content rather than a child of it. `.content` is vertically
-      centred, so a version inside it would join the block being centred and read as
-      part of the invitation; outside it, the flexible content pushes it to the foot
-      of the page, which is where a build number belongs.
+      A sibling of the content rather than a child of it, so the build number sits at
+      the foot of the page and never reads as part of the invitation.
     -->
     <lib-app-version />
   </div>
 }
+
+<ng-template #moreToggle>
+  <button
+    (click)="toggleMore()"
+    [attr.aria-expanded]="moreOpen()"
+    [class.open]="moreOpen()"
+    aria-controls="join-link-ways"
+    class="more"
+    type="button"
+  >
+    {{ 'entry.joinLink.moreWays' | rokuT }}
+    <lib-chevron-down-icon aria-hidden="true" class="more-glyph" />
+  </button>
+</ng-template>
+
+<!-- What a guest join makes, under the guest button (velista 0173). -->
+<ng-template #guestNotice>
+  <p class="fine">
+    @if (termsUrl(); as terms) {
+      <lib-linked-text
+        [href]="terms"
+        [text]="'entry.joinLink.guestTerms' | rokuT"
+      />
+    } @else {
+      {{ 'entry.joinLink.guestNotice' | rokuT }}
+    }
+  </p>
+</ng-template>
+
+<ng-template #error>
+  @if (errorKey(); as key) {
+    <p class="error" role="alert">
+      <lib-alert-icon aria-hidden="true" class="glyph" />
+      <!-- A refusal about the terms links them (velista 0173). -->
+      <span><lib-linked-text [href]="termsUrl()" [text]="key | rokuT" /></span>
+    </p>
+  }
+</ng-template>
+
+<!--
+  The one solid join button, or Install and join beside a full alternative when a
+  prompt is in hand on velista's own origin (plan 0033 D6, target 10).
+-->
+<ng-template #joinButtons let-label="label">
+  @if (canInstall()) {
+    <button
+      (click)="installAndJoin()"
+      [attr.aria-busy]="submitting()"
+      [disabled]="submitting()"
+      class="primary"
+      type="button"
+    >
+      @if (submitting()) {
+        <lib-spinner-icon aria-hidden="true" class="glyph" />
+      }
+      {{ 'entry.joinLink.installAndJoin' | rokuT }}
+    </button>
+    <button
+      (click)="join()"
+      [disabled]="submitting()"
+      class="secondary"
+      type="button"
+    >
+      {{ 'entry.joinLink.joinOnly' | rokuT }}
+    </button>
+    <p class="fine">{{ 'entry.joinLink.installNote' | rokuT }}</p>
+  } @else {
+    <button
+      (click)="join()"
+      [attr.aria-busy]="submitting()"
+      [disabled]="submitting()"
+      class="primary"
+      type="button"
+    >
+      @if (submitting()) {
+        <lib-spinner-icon aria-hidden="true" class="glyph" />
+        {{
+          (asks() ? 'entry.joinLink.asking' : 'entry.joinLink.joining') | rokuT
+        }}
+      } @else {
+        {{ label }}
+      }
+    </button>
+  }
+  <ng-container [ngTemplateOutlet]="error" />
+</ng-template>

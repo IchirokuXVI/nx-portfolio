@@ -41,8 +41,6 @@ export * from './lib/choice/check-field';
 export * from './lib/entry/account-lost-panel';
 export * from './lib/entry/asked-notice';
 export * from './lib/entry/invite-card';
-export * from './lib/entry/join-code';
-export * from './lib/entry/join-code-field';
 export * from './lib/entry/sheet-shell';
 export * from './lib/field/clears-field';
 export * from './lib/home/app-bar';

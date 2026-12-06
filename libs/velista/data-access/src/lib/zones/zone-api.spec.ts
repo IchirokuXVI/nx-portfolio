@@ -131,7 +131,7 @@ describe('ZoneApi', () => {
         refreshToken: 'refresh-1',
       });
 
-      const result = api.joinZone('ABC123');
+      const result = api.joinZone('tok_abc123');
       await tick();
 
       httpMock
@@ -212,7 +212,7 @@ describe('ZoneApi', () => {
         refreshToken: 'spent',
       });
 
-      const result = api.joinZone('FLAT3B');
+      const result = api.joinZone('tok_flat3b');
       await tick();
 
       httpMock
@@ -234,12 +234,15 @@ describe('ZoneApi', () => {
    */
   describe('saying that nobody is signed in', () => {
     it('says so on a join from somebody with no session', async () => {
-      const result = api.joinZone('FLAT3B');
+      const result = api.joinZone('tok_flat3b');
       await tick();
 
       const req = httpMock.expectOne(`${GATEWAY}/v1/zones/join`);
       expect(req.request.headers.has('Authorization')).toBe(false);
-      expect(req.request.body).toEqual({ joinCode: 'FLAT3B', anonymous: true });
+      expect(req.request.body).toEqual({
+        inviteToken: 'tok_flat3b',
+        anonymous: true,
+      });
       req.flush({
         data: { id: 'm1', zoneId: 'z9', userId: 'u9', status: 'PENDING' },
       });
@@ -254,17 +257,82 @@ describe('ZoneApi', () => {
         refreshToken: 'r1',
       });
 
-      const result = api.joinZone('FLAT3B');
+      const result = api.joinZone('tok_flat3b');
       await tick();
 
       const req = httpMock.expectOne(`${GATEWAY}/v1/zones/join`);
       expect(req.request.headers.has('Authorization')).toBe(true);
-      expect(req.request.body).toEqual({ joinCode: 'FLAT3B' });
+      expect(req.request.body).toEqual({ inviteToken: 'tok_flat3b' });
       req.flush({
         data: { id: 'm1', zoneId: 'z9', userId: 'u1', status: 'PENDING' },
       });
       await result;
     });
+  });
+
+  /** Velista `0216`, backend `0288`: the preview and what a join says about the door. */
+  describe('invite links', () => {
+    it('reads the preview of a token, and maps it', async () => {
+      const result = api.previewInviteLink('tok_9f3a2c');
+
+      httpMock.expectOne(`${GATEWAY}/v1/invite-links/tok_9f3a2c`).flush({
+        zoneName: 'Casa',
+        invitedBy: 'Marta',
+        requiresApproval: true,
+        viewer: null,
+      });
+
+      expect(await result).toEqual({
+        zoneName: 'Casa',
+        invitedBy: 'Marta',
+        requiresApproval: true,
+        viewer: null,
+        zoneId: null,
+      });
+    });
+
+    it('rejects with the 404 a dead link answers', async () => {
+      const result = api.previewInviteLink('HK7M2QPD');
+
+      httpMock
+        .expectOne(`${GATEWAY}/v1/invite-links/HK7M2QPD`)
+        .flush(
+          { code: 'invite_link_not_found' },
+          { status: 404, statusText: 'Not Found' }
+        );
+
+      await expect(result).rejects.toMatchObject({ status: 404 });
+    });
+
+    for (const [waitReason, status, expected] of [
+      [null, 'APPROVED', null],
+      ['LINK', 'PENDING', 'LINK'],
+      ['KICKED', 'PENDING', 'KICKED'],
+      ['REJECTED', 'PENDING', 'REJECTED'],
+      // Unknown or missing beside a membership that waits: the plain wait.
+      ['SOMETHING_NEW', 'PENDING', 'LINK'],
+      [undefined, 'PENDING', 'LINK'],
+    ] as const) {
+      it(`answers waitReason ${String(expected)} for ${String(waitReason)} on ${status}`, async () => {
+        const result = api.joinZone('tok_9f3a2c');
+        await tick();
+
+        httpMock.expectOne(`${GATEWAY}/v1/zones/join`).flush({
+          data: {
+            id: 'm1',
+            zoneId: 'z9',
+            userId: 'u9',
+            status,
+            ...(waitReason === undefined ? {} : { waitReason }),
+          },
+        });
+
+        expect(await result).toMatchObject({
+          state: 'joined',
+          waitReason: expected,
+        });
+      });
+    }
   });
 
   describe('the version of the terms (velista 0173)', () => {
@@ -293,12 +361,12 @@ describe('ZoneApi', () => {
     });
 
     it('sends it on a join that makes an account', async () => {
-      const result = api.joinZone('FLAT3B', undefined, '2026-10-29');
+      const result = api.joinZone('tok_flat3b', undefined, '2026-10-29');
       await tick();
 
       const req = httpMock.expectOne(`${GATEWAY}/v1/zones/join`);
       expect(req.request.body).toEqual({
-        joinCode: 'FLAT3B',
+        inviteToken: 'tok_flat3b',
         acceptedTermsVersion: '2026-10-29',
         anonymous: true,
       });
@@ -397,7 +465,7 @@ describe('ZoneApi', () => {
     it('joining a group does the same', async () => {
       tokens.set(survivor());
 
-      const result = api.joinZone('FLAT3B');
+      const result = api.joinZone('tok_flat3b');
       await tick();
 
       httpMock
@@ -460,14 +528,14 @@ describe('ZoneApi', () => {
       expect(tokens.tokens()?.userId).toBe('u9');
     });
 
-    it('does not sign anybody out over a join code that matches no group', async () => {
+    it('does not sign anybody out over a link that no longer works', async () => {
       // The hazard this fix introduces, so it is pinned here. `not_found` on a join
-      // is the ordinary case of a mistyped or expired code, and it is the reason the
-      // client cannot treat a 404 as news about the credential: doing so would sign
-      // a person out for a typo.
+      // is the ordinary case of an ended link, and it is the reason the client cannot
+      // treat a 404 as news about the credential: doing so would sign a person out
+      // for an old link.
       tokens.set(survivor());
 
-      const result = api.joinZone('WRONGCODE');
+      const result = api.joinZone('tok_ended');
       await tick();
 
       httpMock

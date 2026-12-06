@@ -77,6 +77,7 @@ function setup(
       calls.push(`remove ${key}`);
       session.delete(key);
     },
+    readSessionStorage: (key: string) => session.get(key) ?? null,
     readStorage: (key: string) => storage.get(key) ?? null,
     writeStorage: (key: string, value: string) => void storage.set(key, value),
     removeStorage: (key: string) => void storage.delete(key),
@@ -251,6 +252,25 @@ describe('GoogleSignIn', () => {
       expect(api.mintGoogleState).not.toHaveBeenCalled();
       expect(facade.assignDocument).not.toHaveBeenCalled();
       expect(calls).toEqual([]);
+    });
+
+    it('goes back to the invite link page a fresh join record names (velista 0216)', async () => {
+      // A press on Google on the page a link opens: the picker signs in and the app
+      // lands on that page, which then joins. The record is the page's to spend.
+      const { google, router, session } = setup(undefined, {
+        credential: picker(),
+      });
+      session.set(
+        StorageKeys.joinIntent,
+        JSON.stringify({ token: 'tok_9f3a2c', at: Date.now() })
+      );
+
+      await google.start({ acceptedTermsVersion: null });
+
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        '/velista/en/join/tok_9f3a2c'
+      );
+      expect(session.has(StorageKeys.joinIntent)).toBe(true);
     });
 
     it('turns the automatic sign in back on after a sign in somebody pressed', async () => {

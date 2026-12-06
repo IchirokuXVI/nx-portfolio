@@ -416,12 +416,14 @@ describe('HomePage', () => {
   });
 
   describe('the empty state', () => {
-    it('promotes both entry actions', async () => {
+    it('promotes making a group, and offers no way to type a code', async () => {
+      // Velista 0216: a group is joined with the link somebody sent.
       const fixture = await render({ zones: [] });
 
       expect(query(fixture, 'lib-empty-state')).not.toBeNull();
       expect(query(fixture, '.empty-primary')).not.toBeNull();
-      expect(query(fixture, '.empty-secondary')).not.toBeNull();
+      expect(query(fixture, '.empty-secondary')).toBeNull();
+      expect(text(fixture)).not.toContain('home.action.joinCode');
     });
   });
 
@@ -966,7 +968,7 @@ describe('HomePage', () => {
   });
 
   describe('wiring', () => {
-    it('sends each entry action to its sheet, as a sibling route', async () => {
+    it('sends create a group to its sheet, as a sibling route', async () => {
       // What this used to assert was a recorded string, because the destinations did
       // not exist. Plan 0008 built them, so it asserts the navigation itself. The
       // paths are relative on purpose: neither the locale segment nor the app's mount
@@ -978,21 +980,18 @@ describe('HomePage', () => {
         .mockResolvedValue(true as never);
 
       (query(fixture, '.empty-primary') as HTMLButtonElement).click();
-      (query(fixture, '.empty-secondary') as HTMLButtonElement).click();
 
       expect(navigate.mock.calls.map(([commands]) => commands)).toEqual([
         ['sheet', 'zones', 'new'],
-        ['sheet', 'zones', 'join'],
       ]);
       expect(navigate.mock.calls[0]?.[1]?.relativeTo).toBe(
         TestBed.inject(ActivatedRoute)
       );
     });
 
-    // Joining moved out of the dock, where it was an unlabelled glyph nobody could
-    // read, onto the groups header beside New group. Both are asserted in order,
-    // because "just like New group" is the point: same place, same shape, spelled out.
-    it('offers both ways into a group on the groups header', async () => {
+    // Velista 0216: Join group left the groups header with the code it asked for.
+    // New group is the one action there, beside the label.
+    it('offers New group alone on the groups header', async () => {
       const fixture = await render();
       const router = TestBed.inject(Router);
       const navigate = jest
@@ -1001,15 +1000,14 @@ describe('HomePage', () => {
 
       const actions = queryAll(
         fixture,
-        '.zones-actions .new-zone'
+        '.zones-head .new-zone'
       ) as HTMLButtonElement[];
-      expect(actions).toHaveLength(2);
+      expect(actions).toHaveLength(1);
+      expect(text(fixture)).not.toContain('home.action.joinZone');
 
       actions[0]?.click();
-      actions[1]?.click();
 
       expect(navigate.mock.calls.map(([commands]) => commands)).toEqual([
-        ['sheet', 'zones', 'join'],
         ['sheet', 'zones', 'new'],
       ]);
     });

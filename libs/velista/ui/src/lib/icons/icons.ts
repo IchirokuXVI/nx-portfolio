@@ -292,20 +292,6 @@ export class MemberAddIcon {
   );
 }
 
-@Component({
-  selector: 'lib-join-code-icon',
-  template: TEMPLATE,
-  styleUrl: './icon.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
-})
-export class JoinCodeIcon {
-  readonly svg = inlineSvg(
-    () =>
-      // @ts-expect-error the `?raw` suffix does not match the ambient `*.svg` decl
-      import('./join-code-icon.svg?raw')
-  );
-}
-
 /**
  * The one icon in the chunk of this file rather than in a chunk of its own (velista
  * `0159`). The screen that says the network is gone draws it, and a chunk cannot be
