@@ -330,12 +330,15 @@ describe('AccountDeletionService.handleUserDeleted', () => {
 });
 
 describe('AccountDeletionService.usersWithoutMemberships', () => {
+  let lastQb: { andWhere: jest.Mock } | undefined;
   function withMembershipRows(rows: { userId: string }[]) {
     const qb = {
       select: jest.fn(() => qb),
       where: jest.fn(() => qb),
+      andWhere: jest.fn(() => qb),
       getRawMany: jest.fn(async () => rows),
     };
+    lastQb = qb;
     const membershipsRepo = { createQueryBuilder: jest.fn(() => qb) };
     return new AccountDeletionService(
       {} as never,
@@ -359,5 +362,13 @@ describe('AccountDeletionService.usersWithoutMemberships', () => {
     await expect(svc.usersWithoutMemberships(['a', 'b', 'c'])).resolves.toEqual(
       ['a', 'c']
     );
+  });
+
+  it('counts only a member or a person who waits (plan 0290)', async () => {
+    const svc = withMembershipRows([]);
+    await svc.usersWithoutMemberships(['a']);
+    expect(lastQb?.andWhere).toHaveBeenCalledWith('m.status IN (:...keeping)', {
+      keeping: [MembershipStatus.APPROVED, MembershipStatus.PENDING],
+    });
   });
 });

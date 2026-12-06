@@ -15,9 +15,15 @@ describe('OrphanUserReaperService.reap', () => {
   };
 
   function build(candidates: { id: string }[], memberless: string[]) {
-    const find = jest.fn(async () => candidates);
+    const qb = {
+      select: jest.fn(() => qb),
+      where: jest.fn(() => qb),
+      andWhere: jest.fn(() => qb),
+      take: jest.fn(() => qb),
+      getMany: jest.fn(async () => candidates),
+    };
     const dataSource = {
-      getRepository: () => ({ find }),
+      getRepository: () => ({ createQueryBuilder: () => qb }),
     } as unknown as ConstructorParameters<typeof OrphanUserReaperService>[0];
     const client = {
       send: jest.fn(() => of({ userIds: memberless })),
@@ -43,7 +49,7 @@ describe('OrphanUserReaperService.reap', () => {
       logger,
       configService
     );
-    return { svc, find, client, identity };
+    return { svc, qb, client, identity };
   }
 
   it('does nothing when there are no aged temporary candidates', async () => {
@@ -72,9 +78,26 @@ describe('OrphanUserReaperService.reap', () => {
   });
 
   it('queries core only with the temporary user kind', async () => {
-    const { svc, find } = build([{ id: 'a' }], ['a']);
+    const { svc, qb } = build([{ id: 'a' }], ['a']);
     await svc.reap();
-    const whereArg = find.mock.calls[0][0].where;
-    expect(whereArg.kind).toBe(UserKind.TEMPORARY);
+    expect(qb.where).toHaveBeenCalledWith('u.kind = :kind', {
+      kind: UserKind.TEMPORARY,
+    });
+  });
+
+  it('judges a candidate by its last use, or by its creation when never seen (plan 0290)', async () => {
+    const { svc, qb } = build([], []);
+    const before = Date.now();
+    await svc.reap();
+    const [predicate, { cutoff }] = qb.andWhere.mock.calls[0] as unknown as [
+      string,
+      { cutoff: Date },
+    ];
+    expect(predicate).toBe('COALESCE(u."lastSeenAt", u."createdAt") < :cutoff');
+    expect(cutoff.getTime()).toBeGreaterThanOrEqual(before - reaperCfg.graceMs);
+    expect(cutoff.getTime()).toBeLessThanOrEqual(
+      Date.now() - reaperCfg.graceMs
+    );
+    expect(qb.take).toHaveBeenCalledWith(reaperCfg.batchSize);
   });
 });
