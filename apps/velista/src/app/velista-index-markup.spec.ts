@@ -69,6 +69,26 @@ describe('velista index markup and the nginx sub filters', () => {
     expect(nginx).toContain(`default "${CARD_DESCRIPTION}";`);
   });
 
+  /**
+   * The service worker prefetches /index.html (with or without `?ngsw-cache-bust=`)
+   * and checks its bytes against the ngsw hash in ngsw.json (plan 0178). On that
+   * request every filter must be identity. The picture is the one filter whose
+   * other branch is never identity, so the document request must get back the
+   * built literal, byte for byte, or the worker refuses every new version.
+   */
+  it('leaves the picture as built on the document request the worker hashes', () => {
+    const imageBranch = nginx.match(
+      /map \$request_uri \$card_image \{[\s\S]*?~\^\/index\\\.html\(\\\?\|\$\) "([^"]*)";/
+    );
+    expect(imageBranch?.[1]).toBe('icons/icon-512.png');
+    expect(OG_IMAGE).toBe(
+      `<meta content="${imageBranch?.[1]}" property="og:image">`
+    );
+    expect(nginx).toContain(
+      `sub_filter '${OG_IMAGE}' '<meta content="$card_image" property="og:image">';`
+    );
+  });
+
   it('names no group, inviter or token in the invitation card', () => {
     const invitation = [
       ...nginx.matchAll(/^\s*~\^\(\/velista\)\?\/join\/ "([^"]*)";/gm),
