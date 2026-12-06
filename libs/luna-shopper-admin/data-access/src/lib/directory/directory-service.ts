@@ -103,8 +103,19 @@ export interface DirectoryServiceI {
   /** Delete a zone, through the reaper that owns what deleting one means. */
   deleteZone(zoneId: string): Promise<void>;
 
-  /** Mint a new join code, and answer with it. */
-  regenerateJoinCode(zoneId: string): Promise<string>;
+  /**
+   * The invite links of a zone (backend plan 0287, target state 12): every
+   * link that works, newest first, then every ended link that somebody used.
+   * Each link carries its people. The token is answered for a working link
+   * only.
+   */
+  zoneInviteLinks(zoneId: string): Promise<ZoneInviteLinks>;
+
+  /**
+   * Revoke one invite link of a zone, with an audit line. A link that no
+   * longer works is refused with `invite_link_not_working`.
+   */
+  revokeZoneInviteLink(zoneId: string, linkId: string): Promise<void>;
 
   /**
    * Hand the zone to one of its members.
@@ -118,7 +129,7 @@ export interface DirectoryServiceI {
   /** Remove a member from a zone. They can be invited back. */
   kickMember(zoneId: string, membershipId: string): Promise<void>;
 
-  /** Remove a member and refuse them the join code. */
+  /** Remove a member and refuse them every way back in. */
   banMember(zoneId: string, membershipId: string): Promise<void>;
 
   /**
@@ -156,6 +167,15 @@ export interface DirectoryServiceI {
     status: LineApproval
   ): Promise<void>;
 }
+
+/** The invite links of a zone: the working ones, then the ended ones somebody used. */
+export type ZoneInviteLinks = Wire.ZoneZoneInviteLinkHistory;
+
+/** One invite link of a zone, with the people who came through it. */
+export type ZoneInviteLink = Wire.ZoneZoneInviteLinkView;
+
+/** One person who used an invite link, and what came of it. */
+export type ZoneInviteLinkPerson = Wire.ZoneInviteLinkPersonView;
 
 /** Why an operator opens an account: the body of the start (backend 0194). */
 export type ImpersonationStart = Wire.StartImpersonationDto;

@@ -59,7 +59,7 @@ describe('GET /v1/zones/by-code/:code', () => {
     // owner to notice, so it is a cheaper enumeration oracle than joining and
     // must not be given a looser limit than the join route (section 1.4).
     const handler = ZoneController.prototype.getByCode;
-    const bucket = THROTTLE_LIMITS.joinCode[BUCKET];
+    const bucket = THROTTLE_LIMITS.inviteLink[BUCKET];
 
     expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(bucket.limit);
     expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(bucket.ttl);

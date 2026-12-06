@@ -20,12 +20,14 @@ import {
   type DirectoryServiceI,
   type ImpersonationSession,
   type LineApproval,
+  type ZoneInviteLink,
+  type ZoneInviteLinks,
 } from './directory-service';
 import type { PasswordResetSent, RecoveryLinks } from './recovery-links';
 
-/** A join code, in the shape the real one has. */
-const JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const JOIN_CODE_LENGTH = 8;
+/** A random part of a link on a host that is not one, so nothing opens it. */
+const MEMORY_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MEMORY_CODE_LENGTH = 8;
 
 /**
  * The named actions, with nothing listening (plan 0007, section 1).
@@ -78,7 +80,7 @@ export class DirectoryMemory implements DirectoryServiceI {
    */
   async createRecoveryLinks(userId: string): Promise<RecoveryLinks> {
     await this._refuseRecovery(userId);
-    const resetUrl = `https://velista.invalid/auth/reset-password?token=memory-${randomJoinCode()}`;
+    const resetUrl = `https://velista.invalid/auth/reset-password?token=memory-${randomCode()}`;
     return {
       resetUrl,
       signInUrl: `${resetUrl}&mode=sign-in`,
@@ -102,8 +104,8 @@ export class DirectoryMemory implements DirectoryServiceI {
   async startImpersonation(userId: string): Promise<ImpersonationSession> {
     await this._users().read(userId);
     return {
-      sessionId: `memory-${randomJoinCode()}`,
-      url: `https://velista.invalid/en/auth/impersonate#code=memory-${randomJoinCode()}`,
+      sessionId: `memory-${randomCode()}`,
+      url: `https://velista.invalid/en/auth/impersonate#code=memory-${randomCode()}`,
       codeExpiresAt: new Date(Date.now() + 60 * 1000).toISOString(),
       codeTtlMs: 60 * 1000,
       expiresAt: inHours(2),
@@ -147,10 +149,61 @@ export class DirectoryMemory implements DirectoryServiceI {
     await this._zones().remove(zoneId);
   }
 
-  async regenerateJoinCode(zoneId: string): Promise<string> {
-    const joinCode = randomJoinCode();
-    await this._zones().update(zoneId, { joinCode });
-    return joinCode;
+  /**
+   * The links a zone row of this table carries as `inviteLinks`, split the
+   * way the gateway splits them (backend plan 0287, target state 10): the
+   * working ones, newest first, then every other one that somebody used,
+   * newest first. An ended link nobody used is in neither. A zone this table
+   * does not hold fails the way the gateway's read does.
+   */
+  async zoneInviteLinks(zoneId: string): Promise<ZoneInviteLinks> {
+    const links = inviteLinksOf(await this._zones().read(zoneId)).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+    return {
+      working: links.filter((link) => link.state === 'WORKING'),
+      ended: links.filter(
+        (link) => link.state !== 'WORKING' && link.people.length > 0
+      ),
+    };
+  }
+
+  /**
+   * The link ends now and loses its token, which the gateway answers for a
+   * working link only. A link that does not work is refused as the gateway
+   * refuses it.
+   */
+  async revokeZoneInviteLink(zoneId: string, linkId: string): Promise<void> {
+    const gateway = this._zones();
+    const links = inviteLinksOf(await gateway.read(zoneId));
+    const link = links.find((each) => each.id === linkId);
+    if (link === undefined) {
+      throw new GatewayError({
+        code: 'not_found',
+        status: 404,
+        correlationId: '',
+      });
+    }
+    if (link.state !== 'WORKING') {
+      throw new GatewayError({
+        code: 'invite_link_not_working',
+        status: 409,
+        correlationId: '',
+      });
+    }
+    await gateway.update(zoneId, {
+      inviteLinks: links.map(
+        (each): ZoneInviteLink =>
+          each.id === linkId
+            ? {
+                ...each,
+                state: 'REVOKED',
+                token: null,
+                endedAt: new Date().toISOString(),
+              }
+            : each
+      ),
+    });
   }
 
   async transferOwnership(zoneId: string, membershipId: string): Promise<void> {
@@ -332,23 +385,29 @@ function countsOf(members: readonly ResourceRow[]): {
   };
 }
 
+/** A zone's invite links, as this table holds them. */
+function inviteLinksOf(zone: ResourceRow): ZoneInviteLink[] {
+  const links = zone['inviteLinks'];
+  return Array.isArray(links) ? [...(links as ZoneInviteLink[])] : [];
+}
+
 /** A list's lines, as rows. */
 function linesOf(list: ResourceRow): ResourceRow[] {
   const lines = list['lines'];
   return Array.isArray(lines) ? (lines as ResourceRow[]) : [];
 }
 
-/** A code in the shipped alphabet, which excludes the letters that read as digits. */
 /** An instant some hours from now, as the gateway writes one. */
 function inHours(hours: number): string {
   return new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
 }
 
-function randomJoinCode(): string {
+/** A code in an alphabet with no letter that reads as a digit. */
+function randomCode(): string {
   let code = '';
-  for (let index = 0; index < JOIN_CODE_LENGTH; index += 1) {
-    const at = Math.floor(Math.random() * JOIN_CODE_ALPHABET.length);
-    code += JOIN_CODE_ALPHABET[at];
+  for (let index = 0; index < MEMORY_CODE_LENGTH; index += 1) {
+    const at = Math.floor(Math.random() * MEMORY_CODE_ALPHABET.length);
+    code += MEMORY_CODE_ALPHABET[at];
   }
   return code;
 }

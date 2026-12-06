@@ -51,6 +51,10 @@ export const ZONE_SCHEMA_IDS = {
   createInviteLinkRequest: schemaId('msg/zone.inviteLink.create/request'),
   updateInviteLinkRequest: schemaId('msg/zone.inviteLink.update/request'),
   inviteLinkRequest: schemaId('msg/zone.inviteLink.linkId/request'),
+  // Joining with a link (backend plan 0288).
+  joinedMembershipView: schemaId('zone/JoinedMembershipView'),
+  inviteLinkPreviewRequest: schemaId('msg/zone.inviteLink.preview/request'),
+  inviteLinkPreviewView: schemaId('zone/InviteLinkPreviewView'),
 } as const;
 
 /**
@@ -203,14 +207,42 @@ const createRequest = object(
   ['userId', 'name', 'username']
 );
 
-const joinRequest = object(
-  ZONE_SCHEMA_IDS.joinRequest,
+/**
+ * Exactly one of `inviteToken` and `joinCode` (backend plan 0288, section 2),
+ * until backend plan 0289 removes the code.
+ */
+const joinRequest: JsonSchema = {
+  ...object(
+    ZONE_SCHEMA_IDS.joinRequest,
+    {
+      userId: nonEmptyString(),
+      joinCode: nonEmptyString(),
+      inviteToken: nonEmptyString(),
+      username: nonEmptyString(),
+    },
+    ['userId', 'username']
+  ),
+  oneOf: [{ required: ['joinCode'] }, { required: ['inviteToken'] }],
+};
+
+/**
+ * The membership a join answers, with why the person waits (backend plan
+ * 0288, section 4). `waitReason` is null when they are in, and absent on a
+ * join with a code.
+ */
+const joinedMembershipView = object(
+  ZONE_SCHEMA_IDS.joinedMembershipView,
   {
+    id: nonEmptyString(),
+    zoneId: nonEmptyString(),
     userId: nonEmptyString(),
-    joinCode: nonEmptyString(),
     username: nonEmptyString(),
+    role: ref(ENUM_IDS.zoneRole),
+    status: ref(ENUM_IDS.membershipStatus),
+    ...timestamps,
+    waitReason: { anyOf: [ref(ENUM_IDS.joinWaitReason), { type: 'null' }] },
   },
-  ['userId', 'joinCode', 'username']
+  ['id', 'zoneId', 'userId', 'username', 'role', 'status', ...timestampKeys]
 );
 
 const getByCodeRequest = object(
@@ -428,7 +460,34 @@ const inviteLinkRequest = object(
   ['userId', 'zoneId', 'linkId']
 );
 
+const inviteLinkPreviewRequest = object(
+  ZONE_SCHEMA_IDS.inviteLinkPreviewRequest,
+  { token: nonEmptyString(), userId: nonEmptyString() },
+  ['token']
+);
+
+/**
+ * The public preview of a link (backend plan 0288, section 1). Nothing about
+ * the group beyond its name and one username, and `additionalProperties` is
+ * false, so a field added to a neighbouring view cannot leak into it.
+ */
+const inviteLinkPreviewView = object(
+  ZONE_SCHEMA_IDS.inviteLinkPreviewView,
+  {
+    zoneName: nonEmptyString(),
+    invitedBy: string(),
+    requiresApproval: boolean(),
+    viewer: { anyOf: [ref(ENUM_IDS.inviteLinkViewer), { type: 'null' }] },
+    // A member or a person who waits only.
+    zoneId: nonEmptyString(),
+  },
+  ['zoneName', 'invitedBy', 'requiresApproval', 'viewer']
+);
+
 export const zoneSchemas: JsonSchema[] = [
+  joinedMembershipView,
+  inviteLinkPreviewRequest,
+  inviteLinkPreviewView,
   inviteLinkPersonView,
   inviteLinkView,
   inviteLinkHistory,
@@ -470,7 +529,7 @@ export const zoneMessageContracts: Record<
   },
   [ZONE_PATTERNS.join]: {
     request: ZONE_SCHEMA_IDS.joinRequest,
-    response: ZONE_SCHEMA_IDS.membershipView,
+    response: ZONE_SCHEMA_IDS.joinedMembershipView,
   },
   [ZONE_PATTERNS.getByCode]: {
     request: ZONE_SCHEMA_IDS.getByCodeRequest,
@@ -559,5 +618,9 @@ export const zoneMessageContracts: Record<
   [ZONE_PATTERNS.inviteLinkHistory]: {
     request: ZONE_SCHEMA_IDS.zoneIdRequest,
     response: ZONE_SCHEMA_IDS.inviteLinkHistory,
+  },
+  [ZONE_PATTERNS.inviteLinkPreview]: {
+    request: ZONE_SCHEMA_IDS.inviteLinkPreviewRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkPreviewView,
   },
 };

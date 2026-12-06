@@ -65,13 +65,33 @@ export class CreateZoneDto {
   anonymous?: boolean;
 }
 
-/** Join a zone by code (plan 0006, section 3). */
+/**
+ * Join a zone with an invite link (backend plan 0288) or by code (plan 0006,
+ * section 3). Exactly one of `inviteToken` and `joinCode`: both or neither is
+ * a 400, refused before a guest is minted. The code goes with backend plan
+ * 0289.
+ */
 export class JoinZoneDto {
-  @ApiProperty()
+  @ApiPropertyOptional({
+    maxLength: 32,
+    description: 'The join code. Send this or `inviteToken`, never both.',
+  })
+  @IsOptional()
   @IsString()
   @MinLength(1)
   @MaxLength(32)
-  joinCode!: string;
+  joinCode?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 128,
+    description:
+      'The token of an invite link. Send this or `joinCode`, never both.',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  inviteToken?: string;
 
   @ApiPropertyOptional(USERNAME_API_PROPERTY)
   @IsOptional()

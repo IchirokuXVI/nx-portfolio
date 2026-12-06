@@ -74,6 +74,9 @@ export {
   type DirectoryServiceI,
   type ImpersonationReason,
   type ImpersonationSession,
+  type ZoneInviteLink,
+  type ZoneInviteLinkPerson,
+  type ZoneInviteLinks,
 } from './lib/directory/directory-service';
 export { ImpersonationStore } from './lib/directory/impersonation-store';
 export { type RecoveryLinks } from './lib/directory/recovery-links';

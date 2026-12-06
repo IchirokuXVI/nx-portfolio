@@ -847,6 +847,42 @@ describeIntegration('an account deletion in core (real Postgres)', () => {
     expect(ids).not.toContain(person);
   });
 
+  it('leaves no use of an invite link and keeps the count (backend plan 0288, spec 11)', async () => {
+    const person = randomUUID();
+    const friend = randomUUID();
+    const zoneA = await zone('Uses', friend);
+    await member(zoneA, friend, 'Fran', 'OWNER', null);
+    const personInA = await member(zoneA, person, 'Pat', 'MEMBER', friend);
+    const link = await links.current({ userId: friend, zoneId: zoneA });
+    await sql(
+      `INSERT INTO "zone_invite_link_uses"
+         ("linkId", "zoneId", "userId", "username", "joinedAt", "outcome")
+       VALUES ($1, $2, $3, 'Pat', now(), 'JOINED')`,
+      [link.id, zoneA, person]
+    );
+    await sql(`UPDATE "zone_invite_links" SET "useCount" = 1 WHERE "id" = $1`, [
+      link.id,
+    ]);
+    await sql(
+      `UPDATE "zone_memberships" SET "inviteLinkId" = $2 WHERE "id" = $1`,
+      [personInA, link.id]
+    );
+    await expect(service.handleUserDeleted(person)).resolves.toBe(true);
+
+    await expect(
+      sql(`SELECT "id" FROM "zone_invite_link_uses" WHERE "userId" = $1`, [
+        person,
+      ])
+    ).resolves.toEqual([]);
+    await expect(
+      one(`SELECT "useCount" FROM "zone_invite_links" WHERE "id" = $1`, [
+        link.id,
+      ])
+    ).resolves.toEqual({ useCount: 1 });
+    const ids = (await sql<{ id: string }>(CORE_USER_IDS_SQL)).map((r) => r.id);
+    expect(ids).not.toContain(person);
+  });
+
   it('changes nothing, the key included, when it fails after step 2', async () => {
     const person = randomUUID();
     const friend = randomUUID();

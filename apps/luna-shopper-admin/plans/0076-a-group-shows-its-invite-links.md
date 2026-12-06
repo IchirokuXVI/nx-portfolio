@@ -1,3 +1,5 @@
+> **PR:** [#1177](https://github.com/IchirokuXVI/nx-portfolio/pull/1177)
+
 # 0076 A group shows its invite links
 
 > Decided on 2026-12-06. The group record of the back office shows the join code and has the

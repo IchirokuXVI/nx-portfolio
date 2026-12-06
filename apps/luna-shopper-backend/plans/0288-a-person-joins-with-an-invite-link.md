@@ -1,3 +1,5 @@
+> **PR:** [#1176](https://github.com/IchirokuXVI/nx-portfolio/pull/1176)
+
 # 0288: a person joins with an invite link
 
 > Decided on 2026-12-06. Backend `0287` stores invite links. This plan lets a person use one:

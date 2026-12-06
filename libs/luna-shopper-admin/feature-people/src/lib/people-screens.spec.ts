@@ -756,8 +756,7 @@ describe('a zone', () => {
   });
 
   /**
-   * The owner and the join code are fields of Details now (admin plan 0057,
-   * section 5). The header keeps the states that say something waits or is
+   * The owner is a field of Details now (admin plan 0057, section 5). The header keeps the states that say something waits or is
    * wrong.
    */
   it('says in the header which zone, and what waits or is marked', async () => {
@@ -851,16 +850,12 @@ describe('a zone', () => {
   it('puts every action in the More menu, the ones that harm in red and the delete last', async () => {
     const fixture = await bootShoppers(`${ZONES}/${KITCHEN.id}`);
 
-    expect(menuEntries(fixture)).toEqual([
-      'regenerate-join-code',
-      'mark-for-deletion',
-      'delete-zone',
-    ]);
+    expect(menuEntries(fixture)).toEqual(['mark-for-deletion', 'delete-zone']);
     expect(
       findAll(fixture, 'lib-record-page [pageMoreDanger][data-action]').map(
         (entry) => entry.getAttribute('data-action')
       )
-    ).toEqual(['regenerate-join-code', 'mark-for-deletion', 'delete-zone']);
+    ).toEqual(['mark-for-deletion', 'delete-zone']);
   });
 
   it('offers marking for an active zone and restoring for a marked one', async () => {
@@ -871,26 +866,6 @@ describe('a zone', () => {
     const marked = await bootShoppers(`${ZONES}/${ALLOTMENT.id}`);
     expect(find(marked, '[data-action="mark-for-deletion"]')).toBeNull();
     expect(find(marked, '[data-action="restore-zone"]')).not.toBeNull();
-  });
-
-  it('replaces the join code once confirmed', async () => {
-    const { calls, directory } = recordingDirectory();
-    const fixture = await bootShoppers(
-      `${ZONES}/${KITCHEN.id}`,
-      withDirectory(directory)
-    );
-
-    find(fixture, '[data-action="regenerate-join-code"]')?.click();
-    await settle(fixture);
-    expect(calls).toEqual([]);
-
-    controlSaying(
-      fixture,
-      'people.zones.confirm.regenerateJoinCode.confirm'
-    )?.click();
-    await settle(fixture);
-
-    expect(calls).toEqual([`joinCode:${KITCHEN.id}`]);
   });
 
   /** "Restore" stays without a confirmation: it is the undo. */
@@ -930,8 +905,7 @@ describe('a zone', () => {
   it('shows the facts and the configuration on the Details tab', async () => {
     const fixture = await bootShoppers(`${ZONES}/${KITCHEN.id}/details`);
 
-    expect(textOf(fixture)).toContain('people.zones.joinCode');
-    expect(textOf(fixture)).toContain(KITCHEN.joinCode);
+    expect(textOf(fixture)).not.toContain('joinCode');
     expect(textOf(fixture)).toContain('people.zones.config');
     expect(textOf(fixture)).toContain('people.zones.pendingCount');
     expect(textOf(fixture)).toContain('people.zones.section.zone');
@@ -942,20 +916,125 @@ describe('a zone', () => {
     );
   });
 
-  /** The new code is read with the zone again, and no reload is needed. */
-  it('shows the new join code after it is replaced', async () => {
+  /**
+   * Admin plan 0076: the links of the zone, the working ones first, then the
+   * ended ones somebody used. An ended link nobody used is not listed.
+   */
+  it('lists the invite links on Details, the working ones first', async () => {
     const fixture = await bootShoppers(`${ZONES}/${KITCHEN.id}/details`);
+    await settle(fixture);
 
-    find(fixture, '[data-action="regenerate-join-code"]')?.click();
+    expect(textOf(fixture)).toContain('people.zones.inviteLinks.heading');
+    expect(
+      findAll(fixture, '[data-links]').map((list) => [
+        list.getAttribute('data-links'),
+        findAll(
+          fixture,
+          `[data-links="${list.getAttribute('data-links')}"] [data-link]`
+        ).map((row) => row.getAttribute('data-link')),
+      ])
+    ).toEqual([
+      ['working', ['il-kitchen-working']],
+      ['ended', ['il-kitchen-revoked']],
+    ]);
+    expect(
+      findAll(fixture, '[data-link] [data-state]').map((chip) =>
+        chip.textContent?.trim()
+      )
+    ).toEqual([
+      'people.zones.inviteLinks.state.WORKING',
+      'people.zones.inviteLinks.state.REVOKED',
+    ]);
+  });
+
+  /** The token of a working link is shown, as the code was. An ended one has none. */
+  it('shows the token of a working link only', async () => {
+    const fixture = await bootShoppers(`${ZONES}/${KITCHEN.id}/details`);
+    await settle(fixture);
+
+    expect(
+      findAll(fixture, '[data-token]').map((token) => token.textContent?.trim())
+    ).toEqual(['k1tchenW0rk1ngT0kenAbCdEfGhIjKlMn']);
+  });
+
+  it('opens a link to its people', async () => {
+    const fixture = await bootShoppers(`${ZONES}/${KITCHEN.id}/details`);
+    await settle(fixture);
+    const button = find<HTMLButtonElement>(
+      fixture,
+      '[data-link="il-kitchen-revoked"] [data-open-people]'
+    );
+    expect(button?.getAttribute('aria-expanded')).toBe('false');
+    expect(find(fixture, '[data-people]')).toBeNull();
+
+    button?.click();
+    await settle(fixture);
+
+    expect(button?.getAttribute('aria-expanded')).toBe('true');
+    const people = find(
+      fixture,
+      '[data-link="il-kitchen-revoked"] [data-people]'
+    );
+    expect(people?.textContent).toContain('guest-4f2a');
+    expect(people?.textContent).toContain(
+      'people.zones.inviteLinks.outcome.WAITING'
+    );
+  });
+
+  it('offers Revoke on a working link only, and revokes it once confirmed', async () => {
+    const { calls, directory } = recordingDirectory();
+    const fixture = await bootShoppers(
+      `${ZONES}/${KITCHEN.id}/details`,
+      withDirectory(directory)
+    );
+    await settle(fixture);
+
+    expect(
+      findAll(fixture, '[data-link] [data-action]').map((button) => [
+        button.closest('[data-link]')?.getAttribute('data-link'),
+        button.getAttribute('data-action'),
+      ])
+    ).toEqual([['il-kitchen-working', 'revoke-invite-link']]);
+
+    find(fixture, '[data-action="revoke-invite-link"]')?.click();
+    await settle(fixture);
+    expect(calls).toEqual([]);
+    expect(question(fixture).headingKey()).toBe(
+      'people.zones.confirm.revokeInviteLink.heading'
+    );
+    expect(question(fixture).tone()).toBe('danger');
+
+    controlSaying(
+      fixture,
+      'people.zones.confirm.revokeInviteLink.confirm'
+    )?.click();
+    await settle(fixture);
+
+    expect(calls).toEqual([`revokeLink:${KITCHEN.id}:il-kitchen-working`]);
+  });
+
+  /** The links are read again after a revoke, and the link moves to Ended. */
+  it('moves a revoked link to the ended ones without its token', async () => {
+    const fixture = await bootShoppers(`${ZONES}/${KITCHEN.id}/details`);
+    await settle(fixture);
+
+    find(fixture, '[data-action="revoke-invite-link"]')?.click();
     await settle(fixture);
     controlSaying(
       fixture,
-      'people.zones.confirm.regenerateJoinCode.confirm'
+      'people.zones.confirm.revokeInviteLink.confirm'
     )?.click();
     await settle(fixture);
     await settle(fixture);
 
-    expect(textOf(fixture)).not.toContain(KITCHEN.joinCode);
+    expect(find(fixture, '[data-links="working"]')).toBeNull();
+    expect(
+      findAll(fixture, '[data-links="ended"] [data-link]').map((row) =>
+        row.getAttribute('data-link')
+      )
+    ).toEqual(['il-kitchen-working', 'il-kitchen-revoked']);
+    expect(find(fixture, '[data-token]')).toBeNull();
+    expect(find(fixture, '[data-action="revoke-invite-link"]')).toBeNull();
   });
 
   it('follows a mark and a restore in the header', async () => {
