@@ -1,3 +1,5 @@
+> **PR:** [#1174](https://github.com/IchirokuXVI/nx-portfolio/pull/1174)
+
 # 0290: a guest account in use is not reaped
 
 > Decided on 2026-12-06, while the invite links were designed. The orphan reaper deletes a

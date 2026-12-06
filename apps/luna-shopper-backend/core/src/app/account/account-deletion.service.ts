@@ -447,6 +447,10 @@ export class AccountDeletionService {
    * Answers the auth orphan-user reaper's reconciliation query: core is the
    * authority on membership, so it decides which aged temporary users are truly
    * abandoned before auth deletes them.
+   *
+   * Only a member or a person who waits to join keeps an account (plan 0290).
+   * A row that is `KICKED`, `BANNED` or `REJECTED` is a record of the zone, not
+   * a reason to keep a guest nobody uses.
    */
   async usersWithoutMemberships(userIds: string[]): Promise<string[]> {
     if (userIds.length === 0) {
@@ -456,6 +460,9 @@ export class AccountDeletionService {
       .createQueryBuilder('m')
       .select('DISTINCT m."userId"', 'userId')
       .where('m."userId" IN (:...ids)', { ids: userIds })
+      .andWhere('m.status IN (:...keeping)', {
+        keeping: [MembershipStatus.APPROVED, MembershipStatus.PENDING],
+      })
       .getRawMany<{ userId: string }>();
     const withMembership = new Set(rows.map((r) => r.userId));
     return userIds.filter((id) => !withMembership.has(id));

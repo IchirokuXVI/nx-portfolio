@@ -109,6 +109,13 @@ interface LockedRefreshRow {
 }
 
 /**
+ * How old the recorded use of an account must be before a refresh records it
+ * again (plan 0290). An open app refreshes about every 15 minutes, and the
+ * reaper's grace is 30 days, so an hour costs nothing in precision.
+ */
+export const LAST_SEEN_REFRESH_MS = 60 * 60 * 1000;
+
+/**
  * Token issuance and rotation (plan 0005, section 3).
  *
  * The access token is a short lived JWT signed RS256 with the private key and a
@@ -345,7 +352,51 @@ export class TokenService {
     user: Pick<User, 'id' | 'kind' | 'username' | 'roles'>,
     manager?: EntityManager
   ): Promise<AuthTokens> {
-    return (await this.issueTokensRecorded(user, manager)).tokens;
+    const { tokens } = await this.issueTokensRecorded(user, manager);
+    // A sign in is a use of the account (plan 0290). The rotation of a
+    // refresh row reaches `issueTokensRecorded` and records its use itself,
+    // at most once an hour.
+    await this.markSeen(user.id, { manager });
+    return tokens;
+  }
+
+  /**
+   * Records that the account was used now (plan 0290). With `olderThanMs`
+   * the write happens only when the stored moment is null or older than
+   * that, so an open app that refreshes every few minutes writes about once
+   * an hour. The clock is the database's, as for the rotation.
+   *
+   * It never throws: a failed write is logged and the caller answers its
+   * tokens. Inside a caller's transaction it runs in a savepoint, so a failure
+   * here does not abort that transaction. A support session never calls it:
+   * an operator in the account is not the person using it.
+   */
+  async markSeen(
+    userId: string,
+    options: { manager?: EntityManager; olderThanMs?: number } = {}
+  ): Promise<void> {
+    const { manager, olderThanMs } = options;
+    const write = (on: EntityManager) =>
+      olderThanMs === undefined
+        ? on.query(`UPDATE "users" SET "lastSeenAt" = now() WHERE "id" = $1`, [
+            userId,
+          ])
+        : on.query(
+            `UPDATE "users" SET "lastSeenAt" = now()
+              WHERE "id" = $1
+                AND ("lastSeenAt" IS NULL
+                  OR "lastSeenAt" < now() - make_interval(secs => $2))`,
+            [userId, olderThanMs / 1000]
+          );
+    try {
+      if (manager) {
+        await manager.transaction((savepoint) => write(savepoint));
+      } else {
+        await write(this.refreshTokens.manager);
+      }
+    } catch (err) {
+      this.logger.warn({ msg: 'Last seen not recorded', userId, err });
+    }
   }
 
   /**

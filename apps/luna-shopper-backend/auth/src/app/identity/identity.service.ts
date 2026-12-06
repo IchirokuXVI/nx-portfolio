@@ -89,7 +89,11 @@ import { ImpersonationService } from '../impersonation/impersonation.service';
 import { MailService, recoveryLinks } from '../mail/mail.service';
 import { PasswordService } from '../password/password.service';
 import { TokenGrantService } from '../tokens/token-grant.service';
-import { TokenService, type RecordedTokens } from '../tokens/token.service';
+import {
+  LAST_SEEN_REFRESH_MS,
+  TokenService,
+  type RecordedTokens,
+} from '../tokens/token.service';
 import { UsernameGenerator } from '../username/username-generator.service';
 import { GoogleIdTokenVerifier } from './google-id-token-verifier';
 import { TermsService } from './terms.service';
@@ -1068,7 +1072,7 @@ export class IdentityService {
       async (
         manager
       ): Promise<
-        | { tokens: AuthTokens }
+        | { tokens: AuthTokens; ordinary: boolean }
         | {
             ended: ImpersonationEndedException;
             endedNow: ImpersonationEndedEvent | null;
@@ -1102,12 +1106,22 @@ export class IdentityService {
           issued.refreshRowId,
           manager
         );
-        return { tokens: issued.tokens };
+        return {
+          tokens: issued.tokens,
+          ordinary: !spent.impersonationSessionId,
+        };
       }
     );
     if ('ended' in outcome) {
       this.impersonation.announceEnded(outcome.endedNow);
       throw outcome.ended;
+    }
+    // A refresh is a use of the account (plan 0290), recorded after the
+    // commit and at most once an hour. The write never fails the refresh.
+    if (outcome.ordinary) {
+      await this.tokens.markSeen(outcome.tokens.userId, {
+        olderThanMs: LAST_SEEN_REFRESH_MS,
+      });
     }
     return outcome.tokens;
   }
