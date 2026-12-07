@@ -137,6 +137,9 @@ const STATES_ON_STATUS: Readonly<Record<BasketStatusGlyph, string>> = {
   skipped: 'basket.skip.state',
 };
 
+/** The largest comment count the bar draws as a number; past it the bar says "99+". */
+const MAX_SHOWN_COMMENT_COUNT = 99;
+
 /**
  * One line of the basket, as it is read in an aisle (plan 0044, section 4).
  *
@@ -1823,6 +1826,18 @@ export class BasketRow {
       0
     )
   );
+
+  /**
+   * The count as the bar draws it: at most two digits, so a count over 99 reads
+   * "99+", the widest text the comments part's fixed width is made for. The
+   * part's name keeps the true count.
+   */
+  protected readonly commentCountShown = computed(() => {
+    const count = this.commentCount();
+    return count > MAX_SHOWN_COMMENT_COUNT
+      ? `${MAX_SHOWN_COMMENT_COUNT}+`
+      : String(count);
+  });
 
   protected readonly commentsLabel = computed(() => {
     const locale = this._locale();

@@ -1098,6 +1098,23 @@ describe('BasketRow: comments (velista 0211, spec 11)', () => {
     }
   });
 
+  it('draws 99 as it is, and a count over 99 as "99+" with the true count in its name', async () => {
+    for (const [count, shown] of [
+      [99, '99'],
+      [100, '99+'],
+    ] as const) {
+      const fixture = await render(
+        row({ entries: [entry('l-1', 'list-a', { commentCount: count })] }),
+        { echoValues: true }
+      );
+
+      expect(part(fixture, 'comments').textContent?.trim()).toBe(shown);
+      expect(part(fixture, 'comments').getAttribute('aria-label')).toContain(
+        `count=${count}`
+      );
+    }
+  });
+
   it('is off for a guest, with its name, and a press does nothing', async () => {
     const fixture = await render(row(), { guest: true });
     const heard = listen(fixture);

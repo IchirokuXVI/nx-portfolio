@@ -1930,7 +1930,7 @@
     },
     "settle": {
       "title": "{{name}}",
-      "none": "They had none",
+      "none": "No stock",
       "cancel": "Cancel",
       "more": "One more",
       "fewer": "One fewer",
@@ -2138,7 +2138,7 @@
       "noPriceHere": "No price here"
     },
     "skip": {
-      "action": "Not today",
+      "action": "Skip",
       "undo": "Back on the list",
       "caption": "Skipped for now",
       "earlierOn": "Skipped on {{date}}",
@@ -2325,11 +2325,11 @@
       "bought": "Bought, {{- name}}",
       "boughtPart": "Bought {{bought}} of {{asked}}, {{- name}}. Buy the rest",
       "boughtTakeBack": "Bought, {{- name}}. Take the buy back",
-      "notToday": "Not today, {{- name}}",
-      "notTodayOn": "Not today, {{- name}}. Put it back on the list",
+      "notToday": "Skip, {{- name}}",
+      "notTodayOn": "Skip, {{- name}}. Put it back on the list",
       "skippedState": "{{- name}}, skipped for now",
       "notSkippedState": "{{- name}}, not skipped",
-      "none": "They had none, {{- name}}. Take it back",
+      "none": "No stock, {{- name}}. Take it back",
       "comments_one": "1 comment on {{- name}}",
       "comments_other": "{{count}} comments on {{- name}}",
       "commentsNone": "Comments on {{- name}}",

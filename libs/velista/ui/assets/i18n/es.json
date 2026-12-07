@@ -1930,7 +1930,7 @@
     },
     "settle": {
       "title": "{{name}}",
-      "none": "No había",
+      "none": "No hay",
       "cancel": "Cancelar",
       "more": "Uno más",
       "fewer": "Uno menos",
@@ -2329,7 +2329,7 @@
       "notTodayOn": "Hoy no, {{- name}}. Volver a ponerlo",
       "skippedState": "{{- name}}, saltado por ahora",
       "notSkippedState": "{{- name}}, no saltado",
-      "none": "No había, {{- name}}. Quitarlo",
+      "none": "No hay, {{- name}}. Quitarlo",
       "comments_one": "1 comentario en {{- name}}",
       "comments_other": "{{count}} comentarios en {{- name}}",
       "commentsNone": "Comentarios de {{- name}}",
