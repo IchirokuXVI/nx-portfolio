@@ -57,9 +57,13 @@
 // A sheet still covers it (plan 0040): a sheet is fixed to the viewport at its own
 // stacking order, so the composer is under the sheet and its scrim rather than
 // floating a text field over the settle controls.
+//
+// The pin is the column's top padding above zero. A sticky box is held inside the
+// scroller's padding, not at its edge, so at zero the dock stopped 8px short of the
+// header and the lines showed through that strip.
 .composer-dock {
   position: sticky;
-  inset-block-start: 0;
+  inset-block-start: calc(var(--app-space-3) * -1);
   z-index: 1;
   display: block;
   flex: none;
