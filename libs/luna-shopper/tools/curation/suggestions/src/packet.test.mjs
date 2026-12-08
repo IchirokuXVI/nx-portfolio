@@ -290,6 +290,47 @@ test('the packet shows the unit and the pack count of the entry (backend plan 01
   assert.equal(old.entry.packCount, null);
 });
 
+test('the packet shows the container, the piece weight and a size doubt', () => {
+  const packet = buildEntryPacket({
+    entry: entry({
+      unitSize: 80,
+      sizeUnit: 'UNIT',
+      sizeFormat: '80 unidades',
+      packaging: 'lata',
+      approxWeight: 350,
+      sizeDoubt: {
+        implied: 60,
+        unit: 'UNIT',
+        ratio: 0.75,
+        label: 'UNIDAD',
+        runId: 'run-1',
+      },
+    }),
+    supermarket: MERCADONA,
+    candidates: [],
+    eanMatch: null,
+  });
+  assert.equal(packet.entry.packaging, 'lata');
+  assert.equal(packet.entry.approxWeight, 350);
+  // The run id and the ratio decide nothing, so they stay out.
+  assert.deepEqual(packet.entry.sizeDoubt, {
+    implied: 60,
+    unit: 'UNIT',
+    label: 'UNIDAD',
+  });
+
+  // A row that states none of the three reads null for each, never absent.
+  const plain = buildEntryPacket({
+    entry: entry(),
+    supermarket: MERCADONA,
+    candidates: [],
+    eanMatch: null,
+  });
+  assert.equal(plain.entry.packaging, null);
+  assert.equal(plain.entry.approxWeight, null);
+  assert.equal(plain.entry.sizeDoubt, null);
+});
+
 test('the packet shows whether the entry is sold by weight (backend plan 0181)', () => {
   const weighed = buildEntryPacket({
     entry: entry({

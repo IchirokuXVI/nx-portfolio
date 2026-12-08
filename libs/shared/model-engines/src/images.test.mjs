@@ -230,13 +230,15 @@ test('the claude argument list and stdin are unchanged with no image', async (t)
     'claude-sonnet-5',
     '--effort',
     'medium',
-    '--system-prompt',
-    'THE RULES',
+    '--system-prompt-file',
+    join(dir, 'system-1.md'),
     ...MINIMAL_ARGS,
   ]);
-  // No line was put in front of the prompt, and no file was written.
+  // No line was put in front of the prompt, and the only file written is the
+  // system prompt, which a Windows command line is too short to carry.
   assert.equal(seen[0].options.input, 'the packet');
-  assert.deepEqual(readdirSync(dir), []);
+  assert.deepEqual(readdirSync(dir), ['system-1.md']);
+  assert.equal(readFileSync(join(dir, 'system-1.md'), 'utf8'), 'THE RULES');
 });
 
 // ---------------------------------------------------------------------------

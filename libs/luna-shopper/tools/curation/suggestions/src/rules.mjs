@@ -502,7 +502,7 @@ function byPosition(a, b) {
 }
 
 /**
- * The category vocabulary, from what `GET /v1/catalog/categories` answered
+ * The category vocabulary, from what `GET /v1/admin/catalog/categories` answered
  * (backend plan 0166).
  *
  * A category is a row now, not an enum value, so the list is read from the
@@ -533,7 +533,7 @@ export function categoryVocabulary(rows) {
   const categories = categoryGroups.flatMap((group) => group.slugs);
   if (categories.length === 0) {
     throw new Error(
-      'GET /v1/catalog/categories answered no leaf category, so a CREATE could name none. Seed the category tree first.'
+      'GET /v1/admin/catalog/categories answered no leaf category, so a CREATE could name none. Seed the category tree first.'
     );
   }
   return { categories, categoryGroups };

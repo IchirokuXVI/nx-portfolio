@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 
 /**
  * A few rows of the starting taxonomy (backend plan 0166, appendix A), as
- * `GET /v1/catalog/categories` answers them: roots, then children.
+ * `GET /v1/admin/catalog/categories` answers them: roots, then children.
  */
 export const CATEGORY_TREE = JSON.parse(
   readFileSync(new URL('./fixtures/categories.json', import.meta.url), 'utf8')
@@ -142,8 +142,8 @@ export function makeFakeSession({
       if (path === '/v1/admin/catalog/brands') {
         return { items: brands, nextCursor: null };
       }
-      if (path === '/v1/catalog/categories') {
-        return { categories };
+      if (path === '/v1/admin/catalog/categories') {
+        return { items: categories, nextCursor: null };
       }
       if (path === '/v1/admin/harvest/entries') {
         return queue.page(init.query.supermarketId, {

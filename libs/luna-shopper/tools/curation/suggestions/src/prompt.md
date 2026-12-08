@@ -108,6 +108,20 @@ format apart, and rule 1 merges anything they do not separate.
   weight in `entry.sizeFormat` or in the name of such an entry is an estimate. Do not use
   it to tell two products apart. When you `CREATE` from such an entry, write
   `item.defaultUnit` `KILOGRAM` and `item.unitSize` null.
+- `entry.approxWeight` is the weight in grams the chain states for one piece of a product
+  sold by weight, or null. It is an estimate, like the weight in such a name: never a
+  `unitSize` and never a reason to tell two products apart. A run writes it onto the
+  product by itself.
+- `entry.packaging` is the container the chain printed (`lata`, `botella`, `brik`), or
+  null. A can and a bottle of one name and one size are two products. Never `LINK` an
+  entry onto a candidate whose name states another container. On a `CREATE`, keep the
+  container in the name when the chain sells the same product in another one: "Cerveza
+  lata" and "Cerveza botella".
+- `entry.sizeDoubt` is null, or the size the chain's own price and comparison price imply
+  when it disagrees with `entry.unitSize`, as `{ implied, unit, label }`. The chain prints
+  wrong comparison prices too, so it is evidence, never a correction. A size printed in
+  `entry.sizeFormat` or in the name wins over it: write the printed size. When the size
+  was printed nowhere and the two disagree, answer `REVIEW`. A `LINK` is not affected.
 - `entry.categoryPath` is the chain's own shelf path. Read it as evidence for
   `item.categorySlugs`. The vocabulary is ours, and the chain's own words are not in it.
 - `entry.categoryPaths` lists every shelf the chain files the product under, each one

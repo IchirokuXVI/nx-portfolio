@@ -55,15 +55,17 @@ export function makeGateway(session) {
     },
 
     /**
-     * GET /v1/catalog/categories, the whole tree in one answer (backend plan
-     * 0166): roots, then children, each by `position`.
+     * GET /v1/admin/catalog/categories, every page: roots and children, each
+     * row with its `parentId` and `position`.
+     *
+     * The admin route, because the session holds an admin token and a cluster
+     * answers the shopper route `/v1/catalog/categories` with a 401 for it.
      *
      * `start` reads it from the main gateway for the vocabulary, and `decide`
      * reads it from the rehearsal slot to turn slugs into that slot's ids.
      */
-    async listCategories() {
-      const answer = await session.fetch('/v1/catalog/categories');
-      return answer?.categories ?? [];
+    listCategories() {
+      return pageThrough('/v1/admin/catalog/categories', {});
     },
 
     /**

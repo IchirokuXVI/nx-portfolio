@@ -253,8 +253,9 @@ test('start reads the category tree once and every later step reads its file', a
   const answer = await startIn(dir, w, { vocabularies: undefined });
 
   assert.equal(
-    w.mainSession.calls.filter((call) => call.path === '/v1/catalog/categories')
-      .length,
+    w.mainSession.calls.filter(
+      (call) => call.path === '/v1/admin/catalog/categories'
+    ).length,
     1
   );
   const snapshot = JSON.parse(
@@ -296,8 +297,11 @@ test('a tree with no leaf stops start before a run directory exists', async () =
   const dir = runDir();
   const w = world({ entries: [entry('e1', 'Leche')] });
   w.mainSession.fetch = ((original) => async (path, init) =>
-    path === '/v1/catalog/categories'
-      ? { categories: CATEGORY_TREE.filter((row) => !row.parentId) }
+    path === '/v1/admin/catalog/categories'
+      ? {
+          items: CATEGORY_TREE.filter((row) => !row.parentId),
+          nextCursor: null,
+        }
       : original(path, init))(w.mainSession.fetch);
 
   await assert.rejects(
@@ -884,8 +888,11 @@ test('a slug the rehearsal slot does not hold is a REVIEW, and writes nothing', 
   const dir = runDir();
   const w = world({ entries: [entry('e1', 'Leche entera 1 L')] });
   w.rehearsalSession.fetch = ((original) => async (path, init) =>
-    path === '/v1/catalog/categories'
-      ? { categories: CATEGORY_TREE.filter((row) => row.slug !== 'milk') }
+    path === '/v1/admin/catalog/categories'
+      ? {
+          items: CATEGORY_TREE.filter((row) => row.slug !== 'milk'),
+          nextCursor: null,
+        }
       : original(path, init))(w.rehearsalSession.fetch);
   await startIn(dir, w);
 

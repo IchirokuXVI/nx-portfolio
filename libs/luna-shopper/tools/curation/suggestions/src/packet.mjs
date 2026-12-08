@@ -123,6 +123,21 @@ export function brandMatchesFor({ entry, brands, supermarkets }) {
   }));
 }
 
+/**
+ * The two numbers of a size doubt the model can read, or null. The run id and
+ * the ratio say nothing a decision turns on.
+ */
+function sizeDoubtOf(doubt) {
+  if (!doubt || typeof doubt !== 'object' || doubt.implied == null) {
+    return null;
+  }
+  return {
+    implied: doubt.implied,
+    unit: doubt.unit ?? null,
+    label: doubt.label ?? null,
+  };
+}
+
 /** What the model is asked about: the entry as observed, plus the pre-pass. */
 export function buildEntryPacket({
   entry,
@@ -153,6 +168,15 @@ export function buildEntryPacket({
       // then has no size, and its prices are the price of a kilo.
       soldByWeight: entry.soldByWeight === true,
       sizeFormat: entry.sizeFormat ?? null,
+      // The size the row's own price and comparison price imply, when it
+      // disagrees with `unitSize` (backend plan 0249), or null. Evidence only.
+      sizeDoubt: sizeDoubtOf(entry.sizeDoubt),
+      // The weight of one piece of a product sold by weight (backend plan
+      // 0244), as the chain stated it, or null.
+      approxWeight: entry.approxWeight ?? null,
+      // The container the chain printed (backend plan 0248): a can and a
+      // bottle of one name and size are two products (plan 0277, 154a).
+      packaging: entry.packaging ?? null,
       packCount: entry.packCount ?? null,
       categoryPath: entry.categoryPath ?? [],
       // Every shelf the chain files the product under (backend plan 0268), in
