@@ -253,7 +253,9 @@ describe('a new account from a link that asks first', () => {
       'justRegistered'
     );
     expect(TestBed.inject(SessionStore).isGuest()).toBe(false);
-  });
+    // The first walk of the file also pays for every lazy route it loads, which
+    // took more than jest's five seconds on a busy CI runner (three runs of 2026-12-08).
+  }, 30_000);
 
   it('from a link that lets people straight in, ends the setup on the group', async () => {
     const { harness, router } = await arrive();
