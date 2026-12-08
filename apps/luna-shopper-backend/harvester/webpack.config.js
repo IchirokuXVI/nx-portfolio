@@ -75,5 +75,18 @@ module.exports = {
       outputHashing: 'none',
       generatePackageJson: false,
     }),
+    // The one off command of release task 0010 (plan 0284), for the same
+    // reason: the task pipes its change file into `node audit-import.js`
+    // inside the harvester pod.
+    new NxAppWebpackPlugin({
+      target: 'node',
+      compiler: 'tsc',
+      main: './src/audit-import.ts',
+      outputFileName: 'audit-import.js',
+      tsConfig: './tsconfig.app.json',
+      optimization: false,
+      outputHashing: 'none',
+      generatePackageJson: false,
+    }),
   ],
 };
