@@ -13,7 +13,9 @@ import {
   decide,
   end,
   next,
+  runBindingsOf,
   sameCandidates,
+  sameChainRows,
   start,
 } from './commands.mjs';
 import { makeGateway, toCreateItemBody } from './gateway.mjs';
@@ -479,7 +481,12 @@ test('a twin created by the previous decide is a candidate on the next row', asy
 test('a run candidate can be linked onto by its ref', async () => {
   const dir = runDir();
   const w = world({
-    entries: [entry('e1', 'Leche entera 1 L'), entry('e2', 'Leche entera 1 L')],
+    // A leaflet row: a storefront row of the same chain would be a second
+    // listing, which a LINK may not bind (CHAIN_ALREADY_LISTS).
+    entries: [
+      entry('e1', 'Leche entera 1 L'),
+      entry('e2', 'Leche entera 1 L', { sourceKind: 'OFFICIAL_LEAFLET' }),
+    ],
   });
   await startIn(dir, w);
   await decide({
@@ -1962,7 +1969,7 @@ test('a row that gained a candidate from its own batch is stale and writes nothi
   const w = world({
     entries: [
       entry('e1', 'Leche entera 1 L'),
-      entry('e2', 'Leche entera fresca'),
+      entry('e2', 'Leche entera fresca', { sourceKind: 'OFFICIAL_LEAFLET' }),
     ],
   });
   await startIn(dir, w);
@@ -2072,7 +2079,7 @@ test('the report names the re-ask rate the run actually saw', async () => {
   const w = world({
     entries: [
       entry('e1', 'Leche entera 1 L'),
-      entry('e2', 'Leche entera fresca'),
+      entry('e2', 'Leche entera fresca', { sourceKind: 'OFFICIAL_LEAFLET' }),
     ],
   });
   await startIn(dir, w);
@@ -2572,4 +2579,139 @@ test('a LINK is a REVIEW when another catalog product holds the row’s barcode,
   assert.equal(answer.decision.proposedDecision, 'LINK');
   assert.deepEqual(codesOf(answer.issues), ['EAN_CONFLICT']);
   assert.match(answer.issues[0].detail, /item i2 holds it, not i1/);
+});
+
+// ---------------------------------------------------------------------------
+// A chain lists one product once
+// ---------------------------------------------------------------------------
+
+test('a candidate shows the live storefront rows of the entry chain it already holds', async () => {
+  const dir = runDir();
+  const bottle = {
+    id: 'item-bottle',
+    name: { es: 'Zumo de manzana', en: 'Apple juice' },
+    brand: 'Hacendado',
+    unitSize: 1000,
+    defaultUnit: 'MILLILITER',
+  };
+  const w = world({
+    entries: [
+      entry('e1', 'Zumo de manzana Hacendado', {
+        brand: 'Hacendado',
+        unitSize: 1,
+        sizeUnit: 'LITER',
+        packaging: 'Brik',
+      }),
+    ],
+    catalogItems: [bottle],
+  });
+  w.mainSession.bound['item-bottle'] = [
+    {
+      id: 'old',
+      supermarketId: 'sm-1',
+      sourceKind: 'OFFICIAL_API',
+      status: 'ACTIVE',
+      delistedAt: null,
+      name: 'Zumo de manzana Hacendado',
+      packaging: 'Botella',
+      url: 'https://shop/17773/zumo-manzana-hacendado-botella',
+    },
+    {
+      id: 'gone',
+      supermarketId: 'sm-1',
+      sourceKind: 'OFFICIAL_API',
+      status: 'ACTIVE',
+      delistedAt: '2026-01-01T00:00:00.000Z',
+      name: 'old listing',
+    },
+    {
+      id: 'leaflet',
+      supermarketId: 'sm-1',
+      sourceKind: 'OFFICIAL_LEAFLET',
+      status: 'ACTIVE',
+      name: 'Zumo manzana',
+    },
+    {
+      id: 'other',
+      supermarketId: 'sm-2',
+      sourceKind: 'OFFICIAL_WEB',
+      status: 'ACTIVE',
+      name: 'Zumo de manzana',
+    },
+  ];
+  await startIn(dir, w);
+
+  const packet = await next({ runDir: dir, gateways: w.gateways });
+  const shown = packet.candidates.find((c) => c.itemId === 'item-bottle');
+  assert.deepEqual(
+    shown.chainRows.map((row) => [row.entryId, row.packaging]),
+    [['old', 'Botella']]
+  );
+
+  const first = await decide({
+    runDir: dir,
+    entryId: 'e1',
+    input: { decision: 'LINK', itemId: 'item-bottle', confidence: 0.95 },
+    gateways: w.gateways,
+    vocabularies: VOCABULARIES,
+  });
+  assert.equal(first.retryable, true);
+  assert.ok(first.issues.some((i) => i.code === 'CHAIN_ALREADY_LISTS'));
+
+  const last = await decide({
+    runDir: dir,
+    entryId: 'e1',
+    input: { decision: 'LINK', itemId: 'item-bottle', confidence: 0.95 },
+    final: true,
+    gateways: w.gateways,
+    vocabularies: VOCABULARIES,
+  });
+  assert.equal(last.decision.decision, 'REVIEW');
+});
+
+test('a run product holds the storefront rows this run bound to it', () => {
+  const bindings = runBindingsOf([
+    {
+      entryId: 'a',
+      entryName: 'Zumo botella',
+      supermarketId: 'sm-1',
+      sourceKind: 'OFFICIAL_API',
+      decision: 'CREATE',
+      ref: 'ref-a',
+      expect: { observed: { packaging: 'Botella' } },
+    },
+    {
+      entryId: 'b',
+      entryName: 'Zumo',
+      supermarketId: 'sm-2',
+      sourceKind: 'OFFICIAL_WEB',
+      decision: 'LINK',
+      itemRef: 'ref-a',
+      expect: { observed: {} },
+    },
+    {
+      entryId: 'c',
+      entryName: 'Zumo',
+      supermarketId: 'sm-1',
+      decision: 'REVIEW',
+      expect: { observed: {} },
+    },
+  ]);
+  assert.deepEqual(Object.keys(bindings), ['ref-a']);
+  const brik = { id: 'd', supermarketId: 'sm-1', sourceKind: 'OFFICIAL_API' };
+  assert.deepEqual(
+    sameChainRows(bindings['ref-a'], brik).map((row) => [
+      row.entryId,
+      row.packaging,
+    ]),
+    [['a', 'Botella']]
+  );
+  // A leaflet entry is never held to it.
+  assert.deepEqual(
+    sameChainRows(bindings['ref-a'], {
+      ...brik,
+      sourceKind: 'OFFICIAL_LEAFLET',
+    }),
+    []
+  );
 });

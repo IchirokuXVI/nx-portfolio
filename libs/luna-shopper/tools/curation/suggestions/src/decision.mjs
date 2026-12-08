@@ -61,11 +61,17 @@ export const CONFIDENCE_THRESHOLD = 0.9;
  * the packet did not show it, which is a slip rather than a judgment about the
  * candidates it did see, and the second attempt is told which ones it may
  * name.
+ *
+ * `CHAIN_ALREADY_LISTS` is the fourth. The LINK target already holds a live row
+ * of the entry's own chain. The packet showed that row as `chainRows`, and the
+ * detail names it again, so the second attempt is asked to compare the entry
+ * with that row. The usual answer is a CREATE that names the difference.
  */
 export const RETRYABLE_ISSUE_CODES = new Set([
   'NAME_GLITCH',
   'BRAND_IS_LINKED',
   'LINK_TARGET_NOT_SHOWN',
+  'CHAIN_ALREADY_LISTS',
 ]);
 
 /** Whether these issues are worth asking the same row about once more. */
@@ -547,6 +553,8 @@ export function validateDecision({
   // Whether the id the LINK names was among the candidates this row was shown
   // (plan 0006). Only `decide` knows, because only it holds the handout.
   linkTargetShown = true,
+  // The live rows of the entry's own chain the LINK target already holds.
+  linkTargetChainRows = [],
   eanOwner = null,
   // The catalog product that holds the entry's own barcode, or null (backend
   // plan 0185). Read on a LINK: a barcode another product holds is a conflict.
@@ -733,6 +741,26 @@ export function validateDecision({
         )
       );
     } else {
+      // A chain lists one product once. The target already holds a live row
+      // of this chain, so it is that row's product and the entry is a second
+      // listing: another container, another pack, or the same product under
+      // a new id. Retryable, because the detail names the row the model may
+      // not have weighed, and a CREATE that names the difference is the usual
+      // answer.
+      if (linkTargetChainRows.length > 0) {
+        const named = linkTargetChainRows
+          .map(
+            (row) =>
+              `"${row.name}"${row.packaging ? ` (${row.packaging})` : ''}`
+          )
+          .join(', ');
+        issues.push(
+          issue(
+            'CHAIN_ALREADY_LISTS',
+            `Item ${linkTarget.id} already holds ${named} of this chain, and a chain lists one product once. CREATE a product whose name says what tells the entry apart, or answer REVIEW when nothing does.`
+          )
+        );
+      }
       const conflict = linkEanConflict({
         entry,
         linkTarget,

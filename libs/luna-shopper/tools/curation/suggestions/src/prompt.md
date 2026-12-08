@@ -20,9 +20,11 @@ one glance a `REVIEW` costs. When what you were given does not settle the entry,
 ## Decide in this order, on every entry
 
 1. **`eanMatch` is not null.** A barcode is the strongest evidence there is. `LINK` onto
-   it, unless it states a `unitSize` the entry contradicts, which is a `REVIEW`.
+   it, unless it states a `unitSize` the entry contradicts, or it carries `chainRows`,
+   which is a `REVIEW`.
 2. **A candidate is the same brand and the same format.** `LINK` onto it. Same format means
-   `unitSize` and the unit agree: 1 L and 1.5 L are two products, never one.
+   `unitSize` and the unit agree: 1 L and 1.5 L are two products, never one. A candidate
+   that carries `chainRows` never qualifies.
 3. **No candidate qualifies, and the entry names a product you can describe.** `CREATE`.
 4. **Anything else.** `REVIEW`.
 
@@ -171,6 +173,16 @@ A maker prints a new barcode when it changes a factory, a supplier or a label, a
 product on the shelf is the same. So a candidate with another barcode can still be the
 entry's product. When the brand and the format are the same, `LINK` onto it. A different
 barcode alone does not make a second product, and it does not make a `CREATE`.
+
+A candidate's `chainRows` lists the rows of the entry's own chain that are already bound to
+it, each as `{ name, packaging, unitSize, sizeUnit, packCount, url }`. It is absent when there
+are none. A chain lists one product once, so a candidate that carries `chainRows` is the
+product of those rows, and the entry is a second listing beside them. Never `LINK` onto it,
+whatever the brand and the format say. Compare the entry with those rows. If the name, the
+packaging or the URL shows what tells the two apart, such as a brik beside a bottle or a
+pocket pack beside a pack of tubs, `CREATE` and keep that difference in the name. If nothing
+tells them apart, answer `REVIEW`. The chain may have listed the same product again under a
+new id, and only a person can tell.
 
 `eanMatch` is the catalog product that holds the entry's own barcode, as any of its
 barcodes, or null.

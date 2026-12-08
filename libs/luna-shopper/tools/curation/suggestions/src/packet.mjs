@@ -54,7 +54,12 @@ function categoryPathsOf(value) {
  */
 export function toCandidate(
   item,
-  { origin = 'catalog', ref = null, proposedByLadder = false } = {}
+  {
+    origin = 'catalog',
+    ref = null,
+    proposedByLadder = false,
+    chainRows = [],
+  } = {}
 ) {
   return {
     ...(origin === 'run' ? { ref } : { itemId: item.id }),
@@ -82,7 +87,28 @@ export function toCandidate(
     categorySlugs: (item.categories ?? [])
       .map((category) => category?.slug)
       .filter(Boolean),
+    // The rows of the entry's own chain already bound to this product. A
+    // chain lists one product once, so a candidate holding one is that row's
+    // product and not this entry's: a brik beside a bottle, a pocket pack
+    // beside a pack of tubs. Present only when there is one.
+    ...(chainRows.length > 0 ? { chainRows } : {}),
     ...(proposedByLadder ? { proposedByLadder: true } : {}),
+  };
+}
+
+/**
+ * A bound row as a candidate's `chainRows` carries it: what the model needs
+ * to see the difference, and the id the validator needs to name it.
+ */
+export function chainRowOf(row) {
+  return {
+    entryId: row.id ?? row.entryId ?? null,
+    name: row.name ?? null,
+    packaging: row.packaging ?? null,
+    unitSize: row.unitSize ?? null,
+    sizeUnit: row.sizeUnit ?? null,
+    packCount: row.packCount ?? null,
+    url: row.url ?? null,
   };
 }
 

@@ -101,6 +101,19 @@ export function makeGateway(session) {
     },
 
     /**
+     * GET /v1/admin/harvest/items/{itemId}/entries, the source rows bound to
+     * one product, every chain's. One page: a product bound to more rows than
+     * that is not one a chain could list twice without a person noticing.
+     */
+    async itemEntries(itemId) {
+      const answer = await session.fetch(
+        `/v1/admin/harvest/items/${encodeURIComponent(itemId)}/entries`,
+        { query: { limit: PAGE_SIZE } }
+      );
+      return answer?.items ?? [];
+    },
+
+    /**
      * GET /v1/admin/catalog/items/{id}, or null when catalog holds no such id.
      *
      * Only a 404 is an answer of null (plan 0006). Any other failure is thrown,

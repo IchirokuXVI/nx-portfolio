@@ -115,6 +115,8 @@ export function makeFakeSession({
   categories = CATEGORY_TREE,
   label = null,
   verifyFails = false,
+  // The source rows bound to each product, by item id, every chain's.
+  bound = {},
 }) {
   const calls = [];
   const session = {
@@ -123,6 +125,7 @@ export function makeFakeSession({
     username: 'dev-admin',
     calls,
     catalog,
+    bound,
     async verify() {
       if (verifyFails) {
         throw new Error(`could not sign in on the ${label} gateway`);
@@ -150,6 +153,15 @@ export function makeFakeSession({
           cursor: init.query.cursor,
           limit: init.query.limit,
         });
+      }
+      const boundRows = path.match(
+        /^\/v1\/admin\/harvest\/items\/([^/]+)\/entries$/
+      );
+      if (boundRows) {
+        return {
+          items: bound[decodeURIComponent(boundRows[1])] ?? [],
+          nextCursor: null,
+        };
       }
       if (path === '/v1/admin/catalog/items' && init.method === 'POST') {
         return catalog.create(init.body);
