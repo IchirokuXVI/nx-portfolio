@@ -756,6 +756,49 @@ ENVIRONMENT=staging \
   bash k8s/release-tasks/tasks/0009-wash-sums-and-short-words-leave-products/post.sh
 ```
 
+## Task 0010
+
+`0010-catalog-audit-import` imports the catalog audit of 2026-10-27 (backend
+plan `0284`): the proposals the owner settled, as one change file.
+
+- **The change is a file in the task directory.** `changes.jsonl` is built by
+  `--build-audit-import` of the curation CLI and holds product ids and catalog
+  names (plan `0284` D1). `task.env` pins its sha256, and both scripts refuse
+  a file with another hash. `.gitattributes` fixes its line endings, so a
+  checkout on Windows hashes the same bytes.
+- **It writes in four phases**, each read again after the one before:
+  brands (register a label, or link a spelling to its brand), field edits
+  under an `expect`, splits (the variants are created with a marker in
+  `createdFromEntry`, so a second run finds them), merges. A change whose
+  product moved since the audit is counted as `identity`, `conflict`,
+  `merged` or `missing` and never written.
+- **Merges are refused today.** `item.merge` lets only an operator merge, so
+  the merge phase counts its pairs as `refused forbidden` and writes nothing.
+- **It states four ceilings per environment**, `MAX_BRAND`, `MAX_EDIT`,
+  `MAX_SPLIT` and `MAX_MERGE`, each the number of lines of its kind. Both
+  scripts count with `--count` and refuse above them, and the command refuses
+  again before each phase.
+- **Staging first.** Production is `never` until the owner arms it in a
+  second pull request, after a person read `--verify` on staging over SSH as
+  the `deploy` user:
+
+  ```sh
+  kubectl -n luna-shopper exec -i deploy/luna-shopper-backend-harvester \
+    -c luna-shopper-backend-harvester -- node audit-import.js --verify \
+    < ~/deploy/velista/k8s/release-tasks/tasks/0010-catalog-audit-import/changes.jsonl
+  ```
+
+  `--verify` prints product ids. Never run it from a workflow.
+
+To rehearse it on a local slot restored from production dumps:
+
+```sh
+ENVIRONMENT=staging NATS_URL=nats://localhost:<slot nats port> \
+  HARVESTER_ACTOR_ID=<the slot's actor> \
+  AUDIT_IMPORT='node dist/apps/luna-shopper-backend-harvester/audit-import.js' \
+  bash k8s/release-tasks/tasks/0010-catalog-audit-import/post.sh
+```
+
 ## Reverting a task
 
 Restore each dump that the ledger names into a scratch database, then promote

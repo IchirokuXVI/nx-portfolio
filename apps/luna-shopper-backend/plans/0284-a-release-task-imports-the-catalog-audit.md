@@ -1,3 +1,5 @@
+> **PR:** [#1192](https://github.com/IchirokuXVI/nx-portfolio/pull/1192)
+
 # 0284: a release task imports the catalog audit
 
 > Asked for by the owner on 2026-12-04. The catalog audit of 2026-10-27 kept 879 proposals over

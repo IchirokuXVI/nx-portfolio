@@ -70,6 +70,7 @@ import {
   createAdminSession,
 } from '../../auth/src/session.mjs';
 import { applyDecisions, splitDecisions } from './apply.mjs';
+import { buildAuditImportMode } from './audit-import.mjs';
 import {
   exportChanges,
   foldChanges,
@@ -206,6 +207,19 @@ ${indent}takes --target-url, --write, --confirm-host,
 ${indent}--report
 ${line('  --only <file>', 'one product id a line: only those;')}
 ${indent}required with --write
+
+  Build the change file of release task 0010 (backend plan 0284). Reads
+  files only, and prints counts only:
+
+${line('--build-audit-import', 'write the change file of the catalog audit')}
+${line('  --proposals <file>', "the audit's proposals.json")}
+${line('  --review <file>', "the owner's review, with review.flags")}
+${line('  --recheck <file>', 'the recheck against production, which')}
+${indent}leaves out what production holds already
+${line('  --owner <file>', 'the owner decisions file')}
+${line('  --items <file>', 'a product dump: also checks that no')}
+${indent}product of it ends equal to one of the file
+${line('  --out <file>', 'the change file to write')}
 
   A replay signs in as --main-user (default ${DEFAULT_ADMIN_USERNAME}). The password is
   asked at the terminal, or read from ${REPLAY_PASSWORD_ENV} when stdin is
@@ -960,6 +974,11 @@ export async function main(
   if (flags.help) {
     stdout.write(usageText());
     return 0;
+  }
+
+  // Backend plan 0284. Reads files only: no slot, no request, no model.
+  if (flags['build-audit-import'] !== undefined) {
+    return buildAuditImportMode({ flags, stdout });
   }
 
   // Plan 0006. Neither mode takes a slot of its own, a model or a decider.
