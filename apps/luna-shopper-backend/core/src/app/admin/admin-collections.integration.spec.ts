@@ -158,7 +158,6 @@ describeIntegration('the admin collections that read across a parent', () => {
     return zones.save(
       zones.create({
         name: `Flat ${seq}`,
-        joinCode: `CODE${String(seq).padStart(3, '0')}`,
         status: ZoneStatus.ACTIVE,
         ownerUserId: MEMBER,
         config: {},

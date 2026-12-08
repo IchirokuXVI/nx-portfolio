@@ -60,8 +60,6 @@ export const ADMIN_ZONE_PATTERNS = {
    * the two from drifting into two different meanings of gone.
    */
   delete: 'adminZone.delete',
-  /** Regenerate the join code, the write `zone.regenerateJoinCode` performs. */
-  regenerateJoinCode: 'adminZone.regenerateJoinCode',
   /**
    * Hand a zone to one of its members, the write `zone.transferOwnership`
    * performs: two role changes and the zone's `ownerUserId`, in one transaction,
@@ -87,6 +85,16 @@ export const ADMIN_ZONE_PATTERNS = {
    * removes anyway, and neither state is reachable through any other code path.
    */
   setDeletionMark: 'adminZone.setDeletionMark',
+  /**
+   * The history of a zone's invite links, the read `zone.inviteLink.history`
+   * answers its staff (backend plan 0287, section 12).
+   */
+  inviteLinkHistory: 'adminZone.inviteLinkHistory',
+  /**
+   * Revoke one invite link, the write `zone.inviteLink.revoke` performs, with
+   * an audit line (backend plan 0287, section 12).
+   */
+  revokeInviteLink: 'adminZone.revokeInviteLink',
 } as const;
 
 export const ADMIN_MEMBERSHIP_PATTERNS = {
@@ -258,12 +266,9 @@ export interface AdminZoneListView {
  * One zone, read on its own (section 4).
  *
  * Membership and list **names**, which is what makes the screen usable, and no
- * list content, which is somebody's shopping. The join code is here because this
- * read is the deliberate click and because the operator's next action is often to
- * regenerate it.
+ * list content, which is somebody's shopping.
  */
 export interface AdminZoneDetailView extends AdminZoneView {
-  joinCode: string;
   config: Record<string, unknown>;
   members: AdminZoneMemberView[];
   lists: AdminZoneListView[];
@@ -289,7 +294,10 @@ export interface AdminZoneDetailView extends AdminZoneView {
  * looking for what to claim or reap needs to be able to list them.
  */
 export interface ListAdminZonesRequest extends AdminCredential, PageQuery {
-  /** The user whose zones these are, as owner or as member of any status. */
+  /**
+   * The user whose zones these are, as owner or as member of any status but
+   * `REJECTED` (backend plan 0286).
+   */
   targetUserId?: string;
   /** The user who owns these zones. Narrower than `targetUserId` on purpose. */
   ownerUserId?: string;
@@ -351,6 +359,12 @@ export interface GetAdminZoneRequest extends AdminCredential {
 
 export interface AdminZoneIdRequest extends AdminCredential {
   zoneId: string;
+}
+
+/** One invite link of one zone (backend plan 0287, section 12). */
+export interface AdminZoneInviteLinkRequest extends AdminCredential {
+  zoneId: string;
+  linkId: string;
 }
 
 /** Kick, ban, or hand the zone to this membership. */

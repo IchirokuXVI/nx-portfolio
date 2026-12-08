@@ -101,7 +101,6 @@ describeIntegration('the core audit trail (real Postgres)', () => {
     return zones.save(
       zones.create({
         name,
-        joinCode: `C${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
         status: ZoneStatus.ACTIVE,
         ownerUserId: '44444444-4444-4444-8444-444444444444',
         config: {},
@@ -115,7 +114,6 @@ describeIntegration('the core audit trail (real Postgres)', () => {
         Zone,
         zones.create({
           name: 'Shared house',
-          joinCode: 'ZZZ999',
           status: ZoneStatus.ACTIVE,
           ownerUserId: '44444444-4444-4444-8444-444444444444',
           config: {},

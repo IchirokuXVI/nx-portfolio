@@ -81,11 +81,6 @@
         "body": "They become the owner and you become an admin. Only they can hand it back",
         "action": "Hand it over"
       },
-      "regenerate": {
-        "title": "Make a new code?",
-        "body": "The old code stops working, so anyone you already sent it to will need the new one",
-        "action": "Make a new code"
-      },
       "delete": {
         "title": "Delete {{name}}?",
         "body": "Every list in this group goes, for everyone in it. This cannot be undone",
@@ -103,7 +98,6 @@
       "title": "Group settings",
       "rename": "Group name",
       "save": "Save",
-      "regenerate": "Make a new join code",
       "delete": "Delete this group"
     },
     "newList": {
@@ -337,6 +331,113 @@
       }
     }
   },
+  "invite": {
+    "open": "Invite people",
+    "openFor": "Invite people to {{name}}",
+    "close": "Close",
+    "retry": "Try again",
+    "backToLink": "Back to the link",
+    "link": {
+      "title": "Invite to {{name}}",
+      "history": "Invite history",
+      "showQr": "Show a code to scan",
+      "body": "Send this link to the people you shop with. Whoever opens it joins the group.",
+      "bodyApproval": "Send this link to the people you shop with. They ask to join, and an admin lets them in.",
+      "copy": "Copy the link",
+      "copied": "Link copied",
+      "send": "Send the link",
+      "loading": "Getting your link",
+      "failed": "We could not get a link right now."
+    },
+    "until": {
+      "day": "Works until {{date}}.",
+      "dayFor_one": "Works until {{date}}, for {{count}} person.",
+      "dayFor_other": "Works until {{date}}, for {{count}} people.",
+      "today": "Works until {{time}} today.",
+      "todayFor_one": "Works until {{time}} today, for {{count}} person.",
+      "todayFor_other": "Works until {{time}} today, for {{count}} people.",
+      "never": "Works until you revoke it.",
+      "neverFor_one": "Works until you revoke it, for {{count}} person.",
+      "neverFor_other": "Works until you revoke it, for {{count}} people."
+    },
+    "ttl": {
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "never": "Never"
+    },
+    "limit": {
+      "none": "No limit",
+      "people_one": "{{count}} person",
+      "people_other": "{{count}} people"
+    },
+    "options": {
+      "title": "Link options",
+      "ttl": "It stops working after",
+      "limit": "How many people can join with it",
+      "approvalLabel": "Require manual approval",
+      "approvalHint": "With this option, new members who use this link need to be let in by an admin.",
+      "makeNew": "Make a new link",
+      "makeNewHint": "The link above keeps working until it ends or you revoke it.",
+      "noEnd": "no end date",
+      "approval": "manual approval",
+      "changeFailed": "That did not save, so the link keeps its old setting.",
+      "limitBelowUses": "More people have already used this link. Choose a higher number.",
+      "notWorking": "This link stopped working, so here is a new one with the same options.",
+      "newFailed": "No new link was made. Try again."
+    },
+    "qr": {
+      "title": "Scan to join {{name}}",
+      "body": "From another phone, scan this with the camera or a scanner app to join the group.",
+      "approval": "You approve each person once they ask to join.",
+      "label": "A code to scan that opens the link to join {{name}}"
+    },
+    "history": {
+      "title": "Invite history",
+      "loading": "Getting the history",
+      "failed": "We could not get the history right now.",
+      "workingHeading": "Links that work ({{count}})",
+      "endedHeading": "Links that ended ({{count}})",
+      "none": "No link is working right now. Go back to get a new one.",
+      "madeToday": "Made today, {{time}}",
+      "made": "Made {{date}}",
+      "nobody": "Nobody has joined yet",
+      "joined_one": "{{count}} joined",
+      "joined_other": "{{count}} joined",
+      "joinedOf_one": "{{count}} of {{max}} joined",
+      "joinedOf_other": "{{count}} of {{max}} joined",
+      "waiting_one": "{{count}} waiting",
+      "waiting_other": "{{count}} waiting",
+      "noEnd": "No end date",
+      "untilTime": "Until {{time}}",
+      "until": "Until {{date}}",
+      "ended": "Ended {{date}}",
+      "endedUndated": "Ended",
+      "revoked": "Revoked",
+      "usedUp": "Used up",
+      "madeBy": "Made by {{name}}",
+      "madeByYou": "Made by you",
+      "joinedNoDate": "Joined",
+      "waitingApproval": "Waiting for approval",
+      "rejected": "Rejected",
+      "kicked": "Kicked",
+      "banned": "Banned",
+      "left": "Left",
+      "revoke": "Revoke this link"
+    },
+    "revoke": {
+      "title": "Revoke this link?",
+      "body": "Nobody else can join with it.",
+      "stays_one": "{{names}} stays in {{group}}.",
+      "stays_other": "{{names}} stay in {{group}}.",
+      "action": "Revoke the link",
+      "keep": "Keep it",
+      "failed": "The link was not revoked. Try again."
+    }
+  },
   "entry": {
     "createZone": {
       "title": "Name your group",
@@ -347,32 +448,44 @@
       "submitting": "Creating",
       "mintingAccount": "We are setting up an account on this phone so the group has an owner. You can add an email to it whenever you like"
     },
-    "joinZone": {
-      "title": "Enter the code",
-      "body": "Whoever set the group up can find its code on the group's page",
-      "label": "Join code",
-      "hint": "Letters and numbers. Never O, I or L",
-      "submit": "Ask to join",
-      "submitting": "Asking",
-      "paste": "Paste"
-    },
     "joinLink": {
-      "title": "Someone wants you on their list",
-      "body": "Ask to join, and whoever runs the group lets you in. You will see the group and its lists once they do",
-      "codeLabel": "The code in your link",
+      "title": "{{name}} invited you to {{group}}",
+      "body": "Join and you will see the group and its lists right away.",
+      "bodyApproval": "Ask to join, and whoever runs the group lets you in. You will see its lists once they do.",
+      "google": "Sign in with Google and join {{group}}",
+      "googleApproval": "Sign in with Google and ask to join {{group}}",
+      "moreWays": "More ways to join",
+      "guest": "Join {{group}} as a guest",
+      "guestApproval": "Ask to join {{group}} as a guest",
+      "email": "Sign in with email",
+      "guestTerms": "Joining as a guest makes an account on this phone, and you accept the [Terms]. Add an email to it later so you do not lose it.",
+      "guestNotice": "Joining as a guest makes an account on this phone. Add an email to it later so you do not lose it.",
+      "signedInAs": "You are signed in as {{name}}.",
+      "join": "Join {{group}}",
+      "ask": "Ask to join",
+      "joining": "Joining",
+      "asking": "Asking",
       "decline": "Not now",
-      "guestNotice": "Asking makes an account on this phone. Add an email to it later so you do not lose it",
       "installAndJoin": "Install and join",
       "joinOnly": "Join without installing",
-      "installNote": "Installing keeps Velista on your home screen. Either way you are asking to join the same group"
-    },
-    "invite": {
-      "title": "{{name}} is yours",
-      "body": "Send this code to the people you shop with. They enter it to ask to join",
-      "copy": "Copy code",
-      "copied": "Copied",
-      "newCode": "This is your new code. The old one has stopped working",
-      "share": "Share the link"
+      "installNote": "Installing keeps Velista on your home screen. Either way you join the same group.",
+      "waitsTitle": "You asked to join {{group}}",
+      "kicked": "You were removed from this group before, so an admin has to let you in first. You will see the group once they do.",
+      "rejected": "You were rejected from this group before, so an admin has to let you in first. You will see the group once they do.",
+      "understood": "Understood, go to Velista",
+      "memberTitle": "You are already in {{group}}",
+      "open": "Open {{group}}",
+      "waitingTitle": "You already asked to join {{group}}",
+      "waitingBody": "Whoever runs the group lets you in. You will see its lists once they do.",
+      "bannedTitle": "You cannot join {{group}}",
+      "bannedBody": "Ask whoever runs it.",
+      "deadTitle": "This link no longer works",
+      "deadBody": "Ask for a new link to join the group. Set sail in search of the link, for the list needs to be filled!",
+      "goHome": "Go to Velista",
+      "checking": "Checking the link",
+      "unreachableTitle": "We could not check the link",
+      "unreachableBody": "Check that you are online, then try again.",
+      "retry": "Try again"
     },
     "asked": {
       "title": "You asked to join {{name}}",
@@ -380,7 +493,6 @@
     },
     "cancel": "Cancel",
     "error": {
-      "noSuchZone": "No group has that code. Check it with whoever sent it. Codes never use O, I or L",
       "alreadyAsked": "You have already asked to join this group",
       "notAllowed": "You cannot join this group. Ask whoever runs it",
       "tooMany": "Too many tries. Wait a minute and try again",
@@ -673,11 +785,9 @@
     },
     "action": {
       "createZone": "Create a group",
-      "joinCode": "Join with a code",
       "google": "Continue with Google",
       "emailSignIn": "Sign in with email",
       "newZone": "New group",
-      "joinZone": "Join group",
       "generateList": "Get shopping list",
       "history": "History",
       "account": "Your account",
@@ -738,7 +848,7 @@
     },
     "empty": {
       "title": "No groups yet",
-      "body": "A group is the household or flatmates you share lists with. Start one, or join someone else's with their code."
+      "body": "A group is the household or flatmates you share lists with. Start one, or open the link somebody sent you to join theirs."
     },
     "error": {
       "title": "We could not load your groups",
@@ -1820,7 +1930,7 @@
     },
     "settle": {
       "title": "{{name}}",
-      "none": "They had none",
+      "none": "No stock",
       "cancel": "Cancel",
       "more": "One more",
       "fewer": "One fewer",
@@ -2028,7 +2138,7 @@
       "noPriceHere": "No price here"
     },
     "skip": {
-      "action": "Not today",
+      "action": "Skip",
       "undo": "Back on the list",
       "caption": "Skipped for now",
       "earlierOn": "Skipped on {{date}}",
@@ -2215,11 +2325,11 @@
       "bought": "Bought, {{- name}}",
       "boughtPart": "Bought {{bought}} of {{asked}}, {{- name}}. Buy the rest",
       "boughtTakeBack": "Bought, {{- name}}. Take the buy back",
-      "notToday": "Not today, {{- name}}",
-      "notTodayOn": "Not today, {{- name}}. Put it back on the list",
+      "notToday": "Skip, {{- name}}",
+      "notTodayOn": "Skip, {{- name}}. Put it back on the list",
       "skippedState": "{{- name}}, skipped for now",
       "notSkippedState": "{{- name}}, not skipped",
-      "none": "They had none, {{- name}}. Take it back",
+      "none": "No stock, {{- name}}. Take it back",
       "comments_one": "1 comment on {{- name}}",
       "comments_other": "{{count}} comments on {{- name}}",
       "commentsNone": "Comments on {{- name}}",

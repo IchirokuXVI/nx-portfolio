@@ -343,10 +343,6 @@ describeIntegration('the trips of a zone list (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Trips',
-        joinCode: `TRP${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(
-          0,
-          16
-        ),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.shopper,
         config: {},

@@ -1,0 +1,105 @@
+<!--
+  Two headings, not rows: smaller, bolder and in the secondary colour, so the one that
+  folds does not read as one more link. No band or rule separates them beyond the
+  space above the second.
+-->
+<h3 class="heading">
+  {{ 'invite.history.workingHeading' | rokuT: { count: working().length } }}
+</h3>
+
+@for (row of working(); track row.link.id) {
+  <ng-container
+    [ngTemplateOutlet]="rowTemplate"
+    [ngTemplateOutletContext]="{ $implicit: row }"
+  />
+} @empty {
+  <p class="empty">{{ 'invite.history.none' | rokuT }}</p>
+}
+
+<button
+  (click)="toggleEnded()"
+  [attr.aria-expanded]="endedOpen()"
+  [class.open]="endedOpen()"
+  class="heading second"
+  type="button"
+>
+  <span class="heading-label">
+    {{ 'invite.history.endedHeading' | rokuT: { count: ended().length } }}
+  </span>
+  <lib-chevron-down-icon class="heading-chevron" />
+</button>
+
+@if (endedOpen()) {
+  @for (row of ended(); track row.link.id) {
+    <ng-container
+      [ngTemplateOutlet]="rowTemplate"
+      [ngTemplateOutletContext]="{ $implicit: row }"
+    />
+  }
+}
+
+<ng-template #rowTemplate let-row>
+  @let open = openId() === row.link.id;
+  <div [class.open]="open" class="row">
+    <button
+      (click)="toggleRow(row.link.id)"
+      [attr.aria-expanded]="open"
+      class="row-button"
+      type="button"
+    >
+      <span class="row-text">
+        <span class="row-made">{{ row.made.key | rokuT: row.made.args }}</span>
+        <span class="row-joined">
+          @for (part of row.joined; track $index) {
+            @if (!$first) {
+              <span>, </span>
+            }
+            <span>{{ part.key | rokuT: part.args }}</span>
+          }
+        </span>
+      </span>
+      <span [class.working]="row.end.working" class="row-end">
+        {{ row.end.key | rokuT: row.end.args }}
+      </span>
+      <lib-chevron-down-icon class="row-chevron" />
+    </button>
+
+    @if (open) {
+      <div class="more">
+        <p class="by">
+          @if (row.link.createdByMe) {
+            {{ 'invite.history.madeByYou' | rokuT }}
+          } @else {
+            {{
+              'invite.history.madeBy'
+                | rokuT: { name: row.link.createdByUsername }
+            }}
+          }
+        </p>
+
+        @if (row.people.length > 0) {
+          <ul class="people">
+            @for (entry of row.people; track $index) {
+              <li class="person">
+                <span class="person-name">{{ entry.person.username }}</span>
+                <span [class]="'person-state ' + entry.words.tone">
+                  @if (entry.words.key; as key) {
+                    {{ key | rokuT }}
+                  } @else {
+                    {{ entry.words.text }}
+                  }
+                </span>
+              </li>
+            }
+          </ul>
+        }
+
+        @if (row.link.state === 'WORKING') {
+          <button (click)="revoke.emit(row.link)" class="revoke" type="button">
+            {{ 'invite.history.revoke' | rokuT }}
+          </button>
+        }
+      </div>
+    }
+  </div>
+</ng-template>

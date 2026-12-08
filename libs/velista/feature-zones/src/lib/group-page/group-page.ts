@@ -25,17 +25,12 @@ import {
 } from '@portfolio/velista/data-access';
 import {
   APP_BASE_PATH,
-  APP_STANDALONE_ORIGIN,
   type GroupState,
   type PresenceUser,
 } from '@portfolio/velista/models';
 import {
-  APP_RUNTIME,
   appPath,
-  BrowserFacade,
   PageNavigation,
-  SHARE_TARGET,
-  shareUrl,
   sheetSegments,
   zoneIdOf,
 } from '@portfolio/velista/platform';
@@ -43,8 +38,8 @@ import {
   EmptyState,
   ErrorState,
   GroupSummary,
-  InviteCard,
   ListRow,
+  MemberAddIcon,
   OwnerlessPanel,
   PageHeader,
   RowSkeleton,
@@ -89,8 +84,8 @@ import { correlationIdOf, zoneErrorKey } from '../zone-error-copy';
     EmptyState,
     ErrorState,
     GroupSummary,
-    InviteCard,
     ListRow,
+    MemberAddIcon,
     OwnerlessPanel,
     PageHeader,
     RowSkeleton,
@@ -109,27 +104,11 @@ export class GroupPage {
   private readonly _router = inject(Router);
   private readonly _pages = inject(PageNavigation);
   private readonly _route = inject(ActivatedRoute);
-  private readonly _browser = inject(BrowserFacade);
-  private readonly _share = inject(SHARE_TARGET);
-  private readonly _standaloneOrigin = inject(APP_STANDALONE_ORIGIN);
-  private readonly _runtime = inject(APP_RUNTIME);
   private readonly _locale = inject(RokuLocaleStore).locale;
   private readonly _basePath = inject(APP_BASE_PATH);
 
   /** From the `:zoneId` segment. See the class comment on why it is a signal. */
   readonly zoneId = zoneIdOf(this._route);
-
-  /** Set for a moment after the invite code is copied, which swaps the label. */
-  readonly codeCopied = signal(false);
-
-  /**
-   * Whether the code on screen is the one that has just replaced an older one.
-   *
-   * Held here rather than read from the store on every draw, because the store's copy
-   * is cleared the moment this page has taken it: the notice belongs to this visit and
-   * must not come back when the person navigates away and returns.
-   */
-  readonly codeIsNew = signal(false);
 
   /** A failure from claiming an ownerless group, as a key. Null when there is none. */
   readonly claimErrorKey = signal<string | null>(null);
@@ -227,25 +206,17 @@ export class GroupPage {
   });
 
   /**
-   * Whether to offer the join code.
+   * Whether to offer "Invite people" (velista `0215`), where the invite card was.
    *
-   * Not to somebody still waiting, since handing out a code to a group you have not
-   * been let into yourself would be odd, and not on an ownerless group, where the only
-   * thing that matters is whether an admin takes it on.
+   * Not to somebody still waiting, since inviting people to a group you have not been
+   * let into yourself would be odd, and not on an ownerless group, where the only thing
+   * that matters is whether an admin takes it on.
    *
-   * And not to an ordinary member. The code can only be **regenerated** by an owner or
-   * an admin, so the invite card is the same governance surface the Settings entry is,
-   * and on a member's screen it reads as an invitation to an action that is not theirs.
-   * `isStaff` is the fact Settings is drawn from too, so the two appear and disappear
-   * together, which is right: they are the two halves of governing a group. Because it
-   * comes from `myRole` and nothing else (**rule G2**), this is live — promoted, the
-   * card appears; demoted, it goes.
-   *
-   * This is a UI decision and deliberately not a permission (plan 0020, section 5.1).
-   * `ZoneView.joinCode` is still sent to every member, so a member's browser still
-   * holds the code and devtools will show it. That is accepted: the code is a low
-   * entropy invite string any member could get by asking, and the requirement is that
-   * the page not put a governance surface in front of somebody it does not belong to.
+   * And not to an ordinary member: only an owner or an admin invites, and the server
+   * refuses the invite links to anybody else. `isStaff` is the fact Settings is drawn
+   * from too, so the two appear and disappear together. Because it comes from `myRole`
+   * and nothing else (**rule G2**), this is live: promoted, the action appears;
+   * demoted, it goes.
    */
   readonly showInvite = computed(() => {
     const kind = this.state().kind;
@@ -257,14 +228,6 @@ export class GroupPage {
     // optional one and there is nothing to decide from until it arrives.
     return this.header()?.isStaff === true;
   });
-
-  /**
-   * Whether the invite card offers sharing.
-   *
-   * The Web Share API is a phone's, and a button that opens nothing is worse than one
-   * that is absent. Asked of `SHARE_TARGET`, so a native shell answers with its own.
-   */
-  readonly canShare = this._share.canShare();
 
   /**
    * Whether the lists may be asked for yet.
@@ -333,21 +296,6 @@ export class GroupPage {
         } else if (state === 'loaded') {
           void this._lists.refresh(id);
         }
-      });
-    });
-
-    // A new join code was minted by the settings sheet this page sits under. Taken
-    // once and cleared, exactly as the dashboard takes `lastEntry`, so the notice
-    // belongs to the arrival rather than to every draw of the card.
-    effect(() => {
-      const zoneId = this._zones.lastCodeChange();
-      if (zoneId === null || zoneId !== this.zoneId()) {
-        return;
-      }
-
-      untracked(() => {
-        this._zones.clearLastCodeChange();
-        this.codeIsNew.set(true);
       });
     });
 
@@ -442,6 +390,13 @@ export class GroupPage {
     });
   }
 
+  /** The invite sheet over this group (velista `0215`). Staff only, as the action is. */
+  openInvite(): void {
+    void this._router.navigate(sheetSegments('invite'), {
+      relativeTo: this._route,
+    });
+  }
+
   /**
    * Start a list.
    *
@@ -511,63 +466,5 @@ export class GroupPage {
         listId
       )
     );
-  }
-
-  /**
-   * Copy the join code.
-   *
-   * Best effort, exactly as it is on the dashboard: the Clipboard API needs a secure
-   * context and a user gesture and rejects rather than throwing where either is
-   * missing. The label only changes when the write actually succeeded.
-   */
-  copyCode(code: string): void {
-    void this._browser.window?.navigator.clipboard
-      ?.writeText(code)
-      .then(() => this.codeCopied.set(true))
-      .catch(() => undefined);
-  }
-
-  /**
-   * Share the invite link.
-   *
-   * The URL is absolute and is built here rather than by the card, because it is a
-   * fact about where this app is deployed and not about how an invite looks. Falls
-   * back to copying when the share sheet is unavailable or refuses, and leaves a
-   * dismissal alone.
-   *
-   * **`shareUrl` and not `appPath`, because the link carries no locale.** `appPath`
-   * is where to send *this* session and therefore states this session's language;
-   * this address is read by somebody whose language this app cannot know, so the
-   * locale slot is left empty and `localeGuard` fills it with theirs on arrival. It
-   * is the same rule the shopping trip's link has always followed.
-   */
-  shareCode(code: string): void {
-    // Inside a native shell the document's origin is the WebView's, which nobody else
-    // can open, so the app's own origin is named, and it has no mount (velista `0166`).
-    // Everywhere else the document's origin and mount: the standalone origin is the
-    // production host on staging and absent on a slot, and under the portfolio mount it
-    // would build `velista.app/velista/join`, which is not a page.
-    const url =
-      this._runtime === 'native' && this._standaloneOrigin
-        ? shareUrl(this._standaloneOrigin, '', 'join', code)
-        : shareUrl(
-            this._browser.location?.origin ?? '',
-            this._basePath,
-            'join',
-            code
-          );
-
-    // The no share case copies synchronously, before anything is awaited, because
-    // the clipboard needs the same gesture the share sheet does.
-    if (!this.canShare) {
-      this.copyCode(url);
-      return;
-    }
-
-    void this._share.share({ url }).then((outcome) => {
-      if (outcome === 'unavailable') {
-        this.copyCode(url);
-      }
-    });
   }
 }

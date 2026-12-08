@@ -318,7 +318,6 @@ describeIntegration(
       const zone = await dataSource.getRepository(Zone).save(
         dataSource.getRepository(Zone).create({
           name: 'Favourite Zone',
-          joinCode: `FAV${Date.now()}`.slice(0, 16),
           status: ZoneStatus.ACTIVE,
           ownerUserId: ids.owner,
           config: {},

@@ -53,6 +53,7 @@ import {
 import {
   makeComment,
   makeCredential,
+  makeInviteLink,
   makeItem,
   makeLine,
   makeLineItem,
@@ -122,9 +123,11 @@ import {
   SUPERMARKET_MERCADONA_ID,
   TEMP_USER_ID,
   ZONE_FLAT_ID,
-  ZONE_FLAT_JOIN_CODE,
+  ZONE_FLAT_INVITE_LINK_ID,
+  ZONE_FLAT_INVITE_TOKEN,
   ZONE_WEEKLY_ID,
-  ZONE_WEEKLY_JOIN_CODE,
+  ZONE_WEEKLY_INVITE_LINK_ID,
+  ZONE_WEEKLY_INVITE_TOKEN,
 } from './ids';
 import type { AuthSeed, CatalogSeed, CoreSeed, DemoWorld } from './types';
 
@@ -195,7 +198,6 @@ const core: CoreSeed = {
     makeZone({
       id: ZONE_WEEKLY_ID,
       name: 'Weekly shop',
-      joinCode: ZONE_WEEKLY_JOIN_CODE,
       status: ZoneStatus.ACTIVE,
       ownerUserId: ALICE_ID,
     }),
@@ -206,7 +208,6 @@ const core: CoreSeed = {
     makeZone({
       id: ZONE_FLAT_ID,
       name: 'Flat share',
-      joinCode: ZONE_FLAT_JOIN_CODE,
       status: ZoneStatus.ACTIVE,
       ownerUserId: BOB_ID,
     }),
@@ -273,6 +274,24 @@ const core: CoreSeed = {
       role: ZoneRole.MEMBER,
       status: MembershipStatus.APPROVED,
       approvedByUserId: BOB_ID,
+    }),
+  ],
+  // One working link for each group, made by its owner: the way into a group
+  // since backend plan 0289 removed the join code.
+  inviteLinks: [
+    makeInviteLink({
+      id: ZONE_WEEKLY_INVITE_LINK_ID,
+      zoneId: ZONE_WEEKLY_ID,
+      token: ZONE_WEEKLY_INVITE_TOKEN,
+      createdByUserId: ALICE_ID,
+      createdByUsername: 'alice',
+    }),
+    makeInviteLink({
+      id: ZONE_FLAT_INVITE_LINK_ID,
+      zoneId: ZONE_FLAT_ID,
+      token: ZONE_FLAT_INVITE_TOKEN,
+      createdByUserId: BOB_ID,
+      createdByUsername: 'bob',
     }),
   ],
   lists: [

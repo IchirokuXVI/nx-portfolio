@@ -58,7 +58,7 @@
     -->
     @if (!busy()) {
       <button (click)="shell.requestDismiss()" class="cancel" type="button">
-        {{ 'entry.cancel' | rokuT }}
+        {{ cancelLabel() ?? ('entry.cancel' | rokuT) }}
       </button>
     }
   </div>

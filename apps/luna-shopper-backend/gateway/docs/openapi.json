@@ -2739,7 +2739,7 @@
             "name": "userId",
             "required": false,
             "in": "query",
-            "description": "Only zones this person is in, as owner or as a member of any status. A banned membership counts: \"why can this person not see their zone\" is a question this screen exists to answer.",
+            "description": "Only zones this person is in, as owner or as a member of any status but REJECTED. A banned membership counts: \"why can this person not see their zone\" is a question this screen exists to answer.",
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -3115,9 +3115,9 @@
         ]
       }
     },
-    "/v1/admin/zones/{id}/join-code": {
-      "post": {
-        "operationId": "AdminZonesController_regenerateJoinCode_v1",
+    "/v1/admin/zones/{id}/invite-links": {
+      "get": {
+        "operationId": "AdminZonesController_inviteLinkHistory_v1",
         "parameters": [
           {
             "name": "id",
@@ -3129,12 +3129,12 @@
           }
         ],
         "responses": {
-          "201": {
-            "description": "The `adminZone.regenerateJoinCode` contract response.",
+          "200": {
+            "description": "The `adminZone.inviteLinkHistory` contract response.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/zone.ZoneView"
+                  "$ref": "#/components/schemas/zone.ZoneInviteLinkHistory"
                 }
               }
             }
@@ -3161,6 +3161,109 @@
           },
           "404": {
             "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin-core"
+        ]
+      }
+    },
+    "/v1/admin/zones/{id}/invite-links/{linkId}/revoke": {
+      "post": {
+        "operationId": "AdminZonesController_revokeInviteLink_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "linkId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The `adminZone.revokeInviteLink` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/zone.ZoneInviteLinkView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict` — That request conflicts with the current state.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5623,11 +5726,11 @@
         },
         "responses": {
           "201": {
-            "description": "The pending membership. `tokens` is present when the caller was anonymous.",
+            "description": "The membership. It is `APPROVED` and `waitReason` is null when the person is in, else `PENDING` with the reason they wait. `tokens` is present when the caller was anonymous.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/zone.MembershipView.WithMaybeToken"
+                  "$ref": "#/components/schemas/zone.JoinedMembershipView.WithMaybeToken"
                 }
               }
             }
@@ -5663,7 +5766,7 @@
             }
           },
           "404": {
-            "description": "`not_found` — The requested resource was not found.",
+            "description": "`not_found` — The requested resource was not found.\n\n`invite_link_not_found` — This invite link no longer works.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5759,66 +5862,6 @@
             "access-token": []
           }
         ],
-        "tags": [
-          "zones"
-        ]
-      }
-    },
-    "/v1/zones/by-code/{code}": {
-      "get": {
-        "operationId": "ZoneController_getByCode_v1",
-        "parameters": [
-          {
-            "name": "code",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The group behind the code. A code that never existed and one whose zone is no longer active are the same 404.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/zone.ZoneByCodeView"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found` — The requested resource was not found.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal` — Something went wrong on our side. Please try again.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
         "tags": [
           "zones"
         ]
@@ -6133,7 +6176,8 @@
                   "PENDING",
                   "APPROVED",
                   "KICKED",
-                  "BANNED"
+                  "BANNED",
+                  "REJECTED"
                 ]
               }
             }
@@ -6211,9 +6255,9 @@
         ]
       }
     },
-    "/v1/zones/{id}/regenerate-code": {
-      "post": {
-        "operationId": "ZoneController_regenerateCode_v1",
+    "/v1/zones/{id}/invite-links/current": {
+      "put": {
+        "operationId": "ZoneController_currentInviteLink_v1",
         "parameters": [
           {
             "name": "id",
@@ -6225,12 +6269,12 @@
           }
         ],
         "responses": {
-          "201": {
-            "description": "The `zone.regenerateJoinCode` contract response.",
+          "200": {
+            "description": "The `zone.inviteLink.current` contract response.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/zone.ZoneView"
+                  "$ref": "#/components/schemas/zone.ZoneInviteLinkView"
                 }
               }
             }
@@ -6257,6 +6301,400 @@
           },
           "404": {
             "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/v1/zones/{id}/invite-links": {
+      "post": {
+        "operationId": "ZoneController_createInviteLink_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteLinkOptionsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The `zone.inviteLink.create` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/zone.ZoneInviteLinkView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "zones"
+        ]
+      },
+      "get": {
+        "operationId": "ZoneController_inviteLinkHistory_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The `zone.inviteLink.history` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/zone.ZoneInviteLinkHistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/v1/zones/{id}/invite-links/{linkId}": {
+      "patch": {
+        "operationId": "ZoneController_updateInviteLink_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "linkId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteLinkOptionsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The `zone.inviteLink.update` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/zone.ZoneInviteLinkView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict` — That request conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/v1/zones/{id}/invite-links/{linkId}/revoke": {
+      "post": {
+        "operationId": "ZoneController_revokeInviteLink_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "linkId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The `zone.inviteLink.revoke` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/zone.ZoneInviteLinkView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict` — That request conflicts with the current state.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7163,6 +7601,76 @@
             "access-token": []
           }
         ],
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/v1/invite-links/{token}": {
+      "get": {
+        "operationId": "InviteLinkController_preview_v1",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The group behind the link. A link that ended, was revoked, is used up or never existed is the same 404.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/zone.InviteLinkPreviewView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`invite_link_not_found` — This invite link no longer works.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
         "tags": [
           "zones"
         ]
@@ -31861,8 +32369,10 @@
       "JoinZoneDto": {
         "type": "object",
         "properties": {
-          "joinCode": {
-            "type": "string"
+          "inviteToken": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The token of an invite link."
           },
           "username": {
             "type": "string",
@@ -31881,7 +32391,7 @@
           }
         },
         "required": [
-          "joinCode"
+          "inviteToken"
         ]
       },
       "UpdateZoneDto": {
@@ -31893,6 +32403,29 @@
           },
           "config": {
             "type": "object"
+          }
+        }
+      },
+      "InviteLinkOptionsDto": {
+        "type": "object",
+        "properties": {
+          "ttlSeconds": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "Seconds from now until the link ends. Null for a link with no end."
+          },
+          "maxUses": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "The limit of people. Null for no limit."
+          },
+          "requiresApproval": {
+            "type": "boolean",
+            "description": "An admin approves each person who joins through the link."
           }
         }
       },
@@ -36405,10 +36938,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "joinCode": {
-            "type": "string",
-            "minLength": 1
-          },
           "config": {
             "type": "object",
             "additionalProperties": true
@@ -36437,7 +36966,6 @@
           "markedForDeletionAt",
           "createdAt",
           "updatedAt",
-          "joinCode",
           "config",
           "members",
           "lists"
@@ -44264,6 +44792,37 @@
           "DETAIL_UNREAD"
         ]
       },
+      "enums.InviteLinkState": {
+        "type": "string",
+        "enum": [
+          "WORKING",
+          "EXPIRED",
+          "REVOKED",
+          "USED_UP"
+        ]
+      },
+      "enums.InviteLinkUseOutcome": {
+        "type": "string",
+        "enum": [
+          "WAITING",
+          "JOINED",
+          "REJECTED",
+          "KICKED",
+          "BANNED",
+          "LEFT"
+        ]
+      },
+      "enums.InviteLinkViewer": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "MEMBER",
+          "WAITING",
+          "KICKED",
+          "REJECTED",
+          "BANNED"
+        ]
+      },
       "enums.ItemImageSource": {
         "type": "string",
         "enum": [
@@ -44287,6 +44846,14 @@
           "MANUAL",
           "SHARED_EAN",
           "NAME_WORDS_SIZE"
+        ]
+      },
+      "enums.JoinWaitReason": {
+        "type": "string",
+        "enum": [
+          "LINK",
+          "KICKED",
+          "REJECTED"
         ]
       },
       "enums.LineApprovalStatus": {
@@ -44349,7 +44916,8 @@
           "PENDING",
           "APPROVED",
           "KICKED",
-          "BANNED"
+          "BANNED",
+          "REJECTED"
         ]
       },
       "enums.MergeRequestStatus": {
@@ -50579,6 +51147,9 @@
               "google_sign_in_needs_consent",
               "assistant_allowance_reached",
               "price_not_refreshable",
+              "invite_link_not_working",
+              "invite_link_limit_below_uses",
+              "invite_link_not_found",
               "internal"
             ],
             "description": "The stable machine code the client branches on."
@@ -51287,6 +51858,139 @@
         ],
         "additionalProperties": false
       },
+      "zone.InviteLinkPersonView": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/enums.InviteLinkUseOutcome"
+          },
+          "joinedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "username",
+          "outcome",
+          "joinedAt"
+        ],
+        "additionalProperties": false
+      },
+      "zone.InviteLinkPreviewView": {
+        "type": "object",
+        "properties": {
+          "zoneName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "invitedBy": {
+            "type": "string"
+          },
+          "requiresApproval": {
+            "type": "boolean"
+          },
+          "viewer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/enums.InviteLinkViewer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "zoneName",
+          "invitedBy",
+          "requiresApproval",
+          "viewer"
+        ],
+        "additionalProperties": false
+      },
+      "zone.JoinedMembershipView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "userId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "username": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "$ref": "#/components/schemas/enums.ZoneRole"
+          },
+          "status": {
+            "$ref": "#/components/schemas/enums.MembershipStatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "waitReason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/enums.JoinWaitReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "zoneId",
+          "userId",
+          "username",
+          "role",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "zone.JoinedMembershipView.WithMaybeToken": {
+        "type": "object",
+        "description": "The result, plus the identity minted for the caller. `tokens` is present only when the request arrived without an `Authorization` header: the endpoint created a temporary user to own the operation, and these are the only credentials that will ever be issued for it. An authenticated caller gets `data` alone.",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "tokens": {
+            "$ref": "#/components/schemas/auth.AuthTokens",
+            "description": "Present only when the caller was anonymous."
+          },
+          "data": {
+            "$ref": "#/components/schemas/zone.JoinedMembershipView"
+          }
+        }
+      },
       "zone.MembershipPage": {
         "type": "object",
         "description": "A cursor paginated page. `nextCursor` is null on the last page; otherwise pass it back as the `cursor` query parameter to fetch the next one.",
@@ -51356,23 +52060,6 @@
         ],
         "additionalProperties": false
       },
-      "zone.MembershipView.WithMaybeToken": {
-        "type": "object",
-        "description": "The result, plus the identity minted for the caller. `tokens` is present only when the request arrived without an `Authorization` header: the endpoint created a temporary user to own the operation, and these are the only credentials that will ever be issued for it. An authenticated caller gets `data` alone.",
-        "required": [
-          "data"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "tokens": {
-            "$ref": "#/components/schemas/auth.AuthTokens",
-            "description": "Present only when the caller was anonymous."
-          },
-          "data": {
-            "$ref": "#/components/schemas/zone.MembershipView"
-          }
-        }
-      },
       "zone.MyZoneCounts": {
         "type": "object",
         "properties": {
@@ -51409,10 +52096,6 @@
             "minLength": 1
           },
           "name": {
-            "type": "string",
-            "minLength": 1
-          },
-          "joinCode": {
             "type": "string",
             "minLength": 1
           },
@@ -51462,7 +52145,6 @@
         "required": [
           "id",
           "name",
-          "joinCode",
           "status",
           "ownerUserId",
           "config",
@@ -51473,24 +52155,6 @@
           "counts",
           "lists",
           "ownerUsername"
-        ],
-        "additionalProperties": false
-      },
-      "zone.ZoneByCodeView": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1
-          },
-          "memberCount": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "name",
-          "memberCount"
         ],
         "additionalProperties": false
       },
@@ -51524,6 +52188,128 @@
           "listCount",
           "pendingRequestCount",
           "firstPendingRequesterName"
+        ],
+        "additionalProperties": false
+      },
+      "zone.ZoneInviteLinkHistory": {
+        "type": "object",
+        "properties": {
+          "working": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/zone.ZoneInviteLinkView"
+            }
+          },
+          "ended": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/zone.ZoneInviteLinkView"
+            }
+          }
+        },
+        "required": [
+          "working",
+          "ended"
+        ],
+        "additionalProperties": false
+      },
+      "zone.ZoneInviteLinkView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ttlSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "maxUses": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "requiresApproval": {
+            "type": "boolean"
+          },
+          "useCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "joinedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "waitingCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/enums.InviteLinkState"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdByUsername": {
+            "type": "string"
+          },
+          "createdByMe": {
+            "type": "boolean"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/zone.InviteLinkPersonView"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "zoneId",
+          "token",
+          "ttlSeconds",
+          "expiresAt",
+          "maxUses",
+          "requiresApproval",
+          "useCount",
+          "joinedCount",
+          "waitingCount",
+          "state",
+          "endedAt",
+          "createdAt",
+          "createdByUsername",
+          "createdByMe",
+          "people"
         ],
         "additionalProperties": false
       },
@@ -51589,10 +52375,6 @@
             "type": "string",
             "minLength": 1
           },
-          "joinCode": {
-            "type": "string",
-            "minLength": 1
-          },
           "status": {
             "$ref": "#/components/schemas/enums.ZoneStatus"
           },
@@ -51618,7 +52400,6 @@
         "required": [
           "id",
           "name",
-          "joinCode",
           "status",
           "ownerUserId",
           "config",

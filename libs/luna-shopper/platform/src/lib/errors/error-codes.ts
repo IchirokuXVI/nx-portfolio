@@ -687,6 +687,23 @@ export const ERROR_CODES = {
    * fetched. `details.reason` names which, and the client decides the words.
    */
   PRICE_NOT_REFRESHABLE: 'price_not_refreshable',
+  /**
+   * A change or a revoke named an invite link that no longer works: it was
+   * revoked, its end passed or its limit was reached (backend plan 0287,
+   * section 9). Nothing was written. The client reads the history again.
+   */
+  INVITE_LINK_NOT_WORKING: 'invite_link_not_working',
+  /**
+   * A change asked for a limit of people at or below the number who already
+   * used the link (backend plan 0287, section 9). Nothing was written.
+   */
+  INVITE_LINK_LIMIT_BELOW_USES: 'invite_link_limit_below_uses',
+  /**
+   * An invite link that does not work, for a preview or a join: it ended, was
+   * revoked, is used up or never existed (backend plan 0288, section 1). One
+   * code for all four, so a dead link and an invented one read the same.
+   */
+  INVITE_LINK_NOT_FOUND: 'invite_link_not_found',
   INTERNAL: 'internal',
 } as const;
 
@@ -918,5 +935,10 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   // chain or of the product (plan 0216, section 7.1). A cooldown is a 429
   // `rate_limited` instead, with the wait.
   [ERROR_CODES.PRICE_NOT_REFRESHABLE]: HttpStatus.CONFLICT,
+  // Both 409: the request is well formed, and what refuses it is the state of
+  // the link, which moved under the caller (backend plan 0287, section 9).
+  [ERROR_CODES.INVITE_LINK_NOT_WORKING]: HttpStatus.CONFLICT,
+  [ERROR_CODES.INVITE_LINK_LIMIT_BELOW_USES]: HttpStatus.CONFLICT,
+  [ERROR_CODES.INVITE_LINK_NOT_FOUND]: HttpStatus.NOT_FOUND,
   [ERROR_CODES.INTERNAL]: HttpStatus.INTERNAL_SERVER_ERROR,
 };

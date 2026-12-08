@@ -2,12 +2,17 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { RokuLocaleStore } from '@portfolio/localization/rokutranslator-angular';
 import {
+  AfterSignIn,
   AuthApi,
   GOOGLE_VERIFIER_KEY,
   TokenStore,
 } from '@portfolio/velista/data-access';
 import { APP_BASE_PATH } from '@portfolio/velista/models';
-import { appPath, BrowserFacade } from '@portfolio/velista/platform';
+import {
+  appPath,
+  BrowserFacade,
+  JoinIntent,
+} from '@portfolio/velista/platform';
 import { SpinnerIcon } from '@portfolio/velista/ui';
 
 /**
@@ -17,7 +22,8 @@ import { SpinnerIcon } from '@portfolio/velista/ui';
  * failure. The code is worth nothing alone: this page trades it, with the verifier that
  * `GoogleSignIn.start()` kept in this tab's session storage, through
  * `POST /v1/auth/google/exchange`, stores the pair from the **body** of that answer,
- * and goes home. Anything else goes to the front door: no fragment, an error, no code,
+ * and goes home, or back to the invite link page a fresh join record names (velista
+ * `0216`), which then joins. Anything else goes to the front door: no fragment, an error, no code,
  * no verifier, or an exchange the server refused.
  *
  * ## It stores nothing from the URL
@@ -68,6 +74,8 @@ export class AuthCallbackPage {
   private readonly _route = inject(ActivatedRoute);
   private readonly _locale = inject(RokuLocaleStore).locale;
   private readonly _basePath = inject(APP_BASE_PATH);
+  private readonly _joinIntent = inject(JoinIntent);
+  private readonly _afterSignIn = inject(AfterSignIn);
 
   constructor() {
     void this._consume();
@@ -98,8 +106,14 @@ export class AuthCallbackPage {
     }
 
     this._tokens.set(tokens);
+    // Under the spinner, so the setup guard knows whether this account owes the setup
+    // before the page it lands on is built. The join record is only read after it.
+    await this._afterSignIn.settle();
+    const joining = this._joinIntent.peek();
     await this._router.navigateByUrl(
-      appPath(this._locale(), this._basePath, 'home'),
+      joining === null
+        ? appPath(this._locale(), this._basePath, 'home')
+        : appPath(this._locale(), this._basePath, 'join', joining),
       LEAVE
     );
   }

@@ -166,6 +166,34 @@ describe('AccountDeletionService.handleUserDeleted', () => {
     expect(saved[0].userId).not.toBe(saved[1].userId);
   });
 
+  it('keeps a REJECTED row REJECTED and announces nothing for it (backend plan 0286)', async () => {
+    const { svc, membershipsRepo, events, zoneCounts } = build({
+      memberships: [
+        {
+          id: 'm6aaaaaa-1',
+          zoneId: 'z6',
+          userId: 'u6',
+          username: 'Asked',
+          status: MembershipStatus.REJECTED,
+        },
+      ],
+    });
+
+    await svc.handleUserDeleted('u6');
+
+    const saved = membershipsRepo.save.mock.calls.map((c) => c[0]);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].status).toBe(MembershipStatus.REJECTED);
+    expect(saved[0].username).toContain(ANONYMIZED_USERNAME_PREFIX);
+    expect(saved[0].userId).not.toBe('u6');
+    expect(
+      events.emitTo.mock.calls.filter(
+        (c: unknown[]) => c[0] === RealtimeEvent.MemberKicked
+      )
+    ).toEqual([]);
+    expect(zoneCounts.emitZoneCounts).not.toHaveBeenCalled();
+  });
+
   it('marks an owned zone for deletion, ownerless', async () => {
     const { svc, zonesRepo, events } = build({
       memberships: [
@@ -302,12 +330,15 @@ describe('AccountDeletionService.handleUserDeleted', () => {
 });
 
 describe('AccountDeletionService.usersWithoutMemberships', () => {
+  let lastQb: { andWhere: jest.Mock } | undefined;
   function withMembershipRows(rows: { userId: string }[]) {
     const qb = {
       select: jest.fn(() => qb),
       where: jest.fn(() => qb),
+      andWhere: jest.fn(() => qb),
       getRawMany: jest.fn(async () => rows),
     };
+    lastQb = qb;
     const membershipsRepo = { createQueryBuilder: jest.fn(() => qb) };
     return new AccountDeletionService(
       {} as never,
@@ -331,5 +362,13 @@ describe('AccountDeletionService.usersWithoutMemberships', () => {
     await expect(svc.usersWithoutMemberships(['a', 'b', 'c'])).resolves.toEqual(
       ['a', 'c']
     );
+  });
+
+  it('counts only a member or a person who waits (plan 0290)', async () => {
+    const svc = withMembershipRows([]);
+    await svc.usersWithoutMemberships(['a']);
+    expect(lastQb?.andWhere).toHaveBeenCalledWith('m.status IN (:...keeping)', {
+      keeping: [MembershipStatus.APPROVED, MembershipStatus.PENDING],
+    });
   });
 });

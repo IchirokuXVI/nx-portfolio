@@ -75,6 +75,8 @@ export const ADMIN_CORE_SCHEMA_IDS = {
   updateLineRequest: schemaId('msg/adminList.updateLine/request'),
   setLineApprovalRequest: schemaId('msg/adminList.setLineApproval/request'),
   membershipActionRequest: schemaId('msg/adminZone.membershipAction/request'),
+  // One invite link of one zone (backend plan 0287, section 12).
+  inviteLinkRequest: schemaId('msg/adminZone.inviteLink/request'),
   listListsRequest: schemaId('msg/adminList.list/request'),
   getListRequest: schemaId('msg/adminList.get/request'),
   listBasketsRequest: schemaId('msg/adminBasket.list/request'),
@@ -152,19 +154,15 @@ const zoneListView = object(
   ['id', 'name', 'lineCount']
 );
 
-// The join code is on the detail shape and on no listing: it is the one field
-// that grants access to a zone, so it belongs to a deliberate click rather than
-// to a screen somebody leaves open.
 const zoneDetailView = object(
   ADMIN_CORE_SCHEMA_IDS.zoneDetailView,
   {
     ...zoneFields,
-    joinCode: nonEmptyString(),
     config: freeObject(),
     members: array(ref(ADMIN_CORE_SCHEMA_IDS.zoneMemberView)),
     lists: array(ref(ADMIN_CORE_SCHEMA_IDS.zoneListView)),
   },
-  [...zoneKeys, 'joinCode', 'config', 'members', 'lists']
+  [...zoneKeys, 'config', 'members', 'lists']
 );
 
 const zonePage = paginated(
@@ -376,6 +374,16 @@ const membershipActionRequest = object(
     membershipId: nonEmptyString(),
   },
   ['userId', 'zoneId', 'membershipId']
+);
+
+const inviteLinkRequest = object(
+  ADMIN_CORE_SCHEMA_IDS.inviteLinkRequest,
+  {
+    ...adminCredentialProperties,
+    zoneId: nonEmptyString(),
+    linkId: nonEmptyString(),
+  },
+  ['userId', 'zoneId', 'linkId']
 );
 
 const listListsRequest = object(
@@ -652,6 +660,7 @@ export const adminCoreSchemas: JsonSchema[] = [
   listZonesRequest,
   zoneIdRequest,
   membershipActionRequest,
+  inviteLinkRequest,
   listListsRequest,
   getListRequest,
   listBasketsRequest,
@@ -688,9 +697,13 @@ export const adminCoreMessageContracts: Record<
     request: ADMIN_CORE_SCHEMA_IDS.zoneIdRequest,
     response: COMMON_IDS.idResult,
   },
-  [ADMIN_ZONE_PATTERNS.regenerateJoinCode]: {
+  [ADMIN_ZONE_PATTERNS.inviteLinkHistory]: {
     request: ADMIN_CORE_SCHEMA_IDS.zoneIdRequest,
-    response: ZONE_SCHEMA_IDS.zoneView,
+    response: ZONE_SCHEMA_IDS.inviteLinkHistory,
+  },
+  [ADMIN_ZONE_PATTERNS.revokeInviteLink]: {
+    request: ADMIN_CORE_SCHEMA_IDS.inviteLinkRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkView,
   },
   [ADMIN_ZONE_PATTERNS.transferOwnership]: {
     request: ADMIN_CORE_SCHEMA_IDS.membershipActionRequest,

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  InviteLinkUseOutcome,
   MembershipStatus,
   MergeRequestStatus,
   RealtimeEvent,
@@ -30,6 +31,7 @@ import {
   ZoneMembership,
 } from '../entities';
 import { CoreEventsPublisher } from '../events/core-events.publisher';
+import { followInviteLinkUse } from '../zones/membership.service';
 import { ZoneAuthzService } from '../zones/zone-authz.service';
 import { toMembershipView } from '../zones/zone.mappers';
 import { toMergeRequestView } from './merge.mappers';
@@ -191,6 +193,9 @@ export class MergeService {
       // Kick the source from the zone (its account is left intact).
       source.status = MembershipStatus.KICKED;
       await manager.getRepository(ZoneMembership).save(source);
+      // The use of the invite link the source came through follows the kick,
+      // as every kick's does (backend plan 0288, section 6).
+      await followInviteLinkUse(manager, source, InviteLinkUseOutcome.KICKED);
 
       merge.status = MergeRequestStatus.APPROVED;
       merge.resolvedByUserId = req.userId;
@@ -208,6 +213,11 @@ export class MergeService {
       { zoneId: merge.zoneId, userIds: [source.userId] },
       toMembershipView(source)
     );
+    if (source.inviteLinkId) {
+      this.events.emit(RealtimeEvent.ZoneInviteLinksChanged, merge.zoneId, {
+        zoneId: merge.zoneId,
+      });
+    }
     return view;
   }
 
@@ -297,7 +307,9 @@ export class MergeService {
     const membership = await this.memberships.findOne({
       where: { zoneId, userId },
     });
-    if (!membership) {
+    // A REJECTED row answers as no row, as it did before backend plan 0286
+    // kept it: a person who was told no is not a member to merge.
+    if (!membership || membership.status === MembershipStatus.REJECTED) {
       throw new ValidationException(
         `The ${which} account is not a member of this zone`
       );

@@ -49,7 +49,9 @@ describe('ZoneController username defaulting', () => {
   it('an authenticated caller who omits it joins under their global name', async () => {
     const { controller, send } = build();
 
-    await controller.join(authenticated, { joinCode: 'ABCD1234' });
+    await controller.join(authenticated, {
+      inviteToken: 'k3Y9xQ2mVb7nP4wR8tL1sD6fG0hJ5aZc',
+    });
 
     expect(sentTo(send, ZONE_PATTERNS.join).username).toBe('Swift Sail');
   });
@@ -73,7 +75,7 @@ describe('ZoneController username defaulting', () => {
     const { controller, send } = build();
 
     await controller.join(authenticated, {
-      joinCode: 'ABCD1234',
+      inviteToken: 'k3Y9xQ2mVb7nP4wR8tL1sD6fG0hJ5aZc',
       username: 'Mamá',
     });
 
@@ -99,7 +101,7 @@ describe('ZoneController username defaulting', () => {
     const { controller, send } = build();
 
     const result = await controller.join(undefined, {
-      joinCode: 'ABCD1234',
+      inviteToken: 'k3Y9xQ2mVb7nP4wR8tL1sD6fG0hJ5aZc',
       anonymous: true,
       username: 'Mamá',
     });
@@ -133,7 +135,7 @@ describe('ZoneController Terms version (plan 0231, section 4.2)', () => {
     const { controller, send } = build();
 
     await controller.join(authenticated, {
-      joinCode: 'ABCD1234',
+      inviteToken: 'k3Y9xQ2mVb7nP4wR8tL1sD6fG0hJ5aZc',
       acceptedTermsVersion: VERSION,
     });
 

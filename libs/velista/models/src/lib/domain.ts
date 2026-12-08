@@ -40,7 +40,6 @@ export interface Page<T> {
 export interface Zone {
   readonly id: string;
   readonly name: string;
-  readonly joinCode: string;
   readonly status: ZoneStatus;
   readonly ownerUserId: string | null;
 }

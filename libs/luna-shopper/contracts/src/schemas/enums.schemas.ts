@@ -30,6 +30,10 @@ import {
 } from '../lib/enums/list.enums';
 import { MergeRequestStatus } from '../lib/enums/merge.enums';
 import {
+  InviteLinkState,
+  InviteLinkUseOutcome,
+  InviteLinkViewer,
+  JoinWaitReason,
   MembershipStatus,
   ZoneRole,
   ZoneStatus,
@@ -58,6 +62,12 @@ export const ENUM_IDS = {
   zoneStatus: schemaId('enums/ZoneStatus'),
   zoneRole: schemaId('enums/ZoneRole'),
   membershipStatus: schemaId('enums/MembershipStatus'),
+  /** Where an invite link stands, and what became of one person (plan 0287). */
+  inviteLinkState: schemaId('enums/InviteLinkState'),
+  inviteLinkUseOutcome: schemaId('enums/InviteLinkUseOutcome'),
+  /** Why a join with a link waits, and who opens a preview (plan 0288). */
+  joinWaitReason: schemaId('enums/JoinWaitReason'),
+  inviteLinkViewer: schemaId('enums/InviteLinkViewer'),
   listPermission: schemaId('enums/ListPermission'),
   lineApprovalStatus: schemaId('enums/LineApprovalStatus'),
   lineStatus: schemaId('enums/LineStatus'),
@@ -100,6 +110,10 @@ export const enumSchemas: JsonSchema[] = [
   enumOf(ENUM_IDS.zoneStatus, Object.values(ZoneStatus)),
   enumOf(ENUM_IDS.zoneRole, Object.values(ZoneRole)),
   enumOf(ENUM_IDS.membershipStatus, Object.values(MembershipStatus)),
+  enumOf(ENUM_IDS.inviteLinkState, Object.values(InviteLinkState)),
+  enumOf(ENUM_IDS.inviteLinkUseOutcome, Object.values(InviteLinkUseOutcome)),
+  enumOf(ENUM_IDS.joinWaitReason, Object.values(JoinWaitReason)),
+  enumOf(ENUM_IDS.inviteLinkViewer, Object.values(InviteLinkViewer)),
   enumOf(ENUM_IDS.listPermission, Object.values(ListPermission)),
   enumOf(ENUM_IDS.lineApprovalStatus, Object.values(LineApprovalStatus)),
   enumOf(ENUM_IDS.lineStatus, Object.values(LineStatus)),

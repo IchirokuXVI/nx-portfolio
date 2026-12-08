@@ -7,6 +7,7 @@ import type {
   CatalogItem,
   Comment,
   Identity,
+  InviteLinkPreview,
   Line,
   LineApprovalStatus,
   LineSettlement,
@@ -50,6 +51,7 @@ import {
 } from '@portfolio/velista/models';
 import { ProfileStore } from '../account/profile-store';
 import { AccountNotice } from '../auth/account-notice';
+import { AfterSignIn } from '../auth/after-sign-in';
 import {
   AUTH_SERVICE,
   type AuthServiceI,
@@ -152,11 +154,15 @@ export interface FakeZoneStateOptions {
     call: ZoneMutationCall
   ) => ZoneEntryOutcome | Promise<ZoneEntryOutcome>;
 
+  /**
+   * What an invite link preview answers (velista `0216`). A function, so a spec can
+   * answer a 404 or a network failure by throwing, or hold the page in its loading
+   * state with a promise that never settles.
+   */
+  readonly preview?: (inviteToken: string) => Promise<InviteLinkPreview>;
+
   /** A zone the caller has just lost, for the page that has to leave and say why. */
   readonly departure?: ZoneDeparture | null;
-
-  /** The zone whose join code was just replaced, which the group page says once. */
-  readonly lastCodeChange?: string | null;
 
   /** How the single-zone load is going. Defaults to `loaded` for every seeded zone. */
   readonly zoneState?: ZoneLoadState;
@@ -168,7 +174,7 @@ export interface FakeZoneStateOptions {
 /** One recorded call to a faked mutation. */
 export type ZoneMutationCall =
   | { readonly method: 'createZone'; readonly name: string }
-  | { readonly method: 'joinZone'; readonly joinCode: string };
+  | { readonly method: 'joinZone'; readonly inviteToken: string };
 
 /** One recorded governance write, or a count nudge that followed one (plan 0010). */
 export type ZoneWriteCall =
@@ -177,7 +183,6 @@ export type ZoneWriteCall =
       readonly zoneId: string;
       readonly name: string;
     }
-  | { readonly method: 'regenerateJoinCode'; readonly zoneId: string }
   | { readonly method: 'deleteZone'; readonly zoneId: string }
   | { readonly method: 'claimOwnership'; readonly zoneId: string }
   | {
@@ -200,7 +205,6 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
   const loads = signal(0);
   const lastEntry = signal<ZoneEntry | null>(options.lastEntry ?? null);
   const departure = signal<ZoneDeparture | null>(options.departure ?? null);
-  const lastCodeChange = signal<string | null>(options.lastCodeChange ?? null);
 
   /**
    * How the load of each individual zone is going (plan 0010).
@@ -227,7 +231,7 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
   const calls: {
     method: 'createZone' | 'joinZone';
     name?: string;
-    joinCode?: string;
+    inviteToken?: string;
   }[] = [];
 
   const termsVersions: (string | null)[] = [];
@@ -237,7 +241,10 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
     ((call: ZoneMutationCall): ZoneEntryOutcome =>
       call.method === 'createZone'
         ? { state: 'created', zoneId: 'zone-new' }
-        : { state: 'joined', zoneId: 'zone-joined' });
+        : { state: 'joined', zoneId: 'zone-joined', waitReason: null });
+
+  /** Every preview asked for, in order (velista `0216`). */
+  const previews: string[] = [];
 
   /** Records a governance write and answers however the spec asked. */
   function record(call: ZoneWriteCall): ZoneWriteOutcome {
@@ -259,8 +266,11 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
     mutations: calls as readonly {
       readonly method: 'createZone' | 'joinZone';
       readonly name?: string;
-      readonly joinCode?: string;
+      readonly inviteToken?: string;
     }[],
+
+    /** The tokens the page asked a preview for (velista `0216`). */
+    previews: previews as readonly string[],
 
     load: async () => {
       loads.update((count) => count + 1);
@@ -279,12 +289,27 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
       return respond({ method: 'createZone', name });
     },
     joinZone: async (
-      joinCode: string,
+      inviteToken: string,
       acceptedTermsVersion: string | null = null
     ): Promise<ZoneEntryOutcome> => {
-      calls.push({ method: 'joinZone', joinCode });
+      calls.push({ method: 'joinZone', inviteToken });
       termsVersions.push(acceptedTermsVersion);
-      return respond({ method: 'joinZone', joinCode });
+      return respond({ method: 'joinZone', inviteToken });
+    },
+    previewInviteLink: async (
+      inviteToken: string
+    ): Promise<InviteLinkPreview> => {
+      previews.push(inviteToken);
+      if (options.preview !== undefined) {
+        return options.preview(inviteToken);
+      }
+      return {
+        zoneName: 'Casa',
+        invitedBy: 'Marta',
+        requiresApproval: false,
+        viewer: null,
+        zoneId: null,
+      };
     },
     clearLastEntry: () => lastEntry.set(null),
 
@@ -326,12 +351,6 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
      * stood still.
      */
 
-    lastCodeChange: lastCodeChange.asReadonly(),
-    clearLastCodeChange: () => lastCodeChange.set(null),
-
-    /** Put a page into the state it would be in straight after a new code. */
-    setLastCodeChange: (zoneId: string | null) => lastCodeChange.set(zoneId),
-
     /**
      * Reads one zone, and writes what it read back into the cache.
      *
@@ -363,15 +382,6 @@ export function fakeZoneStore(options: FakeZoneStateOptions = {}) {
 
     renameZone: async (zoneId: string, name: string) =>
       record({ method: 'renameZone', zoneId, name }),
-    // Records the change on success, as the real store does, so a spec that drives
-    // the sheet sees what the page behind it would actually be handed.
-    regenerateJoinCode: async (zoneId: string) => {
-      const outcome = record({ method: 'regenerateJoinCode', zoneId });
-      if (outcome.state === 'succeeded') {
-        lastCodeChange.set(zoneId);
-      }
-      return outcome;
-    },
     deleteZone: async (zoneId: string) =>
       record({ method: 'deleteZone', zoneId }),
     claimOwnership: async (zoneId: string) =>
@@ -2110,7 +2120,6 @@ export function fakeMembershipService(options: FakeMembershipOptions = {}) {
       return {
         id: zoneId,
         name: 'Flat 3B',
-        joinCode: 'HK7M2QPD',
         status: 'ACTIVE',
         ownerUserId: 'u-other',
       };
@@ -2277,6 +2286,58 @@ export function provideFakeProfileStore(
   store: FakeProfileStore = fakeProfileStore()
 ): Provider {
   return { provide: ProfileStore, useValue: store };
+}
+
+/**
+ * An `AfterSignIn` that answers at once, or holds until a spec lets it go.
+ *
+ * The real step has its own spec. A page's spec asks one question of it: was the wait
+ * over before the page navigated. `hold()` keeps the next waits open, `release()`
+ * lets every open one go, and `log` records both ends in order.
+ */
+export function fakeAfterSignIn() {
+  const log: Array<'settle' | 'settled'> = [];
+  const open: Array<() => void> = [];
+  let holding = false;
+
+  return {
+    settle: (): Promise<void> => {
+      log.push('settle');
+      if (!holding) {
+        log.push('settled');
+        return Promise.resolve();
+      }
+
+      return new Promise<void>((resolve) => {
+        open.push(() => {
+          log.push('settled');
+          resolve();
+        });
+      });
+    },
+
+    /** Keep every later wait open until {@link release}. */
+    hold: () => {
+      holding = true;
+    },
+
+    /** Let every open wait go, and stop holding. */
+    release: () => {
+      holding = false;
+      open.splice(0).forEach((resolve) => resolve());
+    },
+
+    log: log as readonly ('settle' | 'settled')[],
+  };
+}
+
+export type FakeAfterSignIn = ReturnType<typeof fakeAfterSignIn>;
+
+/** {@link fakeAfterSignIn} bound to the real class. */
+export function provideFakeAfterSignIn(
+  fake: FakeAfterSignIn = fakeAfterSignIn()
+): Provider {
+  return { provide: AfterSignIn, useValue: fake };
 }
 
 /**

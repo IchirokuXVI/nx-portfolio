@@ -43,6 +43,8 @@ import {
   DueLineApi,
   gatewayInterceptor,
   ImpersonationSession,
+  INVITE_LINK_SERVICE,
+  InviteLinkApi,
   LINE_SERVICE,
   LineApi,
   LIST_SERVICE,
@@ -289,6 +291,8 @@ export const appProviders: (Provider | EnvironmentProviders)[] = [
   // The people the reader shares a group with (velista `0085`), for the picker that
   // shares a basket with them.
   provideService(CONTACT_SERVICE, ContactApi),
+  // A group's invite links (velista `0215`), for the invite sheet.
+  provideService(INVITE_LINK_SERVICE, InviteLinkApi),
   // What the reader bought, with or without a basket (velista `0095`): the history
   // page's "Bought" tab.
   provideService(PURCHASE_SERVICE, PurchaseApi),

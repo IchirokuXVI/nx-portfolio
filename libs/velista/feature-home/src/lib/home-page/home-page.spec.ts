@@ -52,7 +52,6 @@ function zone(overrides: Partial<MyZone> = {}): MyZone {
   return {
     id: 'z1',
     name: 'Flat 3B',
-    joinCode: 'FLAT3B',
     status: 'ACTIVE',
     ownerUserId: 'u1',
     myRole: 'OWNER',
@@ -416,12 +415,14 @@ describe('HomePage', () => {
   });
 
   describe('the empty state', () => {
-    it('promotes both entry actions', async () => {
+    it('promotes making a group, and offers no way to type a code', async () => {
+      // Velista 0216: a group is joined with the link somebody sent.
       const fixture = await render({ zones: [] });
 
       expect(query(fixture, 'lib-empty-state')).not.toBeNull();
       expect(query(fixture, '.empty-primary')).not.toBeNull();
-      expect(query(fixture, '.empty-secondary')).not.toBeNull();
+      expect(query(fixture, '.empty-secondary')).toBeNull();
+      expect(text(fixture)).not.toContain('home.action.joinCode');
     });
   });
 
@@ -910,16 +911,36 @@ describe('HomePage', () => {
   });
 
   describe('after a way in', () => {
-    it('leads with the code to share, because a group of one is useless', async () => {
+    it('leads with the way to invite people, because a group of one is useless', async () => {
+      // Velista `0215`: one button in place of the card, and no code anywhere.
       const fixture = await render({
-        zones: [zone({ id: 'z-new', name: 'Flat 3B', joinCode: 'HK7M2QPD' })],
+        zones: [zone({ id: 'z-new', name: 'Flat 3B' })],
         lastEntry: { kind: 'created', zoneId: 'z-new' },
       });
 
-      expect(query(fixture, 'lib-invite-card')?.textContent).toContain(
-        'HK7M2QPD'
+      expect(query(fixture, 'button.invite')?.textContent).toContain(
+        'invite.openFor'
       );
+      expect(query(fixture, 'lib-invite-card')).toBeNull();
+      expect(text(fixture)).not.toContain('HK7M2QPD');
       expect(query(fixture, 'lib-asked-notice')).toBeNull();
+    });
+
+    it('opens the invite sheet over the group just made', async () => {
+      const fixture = await render({
+        zones: [zone({ id: 'z-new', name: 'Flat 3B' })],
+        lastEntry: { kind: 'created', zoneId: 'z-new' },
+      });
+      const navigate = jest
+        .spyOn(TestBed.inject(Router), 'navigate')
+        .mockResolvedValue(true);
+
+      (query(fixture, 'button.invite') as HTMLButtonElement).click();
+
+      expect(navigate).toHaveBeenCalledWith(
+        ['..', 'zones', 'z-new', 'sheet', 'invite'],
+        expect.objectContaining({ relativeTo: TestBed.inject(ActivatedRoute) })
+      );
     });
 
     it('says the ask has gone in, and names the group the reload brought back', async () => {
@@ -931,7 +952,7 @@ describe('HomePage', () => {
       });
 
       expect(query(fixture, 'lib-asked-notice')).not.toBeNull();
-      expect(query(fixture, 'lib-invite-card')).toBeNull();
+      expect(query(fixture, 'button.invite')).toBeNull();
     });
 
     it('says nothing until the group it is about is actually there', async () => {
@@ -948,7 +969,7 @@ describe('HomePage', () => {
     it('says nothing at all on an ordinary visit', async () => {
       const fixture = await render();
 
-      expect(query(fixture, 'lib-invite-card')).toBeNull();
+      expect(query(fixture, 'button.invite')).toBeNull();
       expect(query(fixture, 'lib-asked-notice')).toBeNull();
     });
 
@@ -966,7 +987,7 @@ describe('HomePage', () => {
   });
 
   describe('wiring', () => {
-    it('sends each entry action to its sheet, as a sibling route', async () => {
+    it('sends create a group to its sheet, as a sibling route', async () => {
       // What this used to assert was a recorded string, because the destinations did
       // not exist. Plan 0008 built them, so it asserts the navigation itself. The
       // paths are relative on purpose: neither the locale segment nor the app's mount
@@ -978,21 +999,18 @@ describe('HomePage', () => {
         .mockResolvedValue(true as never);
 
       (query(fixture, '.empty-primary') as HTMLButtonElement).click();
-      (query(fixture, '.empty-secondary') as HTMLButtonElement).click();
 
       expect(navigate.mock.calls.map(([commands]) => commands)).toEqual([
         ['sheet', 'zones', 'new'],
-        ['sheet', 'zones', 'join'],
       ]);
       expect(navigate.mock.calls[0]?.[1]?.relativeTo).toBe(
         TestBed.inject(ActivatedRoute)
       );
     });
 
-    // Joining moved out of the dock, where it was an unlabelled glyph nobody could
-    // read, onto the groups header beside New group. Both are asserted in order,
-    // because "just like New group" is the point: same place, same shape, spelled out.
-    it('offers both ways into a group on the groups header', async () => {
+    // Velista 0216: Join group left the groups header with the code it asked for.
+    // New group is the one action there, beside the label.
+    it('offers New group alone on the groups header', async () => {
       const fixture = await render();
       const router = TestBed.inject(Router);
       const navigate = jest
@@ -1001,15 +1019,14 @@ describe('HomePage', () => {
 
       const actions = queryAll(
         fixture,
-        '.zones-actions .new-zone'
+        '.zones-head .new-zone'
       ) as HTMLButtonElement[];
-      expect(actions).toHaveLength(2);
+      expect(actions).toHaveLength(1);
+      expect(text(fixture)).not.toContain('home.action.joinZone');
 
       actions[0]?.click();
-      actions[1]?.click();
 
       expect(navigate.mock.calls.map(([commands]) => commands)).toEqual([
-        ['sheet', 'zones', 'join'],
         ['sheet', 'zones', 'new'],
       ]);
     });
@@ -1113,163 +1130,6 @@ describe('HomePage', () => {
         ['..', 'zones', 'z1', 'lists', 'list-1'],
         expect.objectContaining({ relativeTo: TestBed.inject(ActivatedRoute) })
       );
-    });
-  });
-
-  /**
-   * The link goes to somebody else, so it states no language.
-   *
-   * It used to be this session's own URL made absolute, which carried this session's
-   * locale, so a group invite sent by a Spanish reader opened in Spanish for an
-   * English one. `localeGuard` inserts the **recipient's** locale into a URL that
-   * arrives without one, which is the behaviour these tests protect.
-   */
-  describe('the invite link', () => {
-    const invited = zone({
-      id: 'z-new',
-      name: 'Flat 3B',
-      joinCode: 'HK7M2QPD',
-    });
-
-    function fakeWindow(
-      origin: string,
-      sent: { url?: string },
-      copied: string[],
-      canShare = true
-    ): Partial<BrowserFacade> {
-      const navigator = {
-        share: canShare
-          ? (data: { url: string }) => {
-              sent.url = data.url;
-              return Promise.resolve();
-            }
-          : undefined,
-        clipboard: {
-          writeText: (text: string) => {
-            copied.push(text);
-            return Promise.resolve();
-          },
-        },
-      };
-
-      return {
-        location: { origin },
-        window: { navigator },
-      } as unknown as Partial<BrowserFacade>;
-    }
-
-    it('carries no locale, so the recipient opens it in their own language', async () => {
-      const sent: { url?: string } = {};
-      const fixture = await render({
-        zones: [invited],
-        lastEntry: { kind: 'created', zoneId: 'z-new' },
-        browser: fakeWindow('https://velista.app', sent, []),
-      });
-
-      fixture.componentInstance.shareCode('HK7M2QPD');
-
-      expect(sent.url).toBe('https://velista.app/join/HK7M2QPD');
-    });
-
-    it('keeps the mount, which is the one part of the path that is not the language', async () => {
-      const sent: { url?: string } = {};
-      const fixture = await render({
-        zones: [invited],
-        basePath: '/velista',
-        browser: fakeWindow('https://ichirokuxvi.com', sent, []),
-      });
-
-      fixture.componentInstance.shareCode('HK7M2QPD');
-
-      expect(sent.url).toBe('https://ichirokuxvi.com/velista/join/HK7M2QPD');
-    });
-
-    it('copies the same locale free URL where there is no share sheet', async () => {
-      const copied: string[] = [];
-      const fixture = await render({
-        zones: [invited],
-        browser: fakeWindow('https://velista.app', {}, copied, false),
-      });
-
-      fixture.componentInstance.shareCode('HK7M2QPD');
-
-      expect(copied).toEqual(['https://velista.app/join/HK7M2QPD']);
-    });
-
-    it('names the app’s own origin, with no mount, inside a native shell', async () => {
-      // Velista `0166`: there the document is the WebView's local origin, which
-      // nobody the invite is sent to can open.
-      const sent: { url?: string } = {};
-      const fixture = await render({
-        zones: [invited],
-        runtime: 'native',
-        standaloneOrigin: 'https://velista.app',
-        browser: fakeWindow('https://localhost', sent, []),
-      });
-
-      fixture.componentInstance.shareCode('HK7M2QPD');
-
-      expect(sent.url).toBe('https://velista.app/join/HK7M2QPD');
-    });
-
-    it('keeps the document’s origin and mount on the web, whatever the standalone origin', async () => {
-      // `velista.app/velista/join` is not a page, and on staging the standalone
-      // origin is the production host.
-      const sent: { url?: string } = {};
-      const fixture = await render({
-        zones: [invited],
-        basePath: '/velista',
-        standaloneOrigin: 'https://velista.app',
-        browser: fakeWindow('https://ichirokuxvi.com', sent, []),
-      });
-
-      fixture.componentInstance.shareCode('HK7M2QPD');
-
-      expect(sent.url).toBe('https://ichirokuxvi.com/velista/join/HK7M2QPD');
-    });
-
-    /** Fails the fake share sheet with a `DOMException` of this name. */
-    function refusingWindow(name: string, copied: string[]) {
-      const browser = fakeWindow('https://velista.app', {}, copied);
-      (
-        browser.window as unknown as { navigator: { share: unknown } }
-      ).navigator.share = () => Promise.reject(new DOMException('no', name));
-      return browser;
-    }
-
-    /**
-     * Lets the share's rejection and the `then` after it run. `whenStable` does not:
-     * zoneless, it waits for Angular's own pending work, not a plain promise chain.
-     */
-    const flushMicrotasks = async () => {
-      for (let i = 0; i < 5; i++) await Promise.resolve();
-    };
-
-    it('copies nothing when the person closes the share sheet', async () => {
-      const copied: string[] = [];
-      const fixture = await render({
-        zones: [invited],
-        browser: refusingWindow('AbortError', copied),
-      });
-
-      fixture.componentInstance.shareCode('HK7M2QPD');
-      await flushMicrotasks();
-
-      expect(copied).toEqual([]);
-    });
-
-    it('copies the link when the browser refuses the share sheet', async () => {
-      // The control for the test above: the same flush is long enough for a copy.
-      const copied: string[] = [];
-      const fixture = await render({
-        zones: [invited],
-        browser: refusingWindow('NotAllowedError', copied),
-      });
-
-      fixture.componentInstance.shareCode('HK7M2QPD');
-      await flushMicrotasks();
-
-      expect(copied).toEqual(['https://velista.app/join/HK7M2QPD']);
     });
   });
 });

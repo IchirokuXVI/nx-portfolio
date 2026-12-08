@@ -4,6 +4,7 @@ import {
 } from '../../lib/messages/zone.messages';
 import {
   array,
+  boolean,
   freeObject,
   integer,
   JsonSchema,
@@ -20,7 +21,6 @@ import { ENUM_IDS } from '../enums.schemas';
 
 export const ZONE_SCHEMA_IDS = {
   zoneView: schemaId('zone/ZoneView'),
-  zoneByCodeView: schemaId('zone/ZoneByCodeView'),
   membershipView: schemaId('zone/MembershipView'),
   zoneCounts: schemaId('zone/ZoneCounts'),
   zoneListPreview: schemaId('zone/ZoneListPreview'),
@@ -30,7 +30,6 @@ export const ZONE_SCHEMA_IDS = {
   membershipPage: schemaId('zone/MembershipPage'),
   createRequest: schemaId('msg/zone.create/request'),
   joinRequest: schemaId('msg/zone.join/request'),
-  getByCodeRequest: schemaId('msg/zone.getByCode/request'),
   updateRequest: schemaId('msg/zone.update/request'),
   zoneIdRequest: schemaId('msg/zone.zoneId/request'),
   setRoleRequest: schemaId('msg/zone.setRole/request'),
@@ -43,6 +42,17 @@ export const ZONE_SCHEMA_IDS = {
   contactsRequest: schemaId('msg/zone.contacts/request'),
   contactView: schemaId('zone/ContactView'),
   contactPage: schemaId('zone/ContactPage'),
+  // The invite links of a group (backend plan 0287).
+  inviteLinkView: schemaId('zone/ZoneInviteLinkView'),
+  inviteLinkPersonView: schemaId('zone/InviteLinkPersonView'),
+  inviteLinkHistory: schemaId('zone/ZoneInviteLinkHistory'),
+  createInviteLinkRequest: schemaId('msg/zone.inviteLink.create/request'),
+  updateInviteLinkRequest: schemaId('msg/zone.inviteLink.update/request'),
+  inviteLinkRequest: schemaId('msg/zone.inviteLink.linkId/request'),
+  // Joining with a link (backend plan 0288).
+  joinedMembershipView: schemaId('zone/JoinedMembershipView'),
+  inviteLinkPreviewRequest: schemaId('msg/zone.inviteLink.preview/request'),
+  inviteLinkPreviewView: schemaId('zone/InviteLinkPreviewView'),
 } as const;
 
 /**
@@ -60,35 +70,12 @@ const zoneView = object(
   {
     id: nonEmptyString(),
     name: nonEmptyString(),
-    joinCode: nonEmptyString(),
     status: ref(ENUM_IDS.zoneStatus),
     ownerUserId: nullableString(),
     config: freeObject(),
     ...timestamps,
   },
-  [
-    'id',
-    'name',
-    'joinCode',
-    'status',
-    'ownerUserId',
-    'config',
-    ...timestampKeys,
-  ]
-);
-
-/**
- * Exactly two fields, and `additionalProperties` is already false everywhere
- * `object` builds (plan 0024, section 1.2): nothing about the zone may leak into
- * an unauthenticated answer by being added to a neighbouring view.
- */
-const zoneByCodeView = object(
-  ZONE_SCHEMA_IDS.zoneByCodeView,
-  {
-    name: nonEmptyString(),
-    memberCount: integer({ minimum: 0 }),
-  },
-  ['name', 'memberCount']
+  ['id', 'name', 'status', 'ownerUserId', 'config', ...timestampKeys]
 );
 
 const membershipView = object(
@@ -149,7 +136,6 @@ const myZoneView = object(
   {
     id: nonEmptyString(),
     name: nonEmptyString(),
-    joinCode: nonEmptyString(),
     status: ref(ENUM_IDS.zoneStatus),
     ownerUserId: nullableString(),
     config: freeObject(),
@@ -163,7 +149,6 @@ const myZoneView = object(
   [
     'id',
     'name',
-    'joinCode',
     'status',
     'ownerUserId',
     'config',
@@ -195,20 +180,34 @@ const createRequest = object(
   ['userId', 'name', 'username']
 );
 
+/** A join takes an invite link's token and nothing else (backend plan 0289). */
 const joinRequest = object(
   ZONE_SCHEMA_IDS.joinRequest,
   {
     userId: nonEmptyString(),
-    joinCode: nonEmptyString(),
+    inviteToken: nonEmptyString(),
     username: nonEmptyString(),
   },
-  ['userId', 'joinCode', 'username']
+  ['userId', 'inviteToken', 'username']
 );
 
-const getByCodeRequest = object(
-  ZONE_SCHEMA_IDS.getByCodeRequest,
-  { joinCode: nonEmptyString() },
-  ['joinCode']
+/**
+ * The membership a join answers, with why the person waits (backend plan
+ * 0288, section 4). `waitReason` is null when they are in.
+ */
+const joinedMembershipView = object(
+  ZONE_SCHEMA_IDS.joinedMembershipView,
+  {
+    id: nonEmptyString(),
+    zoneId: nonEmptyString(),
+    userId: nonEmptyString(),
+    username: nonEmptyString(),
+    role: ref(ENUM_IDS.zoneRole),
+    status: ref(ENUM_IDS.membershipStatus),
+    ...timestamps,
+    waitReason: { anyOf: [ref(ENUM_IDS.joinWaitReason), { type: 'null' }] },
+  },
+  ['id', 'zoneId', 'userId', 'username', 'role', 'status', ...timestampKeys]
 );
 
 const updateRequest = object(
@@ -313,12 +312,151 @@ const contactPage = paginated(
   ZONE_SCHEMA_IDS.contactView
 );
 
+/** A positive whole number, or null (backend plan 0287, section 5). */
+const positiveOrNull = (): JsonSchema => ({
+  type: ['integer', 'null'],
+  minimum: 1,
+});
+const nullableDateTime = (): JsonSchema => ({
+  type: ['string', 'null'],
+  format: 'date-time',
+});
+
+const inviteLinkPersonView = object(
+  ZONE_SCHEMA_IDS.inviteLinkPersonView,
+  {
+    username: string(),
+    outcome: ref(ENUM_IDS.inviteLinkUseOutcome),
+    joinedAt: nullableDateTime(),
+  },
+  ['username', 'outcome', 'joinedAt']
+);
+
+const inviteLinkView = object(
+  ZONE_SCHEMA_IDS.inviteLinkView,
+  {
+    id: nonEmptyString(),
+    zoneId: nonEmptyString(),
+    // A working link only; null on every other (section 10).
+    token: nullableString(),
+    ttlSeconds: positiveOrNull(),
+    expiresAt: nullableDateTime(),
+    maxUses: positiveOrNull(),
+    requiresApproval: boolean(),
+    useCount: integer({ minimum: 0 }),
+    joinedCount: integer({ minimum: 0 }),
+    waitingCount: integer({ minimum: 0 }),
+    state: ref(ENUM_IDS.inviteLinkState),
+    endedAt: nullableDateTime(),
+    createdAt: string({ format: 'date-time' }),
+    createdByUsername: string(),
+    createdByMe: boolean(),
+    people: array(ref(ZONE_SCHEMA_IDS.inviteLinkPersonView)),
+  },
+  [
+    'id',
+    'zoneId',
+    'token',
+    'ttlSeconds',
+    'expiresAt',
+    'maxUses',
+    'requiresApproval',
+    'useCount',
+    'joinedCount',
+    'waitingCount',
+    'state',
+    'endedAt',
+    'createdAt',
+    'createdByUsername',
+    'createdByMe',
+    'people',
+  ]
+);
+
+const inviteLinkHistory = object(
+  ZONE_SCHEMA_IDS.inviteLinkHistory,
+  {
+    working: array(ref(ZONE_SCHEMA_IDS.inviteLinkView)),
+    ended: array(ref(ZONE_SCHEMA_IDS.inviteLinkView)),
+  },
+  ['working', 'ended']
+);
+
+const inviteLinkOptionProperties = {
+  ttlSeconds: positiveOrNull(),
+  maxUses: positiveOrNull(),
+  requiresApproval: boolean(),
+};
+
+const createInviteLinkRequest = object(
+  ZONE_SCHEMA_IDS.createInviteLinkRequest,
+  {
+    userId: nonEmptyString(),
+    zoneId: nonEmptyString(),
+    ...inviteLinkOptionProperties,
+  },
+  ['userId', 'zoneId']
+);
+
+const updateInviteLinkRequest = object(
+  ZONE_SCHEMA_IDS.updateInviteLinkRequest,
+  {
+    userId: nonEmptyString(),
+    zoneId: nonEmptyString(),
+    linkId: nonEmptyString(),
+    ...inviteLinkOptionProperties,
+  },
+  ['userId', 'zoneId', 'linkId']
+);
+
+const inviteLinkRequest = object(
+  ZONE_SCHEMA_IDS.inviteLinkRequest,
+  {
+    userId: nonEmptyString(),
+    zoneId: nonEmptyString(),
+    linkId: nonEmptyString(),
+  },
+  ['userId', 'zoneId', 'linkId']
+);
+
+const inviteLinkPreviewRequest = object(
+  ZONE_SCHEMA_IDS.inviteLinkPreviewRequest,
+  { token: nonEmptyString(), userId: nonEmptyString() },
+  ['token']
+);
+
+/**
+ * The public preview of a link (backend plan 0288, section 1). Nothing about
+ * the group beyond its name and one username, and `additionalProperties` is
+ * false, so a field added to a neighbouring view cannot leak into it.
+ */
+const inviteLinkPreviewView = object(
+  ZONE_SCHEMA_IDS.inviteLinkPreviewView,
+  {
+    zoneName: nonEmptyString(),
+    invitedBy: string(),
+    requiresApproval: boolean(),
+    viewer: { anyOf: [ref(ENUM_IDS.inviteLinkViewer), { type: 'null' }] },
+    // A member or a person who waits only.
+    zoneId: nonEmptyString(),
+  },
+  ['zoneName', 'invitedBy', 'requiresApproval', 'viewer']
+);
+
 export const zoneSchemas: JsonSchema[] = [
+  joinedMembershipView,
+  inviteLinkPreviewRequest,
+  inviteLinkPreviewView,
+  inviteLinkPersonView,
+  inviteLinkView,
+  inviteLinkHistory,
+  createInviteLinkRequest,
+  updateInviteLinkRequest,
+  inviteLinkRequest,
   contactsRequest,
   contactView,
   contactPage,
   zoneView,
-  zoneByCodeView,
   membershipView,
   zoneCounts,
   zoneListPreview,
@@ -328,7 +466,6 @@ export const zoneSchemas: JsonSchema[] = [
   membershipPage,
   createRequest,
   joinRequest,
-  getByCodeRequest,
   updateRequest,
   zoneIdRequest,
   setRoleRequest,
@@ -349,11 +486,7 @@ export const zoneMessageContracts: Record<
   },
   [ZONE_PATTERNS.join]: {
     request: ZONE_SCHEMA_IDS.joinRequest,
-    response: ZONE_SCHEMA_IDS.membershipView,
-  },
-  [ZONE_PATTERNS.getByCode]: {
-    request: ZONE_SCHEMA_IDS.getByCodeRequest,
-    response: ZONE_SCHEMA_IDS.zoneByCodeView,
+    response: ZONE_SCHEMA_IDS.joinedMembershipView,
   },
   [ZONE_PATTERNS.update]: {
     request: ZONE_SCHEMA_IDS.updateRequest,
@@ -362,10 +495,6 @@ export const zoneMessageContracts: Record<
   [ZONE_PATTERNS.delete]: {
     request: ZONE_SCHEMA_IDS.zoneIdRequest,
     response: COMMON_IDS.idResult,
-  },
-  [ZONE_PATTERNS.regenerateJoinCode]: {
-    request: ZONE_SCHEMA_IDS.zoneIdRequest,
-    response: ZONE_SCHEMA_IDS.zoneView,
   },
   [ZONE_PATTERNS.setRole]: {
     request: ZONE_SCHEMA_IDS.setRoleRequest,
@@ -418,5 +547,29 @@ export const zoneMessageContracts: Record<
   [ZONE_PATTERNS.contacts]: {
     request: ZONE_SCHEMA_IDS.contactsRequest,
     response: ZONE_SCHEMA_IDS.contactPage,
+  },
+  [ZONE_PATTERNS.inviteLinkCurrent]: {
+    request: ZONE_SCHEMA_IDS.zoneIdRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkView,
+  },
+  [ZONE_PATTERNS.inviteLinkCreate]: {
+    request: ZONE_SCHEMA_IDS.createInviteLinkRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkView,
+  },
+  [ZONE_PATTERNS.inviteLinkUpdate]: {
+    request: ZONE_SCHEMA_IDS.updateInviteLinkRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkView,
+  },
+  [ZONE_PATTERNS.inviteLinkRevoke]: {
+    request: ZONE_SCHEMA_IDS.inviteLinkRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkView,
+  },
+  [ZONE_PATTERNS.inviteLinkHistory]: {
+    request: ZONE_SCHEMA_IDS.zoneIdRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkHistory,
+  },
+  [ZONE_PATTERNS.inviteLinkPreview]: {
+    request: ZONE_SCHEMA_IDS.inviteLinkPreviewRequest,
+    response: ZONE_SCHEMA_IDS.inviteLinkPreviewView,
   },
 };

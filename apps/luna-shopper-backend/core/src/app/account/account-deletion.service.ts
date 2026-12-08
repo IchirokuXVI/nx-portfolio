@@ -19,7 +19,7 @@ import { ProcessedEventStore } from '../events/idempotency.store';
 import { announceTripsChanged } from '../lists/trips/trips.announce';
 import { ZoneCountsService } from '../zones/zone-counts.service';
 import { toMembershipView, toZoneView } from '../zones/zone.mappers';
-import { anonymizedUsername } from './anonymize';
+import { ANONYMIZED_USERNAME_PREFIX, anonymizedUsername } from './anonymize';
 
 /**
  * The dedupe key of one deletion (plan 0232, section 5): the sha256 of the user
@@ -185,9 +185,9 @@ export class AccountDeletionService {
 
     // Every zone that holds a row naming the person, and not only the zones
     // they hold a membership in (plan 0232, section 3, the last paragraph).
-    // Leaving keeps the row, but rejecting a pending member deletes it
-    // (`MembershipService.reject`), and a merge request names them before any
-    // approval.
+    // Leaving keeps the row, and so does a rejection since backend plan 0286,
+    // but a rejection before that plan deleted it, and a merge request names
+    // them before any approval.
     const zoneIds = (
       (await manager.query(TOUCHED_ZONES_SQL, [userId])) as ZoneRow[]
     ).map((row) => row.zoneId);
@@ -213,9 +213,9 @@ export class AccountDeletionService {
     const kicked: Announcements['kicked'] = [];
     for (const zoneId of zoneIds) {
       const tombstone = tombstoneOfZone.get(zoneId) as string;
-      await this.rewriteZone(manager, userId, zoneId, tombstone);
-
       const name = anonymizedNameOfZone.get(zoneId);
+      await this.rewriteZone(manager, userId, zoneId, tombstone, name);
+
       const theirs = participants
         .filter((row) => row.zoneId === zoneId)
         .map((row) => row.id);
@@ -226,8 +226,17 @@ export class AccountDeletionService {
       // Retire the membership: the anonymized name, no access, and the
       // tombstone in place of the user id. What they wrote resolves to it, and
       // the KICKED row keeps it drawing as "former member".
+      //
+      // A REJECTED row (backend plan 0286) keeps its status: the person never
+      // was a member, so "former member" would be wrong, and the row gave no
+      // access and held no room. It is anonymized and announced to nobody,
+      // as nothing was announced when a rejection still deleted the row.
       const membership = memberships.find((m) => m.zoneId === zoneId);
-      if (membership) {
+      if (membership?.status === MembershipStatus.REJECTED) {
+        membership.username = anonymizedUsername(membership.id);
+        membership.userId = tombstone;
+        await manager.getRepository(ZoneMembership).save(membership);
+      } else if (membership) {
         membership.username = anonymizedUsername(membership.id);
         membership.status = MembershipStatus.KICKED;
         membership.userId = tombstone;
@@ -305,6 +314,13 @@ export class AccountDeletionService {
       `DELETE FROM "user_app_state" WHERE "userId" = $1::uuid`,
       [userId]
     );
+    // Their uses of invite links, in every group (backend plan 0288, section
+    // 8): the history no longer names them. `useCount` stays, because a press
+    // counts and the places it took are not given back.
+    await manager.query(
+      `DELETE FROM "zone_invite_link_uses" WHERE "userId" = $1::uuid`,
+      [userId]
+    );
     // Their assistant allowance (plan 0234, section 9): the usage rows and the
     // open reservations. They hold no zone. The deployment's rows hold no
     // person and stay, with what the reservations held taken back out.
@@ -329,16 +345,20 @@ export class AccountDeletionService {
   /**
    * Every user column of section 2 in one zone, from the user id to the zone's
    * tombstone: the statements of `merge.service.ts` scoped by zone, plus the
-   * change log, the approvals and the merge requests.
+   * change log, the approvals, the merge requests and the invite links.
    *
    * Raw SQL, so the soft deleted lines are reached too: a deleted line must not
    * keep its author when everything else forgot them (plan 0132).
+   *
+   * `name` is the anonymized name the person's membership of the zone takes,
+   * absent when they hold none there.
    */
   private async rewriteZone(
     manager: EntityManager,
     userId: string,
     zoneId: string,
-    tombstone: string
+    tombstone: string,
+    name: string | undefined
   ): Promise<void> {
     const parameters = [userId, tombstone, zoneId];
     await manager.query(
@@ -402,6 +422,26 @@ export class AccountDeletionService {
           AND "listId" IN (SELECT "id" FROM "shopping_lists" WHERE "zoneId" = $3::uuid)`,
       parameters
     );
+    // The links they made stay and keep working (backend plan 0287); the token
+    // is untouched. "Made by" takes the name the member list now shows. Only a
+    // member of staff makes a link, and the membership row outlives a leave, so
+    // a maker always holds one here; the name from the link's id is the
+    // defensive case. `updatedAt` stays: a used up link ends at it.
+    await manager.query(
+      `UPDATE "zone_invite_links" SET
+         "createdByUserId" = $2::uuid,
+         "createdByUsername" = COALESCE($4::varchar,
+                                        $5::varchar || ' ' || left("id"::text, 8))
+        WHERE "zoneId" = $3::uuid AND "createdByUserId" = $1::uuid`,
+      [...parameters, name ?? null, ANONYMIZED_USERNAME_PREFIX]
+    );
+    // A revoke by the person, a member of staff or an operator who is in no
+    // membership of the zone.
+    await manager.query(
+      `UPDATE "zone_invite_links" SET "revokedByUserId" = $2::uuid
+        WHERE "zoneId" = $3::uuid AND "revokedByUserId" = $1::uuid`,
+      parameters
+    );
   }
 
   /** The events of the loop, now that the deletion is committed. */
@@ -438,6 +478,10 @@ export class AccountDeletionService {
    * Answers the auth orphan-user reaper's reconciliation query: core is the
    * authority on membership, so it decides which aged temporary users are truly
    * abandoned before auth deletes them.
+   *
+   * Only a member or a person who waits to join keeps an account (plan 0290).
+   * A row that is `KICKED`, `BANNED` or `REJECTED` is a record of the zone, not
+   * a reason to keep a guest nobody uses.
    */
   async usersWithoutMemberships(userIds: string[]): Promise<string[]> {
     if (userIds.length === 0) {
@@ -447,6 +491,9 @@ export class AccountDeletionService {
       .createQueryBuilder('m')
       .select('DISTINCT m."userId"', 'userId')
       .where('m."userId" IN (:...ids)', { ids: userIds })
+      .andWhere('m.status IN (:...keeping)', {
+        keeping: [MembershipStatus.APPROVED, MembershipStatus.PENDING],
+      })
       .getRawMany<{ userId: string }>();
     const withMembership = new Set(rows.map((r) => r.userId));
     return userIds.filter((id) => !withMembership.has(id));
@@ -482,6 +529,9 @@ const TOUCHED_ZONES_SQL = `
     SELECT l."zoneId" FROM "line_settlements" s
       JOIN "shopping_lists" l ON l."id" = s."listId"
      WHERE s."settledByUserId" = $1::uuid
+    UNION
+    SELECT k."zoneId" FROM "zone_invite_links" k
+     WHERE $1::uuid IN (k."createdByUserId", k."revokedByUserId")
   ) t`;
 
 /**

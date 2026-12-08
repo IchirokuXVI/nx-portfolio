@@ -14,7 +14,9 @@ import { SheetShell } from './sheet-shell';
   template: `
     <lib-sheet-shell
       (dismiss)="dismissals.set(dismissals() + 1)"
+      (stepBack)="stepsBack.set(stepsBack() + 1)"
       [dismissible]="dismissible()"
+      [stepsBack]="onInnerStep()"
       labelledBy="host-title"
     >
       <h2 id="host-title">Name your group</h2>
@@ -26,6 +28,8 @@ import { SheetShell } from './sheet-shell';
 class SheetHost {
   readonly dismissible = signal(true);
   readonly dismissals = signal(0);
+  readonly onInnerStep = signal(false);
+  readonly stepsBack = signal(0);
 }
 
 /**
@@ -219,6 +223,16 @@ describe('SheetShell', () => {
 
       expect(TestBed.inject(BackStack).handle()).toBe(true);
       expect(fixture.componentInstance.dismissals()).toBe(1);
+    });
+
+    it('walks one step down on a native back press from an inner step, and stays', async () => {
+      const fixture = await render();
+      fixture.componentInstance.onInnerStep.set(true);
+      fixture.detectChanges();
+
+      expect(TestBed.inject(BackStack).handle()).toBe(true);
+      expect(fixture.componentInstance.stepsBack()).toBe(1);
+      expect(fixture.componentInstance.dismissals()).toBe(0);
     });
 
     it('takes a native back press while it may not close, and stays', async () => {

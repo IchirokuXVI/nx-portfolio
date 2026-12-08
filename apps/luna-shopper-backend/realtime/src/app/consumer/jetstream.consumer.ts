@@ -316,6 +316,21 @@ export class JetStreamConsumer implements OnModuleInit, OnApplicationShutdown {
             return;
           }
 
+          if (envelope.event === RealtimeEvent.ZoneInviteLinksChanged) {
+            // The staff room alone (backend plan 0287, section 11): who holds
+            // an invite is governance data, and the plain zone room is every
+            // approved member.
+            if (envelope.zoneId) {
+              this.relay.publish({
+                rooms: [zoneStaffRoom(envelope.zoneId)],
+                event: envelope.event,
+                payload: envelope.payload,
+                correlationId,
+              });
+            }
+            return;
+          }
+
           this.relay.publish({
             rooms,
             event: envelope.event,

@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SHOPPER_RESOURCES } from './shoppers-routes';
+import { zoneInviteLinkActions } from './zone-invite-link-actions';
 
 /**
  * One place declares an action (admin plan 0045, constraints).
@@ -17,7 +18,9 @@ import { SHOPPER_RESOURCES } from './shoppers-routes';
  *
  * - every write the directory service offers is called from exactly one file;
  * - that file is the descriptor of the resource the write is about, or the
- *   file that builds the role actions of that descriptor (admin plan 0057);
+ *   file that builds the role actions of that descriptor (admin plan 0057),
+ *   or the file that builds the actions of a zone's invite links (admin plan
+ *   0076);
  * - no page names the label or the confirmation of a named action.
  */
 
@@ -46,8 +49,10 @@ const WRITES: Readonly<Record<string, string>> = {
   createRecoveryLinks: 'users.ts',
   startImpersonation: 'users.ts',
   deleteZone: 'zones.ts',
-  regenerateJoinCode: 'zones.ts',
   setZoneDeletionMark: 'zones.ts',
+  // A link is a row of no descriptor, so its one action is built in a file
+  // of its own, which the zone's panel of links draws (admin plan 0076).
+  revokeZoneInviteLink: 'zone-invite-link-actions.ts',
   approveMember: 'memberships.ts',
   rejectMember: 'memberships.ts',
   transferOwnership: 'memberships.ts',
@@ -59,8 +64,25 @@ const WRITES: Readonly<Record<string, string>> = {
   setUserRoles: 'user-roles.ts',
 };
 
+/**
+ * Each read of the directory service a page makes, and the one file that may
+ * make it. A read changes nothing, so it is not an action, but the check below
+ * holds every call against these two lists.
+ */
+const READS: Readonly<Record<string, string>> = {
+  zoneInviteLinks: 'zone-invite-links-panel.ts',
+};
+
 function namedActionsOf(resource: (typeof SHOPPER_RESOURCES)[number]) {
   return TestBed.runInInjectionContext(() => resource.actions?.named?.() ?? []);
+}
+
+/** Every named action of the shoppers screens, the actions of a link too. */
+function everyNamedAction() {
+  return [
+    ...SHOPPER_RESOURCES.flatMap((resource) => namedActionsOf(resource)),
+    ...TestBed.runInInjectionContext(() => zoneInviteLinkActions()),
+  ];
 }
 
 describe('where an action of the shoppers screens is declared', () => {
@@ -75,11 +97,13 @@ describe('where an action of the shoppers screens is declared', () => {
         'person-tabs.ts',
         'zone-members-tab.ts',
         'list-lines-panel.ts',
+        'zone-invite-link-actions.ts',
+        'zone-invite-links-panel.ts',
       ])
     );
   });
 
-  it.each(Object.entries(WRITES))(
+  it.each(Object.entries({ ...WRITES, ...READS }))(
     'calls %s from %s and from nowhere else',
     (method, owner) => {
       const callers = SOURCES.filter((file) =>
@@ -101,13 +125,13 @@ describe('where an action of the shoppers screens is declared', () => {
       }
     }
 
-    expect([...called].sort()).toEqual(Object.keys(WRITES).sort());
+    expect([...called].sort()).toEqual(
+      [...Object.keys(WRITES), ...Object.keys(READS)].sort()
+    );
   });
 
   it('gives every named action a name of its own', () => {
-    const names = SHOPPER_RESOURCES.flatMap((resource) =>
-      namedActionsOf(resource).map((action) => action.name)
-    );
+    const names = everyNamedAction().map((action) => action.name);
 
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual(
@@ -119,7 +143,6 @@ describe('where an action of the shoppers screens is declared', () => {
         'give-role-premium',
         'take-role-premium',
         'delete-account',
-        'regenerate-join-code',
         'mark-for-deletion',
         'restore-zone',
         'delete-zone',
@@ -130,23 +153,22 @@ describe('where an action of the shoppers screens is declared', () => {
         'ban-member',
         'approve-line',
         'reject-line',
+        'revoke-invite-link',
       ])
     );
   });
 
   it('writes the label and the confirmation of an action in its descriptor alone', () => {
-    const keys = SHOPPER_RESOURCES.flatMap((resource) =>
-      namedActionsOf(resource).flatMap((action) => [
-        action.label,
-        ...(action.confirm === undefined
-          ? []
-          : [
-              action.confirm.heading,
-              action.confirm.body,
-              action.confirm.confirm,
-            ]),
-      ])
-    );
+    const keys = everyNamedAction().flatMap((action) => [
+      action.label,
+      ...(action.confirm === undefined
+        ? []
+        : [
+            action.confirm.heading,
+            action.confirm.body,
+            action.confirm.confirm,
+          ]),
+    ]);
     const descriptors = new Set(Object.values(WRITES));
     const pages = SOURCES.filter((file) => !descriptors.has(file));
 
@@ -172,7 +194,7 @@ describe('where an action of the shoppers screens is declared', () => {
     expect(Object.keys(catalogue.people.zones.confirm).sort()).toEqual([
       'deleteZone',
       'markForDeletion',
-      'regenerateJoinCode',
+      'revokeInviteLink',
     ]);
   });
 });

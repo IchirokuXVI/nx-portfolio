@@ -2,6 +2,7 @@ import { expect, request, test } from '@playwright/test';
 import { GATEWAY_URL } from '../playwright.config';
 import { expectDocumentedShape } from './support/contract';
 import { gateOnStack } from './support/db';
+import { workingInviteLink } from './support/invite-link';
 
 /**
  * The share sheet's save, through the gateway (plan 0042, section 5).
@@ -46,11 +47,13 @@ test.describe('Luna Shopper list access', () => {
     ).json();
     const ownerToken: string = created.tokens.accessToken;
     const zoneId: string = created.data.id;
-    const joinCode: string = created.data.joinCode;
+    const inviteToken = await workingInviteLink(ctx, zoneId, ownerToken, {
+      requiresApproval: true,
+    });
 
     const joined = await (
       await ctx.post('/v1/zones/join', {
-        data: { joinCode, username: 'mate', anonymous: true },
+        data: { inviteToken, username: 'mate', anonymous: true },
       })
     ).json();
     const membershipId: string = joined.data.id;
@@ -115,7 +118,9 @@ test.describe('Luna Shopper list access', () => {
     ).json();
     const ownerToken: string = created.tokens.accessToken;
     const zoneId: string = created.data.id;
-    const joinCode: string = created.data.joinCode;
+    const inviteToken = await workingInviteLink(ctx, zoneId, ownerToken, {
+      requiresApproval: true,
+    });
 
     // Both lists exist BEFORE anybody else is anywhere near the group, which is
     // the ordinary way a household sets this up and the shape that used to
@@ -138,7 +143,7 @@ test.describe('Luna Shopper list access', () => {
 
     const joined = await (
       await ctx.post('/v1/zones/join', {
-        data: { joinCode, username: 'mate', anonymous: true },
+        data: { inviteToken, username: 'mate', anonymous: true },
       })
     ).json();
     const mateToken: string = joined.tokens.accessToken;

@@ -81,11 +81,6 @@
         "body": "Pasará a ser el dueño y tú administrador. Solo esa persona podrá devolvértelo",
         "action": "Ceder el grupo"
       },
-      "regenerate": {
-        "title": "¿Crear un código nuevo?",
-        "body": "El código antiguo dejará de funcionar, así que quien ya lo tenga necesitará el nuevo",
-        "action": "Crear un código nuevo"
-      },
       "delete": {
         "title": "¿Eliminar {{name}}?",
         "body": "Se irán todas las listas del grupo, para todos sus miembros. Esto no se puede deshacer",
@@ -103,7 +98,6 @@
       "title": "Ajustes del grupo",
       "rename": "Nombre del grupo",
       "save": "Guardar",
-      "regenerate": "Crear un código de acceso nuevo",
       "delete": "Eliminar el grupo"
     },
     "newList": {
@@ -337,6 +331,113 @@
       }
     }
   },
+  "invite": {
+    "open": "Invitar a gente",
+    "openFor": "Invitar a gente a {{name}}",
+    "close": "Cerrar",
+    "retry": "Intentar de nuevo",
+    "backToLink": "Volver al enlace",
+    "link": {
+      "title": "Invitar a {{name}}",
+      "history": "Historial",
+      "showQr": "Mostrar un código para escanear",
+      "body": "Manda este enlace a la gente con la que compras. Quien lo abra entra en el grupo.",
+      "bodyApproval": "Manda este enlace a la gente con la que compras. Piden entrar y un administrador les deja pasar.",
+      "copy": "Copiar el enlace",
+      "copied": "Enlace copiado",
+      "send": "Enviar el enlace",
+      "loading": "Preparando tu enlace",
+      "failed": "Ahora mismo no hemos podido conseguir un enlace."
+    },
+    "until": {
+      "day": "Funciona hasta el {{date}}.",
+      "dayFor_one": "Funciona hasta el {{date}}, para {{count}} persona.",
+      "dayFor_other": "Funciona hasta el {{date}}, para {{count}} personas.",
+      "today": "Funciona hasta hoy a las {{time}}.",
+      "todayFor_one": "Funciona hasta hoy a las {{time}}, para {{count}} persona.",
+      "todayFor_other": "Funciona hasta hoy a las {{time}}, para {{count}} personas.",
+      "never": "Funciona hasta que lo revoques.",
+      "neverFor_one": "Funciona hasta que lo revoques, para {{count}} persona.",
+      "neverFor_other": "Funciona hasta que lo revoques, para {{count}} personas."
+    },
+    "ttl": {
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours_one": "{{count}} hora",
+      "hours_other": "{{count}} horas",
+      "days_one": "{{count}} día",
+      "days_other": "{{count}} días",
+      "never": "Nunca"
+    },
+    "limit": {
+      "none": "Sin límite",
+      "people_one": "{{count}} persona",
+      "people_other": "{{count}} personas"
+    },
+    "options": {
+      "title": "Opciones del enlace",
+      "ttl": "Deja de funcionar tras",
+      "limit": "Cuántas personas pueden entrar con él",
+      "approvalLabel": "Pedir aprobación manual",
+      "approvalHint": "Con esta opción, quien use este enlace tiene que esperar a que un administrador le deje entrar.",
+      "makeNew": "Crear un enlace nuevo",
+      "makeNewHint": "El enlace de arriba sigue funcionando hasta que termine o lo revoques.",
+      "noEnd": "sin fecha de fin",
+      "approval": "aprobación manual",
+      "changeFailed": "No se ha guardado, así que el enlace sigue como estaba.",
+      "limitBelowUses": "Ya han usado este enlace más personas. Elige un número más alto.",
+      "notWorking": "Este enlace ha dejado de funcionar, así que aquí tienes uno nuevo con las mismas opciones.",
+      "newFailed": "No se ha creado un enlace nuevo. Inténtalo otra vez."
+    },
+    "qr": {
+      "title": "Escanea para entrar en {{name}}",
+      "body": "Desde otro móvil, escanea esto con la cámara o con una app de escáner para entrar en el grupo.",
+      "approval": "Tú apruebas a cada persona cuando pida entrar.",
+      "label": "Un código para escanear que abre el enlace para entrar en {{name}}"
+    },
+    "history": {
+      "title": "Historial de invitaciones",
+      "loading": "Cargando el historial",
+      "failed": "Ahora mismo no hemos podido cargar el historial.",
+      "workingHeading": "Enlaces que funcionan ({{count}})",
+      "endedHeading": "Enlaces que han terminado ({{count}})",
+      "none": "Ahora mismo no funciona ningún enlace. Vuelve atrás para conseguir uno nuevo.",
+      "madeToday": "Creado hoy, {{time}}",
+      "made": "Creado el {{date}}",
+      "nobody": "Nadie ha entrado todavía",
+      "joined_one": "{{count}} ha entrado",
+      "joined_other": "{{count}} han entrado",
+      "joinedOf_one": "{{count}} de {{max}} ha entrado",
+      "joinedOf_other": "{{count}} de {{max}} han entrado",
+      "waiting_one": "{{count}} esperando",
+      "waiting_other": "{{count}} esperando",
+      "noEnd": "Sin fecha de fin",
+      "untilTime": "Hasta las {{time}}",
+      "until": "Hasta el {{date}}",
+      "ended": "Terminó el {{date}}",
+      "endedUndated": "Terminado",
+      "revoked": "Revocado",
+      "usedUp": "Agotado",
+      "madeBy": "Creado por {{name}}",
+      "madeByYou": "Creado por ti",
+      "joinedNoDate": "Ha entrado",
+      "waitingApproval": "Esperando aprobación",
+      "rejected": "Rechazado",
+      "kicked": "Expulsado",
+      "banned": "Bloqueado",
+      "left": "Se fue",
+      "revoke": "Revocar este enlace"
+    },
+    "revoke": {
+      "title": "¿Revocar este enlace?",
+      "body": "Nadie más podrá entrar con él.",
+      "stays_one": "{{names}} sigue en {{group}}.",
+      "stays_other": "{{names}} siguen en {{group}}.",
+      "action": "Revocar el enlace",
+      "keep": "Mantenerlo",
+      "failed": "No se ha revocado el enlace. Inténtalo otra vez."
+    }
+  },
   "entry": {
     "createZone": {
       "title": "Ponle nombre al grupo",
@@ -347,32 +448,44 @@
       "submitting": "Creando",
       "mintingAccount": "Estamos creando una cuenta en este teléfono para que el grupo tenga dueño. Puedes añadirle un correo cuando quieras"
     },
-    "joinZone": {
-      "title": "Escribe el código",
-      "body": "Quien creó el grupo puede ver el código en la página del grupo",
-      "label": "Código de invitación",
-      "hint": "Letras y números. Nunca O, I ni L",
-      "submit": "Pedir entrar",
-      "submitting": "Enviando",
-      "paste": "Pegar"
-    },
     "joinLink": {
-      "title": "Alguien te quiere en su lista",
-      "body": "Pide entrar y quien lleva el grupo te dejará pasar. Verás el grupo y sus listas en cuanto lo haga",
-      "codeLabel": "El código de tu enlace",
+      "title": "{{name}} te ha invitado a {{group}}",
+      "body": "Únete y verás el grupo y sus listas al momento.",
+      "bodyApproval": "Pide entrar y quien lleva el grupo te dejará pasar. Verás sus listas en cuanto lo haga.",
+      "google": "Entrar con Google y unirme a {{group}}",
+      "googleApproval": "Entrar con Google y pedir entrar en {{group}}",
+      "moreWays": "Más formas de unirte",
+      "guest": "Unirme a {{group}} como invitado",
+      "guestApproval": "Pedir entrar en {{group}} como invitado",
+      "email": "Entrar con correo",
+      "guestTerms": "Al unirte como invitado, te creamos una cuenta en este teléfono y aceptas las [Condiciones]. Añádele un correo después para no perderla.",
+      "guestNotice": "Al unirte como invitado, te creamos una cuenta en este teléfono. Añádele un correo después para no perderla.",
+      "signedInAs": "Has entrado como {{name}}.",
+      "join": "Unirme a {{group}}",
+      "ask": "Pedir entrar",
+      "joining": "Uniéndote",
+      "asking": "Enviando",
       "decline": "Ahora no",
-      "guestNotice": "Al pedir entrar se crea una cuenta en este teléfono. Añádele un correo después para no perderla",
-      "installAndJoin": "Instalar y pedir entrar",
-      "joinOnly": "Pedir entrar sin instalar",
-      "installNote": "Al instalarla, Velista se queda en tu pantalla de inicio. En los dos casos estás pidiendo entrar al mismo grupo"
-    },
-    "invite": {
-      "title": "{{name}} es tuyo",
-      "body": "Envía este código a quien compre contigo. Lo escriben para pedir entrar",
-      "copy": "Copiar código",
-      "copied": "Copiado",
-      "newCode": "Este es tu nuevo código. El anterior ya no funciona",
-      "share": "Compartir el enlace"
+      "installAndJoin": "Instalar y unirme",
+      "joinOnly": "Unirme sin instalar",
+      "installNote": "Al instalarla, Velista se queda en tu pantalla de inicio. En los dos casos te unes al mismo grupo.",
+      "waitsTitle": "Has pedido entrar en {{group}}",
+      "kicked": "Ya te sacaron de este grupo una vez, así que un administrador tiene que dejarte entrar antes. Verás el grupo en cuanto lo haga.",
+      "rejected": "Ya te rechazaron en este grupo una vez, así que un administrador tiene que dejarte entrar antes. Verás el grupo en cuanto lo haga.",
+      "understood": "Entendido, ir a Velista",
+      "memberTitle": "Ya estás en {{group}}",
+      "open": "Abrir {{group}}",
+      "waitingTitle": "Ya has pedido entrar en {{group}}",
+      "waitingBody": "Quien lleva el grupo te dejará pasar. Verás sus listas en cuanto lo haga.",
+      "bannedTitle": "No puedes entrar en {{group}}",
+      "bannedBody": "Habla con quien lo lleva.",
+      "deadTitle": "Este enlace ya no funciona",
+      "deadBody": "Pide un enlace nuevo para unirte al grupo. ¡Leva anclas y sal en su busca, que la lista no se llena sola!",
+      "goHome": "Ir a Velista",
+      "checking": "Comprobando el enlace",
+      "unreachableTitle": "No hemos podido comprobar el enlace",
+      "unreachableBody": "Comprueba que tienes conexión y vuelve a intentarlo.",
+      "retry": "Inténtalo de nuevo"
     },
     "asked": {
       "title": "Has pedido entrar en {{name}}",
@@ -380,7 +493,6 @@
     },
     "cancel": "Cancelar",
     "error": {
-      "noSuchZone": "Ningún grupo tiene ese código. Compruébalo con quien te lo envió. Los códigos nunca llevan O, I ni L",
       "alreadyAsked": "Ya has pedido entrar en este grupo",
       "notAllowed": "No puedes entrar en este grupo. Habla con quien lo lleva",
       "tooMany": "Demasiados intentos. Espera un minuto e inténtalo de nuevo",
@@ -673,11 +785,9 @@
     },
     "action": {
       "createZone": "Crear un grupo",
-      "joinCode": "Unirse con un código",
       "google": "Continuar con Google",
       "emailSignIn": "Entrar con correo",
       "newZone": "Nuevo grupo",
-      "joinZone": "Unirse a grupo",
       "generateList": "Obtener lista de la compra",
       "history": "Historial",
       "account": "Tu cuenta",
@@ -738,7 +848,7 @@
     },
     "empty": {
       "title": "Todavía no tienes grupos",
-      "body": "Un grupo es la casa o los compañeros de piso con quienes compartes listas. Crea uno o únete al de alguien con su código."
+      "body": "Un grupo es la casa o los compañeros de piso con quienes compartes listas. Crea uno, o abre el enlace que te mandaron para unirte al suyo."
     },
     "error": {
       "title": "No hemos podido cargar tus grupos",
@@ -1820,7 +1930,7 @@
     },
     "settle": {
       "title": "{{name}}",
-      "none": "No había",
+      "none": "No hay",
       "cancel": "Cancelar",
       "more": "Uno más",
       "fewer": "Uno menos",
@@ -2219,7 +2329,7 @@
       "notTodayOn": "Hoy no, {{- name}}. Volver a ponerlo",
       "skippedState": "{{- name}}, saltado por ahora",
       "notSkippedState": "{{- name}}, no saltado",
-      "none": "No había, {{- name}}. Quitarlo",
+      "none": "No hay, {{- name}}. Quitarlo",
       "comments_one": "1 comentario en {{- name}}",
       "comments_other": "{{count}} comentarios en {{- name}}",
       "commentsNone": "Comentarios de {{- name}}",

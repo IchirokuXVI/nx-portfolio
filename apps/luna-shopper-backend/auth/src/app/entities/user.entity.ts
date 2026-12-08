@@ -51,4 +51,13 @@ export class User extends BaseEntity {
    */
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   roles!: AccountRole[];
+
+  /**
+   * When the account was last used (plan 0290): set when tokens are issued,
+   * and by a refresh when the stored value is more than an hour old. Null for
+   * an account that has not signed in or refreshed since the column exists.
+   * The orphan reaper judges a guest by it, and by `createdAt` while it is null.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  lastSeenAt!: Date | null;
 }

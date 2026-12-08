@@ -7,6 +7,8 @@ import {
 } from '@angular/core';
 import {
   ZONE_LIST_PREVIEW_LIMIT,
+  type InviteLinkPreview,
+  type JoinWaitReason,
   type ListPreview,
   type MyZone,
   type Zone,
@@ -35,7 +37,12 @@ export type ZoneLoadState = 'idle' | 'loading' | 'loaded' | 'failed';
  */
 export type ZoneEntryOutcome =
   | { readonly state: 'created'; readonly zoneId: string }
-  | { readonly state: 'joined'; readonly zoneId: string }
+  | {
+      readonly state: 'joined';
+      readonly zoneId: string;
+      /** Null when the person is in, else why they wait (velista `0216`). */
+      readonly waitReason: JoinWaitReason | null;
+    }
   | { readonly state: 'guest-account-lost' }
   | { readonly state: 'failed'; readonly error: unknown };
 
@@ -115,7 +122,6 @@ export class ZoneStore {
   private readonly _state = signal<ZoneLoadState>('idle');
   private readonly _error = signal<unknown>(null);
   private readonly _lastEntry = signal<ZoneEntry | null>(null);
-  private readonly _lastCodeChange = signal<string | null>(null);
   private readonly _departure = signal<ZoneDeparture | null>(null);
 
   /**
@@ -157,15 +163,6 @@ export class ZoneStore {
 
   /** The way in just taken, or null. Cleared by whoever renders it. */
   readonly lastEntry = this._lastEntry.asReadonly();
-
-  /**
-   * The zone whose join code was just replaced, or null.
-   *
-   * The same shape as `lastEntry` and for the same reason: landing on a card that
-   * quietly holds a different six characters is not the same as being told the code
-   * is new, and it must be said once rather than every time the page is drawn.
-   */
-  readonly lastCodeChange = this._lastCodeChange.asReadonly();
 
   /** The zone just lost, or null. Cleared by whoever reports it. */
   readonly departure = this._departure.asReadonly();
@@ -362,21 +359,21 @@ export class ZoneStore {
   }
 
   /**
-   * Ask to join a zone by its code.
+   * Join a zone with the token of an invite link (velista `0216`).
    *
-   * Nothing can be composed here the way a create can: `MembershipView` carries a
-   * `zoneId` and no name, and no endpoint turns a code into a zone (section 5.7). So
-   * this reloads, and **awaits** the reload, because the list is where the group's real
-   * name comes from: core's `listMine` selects APPROVED and PENDING memberships alike
-   * and inner joins the zone row for both, so a membership that is still waiting comes
-   * back as a full `MyZoneView` (section 5.6).
+   * `MembershipView` carries a `zoneId` and no name, so this reloads, and **awaits**
+   * the reload, because the list is where the group's name comes from: core's
+   * `listMine` selects APPROVED and PENDING memberships alike (section 5.6).
+   *
+   * Only a person who waits gets the home page's notice that they asked. A person who
+   * is in goes to the group itself, and a notice about asking would be wrong there.
    */
   async joinZone(
-    joinCode: string,
+    inviteToken: string,
     acceptedTermsVersion: string | null = null
   ): Promise<ZoneEntryOutcome> {
     const outcome = await this._mutations.run(null, () =>
-      this._zones.joinZone(joinCode, undefined, acceptedTermsVersion)
+      this._zones.joinZone(inviteToken, undefined, acceptedTermsVersion)
     );
 
     if (outcome.state === 'failed') {
@@ -387,21 +384,26 @@ export class ZoneStore {
       return { state: 'guest-account-lost' };
     }
 
-    const { membership } = outcome.value;
+    const { membership, waitReason } = outcome.value;
     await this._reconcile();
-    this._lastEntry.set({ kind: 'joined', zoneId: membership.zoneId });
+    if (waitReason !== null) {
+      this._lastEntry.set({ kind: 'joined', zoneId: membership.zoneId });
+    }
 
-    return { state: 'joined', zoneId: membership.zoneId };
+    return { state: 'joined', zoneId: membership.zoneId, waitReason };
+  }
+
+  /**
+   * What an invite link names, for the page it opens (velista `0216`). Rejects as the
+   * request did, so the page tells a dead link from a network failure.
+   */
+  previewInviteLink(inviteToken: string): Promise<InviteLinkPreview> {
+    return this._zones.previewInviteLink(inviteToken);
   }
 
   /** The dashboard has said what just happened. It does not say it twice. */
   clearLastEntry(): void {
     this._lastEntry.set(null);
-  }
-
-  /** The group page has said the code is new. It does not say it twice. */
-  clearLastCodeChange(): void {
-    this._lastCodeChange.set(null);
   }
 
   /** One zone out of the cache, or undefined when it has not been loaded. */
@@ -454,19 +456,6 @@ export class ZoneStore {
    */
   async renameZone(zoneId: string, name: string): Promise<ZoneWriteOutcome> {
     return this._write(() => this._zones.renameZone(zoneId, name));
-  }
-
-  /** Mint a new join code. The old one stops working for everybody it was sent to. */
-  async regenerateJoinCode(zoneId: string): Promise<ZoneWriteOutcome> {
-    const outcome = await this._write(() =>
-      this._zones.regenerateJoinCode(zoneId)
-    );
-
-    if (outcome.state === 'succeeded') {
-      this._lastCodeChange.set(zoneId);
-    }
-
-    return outcome;
   }
 
   /**
@@ -566,7 +555,6 @@ export class ZoneStore {
     this._patch(zone.id, (current) => ({
       ...current,
       name: zone.name,
-      joinCode: zone.joinCode,
       status: zone.status,
       ownerUserId: zone.ownerUserId,
     }));
@@ -1034,7 +1022,6 @@ function withZoneFields(zone: MyZone, next: Zone): MyZone {
   return {
     ...zone,
     name: next.name,
-    joinCode: next.joinCode,
     status: next.status,
     ownerUserId: next.ownerUserId,
   };

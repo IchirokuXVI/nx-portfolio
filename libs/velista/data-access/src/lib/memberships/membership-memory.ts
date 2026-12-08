@@ -361,7 +361,6 @@ function stripMine(zone: MyZone): Zone {
   return {
     id: zone.id,
     name: zone.name,
-    joinCode: zone.joinCode,
     status: zone.status,
     ownerUserId: zone.ownerUserId,
   };

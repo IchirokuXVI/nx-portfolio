@@ -1,0 +1,137 @@
+@use '../styles/tokens' as tokens;
+
+:host {
+  display: block;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-4);
+  padding-block-end: var(--app-space-4);
+}
+
+.approval {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-4);
+  min-block-size: var(--app-button-height);
+  cursor: pointer;
+}
+
+.approval-text {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.approval-label {
+  font-size: var(--app-text-base);
+  color: var(--app-text-primary);
+}
+
+.approval-hint {
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+  text-wrap: pretty;
+}
+
+// The switch is the native checkbox drawn over, as the basket's filter sheet draws
+// its own: it keeps the switch role, the keyboard and the label's tap. On is the
+// success colour the mock draws, and the knob travels, so the state never rests on
+// colour alone.
+.switch {
+  position: relative;
+  flex: none;
+  inline-size: calc(var(--app-space-10) - var(--app-space-2));
+  block-size: calc(var(--app-space-7) + var(--app-space-2));
+  margin: 0;
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-radius-full);
+  background: var(--app-surface-sunken);
+  appearance: none;
+  cursor: pointer;
+  transition: background-color var(--app-motion-fast) var(--app-motion-ease);
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset-block-start: var(--app-space-hair);
+    inset-inline-start: var(--app-space-hair);
+    inline-size: var(--app-space-6);
+    block-size: var(--app-space-6);
+    border-radius: var(--app-radius-full);
+    background: var(--app-text-muted);
+    transition:
+      transform var(--app-motion-fast) var(--app-motion-ease),
+      background-color var(--app-motion-fast) var(--app-motion-ease);
+  }
+
+  &:checked {
+    border-color: var(--app-status-success-fg);
+    background: var(--app-status-success-fg);
+
+    &::before {
+      background: var(--app-surface-raised);
+      transform: translateX(var(--app-space-5));
+    }
+  }
+
+  &:dir(rtl):checked::before {
+    transform: translateX(calc(-1 * var(--app-space-5)));
+  }
+
+  &[aria-busy='true'] {
+    cursor: progress;
+  }
+
+  @include tokens.app-focus-ring;
+}
+
+// The last of the options, under a hairline: a second link, and what happens to the
+// first. Small text in the quiet action colour, the voice of the title row's history.
+.new-link {
+  padding-block-start: var(--app-space-2);
+  border-block-start: 1px solid var(--app-border-subtle);
+}
+
+.new-link-action {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--app-touch-target);
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--app-action-quiet-fg);
+  cursor: pointer;
+
+  &[aria-disabled='true'] {
+    cursor: progress;
+  }
+
+  @include tokens.app-focus-ring;
+}
+
+.new-link-hint {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+  text-wrap: pretty;
+}
+
+.error {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-status-danger-fg);
+
+  &:empty {
+    display: none;
+  }
+}

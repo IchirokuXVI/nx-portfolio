@@ -9,7 +9,6 @@ function zone(
   return {
     id,
     name: id,
-    joinCode: 'HK7M2QPD',
     status: 'ACTIVE',
     ownerUserId: 'u1',
     myRole: 'OWNER',

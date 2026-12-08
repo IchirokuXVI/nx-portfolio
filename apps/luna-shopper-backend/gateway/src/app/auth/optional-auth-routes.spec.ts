@@ -19,7 +19,8 @@ import { OptionalJwtAuthGuard } from './jwt-auth.guard';
  * `anonymous: true` or follows what another route of this list decided.
  *
  * A new route under the guard fails this spec until it is added to one of the
- * two groups below, with its reason. It reads the metadata Nest itself reads,
+ * groups below, with its reason. A third group, since backend plan 0288, holds
+ * a route that only reads. It reads the metadata Nest itself reads,
  * from every controller file of the gateway, rather than booting the app.
  */
 const ASKS_FOR_ANONYMOUS = [
@@ -38,6 +39,13 @@ const FOLLOWS_ANOTHER_ROUTE = [
   // Spends a recovery link; the client gates it on its own session (plan 0213,
   // section 3, "Not changed, on purpose").
   'POST /v1/auth/recovery-sign-in',
+];
+
+const READS_ONLY = [
+  // The preview of an invite link (backend plan 0288, section 1). It writes
+  // nothing, and a caller served with no session reads `viewer: null` and
+  // still has to press join, which asks for `anonymous: true`.
+  'GET /v1/invite-links/:token',
 ];
 
 function controllerFiles(dir: string): string[] {
@@ -92,9 +100,9 @@ function optionalRoutes(): string[] {
 describe('the routes that serve a request with no token', () => {
   const found = optionalRoutes();
 
-  it('are exactly the committed eight, each in one group', () => {
+  it('are exactly the committed nine, each in one group', () => {
     expect([...found].sort()).toEqual(
-      [...ASKS_FOR_ANONYMOUS, ...FOLLOWS_ANOTHER_ROUTE].sort()
+      [...ASKS_FOR_ANONYMOUS, ...FOLLOWS_ANOTHER_ROUTE, ...READS_ONLY].sort()
     );
   });
 });

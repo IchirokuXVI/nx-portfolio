@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The invite sheet: a link ready, its options, and a link that is not the usual one</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&display=swap">
+<style>
+/* Day roles copied from libs/velista/ui/src/lib/styles (_themes, _primitives, _semantic). */
+body { margin: 0; background: #0a0c14; }
+.board { display: flex; gap: 40px; align-items: flex-start; padding: 40px; background: #11141f; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; }
+.col { flex: none; width: 390px; }
+.tag { height: 36px; margin: 0; font-size: calc(13px * var(--k, 1)); line-height: 18px; font-weight: 600; color: #98a0bb; }
+.day {
+  --g: #f7f8fc; --r: #ffffff; --o: #ffffff; --s: #eef0f7;
+  --t: #11141f; --t2: #525a78; --t3: #616a8a;
+  --b1: #dde1ed; --b2: #6f7899;
+  --act: #ffb454; --on-act: #0a0c14; --q: #8a5a12;
+  --ok: #047857; --danger: #be123c; --attn: #6d28d9;
+  --scrim: rgba(17, 20, 31, 0.42);
+  --shadow: 0 -12px 32px rgba(17, 20, 31, 0.16);
+  color-scheme: light;
+}
+.vel { color: var(--t); }
+.vel button { font-family: inherit; cursor: pointer; }
+.phone { position: relative; width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; background: var(--g); }
+.phone.w360 { width: 360px; height: 800px; --k: 1.3; }
+.ic { display: flex; width: 24px; height: 24px; flex: none; }
+.ic.sm { width: 20px; height: 20px; }
+
+/* the group page under the sheet */
+.ph { height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 1px solid var(--b1); }
+.ph b { font-family: Marcellus, Georgia, serif; font-size: calc(20px * var(--k, 1)); font-weight: 400; }
+.prow { display: flex; align-items: center; height: 60px; box-sizing: border-box; padding: 0 16px; border-bottom: 1px solid var(--b1); font-size: calc(16px * var(--k, 1)); }
+.prow em { margin-left: auto; font-style: normal; font-size: calc(14px * var(--k, 1)); color: var(--t2); }
+.scrim { position: absolute; inset: 0; background: var(--scrim); }
+.home { position: absolute; z-index: 3; left: 50%; bottom: 8px; width: 134px; height: 5px; margin-left: -67px; border-radius: 999px; background: var(--t); }
+
+/* the sheet (sheet-shell) */
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100% - 24px); box-sizing: border-box; overflow: hidden; padding: 0 16px 38px; border-radius: 22px 22px 0 0; background: var(--r); box-shadow: var(--shadow); }
+.handle { width: 48px; height: 5px; margin: 10px auto 8px; border-radius: 999px; background: var(--b1); }
+.shead { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+.shead.sub { margin-left: -10px; }
+.title { flex: 1; min-width: 0; margin: 0; font-family: Marcellus, Georgia, serif; font-size: calc(20px * var(--k, 1)); line-height: 1.2; font-weight: 400; color: var(--t); }
+.ibtn { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; color: var(--t2); }
+.ibtn.edge { margin-right: -10px; color: var(--t); }
+/* the way to the history: small text in the title row, the voice of "Lists and amounts" */
+.hist { flex: none; min-height: 44px; padding: 0 6px; border: 0; background: transparent; font-size: calc(14px * var(--k, 1)); font-weight: 600; color: var(--q); white-space: nowrap; }
+.body { margin: 0 0 12px; font-size: calc(14px * var(--k, 1)); line-height: 1.5; color: var(--t2); text-wrap: pretty; }
+
+/* the link, as the basket share sheet draws its URL */
+.link { display: flex; align-items: center; min-height: 52px; box-sizing: border-box; padding: 0 4px 0 14px; border: 1px solid var(--b1); border-radius: 12px; background: var(--s); }
+.url { flex: 1; min-width: 0; overflow: hidden; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: calc(14px * var(--k, 1)); color: var(--t); text-overflow: ellipsis; white-space: nowrap; }
+.link .ibtn { color: var(--t); }
+.primary { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin-top: 8px; padding: 8px 12px; border: 0; border-radius: 12px; background: var(--act); color: var(--on-act); font-size: calc(16px * var(--k, 1)); font-weight: 600; }
+.primary.danger { background: var(--danger); color: #ffffff; }
+.until { margin: 10px 0 4px; font-size: calc(14px * var(--k, 1)); line-height: 1.5; color: var(--t2); }
+
+/* the one disclosure of the sheet; B: what changed sits under the title, in the attention colour */
+.rowbtn { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; width: 100%; min-height: 56px; padding: 8px 0; box-sizing: border-box; border: 0; border-top: 1px solid var(--b1); background: transparent; font-size: calc(16px * var(--k, 1)); color: var(--t); text-align: left; }
+.rowbtn .lab { flex: 1; min-width: 0; }
+.rowbtn .n { flex: none; font-size: calc(14px * var(--k, 1)); color: var(--t2); }
+.rowbtn .ic { color: var(--t2); }
+.rowbtn.open .ic { transform: rotate(180deg); }
+.rowbtn .sum2 { flex-basis: 100%; font-size: calc(14px * var(--k, 1)); line-height: 1.4; color: var(--attn); }
+
+/* the options: two selects and one switch */
+.opts { padding: 0 0 12px; }
+.olab { display: block; margin: 0 0 6px; font-size: calc(14px * var(--k, 1)); font-weight: 600; color: var(--t2); }
+.sel { display: flex; align-items: center; gap: 8px; min-height: 52px; box-sizing: border-box; margin-bottom: 12px; padding: 4px 12px 4px 14px; border: 1px solid var(--b2); border-radius: 12px; background: var(--r); font-size: calc(16px * var(--k, 1)); color: var(--t); }
+.sel span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel .ic { color: var(--t2); }
+.sw { display: flex; align-items: center; gap: 12px; min-height: 56px; }
+.sw .txt { flex: 1; min-width: 0; }
+.sw .l1 { display: block; font-size: calc(16px * var(--k, 1)); color: var(--t); }
+.sw .l2 { display: block; font-size: calc(14px * var(--k, 1)); line-height: 1.4; color: var(--t2); text-wrap: pretty; }
+.track { flex: none; position: relative; width: 52px; height: 32px; border-radius: 999px; background: var(--b2); }
+.track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 999px; background: #ffffff; }
+.track.on { background: var(--ok); }
+.track.on::after { left: 23px; }
+.quiet { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 4px; padding: 4px; border: 0; background: transparent; font-size: calc(14px * var(--k, 1)); color: var(--t3); }
+.said { margin: 0 0 8px; font-size: calc(14px * var(--k, 1)); line-height: 1.5; color: var(--t2); }
+
+/* the QR pane */
+.qr { display: flex; justify-content: center; margin: 4px 0 12px; }
+.qr .tile { width: 248px; height: 248px; box-sizing: border-box; padding: 14px; border: 1px solid var(--b1); border-radius: 16px; background: #ffffff; }
+.qr svg { display: block; width: 100%; height: 100%; }
+.center { text-align: center; }
+.secondary { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin-top: 8px; border: 1px solid var(--b2); border-radius: 12px; background: var(--r); color: var(--t); font-size: calc(16px * var(--k, 1)); }
+
+/* the history */
+.hrow { border-top: 1px solid var(--b1); }
+.hbtn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 60px; padding: 6px 0; border: 0; background: transparent; text-align: left; }
+.hbtn .txt { flex: 1; min-width: 0; }
+.hbtn .l1 { display: block; font-size: calc(16px * var(--k, 1)); color: var(--t); }
+.hbtn .l2 { display: block; font-size: calc(14px * var(--k, 1)); color: var(--t2); }
+.state { flex: none; font-size: calc(14px * var(--k, 1)); color: var(--t3); }
+.state.live { color: var(--ok); font-weight: 600; }
+.hbtn .ic { color: var(--t2); }
+.hrow.open .hbtn .ic { transform: rotate(180deg); }
+.more { padding: 0 0 4px; }
+.by { margin: 0 0 4px; font-size: calc(14px * var(--k, 1)); line-height: 1.5; color: var(--t2); }
+.who { margin: 0; padding: 0; list-style: none; }
+.who li { display: flex; align-items: baseline; gap: 8px; min-height: 36px; font-size: calc(14px * var(--k, 1)); }
+.who .n { flex: 1; min-width: 0; overflow: hidden; color: var(--t); text-overflow: ellipsis; white-space: nowrap; }
+.who .d { flex: none; color: var(--t2); font-variant-numeric: tabular-nums; }
+.who .w { color: var(--attn); }
+.who .k { color: var(--t3); }
+.revoke { display: flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; font-size: calc(14px * var(--k, 1)); font-weight: 600; color: var(--danger); }
+/* a section of the history: a heading, not a row. Smaller, bolder and in the secondary colour, with room above it */
+.sec { display: flex; align-items: flex-end; gap: 8px; width: 100%; min-height: 44px; box-sizing: border-box; padding: 0 0 8px; border: 0; background: transparent; font-size: calc(14px * var(--k, 1)); font-weight: 600; color: var(--t2); text-align: left; }
+.sec .lab { flex: 1; }
+.sec .ic { width: 16px; height: 16px; margin-bottom: 2px; }
+.sec.open .ic { transform: rotate(180deg); }
+.sec.second { margin-top: 16px; }
+.empty { margin: 0; padding: 16px 0; border-top: 1px solid var(--b1); font-size: calc(14px * var(--k, 1)); line-height: 1.5; color: var(--t2); }
+.ended { padding-left: 0; }
+
+.newlink { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--b1); }
+.newlink button { display: flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; font-size: calc(14px * var(--k, 1)); font-weight: 600; color: var(--q); }
+.newlink p { margin: -4px 0 0; font-size: calc(14px * var(--k, 1)); line-height: 1.4; color: var(--t2); text-wrap: pretty; }
+.gg { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: #ffffff; font-size: calc(14px * var(--k, 1)); font-weight: 700; color: #11141f; }
+.primary.tall { padding: 10px 12px; line-height: 1.25; text-align: center; }
+.terms { margin: 8px 0 0; font-size: calc(12px * var(--k, 1)); line-height: 1.5; color: var(--t3); text-align: center; text-wrap: pretty; }
+.ways { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.ways .secondary { margin-top: 0; }
+.morebtn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 44px; margin-top: 4px; padding: 0; border: 0; background: transparent; font-size: calc(14px * var(--k, 1)); font-weight: 600; color: var(--q); }
+.morebtn .ic { width: 16px; height: 16px; }
+.morebtn.open .ic { transform: rotate(180deg); }
+.asme { margin: 0 0 12px; font-size: calc(14px * var(--k, 1)); line-height: 1.5; color: var(--t2); }
+.mark.bad { color: var(--danger); }
+/* the page a link opens (join-link-page) and the notice on home */
+.jp { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; padding: 0 20px 34px; }
+.wm { height: 64px; display: flex; align-items: center; font-family: Marcellus, Georgia, serif; font-size: calc(20px * var(--k, 1)); letter-spacing: 0.05em; }
+.mark { width: 56px; height: 56px; margin-top: 48px; display: flex; align-items: center; justify-content: center; border-radius: 16px; background: var(--s); color: var(--t); }
+.mark .ic { width: 28px; height: 28px; }
+.jt { margin: 20px 0 8px; font-family: Marcellus, Georgia, serif; font-size: calc(28px * var(--k, 1)); line-height: 1.2; font-weight: 400; text-wrap: balance; }
+.jb { margin: 0; font-size: calc(16px * var(--k, 1)); line-height: 1.5; color: var(--t2); text-wrap: pretty; }
+.grow { flex: 1; }
+.fine { margin: 12px 0 0; font-size: calc(12px * var(--k, 1)); line-height: 1.5; color: var(--t3); text-wrap: pretty; }
+.asked { margin-top: 24px; padding: 16px 0; border-top: 1px solid var(--b1); border-bottom: 1px solid var(--b1); }
+.asked h3 { margin: 0 0 4px; font-family: Marcellus, Georgia, serif; font-size: calc(20px * var(--k, 1)); line-height: 1.2; font-weight: 400; }
+.asked p { margin: 0; font-size: calc(14px * var(--k, 1)); line-height: 1.5; color: var(--t2); text-wrap: pretty; }
+</style>
+</helmet>
+<div class="board">
+<div class="col"><p class="tag">1. THE SHEET OPENS WITH A LINK READY, options closed</p><div class="vel day phone"><div class="ph"><span class="ic"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></span><b>Casa</b></div>
+<div class="prow">Compra semanal<em>12 to get</em></div>
+<div class="prow">Básicos<em>3 to get</em></div>
+<div class="prow">Cumpleaños de Iker<em>7 to get</em></div>
+<div class="scrim"></div><section class="sheet"><div class="handle"></div>
+<div class="shead"><h2 class="title">Invite to Casa</h2><button class="hist" type="button">Invite history</button><button class="ibtn edge" type="button" aria-label="Show a code to scan"><span class="ic"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18.2v2.3"/></svg></span></button></div>
+<p class="body">Send this link to the people you shop with. Whoever opens it joins the group.</p>
+<div class="link"><span class="url">velista.app/join/k3Yq8ZtWn2RbV7dHxA4mPs</span><button class="ibtn" type="button" aria-label="Copy the link"><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></span></button></div>
+<button class="primary" type="button"><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m8 7 4-4 4 4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></span>Send the link</button>
+<p class="until">Works until Sunday 13 December.</p><button class="rowbtn" type="button" aria-expanded="false"><span class="lab">Link options</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button><button class="quiet" type="button">Close</button></section><span class="home"></span></div></div>
+<div class="col"><p class="tag">2. OPTIONS OPEN, the defaults: 7 days, no limit, nobody waits</p><div class="vel day phone"><div class="ph"><span class="ic"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></span><b>Casa</b></div>
+<div class="prow">Compra semanal<em>12 to get</em></div>
+<div class="prow">Básicos<em>3 to get</em></div>
+<div class="prow">Cumpleaños de Iker<em>7 to get</em></div>
+<div class="scrim"></div><section class="sheet"><div class="handle"></div>
+<div class="shead"><h2 class="title">Invite to Casa</h2><button class="hist" type="button">Invite history</button><button class="ibtn edge" type="button" aria-label="Show a code to scan"><span class="ic"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18.2v2.3"/></svg></span></button></div>
+<p class="body">Send this link to the people you shop with. Whoever opens it joins the group.</p>
+<div class="link"><span class="url">velista.app/join/k3Yq8ZtWn2RbV7dHxA4mPs</span><button class="ibtn" type="button" aria-label="Copy the link"><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></span></button></div>
+<button class="primary" type="button"><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m8 7 4-4 4 4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></span>Send the link</button>
+<p class="until">Works until Sunday 13 December.</p><button class="rowbtn open" type="button" aria-expanded="true"><span class="lab">Link options</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="opts">
+<span class="olab">It stops working after</span><div class="sel" role="combobox" aria-expanded="false"><span>7 days</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></div>
+<span class="olab">How many people can join with it</span><div class="sel" role="combobox" aria-expanded="false"><span>No limit</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></div>
+<div class="sw"><span class="txt"><span class="l1">Require manual approval</span><span class="l2">With this option, new members who use this link need to be let in by an admin.</span></span><span class="track" role="switch" aria-checked="false"></span></div>
+<div class="newlink"><button type="button">Make a new link</button><p>The link above keeps working until it ends or you revoke it.</p></div>
+</div><button class="quiet" type="button">Close</button></section><span class="home"></span></div></div>
+<div class="col"><p class="tag">3. A CHANGE APPLIES AT ONCE, the same link</p><div class="vel day phone"><div class="ph"><span class="ic"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></span><b>Casa</b></div>
+<div class="prow">Compra semanal<em>12 to get</em></div>
+<div class="prow">Básicos<em>3 to get</em></div>
+<div class="prow">Cumpleaños de Iker<em>7 to get</em></div>
+<div class="scrim"></div><section class="sheet"><div class="handle"></div>
+<div class="shead"><h2 class="title">Invite to Casa</h2><button class="hist" type="button">Invite history</button><button class="ibtn edge" type="button" aria-label="Show a code to scan"><span class="ic"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18.2v2.3"/></svg></span></button></div>
+<p class="body">Send this link to the people you shop with. They ask to join, and an admin lets them in.</p>
+<div class="link"><span class="url">velista.app/join/k3Yq8ZtWn2RbV7dHxA4mPs</span><button class="ibtn" type="button" aria-label="Copy the link"><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></span></button></div>
+<button class="primary" type="button"><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m8 7 4-4 4 4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></span>Send the link</button>
+<p class="until">Works until 19:10 today, for 5 people.</p><button class="rowbtn open" type="button" aria-expanded="true"><span class="lab">Link options</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="opts">
+<span class="olab">It stops working after</span><div class="sel" role="combobox" aria-expanded="false"><span>30 min</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></div>
+<span class="olab">How many people can join with it</span><div class="sel" role="combobox" aria-expanded="false"><span>5 people</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></div>
+<div class="sw"><span class="txt"><span class="l1">Require manual approval</span><span class="l2">With this option, new members who use this link need to be let in by an admin.</span></span><span class="track on" role="switch" aria-checked="true"></span></div>
+<div class="newlink"><button type="button">Make a new link</button><p>The link above keeps working until it ends or you revoke it.</p></div>
+</div><button class="quiet" type="button">Close</button></section><span class="home"></span></div></div>
+<div class="col"><p class="tag">4. CLOSED AGAIN: what is not the usual sits under the title</p><div class="vel day phone"><div class="ph"><span class="ic"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></span><b>Casa</b></div>
+<div class="prow">Compra semanal<em>12 to get</em></div>
+<div class="prow">Básicos<em>3 to get</em></div>
+<div class="prow">Cumpleaños de Iker<em>7 to get</em></div>
+<div class="scrim"></div><section class="sheet"><div class="handle"></div>
+<div class="shead"><h2 class="title">Invite to Casa</h2><button class="hist" type="button">Invite history</button><button class="ibtn edge" type="button" aria-label="Show a code to scan"><span class="ic"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18.2v2.3"/></svg></span></button></div>
+<p class="body">Send this link to the people you shop with. They ask to join, and an admin lets them in.</p>
+<div class="link"><span class="url">velista.app/join/k3Yq8ZtWn2RbV7dHxA4mPs</span><button class="ibtn" type="button" aria-label="Copy the link"><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></span></button></div>
+<button class="primary" type="button"><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m8 7 4-4 4 4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></span>Send the link</button>
+<p class="until">Works until 19:10 today, for 5 people.</p><button class="rowbtn" type="button" aria-expanded="false"><span class="lab">Link options</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="sum2">30 min, 5 people, manual approval</span></button><button class="quiet" type="button">Close</button></section><span class="home"></span></div></div>
+<div class="col"><p class="tag">5. THE SAME, 360 wide with the text 30% larger</p><div class="vel day phone w360"><div class="ph"><span class="ic"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></span><b>Casa</b></div>
+<div class="prow">Compra semanal<em>12 to get</em></div>
+<div class="prow">Básicos<em>3 to get</em></div>
+<div class="prow">Cumpleaños de Iker<em>7 to get</em></div>
+<div class="scrim"></div><section class="sheet"><div class="handle"></div>
+<div class="shead"><h2 class="title">Invite to Casa</h2><button class="hist" type="button">Invite history</button><button class="ibtn edge" type="button" aria-label="Show a code to scan"><span class="ic"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18.2v2.3"/></svg></span></button></div>
+<p class="body">Send this link to the people you shop with. They ask to join, and an admin lets them in.</p>
+<div class="link"><span class="url">velista.app/join/k3Yq8ZtWn2RbV7dHxA4mPs</span><button class="ibtn" type="button" aria-label="Copy the link"><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></span></button></div>
+<button class="primary" type="button"><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m8 7 4-4 4 4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></span>Send the link</button>
+<p class="until">Works until 19:10 today, for 5 people.</p><button class="rowbtn open" type="button" aria-expanded="true"><span class="lab">Link options</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="opts">
+<span class="olab">It stops working after</span><div class="sel" role="combobox" aria-expanded="false"><span>30 min</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></div>
+<span class="olab">How many people can join with it</span><div class="sel" role="combobox" aria-expanded="false"><span>5 people</span><span class="ic sm"><svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></div>
+<div class="sw"><span class="txt"><span class="l1">Require manual approval</span><span class="l2">With this option, new members who use this link need to be let in by an admin.</span></span><span class="track on" role="switch" aria-checked="true"></span></div>
+<div class="newlink"><button type="button">Make a new link</button><p>The link above keeps working until it ends or you revoke it.</p></div>
+</div><button class="quiet" type="button">Close</button></section><span class="home"></span></div></div>
+</div>
+</x-dc>
+</body>
+</html>

@@ -4,6 +4,7 @@ import { ProfileStore } from './account/profile-store';
 import { ApiUrl } from './api-url';
 import { AssistantMemory } from './assistant/assistant-memory';
 import { AccountNotice } from './auth/account-notice';
+import { AfterSignIn } from './auth/after-sign-in';
 import { AuthApi } from './auth/auth-api';
 import { AuthMemory } from './auth/auth-memory';
 import { GoogleSignIn } from './auth/google-sign-in';
@@ -31,6 +32,7 @@ import { CommentMemory } from './comments/comment-memory';
 import { ConnectionRecovery } from './connection-recovery';
 import { ContactMemory } from './contacts/contact-memory';
 import { ContactStore } from './contacts/contact-store';
+import { InviteLinkMemory } from './invite-links/invite-link-memory';
 import { LineMemory } from './lines/line-memory';
 import { LineStore } from './lines/line-store';
 import { ListMemory } from './lists/list-memory';
@@ -78,6 +80,10 @@ import { ZoneStore } from './zones/zone-store';
  *   It cannot, because it injects `TokenStore` to answer as the current caller, and
  *   `TokenStore` reaches `APP_API_CONFIG`. It is no longer any token's default, so it
  *   is only here for the specs and backend-less runs that ask for it by name.
+ *
+ * `InviteLinkMemory` (velista `0215`) joins for `ContactMemory`'s reason and no
+ * stronger one. `InviteLinkStore` is deliberately not here: the invite sheet provides
+ * it, and it goes with the sheet, as `ShopStore` goes with its page.
  *
  * `ConnectionRecovery` is here so it is **available**, which is the library's business.
  * Nothing injects it, so listing it constructs nothing: it is a listener, and starting
@@ -288,6 +294,7 @@ export const VELISTA_DATA_ACCESS_PROVIDERS: Provider[] = [
   PurchaseStore,
   ContactMemory,
   ContactStore,
+  InviteLinkMemory,
   BasketSessionStore,
   BasketStore,
   LiveBasketStore,
@@ -296,6 +303,8 @@ export const VELISTA_DATA_ACCESS_PROVIDERS: Provider[] = [
   ImpersonationSession,
   AuthApi,
   GoogleSignIn,
+  // The profile read every sign in waits for before it leaves its page.
+  AfterSignIn,
   OperatorSettingsMemory,
   OperatorSettingsStore,
 ];

@@ -40,7 +40,6 @@ erDiagram
         uuid id PK
         varchar name
         jsonb config "default {}"
-        varchar joinCode UK "uq_zones_join_code"
         ZoneStatus status "default ACTIVE"
         uuid ownerUserId "auth user ref, nullable"
         timestamptz markedForDeletionAt "nullable"

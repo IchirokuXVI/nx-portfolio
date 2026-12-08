@@ -31,7 +31,6 @@ function zoneRow(over: Partial<Zone> = {}): Zone {
     id: 'z1',
     name: 'Flat',
     config: {},
-    joinCode: 'ABC123',
     status: ZoneStatus.ACTIVE,
     ownerUserId: 'u-owner',
     markedForDeletionAt: null,
@@ -114,15 +113,17 @@ describe('AdminZoneService.list', () => {
     expect(filter?.sql).toContain('m."userId" = :uid');
   });
 
-  it('does not filter on membership status, so a banned member still finds their zone', async () => {
+  it('leaves out only REJECTED rows, so a banned member still finds their zone', async () => {
     const { service, qb } = makeService({ zones: [] });
 
     await service.list({ ...CREDENTIAL, targetUserId: 'u-banned' });
 
     // "Why can this person not see their zone" is a question this screen exists
-    // to answer, and a status predicate would hide exactly the answer.
+    // to answer, so kicked and banned rows count. A refused request does not
+    // (backend plan 0286): it used to delete its row.
     const filter = qb.clauses.find((c) => c.params?.uid === 'u-banned');
-    expect(filter?.sql).not.toContain('m.status');
+    expect(filter?.sql).toContain('m.status <> :rejected');
+    expect(filter?.params?.rejected).toBe(MembershipStatus.REJECTED);
   });
 
   /** Admin plan 0012, section 3: the owner alone, narrower than `targetUserId`. */
@@ -214,18 +215,6 @@ describe('AdminZoneService.list', () => {
 
     expect(qb.clauses).toEqual([]);
   });
-
-  it('never carries the join code on a listing row', async () => {
-    // The one field on a zone that grants access to it belongs to the detail
-    // read, which is a deliberate click, not to a screen left open (section 4).
-    const { service } = makeService({
-      zones: [zoneRow({ joinCode: 'SECRET' })],
-    });
-
-    const page = await service.list(CREDENTIAL);
-
-    expect(JSON.stringify(page)).not.toContain('SECRET');
-  });
 });
 
 describe('AdminZoneService named actions delegate rather than write', () => {
@@ -249,17 +238,6 @@ describe('AdminZoneService named actions delegate rather than write', () => {
     await service.ban({ ...CREDENTIAL, zoneId: 'z1', membershipId: 'm1' });
 
     expect(banAsOperator).toHaveBeenCalledWith('z1', 'm1', 'a1');
-  });
-
-  it('regenerates the join code through ZoneService', async () => {
-    const regenerateJoinCodeAsOperator = jest.fn(async () => ({ id: 'z1' }));
-    const { service } = makeService({
-      zoneService: { regenerateJoinCodeAsOperator } as never,
-    });
-
-    await service.regenerateJoinCode({ ...CREDENTIAL, zoneId: 'z1' });
-
-    expect(regenerateJoinCodeAsOperator).toHaveBeenCalledWith('z1', 'a1');
   });
 
   it('transfers ownership through ZoneService', async () => {
@@ -340,7 +318,7 @@ describe('AdminZoneService.get', () => {
 
     const view = await service.get({ ...CREDENTIAL, zoneId: 'z1' });
 
-    expect(view.joinCode).toBe('ABC123');
+    expect(view).not.toHaveProperty('joinCode');
     expect(view.members).toHaveLength(1);
     // The list's name and its size, never its lines: reading what a household
     // wrote down is a deliberate click on the list itself (section 4).

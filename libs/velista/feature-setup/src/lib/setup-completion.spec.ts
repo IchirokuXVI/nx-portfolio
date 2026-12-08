@@ -177,6 +177,89 @@ describe('leaving the setup', () => {
     expect(profile.setupPending()).toBe(false);
   });
 
+  it('Not now ends on the page the guard refused, when it carried one', async () => {
+    // A new account a link let straight into a group: the setup came first, and the
+    // group is where the person was going.
+    const { harness } = await arrive(
+      `/en/setup?returnUrl=${encodeURIComponent('/en/zones/z1')}`
+    );
+
+    press(harness, '.later');
+    await settle(harness);
+
+    expect(TestBed.inject(Router).url).toBe('/en/zones/z1');
+  });
+
+  it('No, thank you ends there too, after the steps dropped it from the address', async () => {
+    const { harness } = await arrive(
+      `/en/setup?returnUrl=${encodeURIComponent('/en/zones/z1')}`
+    );
+
+    await harness.navigateByUrl('/en/setup/done');
+    await settle(harness);
+    press(harness, '.secondary');
+    await settle(harness);
+
+    expect(TestBed.inject(Router).url).toBe('/en/zones/z1');
+  });
+
+  it('goes home instead of a page that is not inside the app', async () => {
+    const { harness } = await arrive(
+      `/en/setup?returnUrl=${encodeURIComponent('//evil.example/en/home')}`
+    );
+
+    press(harness, '.later');
+    await settle(harness);
+
+    expect(TestBed.inject(Router).url).toBe('/en/home');
+  });
+
+  it('the navigation that ends on home replaces the setup, so back does not reopen it', async () => {
+    const { harness } = await arrive('/en/setup');
+    const navigate = jest.spyOn(TestBed.inject(Router), 'navigateByUrl');
+
+    press(harness, '.later');
+    await settle(harness);
+
+    expect(navigate).toHaveBeenCalledWith('/en/home', { replaceUrl: true });
+  });
+
+  it('the navigation that ends on a carried page replaces the setup too', async () => {
+    const { harness } = await arrive(
+      `/en/setup?returnUrl=${encodeURIComponent('/en/zones/z1')}`
+    );
+    await harness.navigateByUrl('/en/setup/done');
+    await settle(harness);
+    const navigate = jest.spyOn(TestBed.inject(Router), 'navigateByUrl');
+
+    press(harness, '.secondary');
+    await settle(harness);
+
+    expect(navigate).toHaveBeenCalledWith('/en/zones/z1', {
+      replaceUrl: true,
+    });
+  });
+
+  it.each([
+    '/en/setup',
+    '/es/setup?returnUrl=%2Fen%2Fsetup',
+    '/velista/en/setup',
+    '/en/setup/done',
+    '/setup',
+  ])(
+    'goes home instead of a carried address that is the setup itself (%s)',
+    async (carried) => {
+      const { harness } = await arrive(
+        `/en/setup?returnUrl=${encodeURIComponent(carried)}`
+      );
+
+      press(harness, '.later');
+      await settle(harness);
+
+      expect(TestBed.inject(Router).url).toBe('/en/home');
+    }
+  );
+
   it('moving between the setup screens marks nothing', async () => {
     const { harness, stamps } = await arrive('/en/setup');
 

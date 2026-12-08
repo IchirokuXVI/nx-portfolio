@@ -222,6 +222,10 @@ describeIntegration('source probes (real Postgres)', () => {
     });
   });
 
+  // The window this guards is narrow: one claim locks the row just after the
+  // other committed, and the first probe finishes between the second claim's
+  // read and its insert. It failed once in CI on 2026-12-06 before the claim
+  // read the due rule after the lock; `SourceProbeStore.claimDue` explains it.
   it('writes one probe when two workers claim the same due source', async () => {
     await seedSource();
     answer = passed;

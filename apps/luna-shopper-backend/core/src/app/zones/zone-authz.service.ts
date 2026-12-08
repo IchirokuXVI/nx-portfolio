@@ -22,9 +22,26 @@ export class ZoneAuthzService {
     private readonly memberships: Repository<ZoneMembership>
   ) {}
 
-  /** The caller's membership in a zone, or null. */
+  /**
+   * The caller's membership in a zone, or null. Any status, `REJECTED`
+   * included, because `ZoneService.join` reuses that row.
+   */
   resolve(zoneId: string, userId: string): Promise<ZoneMembership | null> {
     return this.memberships.findOne({ where: { zoneId, userId } });
+  }
+
+  /**
+   * The caller's membership as the access checks see it. A `REJECTED` row
+   * answers as no row (backend plan 0286): before that plan a rejection
+   * deleted the row, and a person who was told no must get the same 404 they
+   * got then, not a 403 that says the zone exists for them.
+   */
+  private async resolveForAccess(
+    zoneId: string,
+    userId: string
+  ): Promise<ZoneMembership | null> {
+    const membership = await this.resolve(zoneId, userId);
+    return membership?.status === MembershipStatus.REJECTED ? null : membership;
   }
 
   /** Requires an APPROVED membership (read/data operations). */
@@ -32,7 +49,7 @@ export class ZoneAuthzService {
     zoneId: string,
     userId: string
   ): Promise<ZoneMembership> {
-    const membership = await this.resolve(zoneId, userId);
+    const membership = await this.resolveForAccess(zoneId, userId);
     if (!membership) {
       throw new NotFoundException('Zone not found');
     }
@@ -49,7 +66,7 @@ export class ZoneAuthzService {
    * set the name the approving admin will see them under.
    */
   async requireMember(zoneId: string, userId: string): Promise<ZoneMembership> {
-    const membership = await this.resolve(zoneId, userId);
+    const membership = await this.resolveForAccess(zoneId, userId);
     if (!membership) {
       throw new NotFoundException('Zone not found');
     }

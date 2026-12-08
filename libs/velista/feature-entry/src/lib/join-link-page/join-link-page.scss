@@ -5,9 +5,8 @@
   block-size: 100%;
 }
 
-// The error, the primary and the notice are the sheets' own, so they are taken from
-// the same partial rather than restyled here. What differs is only what sits above
-// them, which is a page rather than a panel.
+// The error, the primary and the glyph are the sheets' own, so they are taken from
+// the same partial rather than restyled here.
 @include sheet.sheet-body;
 
 .page {
@@ -25,91 +24,111 @@
   padding: var(--app-space-5) var(--app-space-6) var(--app-space-2);
 }
 
-// Vertically centred, because there is nothing else on the screen and a block of
-// text pinned to the top of a phone looks like a page that failed to load.
+// The invitation reads from the top, and the buttons sit at the foot of the content,
+// in thumb reach (frames 13 to 18). `.actions` takes the space between.
 .content {
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: 0 var(--app-space-7) var(--app-space-7);
+  padding: 0 var(--app-space-6) var(--app-space-7);
 }
 
+.checking {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-3);
+  margin: auto 0;
+  font-size: var(--app-text-sm);
+  color: var(--app-text-secondary);
+}
+
+// A quiet tile, as the mock draws it: the group is the news, not the mark.
 .mark {
   display: flex;
   align-items: center;
   justify-content: center;
   inline-size: var(--app-icon-display);
   block-size: var(--app-icon-display);
-  margin-block-end: var(--app-space-7);
-  border: 1px solid var(--app-status-attention-border);
+  margin-block-start: var(--app-space-10);
   border-radius: var(--app-radius-lg);
-  background: var(--app-status-attention-bg);
-  color: var(--app-action-quiet-fg);
+  background: var(--app-surface-sunken);
+  color: var(--app-text-primary);
+
+  // Removed, rejected or banned before: the danger colour is on the mark and
+  // nowhere else on the page (frames 16 and 17).
+  &.is-bad {
+    color: var(--app-status-danger-fg);
+  }
 }
 
 .mark-glyph {
   font-size: var(--app-icon-lg);
 }
 
-// The display face, which plan 0002 permits in exactly two places, both on the
-// unauthenticated surface. This is the hero of a page a stranger lands on cold.
+// The display face, which plan 0002 permits on the unauthenticated surface. This is
+// the hero of a page a stranger lands on cold, and it carries the two names.
 .title {
-  margin: 0 0 var(--app-space-4);
+  margin: var(--app-space-6) 0 var(--app-space-3);
   font-family: var(--app-font-display);
   font-weight: 400;
   font-size: var(--app-text-2xl);
   line-height: var(--app-leading-heading);
   letter-spacing: var(--app-tracking-display);
   color: var(--app-text-primary);
+  text-wrap: balance;
 }
 
 .body {
-  margin: 0 0 var(--app-space-7);
+  margin: 0;
   font-size: var(--app-text-base);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+  text-wrap: pretty;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  margin-block-start: auto;
+  padding-block-start: var(--app-space-8);
+
+  // The sheets' primary carries a larger gap above it; here the column sets it.
+  .primary {
+    margin-block-start: var(--app-space-3);
+    padding: var(--app-space-3) var(--app-space-4);
+    line-height: var(--app-leading-heading);
+    text-align: center;
+  }
+}
+
+.as-me {
+  margin: 0 0 var(--app-space-2);
+  font-size: var(--app-text-sm);
   line-height: var(--app-leading-body);
   color: var(--app-text-secondary);
 }
 
-.code-card {
-  padding: var(--app-space-5) var(--app-space-6);
-  border: 1px solid var(--app-border-subtle);
-  border-radius: var(--app-radius-lg);
-  background: var(--app-surface-raised);
-}
-
-.code-label {
-  margin: 0 0 var(--app-space-3);
-  font-size: var(--app-text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--app-text-muted);
-}
-
-.code {
-  margin: 0;
-  font-family: var(--app-font-mono);
-  font-size: var(--app-code-size-lg);
-  letter-spacing: var(--app-code-tracking);
-  color: var(--app-text-primary);
-}
-
-// The full alternative under Install and join (plan 0033 D6). A real button with a
-// border rather than a quiet word, because it is not a lesser choice: somebody on a
-// shared or a work phone should not have to decline something in order to accept the
-// thing they came for.
-.alternative {
+// A real button with a border: joining as a guest or signing in with email is not a
+// lesser choice, only a folded one.
+.secondary,
+.google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-3);
   inline-size: 100%;
   min-block-size: var(--app-button-height);
   margin-block-start: var(--app-space-3);
+  padding: var(--app-space-3) var(--app-space-4);
   border: 1px solid var(--app-border-strong);
   border-radius: var(--app-button-radius);
-  background: transparent;
+  background: var(--app-surface-raised);
   color: var(--app-text-primary);
   font: inherit;
-  font-size: var(--app-text-sm);
-  font-weight: 620;
+  font-size: var(--app-text-base);
+  line-height: var(--app-leading-heading);
+  text-align: center;
   cursor: pointer;
 
   &:disabled {
@@ -120,25 +139,81 @@
   @include sheet.focus-ring;
 }
 
-// Plain copy under the pair, deliberately not the `.notice` box: nothing here needs
-// attention, it is one sentence saying the two buttons do the same thing to the group.
-.install-note {
-  margin: var(--app-space-4) 0 0;
+// Google as the one solid button (frame 13): the action colour, because it is the
+// press the page is for, with Google's mark on its own light disc.
+.google.solid {
+  border-color: transparent;
+  background: var(--app-action-bg);
+  color: var(--app-action-fg);
+  font-weight: 650;
+
+  &:hover:not(:disabled) {
+    background: var(--app-action-bg-hover);
+  }
+}
+
+.google .glyph {
+  box-sizing: content-box;
+  padding: var(--app-space-2);
+  border-radius: var(--app-radius-full);
+  background: var(--app-google-button-bg);
+  color: var(--app-google-button-fg);
+}
+
+.terms-line,
+.fine {
+  margin: var(--app-space-3) 0 0;
   font-size: var(--app-text-xs);
   line-height: var(--app-leading-body);
-  color: var(--app-text-muted);
+  color: var(--app-text-secondary);
+  text-wrap: pretty;
+}
+
+.terms-line {
   text-align: center;
 }
 
-// The same 44px row the sheets' Cancel is, and a button rather than a link: it goes
-// somewhere in this app, and nothing here is a document to be opened in a new tab.
-.decline {
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-3);
   inline-size: 100%;
   min-block-size: var(--app-touch-target);
-  margin-block-start: var(--app-space-3);
+  margin-block-start: var(--app-space-2);
   border: none;
   background: transparent;
   color: var(--app-action-quiet-fg);
+  font: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+
+  &.open .more-glyph {
+    transform: rotate(180deg);
+  }
+
+  @include sheet.focus-ring;
+}
+
+.more-glyph {
+  font-size: var(--app-icon-sm);
+}
+
+.ways {
+  display: flex;
+  flex-direction: column;
+}
+
+// The same 44px row the sheets' Cancel is, and a button rather than a link: it goes
+// somewhere in this app.
+.quiet {
+  inline-size: 100%;
+  min-block-size: var(--app-touch-target);
+  margin-block-start: var(--app-space-2);
+  border: none;
+  background: transparent;
+  color: var(--app-text-secondary);
   font: inherit;
   font-size: var(--app-text-sm);
   font-weight: 500;

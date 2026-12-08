@@ -15,6 +15,7 @@ import {
   fakeZoneStore,
   GoogleSignIn,
   profileFor,
+  provideFakeAfterSignIn,
   provideFakeAuthService,
   provideFakeProfileStore,
   provideFakeSessionStore,
@@ -47,7 +48,6 @@ function zone(id: string, myRole: ZoneRole): MyZone {
   return {
     id,
     name: `Group ${id}`,
-    joinCode: 'HK7M2QPD',
     status: 'ACTIVE',
     ownerUserId: myRole === 'OWNER' ? ME : 'u-other',
     myRole,
@@ -183,6 +183,7 @@ async function render(options: Options = {}): Promise<{
       { provide: Router, useValue: router },
       { provide: TourStore, useValue: tour },
       GoogleSignIn,
+      provideFakeAfterSignIn(),
       { provide: AuthApi, useValue: {} },
       {
         provide: GOOGLE_CREDENTIAL,

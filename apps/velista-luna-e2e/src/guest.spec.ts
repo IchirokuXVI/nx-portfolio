@@ -120,9 +120,7 @@ test.describe('the owner and a guest', () => {
       // `0130` section 11 point 3), so the owner's screen says it too. It
       // replaced the split by product, which velista `0092` retired.
       const dialog = await openSettleSheet(guest, 'Nails');
-      await dialog
-        .getByRole('button', { name: 'Not today', exact: true })
-        .click();
+      await dialog.getByRole('button', { name: 'Skip', exact: true }).click();
       await expectBasketUrl(guest, basketId);
 
       await expect(row(page, 'Nails').locator('.facts-status')).toContainText(
@@ -159,7 +157,7 @@ test.describe('the owner and a guest', () => {
         dialog.getByRole('button', { name: 'Show line history' })
       ).toHaveCount(0);
       await expect(
-        dialog.getByRole('button', { name: 'They had none', exact: true })
+        dialog.getByRole('button', { name: 'No stock', exact: true })
       ).toBeVisible();
       await guest.keyboard.press('Escape');
       await expectBasketUrl(guest, basketId);

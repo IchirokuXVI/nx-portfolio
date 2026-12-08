@@ -306,18 +306,44 @@ describe('DirectoryApi', () => {
     http.verify();
   });
 
-  /** The one action with an answer worth reading: the code it just minted. */
-  it('answers a regenerated join code with the new code', async () => {
+  it('reads the invite links of a zone through the operator route', async () => {
     const { directory, http } = setUp();
 
-    const done = directory.regenerateJoinCode(ZONE);
+    const done = directory.zoneInviteLinks(ZONE);
     const request = http.expectOne(
-      `${API.gatewayBaseUrl}/v1/admin/zones/${ZONE}/join-code`
+      `${API.gatewayBaseUrl}/v1/admin/zones/${ZONE}/invite-links`
+    );
+    expect(request.request.method).toBe('GET');
+    request.flush({ working: [], ended: [] });
+
+    await expect(done).resolves.toEqual({ working: [], ended: [] });
+    http.verify();
+  });
+
+  /** A list the answer leaves out is an empty one, not a crash. */
+  it('reads a missing list of links as an empty one', async () => {
+    const { directory, http } = setUp();
+
+    const done = directory.zoneInviteLinks(ZONE);
+    http
+      .expectOne(`${API.gatewayBaseUrl}/v1/admin/zones/${ZONE}/invite-links`)
+      .flush({ working: [] });
+
+    await expect(done).resolves.toEqual({ working: [], ended: [] });
+    http.verify();
+  });
+
+  it('revokes an invite link through the operator route', async () => {
+    const { directory, http } = setUp();
+
+    const done = directory.revokeZoneInviteLink(ZONE, 'link-1');
+    const request = http.expectOne(
+      `${API.gatewayBaseUrl}/v1/admin/zones/${ZONE}/invite-links/link-1/revoke`
     );
     expect(request.request.method).toBe('POST');
-    request.flush({ id: ZONE, joinCode: 'NEWC0DE1' });
+    request.flush({ id: 'link-1', state: 'REVOKED' });
 
-    await expect(done).resolves.toBe('NEWC0DE1');
+    await done;
     http.verify();
   });
 

@@ -63,7 +63,6 @@ describeIntegration('zone summary (real Postgres)', () => {
     applicant: randomUUID(),
     laterApplicant: randomUUID(),
   };
-  let joinCode = '';
   let ownerMembershipId = '';
   let readerMembershipId = '';
   let groceriesId = '';
@@ -80,7 +79,7 @@ describeIntegration('zone summary (real Postgres)', () => {
 
     const membershipRepo = dataSource.getRepository(ZoneMembership);
     const authz = new ZoneAuthzService(membershipRepo);
-    const events = { emit: jest.fn() };
+    const events = { emit: jest.fn(), emitToUsers: jest.fn() };
     const counts = new ZoneCountsService(membershipRepo, events as never);
     zones = new ZoneService(
       dataSource,
@@ -115,14 +114,12 @@ describeIntegration('zone summary (real Postgres)', () => {
     const zone = await dataSource.getRepository(Zone).save(
       dataSource.getRepository(Zone).create({
         name: 'Summary Zone',
-        joinCode: `SUM${Date.now()}`.slice(0, 16),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.owner,
         config: {},
       })
     );
     ids.zone = zone.id;
-    joinCode = zone.joinCode;
 
     const membershipRepo = dataSource.getRepository(ZoneMembership);
     const make = (
@@ -752,7 +749,6 @@ describeIntegration('zone summary (real Postgres)', () => {
       const orphan = await zoneRepo.save(
         zoneRepo.create({
           name: 'Orphaned Zone',
-          joinCode: `ORP${Date.now()}`.slice(0, 16),
           status: ZoneStatus.MARKED_FOR_DELETION,
           ownerUserId: null,
           config: {},
@@ -798,49 +794,33 @@ describeIntegration('zone summary (real Postgres)', () => {
     });
   });
 
-  describe('zone.getByCode (plan 0024, section 1)', () => {
-    it('resolves an active code to its name and approved member count', async () => {
-      const view = await zones.getByCode({ joinCode });
-
-      expect(view).toEqual({ name: 'Summary Zone', memberCount: 4 });
-      expect(view.memberCount).toBe(
-        await naive(
-          `SELECT count(*) FROM "zone_memberships" WHERE "zoneId" = $1 AND "status" = 'APPROVED'`,
-          [ids.zone]
-        )
-      );
-    });
-
-    it('refuses an archived zone and an unknown code identically', async () => {
-      const zoneRepo = dataSource.getRepository(Zone);
-      await zoneRepo.update(
-        { id: ids.zone },
-        { status: ZoneStatus.MARKED_FOR_DELETION }
-      );
+  describe('a zone has no join code (backend plan 0289, spec 1)', () => {
+    it('is created and read with no code', async () => {
+      const creator = randomUUID();
+      const created = await zones.create({
+        userId: creator,
+        name: 'Codeless Zone',
+        username: 'Maker',
+      });
       try {
-        const archived = await zones
-          .getByCode({ joinCode })
-          .catch((error: Error) => error.message);
-        const unknown = await zones
-          .getByCode({ joinCode: 'NEVEREXISTED' })
-          .catch((error: Error) => error.message);
-
-        // A code that used to work must look exactly like one that never did.
-        expect(archived).toBe(unknown);
+        expect(created).not.toHaveProperty('joinCode');
+        const read = await zones.get({ userId: creator, zoneId: created.id });
+        expect(read).not.toHaveProperty('joinCode');
+        expect(read).toMatchObject({ id: created.id, name: 'Codeless Zone' });
+        const page = await zones.listMine({ userId: creator });
+        expect(page.items).toHaveLength(1);
+        expect(page.items[0]).not.toHaveProperty('joinCode');
       } finally {
-        await zoneRepo.update({ id: ids.zone }, { status: ZoneStatus.ACTIVE });
+        await dataSource.getRepository(Zone).delete({ id: created.id });
       }
     });
 
-    it('does not count a pending applicant as a member', async () => {
-      // Two applicants are waiting on this zone throughout the suite, and the
-      // number a join sheet shows must be the people actually in the group.
-      const view = await zones.getByCode({ joinCode });
-      const everyone = await naive(
-        `SELECT count(*) FROM "zone_memberships" WHERE "zoneId" = $1`,
-        [ids.zone]
-      );
-      expect(view.memberCount).toBeLessThan(everyone);
+    it('has no column for one', async () => {
+      const columns = (await dataSource.query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_name = 'zones' AND column_name = 'joinCode'`
+      )) as unknown[];
+      expect(columns).toEqual([]);
     });
   });
 

@@ -80,9 +80,13 @@
 // than running into its edge. The negative margins take back the column's gap and its
 // inline padding, so in the flow the field sits where it did: 12px under the viewers,
 // 12px over the first row.
+//
+// The pin is the column's top padding above zero. A sticky box is held inside the
+// scroller's padding, not at its edge, so at zero the dock stopped 16px short of the
+// header and the lines showed through that strip.
 .composer-dock {
   position: sticky;
-  inset-block-start: 0;
+  inset-block-start: calc(var(--app-space-5) * -1);
   z-index: 1;
   display: block;
   flex: none;

@@ -47,7 +47,6 @@ function zone(myRole: ZoneRole): MyZone {
   return {
     id: ZONE_ID,
     name: 'Flat 3B',
-    joinCode: 'HK7M2QPD',
     status: 'ACTIVE',
     ownerUserId: 'user-owner',
     myRole,

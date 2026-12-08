@@ -14,6 +14,7 @@ import {
 } from '../entities';
 import { ListsModule } from '../lists/lists.module';
 import { ZonesModule } from '../zones/zones.module';
+import { AdminInviteLinkService } from './admin-invite-link.service';
 import { AdminItemUsageController } from './admin-item-usage.controller';
 import { AdminItemUsageService } from './admin-item-usage.service';
 import { AdminListService } from './admin-list.service';
@@ -69,6 +70,8 @@ import { CorePlatformAdminService } from './platform-admin.service';
     CorePlatformAdminService,
     AdminItemUsageService,
     AdminZoneService,
+    // A zone's invite links (plan 0287, section 12).
+    AdminInviteLinkService,
     AdminListService,
     AdminPostalCodeService,
     // The dashboard's core block (plan 0088), behind the same gate.

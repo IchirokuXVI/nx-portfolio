@@ -17,7 +17,7 @@ import { SpinnerIcon } from '../icons/icons';
  *
  * Reversibility decides it, not severity of tone (plan 0010, section 5.7). Approve and
  * reject get none, because they are common and a rejected person can ask again. Kick,
- * ban, regenerate and transfer get one, because each takes something away from
+ * ban, revoke and transfer get one, because each takes something away from
  * somebody that they cannot get back on their own.
  *
  * ## The typed name
@@ -71,6 +71,12 @@ export class ConfirmSheet {
   readonly errorKey = input<string | null>(null);
 
   readonly busy = input(false);
+
+  /**
+   * The label of the way out, when "Cancel" is not the word: the invite sheet's revoke
+   * says "Keep it" (velista `0215`). Null keeps "Cancel".
+   */
+  readonly cancelLabel = input<string | null>(null);
 
   readonly confirm = output<void>();
   readonly dismiss = output<void>();

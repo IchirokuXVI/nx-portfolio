@@ -1,0 +1,68 @@
+<div [attr.aria-busy]="busy() ? 'true' : null" class="options">
+  <!--
+    Two selects drawn alike, so they read as a pair. A select is one line at any width
+    and any text size, where five chips were two lines at 360 wide with the text
+    larger (the mock's note on frame 5).
+  -->
+  <lib-select-field
+    (chosen)="chooseTtl($event)"
+    [busy]="busy()"
+    [choices]="ttlChoices()"
+    [label]="'invite.options.ttl' | rokuT"
+    [value]="ttlValue()"
+    class="select"
+    fieldId="invite-ttl"
+  />
+
+  <lib-select-field
+    (chosen)="chooseLimit($event)"
+    [busy]="busy()"
+    [choices]="limitChoices()"
+    [label]="'invite.options.limit' | rokuT"
+    [value]="limitValue()"
+    class="select"
+    fieldId="invite-limit"
+  />
+
+  <!-- The label is the target, so the whole row toggles the switch. -->
+  <label class="approval">
+    <span class="approval-text">
+      <span class="approval-label">{{
+        'invite.options.approvalLabel' | rokuT
+      }}</span>
+      <span class="approval-hint">{{
+        'invite.options.approvalHint' | rokuT
+      }}</span>
+    </span>
+    <input
+      (change)="toggleApproval($event)"
+      [attr.aria-busy]="busy() ? 'true' : null"
+      [checked]="options().requiresApproval"
+      class="switch"
+      role="switch"
+      type="checkbox"
+    />
+  </label>
+
+  <div class="new-link">
+    <button
+      (click)="makeNew.emit()"
+      [attr.aria-disabled]="busy() ? 'true' : null"
+      class="new-link-action"
+      type="button"
+    >
+      {{ 'invite.options.makeNew' | rokuT }}
+    </button>
+    <p class="new-link-hint">{{ 'invite.options.makeNewHint' | rokuT }}</p>
+  </div>
+
+  <!--
+    Always in the DOM, empty until a choice is refused: a live region added at the
+    moment it gains content is often not announced at all.
+  -->
+  <p aria-live="polite" class="error">
+    @if (errorKey(); as key) {
+      {{ key | rokuT }}
+    }
+  </p>
+</div>

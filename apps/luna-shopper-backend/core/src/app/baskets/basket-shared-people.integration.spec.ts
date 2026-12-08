@@ -218,7 +218,6 @@ describeIntegration(
           await zones.save(
             zones.create({
               name: key === 'home' ? 'Home' : 'Club',
-              joinCode: randomUUID().replace(/-/g, '').slice(0, 12),
               status: ZoneStatus.ACTIVE,
               ownerUserId: users.owner,
               config: {},

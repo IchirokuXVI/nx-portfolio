@@ -1,0 +1,60 @@
+@use '../styles/tokens' as tokens;
+
+:host {
+  display: block;
+}
+
+.label {
+  display: block;
+  margin: 0 0 var(--app-space-2);
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--app-text-secondary);
+}
+
+// The box: the native control, without the browser's own arrow, and the app's
+// chevron drawn over the place it was. The chevron lets every press through.
+.control {
+  position: relative;
+  display: block;
+}
+
+.select {
+  display: block;
+  inline-size: 100%;
+  min-block-size: var(--app-button-height);
+  box-sizing: border-box;
+  margin: 0;
+  padding-block: var(--app-space-2);
+  padding-inline: var(--app-space-4)
+    calc(var(--app-space-4) + var(--app-icon-md));
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-field-radius);
+  background: var(--app-surface-raised);
+  color: var(--app-text-primary);
+  font: inherit;
+  font-size: var(--app-text-base);
+  // One line at any width: a choice that does not fit ends in an ellipsis rather
+  // than wrapping the box to two lines (velista `0215`, frame 5).
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  appearance: none;
+  cursor: pointer;
+
+  &[aria-busy='true'] {
+    cursor: progress;
+  }
+
+  @include tokens.app-focus-ring;
+}
+
+.chevron {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: var(--app-space-4);
+  translate: 0 -50%;
+  font-size: var(--app-icon-md);
+  color: var(--app-text-secondary);
+  pointer-events: none;
+}

@@ -36,7 +36,7 @@ import {
  * usefully, sees what is missing from it.
  *
  * **What is missing is the point.** A user's `email`, `emailVerifiedAt` and
- * `kind` are columns an operator can see and cannot change; a zone's `joinCode`,
+ * `kind` are columns an operator can see and cannot change; a zone's
  * `ownerUserId`, `status` and `markedForDeletionAt` are the same; a membership's
  * `status` is the same. Each is excluded for a reason plan 0077 section 6 gives
  * in full, and `admin-edit-fields.spec.ts` asserts that no DTO here carries one.

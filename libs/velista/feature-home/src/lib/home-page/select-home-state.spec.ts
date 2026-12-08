@@ -24,7 +24,6 @@ function zone(overrides: Partial<MyZone> = {}): MyZone {
   return {
     id: 'z1',
     name: 'Flat 3B',
-    joinCode: 'FLAT3B',
     status: 'ACTIVE',
     ownerUserId: 'u1',
     myRole: 'OWNER',

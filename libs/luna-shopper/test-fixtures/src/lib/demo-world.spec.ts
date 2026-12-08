@@ -78,6 +78,19 @@ describe('demoWorld', () => {
     const listIds = new Set(core.lists.map((l) => l.id));
     const membershipIds = new Set(core.memberships.map((m) => m.id));
     for (const l of core.lists) expect(zoneIds.has(l.zoneId)).toBe(true);
+    // Each group has a working link made by its owner, and no group has a code
+    // (backend plan 0289).
+    for (const zone of core.zones) {
+      expect(zone).not.toHaveProperty('joinCode');
+      const link = core.inviteLinks.find((l) => l.zoneId === zone.id);
+      expect(link).toMatchObject({
+        createdByUserId: zone.ownerUserId,
+        revokedAt: null,
+        expiresAt: null,
+        maxUses: null,
+      });
+      expect(link?.token).toHaveLength(32);
+    }
     for (const a of core.listAccess) {
       expect(listIds.has(a.listId)).toBe(true);
       expect(membershipIds.has(a.membershipId)).toBe(true);

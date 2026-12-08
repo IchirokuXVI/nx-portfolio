@@ -181,7 +181,7 @@ describe('every people descriptor', () => {
   /**
    * Nothing here is created from the back office, and that is a decision per
    * resource rather than an omission. An operator does not make accounts or
-   * households, joining a zone is done with a join code by the person joining,
+   * households, joining a zone is done with an invite link by the person joining,
    * a basket is generated, an admin needs the server, and a line records who
    * wrote it in a column that cannot be empty.
    */
@@ -611,7 +611,7 @@ describe('the zones descriptor', () => {
     ]);
     expect(
       (ZONES.record?.children ?? []).map((child) => child.count ?? null)
-    ).toEqual(['memberCount', 'listCount', null]);
+    ).toEqual(['memberCount', 'listCount', null, null]);
   });
 
   it('reads the zone, its state and its settings as three sections', () => {
@@ -623,7 +623,7 @@ describe('the zones descriptor', () => {
         section.fields.map((field) => field.name),
       ])
     ).toEqual([
-      ['people.zones.section.zone', ['name', 'ownerUserId', 'joinCode']],
+      ['people.zones.section.zone', ['name', 'ownerUserId']],
       [
         'people.zones.section.state',
         ['status', 'markedForDeletionAt', 'pendingCount'],
@@ -632,12 +632,25 @@ describe('the zones descriptor', () => {
     ]);
     expect(layout.facts.added?.name).toBe('createdAt');
     expect(layout.facts.changed?.name).toBe('updatedAt');
-    expect(
-      ZONES.fields.find((field) => field.name === 'joinCode')
-    ).toMatchObject({ format: 'code' });
+    expect(ZONES.fields.map((field) => field.name)).not.toContain('joinCode');
   });
 
-  it('marks the three actions that harm, and leaves after the delete', () => {
+  /**
+   * Admin plan 0076: the invite links are a panel of the zone's own on
+   * Details, after its sections, and no tab.
+   */
+  it('draws the invite links as a panel of Details', () => {
+    expect(
+      (ZONES.record?.children ?? []).filter((child) => child.as === 'panel')
+    ).toEqual([
+      expect.objectContaining({
+        name: 'invite-links',
+        label: 'people.zones.inviteLinks.heading',
+      }),
+    ]);
+  });
+
+  it('marks the two actions that harm, and leaves after the delete', () => {
     expect(
       namedActionsOf(ZONES).map((action) => [
         action.name,
@@ -645,16 +658,14 @@ describe('the zones descriptor', () => {
         action.after ?? 'reload',
       ])
     ).toEqual([
-      ['regenerate-join-code', true, 'reload'],
       ['mark-for-deletion', true, 'reload'],
       ['restore-zone', false, 'reload'],
       ['delete-zone', true, 'leave'],
     ]);
   });
 
-  it('offers the four zone actions and no membership action', () => {
+  it('offers the three zone actions and no membership action', () => {
     expect(namedActionsOf(ZONES).map((action) => action.name)).toEqual([
-      'regenerate-join-code',
       'mark-for-deletion',
       'restore-zone',
       'delete-zone',
@@ -680,7 +691,7 @@ describe('the zones descriptor', () => {
    */
   it('offers marking or restoring, never both on one zone', () => {
     const [active, marked] = ZONE_SEED;
-    const [, mark, restore] = namedActionsOf(ZONES);
+    const [mark, restore] = namedActionsOf(ZONES);
 
     expect(mark.available?.(active)).toBe(true);
     expect(mark.available?.(marked)).toBe(false);

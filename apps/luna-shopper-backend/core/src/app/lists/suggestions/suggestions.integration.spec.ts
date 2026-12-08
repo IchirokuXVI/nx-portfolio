@@ -240,10 +240,6 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
     const zone = await zones.save(
       zones.create({
         name: 'Suggestions',
-        joinCode: `SUG${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(
-          0,
-          16
-        ),
         status: ZoneStatus.ACTIVE,
         ownerUserId: ids.shopper,
         config: {},

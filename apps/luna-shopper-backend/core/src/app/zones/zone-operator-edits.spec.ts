@@ -44,7 +44,6 @@ function makeZone(over: Partial<Zone> = {}): Zone {
     id: 'z1',
     name: 'Flat',
     config: {},
-    joinCode: 'ABC123',
     status: ZoneStatus.ACTIVE,
     ownerUserId: 'u-owner',
     markedForDeletionAt: null,
@@ -173,7 +172,7 @@ describe('an operator edit of a zone and its owner’s are one write', () => {
     expect(savedZones[0]).toMatchObject({
       name: 'The flat',
       config: {},
-      joinCode: 'ABC123',
+      ownerUserId: 'u-owner',
     });
   });
 
@@ -329,27 +328,5 @@ describe('an operator role change and the owner’s are one write', () => {
         after: { role: ZoneRole.ADMIN },
       },
     ]);
-  });
-});
-
-describe('regenerating a join code as an operator', () => {
-  it('writes a new code, announces it, and records the change', async () => {
-    const { service, savedZones, events, recorded } = makeService(makeZone());
-
-    const view = await service.regenerateJoinCodeAsOperator('z1', ACTOR);
-
-    expect(savedZones[0].joinCode).not.toBe('ABC123');
-    expect(view.joinCode).toBe(savedZones[0].joinCode);
-    // A regenerated code invalidates every invitation already handed out, so an
-    // implementation that forgot this event would leave every open client
-    // showing a code that no longer works.
-    expect(events[0][0]).toBe(RealtimeEvent.ZoneUpdated);
-    expect(recorded).toHaveLength(1);
-    expect(recorded[0]).toMatchObject({
-      actorId: ACTOR,
-      entity: 'zones',
-      entityId: 'z1',
-      before: { joinCode: 'ABC123' },
-    });
   });
 });

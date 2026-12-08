@@ -160,7 +160,6 @@ describeIntegration('core’s dashboard block (real Postgres)', () => {
     return zones.save(
       zones.create({
         name: `Flat ${seq}`,
-        joinCode: `CODE${String(seq).padStart(3, '0')}`,
         status,
         ownerUserId: MEMBER,
         config: {},
@@ -333,7 +332,6 @@ describeIntegration('core’s dashboard block (real Postgres)', () => {
         Zone,
         zones.create({
           name: 'Shared house',
-          joinCode: 'AUDIT1',
           status: ZoneStatus.ACTIVE,
           ownerUserId: MEMBER,
           config: {},

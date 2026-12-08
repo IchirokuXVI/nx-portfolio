@@ -4,9 +4,9 @@ import {
   Delete,
   Get,
   HttpStatus,
-  Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -18,12 +18,15 @@ import {
   ZONE_PATTERNS,
   type AuthTokens,
   type CreateTemporaryUserRequest,
+  type JoinedMembershipView,
+  type JoinZoneRequest,
   type MembershipPage,
   type MembershipView,
   type MyZoneCounts,
   type MyZoneView,
   type UserProfileView,
-  type ZoneByCodeView,
+  type ZoneInviteLinkHistory,
+  type ZoneInviteLinkView,
   type ZonePage,
   type ZoneView,
 } from '@portfolio/luna-shopper/contracts';
@@ -38,6 +41,7 @@ import { ApiContractResponse, ApiProblemResponses } from '../docs';
 import { NatsClient } from '../messaging/nats-client';
 import {
   CreateZoneDto,
+  InviteLinkOptionsDto,
   JoinZoneDto,
   ListMembersQueryDto,
   ListMyZonesQueryDto,
@@ -45,6 +49,25 @@ import {
   SetRoleDto,
   UpdateZoneDto,
 } from './zone.dto';
+
+/**
+ * The options a body named, and only those: an absent key stays absent on the
+ * wire, which core reads as "copy" on a new link and "keep" on a change, while
+ * a null is sent as null (backend plan 0287, section 7).
+ */
+function inviteLinkOptions(dto: InviteLinkOptionsDto): {
+  ttlSeconds?: number | null;
+  maxUses?: number | null;
+  requiresApproval?: boolean;
+} {
+  return {
+    ...(dto.ttlSeconds !== undefined && { ttlSeconds: dto.ttlSeconds }),
+    ...(dto.maxUses !== undefined && { maxUses: dto.maxUses }),
+    ...(dto.requiresApproval !== undefined && {
+      requiresApproval: dto.requiresApproval,
+    }),
+  };
+}
 
 /** Create/join carry the freshly minted token when the caller was anonymous. */
 interface WithMaybeToken<T> {
@@ -174,7 +197,7 @@ export class ZoneController {
     status: HttpStatus.CREATED,
     envelope: 'tokenHandshake',
     description:
-      'The pending membership. `tokens` is present when the caller was anonymous.',
+      'The membership. It is `APPROVED` and `waitReason` is null when the person is in, else `PENDING` with the reason they wait. `tokens` is present when the caller was anonymous.',
   })
   @ApiProblemResponses({
     auth: true,
@@ -182,20 +205,29 @@ export class ZoneController {
     membership: true,
     conflict: true,
     terms: true,
+    inviteLink: true,
   })
   async join(
     @AuthUser() user: CurrentUser | undefined,
     @Body() dto: JoinZoneDto
-  ): Promise<WithMaybeToken<MembershipView>> {
+  ): Promise<WithMaybeToken<JoinedMembershipView>> {
+    // A body with no token, or with a field this route does not know such as
+    // the `joinCode` of before backend plan 0289, is refused by the validation
+    // pipe, before this body runs and so before a guest is minted.
     requireCallerOrAnonymous(user, dto.anonymous);
     const { userId, username, tokens } = await this.resolveIdentity(
       user,
       dto.username,
       dto.acceptedTermsVersion
     );
-    const membership = await this.nats.send<MembershipView>(
+    const req: JoinZoneRequest = {
+      userId,
+      inviteToken: dto.inviteToken,
+      username,
+    };
+    const membership = await this.nats.send<JoinedMembershipView>(
       ZONE_PATTERNS.join,
-      { userId, joinCode: dto.joinCode, username }
+      req
     );
     return { tokens, data: membership };
   }
@@ -230,34 +262,6 @@ export class ZoneController {
   countMine(@AuthUser() user: CurrentUser): Promise<MyZoneCounts> {
     return this.nats.send<MyZoneCounts>(ZONE_PATTERNS.countsMine, {
       userId: user.userId,
-    });
-  }
-
-  /**
-   * Preview the group behind a join code (plan 0024, section 1), so the join
-   * sheet can name it before anybody commits to joining it.
-   *
-   * Public, like the platform stats and for the same reason: the caller pasting
-   * a code has not signed in yet. It carries the join code bucket rather than the
-   * default one, because an unauthenticated lookup leaves no membership row and
-   * nothing for an owner to notice, which makes it a cheaper enumeration oracle
-   * than the join route it sits beside. Two fields is the other half of that
-   * answer: a successful guess yields a group name and a number, never a way in.
-   *
-   * Declared above `:id` with the other static routes. This particular pair
-   * would not collide, since `by-code/:code` has two segments, but a future
-   * single segment sibling declared below `:id` would be swallowed silently.
-   */
-  @Get('by-code/:code')
-  @Throttle(THROTTLE_LIMITS.joinCode)
-  @ApiContractResponse(ZONE_PATTERNS.getByCode, {
-    description:
-      'The group behind the code. A code that never existed and one whose zone is no longer active are the same 404.',
-  })
-  @ApiProblemResponses({ notFound: true })
-  getByCode(@Param('code') code: string): Promise<ZoneByCodeView> {
-    return this.nats.send<ZoneByCodeView>(ZONE_PATTERNS.getByCode, {
-      joinCode: code,
     });
   }
 
@@ -329,21 +333,109 @@ export class ZoneController {
     });
   }
 
-  @Post(':id/regenerate-code')
+  /**
+   * The caller's newest invite link of the group that works, made when there
+   * is none (backend plan 0287, section 6). A `PUT` because it may create, and
+   * two calls answer the same link. Staff only.
+   */
+  @Put(':id/invite-links/current')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
-  @ApiContractResponse(ZONE_PATTERNS.regenerateJoinCode, {
-    status: HttpStatus.CREATED,
-  })
+  @ApiContractResponse(ZONE_PATTERNS.inviteLinkCurrent)
   @ApiProblemResponses({ auth: true, membership: true })
-  regenerateCode(
+  currentInviteLink(
     @AuthUser() user: CurrentUser,
     @UuidParam('id') id: string
-  ): Promise<ZoneView> {
-    return this.nats.send<ZoneView>(ZONE_PATTERNS.regenerateJoinCode, {
+  ): Promise<ZoneInviteLinkView> {
+    return this.nats.send<ZoneInviteLinkView>(ZONE_PATTERNS.inviteLinkCurrent, {
       userId: user.userId,
       zoneId: id,
     });
+  }
+
+  /**
+   * Another invite link for the caller (backend plan 0287, section 6). An
+   * option left out is copied from the caller's newest link. Staff only.
+   */
+  @Post(':id/invite-links')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiContractResponse(ZONE_PATTERNS.inviteLinkCreate, {
+    status: HttpStatus.CREATED,
+  })
+  @ApiProblemResponses({ auth: true, membership: true })
+  createInviteLink(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string,
+    @Body() dto: InviteLinkOptionsDto
+  ): Promise<ZoneInviteLinkView> {
+    return this.nats.send<ZoneInviteLinkView>(ZONE_PATTERNS.inviteLinkCreate, {
+      userId: user.userId,
+      zoneId: id,
+      ...inviteLinkOptions(dto),
+    });
+  }
+
+  /**
+   * Change the options of a working link (backend plan 0287, section 9). Only
+   * the admin who made it. The token stays.
+   */
+  @Patch(':id/invite-links/:linkId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiContractResponse(ZONE_PATTERNS.inviteLinkUpdate)
+  @ApiProblemResponses({ auth: true, membership: true, conflict: true })
+  updateInviteLink(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string,
+    @UuidParam('linkId') linkId: string,
+    @Body() dto: InviteLinkOptionsDto
+  ): Promise<ZoneInviteLinkView> {
+    return this.nats.send<ZoneInviteLinkView>(ZONE_PATTERNS.inviteLinkUpdate, {
+      userId: user.userId,
+      zoneId: id,
+      linkId,
+      ...inviteLinkOptions(dto),
+    });
+  }
+
+  /**
+   * Revoke a working link (backend plan 0287, section 6). Any staff member.
+   * Nobody who joined through it is removed.
+   */
+  @Post(':id/invite-links/:linkId/revoke')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiContractResponse(ZONE_PATTERNS.inviteLinkRevoke, {
+    status: HttpStatus.CREATED,
+  })
+  @ApiProblemResponses({ auth: true, membership: true, conflict: true })
+  revokeInviteLink(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string,
+    @UuidParam('linkId') linkId: string
+  ): Promise<ZoneInviteLinkView> {
+    return this.nats.send<ZoneInviteLinkView>(ZONE_PATTERNS.inviteLinkRevoke, {
+      userId: user.userId,
+      zoneId: id,
+      linkId,
+    });
+  }
+
+  /** Every link of the group and its people (backend plan 0287, section 10). */
+  @Get(':id/invite-links')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiContractResponse(ZONE_PATTERNS.inviteLinkHistory)
+  @ApiProblemResponses({ auth: true, membership: true })
+  inviteLinkHistory(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string
+  ): Promise<ZoneInviteLinkHistory> {
+    return this.nats.send<ZoneInviteLinkHistory>(
+      ZONE_PATTERNS.inviteLinkHistory,
+      { userId: user.userId, zoneId: id }
+    );
   }
 
   @Post(':id/claim-ownership')

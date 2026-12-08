@@ -255,8 +255,13 @@ $app-landing-short: 700px;
   // 44 px at the normal size.
   --app-basket-row-bar-size: var(--app-text-base);
   --app-basket-row-bar-height: calc(44em / 16);
-  // Bought takes at least this share of the bar, more when its label needs it.
-  --app-basket-row-bought-share: 35%;
+  // The one width of the comments part of the bar, with any count or none: its
+  // padding, glyph, gap and hairline, and room for "99+", the widest count it
+  // draws: 3.3ch, as "99+" needs 3.27ch in Segoe UI and 3.05ch in Arial.
+  --app-basket-row-comments-inline: calc(
+    2 * var(--app-space-4) + var(--app-icon-md) + var(--app-space-3) + 3.3ch +
+      1px
+  );
   // The amount at the top of the right column, and the pencil's visible box
   // under it: 40 px at the normal size, with its 44 px target reaching 4 px into
   // the gap above the bar.
@@ -660,6 +665,14 @@ $app-landing-short: 700px;
   // find it. Both values are intentionally the same in both themes.
   --app-google-button-bg: var(--app-neutral-50);
   --app-google-button-fg: var(--app-ink-900);
+
+  // The code to scan on the invite sheet (velista `0215`), the second surface that
+  // must not follow the theme: a camera reads dark modules on a light ground, so the
+  // tile is white and the modules near black in Day and in Night alike. Declared here
+  // for the Google button's reason, so a component still names no primitive.
+  --app-qr-tile-bg: var(--app-white);
+  --app-qr-module: var(--app-ink-900);
+  --app-qr-tile-size: 248px;
 }
 
 /// The focus ring, as a mixin rather than as three declarations a component

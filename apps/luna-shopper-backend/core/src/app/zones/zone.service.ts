@@ -1,13 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  InviteLinkUseOutcome,
   MembershipStatus,
   RealtimeEvent,
   ZoneRole,
   ZoneStatus,
   type CreateZoneRequest,
-  type GetZoneByCodeRequest,
-  type JoinZoneRequest,
   type ListMyZonesRequest,
   type MembershipActionRequest,
   type MembershipView,
@@ -17,7 +16,6 @@ import {
   type MyZoneView,
   type SetRoleRequest,
   type UpdateZoneRequest,
-  type ZoneByCodeView,
   type ZoneIdRequest,
   type ZonePage,
   type ZoneView,
@@ -33,7 +31,6 @@ import {
 } from '@portfolio/luna-shopper/platform';
 import {
   DataSource,
-  QueryFailedError,
   Repository,
   type EntityManager,
   type SelectQueryBuilder,
@@ -45,7 +42,7 @@ import {
 import { BasketAnnouncer } from '../baskets/basket-announcer.service';
 import { Zone, ZoneMembership } from '../entities';
 import { CoreEventsPublisher } from '../events/core-events.publisher';
-import { generateJoinCode } from './join-code';
+import { followInviteLinkUse } from './membership.service';
 import { ZoneAuthzService } from './zone-authz.service';
 import { ZoneCountsService } from './zone-counts.service';
 import { zoneDeletionAudience } from './zone-deletion-audience';
@@ -57,17 +54,6 @@ import {
 } from './zone-summary.reader';
 import { selectZoneSummary } from './zone-summary.sql';
 import { toMembershipView, toMyZoneView, toZoneView } from './zone.mappers';
-
-/** Postgres unique-violation error code, raised on a join-code clash. */
-const PG_UNIQUE_VIOLATION = '23505';
-
-/**
- * One message for every way a join code fails to resolve (plan 0024, section
- * 1.2). A code that never existed and a code whose zone was archived must be
- * indistinguishable, or the lookup becomes a way to tell "wrong code" from "code
- * that used to work".
- */
-const NO_ZONE_FOR_CODE = 'No active zone for that join code';
 
 interface MyZoneCursor {
   order: MyZoneOrder;
@@ -117,129 +103,40 @@ export class ZoneService {
     private readonly baskets: BasketAnnouncer
   ) {}
 
-  private isUniqueViolation(error: unknown): boolean {
-    return (
-      error instanceof QueryFailedError &&
-      (error as { driverError?: { code?: string } }).driverError?.code ===
-        PG_UNIQUE_VIOLATION
-    );
-  }
-
   /**
    * Create a zone (plan 0006, section 3). The creator becomes an APPROVED OWNER
    * member in the same transaction, so "owned zones" are just the memberships
    * where role = OWNER.
    */
   async create(req: CreateZoneRequest): Promise<ZoneView> {
-    try {
-      const view = await this.dataSource.transaction(async (manager) => {
-        const zone = await manager.getRepository(Zone).save(
-          manager.getRepository(Zone).create({
-            name: req.name,
-            joinCode: generateJoinCode(),
-            status: ZoneStatus.ACTIVE,
-            ownerUserId: req.userId,
-            config: {},
-          })
-        );
-        await manager.getRepository(ZoneMembership).save(
-          manager.getRepository(ZoneMembership).create({
-            zoneId: zone.id,
-            userId: req.userId,
-            username: req.username,
-            role: ZoneRole.OWNER,
-            status: MembershipStatus.APPROVED,
-            approvedByUserId: req.userId,
-          })
-        );
-        return toZoneView(zone);
-      });
-      // Addressed to the creator and to no zone room (plan 0030, section 4.2):
-      // the room of a zone one second old contains nobody, not even the tab that
-      // asked for it, so routing this there would send it nowhere. Emitted after
-      // the transaction commits, so a zone that failed to be created announces
-      // nothing.
-      this.events.emitToUsers(RealtimeEvent.ZoneCreated, [req.userId], view);
-      return view;
-    } catch (error) {
-      if (this.isUniqueViolation(error)) {
-        throw new ConflictException('Could not create the zone, please retry');
-      }
-      throw error;
-    }
-  }
-
-  /**
-   * Join a zone by code (plan 0006, section 3). Lands in PENDING with no access
-   * until an owner/admin approves. A prior BANNED membership blocks rejoining; a
-   * KICKED one may re-request. The `username` is whatever the gateway resolved:
-   * the caller's own choice, or their global username when the body omitted one
-   * (plan 0018, section 9). It is not unique within the zone.
-   */
-  async join(req: JoinZoneRequest): Promise<MembershipView> {
-    const zone = await this.zones.findOne({
-      where: { joinCode: req.joinCode, status: ZoneStatus.ACTIVE },
+    const view = await this.dataSource.transaction(async (manager) => {
+      const zone = await manager.getRepository(Zone).save(
+        manager.getRepository(Zone).create({
+          name: req.name,
+          status: ZoneStatus.ACTIVE,
+          ownerUserId: req.userId,
+          config: {},
+        })
+      );
+      await manager.getRepository(ZoneMembership).save(
+        manager.getRepository(ZoneMembership).create({
+          zoneId: zone.id,
+          userId: req.userId,
+          username: req.username,
+          role: ZoneRole.OWNER,
+          status: MembershipStatus.APPROVED,
+          approvedByUserId: req.userId,
+        })
+      );
+      return toZoneView(zone);
     });
-    if (!zone) {
-      throw new NotFoundException(NO_ZONE_FOR_CODE);
-    }
-
-    const existing = await this.authz.resolve(zone.id, req.userId);
-    if (existing) {
-      if (existing.status === MembershipStatus.BANNED) {
-        throw new ForbiddenException('You are banned from this zone');
-      }
-      if (
-        existing.status === MembershipStatus.APPROVED ||
-        existing.status === MembershipStatus.PENDING
-      ) {
-        throw new ConflictException('You are already a member of this zone');
-      }
-      // KICKED: allow a fresh request.
-      existing.status = MembershipStatus.PENDING;
-      existing.username = req.username;
-      const saved = await this.memberships.save(existing);
-      this.emitMember(RealtimeEvent.MemberJoined, saved);
-      await this.counts.emitZoneCounts(zone.id);
-      return toMembershipView(saved);
-    }
-
-    const saved = await this.memberships.save(
-      this.memberships.create({
-        zoneId: zone.id,
-        userId: req.userId,
-        username: req.username,
-        role: ZoneRole.MEMBER,
-        status: MembershipStatus.PENDING,
-      })
-    );
-    this.emitMember(RealtimeEvent.MemberJoined, saved);
-    await this.counts.emitZoneCounts(zone.id);
-    return toMembershipView(saved);
-  }
-
-  /**
-   * Resolve a join code to the group behind it (plan 0024, section 1), so a join
-   * sheet can say which group somebody is about to ask to join.
-   *
-   * Public and read only. It performs the same lookup {@link join} opens with,
-   * writes nothing, and returns two fields: naming the group is what the screen
-   * needs, and a scraped code should not become a stable handle for the zone. The
-   * gateway throttles it with the join code bucket, since an unauthenticated
-   * lookup is a cheaper enumeration oracle than joining, which at least leaves a
-   * membership row an owner can see.
-   */
-  async getByCode(req: GetZoneByCodeRequest): Promise<ZoneByCodeView> {
-    const zone = await this.zones.findOne({
-      where: { joinCode: req.joinCode, status: ZoneStatus.ACTIVE },
-    });
-    if (!zone) {
-      throw new NotFoundException(NO_ZONE_FOR_CODE);
-    }
-    const memberCount = await this.memberships.count({
-      where: { zoneId: zone.id, status: MembershipStatus.APPROVED },
-    });
-    return { name: zone.name, memberCount };
+    // Addressed to the creator and to no zone room (plan 0030, section 4.2):
+    // the room of a zone one second old contains nobody, not even the tab that
+    // asked for it, so routing this there would send it nowhere. Emitted after
+    // the transaction commits, so a zone that failed to be created announces
+    // nothing.
+    this.events.emitToUsers(RealtimeEvent.ZoneCreated, [req.userId], view);
+    return view;
   }
 
   /** Edit the zone name/config (plan 0006, section 4): owner or admin. */
@@ -258,9 +155,9 @@ export class ZoneService {
    *
    * Two fields and no third, because those two are the whole of what a zone's own
    * owner may change and an operator gets exactly the same two. Each of the other
-   * four columns carries something a column write does not maintain: the join
-   * code is regenerated, the owner is transferred, and the two deletion columns
-   * are a pair, which is {@link setDeletionMarkAsOperator}.
+   * three columns carries something a column write does not maintain: the owner
+   * is transferred, and the two deletion columns are a pair, which is
+   * {@link setDeletionMarkAsOperator}.
    *
    * The change and its audit row commit together, and the event goes out after
    * that commit. An event for a transaction that then rolls back is a lie every
@@ -369,51 +266,6 @@ export class ZoneService {
     return { id: req.zoneId };
   }
 
-  /** Regenerate the join code (plan 0006, section 4): owner or admin. */
-  async regenerateJoinCode(req: ZoneIdRequest): Promise<ZoneView> {
-    await this.authz.requireRole(req.zoneId, req.userId, [
-      ZoneRole.OWNER,
-      ZoneRole.ADMIN,
-    ]);
-    const zone = await this.loadZone(req.zoneId);
-    return this.applyJoinCodeRegeneration(zone, (row) => this.zones.save(row));
-  }
-
-  /**
-   * Regenerate the join code for an operator who is not in the zone (plan 0074,
-   * section 1).
-   *
-   * The whole difference is the missing role check, and the write below is the
-   * one the zone's own admins reach. It matters that this is the same write: a
-   * regenerated code invalidates every invitation already handed out, and a
-   * second implementation that forgot `ZoneUpdated` would leave every open client
-   * showing a code that no longer works.
-   *
-   * It records who did it since plan 0077 section 8. This is a write by an
-   * operator against somebody else's data, which is the whole category the trail
-   * exists for, and the table it goes in did not exist when the action did.
-   */
-  async regenerateJoinCodeAsOperator(
-    zoneId: string,
-    actorId: string
-  ): Promise<ZoneView> {
-    const zone = await this.loadZone(zoneId);
-    const before = { ...zone };
-    return this.applyJoinCodeRegeneration(zone, (row) =>
-      this.audit.write(actorId, (tx) => tx.update(Zone, before, row))
-    );
-  }
-
-  private async applyJoinCodeRegeneration(
-    zone: Zone,
-    persist: (zone: Zone) => Promise<Zone>
-  ): Promise<ZoneView> {
-    zone.joinCode = generateJoinCode();
-    const view = toZoneView(await persist(zone));
-    this.events.emit(RealtimeEvent.ZoneUpdated, zone.id, view);
-    return view;
-  }
-
   /** Promote/demote an admin (plan 0006, section 4): owner only. */
   async setRole(req: SetRoleRequest): Promise<MembershipView> {
     await this.authz.requireRole(req.zoneId, req.userId, [ZoneRole.OWNER]);
@@ -470,6 +322,11 @@ export class ZoneService {
       );
     }
     const target = await this.loadTargetMembership(zoneId, membershipId);
+    // A REJECTED row stands for a request that used to be deleted (backend plan
+    // 0286), so it answers as a missing row did.
+    if (target.status === MembershipStatus.REJECTED) {
+      throw new NotFoundException('Membership not found in this zone');
+    }
     if (target.role === ZoneRole.OWNER) {
       throw new ForbiddenException('Cannot change the owner’s role here');
     }
@@ -551,6 +408,12 @@ export class ZoneService {
       work: (manager: EntityManager, trail: Trail) => Promise<OwnershipTransfer>
     ) => Promise<OwnershipTransfer>
   ): Promise<ZoneView> {
+    // A REJECTED row stands for a request that used to be deleted (backend plan
+    // 0286), so it answers as a missing row did, rather than becoming an
+    // approved owner below.
+    if (target.status === MembershipStatus.REJECTED) {
+      throw new NotFoundException('Membership not found in this zone');
+    }
     // Transferring a zone to the member who already owns it would otherwise save
     // two instances of one row with opposite roles, and which of them landed
     // would depend on the order the repository wrote them in.
@@ -558,6 +421,8 @@ export class ZoneService {
       throw new ValidationException('That member already owns this zone');
     }
 
+    const approvedThroughLink =
+      target.status === MembershipStatus.PENDING && !!target.inviteLinkId;
     const { view, outgoing, incoming } = await write(async (manager, trail) => {
       const wasOutgoing = outgoingOwner ? { ...outgoingOwner } : null;
       const wasTarget = { ...target };
@@ -571,6 +436,16 @@ export class ZoneService {
         .save(outgoingOwner ? [outgoingOwner, target] : [target]);
       const incoming = saved[saved.length - 1];
       const outgoing = outgoingOwner ? saved[0] : null;
+      // A PENDING target is approved by the transfer, so the use of the invite
+      // link it came through follows, as an approval's does (backend plan
+      // 0288, section 6). An approved target's use is left as it was.
+      if (wasTarget.status === MembershipStatus.PENDING) {
+        await followInviteLinkUse(
+          manager,
+          incoming,
+          InviteLinkUseOutcome.JOINED
+        );
+      }
 
       const zone = await manager
         .getRepository(Zone)
@@ -604,6 +479,11 @@ export class ZoneService {
     // 0139, section 5). Once for the zone, because the announcement names the
     // household rather than either person.
     await this.baskets.coverageMoved(zoneId);
+    if (approvedThroughLink) {
+      this.events.emit(RealtimeEvent.ZoneInviteLinksChanged, zoneId, {
+        zoneId,
+      });
+    }
     return view;
   }
 

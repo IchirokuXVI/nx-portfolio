@@ -375,7 +375,6 @@ describe('contract schemas', () => {
         validateMessageResponse('zone.create', {
           id: 'z',
           name: 'Home',
-          joinCode: 'ABCD1234',
           status: 'ACTIVE',
           ownerUserId: null,
           config: {},
@@ -2735,7 +2734,6 @@ describe('contract schemas', () => {
         validateMessageResponse('zone.get', {
           id: 'z',
           name: 'Home',
-          joinCode: 'ABCD1234',
           status: 'ACTIVE',
           ownerUserId: 'u',
           config: {},
@@ -2762,7 +2760,6 @@ describe('contract schemas', () => {
         validateMessageResponse('zone.get', {
           id: 'z',
           name: 'Home',
-          joinCode: 'ABCD1234',
           status: 'ACTIVE',
           ownerUserId: 'u',
           config: {},
@@ -2789,7 +2786,6 @@ describe('contract schemas', () => {
         validateMessageResponse('zone.get', {
           id: 'z',
           name: 'Flat 3B',
-          joinCode: 'ABCD1234',
           status: 'ACTIVE',
           ownerUserId: 'u',
           config: {},
@@ -2814,7 +2810,6 @@ describe('contract schemas', () => {
         validateMessageResponse('zone.get', {
           id: 'z',
           name: 'Home',
-          joinCode: 'ABCD1234',
           status: 'ACTIVE',
           ownerUserId: null,
           config: {},
@@ -2834,16 +2829,33 @@ describe('contract schemas', () => {
       ).toBe(true);
     });
 
-    it('zone.getByCode request and response (plan 0024, section 1.2)', () => {
+    it('a zone carries no join code (backend plan 0289)', () => {
       expect(
-        validateMessageRequest('zone.getByCode', { joinCode: 'ABCD1234' }).valid
-      ).toBe(true);
-      expect(
-        validateMessageResponse('zone.getByCode', {
-          name: 'Flat 3B',
-          memberCount: 4,
+        validateMessageResponse('zone.create', {
+          id: 'z',
+          name: 'Home',
+          joinCode: 'ABCD1234',
+          status: 'ACTIVE',
+          ownerUserId: null,
+          config: {},
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
         }).valid
-      ).toBe(true);
+      ).toBe(false);
+    });
+
+    it('zone.join takes a token and refuses a code (backend plan 0289)', () => {
+      const join = (body: Record<string, unknown>) =>
+        validateMessageRequest('zone.join', {
+          userId: 'u',
+          username: 'Ana',
+          ...body,
+        }).valid;
+      expect(join({ inviteToken: 'k3Y9xQ2mVb7nP4wR8tL1sD6fG0hJ5aZc' })).toBe(
+        true
+      );
+      expect(join({ joinCode: 'ABCD1234' })).toBe(false);
+      expect(join({})).toBe(false);
     });
 
     it('zone.countsMine response (plan 0017, section 3.5)', () => {
@@ -2973,7 +2985,6 @@ describe('contract schemas', () => {
         validateMessageResponse('zone.create', {
           id: 'z',
           name: 'Home',
-          joinCode: 'ABCD1234',
           status: 'FOO',
           ownerUserId: null,
           config: {},
@@ -3008,7 +3019,6 @@ describe('contract schemas', () => {
         validateMessageResponse('zone.create', {
           id: 'z',
           name: null,
-          joinCode: 'ABCD1234',
           status: 'ACTIVE',
           ownerUserId: null,
           config: {},
@@ -3021,7 +3031,6 @@ describe('contract schemas', () => {
         validateMessageResponse('zone.create', {
           id: 'z',
           name: 'Home',
-          joinCode: 'ABCD1234',
           status: 'ACTIVE',
           ownerUserId: null,
           config: {},
@@ -3074,7 +3083,6 @@ describe('contract schemas', () => {
         validateMessageResponse('zone.get', {
           id: 'z',
           name: 'Home',
-          joinCode: 'ABCD1234',
           status: 'ACTIVE',
           ownerUserId: 'u',
           config: {},
@@ -3087,34 +3095,11 @@ describe('contract schemas', () => {
       ).toBe(false);
     });
 
-    it('the by code preview may not carry the zone id (plan 0024, section 1.2)', () => {
-      // The schema is the enforcement of "exactly two fields": an id would turn
-      // a scraped code into a stable handle for the zone.
-      expect(
-        validateMessageResponse('zone.getByCode', {
-          id: 'z',
-          name: 'Flat 3B',
-          memberCount: 4,
-        }).valid
-      ).toBe(false);
-      // ...and neither may it echo the code back, or name the owner.
-      for (const leak of [{ joinCode: 'ABCD1234' }, { ownerUserId: 'u' }]) {
-        expect(
-          validateMessageResponse('zone.getByCode', {
-            name: 'Flat 3B',
-            memberCount: 4,
-            ...leak,
-          }).valid
-        ).toBe(false);
-      }
-    });
-
     it('a zone summary must carry the owner name, even as null (plan 0024)', () => {
       expect(
         validateMessageResponse('zone.get', {
           id: 'z',
           name: 'Home',
-          joinCode: 'ABCD1234',
           status: 'ACTIVE',
           ownerUserId: 'u',
           config: {},

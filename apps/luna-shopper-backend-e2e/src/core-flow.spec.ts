@@ -2,6 +2,7 @@ import { expect, request, test } from '@playwright/test';
 import { GATEWAY_URL, REALTIME_URL } from '../playwright.config';
 import { expectDocumentedShape } from './support/contract';
 import { gateOnStack } from './support/db';
+import { workingInviteLink } from './support/invite-link';
 import { waitForEvent } from './support/stream';
 
 /**
@@ -43,12 +44,16 @@ test.describe('Luna Shopper core flow', () => {
     expectDocumentedShape('post', '/v1/zones', 201, created);
     const ownerToken: string = created.tokens.accessToken;
     const zoneId: string = created.data.id;
-    const joinCode: string = created.data.joinCode;
+    expect(created.data).not.toHaveProperty('joinCode');
     const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+    const inviteToken = await workingInviteLink(ctx, zoneId, ownerToken, {
+      requiresApproval: true,
+    });
 
-    // 2. A second identity joins with the code (lands PENDING, gets its token).
+    // 2. A second identity joins with a link that asks for approval (lands
+    //    PENDING, gets its token).
     const joinRes = await ctx.post('/v1/zones/join', {
-      data: { joinCode, username: 'member', anonymous: true },
+      data: { inviteToken, username: 'member', anonymous: true },
     });
     expect(joinRes.ok()).toBeTruthy();
     const joined = await joinRes.json();

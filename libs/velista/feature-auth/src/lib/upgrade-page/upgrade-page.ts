@@ -14,9 +14,9 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   AccountNotice,
+  AfterSignIn,
   AUTH_SERVICE,
   GoogleSignIn,
-  ProfileStore,
   TokenStore,
   ZoneStore,
   type AuthServiceI,
@@ -79,7 +79,7 @@ export class UpgradePage {
   private readonly _auth = inject<AuthServiceI>(AUTH_SERVICE);
   private readonly _zones = inject(ZoneStore);
   private readonly _tokens = inject(TokenStore);
-  private readonly _profile = inject(ProfileStore);
+  private readonly _afterSignIn = inject(AfterSignIn);
   private readonly _google = inject(GoogleSignIn);
   private readonly _notice = inject(AccountNotice);
   private readonly _router = inject(Router);
@@ -226,15 +226,15 @@ export class UpgradePage {
   /**
    * The one way out of this screen, however it was reached.
    *
-   * A profile this document already read is read again: the upgrade changed the
-   * account's kind and its address, and the one held still names a guest with no
-   * address. The read also brings the acceptance the upgrade recorded (velista `0173`).
+   * The profile is read again before leaving, through the step every sign in takes:
+   * the upgrade changed the account's kind and its address, and a profile held from
+   * before still names a guest with no address. The read also brings the acceptance
+   * the upgrade recorded (velista `0173`), and it tells the setup guard whether the
+   * account, a guest until now, owes the setup before home is built.
    */
   private async _finish(email: string): Promise<void> {
     this._notice.set('upgraded', email);
-    if (this._profile.profile() !== null) {
-      void this._profile.load();
-    }
+    await this._afterSignIn.settle();
     await this._router.navigateByUrl(
       appPath(this._locale(), this._basePath, 'home')
     );

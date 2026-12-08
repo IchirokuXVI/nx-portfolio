@@ -12,12 +12,16 @@ import {
 import { Transform } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
+  IsInt,
   IsObject,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 import { AnonymousCaller } from '../auth/anonymous-caller';
@@ -61,13 +65,20 @@ export class CreateZoneDto {
   anonymous?: boolean;
 }
 
-/** Join a zone by code (plan 0006, section 3). */
+/**
+ * Join a zone with an invite link (backend plan 0288). The token is the only
+ * way in since backend plan 0289: a body without one, or with the `joinCode`
+ * of before, is a 400, refused before a guest is minted.
+ */
 export class JoinZoneDto {
-  @ApiProperty()
+  @ApiProperty({
+    maxLength: 128,
+    description: 'The token of an invite link.',
+  })
   @IsString()
   @MinLength(1)
-  @MaxLength(32)
-  joinCode!: string;
+  @MaxLength(128)
+  inviteToken!: string;
 
   @ApiPropertyOptional(USERNAME_API_PROPERTY)
   @IsOptional()
@@ -148,4 +159,50 @@ export class ListMembersQueryDto extends PageQueryDto {
   @IsArray()
   @IsEnum(MembershipStatus, { each: true })
   statuses?: MembershipStatus[];
+}
+
+/** The largest value the core column holds. */
+const INVITE_LINK_INT_MAX = 2_147_483_647;
+
+/**
+ * The options of an invite link (backend plan 0287, section 5). Every field is
+ * optional. On a new link an option left out is copied from the caller's
+ * newest link; on a change it stays as it is. A null `ttlSeconds` or `maxUses`
+ * is a choice: no end, or no limit. The server takes a duration and never a
+ * date.
+ */
+export class InviteLinkOptionsDto {
+  @ApiPropertyOptional({
+    type: 'integer',
+    nullable: true,
+    minimum: 1,
+    maximum: INVITE_LINK_INT_MAX,
+    description:
+      'Seconds from now until the link ends. Null for a link with no end.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(INVITE_LINK_INT_MAX)
+  ttlSeconds?: number | null;
+
+  @ApiPropertyOptional({
+    type: 'integer',
+    nullable: true,
+    minimum: 1,
+    maximum: INVITE_LINK_INT_MAX,
+    description: 'The limit of people. Null for no limit.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(INVITE_LINK_INT_MAX)
+  maxUses?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'An admin approves each person who joins through the link.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  requiresApproval?: boolean;
 }

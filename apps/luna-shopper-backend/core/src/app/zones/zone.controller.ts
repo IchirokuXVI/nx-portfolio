@@ -3,7 +3,7 @@ import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   ZONE_PATTERNS,
   type CreateZoneRequest,
-  type GetZoneByCodeRequest,
+  type JoinedMembershipView,
   type JoinZoneRequest,
   type ListMyZonesRequest,
   type MembershipActionRequest,
@@ -13,11 +13,11 @@ import {
   type MyZoneView,
   type SetRoleRequest,
   type UpdateZoneRequest,
-  type ZoneByCodeView,
   type ZoneIdRequest,
   type ZonePage,
   type ZoneView,
 } from '@portfolio/luna-shopper/contracts';
+import { ZoneInviteLinkJoinService } from './zone-invite-link-join.service';
 import { ZoneService } from './zone.service';
 
 /**
@@ -27,22 +27,21 @@ import { ZoneService } from './zone.service';
  */
 @Controller()
 export class ZoneController {
-  constructor(private readonly zones: ZoneService) {}
+  constructor(
+    private readonly zones: ZoneService,
+    // A join with an invite link (backend plan 0288).
+    private readonly linkJoins: ZoneInviteLinkJoinService
+  ) {}
 
   @MessagePattern(ZONE_PATTERNS.create)
   create(@Payload() req: CreateZoneRequest): Promise<ZoneView> {
     return this.zones.create(req);
   }
 
+  /** A join takes an invite link's token and nothing else (backend plan 0289). */
   @MessagePattern(ZONE_PATTERNS.join)
-  join(@Payload() req: JoinZoneRequest): Promise<MembershipView> {
-    return this.zones.join(req);
-  }
-
-  /** The only zone message with no `userId`: the route behind it is public. */
-  @MessagePattern(ZONE_PATTERNS.getByCode)
-  getByCode(@Payload() req: GetZoneByCodeRequest): Promise<ZoneByCodeView> {
-    return this.zones.getByCode(req);
+  join(@Payload() req: JoinZoneRequest): Promise<JoinedMembershipView> {
+    return this.linkJoins.join(req);
   }
 
   @MessagePattern(ZONE_PATTERNS.update)
@@ -53,11 +52,6 @@ export class ZoneController {
   @MessagePattern(ZONE_PATTERNS.delete)
   delete(@Payload() req: ZoneIdRequest): Promise<{ id: string }> {
     return this.zones.delete(req);
-  }
-
-  @MessagePattern(ZONE_PATTERNS.regenerateJoinCode)
-  regenerateJoinCode(@Payload() req: ZoneIdRequest): Promise<ZoneView> {
-    return this.zones.regenerateJoinCode(req);
   }
 
   @MessagePattern(ZONE_PATTERNS.setRole)

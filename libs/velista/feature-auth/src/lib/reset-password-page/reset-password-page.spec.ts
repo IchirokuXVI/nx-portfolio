@@ -3,6 +3,7 @@ import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { RokuTranslatorTestingModule } from '@portfolio/localization/rokutranslator-angular';
 import {
   AccountNotice,
+  fakeAfterSignIn,
   fakeAuthService,
   fakeProfileStore,
   fakeZoneStore,
@@ -10,6 +11,7 @@ import {
   PendingRecoveryLink,
   profileFor,
   provideAccountNotice,
+  provideFakeAfterSignIn,
   provideFakeAuthService,
   provideFakeProfileStore,
   provideFakeSessionStore,
@@ -30,7 +32,6 @@ function zone(id: string): MyZone {
   return {
     id,
     name: `Group ${id}`,
-    joinCode: 'ABCD1234',
     status: 'ACTIVE',
     ownerUserId: 'u1',
     myRole: 'OWNER',
@@ -63,12 +64,18 @@ interface Options {
   readonly identity?: FakeIdentity;
   readonly profile?: FakeProfileStore;
   readonly zones?: readonly MyZone[];
+  /** Keep the profile read after a sign in open until the spec lets it go. */
+  readonly holdProfile?: boolean;
 }
 
 async function render(options: Options = {}) {
   TestBed.resetTestingModule();
 
   const reload = jest.fn();
+  const afterSignIn = fakeAfterSignIn();
+  if (options.holdProfile === true) {
+    afterSignIn.hold();
+  }
 
   const auth = options.auth ?? fakeAuthService({ userId: 'u-owner' });
   const profile =
@@ -98,6 +105,7 @@ async function render(options: Options = {}) {
       provideFakeProfileStore(profile),
       provideFakeZoneStore(fakeZoneStore({ zones: options.zones ?? [] })),
       provideAccountNotice(),
+      provideFakeAfterSignIn(afterSignIn),
       PendingRecoveryLink,
       {
         provide: ActivatedRoute,
@@ -122,7 +130,7 @@ async function render(options: Options = {}) {
   await fixture.whenStable();
   fixture.detectChanges();
 
-  return { fixture, auth, router, profile, reload };
+  return { fixture, auth, router, profile, reload, afterSignIn };
 }
 
 function host(fixture: ComponentFixture<ResetPasswordPage>): HTMLElement {
@@ -193,6 +201,23 @@ describe('ResetPasswordPage', () => {
       expect(TestBed.inject(AccountNotice).notice()?.kind).toBe(
         'passwordChanged'
       );
+      expect(router.navigateByUrl).toHaveBeenCalledWith('/en/home');
+    });
+
+    it('waits for the profile, busy, before it goes home', async () => {
+      const { fixture, router, afterSignIn } = await render({
+        holdProfile: true,
+      });
+
+      await typeAndSave(fixture);
+
+      expect(afterSignIn.log).toEqual(['settle']);
+      expect(fixture.componentInstance.busy()).toBe('save');
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+
+      afterSignIn.release();
+      await fixture.whenStable();
+
       expect(router.navigateByUrl).toHaveBeenCalledWith('/en/home');
     });
 

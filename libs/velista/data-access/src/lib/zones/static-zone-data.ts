@@ -25,7 +25,6 @@ export const SEED_ZONES: readonly MyZone[] = [
   {
     id: 'zone-flat',
     name: 'Flat 3B',
-    joinCode: 'HK7M2QPD',
     status: 'ACTIVE',
     ownerUserId: 'user-me',
     myRole: 'OWNER',
@@ -56,7 +55,6 @@ export const SEED_ZONES: readonly MyZone[] = [
   {
     id: 'zone-parents',
     name: "Mum and Dad's",
-    joinCode: 'RQ4TBVCN',
     status: 'ACTIVE',
     ownerUserId: 'user-mum',
     myRole: 'MEMBER',
@@ -95,7 +93,6 @@ export const SEED_ZONES: readonly MyZone[] = [
     // Long enough to check truncation against the role badge at 320px, which plan
     // 0003 section 6 calls out as needing checking in Spanish too.
     name: 'Wednesday climbing crew',
-    joinCode: 'M3XKPFHD',
     status: 'ACTIVE',
     ownerUserId: 'user-sam',
     myRole: 'MEMBER',
@@ -115,7 +112,6 @@ export const SEED_ZONES: readonly MyZone[] = [
   {
     id: 'zone-lab',
     name: 'El Laboratorio',
-    joinCode: 'JT8QRMVP',
     status: 'ACTIVE',
     ownerUserId: 'user-sam',
     // An **admin**, which is the third governance view and the one most easily got
@@ -138,7 +134,6 @@ export const SEED_ZONES: readonly MyZone[] = [
   {
     id: 'zone-rescue',
     name: 'Casa del Puerto',
-    joinCode: 'PVR2NKQT',
     // Its owner deleted their account. An ADMIN, and only an admin, may take it on,
     // which is the only action anywhere in the product that gets a zone out of this
     // state (plan 0010, section 3.5). This caller is that admin.
@@ -157,7 +152,6 @@ export const SEED_ZONES: readonly MyZone[] = [
   {
     id: 'zone-old-houseshare',
     name: 'Old houseshare',
-    joinCode: 'W9NPTCZR',
     // The owner deleted their account. Plan 0003 open question 2: render it as a
     // plain, non tappable card and do not crash. That is the whole requirement.
     status: 'MARKED_FOR_DELETION',
@@ -193,28 +187,25 @@ export const SEED_USER_ID = 'user-me';
 export const SEED_JOINABLE_ZONE: Zone = {
   id: 'zone-ferrer',
   name: 'Casa Ferrer',
-  joinCode: 'GTBN4KRW',
   status: 'ACTIVE',
   ownerUserId: 'user-nuria',
 };
 
 /**
- * Codes that make each row of plan 0008 section 5.4 reachable with no gateway running.
- *
- * The acceptance criterion asks that every one of those messages be verified against
- * `ZoneMemory` rather than a live backend, and a fake that can only succeed cannot do
- * that. Each of these is a real code shape, so the field accepts them and the sheet is
- * exercised exactly as a real one would be.
+ * Invite link tokens that make each state of the page a link opens reachable with no
+ * gateway running (velista `0216`). Any other token is a dead link.
  */
-export const SEED_JOIN_CODES = {
-  /** Succeeds, and lands PENDING. */
-  joinable: SEED_JOINABLE_ZONE.joinCode,
-  /** A zone the caller already belongs to, so asking again is a `conflict`. */
-  alreadyIn: 'HK7M2QPD',
-  /** A zone the caller has already asked to join, which is the same `conflict`. */
-  alreadyAsked: 'M3XKPFHD',
+export const SEED_INVITE_TOKENS = {
+  /** A link that lets people straight in, to {@link SEED_JOINABLE_ZONE}. */
+  joinable: 'seed-link-ferrer',
+  /** The same group, on a link that asks first: the join lands PENDING. */
+  asksFirst: 'seed-link-ferrer-asks',
+  /** A link to a zone the caller already belongs to, so a join is a `conflict`. */
+  alreadyIn: 'seed-link-flat',
+  /** A link to a zone the caller has already asked to join. */
+  alreadyAsked: 'seed-link-climbing',
   /** A membership that was BANNED, which the gateway answers `forbidden`. */
-  banned: 'BNDXQ7VM',
+  banned: 'seed-link-banned',
   /** The eleventh attempt in a minute. */
-  rateLimited: 'TMNY83WK',
+  rateLimited: 'seed-link-throttled',
 } as const;

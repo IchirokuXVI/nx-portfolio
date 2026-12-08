@@ -46,6 +46,16 @@ export enum RealtimeEvent {
   // Zone summary (plan 0017, section 9). Carries the counts a client cannot
   // derive from the events above, chiefly the next pending requester's name.
   ZoneCountsUpdated = 'zone.countsUpdated',
+  /**
+   * A link of the group, or one of its uses, changed (backend plan 0287,
+   * section 11). The payload is `ZoneInviteLinksChangedPayload`, the zone
+   * id alone, and it carries no token: clients read the history again.
+   *
+   * Core addresses it to the zone, and the realtime consumer sends it to the
+   * `zone:{id}:staff` room **only**. The plain zone room is every approved
+   * member, and who holds an invite is governance data.
+   */
+  ZoneInviteLinksChanged = 'zone.inviteLinksChanged',
 
   // Lists / lines / comments (plan 0007)
   ListCreated = 'list.created',
@@ -372,6 +382,7 @@ export const DOMAIN_EVENT_SUBJECTS: readonly RealtimeEvent[] = [
   RealtimeEvent.MemberRoleChanged,
   RealtimeEvent.MemberUsernameChanged,
   RealtimeEvent.ZoneCountsUpdated,
+  RealtimeEvent.ZoneInviteLinksChanged,
   RealtimeEvent.ListCreated,
   RealtimeEvent.ListUpdated,
   RealtimeEvent.ListDeleted,

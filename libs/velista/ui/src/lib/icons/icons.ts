@@ -292,20 +292,6 @@ export class MemberAddIcon {
   );
 }
 
-@Component({
-  selector: 'lib-join-code-icon',
-  template: TEMPLATE,
-  styleUrl: './icon.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
-})
-export class JoinCodeIcon {
-  readonly svg = inlineSvg(
-    () =>
-      // @ts-expect-error the `?raw` suffix does not match the ambient `*.svg` decl
-      import('./join-code-icon.svg?raw')
-  );
-}
-
 /**
  * The one icon in the chunk of this file rather than in a chunk of its own (velista
  * `0159`). The screen that says the network is gone draws it, and a chunk cannot be
@@ -400,9 +386,9 @@ export class PencilIcon {
  *
  * Plan 0008 section 4.2 counts two missing icons, the share and the clock, because
  * those are the two its new components need. These two are missing as well and the
- * mock draws both, in the rejected state of `JoinCode.dc.html` and in the guest
- * notices on `CreateGroup.dc.html` and `JoinLink.dc.html`. Leaving them out would
- * build a screen the approved design does not show.
+ * mock draws both, in a rejected state among the entry mocks and in the guest notices
+ * on `CreateGroup.dc.html` and `JoinLink.dc.html`. Leaving them out would build a
+ * screen the approved design does not show.
  */
 @Component({
   selector: 'lib-alert-icon',
@@ -1230,5 +1216,23 @@ export class StarFilledIcon {
     () =>
       // @ts-expect-error the `?raw` suffix does not match the ambient `*.svg` decl
       import('./star-filled-icon.svg?raw')
+  );
+}
+
+/**
+ * The code to scan (velista `0215`): three finder squares and a few modules, in the
+ * title row of the invite sheet. The button it sits in carries its name.
+ */
+@Component({
+  selector: 'lib-qr-code-icon',
+  template: TEMPLATE,
+  styleUrl: './icon.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class QrCodeIcon {
+  readonly svg = inlineSvg(
+    () =>
+      // @ts-expect-error the `?raw` suffix does not match the ambient `*.svg` decl
+      import('./qr-code-icon.svg?raw')
   );
 }

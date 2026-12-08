@@ -82,10 +82,6 @@ describeIntegration('permissionsAmong (real Postgres)', () => {
       const zone = await zones.save(
         zones.create({
           name,
-          joinCode: `${name.slice(0, 3).toUpperCase()}${Date.now()}`.slice(
-            0,
-            16
-          ),
           status: ZoneStatus.ACTIVE,
           ownerUserId: users.staff,
           config: {},

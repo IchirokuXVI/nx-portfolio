@@ -16,6 +16,10 @@ import {
 import { webcrypto } from 'node:crypto';
 import { ApiUrl } from '../api-url';
 import { GatewayError } from '../errors';
+import {
+  fakeAfterSignIn,
+  provideFakeAfterSignIn,
+} from '../testing/store-doubles';
 import { AuthApi } from './auth-api';
 import {
   base64url,
@@ -77,6 +81,7 @@ function setup(
       calls.push(`remove ${key}`);
       session.delete(key);
     },
+    readSessionStorage: (key: string) => session.get(key) ?? null,
     readStorage: (key: string) => storage.get(key) ?? null,
     writeStorage: (key: string, value: string) => void storage.set(key, value),
     removeStorage: (key: string) => void storage.delete(key),
@@ -104,6 +109,7 @@ function setup(
     }),
     hasSession: () => held !== null,
   };
+  const afterSignIn = fakeAfterSignIn();
   // Starts on the front door, which a late silent answer checks (velista 0177).
   const router = {
     url: '/velista/en',
@@ -127,6 +133,7 @@ function setup(
       { provide: TokenStore, useValue: tokens },
       { provide: Router, useValue: router },
       { provide: RokuLocaleStore, useValue: { locale: signal('en') } },
+      provideFakeAfterSignIn(afterSignIn),
       ...(options.credential === undefined
         ? []
         : [{ provide: GOOGLE_CREDENTIAL, useValue: options.credential }]),
@@ -142,6 +149,7 @@ function setup(
     api,
     tokens,
     router,
+    afterSignIn,
   };
 }
 
@@ -186,6 +194,8 @@ describe('GoogleSignIn', () => {
       );
       // The verifier is written before the mint goes out, and the document leaves last.
       expect(calls).toEqual([
+        // A start from anywhere but the invite link page forgets its record (0216).
+        `remove ${StorageKeys.joinIntent}`,
         'randomBytes 32',
         `write ${GOOGLE_VERIFIER_KEY}`,
         'mint',
@@ -194,6 +204,30 @@ describe('GoogleSignIn', () => {
       expect(facade.assignDocument).toHaveBeenCalledTimes(1);
       // The native routes are never asked on the web (velista 0177).
       expect(api.mintGoogleNonce).not.toHaveBeenCalled();
+    });
+
+    it('forgets a join record when the start is not on the invite link page (velista 0216)', async () => {
+      const { google, session } = setup(async () => 'state-1');
+      session.set(
+        StorageKeys.joinIntent,
+        JSON.stringify({ token: 'tok_9f3a2c', at: Date.now() })
+      );
+
+      await google.start({ acceptedTermsVersion: null });
+
+      expect(session.has(StorageKeys.joinIntent)).toBe(false);
+    });
+
+    it('keeps the join record the invite link page just wrote', async () => {
+      const { google, session } = setup(async () => 'state-1');
+      session.set(
+        StorageKeys.joinIntent,
+        JSON.stringify({ token: 'tok_9f3a2c', at: Date.now() })
+      );
+
+      await google.start({ acceptedTermsVersion: null, fromJoinLink: true });
+
+      expect(session.has(StorageKeys.joinIntent)).toBe(true);
     });
 
     it('removes the verifier and rejects when the mint fails', async () => {
@@ -250,7 +284,69 @@ describe('GoogleSignIn', () => {
       // No verifier, no state, no document leaving: the redirect flow is not run.
       expect(api.mintGoogleState).not.toHaveBeenCalled();
       expect(facade.assignDocument).not.toHaveBeenCalled();
-      expect(calls).toEqual([]);
+      expect(calls).toEqual([`remove ${StorageKeys.joinIntent}`]);
+    });
+
+    it('waits for the profile, after the pair is stored, before it navigates', async () => {
+      // The setup guard decides from the profile it holds, so the read is over before
+      // the navigation, and the page's Google button stays busy meanwhile.
+      const { google, tokens, router, afterSignIn } = setup(undefined, {
+        credential: picker(),
+      });
+      afterSignIn.hold();
+
+      let outcome: string | undefined;
+      void google
+        .start({ acceptedTermsVersion: null })
+        .then((value) => (outcome = value));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(tokens.set).toHaveBeenCalledWith(PAIR);
+      expect(afterSignIn.log).toEqual(['settle']);
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+      expect(outcome).toBeUndefined();
+
+      afterSignIn.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(router.navigateByUrl).toHaveBeenCalledWith('/velista/en/home');
+      expect(outcome).toBe('leaving');
+    });
+
+    it('goes back to the invite link page a fresh join record names (velista 0216)', async () => {
+      // A press on Google on the page a link opens: the picker signs in and the app
+      // lands on that page, which then joins. The record is the page's to spend.
+      const { google, router, session } = setup(undefined, {
+        credential: picker(),
+      });
+      session.set(
+        StorageKeys.joinIntent,
+        JSON.stringify({ token: 'tok_9f3a2c', at: Date.now() })
+      );
+
+      await google.start({ acceptedTermsVersion: null, fromJoinLink: true });
+
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        '/velista/en/join/tok_9f3a2c'
+      );
+      expect(session.has(StorageKeys.joinIntent)).toBe(true);
+    });
+
+    it('forgets a join record when the start is not on the invite link page (velista 0216)', async () => {
+      // A press abandoned on the link page, then Google from the sign in page: the
+      // record is gone, so the sign in goes home and joins nothing.
+      const { google, router, session } = setup(undefined, {
+        credential: picker(),
+      });
+      session.set(
+        StorageKeys.joinIntent,
+        JSON.stringify({ token: 'tok_9f3a2c', at: Date.now() })
+      );
+
+      await google.start({ acceptedTermsVersion: null });
+
+      expect(session.has(StorageKeys.joinIntent)).toBe(false);
+      expect(router.navigateByUrl).toHaveBeenCalledWith('/velista/en/home');
     });
 
     it('turns the automatic sign in back on after a sign in somebody pressed', async () => {
@@ -349,6 +445,22 @@ describe('GoogleSignIn', () => {
           silent: true,
         });
         expect(tokens.set).toHaveBeenCalledWith(PAIR);
+        expect(router.navigateByUrl).toHaveBeenCalledWith('/velista/en/home');
+      });
+
+      it('reads the profile before it goes home, and leaves only from the front door', async () => {
+        const { google, router, afterSignIn } = setup(undefined, {
+          credential: picker(),
+        });
+        afterSignIn.hold();
+
+        const answer = google.trySilent();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(afterSignIn.log).toEqual(['settle']);
+        expect(router.navigateByUrl).not.toHaveBeenCalled();
+
+        afterSignIn.release();
+        await expect(answer).resolves.toBe(true);
         expect(router.navigateByUrl).toHaveBeenCalledWith('/velista/en/home');
       });
 

@@ -184,3 +184,112 @@ describe('DirectoryMemory, for the counts of a zone', () => {
     });
   });
 });
+
+/**
+ * The invite links half of the memory twin (admin plan 0076).
+ *
+ * It splits a zone's links the way the gateway does, so the panel of a zone
+ * draws in this mode what it draws against a server, and a revoke ends the
+ * link and takes its token away.
+ */
+describe('DirectoryMemory, for invite links', () => {
+  const ZONE = 'zone-links';
+
+  function link(
+    id: string,
+    state: 'WORKING' | 'EXPIRED' | 'REVOKED' | 'USED_UP',
+    createdAt: string,
+    used: boolean
+  ): ResourceRow {
+    return {
+      id,
+      zoneId: ZONE,
+      token: state === 'WORKING' ? `token-${id}` : null,
+      ttlSeconds: null,
+      expiresAt: null,
+      maxUses: null,
+      requiresApproval: false,
+      useCount: used ? 1 : 0,
+      joinedCount: used ? 1 : 0,
+      waitingCount: 0,
+      state,
+      endedAt: state === 'WORKING' ? null : '2026-12-01T10:00:00.000Z',
+      createdAt,
+      createdByUsername: 'rosa',
+      createdByMe: false,
+      people: used
+        ? [
+            {
+              username: 'marc',
+              outcome: 'JOINED',
+              joinedAt: '2026-11-30T10:00:00.000Z',
+            },
+          ]
+        : [],
+    };
+  }
+
+  function setUp() {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({});
+    const zones = TestBed.inject(ResourceMemoryGateways).for<ResourceRow>({
+      path: ADMIN_ZONES_PATH,
+      seed: [
+        {
+          id: ZONE,
+          name: 'Links',
+          inviteLinks: [
+            link('old-working', 'WORKING', '2026-11-01T10:00:00.000Z', false),
+            link('new-working', 'WORKING', '2026-12-02T10:00:00.000Z', true),
+            link('expired-used', 'EXPIRED', '2026-10-01T10:00:00.000Z', true),
+            link(
+              'revoked-unused',
+              'REVOKED',
+              '2026-11-20T10:00:00.000Z',
+              false
+            ),
+          ],
+        },
+      ],
+    });
+    // Seed the table before the directory asks for it without one.
+    void zones.list({});
+
+    return TestBed.inject(DirectoryMemory);
+  }
+
+  it('lists the working links newest first, then the ended ones somebody used', async () => {
+    const history = await setUp().zoneInviteLinks(ZONE);
+
+    expect(history.working.map((each) => each.id)).toEqual([
+      'new-working',
+      'old-working',
+    ]);
+    expect(history.ended.map((each) => each.id)).toEqual(['expired-used']);
+  });
+
+  it('ends a revoked link and takes its token away', async () => {
+    const directory = setUp();
+
+    await directory.revokeZoneInviteLink(ZONE, 'new-working');
+    const history = await directory.zoneInviteLinks(ZONE);
+
+    expect(history.working.map((each) => each.id)).toEqual(['old-working']);
+    expect(history.ended.map((each) => each.id)).toEqual([
+      'new-working',
+      'expired-used',
+    ]);
+    expect(history.ended[0]).toMatchObject({ state: 'REVOKED', token: null });
+    expect(history.ended[0].endedAt).not.toBeNull();
+  });
+
+  it('refuses a link that no longer works with the code the gateway answers', async () => {
+    const refused = setUp().revokeZoneInviteLink(ZONE, 'expired-used');
+
+    await expect(refused).rejects.toBeInstanceOf(GatewayError);
+    await expect(refused).rejects.toMatchObject({
+      code: 'invite_link_not_working',
+      status: 409,
+    });
+  });
+});

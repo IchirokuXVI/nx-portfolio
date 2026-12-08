@@ -201,8 +201,6 @@ describeIntegration(
       const zone = await zones.save(
         zones.create({
           name: 'Recent Shops',
-          joinCode:
-            `RSH${Date.now()}${Math.floor(Math.random() * 10000)}`.slice(0, 16),
           status: ZoneStatus.ACTIVE,
           ownerUserId: friend,
           config: {},

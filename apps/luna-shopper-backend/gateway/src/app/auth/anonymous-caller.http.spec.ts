@@ -157,7 +157,7 @@ const ROUTES: ReadonlyArray<{
   { path: '/v1/zones', body: { name: 'Home' }, serves: ZONE_PATTERNS.create },
   {
     path: '/v1/zones/join',
-    body: { joinCode: 'ABCD1234' },
+    body: { inviteToken: 'k3Y9xQ2mVb7nP4wR8tL1sD6fG0hJ5aZc' },
     serves: ZONE_PATTERNS.join,
   },
   {

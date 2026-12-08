@@ -2,8 +2,31 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>velista</title>
+    <title>Velista</title>
     <base href="/" />
+    <!--
+      The card a chat app draws for a link (plan 0217). A chat app reads this document
+      and runs no script, so the card is fixed text, in English, the default locale.
+      velista's nginx swaps the title and the description for those of an invitation
+      on a `/join/` address, and makes the picture an absolute address on the host that
+      served the request. The four strings live together in the `$card_*` maps of
+      apps/velista/src/nginx.conf; the two defaults here must equal theirs, which
+      velista-index-markup.spec.ts checks. The router sets the tab's title once the app
+      runs, so none of these tags reach the app.
+    -->
+    <meta
+      content="Shared shopping lists for the people you shop with."
+      name="description"
+    />
+    <meta content="Velista" property="og:title" />
+    <meta
+      content="Shared shopping lists for the people you shop with."
+      property="og:description"
+    />
+    <meta content="website" property="og:type" />
+    <meta content="Velista" property="og:site_name" />
+    <meta content="icons/icon-512.png" property="og:image" />
+    <meta content="summary" name="twitter:card" />
     <!--
       `interactive-widget=resizes-content` is what keeps a bottom sheet's primary
       button above the on-screen keyboard (plan 0008, section 7). Without it Chrome on

@@ -10,12 +10,14 @@ import {
   SessionStorage,
   SessionStore,
   type DirectoryServiceI,
+  type ZoneInviteLink,
 } from '@portfolio/luna-shopper-admin/data-access';
 import {
   adminRoutes,
   provideSections,
   type AdminSection,
 } from '@portfolio/luna-shopper-admin/feature-resource';
+import { ZONE_SEED } from './people-seed';
 import { SHOPPER_RESOURCES, shoppersRoutes } from './shoppers-routes';
 import { USERS } from './users';
 
@@ -83,10 +85,21 @@ export function recordingDirectory() {
     setUserRoles: async (id, roles) =>
       void calls.push(`roles:${id}:${roles.join(',')}`),
     deleteZone: async (id) => void calls.push(`deleteZone:${id}`),
-    regenerateJoinCode: async (id) => {
-      calls.push(`joinCode:${id}`);
-      return 'NEWC0DE1';
+    // The links of the zone as the seed writes them: the working ones and
+    // the ended ones somebody used. Reading them is not a call worth
+    // recording; revoking one is.
+    zoneInviteLinks: async (id) => {
+      const links = (
+        (ZONE_SEED.find((zone) => zone.id === id)?.['inviteLinks'] ??
+          []) as readonly ZoneInviteLink[]
+      ).filter((link) => link.state === 'WORKING' || link.people.length > 0);
+      return {
+        working: links.filter((link) => link.state === 'WORKING'),
+        ended: links.filter((link) => link.state !== 'WORKING'),
+      };
     },
+    revokeZoneInviteLink: async (zone, link) =>
+      void calls.push(`revokeLink:${zone}:${link}`),
     transferOwnership: async (zone, membership) =>
       void calls.push(`transfer:${zone}:${membership}`),
     kickMember: async (zone, membership) =>
