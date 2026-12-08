@@ -400,6 +400,65 @@ category or product group created locally. Edits to `ean`, `sku`, `imageUrl`
 and `productGroupId` are listed in the report and never sent, because no
 `expect` guards them.
 
+## Build the change file of the catalog audit
+
+Release task `0010-catalog-audit-import` (backend plan `0284`) imports the
+catalog audit of 2026-10-27 on each cluster from one change file. This mode
+builds that file. It reads files only, makes no request, and prints counts
+only:
+
+```sh
+RUN=.curation-runs/2026-10-27-prod-catalog-audit
+npx nx run luna-shopper/curation-cli:curate -- --build-audit-import \
+  --proposals $RUN/proposals.json \
+  --review $RUN/recheck-2026-12-04/review-decisions-2026-11-03.json \
+  --recheck $RUN/recheck-2026-12-04/recheck.json \
+  --owner $RUN/owner-decisions.json \
+  --items $RUN/recheck-2026-12-04/items-2026-12-04.json \
+  --out k8s/release-tasks/tasks/0010-catalog-audit-import/changes.jsonl
+```
+
+Each proposal lands in one group, checked in this order:
+
+1. A proposal the owner decisions file names: a merge, an exclusion, a hold,
+   or an amended `change`. The file overrides the review's flags.
+2. A review flag of `drop`, `wrong` or `leave`: excluded.
+3. `weight`: applied by release task 0006, never sent again.
+4. A recheck status of `ALREADY_APPLIED`: production holds it already.
+5. `broken` (one name for several rows), then `conflict` (two values for one
+   field): held.
+6. A verdict of `UNVERIFIED`: held.
+7. A `SPLIT`: a split, whose first variant keeps the original product. A
+   `DUPLICATE` the owner file does not name stops the build.
+8. A size per piece beside the pack count every row holds: the audit's own
+   report takes that size out when the proposal names the pack too, and this
+   mode takes it out when it does not. A proposal with nothing else is held.
+9. Every other proposal is an edit.
+
+An edit takes the rules of plan `0237` section 2: a name goes to the first
+row of a proposal only, a one half rename takes the other half from the row,
+`(none)` is no brand, a pack of 0 or 1 is no pack, a `LITER` becomes
+`MILLILITER` and a sized `KILOGRAM` becomes `GRAM`. A field whose `from`
+equals its `to` (a brand that differs in case or accent only) is dropped, and
+a product left with no field is not written. Two proposals that give one
+field of one product two values stop the build, and so do two products that
+would end with the same brand, Spanish name, size, unit and pack count. With
+`--items`, a product of the dump counts too.
+
+The owner decisions file is JSON:
+
+- `proposals`: by number, `{ "change": {...} }` to amend, `{ "hold": "why" }`
+  or `{ "exclude": "why" }`.
+- `merges`: `{ "proposals": [n], "itemId": "<merged>", "intoItemId":
+"<survivor>", "allowSecondArticle": true | false, "identities": {...} }`.
+- `splits`: by number, `{ "keep": <index> }`, when the first variant does not
+  keep the original.
+- `brands`: `{ "label": "...", "canonicalLabel": null | "..." }`, a label to
+  register or a spelling to link to its brand.
+
+The file and the decisions name products, so both stay out of git, except
+the change file itself, which the task directory commits.
+
 ## What a run directory holds
 
 - `decisions.jsonl`: a header line, then one line per decided row. This is the
