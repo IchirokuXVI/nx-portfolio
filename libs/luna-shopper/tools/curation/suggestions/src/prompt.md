@@ -90,6 +90,26 @@ format apart, and rule 1 merges anything they do not separate.
   "Polvos compactos Terracotta Original n03", brand `Guerlain`.
 - `Hacendado Ensaladilla Delicias del mar` is `nameEs` "Ensaladilla Delicias del mar".
 
+## A capacity stays in the name
+
+Rule 3 is about the size: what the product holds, which the price is paid for. Some
+products print a volume that is not what they hold but what they hold up to, or what they
+fit: a bin bag for a 30 L bin, a freezer bag of 4 litres, a food container of 1,1 L, a
+bucket of 13 L, a cup of 330 ml, a baby bottle of 150 ml. That volume is a **capacity**, not
+a size. It stays in the name, written as printed, and it never goes to `unitSize`. The size
+of such a product is what it holds as sold, usually a count of pieces: 40 bags is
+`unitSize` 40, `defaultUnit` `UNIT`.
+
+- `Bolsas de basura 30L Bosque Verde perfumadas` is `nameEs` "Bolsas de basura 30 L
+  perfumadas", brand `Bosque Verde`, and its size is the number of bags.
+- `Recipiente de plástico rectangular 1,1L Bosque Verde` is `nameEs` "Recipiente de
+  plástico rectangular 1,1 L".
+- Never replace a capacity with a word the chain did not print, such as "cubo mediano" for
+  30 L.
+
+Two products of one brand that differ only by capacity are two products, by rule 1: never
+`LINK` an entry onto a candidate whose name states another capacity.
+
 ## What you are given
 
 `entry` is the product as the chain published it.
@@ -213,7 +233,7 @@ list and you `LINK` onto it.
   appears on a `LINK`.
 - `item` is required on `CREATE` and describes the product to create. Leave it out
   otherwise.
-- `item.nameEs` is the Spanish name, with no brand and no size in it.
+- `item.nameEs` is the Spanish name, with no brand and no size in it. A capacity stays.
 - `item.nameEn` is the English name, with no brand and no size in it. `item.nameEn` is
   always written and is never null. A brand name, a range word and a foreign product name
   stay as printed in both languages: `Delicias del mar`, `Monochrome n30` and
