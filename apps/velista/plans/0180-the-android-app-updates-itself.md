@@ -415,6 +415,9 @@ Play for native changes.
   fresh manifest check and download (one attempt per document, the existing
   `StorageKeys.updateAttempt`), then the immediate update, then the dead end face.
 
+  **Amended by velista plan `0218` D8:** the app asks for the flexible update only for a
+  `needs-native` outcome. A newer version code on Play alone starts no dialog.
+
 - **D10. The version code.** The scheme stays `major * 1000000 + minor * 1000 + patch`.
   With OTA, the version code changes only when an AAB is uploaded, which this plan makes a
   native release (a `nativeApi` bump) or an owner's choice. The APK's `versionName` stays
@@ -742,6 +745,8 @@ manifest later without a schema change to anything else, by a `schema: 2`.
 - **Q6. The flexible prompt.** Play draws its own dialog. Plan `0013` adds no prompt of
   ours, and this keeps that. Recommendation: ask once per version code, as D9 says.
   **Decision:** once per version code, with the dialog of Play.
+  **Amended by velista plan `0218` D8:** the app asks for the flexible update only for a
+  `needs-native` outcome.
 - **Q7. The staging store link.** `storeUrlFor('app.velista.staging')` names a listing that
   does not exist, because only `app.velista` is on Play. The dead end face of a staging
   APK therefore links to nothing useful today. Recommendation: no change in this plan.
