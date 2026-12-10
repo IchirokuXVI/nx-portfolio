@@ -249,6 +249,61 @@ test('a creation the new slot refuses stops the resume and names the ref', async
   rmSync(dir, { recursive: true, force: true });
 });
 
+test('a resume after a power cut rebuilds the state and drops the decision it cut short', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'curation-run-files-'));
+  const header = {
+    header: true,
+    runId: 'r1',
+    mainUrl: 'http://main',
+    rehearsalUrl: 'http://old-slot',
+    model: 'claude-sonnet-5-5',
+    startedAt: '2026-12-09T16:40:16.238Z',
+    start: {
+      mainUser: 'auto-curator',
+      local: false,
+      total: 3,
+      supermarkets: [{ id: 's-deza' }],
+      chains: [{ supermarketId: 's-deza', name: 'Deza' }],
+    },
+  };
+  const created = {
+    entryId: 'e1',
+    decision: 'CREATE',
+    ref: 'ref-e1',
+    rehearsalItemId: 'old-1',
+    item: { nameEs: 'Leche', nameEn: 'Milk' },
+  };
+  // What the cut of 2026-12-09 left: a state of zero bytes, and here also the
+  // last decision only half written.
+  writeFileSync(
+    join(dir, 'decisions.jsonl'),
+    `${JSON.stringify(header)}\n${JSON.stringify(created)}\n{"entryId":"e2","dec`
+  );
+  writeFileSync(join(dir, 'state.json'), '\0'.repeat(454));
+
+  const answer = await replayCreations({
+    implementation: 'suggestions',
+    runDir: dir,
+    rehearsalUrl: 'http://localhost:43500',
+    makeSession: fakeRehearsal().makeSession,
+  });
+
+  assert.deepEqual(answer, { created: 1, decided: 1 });
+  const { state, records } = loadSuggestionsRun(dir);
+  assert.equal(state.rehearsalUrl, 'http://localhost:43500');
+  assert.equal(state.mainUser, 'auto-curator');
+  assert.deepEqual(state.chains, [
+    { supermarketId: 's-deza', name: 'Deza', cursor: null, exhausted: false },
+  ]);
+  assert.deepEqual(state.decidedIds, ['e1']);
+  assert.deepEqual(state.createdRefs, { 'ref-e1': 'new-1' });
+  assert.deepEqual(
+    records.map((record) => record.entryId),
+    ['e1']
+  );
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test('the run file round trips, and is found beside a decisions file', () => {
   const dir = runDir();
   assert.equal(readRunFile(dir), null);
