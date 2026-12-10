@@ -15,6 +15,11 @@ on:
 permissions:
   contents: read
   packages: write
+  # The android job of release-unit.yml asks for it, to trade the job's OIDC token
+  # for a short lived Google token (velista plan 0218 D7). A called workflow's job
+  # cannot ask for more than its caller grants, and GitHub checks that before any
+  # job runs, also for a job whose `if` is false.
+  id-token: write
 
 jobs:
   release:
