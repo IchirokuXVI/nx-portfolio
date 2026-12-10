@@ -1,3 +1,5 @@
+> **PR:** [#1197](https://github.com/IchirokuXVI/nx-portfolio/pull/1197)
+
 # 0218: every release publishes its Android build to Google Play
 
 > Asked for by the owner on 2026-12-10: "uploading a new version with each velista
