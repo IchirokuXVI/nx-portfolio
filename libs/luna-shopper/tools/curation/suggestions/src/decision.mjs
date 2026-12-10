@@ -13,6 +13,7 @@ import {
   canonicalBrand,
   carriesBrand,
   carriesGlitch,
+  carriesOnlyVolume,
   carriesSize,
   chainName,
   chainNamesById,
@@ -618,7 +619,14 @@ export function validateDecision({
           )
         );
       }
-      if (carriesSize(name)) {
+      // A volume in the name of a product that is not sold by volume is a
+      // capacity, and the owner ruled it stays (prompt, "A capacity stays in
+      // the name"). A drink sized in a volume unit that repeats its size is
+      // still caught, whichever volume unit it was given.
+      const capacity =
+        !/LITER$/.test(String(item.defaultUnit ?? '')) &&
+        carriesOnlyVolume(name);
+      if (carriesSize(name) && !capacity) {
         issues.push(
           issue(
             'NAME_CARRIES_SIZE',

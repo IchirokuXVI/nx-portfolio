@@ -76,6 +76,34 @@ export function carriesSize(name) {
   return SIZE_PATTERN.test(String(name ?? ''));
 }
 
+const VOLUME_UNITS = new Set([
+  'ml',
+  'cl',
+  'dl',
+  'l',
+  'lt',
+  'ltr',
+  'litro',
+  'litros',
+  'cc',
+]);
+
+/**
+ * True when every size the name states is a volume (owner ruling,
+ * 2026-12-09).
+ *
+ * A bin bag for a 30 L bin, a 1,1 L container or a 330 ml cup prints what the
+ * product fits, not what it holds, and that capacity stays in the name as
+ * printed. A name that also states a weight or a count is still a size.
+ */
+export function carriesOnlyVolume(name) {
+  const pattern = new RegExp(SIZE_PATTERN.source, 'gi');
+  const units = [...String(name ?? '').matchAll(pattern)].map((match) =>
+    match[0].replace(/^\D*[\d.,]+\s*/, '').toLowerCase()
+  );
+  return units.length > 0 && units.every((unit) => VOLUME_UNITS.has(unit));
+}
+
 /**
  * A name whose last word is `pack` (backend plan 0184).
  *
