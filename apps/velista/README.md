@@ -146,9 +146,12 @@ release later.
 
 **When a change needs an AAB.** After a `--bump`, build and upload a new AAB before or
 with the release that deploys a bundle needing it. Until Play delivers it, phones keep
-their bundle and Play offers a flexible update once per version code. Every other
-release reaches phones over the air. A new AAB from Play drops every downloaded bundle
-and boots its own.
+their bundle and Play offers a flexible update once per version code. The app asks for
+that update only when the manifest names a bundle that needs a newer `nativeApi` than
+the APK has. A newer version code on Play alone starts no dialog (plan `0218` D8).
+Every other release reaches phones over the air, and Play's own automatic update
+replaces the APK later. A new AAB from Play drops every downloaded bundle and boots its
+own.
 
 **The key ceremony.** One key pair for each flavor, so a leaked staging key cannot sign
 a production bundle. The owner makes each pair:
