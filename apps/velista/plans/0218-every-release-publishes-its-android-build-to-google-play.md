@@ -112,7 +112,8 @@ Out of scope, and not to be built here:
   `native-api.json`, and this plan needs none.
 - `stage-unit.yml`, `redeploy.yml` and the staging flavor (D10).
 - The store listing, screenshots, the content declarations and the tester lists.
-- A rollout percentage on the production track (Q2).
+- A staged rollout on the production track. Q2 decided full rollout.
+- Release notes on Play. Q3 decided none.
 
 ### Constraints
 
@@ -139,9 +140,8 @@ Out of scope, and not to be built here:
 - `node tools/deploy/units.mjs check` passes.
 - A local run of the build command of the job, with a throwaway keystore, writes the
   AAB. State the wall time in "What the build decided".
-- The first Release after the owner's setup, with `PLAY_PUBLISH` unset: the `android`
-  job builds, proves the bundle id, runs `play-publish.mjs --check` and stays green.
-  Section 4 has the rows that only a real Release proves.
+- The first Release after the owner's setup publishes. Section 4 has the rows that
+  only a real Release proves.
 
 ## 1. Problem
 
@@ -209,9 +209,9 @@ opposite of what plan `0180` is for.
   internal track, which Play does not review, and the closed track that today's testers
   install from. Verify the API name of the closed track with one `tracks.list` call in
   `--check` and state it in "What the build decided". When production access is
-  granted, the owner adds `production` to that line (Q2). One edit sets all the tracks,
+  granted, the owner adds `production` to that line, at full rollout (the owner, Q2). One edit sets all the tracks,
   so the version code is uploaded one time.
-- **D7. Google sign in with no stored key.** The job gets a short lived access token
+- **D7. Google sign in with no stored key (the owner, Q1).** The job gets a short lived access token
   through Workload Identity Federation: `google-github-actions/auth`, pinned by SHA,
   with `token_format: access_token` and the scope
   `https://www.googleapis.com/auth/androidpublisher`. The job has
@@ -221,7 +221,7 @@ opposite of what plan `0180` is for.
   The provider name and the service account email are variables of the environment
   (`PLAY_WORKLOAD_IDENTITY_PROVIDER`, `PLAY_SERVICE_ACCOUNT`), not secrets: they are
   identifiers, and they open nothing without a token of that subject. When velista
-  moves to its own repository, the subject changes with it. Q1 has the alternative.
+  moves to its own repository, the subject changes with it.
 - **D8. The app asks for a flexible Play update only when a bundle needs a newer
   native layer.** `_check` calls `_askFlexibleOnce()` only when `_checkManifest`
   answered `needs-native`. The record of one prompt for each version code stays, and so
@@ -230,15 +230,17 @@ opposite of what plan `0180` is for.
   change, an installed app already has the new web bundle over the air, and Play's own
   automatic update replaces the APK later with no dialog. This amends D9 and Q6 of
   plan `0180`, where a newer code on Play alone was enough to ask.
-- **D9. A variable turns publishing on, and the owner sets it one release after this
-  plan ships.** The first step of the job reads `vars.PLAY_PUBLISH`. Unless it is
-  `true`, the job builds, proves the bundle id, runs `play-publish.mjs --check` when
-  the credential variables exist, writes one summary line, and stays green. The reason
-  for the delay is D8: its change reaches phones over the air with the Release that
-  carries this plan. A phone that still runs the older bundle would show the dialog for
-  the first automatic upload. Set the variable on the environment `velista-production`
-  only, never on the repository: `vars.PLAY_PUBLISH` resolves a repository variable
-  too. The same variable is the off switch.
+- **D9. A variable turns publishing on, and the owner sets it before the first
+  Release.** The first step of the job reads `vars.PLAY_PUBLISH`. Unless it is `true`,
+  the job builds, proves the bundle id, runs `play-publish.mjs --check` when the
+  credential variables exist, writes one summary line, and stays green. The variable is
+  the off switch, and it lets the pull request merge before the owner's setup of
+  section 5 is complete. Set it on the environment `velista-production` only, never on
+  the repository: `vars.PLAY_PUBLISH` resolves a repository variable too. Publishing
+  does not wait for the change of D8 to reach phones (the owner, Q4). A phone that
+  still runs an older bundle when the first automatic upload reaches Play shows the
+  flexible dialog one time. Only testers have the app today. After that bundle applied,
+  a dialog appears only for a `needs-native` outcome.
 - **D10. Only a Release publishes.** Staging has no Play app. A redeploy of an older
   version publishes nothing: Play cannot go back to a lower version code, and the app
   follows the cluster down over the air.
@@ -316,12 +318,12 @@ Only a real Release can prove the publishing path. The rows, in the order they h
 | Row | When | Proof |
 | --- | --- | --- |
 | 1 | The pull request | The specs of targets 1 and 2, `units.mjs check`, and a local AAB build with a throwaway keystore. |
-| 2 | The first Release with this plan, `PLAY_PUBLISH` unset | `android` is green. The summary says built and not published. `--check` listed the tracks. The artifact holds the AAB. |
-| 3 | The same Release, on a phone | An installed app takes the bundle over the air. Play shows no dialog. |
-| 4 | The next Release, `PLAY_PUBLISH=true` | The summary says published. The Play Console shows the version code on each track of `PLAY_TRACKS`. |
-| 5 | The same Release | "Re-run failed jobs" is not available on a green job, so run the job again with "Re-run all jobs" only if the owner agrees to a second deploy. If not, the second run case stays proven by the spec alone. Say which in the pull request. |
-| 6 | The same Release, on a phone with the app installed | No Play dialog. The web bundle arrived over the air before Play offered the APK. |
-| 7 | The same Release, a fresh install from the track | The app opens on the current version and requests no bundle zip (the manifest names the built-in bundle). Play can take up to an hour to hand out a new build. |
+| 2 | A Release before the owner's setup is complete, if one happens | `android` is green. The summary says built and not published. The artifact holds the AAB. |
+| 3 | The first Release with `PLAY_PUBLISH=true` | The summary says published. The Play Console shows the version code on each track of `PLAY_TRACKS`. |
+| 4 | The same Release, on a phone with the app installed | The web bundle arrives over the air. A phone that had not applied it when Play offered the APK shows the flexible dialog one time (D9). |
+| 5 | The same Release, a fresh install from the track | The app opens on the current version and requests no bundle zip (the manifest names the built-in bundle). Play can take up to an hour to hand out a new build. |
+| 6 | The Release after it, with no native change | Published. No phone shows a Play dialog. |
+| 7 | A second run of a published version | "Re-run failed jobs" is not available on a green job, and "Re-run all jobs" deploys again. Run it only if the owner agrees. If not, the spec alone proves the second run. Say which in the pull request. |
 
 Rows 2 to 7 need the owner. Write the result of each one into "What the build decided".
 
@@ -337,8 +339,8 @@ documentation, and correct this section if a flag changed.
    condition is `assertion.sub == 'repo:IchirokuXVI/nx-portfolio:environment:velista-production'`.
    Give that subject the role `roles/iam.workloadIdentityUser` on the service account.
 2. **Play Console.** Under "Users and permissions", invite the email of the service
-   account. Give it the release permissions for the app Velista only (testing tracks,
-   and production when Q2 is decided). A new API user can need a day before Play
+   account. Give it the release permissions for the app Velista only (the testing
+   tracks and production). A new API user can need a day before Play
    accepts its calls.
 3. **GitHub, environment `velista-production`.** The variables
    `PLAY_WORKLOAD_IDENTITY_PROVIDER` and `PLAY_SERVICE_ACCOUNT`. The four secrets of
@@ -353,7 +355,7 @@ documentation, and correct this section if a flag changed.
 
    The last three commands prompt for the value, so no password enters the shell
    history.
-4. **One release later**, `gh variable set PLAY_PUBLISH --env velista-production --body true` (D9).
+4. **When steps 1 to 3 are done**, `gh variable set PLAY_PUBLISH --env velista-production --body true` (D9).
 
 ## 6. Failure cases
 
@@ -369,26 +371,20 @@ documentation, and correct this section if a flag changed.
 | A version with a suffix | The job refuses it before the build, with the rule of D2. | D2 |
 | The closed track's review rejects a build | The build stays on the internal track. Later releases replace it on the closed track. | D6 |
 
-## 7. Questions for the owner
+## 7. Questions for the owner, all decided on 2026-12-10
 
 - **Q1. Workload Identity Federation, or a service account key in a secret?**
-  Recommended: federation (D7). No long lived key exists, and only a `velista-v*` tag
-  can get a token. The cost is step 1 of section 5, about six commands one time. A JSON
-  key in `velista-production` is simpler to set up, and it is valid until someone
-  deletes it.
-- **Q2. Which tracks, and what happens on production?** Recommended now: `internal`
-  and the closed track (D6). When production access is granted, add `production` at
-  full rollout: a release reached the cluster and passed its gates before this job
-  runs, and the web bundle of a bad release is corrected over the air. The alternative
-  is a manual promotion in the console for each release, which brings back the gap this
-  plan closes for people who install from the store.
-- **Q3. Release notes on Play?** Recommended: none. Play accepts a release with no
-  notes, and the notes of a GitHub Release are written for developers. A fixed line in
-  Spanish is the cheap alternative.
-- **Q4. The delay of D9.** Recommended: keep it. Without it, each phone that has not
-  yet taken the bundle of this plan shows one Play dialog for the first automatic
-  upload. If one dialog is acceptable, the owner sets `PLAY_PUBLISH` before the first
-  Release.
+  Decided: federation (D7). No long lived key exists, and only a `velista-v*` tag can
+  get a token. The cost is step 1 of section 5, one time.
+- **Q2. Which tracks, and what happens on production?** Decided: `internal` and the
+  closed track now (D6). When production access is granted, the owner adds `production`
+  at full rollout. A release reached the cluster and passed its gates before this job
+  runs, and the web bundle of a bad release is corrected over the air.
+- **Q3. Release notes on Play?** Decided: none.
+- **Q4. Does publishing wait one release, so that D8 reaches phones first?** Decided:
+  no. The dialog can show one time on a phone that has not taken the bundle of this
+  plan, and only testers have the app. Publishing starts with the first Release after
+  the owner's setup (D9).
 
 ## What the build decided
 
