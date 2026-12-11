@@ -441,6 +441,41 @@ describe('BundleUpdates and the native AppUpdates', () => {
       expect(store.state.calls).toEqual(['flexible', 'flexible']);
     });
 
+    it('starts no Play dialog for a newer code on Play when the bundle fits', async () => {
+      // Velista `0218` D8: the bundle comes over the air, and Play replaces the APK
+      // later with no dialog.
+      store.state.info = playOffers(20000);
+      const bundles = TestBed.inject(BundleUpdates);
+
+      await expect(bundles.check()).resolves.toBe('ready');
+      jest.advanceTimersByTime(OTA_CHECK_INTERVAL_MS);
+      await expect(bundles.check()).resolves.toBe('ready');
+
+      expect(store.state.calls).toEqual([]);
+      expect(local.has(StorageKeys.flexibleUpdateAsked)).toBe(false);
+    });
+
+    it('starts no Play dialog when no manifest answers', async () => {
+      live.state.manifest = null;
+      store.state.info = playOffers(20000);
+
+      await expect(TestBed.inject(BundleUpdates).check()).resolves.toBe('none');
+
+      expect(store.state.calls).toEqual([]);
+    });
+
+    it('starts no Play dialog for a forced check, even when the bundle needs native', async () => {
+      live.state.manifest = JSON.stringify(manifest({ nativeApi: 2 }));
+      store.state.info = playOffers(20000);
+
+      await expect(
+        TestBed.inject(BundleUpdates).check({ force: true })
+      ).resolves.toBe('needs-native');
+
+      expect(store.state.calls).toEqual([]);
+      expect(local.has(StorageKeys.flexibleUpdateAsked)).toBe(false);
+    });
+
     it('never asks for the immediate update while the server serves this build', async () => {
       live.state.manifest = JSON.stringify(manifest({ nativeApi: 2 }));
       store.state.info = playOffers(20000);
@@ -608,9 +643,13 @@ describe('BundleUpdates and the native AppUpdates', () => {
     });
 
     it('completes a downloaded flexible update at the idle navigation moment', async () => {
+      // A download that an earlier prompt started still installs, although this
+      // check asks for no dialog (velista `0218` D8).
       live.state.manifest = null;
+      store.state.info = playOffers(20000);
       navigate(1);
       await flush();
+      expect(store.state.calls).not.toContain('flexible');
 
       store.flexibleReady.set(true);
       const release = blocker.block();
@@ -620,7 +659,7 @@ describe('BundleUpdates and the native AppUpdates', () => {
 
       release();
       await flush();
-      expect(store.state.calls).toContain('complete');
+      expect(store.state.calls).toEqual(['complete']);
     });
 
     it('tells a page no route matched that a waiting bundle is newer', async () => {

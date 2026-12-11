@@ -15,7 +15,11 @@
 //   - a unit has no project
 //   - a unit.env line is neither a comment nor NAME="value"
 //   - a required key is absent, or empty where it must not be (only SECRETS may be empty)
-//   - OTA_PROJECTS, which is optional, names a project that is not in the unit
+//   - OTA_PROJECTS or PLAY_PROJECTS, both optional, names a project that is
+//     not in the unit
+//   - PLAY_PROJECTS names a project, and PLAY_PACKAGE or PLAY_TRACKS is absent or
+//     empty, or PLAY_PROJECTS or PLAY_PACKAGE names more than one (a unit has one
+//     Play app)
 //   - UNIT differs from the directory name, or RELEASE_TASKS is neither true nor false
 //   - a GATES entry names no directory under k8s/e2e
 //   - two TAG_PREFIX values are equal, or one starts with the other
@@ -79,9 +83,20 @@ export const REQUIRED_KEYS = [
 /**
  * Keys a unit.env may leave out. OTA_PROJECTS names the projects whose OTA files the
  * pipelines write and sign before the image build (velista plan 0180, target 6); a
- * unit without it, such as the portfolio, writes none.
+ * unit without it, such as the portfolio, writes none. PLAY_PROJECTS names the
+ * project whose Android App Bundle a Release publishes to Google Play, PLAY_PACKAGE
+ * the one Play app and PLAY_TRACKS its tracks (velista plan 0218); a unit that lists
+ * no PLAY_PROJECTS runs no Android job and needs neither of the other two.
  */
-export const OPTIONAL_KEYS = ['OTA_PROJECTS'];
+export const OPTIONAL_KEYS = [
+  'OTA_PROJECTS',
+  'PLAY_PROJECTS',
+  'PLAY_PACKAGE',
+  'PLAY_TRACKS',
+];
+
+/** The keys a unit that sets PLAY_PROJECTS must also set, not empty. */
+export const PLAY_KEYS = ['PLAY_PACKAGE', 'PLAY_TRACKS'];
 
 /** The fields of k8s/e2e/<gate>/gate.env. Only BROWSERS may not be empty. */
 export const GATE_KEYS = ['HOSTS', 'TRIGGERS', 'BROWSERS', 'IMAGES'];
@@ -268,15 +283,39 @@ export function checkUnits(root) {
         say(`${key} is empty`);
       }
     }
-    for (const project of words(fields.OTA_PROJECTS)) {
-      if (
-        !projects.some(
-          (candidate) =>
-            candidate.name === project && candidate.units.includes(unit.name)
-        )
-      ) {
+    for (const key of ['OTA_PROJECTS', 'PLAY_PROJECTS']) {
+      for (const project of words(fields[key])) {
+        if (
+          !projects.some(
+            (candidate) =>
+              candidate.name === project && candidate.units.includes(unit.name)
+          )
+        ) {
+          say(
+            `${key} names ${project}, and no project of the unit has that name`
+          );
+        }
+      }
+    }
+    // The Android job of release-unit.yml runs for a unit that lists PLAY_PROJECTS,
+    // and it publishes to one package on the tracks named here (velista plan 0218).
+    if (words(fields.PLAY_PROJECTS).length > 0) {
+      for (const key of PLAY_KEYS) {
+        if (words(fields[key]).length === 0) {
+          say(
+            `PLAY_PROJECTS is "${fields.PLAY_PROJECTS}", and ${key} is ${fields[key] === undefined ? 'absent' : 'empty'}`
+          );
+        }
+      }
+      // One AAB per version code per package, so one project feeds the one app.
+      if (words(fields.PLAY_PROJECTS).length > 1) {
         say(
-          `OTA_PROJECTS names ${project}, and no project of the unit has that name`
+          `PLAY_PROJECTS is "${fields.PLAY_PROJECTS}", and a unit has one Play app, so it names one project`
+        );
+      }
+      if (words(fields.PLAY_PACKAGE).length > 1) {
+        say(
+          `PLAY_PACKAGE is "${fields.PLAY_PACKAGE}", and it must name one Play app`
         );
       }
     }

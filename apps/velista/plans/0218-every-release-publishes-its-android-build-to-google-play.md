@@ -1,3 +1,5 @@
+> **PR:** [#1197](https://github.com/IchirokuXVI/nx-portfolio/pull/1197)
+
 # 0218: every release publishes its Android build to Google Play
 
 > Asked for by the owner on 2026-12-10: "uploading a new version with each velista
@@ -88,12 +90,14 @@ Every statement below was read in the checkout (`dev` at `9ed33fd64`) on 2026-12
 1. `BundleUpdates` starts the flexible Play dialog only when a check answers
    `needs-native`. A newer version code on Play alone starts nothing (D8).
 2. `apps/velista/scripts/play-publish.mjs` exists, with no new dependency. It derives
-   the version code from a version (D2), and it publishes one AAB to a list of tracks
+   the version code from a version and refuses any version that is not `X.Y.Z` of
+   digits (D2), and it publishes one AAB to a list of tracks
    through the Google Play Developer Publishing API, in a way that a second run of the
    same version repeats safely (D5). `play-publish.node-test.mjs` covers it.
 3. `k8s/units/velista/unit.env` names `PLAY_PROJECTS="velista"`,
    `PLAY_PACKAGE="app.velista"` and `PLAY_TRACKS` (D6). The portfolio's `unit.env` names
-   none, and its release runs no Android job.
+   none, and its release runs no Android job. `units.mjs check` holds `PLAY_PROJECTS` to
+   one project and requires `PLAY_PACKAGE` and `PLAY_TRACKS` beside it.
 4. `release-unit.yml` has a job `android` that needs `setup` and `deploy` (D1). It
    checks out the tag, builds the AAB on the runner, proves that the cluster serves the
    same bundle id (D3), and runs `play-publish.mjs`. It publishes only where the
@@ -172,33 +176,54 @@ opposite of what plan `0180` is for.
   the state of today.
 - **D2. The version code comes from the version, in one function.**
   `major * 1000000 + minor * 1000 + patch`. The function refuses a version with a
-  suffix (`0.21.0-rc.1`), a minor or a patch above 999, and a result above 2100000000,
+  suffix (`0.21.0-rc.1`), a leading `v`, anything that is not exactly `X.Y.Z` of
+  digits, a minor or a patch above 999, a result of 0, and a result above 2100000000,
   which is Play's limit. The job passes the result as `VELISTA_ANDROID_VERSION_CODE`.
-  The README names the same function for a build by hand.
+  The README names the same function for a build by hand. `setup` accepts a suffixed
+  version, so such a Release deploys, and then `android` goes red at the version code
+  step, before the build.
 - **D3. The job proves that Play and the cluster agree before it publishes.** After the
   build it reads `https://<the unit's app host>/ota/android/manifest.json` and compares
   the bundle id in it with `<version>+<first 12 characters of HEAD>`. A difference
   fails the job before any call to Play. The tag commit, the version and
   `BUILD_ENV_PRODUCTION` are the same in both builds, so the ids are equal by
   construction. The check is for the day one of the three drifts. The host comes from
-  `VELISTA_APP_URL` in `BUILD_ENV_PRODUCTION` of `unit.env`.
+  `VELISTA_APP_URL` in `BUILD_ENV_PRODUCTION` of `unit.env`. The manifest field is
+  `bundle`. A pod of the previous release can still answer just after the deploy, so
+  the job reads the manifest up to 6 times, 10 seconds apart.
 - **D4. The build runs on the runner, with the toolchain stated in the workflow.**
   `actions/setup-java` with Temurin 21, and the runner's own Android SDK
-  (`ANDROID_HOME`). The job installs `platforms;android-36` and the build tools with
-  `sdkmanager` when the runner image lacks them. `./.github/actions/workspace` restores
-  `node_modules` as in the `build` job. The job exports the pairs of
-  `BUILD_ENV_PRODUCTION`, although the script's own production hosts are the same
-  today: `unit.env` is the authority, and the script lets an exported host win. No
-  Gradle cache is restored: a release build that runs a few times each month gains
-  little, and a cache is one more input to a signed artifact.
+  (`ANDROID_HOME`). Java 21 is required, not optional: `ubuntu-latest` is Ubuntu 26.04
+  since November 2026, and its default Java is 25. The runner image has platform
+  `android-36` and build tools 35.0.0 (the default of AGP 8.13.2), so the SDK step
+  installs nothing today. It installs either one only when the image lacks it, with
+  `sdkmanager`. `./.github/actions/workspace` restores `node_modules` as in the `build`
+  job. The job exports the pairs of `BUILD_ENV_PRODUCTION`, although the script's own
+  production hosts are the same today: `unit.env` is the authority. An exported host
+  (any of `VELISTA_APP_URL`, `LUNA_GATEWAY_URL`, `LUNA_REALTIME_URL`) also turns OTA off
+  in `build-android.mjs`, which reads it as a build for a slot, and `--bundle` does not
+  refuse that. The job therefore sets `VELISTA_OTA_URL` to
+  `<VELISTA_APP_URL>/ota/android/` beside the pairs. No Gradle cache is restored: a
+  release build that runs a few times each month gains little, and a cache is one more
+  input to a signed artifact.
 - **D5. The upload is our own script, and a second run is safe.** `play-publish.mjs`
-  takes an access token from the environment and makes these calls: insert an edit,
-  list the bundles of the edit, upload the AAB when its version code is not in the
-  list, set each track of `PLAY_TRACKS` to one release (`versionCodes: [<code>]`,
-  `status: completed`, `name: <version>`), commit the edit. A run that finds the code
-  on Play and on every track deletes its edit and reports that nothing was left to do.
-  `--check` makes only the reading calls and deletes the edit, so it proves the
-  credential and the package name and changes nothing.
+  takes an access token from the environment and makes these calls, in order:
+  `edits.insert`; `edits.bundles.list` and `edits.tracks.list`;
+  `edits.bundles.upload`, only when the code is not known; `edits.tracks.update` for
+  each track of `PLAY_TRACKS` that has no `completed` release holding the code (one
+  release: `versionCodes: [<code>]`, `status: completed`, `name: <version>`);
+  `edits.commit` with no query parameter. The code is known when the bundle list or any
+  release of any track holds it. The bundle list alone is not proof: the reference says
+  it holds "all current" bundles and does not define current. A release names its
+  `versionCodes` as strings, and a bundle names its `versionCode` as a number. A run
+  that finds the code on every track deletes its edit (`edits.delete`) and reports
+  that nothing was left to do, and so does a failed call before it fails the run. The
+  upload is a simple media upload (`uploadType=media`, `application/octet-stream`)
+  with a 10 minute timeout; the AAB is about 7 MB. The script retries nothing: a rerun
+  of the job is the retry. `--check` makes only the reading calls, deletes the edit and
+  reports each name of `PLAY_TRACKS` that Play does not list, with Play's own names, so
+  it proves the credential, the package name and the track names and changes nothing.
+  A publish fails on such a name before any upload.
   - Rejected: `r0adkll/upload-google-play`. A third party action would hold the
     credential, and it answers a version code that Play already has with an error, so a
     rerun of the job is red.
@@ -207,21 +232,38 @@ opposite of what plan `0180` is for.
     which moves the native fingerprint, and it puts the credential inside Gradle.
 - **D6. The tracks are a line of `unit.env`.** `PLAY_TRACKS="internal alpha"`: the
   internal track, which Play does not review, and the closed track that today's testers
-  install from. Verify the API name of the closed track with one `tracks.list` call in
-  `--check` and state it in "What the build decided". When production access is
+  install from. These names are not verified. Google's tracks guide names the internal
+  testing track `qa` today and names `alpha` only in examples; older tools say
+  `internal`; a custom closed track has its own name. The script therefore trusts no
+  name: the first check run of the job (`PLAY_PUBLISH` unset, the sign in configured)
+  prints Play's names in the summary, and the owner corrects the line in `unit.env`
+  before setting `PLAY_PUBLISH` if a name differs. When production access is
   granted, the owner adds `production` to that line, at full rollout (the owner, Q2). One edit sets all the tracks,
-  so the version code is uploaded one time.
+  so the version code is uploaded one time. `PLAY_PROJECTS` names exactly one project,
+  and `units.mjs check` enforces it, with `PLAY_PACKAGE` and `PLAY_TRACKS` required
+  beside it.
 - **D7. Google sign in with no stored key (the owner, Q1).** The job gets a short lived access token
-  through Workload Identity Federation: `google-github-actions/auth`, pinned by SHA,
-  with `token_format: access_token` and the scope
-  `https://www.googleapis.com/auth/androidpublisher`. The job has
-  `permissions: id-token: write`. The identity provider accepts one subject only,
+  through Workload Identity Federation: `google-github-actions/auth` v3.0.0, pinned by
+  SHA, with `token_format: access_token`, the scope
+  `https://www.googleapis.com/auth/androidpublisher`, `access_token_lifetime: 1800s`,
+  `create_credentials_file: false` and `export_environment_variables: false` (by
+  default the action writes a credentials file into the workspace). The service account
+  needs only `roles/iam.workloadIdentityUser` for the subject below. The job has
+  `permissions: id-token: write`. Both callers of `release-unit.yml`,
+  `release-velista.yml` and `release-portfolio.yml`, grant `id-token: write` too,
+  because GitHub checks a called job's permissions before any job runs, also for a job
+  whose `if` is false. No identity provider accepts the portfolio's subject. The
+  identity provider accepts one subject only,
   `repo:IchirokuXVI/nx-portfolio:environment:velista-production`. That environment
   allows the tags `velista-v*` only, so no branch and no pull request can get a token.
   The provider name and the service account email are variables of the environment
   (`PLAY_WORKLOAD_IDENTITY_PROVIDER`, `PLAY_SERVICE_ACCOUNT`), not secrets: they are
-  identifiers, and they open nothing without a token of that subject. When velista
-  moves to its own repository, the subject changes with it.
+  identifiers, and they open nothing without a token of that subject. GitHub has an
+  immutable subject format (`repo:OWNER@ID/REPO@ID:...`) for repositories created,
+  renamed or transferred after 2026-07-15. This repository uses the classic form today
+  (`use_immutable_subject: false`). A rename, a transfer or the move of velista to its
+  own repository changes the subject, so the provider condition and the binding must be
+  made again then.
 - **D8. The app asks for a flexible Play update only when a bundle needs a newer
   native layer.** `_check` calls `_askFlexibleOnce()` only when `_checkManifest`
   answered `needs-native`. The record of one prompt for each version code stays, and so
@@ -231,9 +273,14 @@ opposite of what plan `0180` is for.
   automatic update replaces the APK later with no dialog. This amends D9 and Q6 of
   plan `0180`, where a newer code on Play alone was enough to ask.
 - **D9. A variable turns publishing on, and the owner sets it before the first
-  Release.** The first step of the job reads `vars.PLAY_PUBLISH`. Unless it is `true`,
-  the job builds, proves the bundle id, runs `play-publish.mjs --check` when the
-  credential variables exist, writes one summary line, and stays green. The variable is
+  Release.** The fourth step of the job, after the checkout, Node and the workspace,
+  reads `vars.PLAY_PUBLISH`. Unless it is exactly `true`, the job builds and proves the
+  bundle id (a failed build or a failed proof is still red). It signs in and runs
+  `play-publish.mjs --check` when both `PLAY_*` variables and `PLAY_PACKAGE` and
+  `PLAY_TRACKS` exist; a refused sign in or a failed check stays green, and the summary
+  says so. It writes one summary line and stays green. With a keystore secret absent, a
+  throwaway key made in the job signs the build, so the toolchain is proven before the
+  owner's setup; that AAB is not kept and not published. The variable is
   the off switch, and it lets the pull request merge before the owner's setup of
   section 5 is complete. Set it on the environment `velista-production` only, never on
   the repository: `vars.PLAY_PUBLISH` resolves a repository variable too. Publishing
@@ -245,14 +292,18 @@ opposite of what plan `0180` is for.
   version publishes nothing: Play cannot go back to a lower version code, and the app
   follows the cluster down over the air.
 - **D11. The job keeps the AAB as a workflow artifact for 14 days.** After a failed
-  publish the owner can upload that file by hand. The repository is public and so is
+  publish the owner can upload that file by hand. It is kept only when the upload key
+  signed it. The repository is public and so is
   the artifact. The AAB holds what Play hands to every phone and no secret.
 - **D12. The upload key lives in the environment's secrets.**
   `VELISTA_ANDROID_KEYSTORE` (the `.jks` in base64), `VELISTA_ANDROID_KEYSTORE_PASSWORD`,
   `VELISTA_ANDROID_KEY_PASSWORD` and `VELISTA_ANDROID_KEY_ALIAS`, on
   `velista-production`. The job decodes the keystore, writes the properties file beside
-  it under `$RUNNER_TEMP`, and names it in `VELISTA_ANDROID_KEYSTORE_PROPERTIES`. An
-  empty secret fails the job with a message that names it, before the build. This is
+  it under `$RUNNER_TEMP`, and names it in `VELISTA_ANDROID_KEYSTORE_PROPERTIES`. The
+  properties file is escaped for `java.util.Properties`. With `PLAY_PUBLISH` true, an
+  empty secret fails the job with a message that names it, before the build. The job
+  checks the keystore, the password and the alias with `keytool` before the build and
+  names the secrets on a failure. This is
   the upload key, not the app signing key. If it leaks, Play support resets it and the
   app keeps its identity.
 
@@ -283,9 +334,10 @@ are exported and tested, and a `main` that only wires them.
   track without it, `--check`, and a failed commit that leaves a message with the
   status.
 - Read the Publishing API reference before you write the calls (`edits.insert`,
-  `edits.bundles.list`, `edits.bundles.upload`, `edits.tracks.update`, `edits.commit`,
-  `edits.delete`) and name the pages in a "Sources checked" section at the end of this
-  plan. This plan was written from memory of that API, not from its pages.
+  `edits.bundles.list`, `edits.tracks.list`, `edits.bundles.upload`,
+  `edits.tracks.update`, `edits.commit`, `edits.delete`) and name the pages in a
+  "Sources checked" section at the end of this plan. This plan was written from memory
+  of that API, not from its pages. D5 now states the calls as built.
 - Run the spec where the other `*.node-test.mjs` files of the app run (read
   `apps/velista/project.json` and the README line that lists them).
 
@@ -295,8 +347,8 @@ are exported and tested, and a `main` that only wires them.
   with a comment in the style of `OTA_PROJECTS`. `setup` puts `PLAY_PROJECTS` in an
   output, and `android` has `if: needs.setup.outputs.play != ''` beside the test on
   `deploy`.
-- The steps, in order: checkout at the tag, Node, the workspace, Java 21, the SDK
-  packages, the version code, the keystore (D12), the build, the bundle id proof (D3),
+- The steps, in order: checkout at the tag, Node, the workspace, the mode (D9), Java
+  21, the SDK packages, the version code, the keystore (D12), the build, the bundle id proof (D3),
   the artifact (D11), the Google sign in (D7), `play-publish.mjs` with or without
   `--check` (D9), the summary line, the cleanup.
 - The summary line names the version, the version code, the tracks and what happened:
@@ -317,7 +369,7 @@ Only a real Release can prove the publishing path. The rows, in the order they h
 
 | Row | When | Proof |
 | --- | --- | --- |
-| 1 | The pull request | The specs of targets 1 and 2, `units.mjs check`, and a local AAB build with a throwaway keystore. |
+| 1 | The pull request | The specs of targets 1 and 2, `units.mjs check`, and a local AAB build with a throwaway keystore. Done. |
 | 2 | A Release before the owner's setup is complete, if one happens | `android` is green. The summary says built and not published. The artifact holds the AAB. |
 | 3 | The first Release with `PLAY_PUBLISH=true` | The summary says published. The Play Console shows the version code on each track of `PLAY_TRACKS`. |
 | 4 | The same Release, on a phone with the app installed | The web bundle arrives over the air. A phone that had not applied it when Play offered the APK shows the flexible dialog one time (D9). |
@@ -329,24 +381,64 @@ Rows 2 to 7 need the owner. Write the result of each one into "What the build de
 
 ## 5. What the owner sets up, one time
 
-Before the pull request merges, verify each command below against Google's current
-documentation, and correct this section if a flag changed.
+The commands below were checked against the gcloud reference and Google's "Workload
+Identity Federation with deployment pipelines" page on 2026-12-11. The pool id `github`
+and the provider id `nx-portfolio` are the builder's choice.
 
-1. **Google Cloud, project `velista-512817`.** Enable the Google Play Android Developer
-   API, the IAM Service Account Credentials API and the Security Token Service API.
-   Create the service account `play-publisher`. Create a workload identity pool with
-   one OIDC provider for `https://token.actions.githubusercontent.com`, whose attribute
-   condition is `assertion.sub == 'repo:IchirokuXVI/nx-portfolio:environment:velista-production'`.
-   Give that subject the role `roles/iam.workloadIdentityUser` on the service account.
+1. **Google Cloud, project `velista-512817`.** Enable four APIs (IAM, IAM Service
+   Account Credentials, Security Token Service, Google Play Android Developer), create
+   the service account `play-publisher`, a workload identity pool with one OIDC provider
+   for GitHub that accepts the one subject, and the binding of that subject to the
+   service account. The binding member uses the project number, not the id.
+
+   ```sh
+   PROJECT_ID=velista-512817
+   PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
+   SUBJECT='repo:IchirokuXVI/nx-portfolio:environment:velista-production'
+
+   gcloud services enable iam.googleapis.com iamcredentials.googleapis.com \
+     sts.googleapis.com androidpublisher.googleapis.com --project="$PROJECT_ID"
+
+   gcloud iam service-accounts create play-publisher \
+     --project="$PROJECT_ID" --display-name="Play publisher"
+
+   gcloud iam workload-identity-pools create github \
+     --project="$PROJECT_ID" --location="global" --display-name="GitHub Actions"
+
+   gcloud iam workload-identity-pools providers create-oidc nx-portfolio \
+     --project="$PROJECT_ID" --location="global" --workload-identity-pool="github" \
+     --display-name="nx-portfolio" \
+     --issuer-uri="https://token.actions.githubusercontent.com" \
+     --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository" \
+     --attribute-condition="assertion.sub == '${SUBJECT}'"
+
+   gcloud iam service-accounts add-iam-policy-binding \
+     "play-publisher@${PROJECT_ID}.iam.gserviceaccount.com" --project="$PROJECT_ID" \
+     --role="roles/iam.workloadIdentityUser" \
+     --member="principal://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github/subject/${SUBJECT}"
+
+   gcloud iam workload-identity-pools providers describe nx-portfolio \
+     --project="$PROJECT_ID" --location="global" --workload-identity-pool="github" \
+     --format="value(name)"
+   ```
+
+   The last command prints the value of `PLAY_WORKLOAD_IDENTITY_PROVIDER`.
+   `PLAY_SERVICE_ACCOUNT` is `play-publisher@velista-512817.iam.gserviceaccount.com`.
+   No page settles whether Google matches the issuer with or without a trailing slash:
+   the auth action's README writes it without one, Google's page with one.
 2. **Play Console.** Under "Users and permissions", invite the email of the service
-   account. Give it the release permissions for the app Velista only (the testing
-   tracks and production). A new API user can need a day before Play
-   accepts its calls.
+   account. Google's getting started page says that linking a Google Cloud project is
+   no longer needed. Give it, for the app Velista only, "Release apps to testing
+   tracks", and on the day production is added, "Release to production, exclude
+   devices, and use Play App Signing". Google documents no delay for a new API user;
+   by experience, a new API user can need a day before Play accepts its calls.
 3. **GitHub, environment `velista-production`.** The variables
    `PLAY_WORKLOAD_IDENTITY_PROVIDER` and `PLAY_SERVICE_ACCOUNT`. The four secrets of
    D12. From the main checkout, in Git Bash:
 
    ```sh
+   gh variable set PLAY_WORKLOAD_IDENTITY_PROVIDER --env velista-production --body "<the value step 1 printed>"
+   gh variable set PLAY_SERVICE_ACCOUNT --env velista-production --body play-publisher@velista-512817.iam.gserviceaccount.com
    base64 -w0 tmp/velista-android/velista-release.jks | gh secret set VELISTA_ANDROID_KEYSTORE --env velista-production
    gh secret set VELISTA_ANDROID_KEYSTORE_PASSWORD --env velista-production
    gh secret set VELISTA_ANDROID_KEY_PASSWORD --env velista-production
@@ -355,20 +447,26 @@ documentation, and correct this section if a flag changed.
 
    The last three commands prompt for the value, so no password enters the shell
    history.
-4. **When steps 1 to 3 are done**, `gh variable set PLAY_PUBLISH --env velista-production --body true` (D9).
+4. **Check the track names.** Publish one Release, or wait for the next, with
+   `PLAY_PUBLISH` unset. Read the summary line of `android`. If Play's track names
+   differ from `PLAY_TRACKS` in `k8s/units/velista/unit.env`, correct that line first.
+5. **When steps 1 to 4 are done**, `gh variable set PLAY_PUBLISH --env velista-production --body true` (D9).
 
 ## 6. Failure cases
 
 | Case | What happens | Decision |
 | --- | --- | --- |
 | The AAB build fails | `android` is red. Production is deployed, Play keeps the last AAB, phones update over the air. | D1 |
-| A secret or a variable is absent | With `PLAY_PUBLISH` unset: the job says which one and stays green. With it `true`: red before the build. | D9, D12 |
+| A secret or a variable is absent | With `PLAY_PUBLISH` not `true`: the job says which one and stays green. A keystore secret absent means a throwaway key signs and the AAB is not kept. The sign in and `--check` run only when both `PLAY_*` variables, `PLAY_PACKAGE` and `PLAY_TRACKS` exist, and a refused sign in or a failed check stays green. With it `true`: red before the build. | D9, D12 |
 | The manifest names another bundle id | Red before any call to Play. | D3 |
-| Play refuses the commit (a rejected change waits in the console, or the API user lost a permission) | Red, with Google's message. The AAB is in the artifact. The owner clears the console and reruns the job. | D5, D11 |
+| Play refuses the commit (a rejected change waits in the console, or the API user lost a permission) | Red, with Google's message. The AAB is in the artifact. `changesNotSentForReview` exists for an app in a rejected state, and the script does not send it, so such a commit is red. The owner clears the console and reruns the job. | D5, D11 |
 | The job is rerun after a publish | It finds the code on every track and changes nothing. | D5 |
-| A publish stopped between the upload and the commit | Nothing was committed, so Play has no such version code. The rerun uploads again. Verify this against the API reference in target 2. | D5 |
+| A publish stopped between the upload and the commit | Google's edits guide says that an edit changes nothing until it is committed, and that the uploads of a discarded edit are lost. It does not say in words that the version code stays free, so the rerun's second upload is not proven by documentation. Opening an edit also invalidates the same user's other open edit. | D5 |
+| `PLAY_TRACKS` names a track Play does not list | A publish is red before any upload, and the message lists Play's names. A check run reports it in the summary and stays green. | D6 |
+| Play refuses the upload because the code was already used (a hand upload that the bundle list does not show) | Red, with Google's message. The shape of that error is not documented. | D2, D5 |
+| The app counts as a draft app on Play | Google documents no such rule. Third party pages report the error "Only releases with status draft may be created on draft app" for an app that was never published. velista has rolled out internal and closed releases, so it should not apply; only the first real publish proves it. | D6 |
 | A redeploy of an older version | Publishes nothing. Phones follow the cluster down over the air. A fresh install starts on the newer built-in bundle and goes back at the first check. | D10 |
-| A version with a suffix | The job refuses it before the build, with the rule of D2. | D2 |
+| A version with a suffix | `setup` accepts it, so the Release deploys. `android` then goes red at the version code step, before the build, with the rule of D2. | D2 |
 | The closed track's review rejects a build | The build stays on the internal track. Later releases replace it on the closed track. | D6 |
 
 ## 7. Questions for the owner, all decided on 2026-12-10
@@ -388,4 +486,90 @@ documentation, and correct this section if a flag changed.
 
 ## What the build decided
 
-(The builder writes this section.)
+**The local AAB build.** The build command of the job ran on the builder's Windows
+machine with a throwaway keystore: version `0.99.0`, code `99000`, JDK 21.0.12, a cold
+Angular build, `cap sync`, and Gradle `assembleProductionRelease` and
+`bundleProductionRelease`. It took 177 seconds of wall time, of which Gradle took 112
+seconds, and it wrote a 7.2 MB AAB. Nothing was uploaded anywhere. A cold runner also
+downloads Gradle and its dependencies, so the job has a 45 minute limit.
+
+**Builder decisions.**
+
+- The track names of `PLAY_TRACKS` are not verified (D6). The script trusts no name: a
+  publish refuses a name that Play does not list, and the check run prints Play's names.
+- The job sets `VELISTA_OTA_URL` to `<VELISTA_APP_URL>/ota/android/`, because an
+  exported host turns OTA off in `build-android.mjs` (D4).
+- With a keystore secret absent and `PLAY_PUBLISH` not `true`, a throwaway key made in
+  the job signs the build, so the toolchain is proven before the owner's setup. That
+  AAB is not kept and not published (D9).
+- Both callers, `release-velista.yml` and `release-portfolio.yml`, grant
+  `id-token: write`, because GitHub checks a called job's permissions before any job
+  runs, also for a job whose `if` is false (D7).
+- The mode is the fourth step, after the checkout, Node and the workspace, because it
+  reads `unit.env` from the checkout (D9).
+- One project for each unit: `PLAY_PROJECTS` names one, as a unit has one Play app.
+- Only the tracks that lack the code are updated, so a rerun writes nothing and a
+  reviewed track is not sent for review again (D5).
+- No retries in the script. A rerun of the job is the retry (D5).
+- The job has its own concurrency group, `android-<unit>-production`, so a publish
+  never holds the next deploy.
+- The `if` of the job uses `!cancelled()`, because `test` is skipped when nothing is
+  testable, and a skipped ancestor would skip the job too.
+
+**Not yet proven.**
+
+- Rows 2 to 7 of section 4.
+- The API name of the closed track.
+- The build on a runner.
+- The sign in through Workload Identity Federation.
+- The draft app rule of section 6.
+- The token lifetime of 1800 seconds against a real upload and commit.
+
+**Follow-ups not built.**
+
+- `--bundle` of `build-android.mjs` should refuse an empty OTA URL.
+- `setup` could refuse a suffixed version for a unit with `PLAY_PROJECTS`, before the
+  deploy.
+
+**Rows 2 to 7:**
+
+- Row 2: not yet proven.
+- Row 3: not yet proven.
+- Row 4: not yet proven.
+- Row 5: not yet proven.
+- Row 6: not yet proven.
+- Row 7: not yet proven.
+
+## Sources checked
+
+The pages read on 2026-12-11:
+
+- https://developers.google.com/android-publisher/api-ref/rest/v3/edits (insert, delete,
+  commit, validate)
+- https://developers.google.com/android-publisher/api-ref/rest/v3/edits.bundles (list,
+  upload)
+- https://developers.google.com/android-publisher/api-ref/rest/v3/edits.tracks (list,
+  get, update)
+- https://androidpublisher.googleapis.com/$discovery/rest?version=v3 (revision
+  20261210)
+- https://developers.google.com/android-publisher/edits
+- https://developers.google.com/android-publisher/tracks
+- https://developers.google.com/android-publisher/upload
+- https://developers.google.com/android-publisher/getting_started
+- https://developer.android.com/studio/publish/versioning (the 2100000000 limit)
+- https://support.google.com/googleplay/android-developer/answer/9844686 (permissions)
+- https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines
+- https://docs.cloud.google.com/sdk/gcloud/reference/iam/workload-identity-pools/providers/create-oidc
+- https://github.com/google-github-actions/auth/blob/v3/README.md and `action.yml`
+- https://docs.github.com/en/actions/reference/security/oidc
+- https://github.com/actions/runner-images (`Ubuntu2604-Readme.md`)
+
+What the pages do not say:
+
+- The error Play returns for a version code that was already used.
+- Whether an upload in an edit that is never committed consumes its version code.
+- How long an open edit lives.
+- The error of a commit after a rejection.
+- Any rule about a draft app.
+- Whether `internal` is accepted beside `qa` as the name of the internal testing track.
+- Any delay before Play accepts the calls of a new API user.

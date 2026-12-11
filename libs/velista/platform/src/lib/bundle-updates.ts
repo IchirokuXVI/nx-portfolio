@@ -227,9 +227,11 @@ export class BundleUpdates {
    */
   private async _check(force: boolean): Promise<OtaCheckOutcome> {
     const outcome = await this._checkManifest(force);
-    // Whatever the bundle answered, a newer native build on Play gets its one
-    // flexible prompt per version code, when nothing forces the update (D9, Q6).
-    if (!force) {
+    // Play gets its one flexible prompt per version code only when the bundle needs
+    // a newer native layer, and nothing forces the update (velista `0218` D8). A
+    // newer code on Play alone asks nothing: the bundle arrives over the air, and
+    // Play's own automatic update replaces the APK later with no dialog.
+    if (!force && outcome === 'needs-native') {
       await this._askFlexibleOnce();
     }
     return outcome;
@@ -412,7 +414,11 @@ export class BundleUpdates {
     }
   }
 
-  /** The flexible prompt, once per available version code (D9, Q6). */
+  /**
+   * The flexible prompt, once per available version code (D9 and Q6 of `0180`, as
+   * velista `0218` D8 amends them). Called only for a `needs-native` outcome, so a
+   * release with no native change never shows the dialog.
+   */
   private async _askFlexibleOnce(): Promise<void> {
     try {
       const info = await this._store.info();
