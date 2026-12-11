@@ -26,17 +26,18 @@
  * Zero npm dependencies, Node built ins only. Not browser reachable.
  */
 
-import {
-  appendFileSync,
-  existsSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import {
+  appendDurably,
+  readJsonlTolerant,
+  replaceFileDurably,
+} from '../../auth/src/durable-file.mjs';
 import { createAdminSession } from '../../auth/src/session.mjs';
 import { toCreateGroupBody } from '../../groups/src/gateway.mjs';
+import { readState as readGroupsState } from '../../groups/src/run-dir.mjs';
 import { toCreateItemBody } from '../../suggestions/src/gateway.mjs';
+import { readState as readSuggestionsState } from '../../suggestions/src/run-dir.mjs';
 
 /** The orchestrator's own file in a run directory. */
 export const RUN_FILE = 'curation-run.json';
@@ -60,6 +61,8 @@ const DETAIL_LIMIT = 2000;
 export const LAYOUTS = {
   suggestions: {
     idKey: 'entryId',
+    // The decider's own reader, which rebuilds a state a crash left unreadable.
+    readState: readSuggestionsState,
     subject: (row) => row?.entry ?? null,
     failedRecord: ({ id, name, row, detail, at }) => ({
       entryId: id,
@@ -88,6 +91,7 @@ export const LAYOUTS = {
   },
   groups: {
     idKey: 'itemId',
+    readState: readGroupsState,
     subject: (row) => row?.item ?? null,
     failedRecord: ({ id, name, row, detail, at }) => ({
       itemId: id,
@@ -123,16 +127,13 @@ function layoutOf(implementation) {
   return layout;
 }
 
-/** Every line of a JSONL file, parsed, or nothing when there is no file. */
+/**
+ * Every line of a JSONL file, parsed, or nothing when there is no file.
+ *
+ * A broken last line, the one write a crash can cut short, is left out.
+ */
 export function readJsonlFile(path) {
-  if (!existsSync(path)) {
-    return [];
-  }
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
-    .map((line) => JSON.parse(line));
+  return readJsonlTolerant(path).lines;
 }
 
 /** The header and the records of a decisions file. */
@@ -206,15 +207,8 @@ export function recordRowFailure({
     detail: String(error?.message ?? error).slice(0, DETAIL_LIMIT),
     at: now().toISOString(),
   });
-  appendFileSync(path, `${JSON.stringify(record)}\n`, 'utf8');
+  appendDurably(path, `${JSON.stringify(record)}\n`);
   return record;
-}
-
-/** Writes a file whole, through a rename, so a kill never leaves half of it. */
-function replaceFile(path, text) {
-  const temporary = `${path}.tmp`;
-  writeFileSync(temporary, text, 'utf8');
-  renameSync(temporary, path);
 }
 
 /**
@@ -282,14 +276,14 @@ export async function replayCreations({
   }
 
   if (created > 0) {
-    replaceFile(
+    replaceFileDurably(
       decisionsPath,
       rewritten.map((line) => `${JSON.stringify(line)}\n`).join('')
     );
   }
 
-  const state = JSON.parse(readFileSync(statePath, 'utf8'));
-  replaceFile(
+  const state = layout.readState(runDir);
+  replaceFileDurably(
     statePath,
     `${JSON.stringify({ ...state, rehearsalUrl, createdRefs }, null, 2)}\n`
   );
@@ -304,10 +298,9 @@ export function runFilePath(runDir) {
 
 /** Writes `curation-run.json`. The password is never one of its fields. */
 export function writeRunFile(runDir, content) {
-  writeFileSync(
+  replaceFileDurably(
     runFilePath(runDir),
-    `${JSON.stringify(content, null, 2)}\n`,
-    'utf8'
+    `${JSON.stringify(content, null, 2)}\n`
   );
 }
 

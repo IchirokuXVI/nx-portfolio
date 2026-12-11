@@ -304,6 +304,40 @@ test('NAME_CARRIES_SIZE fires on a name holding its size', () => {
   assert.ok(codes(issues).includes('NAME_CARRIES_SIZE'));
 });
 
+test('NAME_CARRIES_SIZE spares a capacity on a product not sold by volume', () => {
+  const check = (overrides) =>
+    codes(
+      validateDecision({
+        decision: createDecision(goodItem(overrides)),
+        entry: ENTRY,
+        supermarket: MERCADONA,
+        brands: BRANDS,
+        supermarkets: SUPERMARKETS,
+        categories: CATEGORIES,
+        units: UNITS,
+      })
+    );
+  const container = {
+    nameEs: 'Caja de ordenación 30 L',
+    nameEn: 'Storage box 30 L',
+    unitSize: null,
+    defaultUnit: 'UNIT',
+  };
+  assert.ok(!check(container).includes('NAME_CARRIES_SIZE'));
+  // A drink sized in MILLILITER that repeats its size is still a size.
+  assert.ok(
+    check({ nameEs: 'Zumo 330 ml', nameEn: 'Juice 330 ml' }).includes(
+      'NAME_CARRIES_SIZE'
+    )
+  );
+  // So is a weight or a count beside the volume.
+  assert.ok(
+    check({ ...container, nameEs: 'Bolsas de basura 30 L 20 uds' }).includes(
+      'NAME_CARRIES_SIZE'
+    )
+  );
+});
+
 test('NAME_GLITCH fires on a digit wedged inside a word, on either name', () => {
   // The measured shape of the defect: one token of a local model's generation
   // goes wrong and the rest of the decision is perfectly good.

@@ -26,7 +26,7 @@ import {
   toCreateItemBody,
   withCategoryIds,
 } from './gateway.mjs';
-import { buildEntryPacket, toCandidate } from './packet.mjs';
+import { buildEntryPacket, chainRowOf, toCandidate } from './packet.mjs';
 import {
   PRIVATE_LABEL_WARN_LINES,
   brandKey,
@@ -385,6 +385,9 @@ export async function collectCandidates({
   main,
   rehearsal,
   createdRefs,
+  // The rows this run bound to each product it created, by ref, as
+  // `runBindingsOf` reads them out of the decisions file.
+  runBindings = {},
 }) {
   const key = normalizeName(entry.name);
   const refByItemId = new Map(
@@ -405,12 +408,9 @@ export async function collectCandidates({
     rehearsal.findByEan(barcode),
   ]);
 
-  const candidates = [];
   const itemsById = new Map();
-
   for (const item of mainHits) {
     itemsById.set(item.id, item);
-    candidates.push(toCandidate(item));
   }
   if (mainEan) {
     itemsById.set(mainEan.id, mainEan);
@@ -418,12 +418,40 @@ export async function collectCandidates({
 
   // The item the ladder itself proposed, when it proposed one and the search
   // did not surface it. It is the answer the queue is most often waiting on.
+  let proposed = null;
   if (entry.itemId && !itemsById.has(entry.itemId)) {
-    const proposed = await main.getItem(entry.itemId);
+    proposed = await main.getItem(entry.itemId);
     if (proposed) {
       itemsById.set(proposed.id, proposed);
-      candidates.unshift(toCandidate(proposed, { proposedByLadder: true }));
     }
+  }
+
+  // The rows of this entry's chain each catalog product already holds. A
+  // chain lists one product once, so a candidate holding a live row of this
+  // chain is that row's product: on staging a brik of apple juice was linked
+  // onto the bottle, and catalog refused the price because the bottle's row
+  // stated another one.
+  const chainRowsById = new Map();
+  await Promise.all(
+    [...itemsById.keys()].map(async (id) => {
+      const rows = main.itemEntries ? await main.itemEntries(id) : [];
+      chainRowsById.set(id, sameChainRows(rows, entry));
+    })
+  );
+
+  const candidates = [];
+  for (const item of mainHits) {
+    candidates.push(
+      toCandidate(item, { chainRows: chainRowsById.get(item.id) ?? [] })
+    );
+  }
+  if (proposed) {
+    candidates.unshift(
+      toCandidate(proposed, {
+        proposedByLadder: true,
+        chainRows: chainRowsById.get(proposed.id) ?? [],
+      })
+    );
   }
 
   // A rehearsal row this run did not create has no ref, so the model could not
@@ -437,13 +465,24 @@ export async function collectCandidates({
     }
   }
   for (const { item, ref } of runItems.values()) {
-    candidates.push(toCandidate(item, { origin: 'run', ref }));
+    chainRowsById.set(item.id, sameChainRows(runBindings[ref] ?? [], entry));
+    candidates.push(
+      toCandidate(item, {
+        origin: 'run',
+        ref,
+        chainRows: chainRowsById.get(item.id),
+      })
+    );
   }
 
   const eanCandidate = mainEan
-    ? toCandidate(mainEan)
+    ? toCandidate(mainEan, { chainRows: chainRowsById.get(mainEan.id) ?? [] })
     : runEan && refByItemId.has(runEan.id)
-      ? toCandidate(runEan, { origin: 'run', ref: refByItemId.get(runEan.id) })
+      ? toCandidate(runEan, {
+          origin: 'run',
+          ref: refByItemId.get(runEan.id),
+          chainRows: chainRowsById.get(runEan.id) ?? [],
+        })
       : null;
 
   return {
@@ -454,7 +493,69 @@ export async function collectCandidates({
     eanOwner: mainEan ?? (runEan && refByItemId.has(runEan.id) ? runEan : null),
     itemsById,
     runItems,
+    chainRowsById,
   };
+}
+
+/**
+ * The kinds of row a chain's own storefront writes, one row per product id.
+ * A leaflet row is keyed by its printed name, and two leaflets can print one
+ * product two ways, so a leaflet row says nothing about a second listing.
+ */
+const STOREFRONT_KINDS = new Set(['OFFICIAL_API', 'OFFICIAL_WEB']);
+
+/**
+ * The live storefront rows of the entry's own chain among a product's bound
+ * rows, the entry itself left out. A delisted row is gone from the shelf, so
+ * the entry may be the same product listed again under a new id. Empty for a
+ * leaflet entry, for the reason `STOREFRONT_KINDS` gives.
+ */
+export function sameChainRows(rows, entry) {
+  if (!STOREFRONT_KINDS.has(entry.sourceKind)) {
+    return [];
+  }
+  return (rows ?? [])
+    .filter(
+      (row) =>
+        row.supermarketId === entry.supermarketId &&
+        STOREFRONT_KINDS.has(row.sourceKind) &&
+        (row.id ?? row.entryId) !== entry.id &&
+        (row.status === undefined || row.status === 'ACTIVE') &&
+        !row.delistedAt
+    )
+    .map(chainRowOf);
+}
+
+/**
+ * The rows this run bound to each product it created, by ref: the row that
+ * created it and every row linked onto it since. Read from the decisions file
+ * on every call, like `createdRefs`, so a resumed run knows them too.
+ */
+export function runBindingsOf(records) {
+  const bindings = {};
+  for (const record of records ?? []) {
+    const ref =
+      record.decision === 'CREATE'
+        ? record.ref
+        : record.decision === 'LINK'
+          ? record.itemRef
+          : null;
+    if (!ref) {
+      continue;
+    }
+    const observed = record.expect?.observed ?? {};
+    (bindings[ref] ??= []).push({
+      id: record.entryId,
+      supermarketId: record.supermarketId,
+      sourceKind: record.sourceKind ?? null,
+      name: record.entryName ?? observed.name ?? null,
+      packaging: observed.packaging ?? null,
+      unitSize: observed.unitSize ?? null,
+      sizeUnit: observed.sizeUnit ?? null,
+      packCount: observed.packCount ?? null,
+    });
+  }
+  return bindings;
 }
 
 // ---------------------------------------------------------------------------
@@ -568,7 +669,8 @@ export async function next({
   // The EAN index `start` wrote (plan 0006), read off disk for the same reason.
   sharedEans = readSharedEans(runDir).entries ?? {},
 }) {
-  const { state } = loadRun(runDir);
+  const { state, records } = loadRun(runDir);
+  const runBindings = runBindingsOf(records);
   const { main, rehearsal } =
     gateways ?? openGateways({ state, makeSession, mainPassword });
   const decided = new Set(state.decidedIds ?? []);
@@ -598,6 +700,7 @@ export async function next({
           main,
           rehearsal,
           createdRefs: state.createdRefs,
+          runBindings,
         });
         const packet = buildEntryPacket({
           entry: row,
@@ -716,7 +819,8 @@ export async function decide({
   // The EAN index `start` wrote (plan 0006).
   sharedEans = readSharedEans(runDir).entries ?? {},
 }) {
-  const { state } = loadRun(runDir);
+  const { state, records } = loadRun(runDir);
+  const runBindings = runBindingsOf(records);
   if ((state.decidedIds ?? []).includes(entryId)) {
     throw new Error(`Entry ${entryId} is already in ${decisionsPath(runDir)}.`);
   }
@@ -741,6 +845,7 @@ export async function decide({
       main,
       rehearsal,
       createdRefs: state.createdRefs,
+      runBindings,
     });
     const now = candidateIdentities(collected);
     if (!sameCandidates(handout, now)) {
@@ -854,6 +959,7 @@ export async function decide({
       main,
       rehearsal,
       createdRefs: state.createdRefs,
+      runBindings,
     }));
   const { candidates, itemsById, runItems } = collected;
   // The product that holds the entry's own real barcode, in either catalog.
@@ -899,6 +1005,9 @@ export async function decide({
       supermarket,
       linkTarget,
       linkTargetShown,
+      linkTargetChainRows: linkTarget
+        ? (collected.chainRowsById?.get(linkTarget.id) ?? [])
+        : [],
       eanOwner,
       rowEanOwner,
       brands,
@@ -1054,6 +1163,9 @@ function record({
     entryId: entry.id,
     entryName: entry.name,
     supermarketId: entry.supermarketId,
+    // Read back by `runBindingsOf`: only a storefront row says its chain
+    // lists the product once.
+    sourceKind: entry.sourceKind ?? null,
     expect,
     decision,
     proposedDecision,

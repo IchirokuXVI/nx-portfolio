@@ -241,6 +241,93 @@ test('OTA_PROJECTS is optional, and names only projects of its own unit', () => 
   );
 });
 
+test('PLAY_PROJECTS is optional, and names only projects of its own unit', () => {
+  const play = { PLAY_PACKAGE: 'app.home', PLAY_TRACKS: 'internal alpha' };
+  assert.deepEqual(
+    checkUnits(
+      workspace({
+        units: { web: { ...UNIT_ENV.web, PLAY_PROJECTS: 'home', ...play } },
+      })
+    ),
+    []
+  );
+  assert.deepEqual(
+    checkUnits(
+      workspace({ units: { web: { ...UNIT_ENV.web, PLAY_PROJECTS: '' } } })
+    ),
+    []
+  );
+  expectProblem(
+    workspace({
+      units: {
+        web: { ...UNIT_ENV.web, PLAY_PROJECTS: 'server-main', ...play },
+      },
+    }),
+    /web\/unit\.env: PLAY_PROJECTS names server-main, and no project of the unit/
+  );
+});
+
+test('a unit that sets PLAY_PROJECTS sets PLAY_PACKAGE and PLAY_TRACKS', () => {
+  expectProblem(
+    workspace({
+      units: {
+        web: {
+          ...UNIT_ENV.web,
+          PLAY_PROJECTS: 'home',
+          PLAY_TRACKS: 'internal',
+        },
+      },
+    }),
+    /web\/unit\.env: PLAY_PROJECTS is "home", and PLAY_PACKAGE is absent/
+  );
+  expectProblem(
+    workspace({
+      units: {
+        web: {
+          ...UNIT_ENV.web,
+          PLAY_PROJECTS: 'home',
+          PLAY_PACKAGE: 'app.home',
+          PLAY_TRACKS: ' ',
+        },
+      },
+    }),
+    /web\/unit\.env: PLAY_PROJECTS is "home", and PLAY_TRACKS is empty/
+  );
+  expectProblem(
+    workspace({
+      units: {
+        web: {
+          ...UNIT_ENV.web,
+          PLAY_PROJECTS: 'home',
+          PLAY_PACKAGE: 'app.home app.other',
+          PLAY_TRACKS: 'internal',
+        },
+      },
+    }),
+    /web\/unit\.env: PLAY_PACKAGE is "app\.home app\.other", and it must name one Play app/
+  );
+  expectProblem(
+    workspace({
+      units: {
+        web: {
+          ...UNIT_ENV.web,
+          PLAY_PROJECTS: 'home home',
+          PLAY_PACKAGE: 'app.home',
+          PLAY_TRACKS: 'internal',
+        },
+      },
+    }),
+    /web\/unit\.env: PLAY_PROJECTS is "home home", and a unit has one Play app/
+  );
+  // With no PLAY_PROJECTS the other two are not asked for, and not judged.
+  assert.deepEqual(
+    checkUnits(
+      workspace({ units: { web: { ...UNIT_ENV.web, PLAY_TRACKS: '' } } })
+    ),
+    []
+  );
+});
+
 test('a line that is not NAME="value" fails', () => {
   expectProblem(
     workspace({ raw: { web: envText(UNIT_ENV.web) + 'echo hello\n' } }),

@@ -43,6 +43,7 @@ jobs:
       images: ${{ steps.lists.outputs.images }}
       luna: ${{ steps.lists.outputs.luna }}
       testable: ${{ steps.lists.outputs.testable }}
+      play: ${{ steps.version.outputs.play }}
     env:
       UNIT: ${{ inputs.unit }}
       TAG: ${{ inputs.tag }}
@@ -66,9 +67,12 @@ jobs:
             echo "::error::cannot read a version from the tag $TAG"
             exit 1
           fi
+          # PLAY_PROJECTS is optional (velista plan 0218): a unit that lists none, such
+          # as the portfolio, runs no android job.
           {
             echo "version=$version"
             echo "prefix=$TAG_PREFIX"
+            echo "play=${PLAY_PROJECTS:-}"
           } >> "$GITHUB_OUTPUT"
           echo "Releasing $UNIT $version"
 
@@ -312,3 +316,445 @@ jobs:
           key: ${{ secrets.SSH_DEPLOY_KEY }}
           known_hosts: ${{ vars.SSH_KNOWN_HOSTS }}
           allow_cutover: ${{ vars.ALLOW_CUTOVER }}
+
+  # The production Android App Bundle of the unit's one Play app, built at the tag
+  # and published to Google Play (velista plan 0218). After the deploy (D1): an AAB
+  # that reaches Play before its cluster would boot a bundle ahead of the manifest,
+  # and the app would then go back to the older one. No job needs this one, so a red
+  # android leaves production deployed and Play one release behind, and "Re-run
+  # failed jobs" publishes this exact version again with no deploy. Only a Release
+  # publishes (D10): staging has no Play app, and redeploy.yml goes to a lower
+  # version code, which Play cannot take.
+  #
+  # vars.PLAY_PUBLISH of the environment is the switch (D9). Unless it is exactly
+  # true, the job builds, proves the bundle id, checks Play when the sign in is
+  # configured, writes one summary line and stays green. Set it on
+  # <unit>-production only, never on the repository: vars.PLAY_PUBLISH resolves a
+  # repository variable too.
+  #
+  # `!cancelled()` and not the implied success(): `test` is skipped when nothing
+  # is testable, and a skipped ancestor would skip this job too.
+  android:
+    needs: [setup, deploy]
+    if: >-
+      !cancelled()
+      && needs.setup.result == 'success'
+      && needs.deploy.result == 'success'
+      && needs.setup.outputs.play != ''
+    runs-on: ubuntu-latest
+    # The Angular build, a cold Gradle (no cache, D4) and the upload of the AAB.
+    timeout-minutes: 45
+    # Named for the upload key, the PLAY_* variables and the identity provider's
+    # subject, repo:<owner>/<repo>:environment:<unit>-production (D7, D12).
+    environment: ${{ inputs.unit }}-production
+    # Its own group, never the deploy's: a publish must not hold the next deploy.
+    concurrency:
+      group: android-${{ inputs.unit }}-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      UNIT: ${{ inputs.unit }}
+      VERSION: ${{ needs.setup.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag }}
+          # Nothing here pushes, so no token stays in .git/config beside the build.
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      - name: Restore the workspace
+        uses: ./.github/actions/workspace
+        with:
+          build-image: ${{ env.BUILD_IMAGE }}
+
+      # Reads each input by name and says which are absent, never what they hold:
+      # the secrets reach this step only as true or false. With PLAY_PUBLISH true
+      # every input must be there, so a half done setup fails here, before the
+      # build (D9, D12). With it off the job goes as far as the inputs allow.
+      - name: Decide whether this run publishes
+        id: mode
+        env:
+          PLAY_PUBLISH: ${{ vars.PLAY_PUBLISH }}
+          PLAY_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          HAS_KEYSTORE: ${{ secrets.VELISTA_ANDROID_KEYSTORE != '' }}
+          HAS_KEYSTORE_PASSWORD: ${{ secrets.VELISTA_ANDROID_KEYSTORE_PASSWORD != '' }}
+          HAS_KEY_PASSWORD: ${{ secrets.VELISTA_ANDROID_KEY_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.VELISTA_ANDROID_KEY_ALIAS != '' }}
+        run: |
+          . <(tr -d '\r' < "k8s/units/$UNIT/unit.env")
+          # The unit has one Play app, PLAY_PACKAGE, so one project feeds it;
+          # units.mjs check holds PLAY_PROJECTS to one name.
+          read -r -a projects <<< "${PLAY_PROJECTS:-}"
+          if [ "${#projects[@]}" -ne 1 ]; then
+            echo "::error::PLAY_PROJECTS of k8s/units/$UNIT/unit.env must name one project, the one of PLAY_PACKAGE"
+            exit 1
+          fi
+
+          absent=()
+          [ -n "$PLAY_WORKLOAD_IDENTITY_PROVIDER" ] || absent+=(PLAY_WORKLOAD_IDENTITY_PROVIDER)
+          [ -n "$PLAY_SERVICE_ACCOUNT" ] || absent+=(PLAY_SERVICE_ACCOUNT)
+          [ "$HAS_KEYSTORE" = true ] || absent+=(VELISTA_ANDROID_KEYSTORE)
+          [ "$HAS_KEYSTORE_PASSWORD" = true ] || absent+=(VELISTA_ANDROID_KEYSTORE_PASSWORD)
+          [ "$HAS_KEY_PASSWORD" = true ] || absent+=(VELISTA_ANDROID_KEY_PASSWORD)
+          [ "$HAS_KEY_ALIAS" = true ] || absent+=(VELISTA_ANDROID_KEY_ALIAS)
+          [ -n "${PLAY_PACKAGE:-}" ] || absent+=(PLAY_PACKAGE)
+          [ -n "${PLAY_TRACKS:-}" ] || absent+=(PLAY_TRACKS)
+
+          publish=false
+          if [ "$PLAY_PUBLISH" = true ]; then publish=true; fi
+          # The upload key signs only when all four of its secrets are there. Off
+          # that, a throwaway key signs, so the build still proves the toolchain.
+          key=upload
+          if [ "$HAS_KEYSTORE" != true ] || [ "$HAS_KEYSTORE_PASSWORD" != true ] \
+            || [ "$HAS_KEY_PASSWORD" != true ] || [ "$HAS_KEY_ALIAS" != true ]; then
+            key=throwaway
+          fi
+          # The sign in serves play-publish only, which needs all four of these.
+          signin=false
+          if [ -n "$PLAY_WORKLOAD_IDENTITY_PROVIDER" ] && [ -n "$PLAY_SERVICE_ACCOUNT" ] \
+            && [ -n "${PLAY_PACKAGE:-}" ] && [ -n "${PLAY_TRACKS:-}" ]; then
+            signin=true
+          fi
+
+          if [ "$publish" = true ] && [ "${#absent[@]}" -gt 0 ]; then
+            echo "::error::PLAY_PUBLISH is true, and these are absent or empty: ${absent[*]} (the variables and secrets of $UNIT-production, PLAY_PACKAGE and PLAY_TRACKS of k8s/units/$UNIT/unit.env)"
+            exit 1
+          fi
+          if [ "$publish" != true ]; then
+            note="PLAY_PUBLISH is not true, so this run builds and publishes nothing"
+            if [ "${#absent[@]}" -gt 0 ]; then note="$note. Absent or empty: ${absent[*]}"; fi
+            echo "::notice::$note"
+          fi
+
+          {
+            echo "publish=$publish"
+            echo "absent=${absent[*]}"
+            echo "key=$key"
+            echo "signin=$signin"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "PLAY_PROJECT=${projects[0]}"
+            echo "PLAY_PACKAGE=${PLAY_PACKAGE:-}"
+            echo "PLAY_TRACKS=${PLAY_TRACKS:-}"
+          } >> "$GITHUB_ENV"
+
+      # ubuntu-latest defaults to a newer Java, and Capacitor 8 builds on 21. The
+      # build reads this JAVA_HOME as VELISTA_JAVA_HOME.
+      - name: Setup Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # The runner's own SDK (D4). compileSdkVersion of apps/<project>/android/
+      # variables.gradle is 36, and AGP 8.13 builds with build tools 35.0.0 unless
+      # told otherwise. Installed only when the runner image lacks them; `yes`
+      # answers a license prompt so it cannot hang the job.
+      - name: Install the Android SDK packages the build needs
+        run: |
+          sdk="${ANDROID_HOME:?the runner has no ANDROID_HOME}"
+          packages=()
+          [ -f "$sdk/platforms/android-36/android.jar" ] || packages+=('platforms;android-36')
+          [ -d "$sdk/build-tools/35.0.0" ] || packages+=('build-tools;35.0.0')
+          if [ "${#packages[@]}" -eq 0 ]; then
+            echo "The runner has platform 36 and build tools 35.0.0."
+            exit 0
+          fi
+          echo "Installing ${packages[*]}"
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" --install "${packages[@]}" > /dev/null
+
+      # A version with a suffix (0.21.0-rc.1) has no version code, so it fails
+      # here in both modes, before the build: Play could never take it (D2).
+      - name: Derive the version code
+        id: code
+        run: |
+          code="$(node "apps/$PLAY_PROJECT/scripts/play-publish.mjs" --version-code "$VERSION")"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "VELISTA_ANDROID_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "$VERSION has the version code $code"
+
+      # The upload key (D12), decoded under RUNNER_TEMP beside its properties file,
+      # both readable by this user alone, and removed by the last step. No `set -x`:
+      # the secrets are in the environment of this step. Off PLAY_PUBLISH with a
+      # secret absent, a throwaway key made here signs instead; its AAB is never
+      # kept and never published.
+      - name: Write the signing key
+        id: keystore
+        env:
+          KEY: ${{ steps.mode.outputs.key }}
+          KEYSTORE: ${{ secrets.VELISTA_ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.VELISTA_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.VELISTA_ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VELISTA_ANDROID_KEY_ALIAS }}
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/play-signing"
+          rm -rf "$dir"
+          mkdir -p "$dir"
+          store="$dir/upload.jks"
+          props="$dir/keystore.properties"
+          keytool="$JAVA_HOME/bin/keytool"
+
+          if [ "$KEY" = upload ]; then
+            if ! printf '%s' "$KEYSTORE" | tr -d ' \r\n' | base64 -d > "$store" 2> /dev/null; then
+              echo "::error::VELISTA_ANDROID_KEYSTORE is not base64"
+              exit 1
+            fi
+            if [ ! -s "$store" ]; then
+              echo "::error::VELISTA_ANDROID_KEYSTORE decodes to an empty file"
+              exit 1
+            fi
+            export STORE_PASSWORD="$KEYSTORE_PASSWORD" KEY_PASSWORD KEY_ALIAS
+            # A wrong password or alias fails here with the names of the secrets,
+            # not deep in Gradle.
+            if ! "$keytool" -list -keystore "$store" -storepass:env STORE_PASSWORD \
+              -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+              echo "::error::VELISTA_ANDROID_KEYSTORE does not open with VELISTA_ANDROID_KEYSTORE_PASSWORD, or holds no key named by VELISTA_ANDROID_KEY_ALIAS"
+              exit 1
+            fi
+          else
+            # PKCS12 keeps one password for the store and the key.
+            STORE_PASSWORD="$(openssl rand -hex 24)"
+            echo "::add-mask::$STORE_PASSWORD"
+            export STORE_PASSWORD KEY_PASSWORD="$STORE_PASSWORD" KEY_ALIAS=throwaway
+            "$keytool" -genkeypair -noprompt -keystore "$store" -storetype PKCS12 \
+              -storepass:env STORE_PASSWORD -keypass:env STORE_PASSWORD \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 2 \
+              -dname "CN=velista throwaway key" > /dev/null
+            echo "::notice::A throwaway key signs this build. Its AAB is not kept and not published."
+          fi
+
+          # java.util.Properties reads ISO 8859-1, takes a backslash as an escape and
+          # drops a leading space, so each character it could misread is escaped.
+          STORE_FILE="$store" PROPS="$props" node -e '
+            const { writeFileSync } = require("node:fs");
+            const escape = (value) =>
+              value
+                .split("")
+                .map((c, i) => {
+                  const code = c.charCodeAt(0);
+                  if (c === "\\") return "\\\\";
+                  if (c === " " && i === 0) return "\\ ";
+                  if ("=:#!".includes(c)) return "\\" + c;
+                  if (code < 0x20 || code > 0x7e) return "\\u" + code.toString(16).padStart(4, "0");
+                  return c;
+                })
+                .join("");
+            const env = process.env;
+            const lines = [
+              ["storeFile", env.STORE_FILE],
+              ["storePassword", env.STORE_PASSWORD],
+              ["keyAlias", env.KEY_ALIAS],
+              ["keyPassword", env.KEY_PASSWORD],
+            ].map(([name, value]) => `${name}=${escape(value)}`);
+            writeFileSync(env.PROPS, lines.join("\n") + "\n", { mode: 0o600 });
+          '
+          echo "VELISTA_ANDROID_KEYSTORE_PROPERTIES=$props" >> "$GITHUB_ENV"
+          echo "signed=$KEY" >> "$GITHUB_OUTPUT"
+
+      # The hosts come from BUILD_ENV_PRODUCTION of unit.env, as in the bundle
+      # build of `build` (D4). An exported host turns OTA off in build-android.mjs,
+      # which reads it as a build for a slot, so VELISTA_OTA_URL names the manifest
+      # of the same host: it wins over that rule, and it is the URL the bundle id
+      # proof below reads. VELISTA_APP_VERSION is the version the images carry, so
+      # the built-in bundle id equals the one in the cluster's manifest. No Gradle
+      # cache (D4).
+      - name: Build the AAB
+        id: build
+        run: |
+          . <(tr -d '\r' < "k8s/units/$UNIT/unit.env")
+          for pair in $BUILD_ENV_PRODUCTION; do export "$pair"; done
+          if [ -z "${VELISTA_APP_URL:-}" ]; then
+            echo "::error::BUILD_ENV_PRODUCTION of k8s/units/$UNIT/unit.env names no VELISTA_APP_URL"
+            exit 1
+          fi
+          export VELISTA_OTA_URL="${VELISTA_APP_URL%/}/ota/android/"
+          export VELISTA_APP_VERSION="$VERSION"
+          export VELISTA_JAVA_HOME="$JAVA_HOME"
+          node "apps/$PLAY_PROJECT/scripts/build-android.mjs" --flavor production --bundle
+          aab="dist/apps/$PLAY_PROJECT-android/$PLAY_PROJECT-production-$VERSION.aab"
+          if [ ! -s "$aab" ]; then
+            echo "::error::the build finished and $aab does not exist"
+            exit 1
+          fi
+          echo "aab=$aab" >> "$GITHUB_OUTPUT"
+
+      # D3: the bundle built into the AAB must be the bundle the cluster serves, or
+      # a fresh install would download a bundle at its first launch, or go back to
+      # an older one. Both ids come from the same rule, builtinBundleId of
+      # build-android.mjs, imported and not retyped. The deploy just finished, so a
+      # pod of the previous release can still answer: a few tries, 10 s apart.
+      - name: Prove the cluster serves the bundle of this AAB
+        id: proof
+        run: |
+          . <(tr -d '\r' < "k8s/units/$UNIT/unit.env")
+          for pair in $BUILD_ENV_PRODUCTION; do export "$pair"; done
+          url="${VELISTA_APP_URL%/}/ota/android/manifest.json"
+          expected="$(BUILD_SCRIPT="apps/$PLAY_PROJECT/scripts/build-android.mjs" COMMIT="$(git rev-parse HEAD)" \
+            node --input-type=module -e '
+              const { pathToFileURL } = await import("node:url");
+              const { builtinBundleId } = await import(pathToFileURL(process.env.BUILD_SCRIPT).href);
+              console.log(builtinBundleId(process.env.VERSION, process.env.COMMIT));
+            ')"
+          manifest="$RUNNER_TEMP/play-manifest.json"
+          served=''
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 20 -H 'Cache-Control: no-cache' -o "$manifest" "$url"; then
+              # The id is checked for its shape too, so a line of the log can only
+              # hold an id.
+              served="$(node -e '
+                const manifest = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+                if (typeof manifest.bundle !== "string" || !/^[0-9A-Za-z.+_-]+$/.test(manifest.bundle)) process.exit(1);
+                console.log(manifest.bundle);
+              ' "$manifest")" || served=''
+              if [ "$served" = "$expected" ]; then break; fi
+            fi
+            if [ "$attempt" -lt 6 ]; then sleep 10; fi
+          done
+          if [ -z "$served" ]; then
+            echo "::error::could not read the bundle id of $url, so nothing proves that this AAB carries the bundle the cluster serves"
+            exit 1
+          fi
+          if [ "$served" != "$expected" ]; then
+            echo "::error::$url names the bundle $served, and this AAB carries $expected"
+            exit 1
+          fi
+          echo "The cluster serves $served, the bundle built into this AAB."
+
+      # D11: after a failed publish the owner can upload this file by hand. Only
+      # an AAB that the upload key signed is kept.
+      - name: Keep the AAB
+        if: steps.keystore.outputs.signed == 'upload'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PLAY_PROJECT }}-production-${{ env.VERSION }}-aab
+          path: ${{ steps.build.outputs.aab }}
+          retention-days: 14
+          if-no-files-found: error
+
+      # D7: Workload Identity Federation, no stored key. The token is short lived,
+      # masked by the action, and long enough for an upload and a commit. No
+      # credentials file and no exported variables: nothing of it lands in the
+      # workspace or in the environment of later steps. Off PLAY_PUBLISH a refused
+      # sign in leaves the job green, as the setup may not be complete (D9).
+      - name: Sign in to Google
+        id: auth
+        if: steps.mode.outputs.signin == 'true'
+        continue-on-error: ${{ steps.mode.outputs.publish != 'true' }}
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 1800s
+          create_credentials_file: false
+          export_environment_variables: false
+
+      # D5: a rerun of a published version finds it on every track and changes
+      # nothing. The token reaches this step alone.
+      - name: Publish to Google Play
+        id: publish
+        if: steps.mode.outputs.publish == 'true'
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          AAB: ${{ steps.build.outputs.aab }}
+        run: |
+          node "apps/$PLAY_PROJECT/scripts/play-publish.mjs" --package "$PLAY_PACKAGE" \
+            --version "$VERSION" --tracks "$PLAY_TRACKS" --aab "$AAB"
+
+      # D9: reads and changes nothing, so it proves the sign in, the package and
+      # the track names before the owner turns publishing on. It fails green, and
+      # the summary says so.
+      - name: Check Google Play, publishing nothing
+        id: check
+        if: steps.mode.outputs.publish != 'true' && steps.auth.outcome == 'success'
+        continue-on-error: true
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          node "apps/$PLAY_PROJECT/scripts/play-publish.mjs" --package "$PLAY_PACKAGE" \
+            --version "$VERSION" --tracks "$PLAY_TRACKS" --check
+
+      - name: Summary
+        if: always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
+        env:
+          PUBLISH: ${{ steps.mode.outputs.publish }}
+          ABSENT: ${{ steps.mode.outputs.absent }}
+          CODE: ${{ steps.code.outputs.code }}
+          SIGNED: ${{ steps.keystore.outputs.signed }}
+          BUILD: ${{ steps.build.outcome }}
+          PROOF: ${{ steps.proof.outcome }}
+          AUTH: ${{ steps.auth.outcome }}
+          PUBLISH_RESULT: ${{ steps.publish.outputs.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+          MISSING: ${{ steps.check.outputs.missing }}
+          PLAY_TRACK_NAMES: ${{ steps.check.outputs.play_tracks }}
+        run: |
+          if [ -n "$MISSING" ]; then
+            echo "::warning::PLAY_TRACKS names $MISSING, which Play does not list for $PLAY_PACKAGE. Play's tracks: ${PLAY_TRACK_NAMES:-none}"
+          fi
+
+          if [ "$PUBLISH" = true ]; then
+            if [ "$PUBLISH_RESULT" = published ]; then
+              what='published to Google Play'
+            elif [ "$PUBLISH_RESULT" = already ]; then
+              what='already on Google Play, nothing changed'
+            elif [ "$BUILD" != success ]; then
+              what='not published: the build failed'
+            elif [ "$PROOF" != success ]; then
+              what='not published: the cluster does not serve the bundle of this AAB'
+            elif [ "$AUTH" != success ]; then
+              what='not published: the Google sign in failed'
+            else
+              what='not published: the publish failed, see its step; the AAB is kept as an artifact'
+            fi
+          else
+            reasons=('PLAY_PUBLISH is not true')
+            if [ -n "$ABSENT" ]; then reasons+=("absent: $ABSENT"); fi
+            if [ "$SIGNED" = throwaway ]; then reasons+=('signed with a throwaway key, so the AAB is not kept'); fi
+            if [ "$BUILD" = success ] && [ "$PROOF" != success ]; then
+              reasons+=('the cluster does not serve the bundle of this AAB')
+            fi
+            case "$CHECK" in
+              success)
+                if [ -n "$MISSING" ]; then
+                  reasons+=("the Play check passed, and Play lists no track $MISSING")
+                else
+                  reasons+=('the Play check passed')
+                fi
+                ;;
+              failure) reasons+=('the Play check failed, see its step') ;;
+              *) if [ "$AUTH" = failure ]; then reasons+=('the Google sign in failed'); fi ;;
+            esac
+            if [ -n "$PLAY_TRACK_NAMES" ]; then reasons+=("Play's tracks: $PLAY_TRACK_NAMES"); fi
+            joined="$(printf '%s; ' "${reasons[@]}")"
+            if [ "$BUILD" = success ]; then
+              what="built and not published (${joined%; })"
+            else
+              what="the build failed, nothing published (${joined%; })"
+            fi
+          fi
+
+          line="Android $UNIT $VERSION, version code ${CODE:-unknown}, tracks ${PLAY_TRACKS:-none}: $what."
+          echo "$line"
+          echo "- $line" >> "$GITHUB_STEP_SUMMARY"
+
+      # The signing files under RUNNER_TEMP, and the app module's build directory,
+      # where Gradle can keep a copy of the signing config.
+      - name: Remove the signing files
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/play-signing" "$RUNNER_TEMP/play-manifest.json"
+          if [ -n "${PLAY_PROJECT:-}" ]; then
+            rm -rf "apps/$PLAY_PROJECT/android/app/build"
+          fi

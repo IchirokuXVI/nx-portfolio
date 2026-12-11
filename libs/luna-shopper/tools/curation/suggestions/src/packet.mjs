@@ -54,7 +54,12 @@ function categoryPathsOf(value) {
  */
 export function toCandidate(
   item,
-  { origin = 'catalog', ref = null, proposedByLadder = false } = {}
+  {
+    origin = 'catalog',
+    ref = null,
+    proposedByLadder = false,
+    chainRows = [],
+  } = {}
 ) {
   return {
     ...(origin === 'run' ? { ref } : { itemId: item.id }),
@@ -82,7 +87,28 @@ export function toCandidate(
     categorySlugs: (item.categories ?? [])
       .map((category) => category?.slug)
       .filter(Boolean),
+    // The rows of the entry's own chain already bound to this product. A
+    // chain lists one product once, so a candidate holding one is that row's
+    // product and not this entry's: a brik beside a bottle, a pocket pack
+    // beside a pack of tubs. Present only when there is one.
+    ...(chainRows.length > 0 ? { chainRows } : {}),
     ...(proposedByLadder ? { proposedByLadder: true } : {}),
+  };
+}
+
+/**
+ * A bound row as a candidate's `chainRows` carries it: what the model needs
+ * to see the difference, and the id the validator needs to name it.
+ */
+export function chainRowOf(row) {
+  return {
+    entryId: row.id ?? row.entryId ?? null,
+    name: row.name ?? null,
+    packaging: row.packaging ?? null,
+    unitSize: row.unitSize ?? null,
+    sizeUnit: row.sizeUnit ?? null,
+    packCount: row.packCount ?? null,
+    url: row.url ?? null,
   };
 }
 
@@ -123,6 +149,21 @@ export function brandMatchesFor({ entry, brands, supermarkets }) {
   }));
 }
 
+/**
+ * The two numbers of a size doubt the model can read, or null. The run id and
+ * the ratio say nothing a decision turns on.
+ */
+function sizeDoubtOf(doubt) {
+  if (!doubt || typeof doubt !== 'object' || doubt.implied == null) {
+    return null;
+  }
+  return {
+    implied: doubt.implied,
+    unit: doubt.unit ?? null,
+    label: doubt.label ?? null,
+  };
+}
+
 /** What the model is asked about: the entry as observed, plus the pre-pass. */
 export function buildEntryPacket({
   entry,
@@ -153,6 +194,15 @@ export function buildEntryPacket({
       // then has no size, and its prices are the price of a kilo.
       soldByWeight: entry.soldByWeight === true,
       sizeFormat: entry.sizeFormat ?? null,
+      // The size the row's own price and comparison price imply, when it
+      // disagrees with `unitSize` (backend plan 0249), or null. Evidence only.
+      sizeDoubt: sizeDoubtOf(entry.sizeDoubt),
+      // The weight of one piece of a product sold by weight (backend plan
+      // 0244), as the chain stated it, or null.
+      approxWeight: entry.approxWeight ?? null,
+      // The container the chain printed (backend plan 0248): a can and a
+      // bottle of one name and size are two products (plan 0277, 154a).
+      packaging: entry.packaging ?? null,
       packCount: entry.packCount ?? null,
       categoryPath: entry.categoryPath ?? [],
       // Every shelf the chain files the product under (backend plan 0268), in

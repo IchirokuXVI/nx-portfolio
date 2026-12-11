@@ -85,7 +85,7 @@ with another key opens its links in the browser.
 ### Over the air updates
 
 The app replaces its web bundle by itself (plan `0180`). A web release then needs no new
-APK. Only a change to the native layer goes through Google Play.
+APK. Only a change to the native layer must reach phones through Google Play.
 
 **How the channel works.** The velista image serves the OTA files of its own build under
 `/ota/android/`:
@@ -144,11 +144,15 @@ that stops calling it** (Q5). `nativeApi` is a minimum, so a bundle built agains
 runs on an APK with 2, and it may still call the method. Remove the method one native
 release later.
 
-**When a change needs an AAB.** After a `--bump`, build and upload a new AAB before or
-with the release that deploys a bundle needing it. Until Play delivers it, phones keep
-their bundle and Play offers a flexible update once per version code. Every other
-release reaches phones over the air. A new AAB from Play drops every downloaded bundle
-and boots its own.
+**When a change needs an AAB.** After a `--bump`, the release that deploys the bundle
+needing it publishes its own AAB, after the deploy (see "A release publishes its own
+AAB" below). Until Play delivers it, phones keep their bundle and Play offers a flexible
+update once per version code. The app asks for
+that update only when the manifest names a bundle that needs a newer `nativeApi` than
+the APK has. A newer version code on Play alone starts no dialog (plan `0218` D8).
+Every other release reaches phones over the air, and Play's own automatic update
+replaces the APK later. A new AAB from Play drops every downloaded bundle and boots its
+own.
 
 **The key ceremony.** One key pair for each flavor, so a leaked staging key cannot sign
 a production bundle. The owner makes each pair:
@@ -221,11 +225,79 @@ a real one.
 nginx writes no access log (k8s plan 0018), so put a small logging proxy in front of it
 to see each request.
 
-**The script specs.** The four scripts have `node --test` specs. CI runs all four on
+### A release publishes its own AAB
+
+Each published Release `velista-vX.Y.Z` builds the production AAB and publishes it to
+Google Play (plan `0218`). A person who installs the app then starts on the bundle that
+the cluster serves and downloads nothing at the first launch.
+
+**What the job does.** The `android` job of `release-unit.yml` runs after the deploy
+succeeded, and no other job needs it. In order:
+
+1. It derives the version code from the version with
+   `play-publish.mjs --version-code`.
+2. It builds the AAB on the runner with `build-android.mjs --flavor production
+   --bundle`, Java 21 and the runner's Android SDK. The hosts come from
+   `BUILD_ENV_PRODUCTION` of `k8s/units/velista/unit.env`, and the job sets
+   `VELISTA_OTA_URL` to `<VELISTA_APP_URL>/ota/android/` beside them, because an
+   exported host alone turns OTA off.
+3. It reads `/ota/android/manifest.json` of the cluster and proves that the manifest
+   names the bundle id built into the AAB. A difference fails the job before any call to
+   Play.
+4. It keeps the AAB as a workflow artifact for 14 days.
+5. It signs in to Google through Workload Identity Federation. No key is stored: GitHub's
+   token for the environment `velista-production` is traded for a short lived Google
+   token.
+6. It publishes the AAB to each track of `PLAY_TRACKS`. A rerun of a published version
+   finds the code on every track and changes nothing.
+
+**What it reads.** The environment `velista-production` holds four secrets,
+`VELISTA_ANDROID_KEYSTORE` (the upload keystore in base64),
+`VELISTA_ANDROID_KEYSTORE_PASSWORD`, `VELISTA_ANDROID_KEY_PASSWORD` and
+`VELISTA_ANDROID_KEY_ALIAS`, and three variables, `PLAY_PUBLISH`,
+`PLAY_WORKLOAD_IDENTITY_PROVIDER` and `PLAY_SERVICE_ACCOUNT`. `unit.env` names
+`PLAY_PROJECTS` (one project), `PLAY_PACKAGE` (`app.velista`) and `PLAY_TRACKS`. Section 5
+of plan `0218` has the one time setup.
+
+**The switch.** The job publishes only when `PLAY_PUBLISH` is exactly `true`. Otherwise
+it builds, proves the bundle id, runs `play-publish.mjs --check` when the sign in is
+configured, writes one summary line and stays green. A failed build or a failed proof is
+still red. When a keystore secret is absent, a throwaway key made in the job signs the
+build, and that AAB is not kept. Set `PLAY_PUBLISH` on the environment only, never on
+the repository: `vars.PLAY_PUBLISH` resolves a repository variable too.
+
+**Track names.** `PLAY_TRACKS` holds API names, which can differ from the names of the
+Play Console. A name that Play does not list for the app fails a publish before any
+upload. The check run prints Play's own names in the summary of `android`, so correct
+the line in `unit.env` before you set `PLAY_PUBLISH`.
+
+**A red `android` job.** Production is deployed, Play is one release behind, and phones
+update over the air. Two ways to recover:
+
+- "Re-run failed jobs" on the workflow run publishes the same version again with no
+  deploy. It is safe to repeat.
+- Download the kept AAB artifact of the run and upload it by hand in the Play Console.
+
+A version with a suffix (`0.21.0-rc.1`) deploys, and then this job fails at the version
+code, before the build. Play can take no such version.
+
+**The version code.** `major * 1000000 + minor * 1000 + patch` (`0.19.0` is `19000`).
+Only `X.Y.Z` of digits passes, with the minor and the patch at most 999. For a build by
+hand, print the code with:
+
+```sh
+node apps/velista/scripts/play-publish.mjs --version-code <version>
+```
+
+An AAB uploaded by hand must carry the code of this rule. Play takes each code one time,
+so a code above the rule blocks the later release that would derive it.
+Never publish to Play from a development machine to test: a code that Play took is gone.
+
+**The script specs.** The five scripts have `node --test` specs. CI runs all five on
 every pull request:
 
 ```sh
-node --test apps/velista/scripts/ota-bundle.node-test.mjs apps/velista/scripts/ota-keygen.node-test.mjs apps/velista/scripts/native-api.node-test.mjs apps/velista/scripts/build-android.node-test.mjs
+node --test apps/velista/scripts/ota-bundle.node-test.mjs apps/velista/scripts/ota-keygen.node-test.mjs apps/velista/scripts/native-api.node-test.mjs apps/velista/scripts/build-android.node-test.mjs apps/velista/scripts/play-publish.node-test.mjs
 ```
 
 ### Watch the socket on a device

@@ -15,6 +15,12 @@ on:
 permissions:
   contents: read
   packages: write
+  # Only because release-unit.yml declares an android job that asks for it, and
+  # GitHub checks a called workflow's permissions before any job runs, also for a
+  # job whose `if` is false (velista plan 0218). The portfolio lists no
+  # PLAY_PROJECTS, so that job never runs here, and no Google identity provider
+  # accepts the subject of portfolio-production.
+  id-token: write
 
 jobs:
   release:

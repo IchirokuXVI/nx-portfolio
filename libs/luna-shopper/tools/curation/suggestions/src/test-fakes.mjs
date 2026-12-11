@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 
 /**
  * A few rows of the starting taxonomy (backend plan 0166, appendix A), as
- * `GET /v1/catalog/categories` answers them: roots, then children.
+ * `GET /v1/admin/catalog/categories` answers them: roots, then children.
  */
 export const CATEGORY_TREE = JSON.parse(
   readFileSync(new URL('./fixtures/categories.json', import.meta.url), 'utf8')
@@ -115,6 +115,8 @@ export function makeFakeSession({
   categories = CATEGORY_TREE,
   label = null,
   verifyFails = false,
+  // The source rows bound to each product, by item id, every chain's.
+  bound = {},
 }) {
   const calls = [];
   const session = {
@@ -123,6 +125,7 @@ export function makeFakeSession({
     username: 'dev-admin',
     calls,
     catalog,
+    bound,
     async verify() {
       if (verifyFails) {
         throw new Error(`could not sign in on the ${label} gateway`);
@@ -142,14 +145,23 @@ export function makeFakeSession({
       if (path === '/v1/admin/catalog/brands') {
         return { items: brands, nextCursor: null };
       }
-      if (path === '/v1/catalog/categories') {
-        return { categories };
+      if (path === '/v1/admin/catalog/categories') {
+        return { items: categories, nextCursor: null };
       }
       if (path === '/v1/admin/harvest/entries') {
         return queue.page(init.query.supermarketId, {
           cursor: init.query.cursor,
           limit: init.query.limit,
         });
+      }
+      const boundRows = path.match(
+        /^\/v1\/admin\/harvest\/items\/([^/]+)\/entries$/
+      );
+      if (boundRows) {
+        return {
+          items: bound[decodeURIComponent(boundRows[1])] ?? [],
+          nextCursor: null,
+        };
       }
       if (path === '/v1/admin/catalog/items' && init.method === 'POST') {
         return catalog.create(init.body);
