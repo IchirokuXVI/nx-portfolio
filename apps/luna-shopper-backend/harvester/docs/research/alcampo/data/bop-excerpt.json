@@ -1,0 +1,334 @@
+{
+ "54578": {
+  "product": {
+   "productId": "d2c921c4-a84a-48a8-ac4e-ddc8db527709",
+   "retailerProductId": "54578",
+   "type": "REGULAR",
+   "name": "AUCHAN Yogur desnatado sin azúcares añadidos sabor a fresa 4 x 125 g Producto Alcampo.",
+   "brand": "PRODUCTO ALCAMPO",
+   "packSizeDescription": "500g",
+   "price": {
+    "amount": "0.90",
+    "currency": "EUR"
+   },
+   "unitPrice": {
+    "price": {
+     "amount": "1.80",
+     "currency": "EUR"
+    },
+    "unit": "fop.price.per.kg",
+    "unitName": "PER_1KG"
+   },
+   "available": true,
+   "isVerifiedPurchase": false,
+   "quantityInBasket": 0,
+   "maxQuantityReached": false,
+   "taxCodesDisplayNames": [],
+   "imageConfig": {
+    "availableFormats": [
+     "jpg",
+     "webp"
+    ],
+    "availableResolutions": [
+     "100x100",
+     "150x150",
+     "200x200",
+     "300x300",
+     "350x350",
+     "410x410",
+     "500x500",
+     "640x640",
+     "800x800",
+     "960x960",
+     "1120x1120",
+     "1280x1280"
+    ]
+   },
+   "image": {
+    "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/8cb0072d-0b92-45ca-8ec2-5a120f0f66ce/300x300.jpg",
+    "description": "AUCHAN Yogur desnatado sin azúcares añadidos sabor a fresa 4 x 125 g Producto Alcampo.",
+    "fopSrcset": "[trimmed]",
+    "bopSrcset": "[trimmed]",
+    "imageId": "8cb0072d-0b92-45ca-8ec2-5a120f0f66ce"
+   },
+   "images": [
+    {
+     "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/8cb0072d-0b92-45ca-8ec2-5a120f0f66ce/500x500.jpg",
+     "description": "AUCHAN Yogur desnatado sin azúcares añadidos sabor a fresa 4 x 125 g Producto Alcampo.",
+     "fopSrcset": "[trimmed]",
+     "bopSrcset": "[trimmed]",
+     "imageId": "8cb0072d-0b92-45ca-8ec2-5a120f0f66ce"
+    }
+   ],
+   "imageIds": [
+    "8cb0072d-0b92-45ca-8ec2-5a120f0f66ce"
+   ],
+   "imagePaths": [
+    "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/8cb0072d-0b92-45ca-8ec2-5a120f0f66ce"
+   ],
+   "iconAttributes": [
+    {
+     "label": "Refrigerado",
+     "file": "icon_cooled"
+    },
+    {
+     "label": "Producto Alcampo",
+     "file": "icon_alcampo_product"
+    }
+   ],
+   "icons": [],
+   "basketLines": [],
+   "quickAddEligible": true,
+   "timeRestricted": false,
+   "alternatives": [],
+   "isInShoppingList": false,
+   "isInCurrentCatalog": true,
+   "ratingSummary": {
+    "overallRating": "0.0",
+    "count": 0
+   },
+   "medicalQuestionnaireRequired": false,
+   "retailerFinancingPlanIds": [
+    "022",
+    "025",
+    "026",
+    "016",
+    "027",
+    "021"
+   ],
+   "alcohol": false,
+   "categoryPath": [
+    "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+    "Yogures, Bífidus, L-Casei y productos vegetales y fermentados",
+    "Yogures Desnatados",
+    "Sabores"
+   ],
+   "isNew": false
+  },
+  "bopData": {
+   "fields": [
+    {
+     "title": "brand",
+     "content": "PRODUCTO ALCAMPO"
+    },
+    {
+     "title": "storageAndUsage",
+     "content": "Mantener entre +2 y +6ºC. NA"
+    },
+    {
+     "title": "ingredients",
+     "content": "<h4>Ingredientes:</h4>\n<p><p><b>LECHE</b> DESNATADA PASTEURIZADA, PROTEÍNA DE LA <b>LECHE</b>, AROMA, COLORANTE (CARMÍN), EDULCORANTES (SUCRALOSA Y ACESULFAMO K) Y FERMENTOS LÁCTICOS. ORIGEN DE LA LECHE: ESPAÑA. PUEDE CONTENER TRAZAS DE: <b>NA</b></p></p>\n"
+    },
+    {
+     "title": "features",
+     "content": "<table><tbody><tr><td>Nombre operador / Importador</td><td>Alcampo, S.A.</td></tr><tr><td>Dirección operador / Importador</td><td>c/ Santiago de Compostela, Sur s/n, 28029 Madrid</td></tr><tr><td>País de origen</td><td>España</td></tr><tr><td>Denominación legal del alimento</td><td>YOGUR EDULCORADO SABOR A FRESA DESNATADO. CON EDULCORANTES</td></tr><tr><td>Signo de estimación (e)</td><td>Sí</td></tr><tr><td>EAN</td><td>8420756009294</td></tr><tr><td>Lugar de procedencia</td><td>España</td></tr><tr><td>Otros datos de Interés</td><td>Con edulcorante(s).</td></tr></tbody></table>"
+    },
+    {
+     "title": "preparationAndUsage",
+     "content": "Consumir una vez abierto."
+    },
+    {
+     "title": "nutritionalData",
+     "content": "<table><tbody><tr><th>Valores medios por:</th><th>100gr</th></tr><tr><td><span>Valor energético (Kj)</span></td><td><span>155.0 Kj</span></td></tr><tr><td><span>Valor energético (Kcal)</span></td><td><span>36.0 Kcal</span></td></tr><tr><td><span>Grasas</span></td><td><span>0.0 g</span></td></tr><tr><td><span>Grasas saturadas</span></td><td><span>0.0 g</span></td></tr><tr><td><span>Hidratos de carbono</span></td><td><span>4.8 g</span></td></tr><tr><td><span>Azúcares</span></td><td><span>4.8 g</span></td></tr><tr><td><span>Proteinas</span></td><td><span>4.3 g</span></td></tr><tr><td><span>Sal</span></td><td><span>0.15 g</span></td></tr><tr><td></td></tr></tbody></table>"
+    }
+   ],
+   "breadcrumbs": [
+    {
+     "categoryName": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+     "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce"
+    },
+    {
+     "categoryName": "Yogures, Bífidus, L-Casei y productos vegetales y fermentados",
+     "categoryId": "978c072d-5441-4380-8b90-51d90e100dfe"
+    },
+    {
+     "categoryName": "Yogures Desnatados",
+     "categoryId": "90ccf93b-7fe1-4c44-ac52-0f55b35011be"
+    },
+    {
+     "categoryName": "Sabores",
+     "categoryId": "893482dd-eadd-4d93-9dbd-d73b3a451374"
+    }
+   ]
+  },
+  "bopPromotions": [],
+  "similarProducts": [],
+  "relatedProducts": [],
+  "detailedImages": []
+ },
+ "76074": {
+  "product": {
+   "productId": "a1fcf2bb-69fd-4977-be31-37ecf90dde5b",
+   "retailerProductId": "76074",
+   "type": "CATCHWEIGHT",
+   "name": "Granadas al peso.",
+   "brand": "MIS FRUTAS SELECCIONADAS",
+   "packSizeDescription": "375g - 625g",
+   "price": {
+    "amount": "1.15",
+    "currency": "EUR"
+   },
+   "unitPrice": {
+    "price": {
+     "amount": "2.29",
+     "currency": "EUR"
+    },
+    "unit": "fop.price.per.kg",
+    "unitName": "PER_1KG"
+   },
+   "available": true,
+   "isVerifiedPurchase": false,
+   "quantityInBasket": 0,
+   "maxQuantityReached": false,
+   "promotions": [
+    {
+     "promoId": "60960e72-5c57-4384-826e-2a33d03f88ac",
+     "retailerPromotionId": "1188141_1",
+     "description": "Producto en Folleto (01/12/26_14/12/26)",
+     "type": "OFFER",
+     "presentationMode": "DEFAULT",
+     "requiredProductQuantity": 2,
+     "limitReached": false
+    }
+   ],
+   "taxCodesDisplayNames": [],
+   "imageConfig": {
+    "availableFormats": [
+     "jpg",
+     "webp"
+    ],
+    "availableResolutions": [
+     "100x100",
+     "150x150",
+     "200x200",
+     "300x300",
+     "350x350",
+     "410x410",
+     "500x500",
+     "640x640",
+     "800x800",
+     "960x960",
+     "1120x1120",
+     "1280x1280"
+    ]
+   },
+   "image": {
+    "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/12148533-302a-4246-b6ad-e33e1f40eb96/300x300.jpg",
+    "description": "Granadas al peso.",
+    "fopSrcset": "[trimmed]",
+    "bopSrcset": "[trimmed]",
+    "imageId": "12148533-302a-4246-b6ad-e33e1f40eb96"
+   },
+   "images": [
+    {
+     "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/12148533-302a-4246-b6ad-e33e1f40eb96/500x500.jpg",
+     "description": "Granadas al peso.",
+     "fopSrcset": "[trimmed]",
+     "bopSrcset": "[trimmed]",
+     "imageId": "12148533-302a-4246-b6ad-e33e1f40eb96"
+    }
+   ],
+   "imageIds": [
+    "12148533-302a-4246-b6ad-e33e1f40eb96"
+   ],
+   "imagePaths": [
+    "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/12148533-302a-4246-b6ad-e33e1f40eb96"
+   ],
+   "iconAttributes": [
+    {
+     "label": "Peso variable",
+     "file": "icon_variable_weight"
+    }
+   ],
+   "icons": [],
+   "basketLines": [],
+   "quickAddEligible": true,
+   "catchweight": {
+    "minQuantity": {
+     "value": "375",
+     "uom": "G"
+    },
+    "typicalQuantity": {
+     "value": "500",
+     "uom": "G"
+    },
+    "maxQuantity": {
+     "value": "625",
+     "uom": "G"
+    }
+   },
+   "timeRestricted": false,
+   "alternatives": [],
+   "isInShoppingList": false,
+   "isInCurrentCatalog": true,
+   "ratingSummary": {
+    "overallRating": "5.0",
+    "count": 1
+   },
+   "medicalQuestionnaireRequired": false,
+   "retailerFinancingPlanIds": [
+    "022",
+    "025",
+    "026",
+    "016",
+    "027",
+    "021"
+   ],
+   "alcohol": false,
+   "categoryPath": [
+    "Frescos",
+    "Frutas",
+    "Tropicales y Exóticas",
+    "Granadas"
+   ],
+   "isNew": false
+  },
+  "bopData": {
+   "detailedDescription": "Producto envasado tras la realización del pedido por parte del cliente. <br> En los productos de peso variable, el importe final de la bandeja puede variar según el peso real y el precio Kilo del artículo en el día de la preparación del pedido.",
+   "fields": [
+    {
+     "title": "brand",
+     "content": "MIS FRUTAS SELECCIONADAS"
+    },
+    {
+     "title": "ingredients",
+     "content": "<h4>Ingredientes:</h4>\n<p>CATEGORIA: 1º CALIBRE: S/C ORIGEN: ESPAÑA</p>\n"
+    }
+   ],
+   "breadcrumbs": [
+    {
+     "categoryName": "Frescos",
+     "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a"
+    },
+    {
+     "categoryName": "Frutas",
+     "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a"
+    },
+    {
+     "categoryName": "Tropicales y Exóticas",
+     "categoryId": "929151dd-3f1a-4ecc-94f3-13fcdbed9758"
+    },
+    {
+     "categoryName": "Granadas",
+     "categoryId": "5a04a747-6a55-42a5-be99-2ca0980684ed"
+    }
+   ]
+  },
+  "bopPromotions": [
+   {
+    "promoId": "60960e72-5c57-4384-826e-2a33d03f88ac",
+    "retailerPromotionId": "1188141_1",
+    "description": "Producto en Folleto (01/12/26_14/12/26)",
+    "longDescription": "Descubre todos los productos de nuestro folleto vigente.",
+    "type": "OFFER",
+    "presentationMode": "DEFAULT",
+    "limitReached": false,
+    "isMultiBuy": true
+   }
+  ],
+  "similarProducts": [],
+  "relatedProducts": [],
+  "detailedImages": []
+ },
+ "_note": "GET /api/webproductpagews/v5/products/bop?retailerProductId=<id>, 2026-12-11, plain fetch. 54578 is a store brand yogurt whose features table carries an EAN row; 76074 is a catchweight fruit with no features field and no EAN. Image srcsets trimmed."
+}

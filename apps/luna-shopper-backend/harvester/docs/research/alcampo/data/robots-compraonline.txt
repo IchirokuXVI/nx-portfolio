@@ -1,0 +1,38 @@
+# =========================================================================
+# ROBOTS.TXT - ALCAMPO [Q3 2026]
+# Arquitectura: Fase 1 -  GEO/SEO
+# =========================================================================
+
+# -------------------------------------------------------------------------
+# BLOQUE 1: REGLAS GLOBALES (Buscadores, LLMs, Asistentes y Redes Sociales)
+# Máxima apertura para mapeo de entidades y recolección de datos de rastreo.
+# -------------------------------------------------------------------------
+User-agent: *
+# Bloqueo estricto de rutas privadas, PII (Personal Identifiable Information) y transaccionales
+Disallow: /sso-login
+Disallow: /basket
+Disallow: /delivery/
+Disallow: /delivery$
+Disallow: /delivery?
+Disallow: /checkout/
+Disallow: /checkout$
+Disallow: /checkout?
+
+
+# Prevención básica de duplicidad exacta (Ordenación)
+Disallow: *?sortBy=
+Disallow: *&sortBy=
+
+# -------------------------------------------------------------------------
+# BLOQUE 2: SCRAPERS AGRESIVOS Y BOTS MALICIOSOS (Cero acceso)
+# -------------------------------------------------------------------------
+User-agent: CazoodleBot
+User-agent: MJ12bot
+User-agent: dotbot
+User-agent: Gigabot
+Disallow: /
+
+# -------------------------------------------------------------------------
+# BLOQUE 3: MAPA DEL SITIO (Exclusivo XML)
+# -------------------------------------------------------------------------
+Sitemap: https://compraonline.alcampo.es/sitemaps/sitemap_index.xml

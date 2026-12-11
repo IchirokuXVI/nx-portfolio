@@ -1,0 +1,313 @@
+{
+ "_note": "PUT /api/webproductpagews/v6/products, body a JSON array of 3 productId uuids, with session cookies, x-csrf-token, visitor-id, ecom-request-source: web. 200. Without cookies and csrf: 403 with an empty body. Image srcsets trimmed.",
+ "answer": {
+  "products": [
+   {
+    "productId": "d2c921c4-a84a-48a8-ac4e-ddc8db527709",
+    "retailerProductId": "54578",
+    "type": "REGULAR",
+    "name": "AUCHAN Yogur desnatado sin azúcares añadidos sabor a fresa 4 x 125 g Producto Alcampo.",
+    "brand": "PRODUCTO ALCAMPO",
+    "packSizeDescription": "500g",
+    "price": {
+     "amount": "0.90",
+     "currency": "EUR"
+    },
+    "unitPrice": {
+     "price": {
+      "amount": "1.80",
+      "currency": "EUR"
+     },
+     "unit": "fop.price.per.kg",
+     "unitName": "PER_1KG"
+    },
+    "available": true,
+    "isVerifiedPurchase": false,
+    "quantityInBasket": 0,
+    "maxQuantityReached": false,
+    "taxCodesDisplayNames": [],
+    "imageConfig": {
+     "availableFormats": [
+      "jpg",
+      "webp"
+     ],
+     "availableResolutions": [
+      "100x100",
+      "150x150",
+      "200x200",
+      "300x300",
+      "350x350",
+      "410x410",
+      "500x500",
+      "640x640",
+      "800x800",
+      "960x960",
+      "1120x1120",
+      "1280x1280"
+     ]
+    },
+    "image": {
+     "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/8cb0072d-0b92-45ca-8ec2-5a120f0f66ce/300x300.jpg",
+     "description": "AUCHAN Yogur desnatado sin azúcares añadidos sabor a fresa 4 x 125 g Producto Alcampo.",
+     "fopSrcset": "[trimmed]",
+     "bopSrcset": "[trimmed]",
+     "imageId": "8cb0072d-0b92-45ca-8ec2-5a120f0f66ce"
+    },
+    "images": [
+     {
+      "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/8cb0072d-0b92-45ca-8ec2-5a120f0f66ce/500x500.jpg",
+      "description": "AUCHAN Yogur desnatado sin azúcares añadidos sabor a fresa 4 x 125 g Producto Alcampo.",
+      "fopSrcset": "[trimmed]",
+      "bopSrcset": "[trimmed]",
+      "imageId": "8cb0072d-0b92-45ca-8ec2-5a120f0f66ce"
+     }
+    ],
+    "imageIds": [
+     "8cb0072d-0b92-45ca-8ec2-5a120f0f66ce"
+    ],
+    "imagePaths": [
+     "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/8cb0072d-0b92-45ca-8ec2-5a120f0f66ce"
+    ],
+    "iconAttributes": [
+     {
+      "label": "Refrigerado",
+      "file": "icon_cooled"
+     },
+     {
+      "label": "Producto Alcampo",
+      "file": "icon_alcampo_product"
+     }
+    ],
+    "icons": [],
+    "basketLines": [],
+    "quickAddEligible": true,
+    "timeRestricted": false,
+    "alternatives": [],
+    "isInShoppingList": false,
+    "isInCurrentCatalog": true,
+    "ratingSummary": {
+     "overallRating": "0.0",
+     "count": 0
+    },
+    "retailerFinancingPlanIds": [
+     "022",
+     "025",
+     "026",
+     "027",
+     "016",
+     "021"
+    ],
+    "alcohol": false,
+    "categoryPath": [
+     "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+     "Yogures, Bífidus, L-Casei y productos vegetales y fermentados",
+     "Yogures Desnatados",
+     "Sabores"
+    ],
+    "isNew": false
+   },
+   {
+    "productId": "4f21ff33-fad7-45da-b3eb-338ab8694120",
+    "retailerProductId": "52341",
+    "type": "REGULAR",
+    "name": "LA LECHERA Yogur natural con textura cremosa y fresas 2 x 125 g.",
+    "brand": "LA LECHERA",
+    "packSizeDescription": "250g",
+    "price": {
+     "amount": "1.54",
+     "currency": "EUR"
+    },
+    "unitPrice": {
+     "price": {
+      "amount": "6.16",
+      "currency": "EUR"
+     },
+     "unit": "fop.price.per.kg",
+     "unitName": "PER_1KG"
+    },
+    "available": true,
+    "isVerifiedPurchase": false,
+    "quantityInBasket": 0,
+    "maxQuantityReached": false,
+    "taxCodesDisplayNames": [],
+    "imageConfig": {
+     "availableFormats": [
+      "jpg",
+      "webp"
+     ],
+     "availableResolutions": [
+      "100x100",
+      "150x150",
+      "200x200",
+      "300x300",
+      "350x350",
+      "410x410",
+      "500x500",
+      "640x640",
+      "800x800",
+      "960x960",
+      "1120x1120",
+      "1280x1280"
+     ]
+    },
+    "image": {
+     "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/68d46aa2-db91-4f27-92dc-86f8c984d6c0/300x300.jpg",
+     "description": "LA LECHERA Yogur natural con textura cremosa y fresas 2 x 125 g.",
+     "fopSrcset": "[trimmed]",
+     "bopSrcset": "[trimmed]",
+     "imageId": "68d46aa2-db91-4f27-92dc-86f8c984d6c0"
+    },
+    "images": [
+     {
+      "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/68d46aa2-db91-4f27-92dc-86f8c984d6c0/500x500.jpg",
+      "description": "LA LECHERA Yogur natural con textura cremosa y fresas 2 x 125 g.",
+      "fopSrcset": "[trimmed]",
+      "bopSrcset": "[trimmed]",
+      "imageId": "68d46aa2-db91-4f27-92dc-86f8c984d6c0"
+     }
+    ],
+    "imageIds": [
+     "68d46aa2-db91-4f27-92dc-86f8c984d6c0"
+    ],
+    "imagePaths": [
+     "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/68d46aa2-db91-4f27-92dc-86f8c984d6c0"
+    ],
+    "iconAttributes": [
+     {
+      "label": "Refrigerado",
+      "file": "icon_cooled"
+     }
+    ],
+    "icons": [],
+    "basketLines": [],
+    "quickAddEligible": true,
+    "timeRestricted": false,
+    "alternatives": [],
+    "isInShoppingList": false,
+    "isInCurrentCatalog": true,
+    "ratingSummary": {
+     "overallRating": "5.0",
+     "count": 1
+    },
+    "retailerFinancingPlanIds": [
+     "022",
+     "025",
+     "026",
+     "027",
+     "016",
+     "021"
+    ],
+    "alcohol": false,
+    "categoryPath": [
+     "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+     "Yogures, Bífidus, L-Casei y productos vegetales y fermentados",
+     "Yogures Griegos y cremosos",
+     "Cremosos sabores"
+    ],
+    "isNew": false
+   },
+   {
+    "productId": "379cabd1-fe4a-46f5-aba3-2d2cff78cffb",
+    "retailerProductId": "474129",
+    "type": "REGULAR",
+    "name": "YAOS Yogur estilo griego con fresas de Nestlé4 x 115 g.",
+    "brand": "YAOS",
+    "packSizeDescription": "460g",
+    "price": {
+     "amount": "1.74",
+     "currency": "EUR"
+    },
+    "unitPrice": {
+     "price": {
+      "amount": "3.78",
+      "currency": "EUR"
+     },
+     "unit": "fop.price.per.kg",
+     "unitName": "PER_1KG"
+    },
+    "available": true,
+    "isVerifiedPurchase": false,
+    "quantityInBasket": 0,
+    "maxQuantityReached": false,
+    "taxCodesDisplayNames": [],
+    "imageConfig": {
+     "availableFormats": [
+      "jpg",
+      "webp"
+     ],
+     "availableResolutions": [
+      "100x100",
+      "150x150",
+      "200x200",
+      "300x300",
+      "350x350",
+      "410x410",
+      "500x500",
+      "640x640",
+      "800x800",
+      "960x960",
+      "1120x1120",
+      "1280x1280"
+     ]
+    },
+    "image": {
+     "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/81840274-d5ec-4223-9fe3-2727bab747d5/300x300.jpg",
+     "description": "YAOS Yogur estilo griego con fresas de Nestlé4 x 115 g.",
+     "fopSrcset": "[trimmed]",
+     "bopSrcset": "[trimmed]",
+     "imageId": "81840274-d5ec-4223-9fe3-2727bab747d5"
+    },
+    "images": [
+     {
+      "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/81840274-d5ec-4223-9fe3-2727bab747d5/500x500.jpg",
+      "description": "YAOS Yogur estilo griego con fresas de Nestlé4 x 115 g.",
+      "fopSrcset": "[trimmed]",
+      "bopSrcset": "[trimmed]",
+      "imageId": "81840274-d5ec-4223-9fe3-2727bab747d5"
+     }
+    ],
+    "imageIds": [
+     "81840274-d5ec-4223-9fe3-2727bab747d5"
+    ],
+    "imagePaths": [
+     "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/81840274-d5ec-4223-9fe3-2727bab747d5"
+    ],
+    "iconAttributes": [
+     {
+      "label": "Refrigerado",
+      "file": "icon_cooled"
+     }
+    ],
+    "icons": [],
+    "basketLines": [],
+    "quickAddEligible": true,
+    "timeRestricted": false,
+    "alternatives": [],
+    "isInShoppingList": false,
+    "isInCurrentCatalog": true,
+    "ratingSummary": {
+     "overallRating": "0.0",
+     "count": 0
+    },
+    "retailerFinancingPlanIds": [
+     "022",
+     "025",
+     "026",
+     "027",
+     "016",
+     "021"
+    ],
+    "alcohol": false,
+    "categoryPath": [
+     "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+     "Yogures, Bífidus, L-Casei y productos vegetales y fermentados",
+     "Yogures Griegos y cremosos",
+     "Griegos sabores"
+    ],
+    "isNew": false
+   }
+  ],
+  "missedPromotions": [],
+  "restrictedGroups": {}
+ }
+}
