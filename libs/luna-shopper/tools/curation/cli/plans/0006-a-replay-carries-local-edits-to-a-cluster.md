@@ -49,8 +49,7 @@ never overwritten. Dry run is the default. Every run writes a report.
 What exists and is reused. Each line was verified in the code:
 
 - **The items batch edits a product under a guard.** `PATCH /v1/admin/catalog/items/batch`
-  (`apps/luna-shopper-backend/gateway/src/app/catalog/catalog-admin.controller.ts` lines 618 to
-  636) takes at most `BULK_DECISION_MAX_OPERATIONS` (1,000,
+  (`apps/luna-shopper-backend/gateway/src/app/catalog/catalog-admin.controller.ts` lines 618 to 636) takes at most `BULK_DECISION_MAX_OPERATIONS` (1,000,
   `libs/luna-shopper/contracts/src/lib/messages/catalog.messages.ts` line 333) entries, each what
   `PATCH :id` takes (lines 772 to 790) plus `itemId` (`catalog.dto.ts` lines 822 to 852). It is
   all or nothing: the first refusal refuses the request and nothing is written.
@@ -271,9 +270,7 @@ and one count per other `entity` in the same window and actors, for the header.
 JSON lines, as the decisions file is. The first line is a header:
 
 ```json
-{ "header": true, "kind": "catalog-changes", "origin": "catalog_audit", "slot": 7,
-  "actors": ["<id>"], "since": "...", "until": "...", "exportedAt": "...",
-  "otherEntities": { "supermarket_items": 0 } }
+{ "header": true, "kind": "catalog-changes", "origin": "catalog_audit", "slot": 7, "actors": ["<id>"], "since": "...", "until": "...", "exportedAt": "...", "otherEntities": { "supermarket_items": 0 } }
 ```
 
 Then one line per audit row, in time order: `auditId`, `at`, `action`, `itemId`, `before`,
@@ -333,17 +330,17 @@ Every product of the change list is read on the target with `items/lookup`, 1,00
 request, right before the classes are decided. Each product gets exactly one class, checked in
 this order:
 
-| Class | When |
-| --- | --- |
-| `not carried` | section 1 or 2.4 says so |
-| `local gap` | section 2.4 |
-| `no twin` | the lookup does not answer the id |
-| `merged on target` | the answer carries `mergedInto`; the report names the survivor |
-| `excluded: wash task` | section 4.4 |
-| `identity changed` | the target's name or brand is not the identity of section 2.4 |
-| `already there` | the target holds `to` for every field |
-| `conflict` | a field holds neither its `from` nor its `to` |
-| `apply` | every field holds `from` or `to`, and at least one holds `from` |
+| Class                 | When                                                            |
+| --------------------- | --------------------------------------------------------------- |
+| `not carried`         | section 1 or 2.4 says so                                        |
+| `local gap`           | section 2.4                                                     |
+| `no twin`             | the lookup does not answer the id                               |
+| `merged on target`    | the answer carries `mergedInto`; the report names the survivor  |
+| `excluded: wash task` | section 4.4                                                     |
+| `identity changed`    | the target's name or brand is not the identity of section 2.4   |
+| `already there`       | the target holds `to` for every field                           |
+| `conflict`            | a field holds neither its `from` nor its `to`                   |
+| `apply`               | every field holds `from` or `to`, and at least one holds `from` |
 
 In class `apply`, the fields that already hold `to` are dropped from the edit. A product is one
 judgment, so a `conflict` on one field holds back all of its fields.
@@ -469,12 +466,37 @@ Backend plan `0277` adds an `expect` of the row's content. With it, this section
 3. An `accept` whose `itemId` the lookup of 4.1 does not answer on the target is dropped as
    `no twin`, with the operations that name its `ref` (the units of `splitDecisions`,
    `cli/src/apply.mjs` lines 59 to 103).
-4. The file is sent in parts of at most 1,000 operations, by `applyDecisions` as today.
+4. The file is sent in parts of at most 1,000 operations, the route's cap, split as
+   `splitDecisions` splits it. `--decisions-part-size <n>` (1 to 1,000, default 1,000) sends
+   smaller parts. A `createItem` and the rows that name its `ref` stay in one part, so a part
+   size below one such unit is refused before login.
 5. A part refused at `VALIDATE` names each operation and its code. The replay drops the
    refused operations with their units, reports each with its code (`EXPECT_MISMATCH` as
    `conflict`, `NOT_PENDING` as `decided on target`, `NOT_FOUND` as `no twin`), and sends the
    rest again. This keeps the route's all or nothing promise and still lets one stale row stop
    only itself. Backend plan `0277` holds the owner's decision on that.
+
+6. A part whose answer is lost (a timeout, no answer, a 502, 503 or 504, a 2xx whose body
+   cannot be read) is never sent again. The production gateway answers 504 after 15 seconds
+   while the backend carries on, and the bind of one part is one transaction, so a resend that
+   overlaps the first request creates its products twice. The replay reads each row of the
+   part back by its own id (`GET /v1/admin/harvest/entries?entryId=<id>`, which answers the
+   row whatever its status, a `createItem` row included) every 5 seconds, with the session
+   token of the run, until no row is pending (status still the row's `expect.status`) or
+   `--lost-answer-wait <s>` passes (default 180, 0 to 3600). A read that fails is tried again
+   within the same bound and proves nothing. A row the target does not list ends the wait.
+   - Every row no longer pending: each is `decided on target` with `afterLostAnswer: true` and
+     `targetItemId` when the row names a product, and the run goes on with the next part.
+   - The bound passes with a row still pending: the run stops. Rows read as decided are
+     `decided on target`, the rest `outcome unknown`, later parts `not sent`. The message says
+     the part was not sent again and that a dry run settles it.
+   - After a 2xx the server had finished: one read, no wait, and a pending row is `not written`.
+   - Any other 5xx is the server's own error: one read, no wait, and the run stops whatever it
+     reads.
+
+   `--request-timeout <s>` (default 30, 1 to 300) sets the client timeout of every request of
+   the replay, so a rehearsal on a local slot, which has no 15 second proxy, can force this
+   path.
 
 A queue row a person decided locally through the back office, one row at a time, leaves no
 decisions file. See O6.
