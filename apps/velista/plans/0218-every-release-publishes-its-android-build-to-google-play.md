@@ -518,10 +518,7 @@ downloads Gradle and its dependencies, so the job has a 45 minute limit.
 
 **Not yet proven.**
 
-- Rows 2 to 7 of section 4.
-- The API name of the closed track.
-- The build on a runner.
-- The sign in through Workload Identity Federation.
+- Rows 3 to 7 of section 4.
 - The draft app rule of section 6.
 - The token lifetime of 1800 seconds against a real upload and commit.
 
@@ -533,7 +530,24 @@ downloads Gradle and its dependencies, so the job has a 45 minute limit.
 
 **Rows 2 to 7:**
 
-- Row 2: not yet proven.
+- Row 2: proven on 2026-12-11 by the Release `velista-v0.21.0`, with the owner's setup of
+  section 5, steps 1 to 3, complete and `PLAY_PUBLISH` not set. The run is
+  [48689816570](https://github.com/IchirokuXVI/nx-portfolio/actions/runs/48689816570).
+  `setup`, `build`, `test`, `deploy` and `android` were green.
+  - The summary line of `android`, as the log prints it (the log masks the unit's name):
+    `Android *** 0.21.0, version code 21000, tracks internal alpha: built and not published (PLAY_PUBLISH is not true; the Play check passed; Play's tracks: production beta alpha internal).`
+  - The upload key of the environment signed the build, on a runner, and the artifact
+    `velista-production-0.21.0-aab` holds the AAB (7.0 MB, kept 14 days).
+  - The step that proves the bundle printed "The cluster serves 0.21.0+f583f74cb9b1, the
+    bundle built into this AAB." The manifest on `velista.app` names the same bundle.
+  - The sign in through Workload Identity Federation worked, and the check printed
+    "version code not known to Play" and that neither track has the release.
+  - Play's track names are `production`, `beta`, `alpha` and `internal`. `PLAY_TRACKS`
+    is `internal alpha`, so both names exist and `unit.env` did not change. The API name
+    of the closed track is `alpha`.
+  - `PLAY_PUBLISH` was set to `true` on the environment `velista-production` on
+    2026-12-11 at 01:49 UTC, and on no repository variable. Version `0.21.0` itself is
+    not on Play. The next Release is the first one that the job publishes.
 - Row 3: not yet proven.
 - Row 4: not yet proven.
 - Row 5: not yet proven.
