@@ -19,6 +19,7 @@ import {
   capSearchText,
   carriesBrand,
   carriesGlitch,
+  carriesOnlyVolume,
   carriesSize,
   categoryVocabulary,
   endsInPack,
@@ -72,6 +73,16 @@ test('carriesSize knows a printed size from a range name', () => {
   assert.equal(carriesSize('Aceite de oliva 0,4 kg'), true);
   assert.equal(carriesSize('Leche entera'), false);
   assert.equal(carriesSize('Pan de molde'), false);
+});
+
+test('carriesOnlyVolume knows a capacity from any other size', () => {
+  assert.equal(carriesOnlyVolume('Caja de ordenación 30 L'), true);
+  assert.equal(carriesOnlyVolume('Vaso 330 ml'), true);
+  assert.equal(carriesOnlyVolume('Bolsas de basura 30L'), true);
+  assert.equal(carriesOnlyVolume('Set 4 L x1 + 1 L x2 + 0,35 L x3'), true);
+  assert.equal(carriesOnlyVolume('Bolsas de basura 30 L 20 uds'), false);
+  assert.equal(carriesOnlyVolume('Arroz 1 kg'), false);
+  assert.equal(carriesOnlyVolume('Leche entera'), false);
 });
 
 test('carriesBrand compares normalized tokens', () => {

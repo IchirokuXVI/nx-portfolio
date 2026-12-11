@@ -280,6 +280,19 @@ export function readClaudeEnvelope(stdout) {
 }
 
 /**
+ * The reason a failed call's JSON envelope gives, or an empty string when the
+ * output is not one.
+ */
+export function envelopeReason(stdout) {
+  try {
+    const envelope = JSON.parse(stdout);
+    return typeof envelope?.result === 'string' ? envelope.result.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
  * The default engine: one locally installed Claude Code CLI per call.
  *
  * `spawn` is injected in every test and answers `{ code, stdout, stderr }` for
@@ -297,12 +310,27 @@ export function makeClaudeEngine({
   retryDelays = RETRY_DELAYS,
   scratchDir = null,
   signal = null,
+  writeFile = writeFileSync,
 }) {
   const { env: childEnv, hadKey } = claudeChildEnv(env);
   let noticed = false;
   // Made on the first call rather than here, so constructing an engine that is
   // never asked anything leaves no directory behind.
   let cwd = scratchDir;
+  // The system prompt goes to a file rather than an argument: a whole
+  // vocabulary of categories and private labels passes the 32 KB a Windows
+  // command line holds, and the spawn then fails with ENAMETOOLONG before the
+  // CLI starts. One file per distinct text, written on its first use.
+  const systemFiles = new Map();
+  function systemFileFor(text) {
+    let path = systemFiles.get(text);
+    if (path === undefined) {
+      path = join(cwd, `system-${systemFiles.size + 1}.md`);
+      writeFile(path, text);
+      systemFiles.set(text, path);
+    }
+    return path;
+  }
 
   async function ask(
     prompt,
@@ -322,7 +350,7 @@ export function makeClaudeEngine({
       cwd = makeScratchDir();
     }
 
-    // `--system-prompt` replaces Claude Code's own system prompt rather than
+    // `--system-prompt-file` replaces Claude Code's own system prompt rather than
     // appending to it, which is what makes the decider's rules the whole of
     // the model's standing context. `--append-system-prompt` would keep both.
     const withHint =
@@ -342,7 +370,7 @@ export function makeClaudeEngine({
       '--model',
       model,
       ...(effort ? ['--effort', effort] : []),
-      ...(withHint ? ['--system-prompt', withHint] : []),
+      ...(withHint ? ['--system-prompt-file', systemFileFor(withHint)] : []),
       // The schema goes through `toolInputSchema` and never raw: a root
       // alternation is a 400 from the API and an empty stderr from the CLI.
       ...(schema
@@ -375,9 +403,14 @@ export function makeClaudeEngine({
           if (signal?.aborted) {
             throw stopReason(signal);
           }
+          // `--output-format json` reports its own failures on stdout, with
+          // an empty stderr: an expired sign in is `exit 1` and nothing more
+          // unless the envelope's reason is read too.
+          const reason =
+            (answer.stderr || '').trim() || envelopeReason(answer.stdout);
           return {
             ok: false,
-            error: `exit ${answer.code}: ${(answer.stderr || '').trim().slice(0, 500)}`,
+            error: `exit ${answer.code}: ${reason.slice(0, 500)}`,
           };
         }
         const read = readClaudeEnvelope(answer.stdout);

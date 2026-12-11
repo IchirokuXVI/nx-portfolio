@@ -5,11 +5,15 @@ import {
   ROOT_ALTERNATION_KEYWORDS,
   TOOL_SHAPE_HINT,
   claudeChildEnv,
+  envelopeReason,
   makeClaudeEngine,
   readClaudeEnvelope,
   toolInputSchema,
 } from './claude-cli.mjs';
 import { emptyUsage } from './usage.mjs';
+
+/** The system prompt file a test does not read. */
+const noWrite = () => undefined;
 
 /** A writable that keeps what was written, so a test can read the notice. */
 function sink() {
@@ -36,6 +40,7 @@ const ENVELOPE = JSON.stringify({
 
 test('the claude engine carries the rules and the shape as flags, not as prose', async () => {
   const seen = [];
+  const files = new Map();
   const engine = makeClaudeEngine({
     spawn: async (command, args, options) => {
       seen.push({ args, options });
@@ -44,16 +49,20 @@ test('the claude engine carries the rules and the shape as flags, not as prose',
     env: { PATH: '/usr/bin' },
     model: 'claude-sonnet-5',
     scratchDir: '/tmp/scratch',
+    writeFile: (path, text) => files.set(path, text),
   });
 
   const schema = { type: 'object', required: ['decision'] };
   await engine.ask('the packet', { system: 'THE RULES', schema });
 
-  // `--system-prompt` replaces Claude Code's own; `--append-system-prompt`
+  // `--system-prompt-file` replaces Claude Code's own; `--append-system-prompt`
   // would keep both, which is the whole overhead this engine removes.
-  const at = seen[0].args.indexOf('--system-prompt');
+  // A file and not an argument: the rules of a real run pass the 32 KB a
+  // Windows command line holds.
+  const at = seen[0].args.indexOf('--system-prompt-file');
   assert.ok(at > 0);
-  assert.ok(seen[0].args[at + 1].startsWith('THE RULES'));
+  assert.ok(files.get(seen[0].args[at + 1]).startsWith('THE RULES'));
+  assert.ok(!seen[0].args.includes('--system-prompt'));
   assert.ok(!seen[0].args.includes('--append-system-prompt'));
 
   const schemaAt = seen[0].args.indexOf('--json-schema');
@@ -100,6 +109,7 @@ test('the argv carries no root alternation, and the rest of the schema is untouc
     },
     env: { PATH: '/usr/bin' },
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
   });
 
   await engine.ask('the packet', { system: 'THE RULES', schema: ALTERNATED });
@@ -153,6 +163,7 @@ test('toolInputSchema touches only the root, and only when it has to', () => {
 
 test('a schema brings the tool shape hint with it, and nothing else does', async () => {
   const seen = [];
+  const files = new Map();
   const spawn = async (command, args) => {
     seen.push(args);
     return { code: 0, stdout: ENVELOPE, stderr: '' };
@@ -161,6 +172,7 @@ test('a schema brings the tool shape hint with it, and nothing else does', async
     spawn,
     env: { PATH: '/usr/bin' },
     scratchDir: '/tmp/scratch',
+    writeFile: (path, text) => files.set(path, text),
   });
 
   await engine.ask('the packet', {
@@ -169,7 +181,8 @@ test('a schema brings the tool shape hint with it, and nothing else does', async
   });
   await engine.ask('the packet', { system: 'THE RULES' });
 
-  const systemOf = (args) => args[args.indexOf('--system-prompt') + 1];
+  const systemOf = (args) =>
+    files.get(args[args.indexOf('--system-prompt-file') + 1]);
 
   // `--json-schema` is a synthetic `StructuredOutput` tool, and a call whose
   // arguments do not fit the schema costs a second request carrying the whole
@@ -190,11 +203,13 @@ test('the claude engine omits both flags when it is given neither', async () => 
     },
     env: { PATH: '/usr/bin' },
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
   });
 
   await engine.ask('the packet');
 
   assert.ok(!seen[0].includes('--system-prompt'));
+  assert.ok(!seen[0].includes('--system-prompt-file'));
   assert.ok(!seen[0].includes('--json-schema'));
 });
 
@@ -259,6 +274,7 @@ test('the claude engine strips the key from the child it spawns and says so once
     stderr,
     usage,
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
   });
 
   const first = await engine.ask('packet');
@@ -306,6 +322,7 @@ test('the claude engine sends the effort it was made with', async () => {
     effort: 'high',
     stderr: sink(),
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
   });
 
   await engine.ask('packet');
@@ -329,6 +346,7 @@ test('the claude engine says nothing when there was no key to ignore', async () 
     env: { PATH: '/usr/bin' },
     stderr,
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
   });
   await engine.ask('anything');
   assert.deepEqual(stderr.written, []);
@@ -346,6 +364,7 @@ test('the claude engine retries a failed call and gives up with the reason', asy
     sleep: async () => undefined,
     retryDelays: [1, 1],
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
   });
   await assert.rejects(() => engine.ask('x'), /not logged in/);
   assert.equal(calls, 3);
@@ -363,6 +382,7 @@ test('the claude engine recovers on a later attempt', async () => {
     sleep: async () => undefined,
     retryDelays: [1],
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
   });
   assert.match((await engine.ask('x')).text, /REVIEW/);
 });
@@ -375,6 +395,7 @@ test('the claude engine gives up in the words every engine gives up in', async (
     sleep: async () => undefined,
     retryDelays: [1],
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
   });
   await assert.rejects(
     () => engine.ask('x'),
@@ -413,6 +434,7 @@ test('a stopped run makes no further attempt at the model', async () => {
     },
     env: {},
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
     sleep: async () => undefined,
     retryDelays: [1, 1, 1],
     signal: controller.signal,
@@ -436,6 +458,7 @@ test('a spawn that throws once is retried, and a stop during one is not', async 
     sleep: async () => undefined,
     retryDelays: [1],
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
   });
   assert.match((await engine.ask('x')).text, /REVIEW/);
 
@@ -450,6 +473,7 @@ test('a spawn that throws once is retried, and a stop during one is not', async 
     sleep: async () => undefined,
     retryDelays: [1, 1],
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
     signal: controller.signal,
   });
   await assert.rejects(() => stopped.ask('x'), /stopped with Ctrl\+C/);
@@ -464,6 +488,7 @@ test('the claude engine holds one request in flight and says so', async () => {
     },
     env: { PATH: '/usr/bin' },
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
     stderr: sink(),
   });
 
@@ -500,6 +525,7 @@ test('the claude engine holds one request in flight and says so', async () => {
     },
     env: { PATH: '/usr/bin' },
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
     stderr: sink(),
   });
   await alone.ask('first', options);
@@ -516,6 +542,7 @@ test('one claude prompt that gave up is an entry, and the others answer', async 
     },
     env: { PATH: '/usr/bin' },
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
     stderr: sink(),
     sleep: async () => undefined,
     retryDelays: [1, 1],
@@ -543,6 +570,7 @@ test('askEach settles one prompt at a time, in the order it asked them', async (
     },
     env: { PATH: '/usr/bin' },
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
     stderr: sink(),
   });
 
@@ -570,6 +598,7 @@ test('a stop reaches every claude prompt behind the one it landed on', async () 
     },
     env: { PATH: '/usr/bin' },
     scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
     stderr: sink(),
     sleep: async () => undefined,
     retryDelays: [1, 1],
@@ -581,4 +610,29 @@ test('a stop reaches every claude prompt behind the one it landed on', async () 
   // The chain each promise waits on is the one that rejected, so a stop is one
   // answer about the run rather than one entry per prompt.
   await assert.rejects(() => answers[1], /stopped with Ctrl\+C/);
+});
+
+test('a failed call names the reason its envelope gives when stderr is empty', async () => {
+  const engine = makeClaudeEngine({
+    spawn: async () => ({
+      code: 1,
+      stdout: JSON.stringify({
+        is_error: true,
+        result: 'Failed to authenticate: OAuth session expired',
+      }),
+      stderr: '',
+    }),
+    env: { PATH: '/usr/bin' },
+    scratchDir: '/tmp/scratch',
+    writeFile: noWrite,
+    stderr: sink(),
+    sleep: async () => undefined,
+    retryDelays: [],
+  });
+
+  await assert.rejects(
+    engine.ask('the packet', { system: 'THE RULES' }),
+    /exit 1: Failed to authenticate: OAuth session expired/
+  );
+  assert.equal(envelopeReason('not json'), '');
 });

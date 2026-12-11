@@ -32,15 +32,19 @@
  */
 
 import {
-  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
-  writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import {
+  appendDurably,
+  readJsonlTolerant,
+  readJsonOrNull,
+  replaceFileDurably,
+} from '../../auth/src/durable-file.mjs';
 
 const STATE_FILE = 'state.json';
 const DECISIONS_FILE = 'decisions.jsonl';
@@ -74,12 +78,7 @@ export function brandsPath(dir) {
  */
 export function writeBrands(dir, snapshot) {
   const path = brandsPath(dir);
-  writeFileSync(
-    path,
-    `${JSON.stringify(snapshot, null, 2)}
-`,
-    'utf8'
-  );
+  replaceFileDurably(path, `${JSON.stringify(snapshot, null, 2)}\n`);
   return path;
 }
 
@@ -110,7 +109,7 @@ export function categoriesPath(dir) {
  */
 export function writeCategories(dir, snapshot) {
   const path = categoriesPath(dir);
-  writeFileSync(path, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8');
+  replaceFileDurably(path, `${JSON.stringify(snapshot, null, 2)}\n`);
   return path;
 }
 
@@ -155,7 +154,7 @@ export function brandsToRegisterNotesPath(dir) {
  */
 export function writeSharedEans(dir, snapshot) {
   const path = sharedEansPath(dir);
-  writeFileSync(path, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8');
+  replaceFileDurably(path, `${JSON.stringify(snapshot, null, 2)}\n`);
   return path;
 }
 
@@ -190,76 +189,46 @@ export function writeBrandsToRegister(dir, bodies, notes) {
   }
   const files = bodies.map((body, index) => {
     const path = brandsToRegisterPath(dir, index + 1);
-    writeFileSync(path, `${JSON.stringify(body, null, 2)}\n`, 'utf8');
+    replaceFileDurably(path, `${JSON.stringify(body, null, 2)}\n`);
     return path;
   });
   const notesFile = brandsToRegisterNotesPath(dir);
-  writeFileSync(notesFile, `${JSON.stringify(notes, null, 2)}\n`, 'utf8');
+  replaceFileDurably(notesFile, `${JSON.stringify(notes, null, 2)}\n`);
   return { files, notesFile };
 }
 
-/** Every non empty line of a JSONL file, parsed. */
+/**
+ * Every non empty line of a JSONL file, parsed.
+ *
+ * A broken last line, the one write a crash can cut short, is left out: see
+ * `readJsonlTolerant`. `loadRun` is what removes it from the file.
+ */
 export function readJsonl(path) {
-  if (!existsSync(path)) {
-    return [];
-  }
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
-    .map((line) => JSON.parse(line));
+  return readJsonlTolerant(path).lines;
 }
 
 function appendJsonl(path, value) {
-  appendFileSync(path, `${JSON.stringify(value)}\n`, 'utf8');
+  appendDurably(path, `${JSON.stringify(value)}\n`);
 }
 
 /**
- * Starts a run directory, or refuses to overwrite one.
+ * The state a run starts with, from its header line.
  *
- * A second `start` against a directory that already holds a run is an error
- * rather than a reset: the decisions in it are the expensive part of a run, and
- * silently truncating them is the one mistake nothing else could undo.
+ * The header carries, under `start`, every field of the first state that a
+ * later step cannot read back from the decisions. A `state.json` that a crash
+ * left unreadable is rebuilt from it: the cursors start again at the top of
+ * each chain, and every row the decisions file already holds is skipped.
  */
-export function createRun(
-  dir,
-  {
-    runId,
-    mainUrl,
-    rehearsalUrl,
-    mainUser,
-    model,
-    local,
-    chains,
-    supermarkets,
-    total,
-  }
-) {
-  mkdirSync(dir, { recursive: true });
-  if (existsSync(statePath(dir))) {
-    throw new Error(
-      `${statePath(dir)} already holds run ${readState(dir).runId}. Point --run-dir at a new directory, or continue this run with: npx nx run luna-shopper/curation-cli:curate -- --resume ${dir}`
-    );
-  }
-
-  const header = {
-    header: true,
-    runId,
-    mainUrl,
-    rehearsalUrl,
-    model: model ?? null,
-    startedAt: new Date().toISOString(),
-  };
-  appendJsonl(decisionsPath(dir), header);
-
-  const state = {
-    runId,
-    mainUrl,
-    rehearsalUrl,
+function initialState(header) {
+  const { mainUser, local, total, supermarkets, chains } = header.start;
+  return {
+    runId: header.runId,
+    mainUrl: header.mainUrl,
+    rehearsalUrl: header.rehearsalUrl,
     // The username, never the password. A run directory is an ordinary
     // directory an operator may keep, copy or attach to a report.
     mainUser: mainUser ?? null,
-    model: model ?? null,
+    model: header.model ?? null,
     // Whether the model answering this run runs on the operator's own machine
     // (plan 0003). It is written once and read by every later `decide`, because
     // a resumed run has to apply the rule it was started under or the decisions
@@ -287,31 +256,112 @@ export function createRun(
     handouts: {},
     reasks: 0,
   };
+}
+
+/**
+ * Starts a run directory, or refuses to overwrite one.
+ *
+ * A second `start` against a directory that already holds a run is an error
+ * rather than a reset: the decisions in it are the expensive part of a run, and
+ * silently truncating them is the one mistake nothing else could undo.
+ */
+export function createRun(
+  dir,
+  {
+    runId,
+    mainUrl,
+    rehearsalUrl,
+    mainUser,
+    model,
+    local,
+    chains,
+    supermarkets,
+    total,
+  }
+) {
+  mkdirSync(dir, { recursive: true });
+  if (existsSync(statePath(dir))) {
+    throw new Error(
+      `${statePath(dir)} already holds run ${readJsonOrNull(statePath(dir))?.runId ?? '(unreadable)'}. Point --run-dir at a new directory, or continue this run with: npx nx run luna-shopper/curation-cli:curate -- --resume ${dir}`
+    );
+  }
+
+  const header = {
+    header: true,
+    runId,
+    mainUrl,
+    rehearsalUrl,
+    model: model ?? null,
+    startedAt: new Date().toISOString(),
+    start: {
+      mainUser: mainUser ?? null,
+      local: local === true,
+      total: total ?? 0,
+      supermarkets: supermarkets ?? [],
+      chains: chains.map((chain) => ({
+        supermarketId: chain.supermarketId,
+        name: chain.name ?? null,
+      })),
+    },
+  };
+  appendJsonl(decisionsPath(dir), header);
+
+  const state = initialState(header);
   writeState(dir, state);
   return state;
 }
 
 export function writeState(dir, state) {
-  writeFileSync(statePath(dir), `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+  replaceFileDurably(statePath(dir), `${JSON.stringify(state, null, 2)}\n`);
 }
 
+/**
+ * The state, or the state rebuilt from the header when the file is broken.
+ *
+ * A missing file is still an error: no run was started there. A file that is
+ * there and does not parse is what a crash leaves behind, from before the
+ * writes went through a rename. It is rebuilt and written back, and the caller
+ * reconciles it with the decisions as on every load.
+ */
 export function readState(dir) {
   const path = statePath(dir);
   if (!existsSync(path)) {
     throw new Error(`${path} does not exist. Start a run there first.`);
   }
-  return JSON.parse(readFileSync(path, 'utf8'));
+  const state = readJsonOrNull(path);
+  if (state !== null) {
+    return state;
+  }
+  const header =
+    readJsonl(decisionsPath(dir)).find((line) => line.header) ?? null;
+  if (!header?.start) {
+    throw new Error(
+      `${path} is not readable, and the decisions file of this run has no start record to rebuild it from (runs started before 2026-12-10 lack it). Write a state by hand from the header of decisions.jsonl, with every chain's cursor null: the decided rows are read back from decisions.jsonl.`
+    );
+  }
+  const rebuilt = initialState(header);
+  writeState(dir, rebuilt);
+  return rebuilt;
 }
 
 /**
  * The state, reconciled with what the decisions file actually holds.
  *
  * The JSONL is the record of truth for what was decided, because it is
- * appended before the state is rewritten.
+ * appended before the state is rewritten. A broken last line is removed from
+ * the file here, before the next append would turn it into a broken line in the
+ * middle; its row was never recorded, and is decided again.
  */
 export function loadRun(dir) {
   const state = readState(dir);
-  const lines = readJsonl(decisionsPath(dir));
+  const path = decisionsPath(dir);
+  const { lines, torn } = readJsonlTolerant(path);
+  if (torn) {
+    replaceFileDurably(
+      path,
+      lines.map((line) => `${JSON.stringify(line)}\n`).join('')
+    );
+  }
   const header = lines.find((line) => line.header) ?? null;
   const records = lines.filter((line) => !line.header);
 
@@ -347,6 +397,6 @@ export function appendDecision(dir, state, record) {
 
 export function writeReport(dir, report) {
   const path = reportPath(dir);
-  writeFileSync(path, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  replaceFileDurably(path, `${JSON.stringify(report, null, 2)}\n`);
   return path;
 }

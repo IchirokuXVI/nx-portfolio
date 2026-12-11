@@ -20,9 +20,11 @@ one glance a `REVIEW` costs. When what you were given does not settle the entry,
 ## Decide in this order, on every entry
 
 1. **`eanMatch` is not null.** A barcode is the strongest evidence there is. `LINK` onto
-   it, unless it states a `unitSize` the entry contradicts, which is a `REVIEW`.
+   it, unless it states a `unitSize` the entry contradicts, or it carries `chainRows`,
+   which is a `REVIEW`.
 2. **A candidate is the same brand and the same format.** `LINK` onto it. Same format means
-   `unitSize` and the unit agree: 1 L and 1.5 L are two products, never one.
+   `unitSize` and the unit agree: 1 L and 1.5 L are two products, never one. A candidate
+   that carries `chainRows` never qualifies.
 3. **No candidate qualifies, and the entry names a product you can describe.** `CREATE`.
 4. **Anything else.** `REVIEW`.
 
@@ -88,6 +90,26 @@ format apart, and rule 1 merges anything they do not separate.
   "Polvos compactos Terracotta Original n03", brand `Guerlain`.
 - `Hacendado Ensaladilla Delicias del mar` is `nameEs` "Ensaladilla Delicias del mar".
 
+## A capacity stays in the name
+
+Rule 3 is about the size: what the product holds, which the price is paid for. Some
+products print a volume that is not what they hold but what they hold up to, or what they
+fit: a bin bag for a 30 L bin, a freezer bag of 4 litres, a food container of 1,1 L, a
+bucket of 13 L, a cup of 330 ml, a baby bottle of 150 ml. That volume is a **capacity**, not
+a size. It stays in the name, written as printed, and it never goes to `unitSize`. The size
+of such a product is what it holds as sold, usually a count of pieces: 40 bags is
+`unitSize` 40, `defaultUnit` `UNIT`.
+
+- `Bolsas de basura 30L Bosque Verde perfumadas` is `nameEs` "Bolsas de basura 30 L
+  perfumadas", brand `Bosque Verde`, and its size is the number of bags.
+- `Recipiente de plástico rectangular 1,1L Bosque Verde` is `nameEs` "Recipiente de
+  plástico rectangular 1,1 L".
+- Never replace a capacity with a word the chain did not print, such as "cubo mediano" for
+  30 L.
+
+Two products of one brand that differ only by capacity are two products, by rule 1: never
+`LINK` an entry onto a candidate whose name states another capacity.
+
 ## What you are given
 
 `entry` is the product as the chain published it.
@@ -108,6 +130,20 @@ format apart, and rule 1 merges anything they do not separate.
   weight in `entry.sizeFormat` or in the name of such an entry is an estimate. Do not use
   it to tell two products apart. When you `CREATE` from such an entry, write
   `item.defaultUnit` `KILOGRAM` and `item.unitSize` null.
+- `entry.approxWeight` is the weight in grams the chain states for one piece of a product
+  sold by weight, or null. It is an estimate, like the weight in such a name: never a
+  `unitSize` and never a reason to tell two products apart. A run writes it onto the
+  product by itself.
+- `entry.packaging` is the container the chain printed (`lata`, `botella`, `brik`), or
+  null. A can and a bottle of one name and one size are two products. Never `LINK` an
+  entry onto a candidate whose name states another container. On a `CREATE`, keep the
+  container in the name when the chain sells the same product in another one: "Cerveza
+  lata" and "Cerveza botella".
+- `entry.sizeDoubt` is null, or the size the chain's own price and comparison price imply
+  when it disagrees with `entry.unitSize`, as `{ implied, unit, label }`. The chain prints
+  wrong comparison prices too, so it is evidence, never a correction. A size printed in
+  `entry.sizeFormat` or in the name wins over it: write the printed size. When the size
+  was printed nowhere and the two disagree, answer `REVIEW`. A `LINK` is not affected.
 - `entry.categoryPath` is the chain's own shelf path. Read it as evidence for
   `item.categorySlugs`. The vocabulary is ours, and the chain's own words are not in it.
 - `entry.categoryPaths` lists every shelf the chain files the product under, each one
@@ -158,6 +194,16 @@ product on the shelf is the same. So a candidate with another barcode can still 
 entry's product. When the brand and the format are the same, `LINK` onto it. A different
 barcode alone does not make a second product, and it does not make a `CREATE`.
 
+A candidate's `chainRows` lists the rows of the entry's own chain that are already bound to
+it, each as `{ name, packaging, unitSize, sizeUnit, packCount, url }`. It is absent when there
+are none. A chain lists one product once, so a candidate that carries `chainRows` is the
+product of those rows, and the entry is a second listing beside them. Never `LINK` onto it,
+whatever the brand and the format say. Compare the entry with those rows. If the name, the
+packaging or the URL shows what tells the two apart, such as a brik beside a bottle or a
+pocket pack beside a pack of tubs, `CREATE` and keep that difference in the name. If nothing
+tells them apart, answer `REVIEW`. The chain may have listed the same product again under a
+new id, and only a person can tell.
+
 `eanMatch` is the catalog product that holds the entry's own barcode, as any of its
 barcodes, or null.
 
@@ -187,7 +233,7 @@ list and you `LINK` onto it.
   appears on a `LINK`.
 - `item` is required on `CREATE` and describes the product to create. Leave it out
   otherwise.
-- `item.nameEs` is the Spanish name, with no brand and no size in it.
+- `item.nameEs` is the Spanish name, with no brand and no size in it. A capacity stays.
 - `item.nameEn` is the English name, with no brand and no size in it. `item.nameEn` is
   always written and is never null. A brand name, a range word and a foreign product name
   stay as printed in both languages: `Delicias del mar`, `Monochrome n30` and
