@@ -89,6 +89,9 @@ import {
   makeTargetClient,
   normalizeTargetUrl,
   parseBatchSize,
+  parseDecisionsPartSize,
+  parseLostAnswerWait,
+  parseRequestTimeout,
   prepareDecisions,
   runReplay,
   runReplayIdentity,
@@ -200,7 +203,18 @@ ${line('  --confirm-host <host>', 'required with --write: the host name of')}
 ${indent}--target-url, typed a second time
 ${line('  --batch-size <n>', 'default 100, at most 1000')}
 ${line('  --report <file>', 'default beside the change list')}
+${line('  --request-timeout <s>', 'a request with no answer after this many')}
+${indent}seconds is a lost answer; default 30,
+${indent}from 1 to 300
 ${line('  --decisions <file>', 'also replay a suggestions decisions file')}
+${line('  --decisions-part-size <n>', 'operations a decisions part holds;')}
+${indent}default 1000, which is also the most. A
+${indent}createItem and the rows that name its ref
+${indent}stay in one part
+${line('  --lost-answer-wait <s>', 'after a part whose answer was lost, read')}
+${indent}its rows back every 5 s for at most this
+${indent}many seconds, and never send it again;
+${indent}default 180, from 0 to 3600
 ${line('--replay-identity <report>', "send a report's identity changed class,")}
 ${indent}guarded by the target's name and brand;
 ${indent}takes --target-url, --write, --confirm-host,
@@ -787,6 +801,7 @@ async function replayMode({
     }
   }
   const batchSize = parseBatchSize(flags['batch-size']);
+  const timeoutMs = parseRequestTimeout(flags['request-timeout']);
   const reportPath =
     stringFlag(flags, 'report') ??
     defaultReportPath(
@@ -827,6 +842,27 @@ async function replayMode({
           implementation,
         }),
       };
+      const suggestions = await import('../../suggestions/src/commands.mjs');
+      decisions.partSize = parseDecisionsPartSize(
+        flags['decisions-part-size'],
+        suggestions.MAX_OPERATIONS
+      );
+      decisions.waitMs = parseLostAnswerWait(flags['lost-answer-wait']);
+      // A ref and the rows that name it cannot be cut apart, so a part size
+      // below one such unit is refused here, before anything is sent.
+      splitDecisions({
+        records: decisions.prepared.records,
+        buildOperations: suggestions.buildOperations,
+        max: decisions.partSize,
+      });
+    } else {
+      for (const flag of ['decisions-part-size', 'lost-answer-wait']) {
+        if (flags[flag] !== undefined) {
+          throw new Error(
+            `--${flag} applies to a decisions file only, and no --decisions was given. Nothing was sent.`
+          );
+        }
+      }
     }
     plan = { changeList, folded, decisions };
   }
@@ -839,7 +875,7 @@ async function replayMode({
     username,
     targetUrl,
   });
-  const capture = capturingFetch(fetchImpl);
+  const capture = capturingFetch(fetchImpl, { timeoutMs });
   const session = createAdminSession({
     baseUrl: targetUrl,
     username,
@@ -852,6 +888,7 @@ async function replayMode({
     session,
     capture,
     stderr,
+    timeoutMs,
     ...(sleep ? { sleep } : {}),
   });
   const commit = await commitOf(spawn, repoRoot);
@@ -895,6 +932,7 @@ async function replayMode({
       stderr,
       commit,
       controls,
+      sleep,
     });
     return 0;
   } finally {
@@ -914,6 +952,7 @@ async function replayChangeList({
   stderr,
   commit,
   controls,
+  sleep,
 }) {
   let decisions = null;
   if (plan.decisions) {
@@ -924,7 +963,7 @@ async function replayChangeList({
         splitDecisions({
           records,
           buildOperations: suggestions.buildOperations,
-          max: suggestions.MAX_OPERATIONS,
+          max: plan.decisions.partSize,
         }),
       applyFile: (path) =>
         suggestions.apply({
@@ -948,6 +987,10 @@ async function replayChangeList({
     stderr,
     commit,
     controls,
+    lostAnswer: {
+      waitMs: plan.decisions?.waitMs,
+      ...(sleep ? { sleep } : {}),
+    },
   });
 }
 

@@ -27,6 +27,8 @@ export const BATCH_PATH = '/v1/admin/catalog/items/batch';
 export const LOOKUP_PATH = '/v1/admin/catalog/items/lookup';
 export const entriesPath = (itemId) =>
   `/v1/admin/harvest/items/${encodeURIComponent(itemId)}/entries`;
+/** The queue route, which `entryId` narrows to one row whatever its status. */
+export const ENTRIES_PATH = '/v1/admin/harvest/entries';
 
 /** The lookup and the batch both take at most this many products a request. */
 export const MAX_BATCH = 1000;
@@ -51,6 +53,22 @@ const MAX_LOST_ROUNDS = 3;
  * after twice that is hung, and the read back decides what landed.
  */
 export const REQUEST_TIMEOUT_MS = 30000;
+
+/** The bounds of `--request-timeout`, in seconds. */
+export const MIN_REQUEST_TIMEOUT_S = 1;
+export const MAX_REQUEST_TIMEOUT_S = 300;
+
+/**
+ * How long a decisions part whose answer was lost is waited out (section 6.4):
+ * its rows are read back until none is pending or this much time has passed.
+ * The part is never sent again, because a second request while the first may
+ * still run would create its products twice.
+ */
+export const DEFAULT_LOST_ANSWER_WAIT_MS = 180000;
+export const MAX_LOST_ANSWER_WAIT_S = 3600;
+
+/** How long the wait sleeps between two reads of the part. */
+export const LOST_ANSWER_POLL_MS = 5000;
 
 /**
  * A decisions part refused in rounds that drop none of its rows is stopped
@@ -296,6 +314,7 @@ export function makeTargetClient({
   now = () => Date.now(),
   stderr,
   gapMs = MIN_REQUEST_GAP_MS,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 }) {
   let nextAt = 0;
   let requests = 0;
@@ -323,6 +342,10 @@ export function makeTargetClient({
           const captured = capture?.take() ?? null;
           const problem = problemOf(error, captured);
           error.problem = problem;
+          if (error?.name === 'TimeoutError') {
+            // So the stop names the timeout this run was given.
+            error.timeoutMs = timeoutMs;
+          }
           if (error.status === 429 && attempt < MAX_RATE_RETRIES) {
             const seconds = Number(problem?.details?.retryAfterSeconds);
             const waitMs =
@@ -508,7 +531,7 @@ export function batchEntry(line, { esOnly = false } = {}) {
  * whose body could not be read. The server took the request in that last
  * case, so only a read back can say what it holds.
  */
-function lostAnswer(error) {
+function lostAnswerOf(error) {
   const status = error?.status;
   return (
     status === undefined ||
@@ -672,7 +695,7 @@ function stopReason(error, { lostRounds = 0, batch = null } = {}) {
     return `the target gave no answer ${lostRounds} times for one batch`;
   }
   if (error?.name === 'TimeoutError') {
-    return `the target gave no answer within ${REQUEST_TIMEOUT_MS / 1000} s`;
+    return `the target gave no answer within ${(error.timeoutMs ?? REQUEST_TIMEOUT_MS) / 1000} s`;
   }
   if (status === null || status === undefined) {
     return 'the target gave no answer';
@@ -865,7 +888,7 @@ export async function writeApply(
       return;
     }
 
-    if (lostAnswer(error)) {
+    if (lostAnswerOf(error)) {
       lostRounds += 1;
       // Before the read back, also after a 2xx: the server committed, and a
       // read that fails must not leave the products looking unsent. What the
@@ -1220,6 +1243,58 @@ export function parseBatchSize(value) {
     );
   }
   return size;
+}
+
+/**
+ * A flag's whole number between `min` and `max`, or `fallback` when the flag
+ * is absent. A flag with no value, or any text that is not plain digits, is
+ * refused, so a typo is never read as some other number.
+ */
+function wholeNumberFlag(flag, value, { min, max, fallback, unit = '' }) {
+  if (value === undefined) {
+    return fallback;
+  }
+  const size =
+    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
+  if (!Number.isInteger(size) || size < min || size > max) {
+    throw new Error(
+      `${flag} is ${value === true ? 'given no value' : value}, and it is a whole number${unit} from ${min} to ${max}. Nothing was sent.`
+    );
+  }
+  return size;
+}
+
+/** `--decisions-part-size`: operations a decisions part holds, at most `max`. */
+export function parseDecisionsPartSize(value, max) {
+  return wholeNumberFlag('--decisions-part-size', value, {
+    min: 1,
+    max,
+    fallback: max,
+  });
+}
+
+/** `--request-timeout`, in seconds, answered in milliseconds. */
+export function parseRequestTimeout(value) {
+  return (
+    wholeNumberFlag('--request-timeout', value, {
+      min: MIN_REQUEST_TIMEOUT_S,
+      max: MAX_REQUEST_TIMEOUT_S,
+      fallback: REQUEST_TIMEOUT_MS / 1000,
+      unit: ' of seconds',
+    }) * 1000
+  );
+}
+
+/** `--lost-answer-wait`, in seconds, answered in milliseconds. */
+export function parseLostAnswerWait(value) {
+  return (
+    wholeNumberFlag('--lost-answer-wait', value, {
+      min: 0,
+      max: MAX_LOST_ANSWER_WAIT_S,
+      fallback: DEFAULT_LOST_ANSWER_WAIT_MS / 1000,
+      unit: ' of seconds',
+    }) * 1000
+  );
 }
 
 /** The one line stderr gets: the counts per class and the report's path. */
@@ -1592,31 +1667,111 @@ export function dropUnits(records, dropped) {
   return { kept, removed };
 }
 
+/** One source row by its id, whatever its status, or null when the target has none. */
+export async function readEntry(client, entryId) {
+  const page = await client.request(ENTRIES_PATH, { query: { entryId } });
+  return (page?.items ?? []).find((row) => row.id === entryId) ?? null;
+}
+
 /**
- * The rows of a part whose answer was lost, read back on the target and
- * classed by the state each row is in there.
+ * The rows of a part whose answer was lost, read back on the target by their
+ * own ids and classed by the state each row is in there (section 6.4).
  *
- * Only an `accept` that names a product can be read: its row is listed by
- * that product's source rows. A row that is no longer pending is
- * `decided on target`. A row still pending is `not written` if `settles` (the
- * answer was a 2xx, so the server had finished), and else `outcome unknown`:
- * after a timeout, no answer or a 5xx the part may still land after the read.
- * Every other row (a `createItem`, an `accept` onto a product the part made, a
- * row the product does not list, a read that failed) is `outcome unknown`
- * too. Such a row has `checked: false` and `not written` as its
- * `lastKnownClass` (see `markDecisionsUnsettled`). After one
- * failed read the rest are not read, so a target that hangs is not asked once
- * a row.
+ * The read is repeated, `pollMs` apart, until no row of the part is still
+ * pending (its status is still the `expect.status` it was decided on) or
+ * `waitMs` has passed. A row read as no longer pending is not read again. A
+ * read that fails (no answer, a 5xx) ends that round and is tried again in
+ * the next one, within the same bound: it proves nothing. A row the target
+ * does not list ends the wait, because the part, one transaction, cannot land
+ * with it. `waitMs` 0, and `settles` (the answer was a 2xx, so the server had
+ * finished), read once.
+ *
+ * Every round but the last stops at the first row still pending, since the
+ * part lands whole or not at all; the last round reads every open row. The
+ * time spent counts the wall clock and the sleeps both, so a sleep that does
+ * not wait (a spec) still ends the loop.
+ *
+ * Classes: a row no longer pending is `decided on target`, with
+ * `afterLostAnswer` and the target's `targetItemId` when the row names one. A
+ * row still pending is `not written` if `settles`, and else `outcome unknown`.
+ * A row the target does not list, or one the last round could not read, is
+ * `outcome unknown` too. Such a row has `checked: false` and `not written` as
+ * its `lastKnownClass` (see `markDecisionsUnsettled`).
+ *
+ * Answers the lines and `allDecided`, whether every row was read as decided.
  */
 export async function readBackDecisions(
   client,
   records,
   answer,
-  { settles = false } = {}
+  {
+    settles = false,
+    waitMs = 0,
+    pollMs = LOST_ANSWER_POLL_MS,
+    sleep = realSleep,
+    now = () => Date.now(),
+  } = {}
 ) {
-  const lines = [];
-  const rowsOf = new Map();
-  let reachable = Boolean(client);
+  const state = new Map();
+  const isOpen = (record) => {
+    const known = state.get(record.entryId);
+    return known?.kind !== 'decided' && known?.kind !== 'missing';
+  };
+  const start = now();
+  let slept = 0;
+  const elapsed = () => Math.max(now() - start, slept);
+  let last = !client || settles || waitMs <= 0;
+
+  const round = async () => {
+    for (const record of records) {
+      if (!isOpen(record)) {
+        continue;
+      }
+      let row;
+      try {
+        row = await readEntry(client, record.entryId);
+      } catch {
+        state.set(record.entryId, { kind: 'failed' });
+        return;
+      }
+      if (!row) {
+        state.set(record.entryId, { kind: 'missing' });
+        if (!last) {
+          return;
+        }
+        continue;
+      }
+      if (row.status !== record.expect.status) {
+        state.set(record.entryId, { kind: 'decided', row });
+        continue;
+      }
+      state.set(record.entryId, { kind: 'pending', row });
+      if (!last) {
+        return;
+      }
+    }
+  };
+
+  if (client) {
+    for (;;) {
+      await round();
+      const missing = [...state.values()].some(
+        (known) => known.kind === 'missing'
+      );
+      if (missing || !records.some(isOpen) || last) {
+        break;
+      }
+      const left = waitMs - elapsed();
+      if (left > 0) {
+        const step = Math.min(pollMs, left);
+        await sleep(step);
+        slept += step;
+      }
+      last = elapsed() >= waitMs;
+    }
+  }
+
+  const waited = Math.round(elapsed() / 1000);
   const unknown = (record, why) => {
     const line = decisionLine(record, DECISION_CLASS.NOT_WRITTEN, {
       code: answer.code,
@@ -1626,69 +1781,67 @@ export async function readBackDecisions(
     markDecisionsUnsettled([line]);
     return line;
   };
-  for (const record of records) {
-    if (record.decision !== 'LINK' || !record.itemId) {
-      lines.push(
-        unknown(record, 'a row with no product of its own cannot be read back')
-      );
-      continue;
-    }
-    if (!reachable) {
-      lines.push(unknown(record, 'the read back failed'));
-      continue;
-    }
-    let rows = rowsOf.get(record.itemId);
-    if (rows === undefined) {
-      try {
-        rows = await readEntries(client, record.itemId);
-      } catch {
-        reachable = false;
-        lines.push(unknown(record, 'the read back failed'));
-        continue;
-      }
-      rowsOf.set(record.itemId, rows);
-    }
-    const row = rows.find((entry) => entry.id === record.entryId);
-    if (!row) {
-      lines.push(
-        unknown(record, 'the product it names does not list this row')
-      );
-    } else if (row.status !== record.expect.status) {
-      lines.push(
-        decisionLine(record, DECISION_CLASS.DECIDED_ON_TARGET, {
-          targetStatus: row.status,
+  const lines = records.map((record) => {
+    const known = client ? state.get(record.entryId) : { kind: 'no client' };
+    switch (known?.kind) {
+      case 'decided':
+        return decisionLine(record, DECISION_CLASS.DECIDED_ON_TARGET, {
+          targetStatus: known.row.status,
+          ...(known.row.itemId ? { targetItemId: known.row.itemId } : {}),
           afterLostAnswer: true,
-        })
-      );
-    } else if (settles) {
-      lines.push(
-        decisionLine(record, DECISION_CLASS.NOT_WRITTEN, {
-          code: answer.code,
-          detail: `the answer to this part was lost (${answer.message}), and the row is still ${row.status} on the target`,
-        })
-      );
-    } else {
-      lines.push(
-        unknown(
+        });
+      case 'pending':
+        return settles
+          ? decisionLine(record, DECISION_CLASS.NOT_WRITTEN, {
+              code: answer.code,
+              detail: `the answer to this part was lost (${answer.message}), and the row is still ${known.row.status} on the target`,
+            })
+          : unknown(
+              record,
+              `the row was still ${known.row.status} on the target after a wait of ${waited} s, and the part may still land after that read`
+            );
+      case 'missing':
+        return unknown(record, 'the target does not list this row');
+      case 'failed':
+        return unknown(record, 'the read back failed');
+      case 'no client':
+        return unknown(record, 'no read back was possible');
+      default:
+        return unknown(
           record,
-          `the row was still ${row.status} on the target when it was read, and the part may still land after that read`
-        )
-      );
+          'the row was not read back, because an earlier row of the part could not be read or did not settle'
+        );
     }
-  }
-  return lines;
+  });
+  return {
+    lines,
+    allDecided:
+      records.length > 0 &&
+      records.every((record) => state.get(record.entryId)?.kind === 'decided'),
+  };
 }
 
 /**
  * Replays the decisions (section 6): a no twin `accept` is dropped first, then
- * in a write run the rest go in parts of at most the route's cap, and a part
+ * in a write run the rest go in parts of at most the part size, and a part
  * refused at `VALIDATE` loses the refused rows and is sent again. A part
  * refused at any other step, or at `VALIDATE` naming no row, stops the run
  * with a `ReplayStopped`, as a stop of the product write does.
  *
+ * A part whose answer was lost (no answer, a timeout, a 502, 503 or 504, a
+ * 2xx whose body could not be read) is never sent again: a second request
+ * while the first may still run would create its products twice. Its rows are
+ * read back until none is pending or `lostAnswer.waitMs` has passed (see
+ * `readBackDecisions`). When every row reads as decided, they are
+ * `decided on target` and the run goes on with the next part. Otherwise the
+ * run stops. Any other 5xx is read back once, with no wait, and always stops
+ * the run: the error is the server's own and not a proxy that gave up, so
+ * nothing says the rest is safe to send.
+ *
  * `applyFile(path)` is the suggestions decider's `apply` with the target url,
- * `splitParts(records)` its split by the cap, and `writeFile` writes each part
- * beside the report. `client` reads rows back after a lost answer.
+ * `splitParts(records)` its split by the part size, and `writeFile` writes
+ * each part beside the report. `client` reads rows back after a lost answer.
+ * `lostAnswer` holds `waitMs`, `pollMs`, `sleep` and `now` for that wait.
  * `progress.inFlight` holds the rows of the part in flight and
  * `progress.orphanedItemIds` the products the route could not delete;
  * `onAnswer` is called after every answer is sorted.
@@ -1705,9 +1858,12 @@ export async function replayDecisions({
   client = null,
   progress = {},
   onAnswer = null,
+  lostAnswer = {},
+  stderr = null,
 }) {
   progress.inFlight = null;
   progress.orphanedItemIds ??= [];
+  const waitMs = lostAnswer.waitMs ?? DEFAULT_LOST_ANSWER_WAIT_MS;
   const noTwin = new Map();
   for (const record of prepared.records) {
     if (
@@ -1755,32 +1911,48 @@ export async function replayDecisions({
       try {
         answer = await applyFile(path);
       } catch (error) {
-        const stop = new ReplayStopped(
-          `the decisions stopped: ${stopReason(error)}`,
-          answerOf(error),
-          error
-        );
-        if (lostAnswer(error) || error?.status >= 500) {
-          // The part may have landed: what the target holds decides.
-          lines.push(
-            ...(await readBackDecisions(client, pending, stop.answer, {
-              settles: readBackSettles(error),
-            }))
-          );
+        const reason = stopReason(error);
+        const recorded = answerOf(error);
+        let message = `the decisions stopped: ${reason}`;
+        const lost = lostAnswerOf(error);
+        if (lost || error?.status >= 500) {
+          // The part may have landed, and may still be landing: what the
+          // target holds decides, and the part is never sent again. The rows
+          // stay in flight during the wait, so a signal marks them.
+          const read = await readBackDecisions(client, pending, recorded, {
+            settles: readBackSettles(error),
+            waitMs: lost ? waitMs : 0,
+            pollMs: lostAnswer.pollMs,
+            ...(lostAnswer.sleep ? { sleep: lostAnswer.sleep } : {}),
+            ...(lostAnswer.now ? { now: lostAnswer.now } : {}),
+          });
+          lines.push(...read.lines);
+          if (lost && read.allDecided) {
+            progress.inFlight = null;
+            stderr?.write(
+              `part ${index + 1} of ${parts.length} got no answer (${reason}); all ${pending.length} of its rows are decided on the target, so the run goes on\n`
+            );
+            onAnswer?.();
+            break;
+          }
+          const open = read.lines.filter(
+            (line) => line.class !== DECISION_CLASS.DECIDED_ON_TARGET
+          ).length;
+          message = `${message}. The part was not sent again: ${open} of its ${pending.length} rows were not seen decided on the target${lost && waitMs > 0 ? ` within ${Math.round(waitMs / 1000)} s` : ''}. A dry run settles them`;
         } else {
           // Refused before anything was written: nothing of the part landed.
           lines.push(
             ...pending.map((record) =>
               decisionLine(record, DECISION_CLASS.REFUSED, {
-                code: stop.answer.code,
-                detail: stop.answer.message,
+                code: recorded.code,
+                detail: recorded.message,
               })
             )
           );
         }
         progress.inFlight = null;
         // The caller reports every later part as not sent.
-        throw stop;
+        throw new ReplayStopped(message, recorded, error);
       }
       progress.inFlight = null;
       progress.orphanedItemIds.push(...(answer.orphanedItemIds ?? []));
@@ -1882,7 +2054,9 @@ function stampHeader(header, client, now, running) {
  * one is named, against one target. Writes the report after every answer and
  * whatever happened, and answers it.
  *
- * `decisions` is `{ file, prepared, applyFile, splitParts }` or null.
+ * `decisions` is `{ file, prepared, applyFile, splitParts }` or null, and
+ * `lostAnswer` the wait after a decisions part whose answer was lost (see
+ * `replayDecisions`).
  * `controls.interrupt(signal)` is set for the signal handler of the CLI: it
  * writes the report over what is known, synchronously, and the run writes
  * nothing after it.
@@ -1902,6 +2076,7 @@ export async function runReplay({
   now = () => new Date(),
   writeFile,
   controls = {},
+  lostAnswer = {},
 }) {
   const startedAt = now().toISOString();
   const header = {
@@ -2026,6 +2201,8 @@ export async function runReplay({
         client,
         progress: progress.decisions,
         onAnswer: keeper.snapshot,
+        lostAnswer,
+        stderr,
       });
     }
   } catch (error) {

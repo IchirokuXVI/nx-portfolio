@@ -351,16 +351,52 @@ same way: its rows are `refused` with the step as the code, the parts after it
 are `not sent`, the header names the step under `error`, and the process exits
 with an error.
 
-When the answer to a part is lost, the run reads its rows back on the target.
-A row that is no longer pending there is `decided on target`, with the status
-it holds under `targetStatus`. A row still pending is `outcome unknown` after
-a timeout, no answer or a 5xx, because the part may still land after the
-read; only after a 2xx whose body could not be read is it plainly
-`not written`. A row that cannot be read back (a `createItem`, an `accept`
-onto a product the same part creates, a row its product does not list, or a
-failed read) is `outcome unknown` too: the target may hold it. So is every row
-of the part in flight when Ctrl+C (or a `kill`) stops the run, with the code
-`interrupted`. A decision row of class `outcome unknown` has the same meaning
+Each part holds at most 1,000 operations, the cap of the route. Add
+`--decisions-part-size <n>` (1 to 1,000) to send smaller parts. A smaller part
+takes less time on the target, so it is less likely to outlast the 15 second
+proxy of a cluster. A `createItem` and every row that names its `ref` always
+stay in one part, so a part size smaller than one such group is refused before
+anything is sent.
+
+The answer to a part is lost after a timeout, no answer, a 502, 503 or 504,
+or a 2xx whose body could not be read. The run then never sends that part
+again: the part is one transaction, and a second request while the first may
+still run would create its products twice. Instead, the run reads each row of
+the part back on the target by its own id, through
+`GET /v1/admin/harvest/entries?entryId=<id>`, every 5 seconds, until no row of
+the part is pending there (its status is still the one it was decided on), or
+until `--lost-answer-wait <s>` seconds have passed (default 180, 0 to 3600; 0
+reads once). A read back that fails is tried again in the next round within
+the same wait, and proves nothing. The reads reuse the session of the run, so
+they sign in no extra time.
+
+- When every row of the part is no longer pending, each one is
+  `decided on target`, with `afterLostAnswer: true`, the status it holds under
+  `targetStatus`, and the product the row is bound to under `targetItemId`
+  (for a `createItem`, the product the part made). The run goes on with the
+  next part.
+- When the wait ends and a row is still pending, the run stops. The rows read
+  as decided are `decided on target`. The rest are `outcome unknown`, because
+  the part may still land after the last read. The parts after it are
+  `not sent`. The message says that the part was not sent again, and that a
+  dry run settles it.
+- After a 2xx whose body could not be read, the server had finished, so the
+  run reads once and does not wait. A row still pending is plainly
+  `not written`.
+- Any other 5xx (a 500, for example) is the server's own error, not a proxy
+  that gave up. The run reads the part back once, with no wait, and always
+  stops, whatever it reads.
+
+A row the target does not list is `outcome unknown` and ends the wait, because
+the part cannot land with it. So is a row the last round could not read. So
+is every row of the part in flight when Ctrl+C (or a `kill`) stops the run,
+also during the wait, with the code `interrupted`.
+
+`--request-timeout <s>` (default 30, 1 to 300) sets how long one request of
+the replay may take before its answer counts as lost. A local slot has no 15
+second proxy, so a rehearsal there can lower it to force the path above.
+
+A decision row of class `outcome unknown` has the same meaning
 as a product line of that class: it always carries `checked: false`,
 `lastKnownClass` keeps the class it held before (`not written`), and its
 `code` and `detail` say why its outcome is not known. The report counts these

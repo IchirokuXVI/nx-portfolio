@@ -884,3 +884,230 @@ test('a 200 whose body is not JSON is read back, and the landed product is count
   assert.equal(written.counts.landedAfterLostAnswer, 1);
   assert.match(stderr.text(), /2 written, 1 more landed after a lost answer/);
 });
+
+// --- Decisions part size, request timeout and the wait after a lost answer ---
+
+const DECISIONS_PATH = '/v1/admin/harvest/entries/decisions';
+
+/** A change list and a decisions file of `count` LINK rows onto ITEM. */
+function decisionsFiles(rows) {
+  const { dir, file } = changeFile();
+  const decisionsFile = join(dir, 'decisions.jsonl');
+  const expect = {
+    status: 'CANDIDATE',
+    observed: {
+      name: 'Leche',
+      brand: null,
+      ean: null,
+      sizeFormat: '1 l',
+      unitSize: 1000,
+      sizeUnit: 'MILLILITER',
+      packCount: null,
+      soldByWeight: false,
+      approxWeight: null,
+      packaging: null,
+    },
+  };
+  writeFileSync(
+    decisionsFile,
+    [
+      { header: true, runId: 'r', mainUrl: 'http://localhost:3000' },
+      ...rows.map((row) => ({ expect, ...row })),
+    ]
+      .map((line) => `${JSON.stringify(line)}\n`)
+      .join('')
+  );
+  return { dir, file, decisionsFile };
+}
+
+const links = (count) =>
+  Array.from({ length: count }, (_, index) => ({
+    entryId: `e${index + 1}`,
+    decision: 'LINK',
+    itemId: ITEM,
+  }));
+
+const decisionsArgs = (file, decisionsFile, dir, extra = []) => [
+  '--replay',
+  file,
+  '--target-url',
+  TARGET,
+  '--write',
+  '--confirm-host',
+  'localhost',
+  '--decisions',
+  decisionsFile,
+  '--report',
+  join(dir, 'report.json'),
+  ...extra,
+];
+
+/**
+ * The fake gateway with the decisions route and the queue route. `decide`
+ * answers each decisions POST (by its number, from 1), and `entry` each read
+ * of one row by id.
+ */
+function decisionsGateway({ decide, entry }) {
+  const gateway = fakeGateway();
+  const posts = [];
+  const fetchImpl = async (url, init = {}) => {
+    const parsed = new URL(url);
+    if (parsed.pathname === DECISIONS_PATH) {
+      const body = JSON.parse(init.body);
+      posts.push(body.operations.map((operation) => operation.entryId));
+      return decide(posts.length, body, init);
+    }
+    if (parsed.pathname === '/v1/admin/harvest/entries') {
+      gateway.calls.push({ path: parsed.pathname, method: 'GET' });
+      return new Response(
+        JSON.stringify({
+          items: [entry(parsed.searchParams.get('entryId'))],
+          nextCursor: null,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return gateway.fetchImpl(url, init);
+  };
+  return { calls: gateway.calls, posts, fetchImpl };
+}
+
+const appliedAnswer = () =>
+  new Response(JSON.stringify({ runId: 'r', applied: true, results: [] }), {
+    status: 201,
+    headers: { 'content-type': 'application/json' },
+  });
+
+const runWith = (argv, fetchImpl, stderr = sink()) =>
+  main(argv, {
+    stderr,
+    env: { [REPLAY_PASSWORD_ENV]: 'p' },
+    isTty: false,
+    fetchImpl,
+    spawn: async () => ({ code: 1, stdout: '', stderr: '' }),
+    sleep: async () => undefined,
+  });
+
+test('--decisions-part-size reaches the split, and without it the file goes as one part', async () => {
+  for (const [extra, expected] of [
+    [
+      ['--decisions-part-size', '2'],
+      [['e1', 'e2'], ['e3']],
+    ],
+    [[], [['e1', 'e2', 'e3']]],
+  ]) {
+    const { dir, file, decisionsFile } = decisionsFiles(links(3));
+    const target = decisionsGateway({
+      decide: appliedAnswer,
+      entry: () => assert.fail('no read back after an answer'),
+    });
+    assert.equal(
+      await runWith(
+        decisionsArgs(file, decisionsFile, dir, extra),
+        target.fetchImpl
+      ),
+      0
+    );
+    assert.deepEqual(target.posts, expected);
+  }
+});
+
+test('a part over the request timeout is waited out by id, never sent again, and the next part goes once', async () => {
+  const { dir, file, decisionsFile } = decisionsFiles(links(2));
+  const landed = new Set();
+  const target = decisionsGateway({
+    decide: (number, body, init) => {
+      if (number === 1) {
+        // The server commits, and the answer never comes in time.
+        for (const operation of body.operations) {
+          landed.add(operation.entryId);
+        }
+        return new Promise((_, reject) => {
+          // The timeout's own timer does not hold the process open.
+          const hold = setInterval(() => undefined, 1000);
+          init.signal.addEventListener('abort', () => {
+            clearInterval(hold);
+            reject(init.signal.reason);
+          });
+        });
+      }
+      return appliedAnswer();
+    },
+    entry: (entryId) => ({
+      id: entryId,
+      status: landed.has(entryId) ? 'ACTIVE' : 'CANDIDATE',
+      itemId: ITEM,
+    }),
+  });
+  const stderr = sink();
+  const code = await runWith(
+    decisionsArgs(file, decisionsFile, dir, [
+      '--decisions-part-size',
+      '1',
+      '--request-timeout',
+      '1',
+    ]),
+    target.fetchImpl,
+    stderr
+  );
+  assert.equal(code, 0);
+  assert.deepEqual(target.posts, [['e1'], ['e2']]);
+  // The read back reuses the session: one login for the whole run.
+  assert.equal(
+    target.calls.filter((call) => call.path === '/v1/admin/auth/login').length,
+    1
+  );
+  const written = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
+  assert.deepEqual(
+    written.decisions.lines.map((line) => [
+      line.entryId,
+      line.class,
+      line.afterLostAnswer,
+    ]),
+    [
+      ['e1', 'decided on target', true],
+      ['e2', 'applied', undefined],
+    ]
+  );
+  assert.match(
+    stderr.text(),
+    /no answer within 1 s\); all 1 of its rows .*so the run goes on/
+  );
+});
+
+test('bad values of the decisions and timeout flags are refused before login', async () => {
+  const create = [
+    { entryId: 'e1', decision: 'CREATE', ref: 'r1', item: { nameEs: 'x' } },
+    { entryId: 'e2', decision: 'LINK', itemRef: 'r1' },
+  ];
+  for (const [extra, message, rows = links(1), decisions = true] of [
+    [['--decisions-part-size', '0'], /--decisions-part-size is 0/],
+    [['--decisions-part-size', '1001'], /from 1 to 1000/],
+    [['--decisions-part-size', '2.5'], /--decisions-part-size is 2\.5/],
+    [['--decisions-part-size'], /--decisions-part-size is given no value/],
+    [['--request-timeout', '0'], /--request-timeout is 0/],
+    [['--request-timeout', '301'], /from 1 to 300/],
+    [['--lost-answer-wait', '-1'], /--lost-answer-wait is -1/],
+    [['--lost-answer-wait', '3601'], /from 0 to 3600/],
+    [['--decisions-part-size', '1'], /over the cap of 1/, create],
+    [
+      ['--lost-answer-wait', '10'],
+      /applies to a decisions file only/,
+      links(1),
+      false,
+    ],
+  ]) {
+    const { dir, file, decisionsFile } = decisionsFiles(rows);
+    const gateway = fakeGateway();
+    const argv = decisionsArgs(file, decisionsFile, dir, extra);
+    if (!decisions) {
+      argv.splice(argv.indexOf('--decisions'), 2);
+    }
+    await assert.rejects(
+      () => runWith(argv, gateway.fetchImpl),
+      message,
+      extra.join(' ')
+    );
+    assert.equal(gateway.calls.length, 0, extra.join(' '));
+  }
+});
