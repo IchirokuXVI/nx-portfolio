@@ -1,0 +1,683 @@
+{
+ "productGroups": [
+  {
+   "type": "on_offer",
+   "decoratedProducts": [
+    {
+     "productId": "983c5b9d-3eb9-44c0-83b4-cddfb7693bfd",
+     "retailerProductId": "55452",
+     "type": "CATCHWEIGHT",
+     "name": "Plátano Canario IGP extra bolsa.",
+     "brand": "FRUTA",
+     "packSizeDescription": "750g - 1250g",
+     "price": {
+      "amount": "2.19",
+      "currency": "EUR"
+     },
+     "unitPrice": {
+      "price": {
+       "amount": "2.19",
+       "currency": "EUR"
+      },
+      "unit": "fop.price.per.kg",
+      "unitName": "PER_1KG"
+     },
+     "available": true,
+     "isVerifiedPurchase": false,
+     "quantityInBasket": 0,
+     "maxQuantityReached": false,
+     "promotions": [
+      {
+       "promoId": "2440d40f-bd35-46a8-a8ab-59d9cc27a7eb",
+       "retailerPromotionId": "promo-ui-339181d410cc4752847757c645cdb02d",
+       "description": "Ofertones del fin de semana (10/12/2026 - 13/12/2026)",
+       "type": "OFFER",
+       "presentationMode": "DEFAULT",
+       "limitReached": false
+      }
+     ],
+     "taxCodesDisplayNames": [],
+     "imageConfig": {
+      "availableFormats": [
+       "jpg",
+       "webp"
+      ],
+      "availableResolutions": [
+       "100x100",
+       "150x150",
+       "200x200",
+       "300x300",
+       "350x350",
+       "410x410",
+       "500x500",
+       "640x640",
+       "800x800",
+       "960x960",
+       "1120x1120",
+       "1280x1280"
+      ]
+     },
+     "image": {
+      "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/9e7215d8-ee89-46f4-a8a5-db4f22e7bc97/300x300.jpg",
+      "description": "Plátano Canario IGP extra bolsa.",
+      "fopSrcset": "[srcset trimmed]",
+      "bopSrcset": "[srcset trimmed]",
+      "imageId": "9e7215d8-ee89-46f4-a8a5-db4f22e7bc97"
+     },
+     "images": [
+      {
+       "src": "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/9e7215d8-ee89-46f4-a8a5-db4f22e7bc97/500x500.jpg",
+       "description": "Plátano Canario IGP extra bolsa.",
+       "fopSrcset": "[srcset trimmed]",
+       "bopSrcset": "[srcset trimmed]",
+       "imageId": "9e7215d8-ee89-46f4-a8a5-db4f22e7bc97"
+      }
+     ],
+     "imageIds": [
+      "9e7215d8-ee89-46f4-a8a5-db4f22e7bc97"
+     ],
+     "imagePaths": [
+      "https://www.compraonline.alcampo.es/images-v3/37ea0506-72ec-4543-93c8-a77bb916ec12/9e7215d8-ee89-46f4-a8a5-db4f22e7bc97"
+     ],
+     "iconAttributes": [
+      {
+       "label": "Peso variable",
+       "file": "icon_variable_weight"
+      }
+     ],
+     "icons": [],
+     "basketLines": [],
+     "quickAddEligible": true,
+     "catchweight": {
+      "minQuantity": {
+       "value": "750",
+       "uom": "G"
+      },
+      "typicalQuantity": {
+       "value": "1000",
+       "uom": "G"
+      },
+      "maxQuantity": {
+       "value": "1250",
+       "uom": "G"
+      }
+     },
+     "timeRestricted": false,
+     "alternatives": [],
+     "isInShoppingList": false,
+     "isInCurrentCatalog": true,
+     "ratingSummary": {
+      "overallRating": "1.0",
+      "count": 4
+     },
+     "retailerFinancingPlanIds": [
+      "022",
+      "025",
+      "026",
+      "027",
+      "016",
+      "021"
+     ],
+     "alcohol": false,
+     "categoryPath": [
+      "Folletos y Promociones",
+      "Súper Ofertas Frescos"
+     ],
+     "isNew": false
+    }
+   ],
+   "otherProductIds": [],
+   "name": "fop.headertitle.onoffer",
+   "clusterCategories": []
+  },
+  {
+   "type": "ungrouped",
+   "decoratedProducts": [],
+   "otherProductIds": [],
+   "name": "fop.headertitle.other",
+   "clusterCategories": []
+  }
+ ],
+ "metadata": {},
+ "additionalPageInfo": {
+  "categories": [
+   {
+    "childCategories": [],
+    "name": "Frutas y Verduras CALIDAD EXTRA",
+    "categoryId": "6fb3fff5-976a-47ee-984f-45da0619082a",
+    "productCount": 12,
+    "imageProductId": "55e1b441-0c40-475f-b361-0e335f518349",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Frutas y Verduras CALIDAD EXTRA",
+      "categoryId": "6fb3fff5-976a-47ee-984f-45da0619082a",
+      "retailerCategoryId": "OCFyVpremium"
+     }
+    ],
+    "retailerCategoryId": "OCFyVpremium"
+   },
+   {
+    "childCategories": [],
+    "name": "Sandías y Melones",
+    "categoryId": "8a4e5382-e570-4025-baf7-184f4a7b3de9",
+    "productCount": 7,
+    "imageProductId": "b8992a96-f426-42e0-a1cc-394712a31a6d",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Sandías y Melones",
+      "categoryId": "8a4e5382-e570-4025-baf7-184f4a7b3de9",
+      "retailerCategoryId": "OC170110"
+     }
+    ],
+    "retailerCategoryId": "OC170110"
+   },
+   {
+    "childCategories": [],
+    "name": "Frutas de hueso",
+    "categoryId": "bb8492e8-98c4-4d38-87a0-6927a040c072",
+    "productCount": 4,
+    "imageProductId": "c74a07c0-0f5a-45ce-83dc-e16e20326c39",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Frutas de hueso",
+      "categoryId": "bb8492e8-98c4-4d38-87a0-6927a040c072",
+      "retailerCategoryId": "OC170105"
+     }
+    ],
+    "retailerCategoryId": "OC170105"
+   },
+   {
+    "childCategories": [],
+    "name": "Fresas",
+    "categoryId": "973b5a97-9108-46d0-8cc0-4cab05bfa944",
+    "productCount": 2,
+    "imageProductId": "e2da6d91-eb1b-4df1-8907-3e73cd9f6411",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Fresas",
+      "categoryId": "973b5a97-9108-46d0-8cc0-4cab05bfa944",
+      "retailerCategoryId": "OC170109001"
+     }
+    ],
+    "retailerCategoryId": "OC170109001"
+   },
+   {
+    "childCategories": [],
+    "name": "Naranjas, Mandarinas y Limones",
+    "categoryId": "e99defb3-3054-44c5-bc2f-921e8077c970",
+    "productCount": 21,
+    "imageProductId": "cddc46c1-7884-4a66-a7f6-ae2533188415",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Naranjas, Mandarinas y Limones",
+      "categoryId": "e99defb3-3054-44c5-bc2f-921e8077c970",
+      "retailerCategoryId": "OC170101"
+     }
+    ],
+    "retailerCategoryId": "OC170101"
+   },
+   {
+    "childCategories": [],
+    "name": "Plátanos y Bananas",
+    "categoryId": "9d20afba-1d2f-41a1-9aba-4bba09a36e3c",
+    "productCount": 5,
+    "imageProductId": "52698dec-cd3b-498d-bf11-f3a02ab21825",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Plátanos y Bananas",
+      "categoryId": "9d20afba-1d2f-41a1-9aba-4bba09a36e3c",
+      "retailerCategoryId": "OC170104"
+     }
+    ],
+    "retailerCategoryId": "OC170104"
+   },
+   {
+    "childCategories": [],
+    "name": "Peras y Manzanas",
+    "categoryId": "6b1396ba-57e7-4720-8784-e6f6e2a077dc",
+    "productCount": 30,
+    "imageProductId": "ce9cd011-07a5-4cbe-a71d-aecbecb9d5c4",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Peras y Manzanas",
+      "categoryId": "6b1396ba-57e7-4720-8784-e6f6e2a077dc",
+      "retailerCategoryId": "OC170102001"
+     }
+    ],
+    "retailerCategoryId": "OC170102001"
+   },
+   {
+    "childCategories": [],
+    "name": "Tropicales y Exóticas",
+    "categoryId": "929151dd-3f1a-4ecc-94f3-13fcdbed9758",
+    "productCount": 31,
+    "imageProductId": "35506852-961a-427e-8896-6843fffdefaf",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Tropicales y Exóticas",
+      "categoryId": "929151dd-3f1a-4ecc-94f3-13fcdbed9758",
+      "retailerCategoryId": "OC170106"
+     }
+    ],
+    "retailerCategoryId": "OC170106"
+   },
+   {
+    "childCategories": [],
+    "name": "Uvas",
+    "categoryId": "2503c271-24b2-4fa7-ba37-91b7d9ecf1c0",
+    "productCount": 8,
+    "imageProductId": "46757dfe-bba8-421c-8f5b-48ea1d3709af",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Uvas",
+      "categoryId": "2503c271-24b2-4fa7-ba37-91b7d9ecf1c0",
+      "retailerCategoryId": "OC170105001"
+     }
+    ],
+    "retailerCategoryId": "OC170105001"
+   },
+   {
+    "childCategories": [],
+    "name": "Frutas del bosque",
+    "categoryId": "7b6df577-304f-4ea2-b556-a6c8f96553d4",
+    "productCount": 4,
+    "imageProductId": "2e94e63d-78c6-429a-bed7-4e2dada08d38",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Frutas del bosque",
+      "categoryId": "7b6df577-304f-4ea2-b556-a6c8f96553d4",
+      "retailerCategoryId": "OC170109"
+     }
+    ],
+    "retailerCategoryId": "OC170109"
+   },
+   {
+    "childCategories": [],
+    "name": "Frutas ecológicas",
+    "categoryId": "40893d20-9334-4bd7-82d1-421a6b12a2f4",
+    "productCount": 10,
+    "imageProductId": "bc63585c-7e3f-4974-bc4a-50598a3bd32f",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Frutas ecológicas",
+      "categoryId": "40893d20-9334-4bd7-82d1-421a6b12a2f4",
+      "retailerCategoryId": "OC170107"
+     }
+    ],
+    "retailerCategoryId": "OC170107"
+   },
+   {
+    "childCategories": [],
+    "name": "Zumos",
+    "categoryId": "c50dfedc-9af1-4111-aa9c-e5645b6724c0",
+    "productCount": 3,
+    "imageProductId": "01c0390b-a85f-416b-a095-a7daabd4587a",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Zumos",
+      "categoryId": "c50dfedc-9af1-4111-aa9c-e5645b6724c0",
+      "retailerCategoryId": "OC12082022"
+     }
+    ],
+    "retailerCategoryId": "OC12082022"
+   },
+   {
+    "childCategories": [],
+    "name": "Fruta cortada",
+    "categoryId": "41efd74c-ea33-4449-8c93-b9501c02a9e5",
+    "productCount": 2,
+    "imageProductId": "339d4586-89f3-40dc-a161-ea922e9973c0",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Fruta cortada",
+      "categoryId": "41efd74c-ea33-4449-8c93-b9501c02a9e5",
+      "retailerCategoryId": "OC170105003"
+     }
+    ],
+    "retailerCategoryId": "OC170105003"
+   },
+   {
+    "childCategories": [],
+    "name": "Compotas, smoothies y purés y snacks de frutas",
+    "categoryId": "281e52f1-cc66-4ef1-aded-30f79f778276",
+    "productCount": 18,
+    "imageProductId": "4e3a5ca5-247f-4e50-8f7f-68d66f593310",
+    "breadcrumbs": [
+     {
+      "name": "Frescos",
+      "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+      "retailerCategoryId": "OC2112"
+     },
+     {
+      "name": "Frutas",
+      "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+      "retailerCategoryId": "OC1701"
+     },
+     {
+      "name": "Compotas, smoothies y purés y snacks de frutas",
+      "categoryId": "281e52f1-cc66-4ef1-aded-30f79f778276",
+      "retailerCategoryId": "OCPureSnacksFrutas"
+     }
+    ],
+    "retailerCategoryId": "OCPureSnacksFrutas"
+   }
+  ],
+  "filters": [
+   {
+    "filterId": "boolean",
+    "label": "boolean",
+    "attributes": [
+     {
+      "filterAttributeId": "onOffer",
+      "label": "onOffer",
+      "selected": false
+     }
+    ],
+    "type": "BOOLEAN"
+   },
+   {
+    "filterId": "brands",
+    "label": "brands",
+    "attributes": [
+     {
+      "filterAttributeId": "FRUTA",
+      "label": "FRUTA",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "MIS FRUTAS SELECCIONADAS",
+      "label": "MIS FRUTAS SELECCIONADAS",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "ALCAMPO CULTIVAMOS LO BUENO",
+      "label": "ALCAMPO CULTIVAMOS LO BUENO",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "ZESPRI",
+      "label": "ZESPRI",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "FRUTOS ROJOS",
+      "label": "FRUTOS ROJOS",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "CALIDAD EXTRA",
+      "label": "CALIDAD EXTRA",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "ALCAMPO CULTIVAMOS LO BUENO ECOLÓGICO",
+      "label": "ALCAMPO CULTIVAMOS LO BUENO ECOLÓGICO",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "TORRES",
+      "label": "TORRES",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "FRUTA ECOLÓGICA",
+      "label": "FRUTA ECOLÓGICA",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "BONNYSA",
+      "label": "BONNYSA",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "FLORETTE",
+      "label": "FLORETTE",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "SLUP!",
+      "label": "SLUP!",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "INNOCENT",
+      "label": "INNOCENT",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "CAÑA NATURE",
+      "label": "CAÑA NATURE",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "GOLDEN",
+      "label": "GOLDEN",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "ANDROS",
+      "label": "ANDROS",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "ESSENCIA",
+      "label": "ESSENCIA",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "AGROILLA",
+      "label": "AGROILLA",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "D'ILLA",
+      "label": "D'ILLA",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "ALCAMPO PRODUCCIÓN CONTROLADA",
+      "label": "ALCAMPO PRODUCCIÓN CONTROLADA",
+      "selected": false
+     }
+    ],
+    "type": "BRANDS"
+   },
+   {
+    "filterId": "dummyValue",
+    "label": "Filtros",
+    "attributes": [
+     {
+      "filterAttributeId": "new",
+      "label": "Nuevo Producto",
+      "selected": false
+     },
+     {
+      "filterAttributeId": "alcampoBrandGeneric",
+      "label": "Marca Alcampo",
+      "selected": false
+     }
+    ],
+    "type": "RETAILER"
+   }
+  ],
+  "advertisingBanners": [],
+  "breadcrumb": [
+   {
+    "name": "Frescos",
+    "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+    "retailerCategoryId": "OC2112"
+   },
+   {
+    "name": "Frutas",
+    "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+    "retailerCategoryId": "OC1701"
+   }
+  ],
+  "sortOptions": [
+   {
+    "sortOptionId": "favorite",
+    "messageKey": "sorting.option.favorite",
+    "selected": true
+   },
+   {
+    "sortOptionId": "pricePerAscending",
+    "messageKey": "sorting.option.price.per.ascending",
+    "selected": false
+   },
+   {
+    "sortOptionId": "pricePerDescending",
+    "messageKey": "sorting.option.price.per.descending",
+    "selected": false
+   },
+   {
+    "sortOptionId": "priceAscending",
+    "messageKey": "sorting.option.price.ascending",
+    "selected": false
+   },
+   {
+    "sortOptionId": "priceDescending",
+    "messageKey": "sorting.option.price.descending",
+    "selected": false
+   }
+  ],
+  "currentCategory": {
+   "name": "Frutas",
+   "categoryId": "25fd70b8-959e-4633-b14a-0cee7cd3669a",
+   "productCount": 220,
+   "imageProductId": "52698dec-cd3b-498d-bf11-f3a02ab21825",
+   "retailerCategoryId": "OC1701"
+  }
+ },
+ "missedPromotions": [],
+ "_note": "GET v6/product-pages retailerCategoryId=OC1701, 2026-12-11, default session (Vaguada). 133 rows trimmed to 1; image srcsets trimmed. Every field name kept."
+}
