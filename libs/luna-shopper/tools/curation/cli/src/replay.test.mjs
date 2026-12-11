@@ -16,6 +16,7 @@ import {
   BATCH_PATH,
   CLASS,
   DECISION_CLASS,
+  ENTRIES_PATH,
   LOOKUP_PATH,
   MAX_IDLE_DECISION_ROUNDS,
   RENAME_TRIES,
@@ -240,6 +241,14 @@ function fakeTarget(items, { entries = {}, refuse = null, lose = null } = {}) {
           late = null;
         }
         return answer;
+      }
+      if (path === ENTRIES_PATH) {
+        return {
+          items: Object.values(entries)
+            .flat()
+            .filter((row) => row.id === init.query?.entryId),
+          nextCursor: null,
+        };
       }
       const rows = /\/v1\/admin\/harvest\/items\/(.+)\/entries/.exec(path);
       if (rows) {
@@ -2179,12 +2188,14 @@ test('a 413 halves the group it refused, not the configured size', async () => {
   assert.ok(lines.every((line) => line.written));
 });
 
-test('a lost answer to a decisions part reads the rows back and classes them by the target', async () => {
-  const { client } = fakeTarget([], {
+test('a lost answer to a decisions part reads the rows back by id and classes them by the target', async () => {
+  const { client, calls } = fakeTarget([], {
     entries: {
       [id(1)]: [{ id: 'e1', status: 'ACTIVE', itemId: id(1) }],
       [id(2)]: [{ id: 'e2', status: 'CANDIDATE', itemId: id(2) }],
       [id(3)]: [],
+      // The product the createItem made on the target.
+      [id(9)]: [{ id: 'e4', status: 'ACTIVE', itemId: id(9) }],
     },
   });
   const prepared = {
@@ -2212,8 +2223,14 @@ test('a lost answer to a decisions part reads the rows back and classes them by 
         },
         client,
         lines,
+        lostAnswer: { waitMs: 0 },
       }),
     ReplayStopped
+  );
+  // Each row is read by its own id on the queue route.
+  assert.deepEqual(
+    calls.map((call) => call.path),
+    [ENTRIES_PATH, ENTRIES_PATH, ENTRIES_PATH, ENTRIES_PATH]
   );
   const byEntry = Object.fromEntries(
     lines.map((line) => [
@@ -2227,15 +2244,17 @@ test('a lost answer to a decisions part reads the rows back and classes them by 
     // after the read, so the row's outcome is not known (decision 163a).
     e2: [DECISION_CLASS.OUTCOME_UNKNOWN, false, DECISION_CLASS.NOT_WRITTEN],
     e3: [DECISION_CLASS.OUTCOME_UNKNOWN, false, DECISION_CLASS.NOT_WRITTEN],
-    e4: [DECISION_CLASS.OUTCOME_UNKNOWN, false, DECISION_CLASS.NOT_WRITTEN],
+    // A createItem row is read by its id too, and names what it made.
+    e4: [DECISION_CLASS.DECIDED_ON_TARGET, undefined, undefined],
   });
   assert.equal(lines[0].targetStatus, 'ACTIVE');
+  assert.equal(lines[3].targetItemId, id(9));
+  assert.equal(lines[3].afterLostAnswer, true);
   // Each row keeps its own detail and code, which say why.
   assert.match(lines[1].detail, /may still land after that read/);
   assert.match(lines[2].detail, /does not list this row/);
-  assert.match(lines[3].detail, /no product of its own/);
-  assert.equal(lines[3].reason, undefined);
-  assert.equal(countDecisions(lines).outcomeUnknown, 3);
+  assert.equal(lines[2].reason, undefined);
+  assert.equal(countDecisions(lines).outcomeUnknown, 2);
 });
 
 test('a decisions part that timed out, or got a 504, leaves a pending row not checked; a 2xx settles it', async () => {
@@ -2271,6 +2290,7 @@ test('a decisions part that timed out, or got a 504, leaves a pending row not ch
           },
           client,
           lines,
+          lostAnswer: { waitMs: 0 },
         }),
       ReplayStopped
     );
@@ -2616,5 +2636,271 @@ test('a decisions part refused in rounds that drop nothing stops after the cap',
       ['e1', DECISION_CLASS.REFUSED, 'no_progress'],
       ['e2', DECISION_CLASS.REFUSED, 'no_progress'],
     ]
+  );
+});
+
+// --- The wait after a lost decisions part (section 6.4) ---------------------
+
+/**
+ * A target that answers only the queue route, by entry id, on a fake clock.
+ * `decided` holds the rows decided on the target from the start. `landAt`
+ * makes rows decided once the clock reaches a time, as a part that commits
+ * after its answer was lost. `failReads` lists the reads (1 based) that fail
+ * with a 503.
+ */
+function lostPartTarget({ decided = [], failReads = [] } = {}) {
+  let time = 0;
+  let reads = 0;
+  const landsAt = new Map();
+  const calls = [];
+  const sleeps = [];
+  for (const entryId of decided) {
+    landsAt.set(entryId, 0);
+  }
+  const client = {
+    requests: 0,
+    async request(path, init = {}) {
+      client.requests += 1;
+      calls.push({ path, query: init.query });
+      if (path !== ENTRIES_PATH) {
+        throw new Error(`unexpected ${path}`);
+      }
+      reads += 1;
+      if (failReads.includes(reads)) {
+        throw new HttpError(503);
+      }
+      const entryId = init.query?.entryId;
+      const landed = landsAt.has(entryId) && time >= landsAt.get(entryId);
+      return {
+        items: [
+          {
+            id: entryId,
+            status: landed ? 'ACTIVE' : 'CANDIDATE',
+            itemId: landed ? `made-${entryId}` : null,
+          },
+        ],
+        nextCursor: null,
+      };
+    },
+  };
+  return {
+    client,
+    calls,
+    sleeps,
+    get time() {
+      return time;
+    },
+    landAt(entryIds, at) {
+      for (const entryId of entryIds) {
+        landsAt.set(entryId, at);
+      }
+    },
+    lostAnswer: (waitMs) => ({
+      waitMs,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        time += ms;
+      },
+      now: () => time,
+    }),
+  };
+}
+
+/** The entry ids of a part file `applyFile` was handed. */
+const sentIds = (files, path) =>
+  files
+    .get(path)
+    .trim()
+    .split('\n')
+    .slice(1)
+    .map((text) => JSON.parse(text).entryId);
+
+test('a 504 part whose rows land during the wait lets the run go on, and the next part is sent once', async () => {
+  const target = lostPartTarget();
+  const files = new Map();
+  const sent = [];
+  const stderr = sink();
+  const result = await replayDecisions({
+    prepared: {
+      header: { header: true, runId: 'r' },
+      records: [createRow(1), createRow(2), createRow(3)],
+    },
+    items: new Map(),
+    write: true,
+    partBase: 'report.decisions',
+    splitParts: (records) => [records.slice(0, 2), records.slice(2)],
+    writeFile: (path, text) => files.set(path, text),
+    applyFile: async (path) => {
+      sent.push(sentIds(files, path));
+      if (sent.length === 1) {
+        // The backend commits 12 s after the proxy gave up.
+        target.landAt(['e1', 'e2'], target.time + 12000);
+        throw new HttpError(504);
+      }
+      return { applied: true, results: [] };
+    },
+    client: target.client,
+    lostAnswer: target.lostAnswer(180000),
+    stderr,
+  });
+  // The lost part is never sent a second time; the next one once.
+  assert.deepEqual(sent, [['e1', 'e2'], ['e3']]);
+  assert.deepEqual(
+    result.lines.map((line) => [
+      line.entryId,
+      line.class,
+      line.afterLostAnswer,
+      line.targetItemId,
+      line.checked,
+    ]),
+    [
+      ['e1', DECISION_CLASS.DECIDED_ON_TARGET, true, 'made-e1', undefined],
+      ['e2', DECISION_CLASS.DECIDED_ON_TARGET, true, 'made-e2', undefined],
+      ['e3', DECISION_CLASS.APPLIED, undefined, undefined, undefined],
+    ]
+  );
+  // Polled every 5 s until the part landed, well inside the bound.
+  assert.ok(target.time >= 12000 && target.time < 20000, `${target.time}`);
+  assert.ok(target.sleeps.every((ms) => ms === 5000));
+  // Every read is of one row by its id.
+  assert.ok(
+    target.calls.every((call) => typeof call.query.entryId === 'string')
+  );
+  assert.match(stderr.text(), /part 1 of 2 got no answer .*so the run goes on/);
+});
+
+test('a lost part still pending when the bound passes stops the run: decided, outcome unknown, not sent', async () => {
+  const target = lostPartTarget({ decided: ['e1'] });
+  const sent = [];
+  let report = null;
+  const stderr = sink();
+  const changeList = sizeChangeList(0);
+  await assert.rejects(
+    () =>
+      runReplay({
+        changeFile: 'changes.jsonl',
+        changeList,
+        folded: foldChanges(changeList),
+        targetUrl: 'http://localhost:43700',
+        write: true,
+        batchSize: 1,
+        reportPath: 'report.json',
+        client: target.client,
+        stderr,
+        writeFile: (path, text) => {
+          if (path === 'report.json') {
+            report = JSON.parse(text);
+          }
+        },
+        lostAnswer: target.lostAnswer(30000),
+        decisions: {
+          file: 'd.jsonl',
+          prepared: {
+            header: { header: true, runId: 'r' },
+            records: [createRow(1), createRow(2), createRow(3)],
+          },
+          splitParts: (records) => [records.slice(0, 2), records.slice(2)],
+          applyFile: async (path) => {
+            sent.push(path);
+            const timeout = new Error(
+              'The operation was aborted due to timeout'
+            );
+            timeout.name = 'TimeoutError';
+            throw timeout;
+          },
+        },
+      }),
+    (error) =>
+      error instanceof ReplayStopped &&
+      /not sent again: 1 of its 2 rows were not seen decided on the target within 30 s\. A dry run settles them/.test(
+        error.message
+      )
+  );
+  assert.equal(sent.length, 1);
+  // The bound holds: the wait ends at 30 s and not later.
+  assert.equal(target.time, 30000);
+  assert.deepEqual(
+    report.decisions.lines.map((line) => [
+      line.entryId,
+      line.class,
+      line.checked,
+    ]),
+    [
+      ['e1', DECISION_CLASS.DECIDED_ON_TARGET, undefined],
+      ['e2', DECISION_CLASS.OUTCOME_UNKNOWN, false],
+      ['e3', DECISION_CLASS.NOT_SENT, undefined],
+    ]
+  );
+  assert.match(report.decisions.lines[1].detail, /after a wait of 30 s/);
+  assert.match(report.header.stoppedBy, /not sent again/);
+});
+
+test('a read back that fails inside the bound is tried again, not taken as proof', async () => {
+  const target = lostPartTarget({ failReads: [1, 2] });
+  const sent = [];
+  const result = await replayDecisions({
+    prepared: {
+      header: { header: true, runId: 'r' },
+      records: [createRow(1), createRow(2)],
+    },
+    items: new Map(),
+    write: true,
+    partBase: 'report.decisions',
+    splitParts: (records) => [records.slice(0, 1), records.slice(1)],
+    writeFile: () => undefined,
+    applyFile: async (path) => {
+      sent.push(path);
+      if (sent.length === 1) {
+        // Landed already, but the first two reads fail.
+        target.landAt(['e1'], 0);
+        throw new Error('socket hang up');
+      }
+      return { applied: true, results: [] };
+    },
+    client: target.client,
+    lostAnswer: target.lostAnswer(180000),
+  });
+  assert.equal(sent.length, 2);
+  assert.equal(target.calls.length, 3);
+  assert.deepEqual(
+    result.lines.map((line) => [line.entryId, line.class]),
+    [
+      ['e1', DECISION_CLASS.DECIDED_ON_TARGET],
+      ['e2', DECISION_CLASS.APPLIED],
+    ]
+  );
+});
+
+test('a 500 on a decisions part is read back once with no wait and always stops the run', async () => {
+  const target = lostPartTarget({ decided: ['e1'] });
+  const sent = [];
+  const lines = [];
+  await assert.rejects(
+    () =>
+      replayDecisions({
+        prepared: {
+          header: { header: true, runId: 'r' },
+          records: [createRow(1), createRow(2)],
+        },
+        items: new Map(),
+        write: true,
+        partBase: 'report.decisions',
+        splitParts: (records) => [records.slice(0, 1), records.slice(1)],
+        writeFile: () => undefined,
+        applyFile: async (path) => {
+          sent.push(path);
+          throw new HttpError(500);
+        },
+        client: target.client,
+        lostAnswer: target.lostAnswer(180000),
+        lines,
+      }),
+    /the decisions stopped: the target answered 500\. The part was not sent again: 0 of its 1 rows/
+  );
+  assert.equal(sent.length, 1);
+  assert.deepEqual(target.sleeps, []);
+  assert.deepEqual(
+    lines.map((line) => [line.entryId, line.class]),
+    [['e1', DECISION_CLASS.DECIDED_ON_TARGET]]
   );
 });
