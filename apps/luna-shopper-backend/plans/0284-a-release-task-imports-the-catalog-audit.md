@@ -359,6 +359,14 @@ after that commit), `PRODUCTION_RELEASE` (the next velista version), and the pro
 ceilings. The production deploy then runs the task once, on the release it names. A person runs
 `--verify` on production after it, as in 5.2 step 2.
 
+**Armed on 2026-12-11.** The task ran on staging on 2026-12-08 and its ledger there says done.
+The owner checked staging and decided to arm production. `task.env` now states
+`PRODUCTION_RELEASE="0.21.1"`, `RUN_UNTIL_PRODUCTION="2026-12-18"` (seven days after the
+commit) and the four production ceilings 29, 793, 13 and 7, each counted again from the lines
+of `changes.jsonl` and equal to the staging ones. No script, not the file and not its hash
+changed. The seven merges stay refused by design, and a person merges them in the back office
+after the release.
+
 ## 6. Specs
 
 - The builder (`node --test`, made up ids): each flag in or out as section 1 says; a name of a
