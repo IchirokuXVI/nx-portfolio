@@ -778,9 +778,10 @@ plan `0284`): the proposals the owner settled, as one change file.
   `MAX_SPLIT` and `MAX_MERGE`, each the number of lines of its kind. Both
   scripts count with `--count` and refuse above them, and the command refuses
   again before each phase.
-- **Staging first.** Production is `never` until the owner arms it in a
-  second pull request, after a person read `--verify` on staging over SSH as
-  the `deploy` user:
+- **Staging first, then production.** It ran on staging on 2026-12-08. The
+  owner armed production in a second pull request on 2026-12-11: the window
+  ends on 2026-12-18, and `PRODUCTION_RELEASE` is `0.21.1`. A person reads
+  `--verify` on each cluster after its run, over SSH as the `deploy` user:
 
   ```sh
   kubectl -n luna-shopper exec -i deploy/luna-shopper-backend-harvester \
