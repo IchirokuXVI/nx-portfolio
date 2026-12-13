@@ -605,7 +605,7 @@ whatever its pace:
 | --- | --- |
 | 10 s | 8 |
 | 65 s | 6 (`bop` reads), and 6 again (listings only) |
-| 90 s | 4 |
+| 90 s | 5 |
 | 150 s | 4 |
 
 So a slower pace buys nothing there. The pod gets about 4 to 8 requests after each 15 minute
