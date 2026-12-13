@@ -42,8 +42,11 @@ product, and a probe.
   another (section 3).
 - **The shop list names the region of each shop.** One request answers 293 click and collect
   points with a name, an address, a postal code, coordinates and `resolvedRegionId` (section 4).
-- **There is no EAN worth reading.** It sits in an HTML table of a second request per product,
-  and 2 of 10 products carried it (section 7).
+- **The EAN costs one request per product, and most branded products have one.** It sits in an
+  HTML table of the `bop` answer. From the staging pod on 2026-12-13, 7 of 10 branded products
+  and the one store brand product read carried it. The owner ruled that it is recorded wherever the
+  site states it (D4). A walk never waits for it: section 5.8 fills it in slowly, one time per
+  product.
 - Runners write through `RunReport`, never through `CatalogClient` (plan `0103`). A walk writes
   what it has read as it goes (plan `0267`).
 - A new adapter key is registered in every place `dia-api` is. Section 8 lists them.
@@ -64,6 +67,8 @@ product, and a probe.
   proof the run carries.
 - A refused request pauses the run through the refusal policy of plan `0215`. It does not fail
   the remaining pages at full speed.
+- A `CATALOG_DISCOVERY` run with `detailBackfill: true` reads the EAN of at most
+  `config.eanReadsPerRun` entries that hold none, and writes no price (section 5.8).
 - The probe of plan `0219` exists for the chain and reads three pages.
 - `openapi.json` and `wire-types.ts` are regenerated and committed.
 
@@ -72,7 +77,7 @@ product, and a probe.
 Work only in:
 
 - `libs/luna-shopper/alcampo/` (new), and its alias in `tsconfig.base.json`
-- `apps/luna-shopper-backend/harvester/src/app/harvest/`: two new runners and their specs, and
+- `apps/luna-shopper-backend/harvester/src/app/harvest/`: three new runners and their specs, and
   every table that names `dia-api` there (section 8)
 - `libs/luna-shopper/contracts`: `ADAPTER_KEYS`, `ADAPTER_CAPABILITIES` and their spec
 - `apps/luna-shopper-backend/gateway/src/app/harvest/harvest.dto.ts`, the description strings
@@ -115,7 +120,7 @@ Stop and ask before:
 - adding a browser, a CAPTCHA step, a proxy, or any header meant to pass as a solved challenge
 - lowering the 60 second interval of a walk, or running two Alcampo requests in parallel
 - writing a `NATIONAL` price for this chain (decision D3)
-- reading the `bop` endpoint or a product page from a run (decision D4)
+- reading the `bop` endpoint outside the EAN fill of section 5.8, or reading a product page
 - enabling the source or starting a run on staging or production
 - sending more than 150 live requests to Alcampo while you build, all runs and the fixture
   capture counted together. Keep a tally and paste it in the PR.
@@ -136,7 +141,7 @@ After three challenges in one day, stop for the day and say so.
 
 ## Decisions for the owner
 
-The builder states these four in the PR description, so the owner approves them where the change
+The builder states these five in the PR description, so the owner approves them where the change
 is. Each has a default that the plan builds.
 
 - **D1: the terms of the site.** Clause 6.5 of `/content/aviso-legal` allows viewing for "el uso
@@ -153,7 +158,15 @@ is. Each has a default that the plan builds.
   code 28029). With three of four prices different between two regions, that list is not a
   national price. The default is that a run writes region scopes only, and a shop whose region
   no run walked quotes no Alcampo price.
-- **D4: no EAN.** The default is `ean: null` on every observation and no detail phase.
+- **D4: the EAN is recorded where the site states it** (owner, 2026-12-13: "even if it is just
+  20% of the products with EAN, it should be recorded"). It costs one request per product, so a
+  walk does not read it. The EAN fill of section 5.8 reads it one time per product, inside a
+  budget per run. The default budget is 60 reads, and the owner sets another in the source row. A fill of the
+  whole catalog of one region takes months at that budget, and section 5.8 says why.
+- **D5: walks run from the owner's machine, not from a cluster.** The staging pod was challenged
+  after 4 to 8 requests at every pace tried (section 9). The default is that the source row
+  stays off in staging and production, and a walk is started on a Luna slot. The EAN fill has
+  the same limit.
 
 ## 1. What the site gives, and what it does not
 
@@ -164,7 +177,7 @@ is. Each has a default that the plan builds.
 | Listing | `GET /api/webproductpagews/v6/product-pages?retailerCategoryId=X&maxPageSize=300&maxProductsToDecorate=300&includeAdditionalPageInfo=true&tag=web&tag=category-item`, 300 rows at most, about 3.5 MB |
 | Paging | `metadata.nextPageToken`. The next page is the same request with `pageToken=` and `includeAdditionalPageInfo=false`, and it needs the session cookies |
 | Product id | `retailerProductId` (`"95390"`), and `productId` (a uuid) |
-| EAN | 2 of 10 products, in an HTML table of `v5/products/bop`, one request per product |
+| EAN | in an HTML table of `v5/products/bop`, one request per product. 7 of 10 branded products, 1 of 2 store brand products, 0 of 5 fresh fruit rows over both probes |
 | Brand | `brand` on the row (`PRODUCTO ALCAMPO` for the store brand) |
 | Size | `packSizeDescription` (`500g`, `564ml`), and a `catchweight` block for a product sold by weight |
 | Price per scope | yes, 82 regions |
@@ -359,7 +372,7 @@ Per product, one `SourceObservation`:
 - `sizeFormat`: `packSizeDescription`, verbatim. `unitSize` and `packCount` through the size
   reader the other chains use, when it reads the text. Otherwise null, counted in
   `unparsedSizes` with examples
-- `ean: null` (D4)
+- `ean`: null from the listing. Section 5.8 reports it later for the products it reads (D4)
 - the category paths: every `categoryPath` the product was listed with, in walk order, the way
   plan `0268` stores them for DIA
 - `extra.alcampoCategoryIds`: every `retailerCategoryId` it was listed under
@@ -396,6 +409,46 @@ Stages: `STORES` and `SCOPES` for store discovery, `SCOPES`, `LIST` and `INGEST`
 catalog. `setTotalPlanned` once the tree is read. **`heartbeat` while the client waits between
 two requests**, and not only between pages: a 15 minute pause must not look stale to the reaper
 (900 seconds).
+
+### 5.8 The EAN fill
+
+The EAN is in the answer of `GET /api/webproductpagews/v5/products/bop?retailerProductId=<id>`,
+as a row of the `features` table: `<td>EAN</td><td>8420756009294</td>`. The request needs no
+cookie and no region, because an EAN is the same in every region.
+
+**It is the detail backfill that Carrefour has** (plan `0090`, section 12.1): a
+`CATALOG_DISCOVERY` run with `detailBackfill: true`, which reads one detail per entry that
+holds no EAN, reports each product whole with the row's own fields, and writes no price. Read
+`carrefour-detail` in `catalog-discovery.runner.ts` and `BackfillEntry` in `catalog-runner.ts`
+first, and build `AlcampoDetailRunner` the same way. It takes no scope, starts no session and
+switches no region.
+
+Rules of this fill:
+
+- **A walk never reads `bop`.** A walk of one region is already hours long.
+- **One run reads at most `config.eanReadsPerRun` products, 60 by default.** It stops there and
+  ends `COMPLETED`. The report names how many entries still wait.
+- **A product is read one time.** A read that finds no EAN row is an answer, not a failure:
+  3 of 10 branded products had none. The backfill must not read that product again on the next
+  run. Read how the Carrefour backfill chooses its rows. If nothing marks an entry as "read,
+  no EAN stated", stop and ask before you add a column.
+- **Branded products first.** Order the rows so that a product whose `brand` is not
+  `PRODUCTO ALCAMPO` comes before one whose brand is, and a fresh product sold by weight
+  (`CATCHWEIGHT`) comes last. None of five fresh fruit rows had an EAN.
+- **The first challenge ends the run**, `COMPLETED`, with what it read. A fill has no page it
+  must finish, so it does not pause for 15 minutes and try again.
+- `parseEan` accepts 8, 12, 13 and 14 digits, and nothing else. A row with other text is
+  counted in `unreadableEans` with examples and reported as no EAN.
+- The parser reads nothing else from `bop`: no ingredients, no nutrition.
+
+The report: `read`, `withEan`, `withoutEan`, `unreadableEans`, `waiting`, `requests` and the
+challenge that ended it, if one did.
+
+**The cost, so nobody expects a fast fill.** A region lists tens of thousands of products, and
+each EAN is one request under the same wall as a walk. At 60 reads a run the catalog of one
+region takes more than a year of nightly runs. The owner raises the budget in the source row
+when the wall allows it (section 9). Until then the fill reaches the branded products first,
+which are the ones an EAN matches to another chain.
 
 ## 6. Price, size, photo and category
 
@@ -457,6 +510,7 @@ Laid out as `libs/luna-shopper/dia`: `project.json` named `luna-shopper/alcampo`
 | `size.ts`, `weight.ts` | section 5.5 and 6.3 |
 | `stores.ts` | `parseCollectionPoints(json)`, the address split of section 4.1, the drops, the label rule of section 3 |
 | `photo.ts` | section 6.3 |
+| `ean.ts` | `parseEan(bopJson)`, section 5.8 |
 | `probe.ts` | section 10 |
 | `types.ts` | the row, the shop, the session |
 
@@ -478,8 +532,8 @@ is a list of adapters.** Find them with `git grep -l "dia-api"`. On 2026-12-11 t
    spec:
 
    ```ts
-   // JSON APIs of the Ocado platform behind AWS WAF, priced per region, with no
-   // EAN (plan 0291). It names its click and collect shops, and each shop names
+   // JSON APIs of the Ocado platform behind AWS WAF, priced per region. The EAN
+   // is one request per product, read slowly (plan 0291). It names its click and collect shops, and each shop names
    // the region that prices it. A walk is one request a minute.
    'alcampo-api': {
      writesPrices: true,
@@ -488,9 +542,9 @@ is a list of adapters.** Find them with `git grep -l "dia-api"`. On 2026-12-11 t
      scopesItsOwn: true,
      // One request lists every click and collect shop (plan 0291, section 4).
      listsItsOwnStores: true,
-     // The EAN is on a minority of products and costs a request each (D4).
-     hasProductPages: false,
-     // The listing carries everything a price run needs.
+     // The detail answer states the EAN of most branded products (D4).
+     hasProductPages: true,
+     // A walk has no detail phase to skip. The fill is its own run (section 5.8).
      skipsKnownDetails: false,
      printedLocale: 'es',
      // The LOCAL_AREA band alone, as dia-api.
@@ -541,14 +595,36 @@ The batch read of section 1 can make this cheaper later: a price refresh of know
 would be one request per batch of ids, after one region switch. The size of a batch was not
 measured. Section 11 parks it.
 
+**From a cluster the wall is harder, and this plan builds no walk for it.** On 2026-12-13 the
+same requests were sent from the harvester pod of the staging cluster, 36 in all. Every
+endpoint answered 200 there: the tree, the home page with its cookies and CSRF token, a
+listing, a `pageToken` page and `bop`. But each run was challenged after a few requests,
+whatever its pace:
+
+| Pace | Clean requests before the challenge |
+| --- | --- |
+| 10 s | 8 |
+| 65 s | 6 (`bop` reads), and 6 again (listings only) |
+| 90 s | 4 |
+| 150 s | 4 |
+
+So a slower pace buys nothing there. The pod gets about 4 to 8 requests after each 15 minute
+silence, which is about 20 an hour. One region would take most of a day, with 40 or more
+challenges on the way, and the policy of section 7 stops a run at three. From a home address
+the same day's pace of 65 seconds had held for 24 requests.
+
+**So a walk is run from a Luna slot on the owner's machine (D5).** The source row stays off in
+both clusters. A walk from a cluster needs a design of its own (a few requests, a long silence,
+many nights for one region), and section 11 parks it. Whether one request every 5 minutes or
+slower passes from the pod was not measured.
+
 **Three things were not measured, and the PR must repeat them:**
 
 - The pace was measured on one home address on a day that had already drawn challenges. A clean
   address can allow more. Only a measurement on a quiet day would say, and the owner decides
   whether to make one.
-- The production VPS was never tried. A data centre address can be refused at the first request.
-  Before the owner enables the source in a cluster, the category tree and one listing page must
-  be fetched from the harvester pod. Do not do it yourself.
+- The production VPS was never tried. The staging one was, and the table above is its answer.
+  Do not send a request to Alcampo from either cluster yourself.
 - A walk of hours was never run. The rehearsal is short by the request budget, so the first
   whole walk of one region, started by the owner on a slot, is the real proof of section 5.3.
 
@@ -576,9 +652,10 @@ names only.
 
 - No browser, no CAPTCHA step, no token.
 - No `NATIONAL` price, and no price for a shop that is not a click and collect point.
-- No EAN, no product pages, no nutrition.
+- No product pages and no nutrition. The `bop` answer is read for the EAN only.
 - No price refresh of one product for a shopper (plan `0216`), and no batch refresh of known
   products. The batch read is measured and waits for a plan of its own.
+- No walk from a cluster. Section 9 says what the staging pod measured.
 - No category mapping table for Alcampo.
 - No rotation over regions, and no change to the scheduler.
 - No leaflets.
@@ -598,6 +675,12 @@ names only.
   switch falling back to the measured one, a switch that answers another region refused, a
   `NOT_DELIVERABLE` answer refused.
 - `listing.spec.ts`: a product repeated across groups counted once, the last page.
+- `ean.spec.ts`: a `features` table with an EAN row, one without, an answer with no `features`
+  field, and a row whose value is not 8, 12, 13 or 14 digits. Capture three `bop` answers for
+  it, trimmed to `bopData`.
+- The detail runner spec: the budget ends the run `COMPLETED`, a challenge ends it `COMPLETED`
+  with what it read, a product with no EAN is reported whole and is not an error, branded rows
+  go first.
 - `price.spec.ts`: each promotion kind writes the row's own price, `extra.promotion` is an
   object.
 - `stores.spec.ts`: lockers dropped, the address split, the label rule with one hypermarket,
@@ -614,4 +697,4 @@ names only.
 
 - Everything in the brief's target state holds.
 - The rehearsal reports and the request tally are in the PR.
-- The PR description states D1 to D4 and the three unmeasured things of section 9.
+- The PR description states D1 to D5 and the three unmeasured things of section 9.

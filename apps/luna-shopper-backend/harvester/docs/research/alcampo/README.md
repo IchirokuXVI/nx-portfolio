@@ -153,7 +153,9 @@ is no EAN field anywhere else in the answer, and none in the listing row.
 | 55452, 56091, 76074 | fresh fruit, two of them catchweight | none |
 | 11317, 766535 | fresh fruit in a pack | none |
 
-So 2 of 10, and 2 of 5 packaged products. The EAN is not a reliable key here. A product is keyed
+So 2 of 10 on 2026-12-11, and 2 of 5 packaged products. Section 8 read more branded products
+on 2026-12-13 and found 7 of 10 with an EAN, so the first sample understated it. The EAN is still
+not on every product. A product is keyed
 by `retailerProductId` (a number as a string) and `productId` (a uuid).
 
 **Measured.** The sitemap index lists six files: categories, collections, two of products,
@@ -309,3 +311,49 @@ products or services derived from the information obtained, and that only viewin
 personal, non commercial use is allowed. It authorizes only "la visualización y carga
 para el uso personal y no comercial del Usuario". No clause names robots,
 scraping or automated access. `/content/condiciones-legales` holds no such clause either.
+
+## 8. From the staging cluster, 2026-12-13
+
+**Measured.** Four plain Node scripts were piped to `node -` inside the harvester pod of the
+staging cluster, so the requests left from the address an adapter in a cluster would use. They
+wrote nothing in the pod and were deleted after the day. 36 requests in all, Chrome User-Agent,
+no `aws-waf-token`.
+
+Every endpoint answered 200: the category tree (28 roots, 330 children), `GET /` (cookies
+`VISITORID`, `global_sid`, `AWSALB`, `AWSALBCORS`, a CSRF token, region 5 Vaguada), page 1 of a
+listing (300 rows), its `pageToken` page with the cookies (83 rows) and `bop`.
+
+| Start (UTC) | Silence before | Pace | Clean requests | Challenged on |
+| --- | --- | --- | --- | --- |
+| 12:54 | first request of the day | 10 s | 8 | `bop`, request 9 |
+| 14:56 | 2 hours | 65 s | 6 | `bop`, request 7 |
+| 15:17 | 15 min | 90 s | 5 | `bop`, request 6 of that stretch |
+| 15:41 | 16 min | 65 s | 7 (the tree and 6 listings) | listing |
+| 16:06 | 16 min | 150 s | 4 | listing, request 5 |
+
+One request sent 39 seconds after a challenge was challenged too.
+
+**Inferred.** From this address the wall does not count a rate. It allows a small number of
+requests without a token after a silence, 4 to 8, and a pace of 150 s did no better than 10 s.
+That is about 20 requests an hour. The home address two days earlier held 24 requests at 65 s,
+so the two addresses are not treated alike. A pace of one request every 5 minutes or slower was
+not tried, and neither was a silence longer than 16 minutes between stretches.
+
+### EAN on branded products
+
+**Measured.** `bop` reads from the pod, dairy category `OC1601`, one product per brand:
+
+| retailerProductId | Brand | EAN |
+| --- | --- | --- |
+| 54578 | PRODUCTO ALCAMPO (store brand) | 8420756009294 |
+| 52341 | LA LECHERA | 8435257004471 |
+| 900023 | ACTIMEL | 8410500030742 |
+| 52469 | NESTLÉ | 8410100058399 |
+| 52484 | SOJASUN | 3273227482356 |
+| 52416 | DANONE | 8410500001360 |
+| 51730 | LARSA | 8411024410133 |
+| 89548 | OIKOS | 8410500021870 |
+| 474129, 474430 | YAOS | none |
+| 91400 | ACTIVIA | none |
+
+So 7 of 10 branded products carry an EAN, all in one category. No other category was read.
