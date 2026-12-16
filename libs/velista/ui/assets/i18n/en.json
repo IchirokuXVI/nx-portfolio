@@ -1170,6 +1170,7 @@
       "record": "Record it",
       "cancel": "Cancel",
       "failed": "That did not save. Try again",
+      "notSavedOnClose": "Your change to {{name}} was not saved. Try again.",
       "name": "Name",
       "askedFor": "Asked for",
       "saved": "Saved",
