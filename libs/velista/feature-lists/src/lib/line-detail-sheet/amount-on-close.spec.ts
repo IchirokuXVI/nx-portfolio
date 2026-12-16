@@ -12,6 +12,7 @@ const input = (
   leaving: false,
   bought: false,
   amount: 2,
+  shown: 2,
   typed: undefined,
   ...overrides,
 });
@@ -20,6 +21,14 @@ describe('amountOnClose (velista 0219)', () => {
   it('answers a changed amount', () => {
     expect(amountOnClose(input({ amount: 5 }))).toBe(5);
     expect(amountOnClose(input({ amount: 0 }))).toBe(0);
+  });
+
+  it('answers null for an amount the reader did not move, though the line moved', () => {
+    expect(amountOnClose(input({ line: { ...LINE, quantity: 0 } }))).toBeNull();
+    expect(amountOnClose(input({ shown: null, amount: 5 }))).toBeNull();
+    expect(
+      amountOnClose(input({ line: { ...LINE, quantity: 0 }, amount: 5 }))
+    ).toBe(5);
   });
 
   it("answers null for the line's own amount", () => {

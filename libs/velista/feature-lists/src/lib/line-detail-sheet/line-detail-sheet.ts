@@ -843,6 +843,7 @@ export class LineDetailSheet {
       leaving: this._leaving(),
       bought: this._bought,
       amount: this.amount(),
+      shown: this._shown?.quantity ?? null,
       typed: this._amountStepper?.draftAmount(),
     });
     if (line === undefined || quantity === null) {

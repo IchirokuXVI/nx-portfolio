@@ -1713,6 +1713,47 @@ describe('LineDetailSheet: a changed amount is saved when the sheet closes (veli
     expect(updates(lines.calls)).toEqual([]);
   });
 
+  it('writes nothing when only the name changed and somebody else moved the amount', async () => {
+    const { fixture, lines } = await render();
+
+    type(fixture, 'Oat milk');
+    // Bought by another person: the store goes to 0 under a field the reader typed in.
+    lines.set([line({ quantity: 0, version: 2 })]);
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([]);
+  });
+
+  it('still writes an amount the reader changed when somebody else moved the line', async () => {
+    const { fixture, lines } = await render();
+
+    moveReel(fixture, 5);
+    lines.set([line({ quantity: 0, version: 2 })]);
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, quantity: 5 },
+    ]);
+  });
+
+  it('counts typed text as a change when somebody else moved the line', async () => {
+    const { fixture, lines } = await render();
+
+    typeAmount(fixture, '3');
+    lines.set([line({ quantity: 0, version: 2 })]);
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, quantity: 3 },
+    ]);
+  });
+
   it('tells the page a failed write, with the line as the sheet held it', async () => {
     const { fixture, lines } = await render({ lines: [line({ quantity: 0 })] });
     const written = jest.spyOn(TestBed.inject(LineSheetEvents), 'closeWritten');
