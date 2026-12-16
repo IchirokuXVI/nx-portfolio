@@ -209,7 +209,7 @@ silent takeover. A copy of the **current** token is no harder to use today than 
 this plan does not change that case at all, and with the token in `localStorage` an attack
 that can read one can read the other.
 
-The bound is decision D1. It also never extends a row past its own `expiresAt`, which the
+The bound is decision D1, which the owner set at seven days. It also never extends a row past its own `expiresAt`, which the
 `expired` rule already checks first.
 
 ### 3.3 A superseded successor presented later is a theft signal
@@ -235,7 +235,7 @@ So a presentation of a row with `supersededById` set:
    `superseded_presented`, the presented row id, the revoked head id and the user id.
 
 It revokes only that chain, not every session of the user: a phone and a laptop are two
-chains, and the signal says nothing about the other one. That is decision D2.
+chains, and the signal says nothing about the other one. That is decision D2, the owner's.
 
 The known cost: if one origin holds two documents, and the first lost its storage write
 while still running with S in memory, and the second presents the parent from storage, the
@@ -280,15 +280,17 @@ that the `reissued` line carries `spentAgoMs`.
   `grace_over`), which is the strict reading of RFC 9700 and finding F4. Today a refused
   replay leaves the live row alone: on 2026-12-10, `8c5fdf31` stayed live after the
   refusal. Doing it everywhere signs a person out on the two documents race of F6 too, and
-  this plan is about fewer sign outs. It is decision D3, left for F4's plan.
+  this plan is about fewer sign outs. The owner decided against it (D3).
 - Making the browser keep its write. No storage a page can reach promises a durable
   commit before the process is killed, so the client is not changed here.
 - Purging old rows, the logout route, an absolute session lifetime.
 
-## 6. Decisions for the owner
+## 6. The owner's decisions (2026-12-16)
 
-- **D1, the bound.** Seven days by default. Shorter limits a stolen previous token more and
+- **D1, the bound: seven days.** A shorter bound limits a stolen previous token more and
   covers fewer lost writes. The row's own 30 day expiry is the hard ceiling either way.
-- **D2, what the theft signal revokes.** The head of the one chain by default. The
-  alternative is every live row of the user, which also signs out their other devices.
-- **D3, strict reuse detection on every refusal.** Not in this plan (section 5).
+- **D2, what the theft signal revokes: the head of that one chain.** Not every live row of
+  the user, so their other devices stay signed in.
+- **D3, strict reuse detection on every refusal: no.** A refused replay keeps leaving the
+  live row alone (section 5). The theft signal of section 3.3 is the only refusal that
+  revokes anything.
