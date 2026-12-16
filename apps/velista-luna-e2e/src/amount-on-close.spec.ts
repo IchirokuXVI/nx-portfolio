@@ -58,14 +58,16 @@ test.describe('a changed amount is saved when the line sheet closes (velista 021
     await signIn(page, ALICE_EMAIL);
     await page.goto(`/en/zones/${ZONE_WEEKLY_ID}/lists/${LIST_GROCERIES_ID}`);
 
-    const tripRow = page.locator('lib-trip-row', { hasText: NAME });
-    const group = page.locator('lib-trip-group', { has: tripRow });
-    const head = group.locator('button.head');
+    // The newest trip, folded until opened: its rows are read when it opens.
+    const head = page.locator('lib-trip-group').first().locator('button.head');
     await expect(head).toBeVisible();
     if ((await head.getAttribute('aria-expanded')) !== 'true') {
       await head.click();
     }
-    await tripRow.getByText(NAME).click();
+    await page
+      .locator('lib-trip-row', { hasText: NAME })
+      .getByText(NAME)
+      .click();
 
     const dialog = page.getByRole('dialog');
     const stepper = dialog
