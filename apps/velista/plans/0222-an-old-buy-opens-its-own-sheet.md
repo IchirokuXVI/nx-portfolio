@@ -5,13 +5,13 @@
 > requested it." Also the product and the price "if available", a button to buy it again at an
 > amount that can be changed, and "one single link to the line sheet".
 >
-> **The look waits for the owner. Do not build this plan before he picks one.** On 2026-12-17 he
-> refused the first design, a list of labels and values: "it's way too plain, it's just a bunch of
-> text". The mock has three designs in its place: 1 the story (recommended), 2 the photo and the
-> numbers, 3 the units. The facts, the rules and the words below hold for each of them. The table
-> of target 5 and targets 7 and 8 say **what** is shown and when, and no longer **how**.
+> **The owner chose the story on 2026-12-17**: "the story is perfect". He had refused a list of
+> labels and values ("way too plain"), and two other designs were dropped. He then asked for the
+> link to leave its place under the buttons, where a finger can hit it by mistake.
 >
-> Mock: `mocks/old-buys-and-line-sheet/`, the second and third rows.
+> Mock: `mocks/old-buys-and-line-sheet/`, the second row. The third row has the other places for
+> the link, B to D. **This plan is written for A, the link at the top right, which waits for his
+> yes.**
 >
 > **Needs three things first.** Velista `0220` (the row), and backend `0294` and `0295` (who
 > asked, and the read). It does not need `0221`. If `0221` is not in, the link opens the line
@@ -55,43 +55,45 @@ the list.
 
 **What it says**
 
-4. The title is the name of the line, as the row draws it. Under it, the day of the trip in
-   full: "Jueves, 10 de diciembre", with the year when it is not this one.
-5. One buy draws a list of facts. **A fact that is not known has no row.** No dash, no
-   "desconocido".
+4. **The top line** has the day of the trip in full, "Jueves, 10 de diciembre", with the year when
+   it is not this one, and at its end "Ver la línea".
+5. **The head** has the photo (104 by 104, `lib-product-picture`), and beside it the name of the
+   line as the row draws it, in the display font, then the product (brand, name and format, as it
+   was called that day), then the price. The name wraps and is never cut.
+6. **The price** is the total, large, and beside it how it is made: "3 x 0,95 €", or "0,85 kg a
+   1,99 €/kg". "precio aproximado" replaces that when no shop was recorded, or when the buy is
+   marked `estimated`: with no shop, the price is the cheapest one the app knew that day. With
+   more than one buy, beside the total is "4 de 6", and each step has its own price. No total is
+   drawn when a buy has no price or when two currencies meet. Nothing on the sheet says that a
+   price comes from a receipt.
+7. **The story** is an ordered list, the oldest step first, from `askChanges` and then `buys`.
+   Each step has the initial of the person, what they did, and when. A step of an earlier day
+   says the day ("mar 8"), and one of the day of the trip says the time.
 
-   | Fact        | Value                                              | Under it, small       |
-   | ----------- | -------------------------------------------------- | --------------------- |
-   | Comprado    | the amount                                         | Pedido: N, when asked |
-   | Producto    | name, brand and format, as it was called that day  |                       |
-   | Tienda      | the chain and the street                           |                       |
-   | Precio      | the price of one, or of a kilo or a litre          | the total             |
-   | Lo compró   | the person and the time                            |                       |
-   | Lo pidió    | see 8                                              | see 8                 |
+   | Step                     | Words                  | Under it                       | Mark        |
+   | ------------------------ | ---------------------- | ------------------------------ | ----------- |
+   | The amount was set       | Luis pidió 4           |                                |             |
+   | It was raised            | Ana lo subió a 6       |                                |             |
+   | It was lowered           | Ana lo bajó a 3        |                                |             |
+   | Two lines were merged    | Ana juntó otra línea   | ahora pide 5                   |             |
+   | Bought                   | Ana compró 3           | the shop, with its logo        | green check |
+   | The shop had none        | Ana no lo encontró     | the shop, with its logo        | red minus   |
 
-6. **"Precio aprox."** replaces "Precio" when no shop was recorded, or when the buy is marked
-   `estimated`. With no shop, the price is the cheapest one the app knew that day. No price on
-   this sheet comes from a receipt, and nothing on it says so.
-7. With more than one buy, "Comprado" is first. Then each buy is an entry: its amount, the person
-   and the time, then product, shop and price in small text. Then the total, and who asked. The
-   total is left out when a buy has no price or when two currencies meet. Today's rule for a
-   partial total (`PurchaseSpend`) needs a count beside it, and here the entries show it.
-8. "Lo pidió" reads `askChanges`:
-   - one person who set the amount and nothing after it: "Luis";
-   - more than one change: "Luis, 4", and under it one line for each later change, "Ana lo bajó
-     de 4 a 3", "Ana lo subió de 4 a 6", "Ana juntó otra línea, de 2 a 5";
-   - three lines at most, the newest, and "y 2 cambios más" above them;
-   - a first change that starts from an amount and not from 0 is drawn as a change, "Ana lo subió
-     de 3 a 4". The record does not say who asked for the 3, so the sheet does not either;
-   - no changes: no row. Buys from before backend `0294` are like this.
-9. The reader is "Tú", and the verbs agree ("Tú lo bajaste de 4 a 3"). A person whose name is
-   not served is "Alguien".
-10. Nothing bought: "Pedido", then "Resultado" with the words of the row ("No había en la
-    tienda", "Nadie lo compró"), the person and the time when known, the shop, and who asked.
-11. The title, the day, the amounts and the controls are drawn at once from what the page
-    holds. The other facts have a placeholder for two lines until the read answers. A failed
-    read draws "No se han podido cargar los detalles." with "Reintentar" in that place, and the
-    button below it works.
+   - A step of a buy has its product and price under it when there is more than one buy.
+   - A first change that starts from an amount and not from 0 is "Ana lo subió a 4". The record
+     does not say who asked for the rest, so the sheet does not either.
+   - With more than three changes, the three newest are drawn, and "y 2 cambios más" is above.
+   - **What is not known has no step and no line.** Buys from before backend `0294` have no step
+     for who asked. A line that nobody bought ends with "Nadie lo compró", with no person.
+8. The reader is "Tú", and the verbs agree ("Tú lo bajaste a 3"). A person whose name is not
+   served is "Alguien", with the person icon in place of the initial.
+9. The mark is never the only sign: the words say the same. The line between two initials is
+   decoration.
+10. The avatar, the logo and the photo are hidden from a screen reader. The words carry it all.
+11. The top line, the name, the stepper and the button are drawn at once from what the page
+    holds. The rest has a placeholder of its own shape (a square, and two steps) until the read
+    answers. A failed read draws "No se han podido cargar los detalles." with "Reintentar" in the
+    place of the story, and the button works.
 
 **Putting it back on the list**
 
@@ -104,17 +106,24 @@ the list.
     name is "Añadir 3 a la lista". When the line asks for something now, "Ya hay 2 en la lista"
     is above the stepper, and the button says "Añadir 3 más". Both follow
     the list while the sheet is open.
-15. A press raises the line by that amount with `LineStore.addQuantity` and `reportDropped`, and
-    closes the sheet. The page says "Leche: 3 en la lista" in its polite region. The line is in
-    To buy, and the old row does not change. A failure puts the amount back and says so on the
-    page, as for a suggestion that failed.
-16. A second press while the first is out does nothing.
+15. A press raises the line by that amount with `LineStore.addQuantity` and `reportDropped`. The
+    button says "Añadido" with a check, and the sheet closes 600 ms after the press. The page says
+    "Leche: 3 en la lista" in its polite region. The line is in To buy, and the old row does not
+    change. A failure puts the amount back and says so on the page, as for a suggestion that
+    failed.
+16. From the first press until the sheet is gone, nothing on it answers a press. **This is also
+    for what is under it.** The button sits over "Lista de la compra" of the navigation bar, so
+    with a sheet that closes at once a double tap would leave the page.
 17. The stepper and the button are drawn only for a reader with
     `abilities.canDecide`, and not for a rejected line. The rest is the same for everybody who
     can read the list.
-18. "Ver la línea" is the last thing on the sheet. It replaces this sheet with the line sheet,
-    so closing that one lands on the list. There is no link to the line page: the line sheet has
-    it, as "Ver más detalles".
+18. "Ver la línea" is at the end of the top line, 44 px high, and nothing else that can be pressed
+    is within 100 px of it, except the photo. It replaces this sheet with the line sheet, so
+    closing that one lands on the list. There is no link to the line page: the line sheet has it.
+19. **A double tap on it opens the line sheet and does nothing more.** The line sheet that opens
+    from here ignores every press that starts in its first 400 ms. The place of the link alone
+    does not solve it: the line sheet is taller, so the second tap falls on one of its controls.
+    Keys are not ignored.
 
 ### Scope
 
@@ -123,7 +132,7 @@ In: the route, a `trip-buy-sheet/` in `libs/velista/feature-lists`, a presentati
 service with its memory class and shared spec, the second output of `lib-trip-group`, and
 i18n. `lib-quantity-stepper` has a `min`; change it only if it draws the bin there.
 
-Out: the line sheet, the Bought tab, the history of the line page, taking a buy back from here,
+Out: the line sheet except for target 19, the Bought tab, the history of the line page, taking a buy back from here,
 and putting the bought product on a line that no longer has it.
 
 ### Constraints
@@ -131,7 +140,7 @@ and putting the bought product on a line that no longer has it.
 - The words come from i18n keys with the name as a value. No sentence is joined from pieces.
 - Dates, amounts and prices go through `Intl`, `formatAmount` and the price functions of plan
   `0184`.
-- The facts are a `dl`, the buys are a `ul`, and the sheet is labelled by its title.
+- The story is an `ol`, and the sheet is labelled by the name of the line.
 
 ### Action boundaries
 
@@ -142,24 +151,28 @@ Build this plan only. If backend `0295` is not in `dev`, stop and say so. Open t
 
 Unit tests:
 
-1. Each row of the table in target 5, present and absent.
-2. Price: for one, for a kilo, with no shop, `estimated`, and none.
+1. Each step of the table in target 7, present and absent, and the order of a mixed story.
+2. Price: for one, for a kilo, with no shop, `estimated`, several buys, and none.
 3. Two buys, with one that has no price: no total.
-4. Each case of target 8 and 9, in Spanish and in English.
+4. Each case of targets 7 and 8, in Spanish and in English.
 5. The amount at the start: bought, only asked, neither, and grams.
 6. The line at 0, at 2, and changed by another person while the sheet is open: the button and
    the text follow.
-7. One press: one `addQuantity` with the delta, and the sheet closes. Two fast presses: one.
+7. One press: one `addQuantity` with the delta, and the sheet closes after 600 ms. Two fast
+   presses: one write.
 8. The write fails: the list is as before and the page says it.
 9. A reader with no `canDecide`: no stepper and no button, and the link is there.
 10. The read fails: the button still adds.
-11. The mapper: a body with fields missing, and an outcome this build does not know.
+11. The line sheet ignores a press in its first 400 ms when it opens from here, and takes a key.
+12. The mapper: a body with fields missing, and an outcome this build does not know.
 
 The e2e test: finish a trip with one buy, open its row, read the person and the amount, lower
 the amount, add, and the line is in To buy at that amount. Open the row again, and it says how
 many are on the list. Follow the link, close, and the list page is there.
 
-The browser walk at 360 by 640 with two buys: the sheet scrolls, and the button can be reached.
+The browser walk at 360 by 640 with two buys: the story scrolls, and the stepper and the button stay
+in view at the bottom. Then, with touch: a double tap on the link stays on the line sheet, and a
+double tap on the button stays on the list.
 
 Run the tests and the lint of the touched projects, and `npx nx build velista`.
 
@@ -170,7 +183,19 @@ Run the tests and the lint of the touched projects, and `npx nx build velista`.
   that nobody bought. Told to the owner on 2026-12-17, who said to go ahead.
 - **D2. It adds, and it says what is there.** The alternative, to set the line to the amount,
   would lower what another person asked for.
-- **D3. One link.** The owner's decision, after a first idea of two.
+- **D3. One link, at the top right (A).** One link is the owner's decision. The place is mine.
+  Measured on 2026-12-17 at 390 by 844, with the line sheet of today:
+
+  | Place of the link              | From the buttons | A second tap would hit        |
+  | ------------------------------ | ---------------- | ----------------------------- |
+  | Under the buttons, as drawn first | 4 px          | "Ver más detalles"            |
+  | A, the top right               | 200 px or more   | nothing, the stepper or Save  |
+  | B, after the story             | 20 px            | "Comentarios", "Borrar línea" |
+  | C, the bottom with space       | 28 px            | "Ver más detalles"            |
+  | D, the bottom, buttons higher  | the whole story  | "Ver más detalles"            |
+
+  To have every link at the bottom (C) is a habit worth little here: "Ver más detalles" goes to a
+  page and this one to a sheet. Target 19 covers the second tap for each place.
 - **D4. A live trip opens it too.** One row, one meaning. The line sheet is one tap more.
 - **D5. The product has its photo**, through `lib-product-picture`, with the app's icon when there
   is none. The shop has its `lib-chain-logo`, and each person an initial, as in the members of a

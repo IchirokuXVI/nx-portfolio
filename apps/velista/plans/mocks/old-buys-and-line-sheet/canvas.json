@@ -1,6 +1,6 @@
 {
   "title": "Velista: old buys, the buy sheet and the line sheet with no Save",
-  "lede": "Plans <code>0220</code> (an old buy shows what was bought), <code>0222</code> (an old buy opens its own sheet) and <code>0221</code> (the line sheet saves by itself), with backend <code>0293</code>, <code>0294</code> and <code>0295</code>. Every frame is a screenshot of the app on a local slot on 2026-12-17, with demo data. The buy sheet is drawn in three designs, 1 to 3. The people, dates, shops and prices in it are invented, and the photos are those of earlier mocks. Each design is a stylesheet and a few added elements on the live page, so the type, colours and icons are the app's own.",
+  "lede": "Plans <code>0220</code> (an old buy shows what was bought), <code>0222</code> (an old buy opens its own sheet) and <code>0221</code> (the line sheet saves by itself), with backend <code>0293</code>, <code>0294</code> and <code>0295</code>. Every frame is a screenshot of the app on a local slot on 2026-12-17, with demo data. The third row has the other places for the link of the buy sheet, B to D. The people, dates, shops and prices in that sheet are invented, and the photos are those of earlier mocks. Each design is a stylesheet and a few added elements on the live page, so the type, colours and icons are the app's own.",
   "artboards": [
     {
       "file": "RowsToday.dc.html",
@@ -48,7 +48,7 @@
       "y": 1300,
       "w": 390,
       "h": 844,
-      "title": "1, the story: one buy"
+      "title": "The story, with the link at the top (A)"
     },
     {
       "file": "ThreadSeveral.dc.html",
@@ -56,7 +56,7 @@
       "y": 1300,
       "w": 390,
       "h": 844,
-      "title": "1: an amount raised, then two people in two shops"
+      "title": "An amount raised, then two people in two shops"
     },
     {
       "file": "ThreadOnList.dc.html",
@@ -64,7 +64,7 @@
       "y": 1300,
       "w": 390,
       "h": 844,
-      "title": "1: an amount lowered, and the line is on the list"
+      "title": "An amount lowered, and the line is on the list"
     },
     {
       "file": "ThreadNone.dc.html",
@@ -72,7 +72,7 @@
       "y": 1300,
       "w": 390,
       "h": 844,
-      "title": "1: the shop had none"
+      "title": "The shop had none"
     },
     {
       "file": "ThreadLess.dc.html",
@@ -80,47 +80,55 @@
       "y": 1300,
       "w": 390,
       "h": 844,
-      "title": "1: no photo, no shop, nobody on record as asking"
+      "title": "No photo, no shop, nobody on record as asking"
     },
     {
-      "file": "ThreadNight.dc.html",
+      "file": "ThreadLong.dc.html",
       "x": 2350,
       "y": 1300,
       "w": 390,
       "h": 844,
-      "title": "1 in English, Night"
+      "title": "A long name"
     },
     {
-      "file": "Photo.dc.html",
+      "file": "ThreadNight.dc.html",
+      "x": 2820,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "In English, Night"
+    },
+    {
+      "file": "LinkBefore.dc.html",
       "x": 0,
       "y": 2600,
       "w": 390,
       "h": 844,
-      "title": "2, the photo and the numbers: one buy"
+      "title": "B: the link after the story"
     },
     {
-      "file": "PhotoSeveral.dc.html",
+      "file": "LinkBottom.dc.html",
       "x": 470,
       "y": 2600,
       "w": 390,
       "h": 844,
-      "title": "2: two people in two shops"
+      "title": "C: the link at the bottom, with space"
     },
     {
-      "file": "Units.dc.html",
+      "file": "ButtonsTop.dc.html",
       "x": 940,
       "y": 2600,
       "w": 390,
       "h": 844,
-      "title": "3, the units: one buy"
+      "title": "D: the buttons go up"
     },
     {
-      "file": "UnitsSeveral.dc.html",
+      "file": "ButtonsTopSeveral.dc.html",
       "x": 1410,
       "y": 2600,
       "w": 390,
       "h": 844,
-      "title": "3: two people in two shops, and two missing"
+      "title": "D with a longer story"
     },
     {
       "file": "SheetToday.dc.html",
@@ -293,21 +301,21 @@
       "x": 0,
       "y": 1050,
       "w": 390,
-      "text": "1, RECOMMENDED. The photo and the price, then what happened, in order: who asked, who changed it, who bought it, when and where. Each step is a person, so the sheet reads as a small story and not as a form."
+      "text": "THE OWNER'S CHOICE, with the link moved. The photo and the price, then who asked, who changed it, who bought it, when and where. A, RECOMMENDED: \"Ver la línea\" is at the top right, 200 px or more from the stepper and the button. Plan 0222."
     },
     {
       "id": "n13",
       "x": 470,
       "y": 1050,
       "w": 390,
-      "text": "It grows by one step for each change and each buy. No other design has room for both."
+      "text": "The story grows by one step for each change and each buy. The stepper and the button stay at the bottom, under the thumb."
     },
     {
       "id": "n14",
       "x": 940,
       "y": 1050,
       "w": 390,
-      "text": "The same line when the list already has some."
+      "text": "The sheet says how many the list has, and the button says \"más\"."
     },
     {
       "id": "n15",
@@ -321,21 +329,35 @@
       "x": 1880,
       "y": 1050,
       "w": 390,
-      "text": "What is left when little is known: the app's own icon for a product with no photo, and one step."
+      "text": "The app's own icon for a product with no photo, and one step."
     },
     {
       "id": "n17",
-      "x": 0,
-      "y": 2350,
+      "x": 2350,
+      "y": 1050,
       "w": 390,
-      "text": "2. The photo is large and the two numbers of the row are the loudest thing. The shops are the marks of the app. A change of the amount gets one line, so a longer history would not fit."
+      "text": "The name wraps and the link keeps its place, because the date is the only thing beside it."
     },
     {
       "id": "n18",
+      "x": 0,
+      "y": 2350,
+      "w": 390,
+      "text": "B. Safe from a slip by 20 px only. A second tap lands on \"Comentarios\" or \"Borrar línea\" of the line sheet."
+    },
+    {
+      "id": "n19",
+      "x": 470,
+      "y": 2350,
+      "w": 390,
+      "text": "C. The same place as \"Ver más detalles\" of the line sheet, with 28 px and a rule above. A second tap lands exactly on that link and opens the page of the line."
+    },
+    {
+      "id": "n20",
       "x": 940,
       "y": 2350,
       "w": 390,
-      "text": "3. One photo for each unit bought, and a faded one for each that was missing. The most playful. It stops working at 12 units and for 850 g, where it would fall back to design 2."
+      "text": "D. The link is far from the buttons, but the buttons leave the bottom, where the thumb is. The link still has the problem of C."
     }
   ]
 }
