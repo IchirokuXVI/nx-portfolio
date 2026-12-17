@@ -1,4 +1,4 @@
-<title>Velista: old buys and the line sheet with no Save</title>
+<title>Velista: old buys, the buy sheet and the line sheet with no Save</title>
 
 <style>
   :root { color-scheme: dark; }
@@ -72,12 +72,18 @@
   .note p { margin: 0 0 7px; }
   .note p:last-child { margin-bottom: 0; }
 #ab-RowsToday .shot { display: block; width: 390px; height: 844px; }
-#ab-RowsA .shot { display: block; width: 390px; height: 844px; }
 #ab-RowsC .shot { display: block; width: 390px; height: 844px; }
-#ab-RowsB .shot { display: block; width: 390px; height: 844px; }
-#ab-RowsAdded .shot { display: block; width: 390px; height: 844px; }
 #ab-RowsSession .shot { display: block; width: 390px; height: 844px; }
-#ab-RowsBNight .shot { display: block; width: 390px; height: 844px; }
+#ab-RowsCNight .shot { display: block; width: 390px; height: 844px; }
+#ab-RowsA .shot { display: block; width: 390px; height: 844px; }
+#ab-BuyRest .shot { display: block; width: 390px; height: 844px; }
+#ab-BuyOnList .shot { display: block; width: 390px; height: 844px; }
+#ab-BuyChanged .shot { display: block; width: 390px; height: 844px; }
+#ab-BuySeveral .shot { display: block; width: 390px; height: 844px; }
+#ab-BuyNone .shot { display: block; width: 390px; height: 844px; }
+#ab-BuySession .shot { display: block; width: 390px; height: 844px; }
+#ab-BuyReader .shot { display: block; width: 390px; height: 844px; }
+#ab-BuyRestNight .shot { display: block; width: 390px; height: 844px; }
 #ab-SheetToday .shot { display: block; width: 390px; height: 844px; }
 #ab-SheetRest .shot { display: block; width: 390px; height: 844px; }
 #ab-SheetAmount .shot { display: block; width: 390px; height: 844px; }
@@ -91,8 +97,8 @@
 </style>
 
 <header>
-  <h1>Velista: old buys and the line sheet with no Save</h1>
-  <p class="lede">Plans <code>0220</code> (an old buy shows what was bought) and <code>0221</code> (the line sheet saves by itself), with backend <code>0293</code> behind the second, and backlog <code>0005</code> (the plus). Every frame is a screenshot of the app on a local slot on 2026-12-16, with demo data. Each design is a stylesheet and a few added elements on the live page, so the type, colours and icons are the app's own.</p>
+  <h1>Velista: old buys, the buy sheet and the line sheet with no Save</h1>
+  <p class="lede">Plans <code>0220</code> (an old buy shows what was bought), <code>0222</code> (an old buy opens its own sheet) and <code>0221</code> (the line sheet saves by itself), with backend <code>0293</code>, <code>0294</code> and <code>0295</code>. Every frame is a screenshot of the app on a local slot on 2026-12-17, with demo data. The names, shops, products and prices in the buy sheet are invented. Each design is a stylesheet and a few added elements on the live page, so the type, colours and icons are the app's own.</p>
 </header>
 
 <div class="controls">
@@ -103,123 +109,164 @@
 </div>
 
 <div class="viewport">
-  <div class="canvas" id="canvas" style="width: 3210px; height: 3694px;">
+  <div class="canvas" id="canvas" style="width: 3680px; height: 4994px;">
       <figure class="board" style="left: 0px; top: 250px; width: 390px;">
         <figcaption>Today: the big number is what the trip left</figcaption>
         <div class="frame" id="ab-RowsToday" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/RowsToday.png" width="390" height="844" alt="Today: the big number is what the trip left. Screenshot of the app on a local slot on 2026-12-16 taken with no change">
+          <img class="shot" src="shots/RowsToday.png" width="390" height="844" alt="Today: the big number is what the trip left. Screenshot of the app on a local slot on 2026-12-17 taken with no change">
         </div>
       </figure>
       <figure class="board" style="left: 470px; top: 250px; width: 390px;">
-        <figcaption>A: what was bought, with what was asked under it</figcaption>
-        <div class="frame" id="ab-RowsA" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/RowsA.png" width="390" height="844" alt="A: what was bought, with what was asked under it. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>C, chosen: both numbers on one line</figcaption>
+        <div class="frame" id="ab-RowsC" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RowsC.png" width="390" height="844" alt="C, chosen: both numbers on one line. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 940px; top: 250px; width: 390px;">
-        <figcaption>C: both numbers on one line</figcaption>
-        <div class="frame" id="ab-RowsC" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/RowsC.png" width="390" height="844" alt="C: both numbers on one line. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>C further down: buys with no amount asked for</figcaption>
+        <div class="frame" id="ab-RowsSession" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RowsSession.png" width="390" height="844" alt="C further down: buys with no amount asked for. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 1410px; top: 250px; width: 390px;">
-        <figcaption>B: A with a plus that puts it back on the list</figcaption>
-        <div class="frame" id="ab-RowsB" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/RowsB.png" width="390" height="844" alt="B: A with a plus that puts it back on the list. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>C in English, Night</figcaption>
+        <div class="frame" id="ab-RowsCNight" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RowsCNight.png" width="390" height="844" alt="C in English, Night. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 1880px; top: 250px; width: 390px;">
-        <figcaption>B after the plus on Leche</figcaption>
-        <div class="frame" id="ab-RowsAdded" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/RowsAdded.png" width="390" height="844" alt="B after the plus on Leche. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
-        </div>
-      </figure>
-      <figure class="board" style="left: 2350px; top: 250px; width: 390px;">
-        <figcaption>B further down: buys with no shopping list behind them</figcaption>
-        <div class="frame" id="ab-RowsSession" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/RowsSession.png" width="390" height="844" alt="B further down: buys with no shopping list behind them. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
-        </div>
-      </figure>
-      <figure class="board" style="left: 2820px; top: 250px; width: 390px;">
-        <figcaption>B in English, Night</figcaption>
-        <div class="frame" id="ab-RowsBNight" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/RowsBNight.png" width="390" height="844" alt="B in English, Night. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>A, not taken: what was asked goes under it</figcaption>
+        <div class="frame" id="ab-RowsA" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RowsA.png" width="390" height="844" alt="A, not taken: what was asked goes under it. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 0px; top: 1550px; width: 390px;">
-        <figcaption>Today: the sheet with Save</figcaption>
-        <div class="frame" id="ab-SheetToday" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/SheetToday.png" width="390" height="844" alt="Today: the sheet with Save. Screenshot of the app on a local slot on 2026-12-16 taken with no change">
+        <figcaption>The sheet of an old buy</figcaption>
+        <div class="frame" id="ab-BuyRest" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BuyRest.png" width="390" height="844" alt="The sheet of an old buy. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 470px; top: 1550px; width: 390px;">
-        <figcaption>The sheet at rest, opened from an old buy</figcaption>
-        <div class="frame" id="ab-SheetRest" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/SheetRest.png" width="390" height="844" alt="The sheet at rest, opened from an old buy. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>The line is on the list already</figcaption>
+        <div class="frame" id="ab-BuyOnList" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BuyOnList.png" width="390" height="844" alt="The line is on the list already. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 940px; top: 1550px; width: 390px;">
-        <figcaption>The amount saved by itself</figcaption>
-        <div class="frame" id="ab-SheetAmount" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/SheetAmount.png" width="390" height="844" alt="The amount saved by itself. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>Somebody lowered the amount</figcaption>
+        <div class="frame" id="ab-BuyChanged" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BuyChanged.png" width="390" height="844" alt="Somebody lowered the amount. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 1410px; top: 1550px; width: 390px;">
-        <figcaption>A name that another line already has</figcaption>
-        <div class="frame" id="ab-SheetSameName" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/SheetSameName.png" width="390" height="844" alt="A name that another line already has. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>Two people bought it, in two shops</figcaption>
+        <div class="frame" id="ab-BuySeveral" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BuySeveral.png" width="390" height="844" alt="Two people bought it, in two shops. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 1880px; top: 1550px; width: 390px;">
-        <figcaption>Opened later: two other lines with the name</figcaption>
-        <div class="frame" id="ab-SheetSeveral" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/SheetSeveral.png" width="390" height="844" alt="Opened later: two other lines with the name. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>The shop had none</figcaption>
+        <div class="frame" id="ab-BuyNone" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BuyNone.png" width="390" height="844" alt="The shop had none. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 2350px; top: 1550px; width: 390px;">
-        <figcaption>After Juntar: the question of today, unchanged</figcaption>
-        <div class="frame" id="ab-MergeQuestion" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/MergeQuestion.png" width="390" height="844" alt="After Juntar: the question of today, unchanged. Screenshot of the app on a local slot on 2026-12-16 taken with no change">
+        <figcaption>No shop picked, and no record of who asked</figcaption>
+        <div class="frame" id="ab-BuySession" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BuySession.png" width="390" height="844" alt="No shop picked, and no record of who asked. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2820px; top: 1550px; width: 390px;">
+        <figcaption>A reader who may not change the amount</figcaption>
+        <div class="frame" id="ab-BuyReader" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BuyReader.png" width="390" height="844" alt="A reader who may not change the amount. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 3290px; top: 1550px; width: 390px;">
+        <figcaption>The sheet of an old buy in English, Night</figcaption>
+        <div class="frame" id="ab-BuyRestNight" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BuyRestNight.png" width="390" height="844" alt="The sheet of an old buy in English, Night. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 0px; top: 2850px; width: 390px;">
-        <figcaption>A change that did not save</figcaption>
-        <div class="frame" id="ab-SheetFailed" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/SheetFailed.png" width="390" height="844" alt="A change that did not save. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>Today: the sheet with Save</figcaption>
+        <div class="frame" id="ab-SheetToday" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SheetToday.png" width="390" height="844" alt="Today: the sheet with Save. Screenshot of the app on a local slot on 2026-12-17 taken with no change">
         </div>
       </figure>
       <figure class="board" style="left: 470px; top: 2850px; width: 390px;">
-        <figcaption>A writer who may not change the amount</figcaption>
-        <div class="frame" id="ab-SheetApproval" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/SheetApproval.png" width="390" height="844" alt="A writer who may not change the amount. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>At rest, opened with Ver la línea</figcaption>
+        <div class="frame" id="ab-SheetRest" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SheetRest.png" width="390" height="844" alt="At rest, opened with Ver la línea. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 940px; top: 2850px; width: 390px;">
-        <figcaption>At rest in English, Night</figcaption>
-        <div class="frame" id="ab-SheetRestNight" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/SheetRestNight.png" width="390" height="844" alt="At rest in English, Night. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+        <figcaption>The amount saved by itself</figcaption>
+        <div class="frame" id="ab-SheetAmount" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SheetAmount.png" width="390" height="844" alt="The amount saved by itself. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <figure class="board" style="left: 1410px; top: 2850px; width: 390px;">
+        <figcaption>A name that another line already has</figcaption>
+        <div class="frame" id="ab-SheetSameName" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SheetSameName.png" width="390" height="844" alt="A name that another line already has. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 2850px; width: 390px;">
+        <figcaption>Opened later: two other lines with the name</figcaption>
+        <div class="frame" id="ab-SheetSeveral" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SheetSeveral.png" width="390" height="844" alt="Opened later: two other lines with the name. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2350px; top: 2850px; width: 390px;">
+        <figcaption>After Juntar: the question of today, unchanged</figcaption>
+        <div class="frame" id="ab-MergeQuestion" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/MergeQuestion.png" width="390" height="844" alt="After Juntar: the question of today, unchanged. Screenshot of the app on a local slot on 2026-12-17 taken with no change">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 4150px; width: 390px;">
+        <figcaption>A change that did not save</figcaption>
+        <div class="frame" id="ab-SheetFailed" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SheetFailed.png" width="390" height="844" alt="A change that did not save. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 4150px; width: 390px;">
+        <figcaption>A writer who may not change the amount</figcaption>
+        <div class="frame" id="ab-SheetApproval" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SheetApproval.png" width="390" height="844" alt="A writer who may not change the amount. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 4150px; width: 390px;">
+        <figcaption>At rest in English, Night</figcaption>
+        <div class="frame" id="ab-SheetRestNight" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SheetRestNight.png" width="390" height="844" alt="At rest in English, Night. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 4150px; width: 390px;">
         <figcaption>The same name in English, Night</figcaption>
         <div class="frame" id="ab-SheetSameNameNight" style="width: 390px; height: 844px;">
-          <img class="shot" src="shots/SheetSameNameNight.png" width="390" height="844" alt="The same name in English, Night. Screenshot of the app on a local slot on 2026-12-16 with this design applied to the live page">
+          <img class="shot" src="shots/SheetSameNameNight.png" width="390" height="844" alt="The same name in English, Night. Screenshot of the app on a local slot on 2026-12-17 with this design applied to the live page">
         </div>
       </figure>
       <aside class="note" style="left: 0px; top: 0px; width: 390px;"><p>TODAY. The large number is what the trip left unbought, so a line bought in full says 0. What was bought is in the smallest text.</p></aside>
-      <aside class="note" style="left: 470px; top: 0px; width: 390px;"><p>A, AS ASKED. What was bought is the large number. Under it, what was asked. Nothing bought draws no large number, so no 0 is left on an old row.</p></aside>
-      <aside class="note" style="left: 940px; top: 0px; width: 390px;"><p>C, ONE LINE. Shorter, and it reads as a score. "850 g / 1 kg" is the widest number of the three designs.</p></aside>
-      <aside class="note" style="left: 1410px; top: 0px; width: 390px;"><p>B, RECOMMENDED. A, and a plus that puts the line on the list at the amount bought that day. A line already on the list shows how many it asks for and has no plus, so nobody adds it two times. Plan: velista backlog 0005.</p></aside>
-      <aside class="note" style="left: 1880px; top: 0px; width: 390px;"><p>ONE PRESS. Leche is on the list again at 3, with no sheet. The row keeps its place and what it says about that day.</p></aside>
-      <aside class="note" style="left: 2350px; top: 0px; width: 390px;"><p>NO ASK. A buy recorded on the list page has no amount asked for, so the row shows only what was bought.</p></aside>
-      <aside class="note" style="left: 0px; top: 1300px; width: 390px;"><p>TODAY. The sheet of a line bought in full opens at "Pedido 0", and the amount waits for Save.</p></aside>
-      <aside class="note" style="left: 470px; top: 1300px; width: 390px;"><p>NO SAVE BUTTON. The amount is labelled "Por comprar", because "Pedido" is now what the old row says about that day.</p></aside>
-      <aside class="note" style="left: 940px; top: 1300px; width: 390px;"><p>THE AMOUNT. Saved 0.8 s after the last press, as on the list, and at once when the sheet closes.</p></aside>
-      <aside class="note" style="left: 1410px; top: 1300px; width: 390px;"><p>THE NAME. Saved when the typing rests for 1.5 s, or on leaving the field. A name that is taken is saved all the same. The line under the field offers to merge and covers nothing.</p></aside>
-      <aside class="note" style="left: 1880px; top: 1300px; width: 390px;"><p>LATER. The same offer, worked out from the lines the app already holds. One line for each, with its product, because two lines can share a name on purpose.</p></aside>
-      <aside class="note" style="left: 2350px; top: 1300px; width: 390px;"><p>THE QUESTION. A merge cannot be undone, so it still asks, with the total.</p></aside>
-      <aside class="note" style="left: 0px; top: 2600px; width: 390px;"><p>NOT SAVED. The amount goes back to what the list holds, and the sentence says which change was lost.</p></aside>
-      <aside class="note" style="left: 470px; top: 2600px; width: 390px;"><p>APPROVAL. A new name puts an approved line back to pending for this reader, so for them the name is saved only on leaving the field.</p></aside>
+      <aside class="note" style="left: 470px; top: 0px; width: 390px;"><p>C, THE OWNER'S CHOICE. What was bought in bold, then what was asked for. A line that nobody bought says "Pedido: 1" in words, so no 0 is left on an old row. Plan 0220.</p></aside>
+      <aside class="note" style="left: 940px; top: 0px; width: 390px;"><p>NO ASK. A buy recorded on the list page has no amount asked for, so the row shows only what was bought.</p></aside>
+      <aside class="note" style="left: 1880px; top: 0px; width: 390px;"><p>NOT TAKEN. The same two numbers on two lines.</p></aside>
+      <aside class="note" style="left: 0px; top: 1300px; width: 390px;"><p>ONE BUY. Everything known about that day, then the amount, which starts at what was bought. Two taps put it back on the list: the row and the button. The button does not say "comprar otra vez", because that reads as recording a buy. Plan 0222.</p></aside>
+      <aside class="note" style="left: 470px; top: 1300px; width: 390px;"><p>ALREADY THERE. The sheet says how many the list has, and the button says "más", so nobody adds it two times without seeing it.</p></aside>
+      <aside class="note" style="left: 940px; top: 1300px; width: 390px;"><p>WHO ASKED. Each person who set or moved the amount before the buy, a decrease included. Saved by backend 0294.</p></aside>
+      <aside class="note" style="left: 1410px; top: 1300px; width: 390px;"><p>SEVERAL BUYS. The row is a sum, so the sheet lists each buy with its product, shop and price.</p></aside>
+      <aside class="note" style="left: 1880px; top: 1300px; width: 390px;"><p>NOTHING BOUGHT. No product and no price. The amount starts at what was asked for.</p></aside>
+      <aside class="note" style="left: 2350px; top: 1300px; width: 390px;"><p>LESS IS KNOWN. With no shop picked, the price is the cheapest one the app knew, so it is called approximate. A fact with no record has no row.</p></aside>
+      <aside class="note" style="left: 2820px; top: 1300px; width: 390px;"><p>READ ONLY. The same facts, with no stepper and no button.</p></aside>
+      <aside class="note" style="left: 0px; top: 2600px; width: 390px;"><p>TODAY. The sheet of a line bought in full opens at "Pedido 0", and the amount waits for Save.</p></aside>
+      <aside class="note" style="left: 470px; top: 2600px; width: 390px;"><p>NO SAVE BUTTON. The amount is labelled "Por comprar", because "Pedido" is what an old buy says about its day. Plan 0221.</p></aside>
+      <aside class="note" style="left: 940px; top: 2600px; width: 390px;"><p>THE AMOUNT. Saved 0.8 s after the last press, as on the list, and at once when the sheet closes.</p></aside>
+      <aside class="note" style="left: 1410px; top: 2600px; width: 390px;"><p>THE NAME. Saved when the typing rests for 1.5 s, or on leaving the field. A name that is taken is saved all the same. The line under the field offers to merge and covers nothing.</p></aside>
+      <aside class="note" style="left: 1880px; top: 2600px; width: 390px;"><p>LATER. The same offer, worked out from the lines the app already holds. One line for each, with its product, because two lines can share a name on purpose.</p></aside>
+      <aside class="note" style="left: 2350px; top: 2600px; width: 390px;"><p>THE QUESTION. A merge cannot be undone, so it still asks, with the total.</p></aside>
+      <aside class="note" style="left: 0px; top: 3900px; width: 390px;"><p>NOT SAVED. The amount goes back to what the list holds, and the sentence says which change was lost.</p></aside>
+      <aside class="note" style="left: 470px; top: 3900px; width: 390px;"><p>APPROVAL. A new name puts an approved line back to pending for this reader, so for them the name is saved only on leaving the field.</p></aside>
   </div>
 </div>
 
@@ -228,8 +275,8 @@
   // does nothing else: these are artboards, not an editor.
   (function () {
     var canvas = document.getElementById('canvas');
-    var w = 3210;
-    var h = 3694;
+    var w = 3680;
+    var h = 4994;
     var buttons = document.querySelectorAll('.controls button');
     buttons.forEach(function (button) {
       button.addEventListener('click', function () {

@@ -159,8 +159,8 @@ Unit tests, each of which fails on today's code or guards a trap named above:
 13. Somebody else renames or deletes the other line: the offer goes.
 14. Merge from the offer: one call with both ids, and the sheet is on the survivor.
 
-The e2e test: open a bought line from a trip, raise it to 3, close with a tap outside, reload,
-and it is in To buy at 3. Then give a line the name of another, close, reload: two lines with
+The e2e test: open a line at 0 (from a trip, through "Ver la línea" once velista `0222` is in),
+raise it to 3, close with a tap outside, reload, and it is in To buy at 3. Then give a line the name of another, close, reload: two lines with
 that name are there. Open one, merge, and one line is left with the sum.
 
 The browser walk at 375 by 812 with the keyboard open: the offer appears under the field and
@@ -192,7 +192,8 @@ D1, which backend `0293` is built on.
 
 ## 3. Seen and left out
 
-On a line at 0, opened to put it on the next list, the one solid button is "Lo he comprado".
-With Save gone it is the only button that looks like "done", and a press starts a second buy.
-The step after it asks how many, so one press records nothing. A quieter button at 0 would
-remove the risk. It is the owner's decision.
+On a line at 0 the one solid button is "Lo he comprado". With Save gone it is the only button
+that looks like "done", and a press starts a second buy. The step after it asks how many, so one
+press records nothing. Velista `0222` makes this rare: an old row opens its own sheet, and the
+line is put back on the list there. A quieter button at 0 would remove the rest of the risk. It
+is the owner's decision.

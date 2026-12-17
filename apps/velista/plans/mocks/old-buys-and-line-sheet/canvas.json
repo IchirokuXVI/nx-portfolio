@@ -1,6 +1,6 @@
 {
-  "title": "Velista: old buys and the line sheet with no Save",
-  "lede": "Plans <code>0220</code> (an old buy shows what was bought) and <code>0221</code> (the line sheet saves by itself), with backend <code>0293</code> behind the second, and backlog <code>0005</code> (the plus). Every frame is a screenshot of the app on a local slot on 2026-12-16, with demo data. Each design is a stylesheet and a few added elements on the live page, so the type, colours and icons are the app's own.",
+  "title": "Velista: old buys, the buy sheet and the line sheet with no Save",
+  "lede": "Plans <code>0220</code> (an old buy shows what was bought), <code>0222</code> (an old buy opens its own sheet) and <code>0221</code> (the line sheet saves by itself), with backend <code>0293</code>, <code>0294</code> and <code>0295</code>. Every frame is a screenshot of the app on a local slot on 2026-12-17, with demo data. The names, shops, products and prices in the buy sheet are invented. Each design is a stylesheet and a few added elements on the live page, so the type, colours and icons are the app's own.",
   "artboards": [
     {
       "file": "RowsToday.dc.html",
@@ -11,57 +11,105 @@
       "title": "Today: the big number is what the trip left"
     },
     {
-      "file": "RowsA.dc.html",
+      "file": "RowsC.dc.html",
       "x": 470,
       "y": 0,
       "w": 390,
       "h": 844,
-      "title": "A: what was bought, with what was asked under it"
+      "title": "C, chosen: both numbers on one line"
     },
     {
-      "file": "RowsC.dc.html",
+      "file": "RowsSession.dc.html",
       "x": 940,
       "y": 0,
       "w": 390,
       "h": 844,
-      "title": "C: both numbers on one line"
+      "title": "C further down: buys with no amount asked for"
     },
     {
-      "file": "RowsB.dc.html",
+      "file": "RowsCNight.dc.html",
       "x": 1410,
       "y": 0,
       "w": 390,
       "h": 844,
-      "title": "B: A with a plus that puts it back on the list"
+      "title": "C in English, Night"
     },
     {
-      "file": "RowsAdded.dc.html",
+      "file": "RowsA.dc.html",
       "x": 1880,
       "y": 0,
       "w": 390,
       "h": 844,
-      "title": "B after the plus on Leche"
+      "title": "A, not taken: what was asked goes under it"
     },
     {
-      "file": "RowsSession.dc.html",
+      "file": "BuyRest.dc.html",
+      "x": 0,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "The sheet of an old buy"
+    },
+    {
+      "file": "BuyOnList.dc.html",
+      "x": 470,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "The line is on the list already"
+    },
+    {
+      "file": "BuyChanged.dc.html",
+      "x": 940,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Somebody lowered the amount"
+    },
+    {
+      "file": "BuySeveral.dc.html",
+      "x": 1410,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Two people bought it, in two shops"
+    },
+    {
+      "file": "BuyNone.dc.html",
+      "x": 1880,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "The shop had none"
+    },
+    {
+      "file": "BuySession.dc.html",
       "x": 2350,
-      "y": 0,
+      "y": 1300,
       "w": 390,
       "h": 844,
-      "title": "B further down: buys with no shopping list behind them"
+      "title": "No shop picked, and no record of who asked"
     },
     {
-      "file": "RowsBNight.dc.html",
+      "file": "BuyReader.dc.html",
       "x": 2820,
-      "y": 0,
+      "y": 1300,
       "w": 390,
       "h": 844,
-      "title": "B in English, Night"
+      "title": "A reader who may not change the amount"
+    },
+    {
+      "file": "BuyRestNight.dc.html",
+      "x": 3290,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "The sheet of an old buy in English, Night"
     },
     {
       "file": "SheetToday.dc.html",
       "x": 0,
-      "y": 1300,
+      "y": 2600,
       "w": 390,
       "h": 844,
       "title": "Today: the sheet with Save"
@@ -69,15 +117,15 @@
     {
       "file": "SheetRest.dc.html",
       "x": 470,
-      "y": 1300,
+      "y": 2600,
       "w": 390,
       "h": 844,
-      "title": "The sheet at rest, opened from an old buy"
+      "title": "At rest, opened with Ver la línea"
     },
     {
       "file": "SheetAmount.dc.html",
       "x": 940,
-      "y": 1300,
+      "y": 2600,
       "w": 390,
       "h": 844,
       "title": "The amount saved by itself"
@@ -85,7 +133,7 @@
     {
       "file": "SheetSameName.dc.html",
       "x": 1410,
-      "y": 1300,
+      "y": 2600,
       "w": 390,
       "h": 844,
       "title": "A name that another line already has"
@@ -93,7 +141,7 @@
     {
       "file": "SheetSeveral.dc.html",
       "x": 1880,
-      "y": 1300,
+      "y": 2600,
       "w": 390,
       "h": 844,
       "title": "Opened later: two other lines with the name"
@@ -101,7 +149,7 @@
     {
       "file": "MergeQuestion.dc.html",
       "x": 2350,
-      "y": 1300,
+      "y": 2600,
       "w": 390,
       "h": 844,
       "title": "After Juntar: the question of today, unchanged"
@@ -109,7 +157,7 @@
     {
       "file": "SheetFailed.dc.html",
       "x": 0,
-      "y": 2600,
+      "y": 3900,
       "w": 390,
       "h": 844,
       "title": "A change that did not save"
@@ -117,7 +165,7 @@
     {
       "file": "SheetApproval.dc.html",
       "x": 470,
-      "y": 2600,
+      "y": 3900,
       "w": 390,
       "h": 844,
       "title": "A writer who may not change the amount"
@@ -125,7 +173,7 @@
     {
       "file": "SheetRestNight.dc.html",
       "x": 940,
-      "y": 2600,
+      "y": 3900,
       "w": 390,
       "h": 844,
       "title": "At rest in English, Night"
@@ -133,7 +181,7 @@
     {
       "file": "SheetSameNameNight.dc.html",
       "x": 1410,
-      "y": 2600,
+      "y": 3900,
       "w": 390,
       "h": 844,
       "title": "The same name in English, Night"
@@ -152,89 +200,124 @@
       "x": 470,
       "y": -250,
       "w": 390,
-      "text": "A, AS ASKED. What was bought is the large number. Under it, what was asked. Nothing bought draws no large number, so no 0 is left on an old row."
+      "text": "C, THE OWNER'S CHOICE. What was bought in bold, then what was asked for. A line that nobody bought says \"Pedido: 1\" in words, so no 0 is left on an old row. Plan 0220."
     },
     {
       "id": "n2",
       "x": 940,
       "y": -250,
       "w": 390,
-      "text": "C, ONE LINE. Shorter, and it reads as a score. \"850 g / 1 kg\" is the widest number of the three designs."
-    },
-    {
-      "id": "n3",
-      "x": 1410,
-      "y": -250,
-      "w": 390,
-      "text": "B, RECOMMENDED. A, and a plus that puts the line on the list at the amount bought that day. A line already on the list shows how many it asks for and has no plus, so nobody adds it two times. Plan: velista backlog 0005."
-    },
-    {
-      "id": "n4",
-      "x": 1880,
-      "y": -250,
-      "w": 390,
-      "text": "ONE PRESS. Leche is on the list again at 3, with no sheet. The row keeps its place and what it says about that day."
-    },
-    {
-      "id": "n5",
-      "x": 2350,
-      "y": -250,
-      "w": 390,
       "text": "NO ASK. A buy recorded on the list page has no amount asked for, so the row shows only what was bought."
     },
     {
-      "id": "n6",
+      "id": "n3",
+      "x": 1880,
+      "y": -250,
+      "w": 390,
+      "text": "NOT TAKEN. The same two numbers on two lines."
+    },
+    {
+      "id": "n4",
       "x": 0,
       "y": 1050,
+      "w": 390,
+      "text": "ONE BUY. Everything known about that day, then the amount, which starts at what was bought. Two taps put it back on the list: the row and the button. The button does not say \"comprar otra vez\", because that reads as recording a buy. Plan 0222."
+    },
+    {
+      "id": "n5",
+      "x": 470,
+      "y": 1050,
+      "w": 390,
+      "text": "ALREADY THERE. The sheet says how many the list has, and the button says \"más\", so nobody adds it two times without seeing it."
+    },
+    {
+      "id": "n6",
+      "x": 940,
+      "y": 1050,
+      "w": 390,
+      "text": "WHO ASKED. Each person who set or moved the amount before the buy, a decrease included. Saved by backend 0294."
+    },
+    {
+      "id": "n7",
+      "x": 1410,
+      "y": 1050,
+      "w": 390,
+      "text": "SEVERAL BUYS. The row is a sum, so the sheet lists each buy with its product, shop and price."
+    },
+    {
+      "id": "n8",
+      "x": 1880,
+      "y": 1050,
+      "w": 390,
+      "text": "NOTHING BOUGHT. No product and no price. The amount starts at what was asked for."
+    },
+    {
+      "id": "n9",
+      "x": 2350,
+      "y": 1050,
+      "w": 390,
+      "text": "LESS IS KNOWN. With no shop picked, the price is the cheapest one the app knew, so it is called approximate. A fact with no record has no row."
+    },
+    {
+      "id": "n10",
+      "x": 2820,
+      "y": 1050,
+      "w": 390,
+      "text": "READ ONLY. The same facts, with no stepper and no button."
+    },
+    {
+      "id": "n11",
+      "x": 0,
+      "y": 2350,
       "w": 390,
       "text": "TODAY. The sheet of a line bought in full opens at \"Pedido 0\", and the amount waits for Save."
     },
     {
-      "id": "n7",
+      "id": "n12",
       "x": 470,
-      "y": 1050,
+      "y": 2350,
       "w": 390,
-      "text": "NO SAVE BUTTON. The amount is labelled \"Por comprar\", because \"Pedido\" is now what the old row says about that day."
+      "text": "NO SAVE BUTTON. The amount is labelled \"Por comprar\", because \"Pedido\" is what an old buy says about its day. Plan 0221."
     },
     {
-      "id": "n8",
+      "id": "n13",
       "x": 940,
-      "y": 1050,
+      "y": 2350,
       "w": 390,
       "text": "THE AMOUNT. Saved 0.8 s after the last press, as on the list, and at once when the sheet closes."
     },
     {
-      "id": "n9",
+      "id": "n14",
       "x": 1410,
-      "y": 1050,
+      "y": 2350,
       "w": 390,
       "text": "THE NAME. Saved when the typing rests for 1.5 s, or on leaving the field. A name that is taken is saved all the same. The line under the field offers to merge and covers nothing."
     },
     {
-      "id": "n10",
+      "id": "n15",
       "x": 1880,
-      "y": 1050,
+      "y": 2350,
       "w": 390,
       "text": "LATER. The same offer, worked out from the lines the app already holds. One line for each, with its product, because two lines can share a name on purpose."
     },
     {
-      "id": "n11",
+      "id": "n16",
       "x": 2350,
-      "y": 1050,
+      "y": 2350,
       "w": 390,
       "text": "THE QUESTION. A merge cannot be undone, so it still asks, with the total."
     },
     {
-      "id": "n12",
+      "id": "n17",
       "x": 0,
-      "y": 2350,
+      "y": 3650,
       "w": 390,
       "text": "NOT SAVED. The amount goes back to what the list holds, and the sentence says which change was lost."
     },
     {
-      "id": "n13",
+      "id": "n18",
       "x": 470,
-      "y": 2350,
+      "y": 3650,
       "w": 390,
       "text": "APPROVAL. A new name puts an approved line back to pending for this reader, so for them the name is saved only on leaving the field."
     }
