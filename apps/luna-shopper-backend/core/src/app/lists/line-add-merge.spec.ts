@@ -205,6 +205,8 @@ function build(options: {
         .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
         .map((row) => ({ ...row })),
     create: (data: Partial<ListLine>) => ({ ...data }),
+    // A reorder writes its two columns and reads nothing back (plan 0294).
+    update: async () => ({ affected: 1 }),
     save: async (row: Partial<ListLine>) => {
       const stored = {
         createdAt: new Date('2026-01-01T00:00:00.000Z'),

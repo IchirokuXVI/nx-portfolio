@@ -60,6 +60,7 @@ describeIntegration('what every write records (real Postgres)', () => {
   let lines: LineService;
   let settlements: SettlementService;
   let recorder: LineChangeRecorder;
+  let listAccess: ListAccessService;
 
   const ids = {
     zone: '',
@@ -78,7 +79,7 @@ describeIntegration('what every write records (real Postgres)', () => {
     await dataSource.initialize();
 
     const memberships = dataSource.getRepository(ZoneMembership);
-    const listAccess = new ListAccessService(
+    listAccess = new ListAccessService(
       dataSource.getRepository(ShoppingList),
       dataSource.getRepository(ListAccess),
       dataSource.getRepository(ListLine),
@@ -742,6 +743,95 @@ describeIntegration('what every write records (real Postgres)', () => {
         actorUserId: null,
         actorParticipantId: guest.participantId,
         basketId,
+      });
+    });
+  });
+
+  // --- plan 0294: a write that does not move the amount never writes one -----
+
+  describe('a write that reads the line early writes no stale amount (plan 0294)', () => {
+    /**
+     * Somebody else's quantity change, committed between the read a write
+     * makes outside its transaction and the write itself. A `save` of the
+     * object read first would put the old amount back, with no change row.
+     */
+    async function raiseInBetween(lineId: string, to: number): Promise<void> {
+      await dataSource.query(
+        `UPDATE "list_lines"
+            SET "quantity" = $2, "version" = "version" + 1
+          WHERE "id" = $1`,
+        [lineId, to]
+      );
+    }
+
+    it('a reorder keeps a quantity changed after it read the lines', async () => {
+      const listId = await list('Reordered while raised');
+      const milk = await line(listId, 'Milk', 2);
+      const bread = await line(listId, 'Bread', 1);
+      const repo = dataSource.getRepository(ListLine);
+      const find = repo.find.bind(repo);
+      const spy = jest
+        .spyOn(repo, 'find')
+        .mockImplementationOnce(async (options) => {
+          const read = await find(options);
+          await raiseInBetween(milk.id, 7);
+          return read;
+        });
+
+      await lines
+        .reorder({
+          userId: ids.owner,
+          listId,
+          orderedLineIds: [bread.id, milk.id],
+        })
+        .finally(() => spy.mockRestore());
+
+      const after = await repo.findOneByOrFail({ id: milk.id });
+      expect(after.quantity).toBe(7);
+      expect(after.position).toBe(2);
+      // Its own bump on top of the raise's, not a version read before it.
+      expect(after.version).toBe(milk.version + 2);
+      const breadAfter = await repo.findOneByOrFail({ id: bread.id });
+      expect(breadAfter.position).toBe(1);
+      expect(breadAfter.version).toBe(bread.version + 1);
+      expect(await changesOf(listId)).toEqual([]);
+    });
+
+    it('an approval change keeps a quantity changed after it read the line', async () => {
+      const listId = await list('Approved while raised');
+      const milk = await line(listId, 'Milk', 2, LineApprovalStatus.PENDING);
+      const getLine = listAccess.getLine.bind(listAccess);
+      const spy = jest
+        .spyOn(listAccess, 'getLine')
+        .mockImplementationOnce(async (lineId) => {
+          const read = await getLine(lineId);
+          await raiseInBetween(milk.id, 7);
+          return read;
+        });
+
+      const view = await lines
+        .setApproval({
+          userId: ids.owner,
+          lineId: milk.id,
+          approvalStatus: LineApprovalStatus.APPROVED,
+        })
+        .finally(() => spy.mockRestore());
+
+      const after = await dataSource
+        .getRepository(ListLine)
+        .findOneByOrFail({ id: milk.id });
+      expect(after.quantity).toBe(7);
+      expect(after.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+      expect(after.version).toBe(milk.version + 2);
+      expect(view).toMatchObject({ quantity: 7, version: after.version });
+      const written = await changesOf(listId);
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatchObject({
+        kind: LineChangeKind.APPROVAL_CHANGED,
+        lineId: milk.id,
+        approvalBefore: LineApprovalStatus.PENDING,
+        approvalAfter: LineApprovalStatus.APPROVED,
+        quantityAfter: null,
       });
     });
   });

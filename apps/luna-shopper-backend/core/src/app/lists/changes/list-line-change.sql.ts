@@ -26,12 +26,13 @@
  * so a kept row is shown in no basket.
  *
  * The inner `SELECT` is what makes the batch a batch: a bare `DELETE ... LIMIT`
- * is not valid Postgres, and deleting by a set of ids read in the same statement
- * rides `ix_list_line_changes_sweep` for both halves. That index is partial on
- * the same `"quantityAfter" IS NULL`, so the batch never walks past the kept
- * rows, however many years of them the table holds. `ORDER BY "createdAt"` takes
- * the oldest first, so a backlog drains in the order it was written rather than
- * leaving the same old rows at the back for ever.
+ * is not valid Postgres. The inner `SELECT` finds the batch through
+ * `ix_list_line_changes_sweep`, and the outer `DELETE` reaches those ids through
+ * the primary key. The index is partial on the same `"quantityAfter" IS
+ * NULL`, so the batch never walks past the kept rows, however many years of
+ * them the table holds. `ORDER BY "createdAt"` takes the oldest first, so a
+ * backlog drains in the order it was written rather than leaving the same old
+ * rows at the back for ever.
  *
  * The cutoff is `now()`, the **database's** clock. An application server that
  * computed it would decide what is still readable, which is the one thing a
