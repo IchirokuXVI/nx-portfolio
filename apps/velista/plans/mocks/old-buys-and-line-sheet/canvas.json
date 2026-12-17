@@ -104,7 +104,7 @@
       "y": 2600,
       "w": 390,
       "h": 844,
-      "title": "B: the link after the story"
+      "title": "B, not taken: the link after the story"
     },
     {
       "file": "LinkBottom.dc.html",
@@ -112,7 +112,7 @@
       "y": 2600,
       "w": 390,
       "h": 844,
-      "title": "C: the link at the bottom, with space"
+      "title": "C, not taken: the link at the bottom, with space"
     },
     {
       "file": "ButtonsTop.dc.html",
@@ -120,7 +120,7 @@
       "y": 2600,
       "w": 390,
       "h": 844,
-      "title": "D: the buttons go up"
+      "title": "D, not taken: the buttons go up"
     },
     {
       "file": "ButtonsTopSeveral.dc.html",
@@ -301,7 +301,7 @@
       "x": 0,
       "y": 1050,
       "w": 390,
-      "text": "THE OWNER'S CHOICE, with the link moved. The photo and the price, then who asked, who changed it, who bought it, when and where. A, RECOMMENDED: \"Ver la línea\" is at the top right, 200 px or more from the stepper and the button. Plan 0222."
+      "text": "THE OWNER'S CHOICE, with the link moved. The photo and the price, then who asked, who changed it, who bought it, when and where. A, CHOSEN: \"Ver la línea\" is at the top right, 200 px or more from the stepper and the button. Plan 0222."
     },
     {
       "id": "n13",

@@ -7,11 +7,11 @@
 >
 > **The owner chose the story on 2026-12-17**: "the story is perfect". He had refused a list of
 > labels and values ("way too plain"), and two other designs were dropped. He then asked for the
-> link to leave its place under the buttons, where a finger can hit it by mistake.
+> link to leave its place under the buttons, where a finger can hit it by mistake, and chose A,
+> the link at the top right ("Keep it top right").
 >
-> Mock: `mocks/old-buys-and-line-sheet/`, the second row. The third row has the other places for
-> the link, B to D. **This plan is written for A, the link at the top right, which waits for his
-> yes.**
+> Mock: `mocks/old-buys-and-line-sheet/`, the second row. The third row has the places for the
+> link that were not taken, B to D.
 >
 > **Needs three things first.** Velista `0220` (the row), and backend `0294` and `0295` (who
 > asked, and the read). It does not need `0221`. If `0221` is not in, the link opens the line
@@ -183,7 +183,7 @@ Run the tests and the lint of the touched projects, and `npx nx build velista`.
   that nobody bought. Told to the owner on 2026-12-17, who said to go ahead.
 - **D2. It adds, and it says what is there.** The alternative, to set the line to the amount,
   would lower what another person asked for.
-- **D3. One link, at the top right (A).** One link is the owner's decision. The place is mine.
+- **D3. One link, at the top right (A).** Both are the owner's decisions.
   Measured on 2026-12-17 at 390 by 844, with the line sheet of today:
 
   | Place of the link              | From the buttons | A second tap would hit        |
