@@ -48,9 +48,10 @@ the amount.
    the price fields of `LineSettlementView` with `estimated`, and `shop`.
 5. `buyerUserId` follows the rule of the session rows: the account behind the participant, and
    only while that person is an approved member of the zone. A guest reads as null.
-6. `shop` is `{ id, name, address, supermarketName }`, or null when no shop was recorded. The
+6. `shop` is `{ id, name, address, supermarketName, supermarketLogoUrl }`, or null when no shop was recorded. The
    gateway reads the names from catalog, as the recent shops read does. When catalog does not
-   answer, `shop` carries the id with null names and the rest is served.
+   answer, `shop` carries the id with null names and the rest is served. Each buy with an
+   `itemId` also has `imageUrl`, the photo that catalog serves for the product today, or null.
 
 **`askChanges`**
 

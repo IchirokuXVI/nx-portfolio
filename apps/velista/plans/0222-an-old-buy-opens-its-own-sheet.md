@@ -5,7 +5,13 @@
 > requested it." Also the product and the price "if available", a button to buy it again at an
 > amount that can be changed, and "one single link to the line sheet".
 >
-> Mock: `mocks/old-buys-and-line-sheet/`, the second row.
+> **The look waits for the owner. Do not build this plan before he picks one.** On 2026-12-17 he
+> refused the first design, a list of labels and values: "it's way too plain, it's just a bunch of
+> text". The mock has three designs in its place: 1 the story (recommended), 2 the photo and the
+> numbers, 3 the units. The facts, the rules and the words below hold for each of them. The table
+> of target 5 and targets 7 and 8 say **what** is shown and when, and no longer **how**.
+>
+> Mock: `mocks/old-buys-and-line-sheet/`, the second and third rows.
 >
 > **Needs three things first.** Velista `0220` (the row), and backend `0294` and `0295` (who
 > asked, and the read). It does not need `0221`. If `0221` is not in, the link opens the line
@@ -89,20 +95,21 @@ the list.
 
 **Putting it back on the list**
 
-12. Under a rule, "Cantidad" with the stepper of the app (`variant="sheet"`), and one solid
-    button. The amount starts at what was bought on that trip, or at what was asked for when
+12. At the bottom, on one line, the stepper of the app (`variant="sheet"`) and one solid button.
+    The amount starts at what was bought on that trip, or at what was asked for when
     nothing was bought, in the unit of the line. With neither it starts at one step.
 13. The lowest amount is one step, and there the minus is disabled. The stepper draws no bin,
     because nothing here is removed. The stepper writes nothing.
-14. The button says "Añadir 3 a la lista". When the line asks for something now, the text
-    under "Cantidad" is "Ya hay 2 en la lista", and the button says "Añadir 3 más". Both follow
+14. The button says "Añadir a la lista", and the stepper beside it has the number. Its accessible
+    name is "Añadir 3 a la lista". When the line asks for something now, "Ya hay 2 en la lista"
+    is above the stepper, and the button says "Añadir 3 más". Both follow
     the list while the sheet is open.
 15. A press raises the line by that amount with `LineStore.addQuantity` and `reportDropped`, and
     closes the sheet. The page says "Leche: 3 en la lista" in its polite region. The line is in
     To buy, and the old row does not change. A failure puts the amount back and says so on the
     page, as for a suggestion that failed.
 16. A second press while the first is out does nothing.
-17. The stepper, the button and "Cantidad" are drawn only for a reader with
+17. The stepper and the button are drawn only for a reader with
     `abilities.canDecide`, and not for a rejected line. The rest is the same for everybody who
     can read the list.
 18. "Ver la línea" is the last thing on the sheet. It replaces this sheet with the line sheet,
@@ -158,15 +165,16 @@ Run the tests and the lint of the touched projects, and `npx nx build velista`.
 
 ## 2. Decisions
 
-- **D1. The button is "Añadir 3 a la lista", and not "Comprar otra vez".** In this app a buy is a
+- **D1. The button is "Añadir a la lista", and not "Comprar otra vez".** In this app a buy is a
   thing that is recorded, and "Lo he comprado" is the button that does it. It also fits a row
   that nobody bought. Told to the owner on 2026-12-17, who said to go ahead.
 - **D2. It adds, and it says what is there.** The alternative, to set the line to the amount,
   would lower what another person asked for.
 - **D3. One link.** The owner's decision, after a first idea of two.
 - **D4. A live trip opens it too.** One row, one meaning. The line sheet is one tap more.
-- **D5. No picture of the product.** The name, the brand and the format say what it was, and the
-  sheet stays short enough to show its button without a scroll at 360 by 640 with one buy.
+- **D5. The product has its photo**, through `lib-product-picture`, with the app's icon when there
+  is none. The shop has its `lib-chain-logo`, and each person an initial, as in the members of a
+  group. The first design left the photo out, and the owner found it plain.
 - **D6. The plus on each old row is dropped.** It was a proposal of these plans (it was backlog
   `0005`). With this sheet the same thing takes two taps, and shows what is being added.
 
