@@ -76,7 +76,8 @@ Against a real Postgres:
 - **D1. Keep the rows that exist. No second table.** A table of its own would hold the same
   person, time and amounts, written by the same eleven callers, and the two could disagree.
 - **D2. The buys are kept too.** They say when a line was at 0, and that is where the request
-  for the next trip starts (backend `0295`). They are as many as the settlements, which are
+  for the next trip starts (backend `0295`), and how many the line asked for before a buy on the
+  list page. They are as many as the settlements, which are
   never deleted.
 - **D3. No end date.** The old trips of a list have none, and a trip that loses its requester
   after a year reads as a defect.

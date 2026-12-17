@@ -15,8 +15,10 @@
 
 ### Objective
 
-One read answers everything that one trip did to one line: each buy in it, and who asked for
-the amount.
+1. One read answers everything that one trip did to one line: each buy in it, and who asked for
+   the amount.
+2. A buy made on the list page says how many the line asked for, as a buy made through a shopping
+   list does. The owner, on 2026-12-17, about "/ 0" on those rows: "Add it to 0295".
 
 ### Context
 
@@ -28,6 +30,11 @@ the amount.
 - The shop is an id (`supermarketLocationId`). It is null when the buyer had picked no shop. The
   price is then the cheapest one that the catalog knew (`lookupCheapest` in
   `settle-price.service.ts`), and not the price of the place.
+- **A `SESSION` row answers `asked: null` and `left: null`** (`toTripRowView`), because a session
+  has no shopping list that asked. But the line did ask. `SettlementService.settle` locks the
+  line, stores in `applied` the units that met the ask, and writes a `BOUGHT` change with the
+  amount before and after. Velista `0220` draws null as 0, so a line that asked for 3 and was
+  bought there reads "3 / 0".
 
 ### Target state
 
@@ -71,12 +78,32 @@ the amount.
     started is left out.
 12. 20 changes are the limit, the newest ones, with `askChangesTruncated`.
 
+**The amount asked for, on a session row**
+
+13. `TripRowView` of a `SESSION` row answers `asked` and `left`, in the rows read and in the new
+    one. The rule is the one of an open basket (`OPEN_BASKET_ASKED`): **`asked` is what was left
+    after the last buy plus the sum of `applied`** of the standing buys of the line in that
+    session, in the unit of the line. `left` is that remainder.
+14. What was left is the `quantityAfter` of the newest change of the line that has one, with
+    `createdAt` at or before the last settlement of the session. Allow one second on top: the
+    database writes `createdAt` and core writes `settledAt`. Without it, two clocks a few
+    milliseconds apart miss the change of the buy itself, and the ask reads too high.
+15. Both stay null when the answer is not known, and never 0:
+    - there is no such change. It is a buy from before backend `0294`, whose record was swept;
+    - that change counts in another unit than the line does now;
+    - the line absorbed another one after that session (`MERGED`), because the buys of both are
+      then on one line.
+16. An `asked` of 0 is a fact: the line was at 0 when it was bought.
+17. The outcome of a session row with a known `asked` follows `basketOutcome`, so 1 bought of 3
+    is `PARTLY`. With null it stays the outcome of the latest settlement. `boughtLineCount` of a
+    session does not change: no screen draws it.
+
 ### Scope
 
 In: `core` (`lists/trips`), `libs/luna-shopper/contracts`, the gateway (route, names of the
 shops, docs), `openapi.json` and `wire-types.ts` through their two targets.
 
-Out: velista, the two trip reads that exist, the events, and any change to what
+Out: velista, the read of the trip heads, the rows read except for targets 13 to 17, the events, and any change to what
 `GET /v1/lines/:id/settlements` serves.
 
 ### Action boundaries
@@ -91,7 +118,14 @@ Against a real Postgres:
 2. Two people, two shops, two products: two entries, and the sum is `bought`.
 3. A buy taken back, and a product changed after the buy: only what stands.
 4. `NOT_AVAILABLE` alone: one entry with no amount, and `askChanges` there.
-5. A session buy: `asked` null, `askChanges` there.
+5. A session buy of a line that asked for 3: `asked` 3 and `left` 0, with `askChanges` there. The
+   rows read answers the same.
+   - asked 3, bought 1: 3, 2 and `PARTLY`. Asked 3, bought 5: `asked` 3. Asked 0, bought 3: 0;
+   - asked 3, bought 1 and then 2 in one session: 3 and 0. Asked 3, bought 3, raised to 2 and
+     bought again in the session: 5;
+   - the shop had none, with 2 asked: 2, 2 and `NOT_AVAILABLE`;
+   - `createdAt` 200 ms after `settledAt`: the same answer as before it;
+   - no change kept, another unit, and a later merge: null for both.
 6. Ana sets 4, Luis lowers it to 3, 3 are bought, Ana sets 2 for the next trip: the first trip
    answers two changes, the second answers Ana's alone.
 7. Asked 6, bought 4 on one trip and 2 on the next: both trips name who asked for the 6.
@@ -112,3 +146,8 @@ Against a real Postgres:
   4 and Ana lowered it to 3. The owner asked for the decrease to be tracked too.
 - **D4. The window starts at 0, not at the trip before.** An amount that one trip left over is
   still the request of the person who made it.
+- **D5. The ask of a session is worked out from the records, with no new column.** A column on the
+  settlement would be exact, but it needs a migration and starts empty. The records answer for
+  the 30 days before the deploy too.
+- **D6. Null and 0 stay two answers.** Velista draws both as "/ 0" (the owner's rule). A client
+  that wants to tell them apart can.

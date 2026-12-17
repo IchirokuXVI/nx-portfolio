@@ -34,7 +34,7 @@ nothing was bought, and no longer that nothing is left.
   `unit`. There is no backend change.
 - `asked` is null on a `SESSION` row. Those are the buys that were recorded on the list page,
   with no shopping list behind them. Null means that no amount was recorded. The line may have
-  asked for some (section 3).
+  asked for some. Backend `0295` serves it later, and this plan then needs no change.
 - `bought` can be 0 on a row marked `BOUGHT`. A buy made before the line changed its unit
   counts for nothing in the new unit (`trips.sql.ts`, the `bought` CTE).
 - `asked` can be 0 with something bought, when the line left the shopping list before the buy.
@@ -110,13 +110,9 @@ Build this plan only. Open the PR against `dev`, and do not merge it.
 
 D2 was taken when this plan was written. The owner can reverse it.
 
-## 3. For the owner: a buy on the list page always reads "/ 0"
+## 3. A buy on the list page reads "/ 0" until backend 0295
 
-The server records no asked amount for a buy made on the list page, also when the line asked for
-some. A line that asks for 3 and is bought there reads "3 / 0", and not "3 / 3". With backend
-`0295`, the sheet of that row can say "Luis pidió 3" under a row that says 0.
-
-The amount can be served. From backend `0294` on, the record of the buy holds how many the line
-asked for just before it (`quantityBefore` of its `BOUGHT` change), and it is kept. The change is
-small and belongs in `0295`. This plan then needs no change: it draws what `asked` says, and
-"/ 0" stays for a buy that nobody had asked for.
+The server answers no asked amount for a buy made on the list page, also when the line asked for
+some. A line that asks for 3 and is bought there reads "3 / 0". The owner decided on 2026-12-17
+that backend `0295` serves the real amount, and the row then says "3 / 3" with no change here.
+"/ 0" stays for a buy that nobody had asked for, and for a buy that is older than the records.
