@@ -12,15 +12,26 @@ import { ListLineChange } from '../../entities';
 import { DELETE_STALE_CHANGES_SQL } from './list-line-change.sql';
 
 /**
- * Deleting changes nobody may read any more (plan 0138, section 10).
+ * Deleting the changes past the retention that set no amount (plan 0138,
+ * section 10, and plan 0294).
+ *
+ * ## Not every row is swept
+ *
+ * A change that set or moved the amount of a line, which is every row with a
+ * `quantityAfter`, is kept with no end date (plan 0294): it is the record of
+ * who asked for an amount, and a later read of the old trips of a list starts
+ * from it. What is deleted past the retention is a `DELETED`, an
+ * `APPROVAL_CHANGED` and a `RENAMED` that moved no amount. A kept row is left
+ * whole, its name pair included.
  *
  * ## No read depends on it
  *
  * Both change reads filter `"createdAt" >= now() - retention` themselves, so a
- * row this has not reached yet is already invisible and a row it deleted was
- * already invisible. That is deliberate: a sweep that a read trusted would make
- * "what a shopper sees" depend on whether a timer fired, which is the one thing a
- * background task must never decide.
+ * row this has not reached yet is already invisible, a row it deleted was
+ * already invisible, and a row it keeps stays invisible to every basket. That
+ * is deliberate: a sweep that a read trusted would make "what a shopper sees"
+ * depend on whether a timer fired, which is the one thing a background task
+ * must never decide.
  *
  * So what this buys is the table's size and nothing else, which is why the batch
  * is large where the other sweeps' are small: it deletes rows nobody is looking
@@ -78,7 +89,8 @@ export class ListLineChangeSweepService
   }
 
   /**
-   * Delete one batch of changes older than the retention, oldest first.
+   * Delete one batch of changes older than the retention that set no amount,
+   * oldest first. A row with a `quantityAfter` is never deleted (plan 0294).
    *
    * The cutoff is computed by the **database**, as `now() - retention`, for the
    * reason every other comparison in this plan is: an application server's clock

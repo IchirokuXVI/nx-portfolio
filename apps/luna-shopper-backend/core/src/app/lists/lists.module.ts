@@ -86,7 +86,8 @@ import { TripsService } from './trips/trips.service';
     // changed it (plan 0138). It holds no repository, so it is a provider here
     // rather than a module: every insert goes through its caller's manager.
     LineChangeRecorder,
-    // ...and the sweep that deletes a change nobody may read any more. Here
+    // ...and the sweep that deletes a change that set no amount once nobody
+    // may read it any more; one that set an amount is kept (plan 0294). Here
     // rather than beside the basket reads, because the record belongs to the
     // list: a change outlives every basket that covered it.
     ListLineChangeSweepService,

@@ -34,6 +34,7 @@ import { LineService } from '../line.service';
 import { ListAccessService } from '../list-access.service';
 import { SettlementService } from '../settlement.service';
 import { LineChangeRecorder } from './line-change.recorder';
+import { ListLineChangeSweepService } from './list-line-change-sweep.service';
 
 /**
  * Plan 0139 gave this service a basket announcer. Every write here is asserted
@@ -609,6 +610,139 @@ describeIntegration('what every write records (real Postgres)', () => {
       // start: acknowledging any one of these acknowledges all three.
       const stamps = new Set(written.map((row) => row.createdAt.getTime()));
       expect(stamps.size).toBe(1);
+    });
+  });
+
+  // --- who asked for an amount is kept (plan 0294, verification 2) ----------
+
+  describe('who asked for an amount, kept past the retention (plan 0294)', () => {
+    /** A second person who may change any amount on the zone's lists. */
+    const admin = randomUUID();
+
+    beforeAll(async () => {
+      const memberships = dataSource.getRepository(ZoneMembership);
+      await memberships.save(
+        memberships.create({
+          zoneId: ids.zone,
+          userId: admin,
+          username: 'Admin',
+          role: ZoneRole.ADMIN,
+          status: MembershipStatus.APPROVED,
+        })
+      );
+    });
+
+    /**
+     * Move every change of a list 31 days back, by the database's clock, and
+     * run the sweep with its default retention until it deletes nothing.
+     */
+    async function ageAndSweep(listId: string): Promise<void> {
+      await dataSource.query(
+        `UPDATE "list_line_changes"
+            SET "createdAt" = "createdAt" - interval '31 days'
+          WHERE "listId" = $1`,
+        [listId]
+      );
+      const sweep = new ListLineChangeSweepService(
+        dataSource.getRepository(ListLineChange),
+        { error: () => undefined, log: () => undefined } as never,
+        {
+          getOrThrow: () => ({
+            listLineChange: {
+              retentionMs: 30 * 24 * 60 * 60 * 1000,
+              sweep: { enabled: false, intervalMs: 3600_000, batchSize: 5000 },
+            },
+          }),
+        } as never
+      );
+      for (let tick = 0; tick < 100; tick++) {
+        if ((await sweep.sweep()) === 0) {
+          return;
+        }
+      }
+      throw new Error('the sweep never ran dry');
+    }
+
+    it('keeps a raise by one person and a lowering by another, each with its person and both amounts', async () => {
+      const listId = await list('Raised and lowered');
+      const milk = await line(listId, 'Milk', 2);
+
+      await lines.update({ userId: ids.owner, lineId: milk.id, quantity: 5 });
+      await lines.addQuantity({
+        userId: admin,
+        lineId: milk.id,
+        delta: -2,
+        unit: 'UNIT',
+      });
+      await ageAndSweep(listId);
+
+      const written = await changesOf(listId);
+      expect(written).toHaveLength(2);
+      expect(written[0]).toMatchObject({
+        kind: LineChangeKind.QUANTITY_CHANGED,
+        lineId: milk.id,
+        quantityBefore: 2,
+        quantityAfter: 5,
+        actorUserId: ids.owner,
+        actorParticipantId: null,
+        basketId: null,
+      });
+      expect(written[1]).toMatchObject({
+        kind: LineChangeKind.QUANTITY_CHANGED,
+        lineId: milk.id,
+        quantityBefore: 5,
+        quantityAfter: 3,
+        actorUserId: admin,
+        actorParticipantId: null,
+        basketId: null,
+      });
+    });
+
+    it('keeps the same through a basket, by a participant with an account and by a guest', async () => {
+      const listId = await list('Raised and lowered in a basket');
+      const milk = await line(listId, 'Milk', 2);
+      const basketId = randomUUID();
+      const member = { participantId: randomUUID(), userId: admin };
+      const guest = { participantId: randomUUID(), userId: null };
+
+      // As the basket's demand write makes it: authorized against the owner,
+      // recorded against the person who moved it (plan 0138, section 4).
+      await lines.addQuantity({
+        userId: ids.owner,
+        lineId: milk.id,
+        delta: 3,
+        unit: 'UNIT',
+        expect: 2,
+        via: { basketId, ...member },
+      });
+      await lines.addQuantity({
+        userId: ids.owner,
+        lineId: milk.id,
+        delta: -2,
+        unit: 'UNIT',
+        expect: 5,
+        via: { basketId, ...guest },
+      });
+      await ageAndSweep(listId);
+
+      const written = await changesOf(listId);
+      expect(written).toHaveLength(2);
+      expect(written[0]).toMatchObject({
+        kind: LineChangeKind.QUANTITY_CHANGED,
+        quantityBefore: 2,
+        quantityAfter: 5,
+        actorUserId: admin,
+        actorParticipantId: member.participantId,
+        basketId,
+      });
+      expect(written[1]).toMatchObject({
+        kind: LineChangeKind.QUANTITY_CHANGED,
+        quantityBefore: 5,
+        quantityAfter: 3,
+        actorUserId: null,
+        actorParticipantId: guest.participantId,
+        basketId,
+      });
     });
   });
 });
