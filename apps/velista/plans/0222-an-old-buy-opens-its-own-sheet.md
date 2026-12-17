@@ -7,11 +7,10 @@
 >
 > **The owner chose the story on 2026-12-17**: "the story is perfect". He had refused a list of
 > labels and values ("way too plain"), and two other designs were dropped. He then asked for the
-> link to leave its place under the buttons, where a finger can hit it by mistake, and chose A,
-> the link at the top right ("Keep it top right").
+> link to leave its place under the buttons, where a finger can hit it by mistake, and chose
+> the top right ("Keep it top right").
 >
-> Mock: `mocks/old-buys-and-line-sheet/`, the second row. The third row has the places for the
-> link that were not taken, B to D.
+> Mock: `mocks/old-buys-and-line-sheet/`, the second row.
 >
 > **Needs three things first.** Velista `0220` (the row), and backend `0294` and `0295` (who
 > asked, and the read). It does not need `0221`. If `0221` is not in, the link opens the line
@@ -63,7 +62,7 @@ the list.
 6. **The price** is the total, large, and beside it how it is made: "3 x 0,95 €", or "0,85 kg a
    1,99 €/kg". "precio aproximado" replaces that when no shop was recorded, or when the buy is
    marked `estimated`: with no shop, the price is the cheapest one the app knew that day. With
-   more than one buy, beside the total is "4 de 6", and each step has its own price. No total is
+   more than one buy, beside the total is "4 / 6", as on the row, and each step has its own price. No total is
    drawn when a buy has no price or when two currencies meet. Nothing on the sheet says that a
    price comes from a receipt.
 7. **The story** is an ordered list, the oldest step first, from `askChanges` and then `buys`.
@@ -183,18 +182,18 @@ Run the tests and the lint of the touched projects, and `npx nx build velista`.
   that nobody bought. Told to the owner on 2026-12-17, who said to go ahead.
 - **D2. It adds, and it says what is there.** The alternative, to set the line to the amount,
   would lower what another person asked for.
-- **D3. One link, at the top right (A).** Both are the owner's decisions.
+- **D3. One link, at the top right.** Both are the owner's decisions.
   Measured on 2026-12-17 at 390 by 844, with the line sheet of today:
 
   | Place of the link              | From the buttons | A second tap would hit        |
   | ------------------------------ | ---------------- | ----------------------------- |
   | Under the buttons, as drawn first | 4 px          | "Ver más detalles"            |
-  | A, the top right               | 200 px or more   | nothing, the stepper or Save  |
-  | B, after the story             | 20 px            | "Comentarios", "Borrar línea" |
-  | C, the bottom with space       | 28 px            | "Ver más detalles"            |
-  | D, the bottom, buttons higher  | the whole story  | "Ver más detalles"            |
+  | **The top right**              | 200 px or more   | nothing, the stepper or Save  |
+  | After the story                | 20 px            | "Comentarios", "Borrar línea" |
+  | The bottom, with space         | 28 px            | "Ver más detalles"            |
+  | The bottom, buttons higher up  | the whole story  | "Ver más detalles"            |
 
-  To have every link at the bottom (C) is a habit worth little here: "Ver más detalles" goes to a
+  To have every link at the bottom is a habit worth little here: "Ver más detalles" goes to a
   page and this one to a sheet. Target 19 covers the second tap for each place.
 - **D4. A live trip opens it too.** One row, one meaning. The line sheet is one tap more.
 - **D5. The product has its photo**, through `lib-product-picture`, with the app's icon when there
