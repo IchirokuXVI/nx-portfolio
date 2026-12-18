@@ -265,3 +265,17 @@ export enum OriginUnavailableReason {
   /** No longer answered: a line at zero is adoptable (plan 0092, section 3.2). */
   SETTLED = 'SETTLED',
 }
+
+/**
+ * Why a read of the lists that can take a row answered none (plan 0280,
+ * target 3). Set only when `lists` is empty. The server answers a code and
+ * never a sentence: velista owns its copy and its languages.
+ */
+export enum BasketListsEmptyReason {
+  /** Every covered list is already an entry of the row. */
+  NO_OTHER_LIST = 'NO_OTHER_LIST',
+  /** Other covered lists exist, and the actor may write none of them. */
+  NO_WRITABLE_LIST = 'NO_WRITABLE_LIST',
+  /** The actor may write other covered lists, and each already has it. */
+  ON_EVERY_LIST = 'ON_EVERY_LIST',
+}

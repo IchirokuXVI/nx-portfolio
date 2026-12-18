@@ -1,5 +1,6 @@
 import {
   BasketKind,
+  BasketListsEmptyReason,
   BasketRowMark,
   BasketRowNote,
   BasketRowState,
@@ -273,7 +274,8 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
       baskets,
       context,
       read,
-      liveService
+      liveService,
+      lines
     );
     changes = new BasketChangesService(
       dataSource.getRepository(ListLineChange),
@@ -380,6 +382,7 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
       quantity?: number;
       itemIds?: string[];
       favoriteItemId?: string | null;
+      unit?: ListLine['unit'];
     } = {}
   ): Promise<ListLine> {
     const repo = dataSource.getRepository(ListLine);
@@ -397,6 +400,7 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
         // line has it, so nothing here passes because the column was empty.
         itemSetHash: itemIds.length > 0 ? [...itemIds].sort().join('|') : null,
         favoriteItemId: over.favoriteItemId ?? null,
+        ...(over.unit ? { unit: over.unit } : {}),
       })
     );
     const items = dataSource.getRepository(ListLineItem);
@@ -1827,6 +1831,146 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
           itemId: s.pascual,
         })
       ).rejects.toMatchObject({ code: 'forbidden' });
+    });
+  });
+
+  describe('basket.row.lists (plan 0280)', () => {
+    /**
+     * "Bananas" typed with no product on A, and the other lists of the basket
+     * holding the name in each shape the read tells apart.
+     */
+    async function typed() {
+      const w = await world('row lists');
+      const asks = await list(w, 'A asks for bananas');
+      const without = await list(w, 'B has no bananas');
+      const atZero = await list(w, 'C holds bananas at zero');
+      const grams = await list(w, 'D holds bananas in grams');
+      const product = await list(w, 'E holds a product as bananas');
+      const held = await basket(w, asks, without, atZero, grams, product);
+
+      const row = await line(w, asks, 'Bananas', { quantity: 3 });
+      // Another spelling of the name, in the row's unit.
+      const zero = await line(w, atZero, 'bananas ', { quantity: 0 });
+      await line(w, grams, 'Bananas', { quantity: 500, unit: 'GRAM' });
+      await line(w, product, 'Bananas', {
+        quantity: 0,
+        itemIds: [randomUUID()],
+      });
+      return { w, held, row, asks, without, atZero, grams, product, zero };
+    }
+
+    const rowLists = (
+      held: { basket: { id: string }; participantId: string },
+      rowKey: string,
+      participantId = held.participantId
+    ) =>
+      productService.rowLists({
+        basketId: held.basket.id,
+        participantId,
+        rowKey,
+      });
+
+    it('names a list with no line of the name, and one with a line of the name and unit at zero (spec 1)', async () => {
+      const t = await typed();
+
+      const answer = await rowLists(t.held, t.row.id);
+
+      const zone = { zoneId: t.w.zoneId, zoneName: t.w.zoneName };
+      expect(answer).toEqual({
+        lists: [
+          {
+            listId: t.without,
+            listName: 'B has no bananas',
+            ...zone,
+            lineId: null,
+            lineName: null,
+            quantity: null,
+          },
+          {
+            listId: t.atZero,
+            listName: 'C holds bananas at zero',
+            ...zone,
+            lineId: t.zero.id,
+            lineName: 'bananas ',
+            quantity: 0,
+          },
+        ],
+      });
+    });
+
+    it('leaves out a list with the name in another unit, and one with a product under the name (spec 2)', async () => {
+      const t = await typed();
+
+      const answer = await rowLists(t.held, t.row.id);
+
+      const named = answer.lists.map((entry) => entry.listId);
+      expect(named).not.toContain(t.grams);
+      expect(named).not.toContain(t.product);
+    });
+
+    it('refuses a guest, and answers conflict for a row that holds a product (spec 3)', async () => {
+      const t = await typed();
+      const guest = await join(t.held, null);
+      await expect(rowLists(t.held, t.row.id, guest)).rejects.toMatchObject({
+        code: 'forbidden',
+      });
+
+      const milk = await line(t.w, t.asks, 'Milk', {
+        itemIds: [randomUUID()],
+      });
+      await expect(rowLists(t.held, milk.id)).rejects.toMatchObject({
+        code: 'conflict',
+      });
+    });
+
+    it('says why the answer is empty, on the row read and on the product read (spec 4)', async () => {
+      const w = await world('row lists reasons');
+      const first = await list(w, 'First');
+      const second = await list(w, 'Second');
+      const held = await basket(w, first, second);
+      const pascual = randomUUID();
+      const bread = await line(w, first, 'Bread');
+      await line(w, first, 'Milk', { itemIds: [pascual] });
+      const products = (participantId = held.participantId) =>
+        productService.productLists({
+          basketId: held.basket.id,
+          participantId,
+          itemId: pascual,
+        });
+
+      // Lists to name: no reason.
+      expect(await rowLists(held, bread.id)).not.toHaveProperty('reason');
+      expect(await products()).not.toHaveProperty('reason');
+
+      // A member who writes neither list.
+      const member = await join(held, w.member);
+      expect(await rowLists(held, bread.id, member)).toEqual({
+        lists: [],
+        reason: BasketListsEmptyReason.NO_WRITABLE_LIST,
+      });
+      expect(await products(member)).toEqual({
+        lists: [],
+        reason: BasketListsEmptyReason.NO_WRITABLE_LIST,
+      });
+
+      // The other list has the name in grams.
+      await line(w, second, 'bread', { quantity: 200, unit: 'GRAM' });
+      expect(await rowLists(held, bread.id)).toEqual({
+        lists: [],
+        reason: BasketListsEmptyReason.ON_EVERY_LIST,
+      });
+
+      // Every covered list asks already.
+      await line(w, second, 'Bread', { quantity: 1 });
+      await line(w, second, 'Milk', { itemIds: [pascual] });
+      expect(await rowLists(held, bread.id)).toEqual({
+        lists: [],
+        reason: BasketListsEmptyReason.NO_OTHER_LIST,
+      });
+      expect(await products()).toEqual({
+        lists: [],
+        reason: BasketListsEmptyReason.NO_OTHER_LIST,
+      });
     });
   });
 

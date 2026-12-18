@@ -1,5 +1,6 @@
 import {
   BasketKind,
+  BasketListsEmptyReason,
   BasketRowMark,
   BasketRowNote,
   BasketRowState,
@@ -91,6 +92,10 @@ export const BASKET_SCHEMA_IDS = {
   productListView: schemaId('basket/BasketProductListView'),
   productListsView: schemaId('basket/BasketProductListsView'),
   productListsRequest: schemaId('msg/basket.productLists/request'),
+  // Why no list can take a row, and the read for a row with no product (plan
+  // 0280).
+  listsEmptyReason: schemaId('enums/BasketListsEmptyReason'),
+  rowListsRequest: schemaId('msg/basket.row.lists/request'),
   getRequest: schemaId('msg/basket.get/request'),
   searchScopeRequest: schemaId('msg/basket.searchScope/request'),
   liveRequest: schemaId('msg/basket.live/request'),
@@ -653,10 +658,29 @@ const productListView = object(
   ['listId', 'listName', 'zoneId', 'zoneName', 'lineId', 'lineName', 'quantity']
 );
 
+const listsEmptyReason = enumOf(
+  BASKET_SCHEMA_IDS.listsEmptyReason,
+  Object.values(BasketListsEmptyReason)
+);
+
 const productListsView = object(
   BASKET_SCHEMA_IDS.productListsView,
-  { lists: array(ref(BASKET_SCHEMA_IDS.productListView)) },
+  {
+    lists: array(ref(BASKET_SCHEMA_IDS.productListView)),
+    // Only beside an empty `lists` (plan 0280, target 3).
+    reason: ref(BASKET_SCHEMA_IDS.listsEmptyReason),
+  },
   ['lists']
+);
+
+const rowListsRequest = object(
+  BASKET_SCHEMA_IDS.rowListsRequest,
+  {
+    basketId: nonEmptyString(),
+    participantId: nonEmptyString(),
+    rowKey: nonEmptyString(),
+  },
+  ['basketId', 'participantId', 'rowKey']
 );
 
 const productListsRequest = object(
@@ -1206,8 +1230,10 @@ export const basketSchemas: JsonSchema[] = [
   priceChoicesRequest,
   livePriceChoicesRequest,
   productListView,
+  listsEmptyReason,
   productListsView,
   productListsRequest,
+  rowListsRequest,
   searchScope,
   getRequest,
   searchScopeRequest,
@@ -1273,6 +1299,10 @@ export const basketMessageContracts: Record<
   },
   [BASKET_PATTERNS.productLists]: {
     request: BASKET_SCHEMA_IDS.productListsRequest,
+    response: BASKET_SCHEMA_IDS.productListsView,
+  },
+  [BASKET_PATTERNS.rowLists]: {
+    request: BASKET_SCHEMA_IDS.rowListsRequest,
     response: BASKET_SCHEMA_IDS.productListsView,
   },
   [BASKET_PATTERNS.rowSettle]: {

@@ -1,5 +1,6 @@
 import type {
   BasketKind,
+  BasketListsEmptyReason,
   BasketRowMark,
   BasketRowNote,
   BasketRowState,
@@ -806,6 +807,27 @@ export interface BasketProductListView {
 
 export interface BasketProductListsView {
   lists: BasketProductListView[];
+  /**
+   * Why {@link lists} is empty (plan 0280, target 3), and absent when it is
+   * not. A velista older than plan 0210 ignores it.
+   */
+  reason?: BasketListsEmptyReason;
+}
+
+/**
+ * The covered lists that can take a row with no product (plan 0280, target 1),
+ * answered as {@link BasketProductListsView}.
+ *
+ * Every covered list the actor may write that is not an entry of the row, and
+ * on which the list's own free text add of the row's name would meet nothing,
+ * or only a line of the row's name and unit that holds no product. Core reads
+ * the row's name from the row: the request carries no text.
+ */
+export interface GetBasketRowListsRequest {
+  basketId: string;
+  participantId: string;
+  /** The anchor line's id, as the basket read draws the row. */
+  rowKey: string;
 }
 
 /**
@@ -1387,6 +1409,8 @@ export const BASKET_PATTERNS = {
   livePriceChoices: 'basket.live.priceChoices',
   /** The covered lists that can still take a product (plan 0201, section 5). */
   productLists: 'basket.productLists',
+  /** The covered lists that can take a row with no product (plan 0280). */
+  rowLists: 'basket.row.lists',
   rowSettle: 'basket.row.settle',
   /** A buy for a list that does not ask, in one write with its line (plan 0273). */
   rowBuyForList: 'basket.row.buyForList',

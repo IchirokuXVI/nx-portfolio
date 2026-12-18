@@ -4,7 +4,6 @@ import {
 } from '@portfolio/luna-shopper/contracts';
 import {
   BasketFinishedException,
-  BasketRowHasNoProductException,
   ConflictException,
   ForbiddenException,
   NotFoundException,
@@ -70,6 +69,7 @@ function build(
         basketId: BASKET,
         userId: USER,
       }),
+      zoneOf: () => 'zone',
       row: async () => {
         touched.push('row');
         const anchor = entry(opened.rowItemIds ?? [MILK]);
@@ -86,6 +86,11 @@ function build(
   const lines = {
     prepareLineAtZero: async (req: unknown) => {
       touched.push('prepare');
+      prepared.push(req);
+      return {};
+    },
+    prepareTextLineAtZero: async (req: unknown) => {
+      touched.push('prepare text');
       prepared.push(req);
       return {};
     },
@@ -168,13 +173,32 @@ describe('a buy for a list that did not ask (plan 0273)', () => {
     expect(touched).toEqual([]);
   });
 
-  it('answers 409 basket_row_has_no_product for a row with no product, before any write', async () => {
+  it('answers 409 conflict for a row with no product that the gateway priced as one, before any write (plan 0280)', async () => {
     const { service, touched } = build({ rowItemIds: [] });
 
     await expect(service.buyForList(request())).rejects.toBeInstanceOf(
-      BasketRowHasNoProductException
+      ConflictException
     );
     expect(touched).toEqual(['row']);
+  });
+
+  it('prepares the line of a row with no product by the row’s name and unit, never the body’s (plan 0280, spec 6)', async () => {
+    const { service, touched, prepared } = build({ rowItemIds: [] });
+
+    // The fake transaction writes nothing, so the write ends in its own
+    // "unreachable" refusal; what it prepared is the point here.
+    await service
+      .buyForList(request({ expectedItemId: null, content: 'Something else' }))
+      .catch(() => undefined);
+
+    expect(touched).toEqual(['row', 'prepare text', 'transaction']);
+    expect(prepared).toEqual([
+      expect.objectContaining({
+        listId: WRITTEN,
+        content: 'Milk from the corner shop',
+        unit: 'UNIT',
+      }),
+    ]);
   });
 
   it('answers 409 conflict and writes nothing when the row holds another product than the gateway priced', async () => {
