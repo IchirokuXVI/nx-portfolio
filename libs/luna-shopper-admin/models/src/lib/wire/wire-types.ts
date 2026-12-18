@@ -689,6 +689,13 @@ export type MergeItemDto = {
 };
 
 /**
+ * `MergeLinesDto` in the gateway's OpenAPI document.
+ */
+export type MergeLinesDto = {
+  otherLineId: string;
+};
+
+/**
  * `MintGoogleNonceDto` in the gateway's OpenAPI document.
  */
 export type MintGoogleNonceDto = {
@@ -1427,6 +1434,7 @@ export type UpdateLineDto = {
   preferredSupermarketId?: string | null;
   named?: boolean;
   confirmMerge?: boolean;
+  allowSameName?: boolean;
   reportExtra?: boolean;
 };
 

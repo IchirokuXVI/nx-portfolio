@@ -40,6 +40,7 @@ import {
   type ListsWithItemLinesRequest,
   type ListsWithItemLinesResult,
   type ListView,
+  type MergeLinesRequest,
   type ReorderLinesRequest,
   type SetCommentTranscriptionRequest,
   type SetLineApprovalRequest,
@@ -126,6 +127,12 @@ export class ListController {
   @MessagePattern(LINE_PATTERNS.update)
   updateLine(@Payload() req: UpdateLineRequest): Promise<UpdateLineResult> {
     return this.lines.update(req);
+  }
+
+  /** Merge two lines of one list by their ids (backend plan 0293). */
+  @MessagePattern(LINE_PATTERNS.merge)
+  mergeLines(@Payload() req: MergeLinesRequest): Promise<UpdateLineResult> {
+    return this.lines.merge(req);
   }
 
   @MessagePattern(LINE_PATTERNS.addQuantity)

@@ -593,14 +593,65 @@ export class UpdateLineDto {
 
   @ApiPropertyOptional({
     description:
-      'Merge this line with the line the new content already belongs to (plan 0112, section 2). A rename onto a name another line of the list holds answers 409 line_merge_required and writes nothing unless this is true; the refusal names the other line in details. With it, the earlier of the two lines survives with the summed quantity and both lines’ products, comments, settlements and basket origins, and the answer names the removed line in absorbedLineId. It changes nothing on a rename to a free name.',
+      'Merge this line with the line the new content already belongs to (plan 0112, section 2). A rename onto a name another line of the list holds answers 409 line_merge_required and writes nothing unless this is true; the refusal names the other line in details. With it, the line above on the list survives with the summed quantity and both lines’ products, comments, settlements and basket origins, and the answer names the removed line in absorbedLineId. It changes nothing on a rename to a free name.',
   })
   @IsOptional()
   @IsBoolean()
   confirmMerge?: boolean;
 
+  @ApiPropertyOptional({
+    description:
+      'Keep both lines on a rename onto a name another line of the list holds (backend plan 0293). Only a JSON true counts. With it, such a rename is written as a rename onto a free name: the same approval rule, the same change row and the same line.updated event, and the answer carries no absorbedLineId. Without it, such a rename answers 409 line_merge_required as before. True beside confirmMerge true answers 400 under allowSameName. To merge two lines later, POST /v1/lines/{id}/merge.',
+  })
+  // As `named`: only a JSON true or false passes.
+  @Transform(
+    ({ obj }: { obj: Record<string, unknown> }) => obj?.['allowSameName']
+  )
+  @IsOptional()
+  @IsBoolean()
+  @NotBesideConfirmMerge()
+  allowSameName?: boolean;
+
   @ReportExtra()
   reportExtra?: boolean;
+}
+
+/**
+ * `allowSameName: true` and `confirmMerge: true` are opposite answers to one
+ * question (backend plan 0293, target 2), so a body that sends both is
+ * refused. Core refuses it too, for a caller that is not this route.
+ */
+export function NotBesideConfirmMerge(): PropertyDecorator {
+  return (target, propertyName) => {
+    registerDecorator({
+      name: 'notBesideConfirmMerge',
+      target: target.constructor,
+      propertyName: propertyName as string,
+      validator: {
+        validate(value: unknown, args: ValidationArguments): boolean {
+          const body = args.object as { confirmMerge?: unknown };
+          return value !== true || body.confirmMerge !== true;
+        },
+        defaultMessage(args: ValidationArguments): string {
+          return `${args.property} cannot be sent beside confirmMerge true`;
+        },
+      },
+    });
+  };
+}
+
+/**
+ * Merge two lines of one list by their ids (backend plan 0293, target 5).
+ * The path names one line and the body the other.
+ */
+export class MergeLinesDto {
+  @ApiProperty({
+    format: 'uuid',
+    description:
+      'The other line, on the same list as the line of the path and not the same line. The line above on the list (the newer joinedAt) survives with the summed amount and both lines’ products, comments, settlements and trip rows, so the id of the answer can be either of the two lines, and absorbedLineId names the other. It keeps its own name, except when it is not named and the other line is: then it takes the name a person typed. The names are not compared.',
+  })
+  @IsUUID()
+  otherLineId!: string;
 }
 
 export class SetApprovalDto {

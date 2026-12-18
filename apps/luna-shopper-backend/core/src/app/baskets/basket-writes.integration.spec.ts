@@ -33,6 +33,7 @@ import { fakeCoreConfig } from './basket-config.fake';
 import { BasketCoverageService } from './basket-coverage.service';
 import { BasketPatchReader } from './basket-patch.reader';
 import { BasketReadService } from './basket-read.service';
+import { BasketRedaction } from './basket-redaction';
 import { BasketRevertService } from './basket-revert.service';
 import { BasketRowResolver } from './basket-row-resolver';
 import { BasketSettleService } from './basket-settle.service';
@@ -76,6 +77,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
   let dataSource: DataSource;
   let settleService: BasketSettleService;
   let revertService: BasketRevertService;
+  let reader: BasketReadService;
 
   const ids = { zone: '', shopper: randomUUID() };
   let position = 0;
@@ -163,6 +165,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
       // that do have their own file.
       fakeCoreConfig()
     );
+    reader = read;
     const context = new BasketWriteContext(
       baskets,
       coverage,
@@ -549,6 +552,42 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
         [older.id, 0, 2],
         [newer.id, 1, 0],
       ]);
+    });
+
+    it('draws two free text lines of one name on one list as one row, and a buy settles both (backend plan 0293, case 9)', async () => {
+      // A rename with `allowSameName` leaves exactly this: two lines of one
+      // name on one list, with no product.
+      const listId = await list('Kept both');
+      const { basket: held, participantId } = await basket(listId);
+      const older = await line(listId, 'Milk', 2);
+      const newer = await line(listId, 'milk', 1);
+
+      const { rows } = await reader.rowsOf(
+        held,
+        [listId],
+        BasketRedaction.unredacted([listId])
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].entries.map((entry) => entry.lineId).sort()).toEqual(
+        [older.id, newer.id].sort()
+      );
+      expect(rows[0].left).toBe(3);
+
+      await settleService.settle({
+        basketId: held.id,
+        participantId,
+        rowKey: rows[0].rowKey,
+        lineIds: [older.id, newer.id],
+        outcome: SettlementOutcome.BOUGHT,
+        unit: 'UNIT',
+        quantity: 3,
+        from: 3,
+      });
+
+      expect(await quantityOf(older.id)).toBe(0);
+      expect(await quantityOf(newer.id)).toBe(0);
+      expect(await standingOf(older.id)).toHaveLength(1);
+      expect(await standingOf(newer.id)).toHaveLength(1);
     });
 
     /**

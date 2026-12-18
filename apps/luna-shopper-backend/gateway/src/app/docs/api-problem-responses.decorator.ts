@@ -97,8 +97,12 @@ export interface ProblemResponseOptions {
    * with one of the three merge codes (plan 0112, section 7), each told apart
    * from a plain conflict because the client asks, explains, or explains with a
    * number.
+   *
+   * `'byId'` is the merge of two lines a person chose (backend plan 0293): it
+   * never asks, so it answers the two merge codes that explain and not
+   * `line_merge_required`.
    */
-  lineMerge?: boolean;
+  lineMerge?: boolean | 'byId';
   /**
    * The route adds a line, so an add that meets two or more lines, wanted or
    * at zero, can answer 409 with a code of its own when the body set
@@ -328,9 +332,11 @@ export function ApiProblemResponses(
   if (options.rowSupermarket === 'set') {
     codes.push(ERROR_CODES.CATALOG_UNAVAILABLE);
   }
+  if (options.lineMerge === true) {
+    codes.push(ERROR_CODES.LINE_MERGE_REQUIRED);
+  }
   if (options.lineMerge) {
     codes.push(
-      ERROR_CODES.LINE_MERGE_REQUIRED,
       ERROR_CODES.LINE_MERGE_NEEDS_APPROVAL,
       ERROR_CODES.LINE_MERGE_TOO_MANY_PRODUCTS
     );
