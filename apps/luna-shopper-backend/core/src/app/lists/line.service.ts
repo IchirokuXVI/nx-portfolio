@@ -4789,13 +4789,19 @@ export class LineService {
     writer: LineWriter,
     actor: LineChangeActor
   ): Promise<LineView> {
-    const before = snapshotOf(line);
-    line.approvalStatus = status;
-    line.approvedByUserId =
-      status === LineApprovalStatus.PENDING ? null : approvedByUserId;
-    line.version += 1;
     const saved = await writer.transaction(async (manager, record) => {
-      const saved = await manager.getRepository(ListLine).save(line);
+      // **The line is read again under the lock** (plan 0294), as an edit reads
+      // it since plan 0209. The object read outside answered the access check
+      // and nothing else. A `save` writes every column that differs from the
+      // row, so a save of that object wrote back a quantity somebody changed in
+      // between, with no change row for it, and amount rows are kept for good.
+      const locked = await this.lockLine(manager, line.id);
+      const before = snapshotOf(locked);
+      locked.approvalStatus = status;
+      locked.approvedByUserId =
+        status === LineApprovalStatus.PENDING ? null : approvedByUserId;
+      locked.version += 1;
+      const saved = await manager.getRepository(ListLine).save(locked);
       await record?.(saved);
       await this.changes.edited(
         manager,
@@ -4828,6 +4834,11 @@ export class LineService {
   /**
    * Reorder the lines of a list (plan 0007, section 2). `WRITE`. Rewrites each
    * line's position to its index in `orderedLineIds` and bumps its version.
+   *
+   * Only those two columns are written (plan 0294). The lines are read outside
+   * the transaction and unlocked, and a `save` of them wrote every column that
+   * had moved since, a quantity included: the old amount came back with no
+   * change row for it.
    */
   async reorder(req: ReorderLinesRequest): Promise<{ listId: string }> {
     const list = await this.listAccess.requireWrite(req.listId, req.userId);
@@ -4838,14 +4849,13 @@ export class LineService {
     }
 
     await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(ListLine);
       let position = 1;
       for (const id of req.orderedLineIds) {
-        const line = byId.get(id);
-        if (line) {
-          line.position = position++;
-          line.version += 1;
-          await manager.getRepository(ListLine).save(line);
-        }
+        await repo.update(
+          { id, listId: req.listId },
+          { position: position++, version: () => '"version" + 1' }
+        );
       }
     });
 

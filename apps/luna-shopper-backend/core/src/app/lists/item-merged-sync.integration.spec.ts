@@ -9,7 +9,7 @@ import {
   requiredEnv,
 } from '@portfolio/luna-shopper/test-fixtures/jest';
 import { randomUUID } from 'node:crypto';
-import { DataSource, In } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { AdminItemUsageService } from '../admin/admin-item-usage.service';
 import type { CorePlatformAdminService } from '../admin/platform-admin.service';
 import { fakeBasketAnnouncer } from '../baskets/basket-announcer.fake';
@@ -257,6 +257,48 @@ describeIntegration('core and a product merge (real Postgres)', () => {
     expect(removals.map((r) => [r.lineId, r.itemId])).toEqual([
       [holdsNeither.id, survivor],
     ]);
+  });
+
+  it('holds each line it rewrites locked from its read to its write (plan 0294)', async () => {
+    const merged = randomUUID();
+    const survivor = randomUUID();
+    const held = await line('Rice', [{ itemId: merged }]);
+    // At the save of the line, another connection asks for the row without
+    // waiting. A line read unlocked is free there, and a quantity committed
+    // in that gap was written back by the save with no change row for it.
+    const probes: string[] = [];
+    const save = Repository.prototype.save;
+    const spy = jest
+      .spyOn(Repository.prototype, 'save')
+      .mockImplementation(async function (
+        this: Repository<object>,
+        ...args: unknown[]
+      ) {
+        if (this.metadata.target === ListLine) {
+          try {
+            await dataSource.query(
+              `SELECT 1 FROM "list_lines" WHERE "id" = $1 FOR UPDATE NOWAIT`,
+              [held.id]
+            );
+            probes.push('free');
+          } catch (error) {
+            probes.push((error as { code?: string }).code ?? 'error');
+          }
+        }
+        return (save as (...a: unknown[]) => unknown).apply(this, args);
+      } as never);
+
+    await sync
+      .handleItemMerged({
+        eventId: randomUUID(),
+        itemId: merged,
+        intoItemId: survivor,
+      })
+      .finally(() => spy.mockRestore());
+
+    // 55P03: lock_not_available.
+    expect(probes).toEqual(['55P03']);
+    expect((await lineOf(held.id)).quantity).toBe(1);
   });
 
   it('keeps a replayed event out through processed_events', async () => {

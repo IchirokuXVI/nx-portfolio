@@ -929,6 +929,223 @@ describeIntegration(
       });
     });
 
+    // --- who asked for an amount is kept (plan 0294) -------------------------
+
+    describe('the rows that set an amount are kept (plan 0294)', () => {
+      /** The sweep with the default retention and a batch of `batchSize`. */
+      function sweeper(batchSize = 5000): ListLineChangeSweepService {
+        return new ListLineChangeSweepService(
+          dataSource.getRepository(ListLineChange),
+          { error: () => undefined, log: () => undefined } as never,
+          {
+            getOrThrow: () => ({
+              listLineChange: {
+                retentionMs: 30 * 24 * 60 * 60 * 1000,
+                sweep: { enabled: false, intervalMs: 3600_000, batchSize },
+              },
+            }),
+          } as never
+        );
+      }
+
+      /**
+       * Every batch until one deletes nothing. The sweep walks the whole table,
+       * so the other suites' old rows go too; the cap only stops a loop that a
+       * defect would make endless.
+       */
+      async function drain(): Promise<void> {
+        const sweep = sweeper();
+        for (let tick = 0; tick < 100; tick++) {
+          if ((await sweep.sweep()) === 0) {
+            return;
+          }
+        }
+        throw new Error('the sweep never ran dry');
+      }
+
+      it('keeps every row of 31 days with a quantityAfter, and deletes the others (verification 1)', async () => {
+        const listId = await list('Kept past the retention');
+        const milk = await line(listId, 'Milk');
+        const bread = await line(listId, 'Bread');
+        const ago = '31 days';
+
+        const kept = [
+          await change(listId, milk.id, {
+            kind: LineChangeKind.ADDED,
+            ago,
+            contentAfter: 'Milk',
+            quantityAfter: 2,
+            approvalAfter: LineApprovalStatus.APPROVED,
+            actorUserId: ids.owner,
+          }),
+          // Raised by one person and lowered by another: both are kept.
+          await change(listId, milk.id, {
+            kind: LineChangeKind.QUANTITY_CHANGED,
+            ago,
+            quantityBefore: 2,
+            quantityAfter: 5,
+            actorUserId: ids.owner,
+          }),
+          await change(listId, milk.id, {
+            kind: LineChangeKind.QUANTITY_CHANGED,
+            ago,
+            quantityBefore: 5,
+            quantityAfter: 3,
+            actorUserId: ids.other,
+          }),
+          // A rename that moved the amount too.
+          await change(listId, milk.id, {
+            kind: LineChangeKind.RENAMED,
+            ago,
+            contentBefore: 'Milk',
+            contentAfter: 'Whole milk',
+            quantityBefore: 3,
+            quantityAfter: 4,
+            actorUserId: ids.owner,
+          }),
+          await change(listId, bread.id, {
+            kind: LineChangeKind.MERGED,
+            ago,
+            contentBefore: 'Bread',
+            contentAfter: 'Whole milk',
+            quantityBefore: 1,
+            quantityAfter: 5,
+            mergedIntoLineId: milk.id,
+            actorUserId: ids.owner,
+          }),
+          await change(listId, milk.id, {
+            kind: LineChangeKind.BOUGHT,
+            ago,
+            quantityBefore: 5,
+            quantityAfter: 0,
+            actorUserId: ids.owner,
+          }),
+          await change(listId, milk.id, {
+            kind: LineChangeKind.BUY_REVERTED,
+            ago,
+            quantityBefore: 0,
+            quantityAfter: 1,
+            actorUserId: ids.owner,
+          }),
+        ];
+        const swept = [
+          await change(listId, bread.id, {
+            kind: LineChangeKind.DELETED,
+            ago,
+            contentBefore: 'Bread',
+            quantityBefore: 1,
+            approvalBefore: LineApprovalStatus.APPROVED,
+          }),
+          await change(listId, milk.id, {
+            kind: LineChangeKind.APPROVAL_CHANGED,
+            ago,
+            approvalBefore: LineApprovalStatus.PENDING,
+            approvalAfter: LineApprovalStatus.APPROVED,
+          }),
+          // A rename that moved no amount.
+          await change(listId, milk.id, {
+            kind: LineChangeKind.RENAMED,
+            ago,
+            contentBefore: 'Whole milk',
+            contentAfter: 'Milk',
+          }),
+        ];
+        expect(swept).toHaveLength(3);
+
+        await drain();
+
+        const left = await dataSource
+          .getRepository(ListLineChange)
+          .find({ where: { listId } });
+        expect(left.map((row) => row.id).sort()).toEqual([...kept].sort());
+
+        // A kept row is kept whole: the name it holds is not cleared
+        // (target state 4), nor its person or its amounts.
+        const renamed = left.find((row) => row.id === kept[3]);
+        expect(renamed).toMatchObject({
+          kind: LineChangeKind.RENAMED,
+          contentBefore: 'Milk',
+          contentAfter: 'Whole milk',
+          quantityBefore: 3,
+          quantityAfter: 4,
+          actorUserId: ids.owner,
+        });
+        const lowered = left.find((row) => row.id === kept[2]);
+        expect(lowered).toMatchObject({
+          quantityBefore: 5,
+          quantityAfter: 3,
+          actorUserId: ids.other,
+        });
+      });
+
+      it('answers a basket read, its change log and its count the same with kept rows of 31 days as without them (verification 3)', async () => {
+        const listId = await list('Kept and never shown');
+        const milk = await line(listId, 'Milk');
+        const bread = await line(listId, 'Bread');
+        // The viewer starts 60 days back, so only the retention filter of the
+        // reads stands between them and a row of 31 days.
+        const { basket: held, participantId } = await basket([listId], {
+          generatedAt: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+          joinedAt: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+        });
+        await change(listId, milk.id, {
+          ago: '1 hour',
+          quantityBefore: 2,
+          quantityAfter: 3,
+          actorUserId: ids.other,
+        });
+
+        const answers = async () => {
+          const drawn = await view(held, participantId);
+          return {
+            unseen: drawn.unseenChangeCount,
+            newest: drawn.newestUnseenChangeId,
+            rowMarks: drawn.rows.map((row) => row.mark),
+            page: await changes.list({ basketId: held.id, participantId }),
+            marks: await changes.marksOf({ basketId: held.id, participantId }),
+          };
+        };
+        const without = await answers();
+        // The young change is there, so the comparison is not of two empties.
+        expect(without.unseen).toBe(1);
+        expect(without.page.items).toHaveLength(1);
+
+        const ago = '31 days';
+        const kept = [
+          await change(listId, milk.id, {
+            ago,
+            quantityBefore: 1,
+            quantityAfter: 4,
+            actorUserId: ids.other,
+          }),
+          await change(listId, bread.id, {
+            kind: LineChangeKind.ADDED,
+            ago,
+            contentAfter: 'Bread',
+            quantityAfter: 2,
+            approvalAfter: LineApprovalStatus.APPROVED,
+            actorUserId: ids.other,
+          }),
+          await change(listId, milk.id, {
+            kind: LineChangeKind.BOUGHT,
+            ago,
+            quantityBefore: 4,
+            quantityAfter: 2,
+            actorUserId: ids.other,
+          }),
+        ];
+        await drain();
+        const stillThere = await dataSource
+          .getRepository(ListLineChange)
+          .find({ where: { listId } });
+        expect(stillThere.map((row) => row.id)).toEqual(
+          expect.arrayContaining(kept)
+        );
+
+        expect(await answers()).toEqual(without);
+      });
+    });
+
     // --- what a purchase, a revert and a skip record ------------------------
 
     describe('what a purchase records (plan 0203, section 1)', () => {
