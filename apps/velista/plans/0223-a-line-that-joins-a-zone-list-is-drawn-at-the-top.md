@@ -1,3 +1,5 @@
+> **PR:** [#1219](https://github.com/IchirokuXVI/nx-portfolio/pull/1219)
+
 # 0223: a line that joins a zone list is drawn at the top
 
 > Asked for by the owner on 2026-12-18: "make new lines go to the top of the list. No need to
