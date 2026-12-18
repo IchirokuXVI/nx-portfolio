@@ -65,7 +65,11 @@
 **`askChanges`**
 
 7. The changes that led to the amount asked for, oldest first. Each has `at`, `byUserId` (the
-   rule of target 5), `before`, `after` and `unit`. `before` is null for a line that was added.
+   rule of target 5), `before`, `unitBefore`, `after` and `unit`. `before` is null for a line
+   that was added, and `unitBefore` is null with it. `before` counts in `unitBefore` and `after`
+   in `unit`; the two differ when the change moved the line's unit. A folded run (target 11)
+   takes the unit of its first `before`, and a merge the unit of this line, which a merge never
+   changes.
 8. They are the rows of `list_line_changes` for the line, inside a window:
    - it ends at the last buy of the line on that trip. With no buy, it ends when the basket was
      finished, or now for a live trip;
@@ -153,3 +157,6 @@ Against a real Postgres:
   the 30 days before the deploy too.
 - **D6. Null and 0 stay two answers.** Velista draws both as "/ 0" (the owner's rule). A client
   that wants to tell them apart can.
+- **D7. A change says the unit it started in.** The owner ruled on 2026-12-18 (velista `0222`
+  D7) that a raise reads "Ana lo subió de 4 a 5", so the start amount is drawn, and it can only
+  be drawn in its own unit: with `unit` alone, 2 units raised to 500 g read "de 2 g a 500 g".

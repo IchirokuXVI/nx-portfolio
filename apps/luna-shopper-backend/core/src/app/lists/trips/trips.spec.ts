@@ -274,10 +274,67 @@ describe('the changes that led to an amount (plan 0295, targets 9 to 12)', () =>
     ).changes;
     expect(merge).toMatchObject({
       before: 2,
+      unitBefore: 'UNIT',
       after: 3,
+      unit: 'UNIT',
       merged: true,
       absorbed: false,
     });
+  });
+
+  it('says the unit before counts in: null for an added line, the old one when the unit moved', () => {
+    const served = foldAskChanges(
+      [
+        change(0, null, 2, 'ana'),
+        change(3600, 2, 500, 'luis', { unitBefore: 'UNIT', unit: 'GRAM' }),
+        change(7200, 500, 750, 'ana', { unitBefore: 'GRAM', unit: 'GRAM' }),
+      ],
+      20
+    ).changes;
+    expect(
+      served.map((c) => [c.before, c.unitBefore, c.after, c.unit])
+    ).toEqual([
+      [null, null, 2, 'UNIT'],
+      [2, 'UNIT', 500, 'GRAM'],
+      [500, 'GRAM', 750, 'GRAM'],
+    ]);
+  });
+
+  it('gives a folded run the unit of its first before, across a change of unit', () => {
+    const served = foldAskChanges(
+      [
+        change(0, 2, 3, 'ana'),
+        change(30, 3, 500, 'ana', { unitBefore: 'UNIT', unit: 'GRAM' }),
+        change(60, 500, 600, 'ana', { unitBefore: 'GRAM', unit: 'GRAM' }),
+      ],
+      20
+    ).changes;
+    expect(served).toEqual([
+      expect.objectContaining({
+        before: 2,
+        unitBefore: 'UNIT',
+        after: 600,
+        unit: 'GRAM',
+      }),
+    ]);
+  });
+
+  it('keeps a run that ends on its first amount in another unit', () => {
+    const served = foldAskChanges(
+      [
+        change(0, 2, 500, 'ana', { unitBefore: 'UNIT', unit: 'GRAM' }),
+        change(30, 500, 2, 'ana', { unitBefore: 'GRAM', unit: 'GRAM' }),
+      ],
+      20
+    ).changes;
+    expect(served).toEqual([
+      expect.objectContaining({
+        before: 2,
+        unitBefore: 'UNIT',
+        after: 2,
+        unit: 'GRAM',
+      }),
+    ]);
   });
 
   it('marks a change of the absorbed line, and never folds it with this one', () => {

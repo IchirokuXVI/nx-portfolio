@@ -6027,6 +6027,7 @@ export type ListTripAskChangeView = {
   at: string;
   byUserId: string | null;
   before: number | null;
+  unitBefore: EnumsLineUnit | null;
   after: number;
   unit: EnumsLineUnit;
   merged: boolean;

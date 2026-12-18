@@ -2092,9 +2092,17 @@ export interface TripAskChangeView {
   at: string;
   /** The account that made it, while an approved member of the zone, or null. */
   byUserId: string | null;
-  /** Null for a line that was added. */
+  /** Null for a line that was added. Counted in {@link unitBefore}. */
   before: number | null;
+  /**
+   * The unit {@link before} is counted in, which differs from {@link unit}
+   * when the change moved the line's unit. Null exactly when `before` is. For
+   * a folded run, the unit of the run's first `before`.
+   */
+  unitBefore: LineUnit | null;
+  /** Counted in {@link unit}. */
   after: number;
+  /** The unit {@link after} is counted in. */
   unit: LineUnit;
   /**
    * True when another line was merged into this one: `before` and `after` are

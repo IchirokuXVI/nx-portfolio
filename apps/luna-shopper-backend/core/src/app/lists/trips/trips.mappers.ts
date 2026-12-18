@@ -179,6 +179,7 @@ export const ASK_CHANGE_FOLD_MS = 10 * 60 * 1000;
 interface PendingChange {
   view: TripAskChangeView;
   firstAt: number;
+  /** As the view's `unitBefore`, but never null, for the filter. */
   unitBefore: LineUnit;
   /** Who folds with whom: one line and one actor, or null for none. */
   key: string | null;
@@ -197,7 +198,8 @@ interface PendingChange {
  *   it as a change of this line.
  * - **A run by one person** on one line, each change within
  *   {@link ASK_CHANGE_FOLD_MS} of the run's first, is one change from the first
- *   `before` to the last `after`. A stepper writes one row for each run of
+ *   `before` (in its `unitBefore`) to the last `after` (in its `unit`). The
+ *   run can cross a change of unit. A stepper writes one row for each run of
  *   presses, so three presses a minute apart are three rows and one change.
  *   Somebody else's change in between ends the run. A change with no actor
  *   never folds.
@@ -226,6 +228,7 @@ export function foldAskChanges(
       last.view = {
         ...next.view,
         before: last.view.before,
+        unitBefore: last.view.unitBefore,
       };
       continue;
     }
@@ -261,6 +264,9 @@ function pendingOf(row: TripLineChangeRow): PendingChange | null {
         at: at.toISOString(),
         byUserId: row.byUserId ?? null,
         before: Math.max(0, after - absorbed),
+        // Two units never merge (plan 0246 M5), so this line counted in its
+        // unit before the merge too.
+        unitBefore: unit,
         after,
         unit,
         merged: true,
@@ -272,14 +278,16 @@ function pendingOf(row: TripLineChangeRow): PendingChange | null {
     };
   }
   const actor = row.actorUserId ?? row.actorParticipantId ?? null;
+  const before =
+    row.quantityBefore === null || row.quantityBefore === undefined
+      ? null
+      : Number(row.quantityBefore);
   return {
     view: {
       at: at.toISOString(),
       byUserId: row.byUserId ?? null,
-      before:
-        row.quantityBefore === null || row.quantityBefore === undefined
-          ? null
-          : Number(row.quantityBefore),
+      before,
+      unitBefore: before === null ? null : unitBefore,
       after,
       unit,
       merged: false,

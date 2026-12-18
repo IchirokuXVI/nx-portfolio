@@ -50656,6 +50656,16 @@
             ],
             "minimum": 0
           },
+          "unitBefore": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/enums.LineUnit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "after": {
             "type": "integer",
             "minimum": 0
@@ -50674,6 +50684,7 @@
           "at",
           "byUserId",
           "before",
+          "unitBefore",
           "after",
           "unit",
           "merged",
