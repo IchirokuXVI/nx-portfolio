@@ -1,9 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import {
   PURCHASE_SESSION_GAP_MS,
+  TRIP_LINE_ASK_CHANGES_MAX,
+  TRIP_LINE_BUYS_MAX,
   TripKind,
+  type GetTripLineRequest,
+  type LineUnit,
   type ListTripRowsRequest,
   type ListTripsRequest,
+  type TripLineView,
   type TripPage,
   type TripRowPage,
 } from '@portfolio/luna-shopper/contracts';
@@ -18,15 +23,35 @@ import {
 import { DataSource } from 'typeorm';
 import { LineClaimService } from '../../baskets/line-claim.service';
 import { ListAccessService } from '../list-access.service';
-import { toTripRowView, toTripView } from './trips.mappers';
 import {
+  foldAskChanges,
+  toTripBuyView,
+  toTripRowView,
+  toTripView,
+} from './trips.mappers';
+import {
+  BASKET_TRIP_BUYS_SQL,
+  BASKET_TRIP_LINE_SQL,
   BASKET_TRIP_ROWS_SQL,
   ENDED_TRIPS_SQL,
   LIVE_TRIPS_SQL,
+  LOOSE_TRIP_BUYS_SQL,
+  LOOSE_TRIP_LINE_SQL,
   LOOSE_TRIP_ROWS_SQL,
+  TRIP_LINE_CHANGES_SQL,
+  type TripBuyRow,
+  type TripLineChangeRow,
+  type TripLineHeadRow,
   type TripLineRow,
   type TripRow,
 } from './trips.sql';
+
+/**
+ * The most change rows the line read takes from the database (plan 0295).
+ * Far above what twenty folded changes need, and a bound on a line whose
+ * amount moved for years without reaching 0.
+ */
+const TRIP_LINE_CHANGE_ROWS_MAX = 500;
 
 /**
  * What a trips cursor carries: which trip the page ended on, and nothing else.
@@ -185,6 +210,90 @@ export class TripsService {
     return {
       items: page.map((row) => toTripRowView(req.kind, row)),
       nextCursor: hasMore && last ? encodeCursor({ id: last.lineId }) : null,
+    };
+  }
+
+  /**
+   * Everything one trip did to one zone line (plan 0295). `READ`.
+   *
+   * Not found for a trip, a line or a pair that the rows read would not show:
+   * the row is read from the same relation as the rows read, and no row is no
+   * pair. A line of another list is not a row of this list's trips.
+   *
+   * Four reads, one after the other for the reason {@link list} gives: the
+   * row with the head of the trip, the buys, and the changes of the amount.
+   */
+  async line(req: GetTripLineRequest): Promise<TripLineView> {
+    await this.listAccess.requireRead(req.listId, req.userId);
+
+    if (!isTripKind(req.kind)) {
+      throw new ValidationException('kind must be BASKET or SESSION', {
+        messageArgs: { field: 'kind' },
+      });
+    }
+    if (!isUuid(req.tripId) || !isUuid(req.lineId)) {
+      // Not a validation failure: an id that cannot name a row names nothing.
+      throw new NotFoundException('Trip line not found');
+    }
+
+    const basket = req.kind === TripKind.BASKET;
+    const [head] = basket
+      ? await this.dataSource.query<TripLineHeadRow[]>(BASKET_TRIP_LINE_SQL, [
+          req.listId,
+          req.tripId,
+          req.lineId,
+          this.claims.since(),
+        ])
+      : await this.dataSource.query<TripLineHeadRow[]>(LOOSE_TRIP_LINE_SQL, [
+          req.listId,
+          PURCHASE_SESSION_GAP_MS,
+          req.tripId,
+          req.lineId,
+        ]);
+    if (!head) {
+      throw new NotFoundException('Trip line not found');
+    }
+
+    const buys = basket
+      ? await this.dataSource.query<TripBuyRow[]>(BASKET_TRIP_BUYS_SQL, [
+          req.listId,
+          req.tripId,
+          req.lineId,
+          TRIP_LINE_BUYS_MAX,
+        ])
+      : await this.dataSource.query<TripBuyRow[]>(LOOSE_TRIP_BUYS_SQL, [
+          req.listId,
+          PURCHASE_SESSION_GAP_MS,
+          req.tripId,
+          req.lineId,
+          TRIP_LINE_BUYS_MAX,
+        ]);
+
+    // The window of the changes (target 8): it ends at the last buy, or when
+    // nothing was bought at the end of the trip, and its 0 is looked for
+    // before the first buy.
+    const end = head.lastBuyAt ?? head.endedAt;
+    const anchor = head.firstBuyAt ?? end;
+    const newestFirst = await this.dataSource.query<TripLineChangeRow[]>(
+      TRIP_LINE_CHANGES_SQL,
+      [req.listId, req.lineId, anchor, end, TRIP_LINE_CHANGE_ROWS_MAX]
+    );
+    const { changes, truncated } = foldAskChanges(
+      [...newestFirst].reverse(),
+      TRIP_LINE_ASK_CHANGES_MAX,
+      newestFirst.length >= TRIP_LINE_CHANGE_ROWS_MAX
+    );
+
+    return {
+      tripId: req.tripId,
+      kind: req.kind,
+      startedAt: new Date(head.startedAt).toISOString(),
+      live: Boolean(head.live),
+      row: toTripRowView(req.kind, head),
+      unit: (head.unit ?? 'UNIT') as LineUnit,
+      buys: buys.map(toTripBuyView),
+      askChanges: changes,
+      askChangesTruncated: truncated,
     };
   }
 }
