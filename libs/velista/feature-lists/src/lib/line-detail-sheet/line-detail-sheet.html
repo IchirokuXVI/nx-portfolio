@@ -109,13 +109,14 @@
                 />
                 <lib-quantity-stepper
                   (focusout)="amountTyping.set(false)"
-                  (input)="onAmountTyping()"
+                  (input)="onAmountTyping(amountStepper)"
                   (valueChange)="onAmountChanged($event)"
                   [disabled]="saving() || unitPending()"
                   [name]="line.content"
                   [step]="productStep()"
                   [unit]="unit()"
                   [value]="amount()"
+                  #amountStepper
                   variant="sheet"
                 />
               </div>

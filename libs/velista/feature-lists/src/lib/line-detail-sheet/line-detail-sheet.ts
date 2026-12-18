@@ -82,6 +82,7 @@ import {
   indicatorsFor,
   selectAbilities,
 } from '../select-list-state';
+import { amountOnClose } from './amount-on-close';
 import { BoughtShopPane } from './bought-shop-pane';
 import { LineSheetEvents } from './line-sheet-events';
 import { selectLineDetail } from './select-line-detail';
@@ -128,6 +129,9 @@ type Step = 'summary' | 'howMany' | 'shop';
  * - **Save is explicit.** Nothing is written while typing or on blur. It sends only
  *   the fields that changed, because a writer may not name the quantity of an approved
  *   line at all, even unchanged (backend plan 0076, section 3).
+ * - **Closing writes a changed amount** (velista `0219`), by whichever way the sheet
+ *   closes, and only the amount: a pending name is dropped, because a closed sheet
+ *   cannot ask the merge question a rename may need. {@link amountOnClose} decides it.
  * - **A rename onto a taken name asks first.** The server refuses it with the other
  *   line's name and amount, the sheet asks in a pane in place of its content, and Merge
  *   repeats the save with `confirmMerge`. The earlier line survives, so a merge can
@@ -560,6 +564,18 @@ export class LineDetailSheet {
   /** Whether the sheet has closed: nothing it asks after that is drawn. */
   private _closed = false;
 
+  /**
+   * A purchase recorded from this sheet was accepted (velista `0219`, target 4). It
+   * moved the line's amount on the server, so a pending amount is not written over it.
+   */
+  private _bought = false;
+
+  /**
+   * The amount stepper, kept from its first keystroke, so the close can read text
+   * typed and not committed (velista `0219`, target 5).
+   */
+  private _amountStepper: QuantityStepper | null = null;
+
   constructor() {
     this._extraHost.connect({
       readerId: () => this._session.userId(),
@@ -571,6 +587,9 @@ export class LineDetailSheet {
       // A save that answers after this asks nothing (velista `0208`, target 11).
       this._closed = true;
       this._stopEditing();
+      // Every exit lands here, the phone's back button included, which never calls
+      // `dismiss` (velista `0219`, target 2).
+      this._writeOnClose();
       // The page under it moves focus off a row that left while the sheet was open.
       this._events.closed(this.lineId());
     });
@@ -736,6 +755,10 @@ export class LineDetailSheet {
 
     this._settling.set(false);
 
+    if (result.state !== 'failed' && outcome === 'BOUGHT') {
+      this._bought = true;
+    }
+
     if (result.state === 'failed') {
       this.errorKey.set(
         listErrorKey(result.error, 'lines.write') ?? 'list.detail.failed'
@@ -781,7 +804,8 @@ export class LineDetailSheet {
   readonly amountTyping = signal(false);
 
   /** The amount field was typed into: an edit, before it is committed. */
-  onAmountTyping(): void {
+  onAmountTyping(stepper?: QuantityStepper): void {
+    this._amountStepper = stepper ?? this._amountStepper;
     this.amountTyping.set(true);
     this.startEditing();
     this.saved.set(false);
@@ -800,6 +824,48 @@ export class LineDetailSheet {
     ) {
       active.blur();
     }
+  }
+
+  /**
+   * The amount changed and not saved, written as the sheet goes (velista `0219`).
+   *
+   * Not awaited: the store shows the amount at once, and the answer reaches the page
+   * under the sheet through {@link LineSheetEvents}, never this view, which is gone.
+   * The amount only, and no `reportExtra`, because the sheet that would ask about the
+   * extra is closed (velista `0208`, target state 11).
+   */
+  private _writeOnClose(): void {
+    const line = this._line();
+    const quantity = amountOnClose({
+      line,
+      scope: this.scope(),
+      busy: this.submitting(),
+      leaving: this._leaving(),
+      bought: this._bought,
+      amount: this.amount(),
+      shown: this._shown?.quantity ?? null,
+      typed: this._amountStepper?.draftAmount(),
+    });
+    if (line === undefined || quantity === null) {
+      return;
+    }
+    const lineId = line.id;
+    const events = this._events;
+    events.closing(lineId);
+    this._lines.updateLine(lineId, { quantity }).then(
+      (outcome) => {
+        if (outcome.state === 'failed') {
+          events.closeWritten(lineId, { state: 'failed', line });
+          return;
+        }
+        const lowered =
+          outcome.line.id === lineId &&
+          line.quantity > 0 &&
+          outcome.line.quantity <= 0;
+        events.closeWritten(lineId, { state: lowered ? 'lowered' : 'kept' });
+      },
+      () => events.closeWritten(lineId, { state: 'failed', line })
+    );
   }
 
   /** Tell the others this line is being edited. Once per stretch of editing. */

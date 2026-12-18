@@ -2226,6 +2226,79 @@ describe('ListPage', () => {
           expect(document.activeElement).toBe(document.body);
         });
 
+        describe('the amount the sheet wrote as it closed (velista 0219)', () => {
+          it('13. a failed write on a line at 0 shows the sentence with its name', async () => {
+            const { fixture } = await render({
+              lines: [line('ln-1', { content: 'Bananas', quantity: 0 })],
+            });
+            const translate = jest.spyOn(
+              TestBed.inject(RokuTranslatorService),
+              't'
+            );
+            const events = TestBed.inject(LineSheetEvents);
+            fixture.componentInstance.openLine('ln-1');
+
+            events.closing('ln-1');
+            closeSheet(fixture, 'ln-1');
+            events.closeWritten('ln-1', {
+              state: 'failed',
+              line: line('ln-1', { content: 'Bananas', quantity: 0 }),
+            });
+            fixture.detectChanges();
+
+            expect(fixture.componentInstance.composerNotice()).toBe(
+              'list.detail.notSavedOnClose'
+            );
+            expect(
+              query(fixture, 'lib-line-composer .notice-text')?.textContent
+            ).toBe('list.detail.notSavedOnClose');
+            expect(translate).toHaveBeenCalledWith(
+              'list.detail.notSavedOnClose',
+              undefined,
+              expect.anything(),
+              { name: 'Bananas' }
+            );
+          });
+
+          it('14. a write on close that lowers to 0 says it once and places the focus', async () => {
+            const { fixture, lines } = await three();
+            const events = TestBed.inject(LineSheetEvents);
+            rowOf(fixture, 'ln-2')?.querySelector<HTMLElement>('.row')?.focus();
+            fixture.componentInstance.openLine('ln-2');
+
+            // The sheet goes first, its answer after: the order of a real close.
+            events.closing('ln-2');
+            lines.set(
+              lines
+                .linesIn(LIST_ID)
+                .map((held) =>
+                  held.id === 'ln-2'
+                    ? { ...held, quantity: 0, version: 2 }
+                    : held
+                )
+            );
+            closeSheet(fixture, 'ln-2');
+            expect(fixture.componentInstance.announcement()).toBe('');
+
+            events.closeWritten('ln-2', { state: 'lowered' });
+            fixture.detectChanges();
+            fixture.detectChanges();
+
+            expect(rowOf(fixture, 'ln-2')).toBeNull();
+            expect(fixture.componentInstance.announcement()).toBe(
+              'list.line.hiddenAtZero'
+            );
+            expect(
+              politeRegions(fixture).filter(
+                (text) => text === 'list.line.hiddenAtZero'
+              )
+            ).toHaveLength(1);
+            expect(document.activeElement).toBe(
+              rowOf(fixture, 'ln-3')?.querySelector('.row')
+            );
+          });
+        });
+
         it('says nothing for a sheet opened from the search, whose row stays drawn', async () => {
           const { fixture, lines } = await three();
           const page = fixture.componentInstance;

@@ -1,3 +1,5 @@
+> **PR:** [#1213](https://github.com/IchirokuXVI/nx-portfolio/pull/1213)
+
 # 0219: a changed amount is saved when the line sheet closes
 
 > Asked for by the owner on 2026-12-16, after a shopper reported that she had to save some

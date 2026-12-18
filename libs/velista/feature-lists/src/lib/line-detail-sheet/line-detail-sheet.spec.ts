@@ -1522,3 +1522,268 @@ describe('LineDetailSheet: a Save that raises asks about the extra already bough
     ).toEqual([]);
   });
 });
+
+describe('LineDetailSheet: a changed amount is saved when the sheet closes (velista 0219)', () => {
+  const updates = (calls: readonly unknown[]) =>
+    calls.filter((call) => (call as { kind?: string }).kind === 'update');
+
+  const typeAmount = (
+    fixture: ComponentFixture<LineDetailSheet>,
+    to: string
+  ): void => {
+    const input = fixture.debugElement
+      .query(By.directive(QuantityStepper))
+      .nativeElement.querySelector(
+        'input[role="spinbutton"]'
+      ) as HTMLInputElement;
+    input.focus();
+    input.value = to;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+  };
+
+  it('1. writes a changed amount once on destroy, with no name', async () => {
+    const { fixture, lines } = await render();
+    const events = TestBed.inject(LineSheetEvents);
+    const closing = jest.spyOn(events, 'closing');
+    const written = jest.spyOn(events, 'closeWritten');
+
+    moveReel(fixture, 5);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, quantity: 5 },
+    ]);
+    expect(closing.mock.calls).toEqual([[LINE_ID]]);
+    expect(written.mock.calls).toEqual([[LINE_ID, { state: 'kept' }]]);
+  });
+
+  it('2. writes nothing when nothing changed', async () => {
+    const { fixture, lines } = await render();
+    const closing = jest.spyOn(TestBed.inject(LineSheetEvents), 'closing');
+
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([]);
+    expect(closing).not.toHaveBeenCalled();
+  });
+
+  it("3. writes nothing when the amount was stepped back to the line's", async () => {
+    const { fixture, lines } = await render();
+
+    moveReel(fixture, 5);
+    moveReel(fixture, 2);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([]);
+  });
+
+  it('4. sends one write for a Save followed by a close', async () => {
+    const { fixture, lines } = await render();
+
+    moveReel(fixture, 1);
+    saveButton(fixture)?.click();
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, quantity: 1 },
+    ]);
+  });
+
+  it('5. sends one write when destroyed while a save is in flight', async () => {
+    const { fixture, lines } = await render();
+    lines.holdWrites();
+
+    moveReel(fixture, 1);
+    const saving = fixture.componentInstance.save();
+    fixture.detectChanges();
+    fixture.destroy();
+    lines.releaseWrites();
+    await saving;
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, quantity: 1 },
+    ]);
+  });
+
+  it('6. writes no pending amount after a purchase is recorded', async () => {
+    const { fixture, lines } = await render();
+
+    moveReel(fixture, 5);
+    fixture.componentInstance.startBought();
+    fixture.detectChanges();
+    await fixture.componentInstance.recordBought();
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(lines.calls.map((call) => (call as { kind: string }).kind)).toEqual([
+      'settle',
+    ]);
+  });
+
+  it('7. writes the pending amount after "They did not have it"', async () => {
+    const { fixture, lines } = await render();
+
+    moveReel(fixture, 5);
+    await fixture.componentInstance.recordNotAvailable();
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, quantity: 5 },
+    ]);
+  });
+
+  it('8. writes nothing in content scope', async () => {
+    const { fixture, lines } = await render({ permissions: WRITER });
+
+    fixture.componentInstance.onAmountChanged(5);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([]);
+  });
+
+  it('9. writes the amount only when the name changed too', async () => {
+    const { fixture, lines } = await render();
+
+    type(fixture, 'Oat milk');
+    moveReel(fixture, 5);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, quantity: 5 },
+    ]);
+  });
+
+  it('10. writes an amount typed and not committed', async () => {
+    const { fixture, lines } = await render();
+
+    typeAmount(fixture, '7');
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, quantity: 7 },
+    ]);
+  });
+
+  it('10b. writes nothing for typed text that does not parse', async () => {
+    const { fixture, lines } = await render();
+    const stepper = fixture.debugElement.query(By.directive(QuantityStepper))
+      .componentInstance as QuantityStepper;
+
+    typeAmount(fixture, '');
+    expect(stepper.draftAmount()).toBeNull();
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([]);
+  });
+
+  it('11. writes nothing for a line somebody else deleted under the sheet', async () => {
+    const { fixture, lines } = await render();
+
+    moveReel(fixture, 5);
+    lines.deleteByOthers(LINE_ID);
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([]);
+  });
+
+  it('12. writes nothing when another person set the same amount meanwhile', async () => {
+    const { fixture, lines } = await render();
+
+    moveReel(fixture, 5);
+    lines.set([line({ quantity: 5, version: 2 })]);
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([]);
+  });
+
+  it('writes nothing when only the name changed and somebody else moved the amount', async () => {
+    const { fixture, lines } = await render();
+
+    type(fixture, 'Oat milk');
+    // Bought by another person: the store goes to 0 under a field the reader typed in.
+    lines.set([line({ quantity: 0, version: 2 })]);
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([]);
+  });
+
+  it('still writes an amount the reader changed when somebody else moved the line', async () => {
+    const { fixture, lines } = await render();
+
+    moveReel(fixture, 5);
+    lines.set([line({ quantity: 0, version: 2 })]);
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, quantity: 5 },
+    ]);
+  });
+
+  it('counts typed text as a change when somebody else moved the line', async () => {
+    const { fixture, lines } = await render();
+
+    typeAmount(fixture, '3');
+    lines.set([line({ quantity: 0, version: 2 })]);
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, quantity: 3 },
+    ]);
+  });
+
+  it('tells the page a failed write, with the line as the sheet held it', async () => {
+    const { fixture, lines } = await render({ lines: [line({ quantity: 0 })] });
+    const written = jest.spyOn(TestBed.inject(LineSheetEvents), 'closeWritten');
+    lines.answerNextUpdate({ state: 'failed', error: new Error('offline') });
+
+    moveReel(fixture, 1);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(written.mock.calls).toEqual([
+      [LINE_ID, { state: 'failed', line: line({ quantity: 0 }) }],
+    ]);
+  });
+
+  it('tells the page a write that lowered the line to 0', async () => {
+    const { fixture } = await render();
+    const events = TestBed.inject(LineSheetEvents);
+    const order: string[] = [];
+    jest
+      .spyOn(events, 'closing')
+      .mockImplementation(() => order.push('closing'));
+    jest.spyOn(events, 'closed').mockImplementation(() => order.push('closed'));
+    jest
+      .spyOn(events, 'closeWritten')
+      .mockImplementation((_id, outcome) => order.push(outcome.state));
+
+    moveReel(fixture, 0);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(order).toEqual(['closing', 'closed', 'lowered']);
+  });
+});
