@@ -1,4 +1,4 @@
-import { toTrip, toTripPage, toTripRow } from './trip-mappers';
+import { toTrip, toTripLine, toTripPage, toTripRow } from './trip-mappers';
 
 const TRIP = {
   id: 'b-1',
@@ -121,5 +121,225 @@ describe('trip mappers (velista 0088, test 1)', () => {
     expect(toTripRow({ ...ROW, outcome: undefined })?.outcome).toBe(
       'NOT_BOUGHT'
     );
+  });
+});
+
+const BUY = {
+  id: 'settle-1',
+  outcome: 'BOUGHT',
+  quantity: 3,
+  unit: 'UNIT',
+  settledAt: '2026-12-10T17:42:00.000Z',
+  buyerUserId: 'user-ana',
+  itemId: 'item-milk',
+  itemSnapshot: {
+    name: { es: 'Leche entera', en: 'Whole milk' },
+    brand: 'Hacendado',
+    unitSize: 1,
+    packCount: null,
+    defaultUnit: 'LITER',
+    approxWeight: null,
+  },
+  imageUrl: 'https://img.example/milk.jpg',
+  pricePaidCents: 95,
+  paidFor: 1,
+  pricePaidCurrency: 'EUR',
+  priceScopeId: 'scope-1',
+  estimated: false,
+  shop: {
+    id: 'shop-1',
+    name: { es: 'Calle Real', en: 'Calle Real' },
+    address: 'Calle Real 12',
+    supermarketName: { es: 'Mercadona', en: 'Mercadona' },
+    supermarketLogoUrl: 'https://img.example/merc.svg',
+  },
+};
+
+const LINE_VIEW = {
+  tripId: 'set-1',
+  kind: 'SESSION',
+  startedAt: '2026-12-10T17:00:00.000Z',
+  live: false,
+  row: { ...ROW, asked: 3, bought: 3, left: 0, outcome: 'BOUGHT' },
+  unit: 'UNIT',
+  buys: [BUY],
+  askChanges: [
+    {
+      at: '2026-12-08T09:00:00.000Z',
+      byUserId: 'user-luis',
+      before: null,
+      after: 3,
+      unit: 'UNIT',
+      merged: false,
+      absorbed: false,
+    },
+  ],
+  askChangesTruncated: false,
+};
+
+describe('toTripLine (velista 0222, test 12)', () => {
+  it('maps a whole line of a trip', () => {
+    expect(toTripLine(LINE_VIEW)).toEqual({
+      tripId: 'set-1',
+      kind: 'SESSION',
+      startedAt: new Date('2026-12-10T17:00:00.000Z'),
+      live: false,
+      row: {
+        lineId: 'l-1',
+        asked: 3,
+        bought: 3,
+        left: 0,
+        outcome: 'BOUGHT',
+        settledByUserId: null,
+      },
+      unit: 'UNIT',
+      buys: [
+        {
+          id: 'settle-1',
+          outcome: 'BOUGHT',
+          quantity: 3,
+          unit: 'UNIT',
+          settledAt: new Date('2026-12-10T17:42:00.000Z'),
+          buyerUserId: 'user-ana',
+          itemId: 'item-milk',
+          item: {
+            name: { es: 'Leche entera', en: 'Whole milk' },
+            brand: 'Hacendado',
+            size: 1,
+            unit: 'LITER',
+            packCount: null,
+            approxWeight: null,
+          },
+          imageUrl: 'https://img.example/milk.jpg',
+          unitPriceCents: 95,
+          currency: 'EUR',
+          paidFor: 1,
+          estimated: false,
+          shop: {
+            id: 'shop-1',
+            name: { es: 'Calle Real', en: 'Calle Real' },
+            address: 'Calle Real 12',
+            chainName: { es: 'Mercadona', en: 'Mercadona' },
+            logoUrl: 'https://img.example/merc.svg',
+          },
+        },
+      ],
+      askChanges: [
+        {
+          at: new Date('2026-12-08T09:00:00.000Z'),
+          byUserId: 'user-luis',
+          before: null,
+          after: 3,
+          unit: 'UNIT',
+          merged: false,
+          absorbed: false,
+        },
+      ],
+      askChangesTruncated: false,
+    });
+  });
+
+  it('refuses a body with no trip id, no date or no row', () => {
+    expect(toTripLine({ ...LINE_VIEW, tripId: undefined })).toBeNull();
+    expect(toTripLine({ ...LINE_VIEW, startedAt: 'never' })).toBeNull();
+    expect(toTripLine({ ...LINE_VIEW, row: null })).toBeNull();
+    expect(toTripLine('a body')).toBeNull();
+  });
+
+  it('reads a body with fields missing as the least it can claim', () => {
+    const line = toTripLine({
+      tripId: 'set-1',
+      startedAt: '2026-12-10T17:00:00.000Z',
+      row: { lineId: 'l-1', bought: 1 },
+      buys: [
+        {
+          id: 'settle-1',
+          outcome: 'NOT_AVAILABLE',
+          settledAt: '2026-12-10T17:42:00.000Z',
+        },
+        { id: 'no-outcome', settledAt: '2026-12-10T17:43:00.000Z' },
+        { id: 'no-date', outcome: 'BOUGHT' },
+        'not a buy',
+      ],
+      askChanges: [{ at: '2026-12-08T09:00:00.000Z' }],
+    });
+
+    expect(line).toMatchObject({
+      kind: 'SESSION',
+      live: false,
+      unit: 'UNIT',
+      askChanges: [],
+      askChangesTruncated: false,
+      row: { asked: null, left: null, outcome: 'NOT_BOUGHT' },
+    });
+    expect(line?.buys).toEqual([
+      {
+        id: 'settle-1',
+        outcome: 'NOT_AVAILABLE',
+        quantity: 0,
+        unit: 'UNIT',
+        settledAt: new Date('2026-12-10T17:42:00.000Z'),
+        buyerUserId: null,
+        itemId: null,
+        item: null,
+        imageUrl: null,
+        unitPriceCents: null,
+        currency: null,
+        paidFor: 1,
+        estimated: false,
+        shop: null,
+      },
+    ]);
+  });
+
+  it('drops a buy whose outcome this build does not know, and keeps the rest', () => {
+    const value = toTripLine({
+      ...LINE_VIEW,
+      buys: [
+        { ...BUY, id: 'buy-returned', outcome: 'RETURNED' },
+        { ...BUY, id: 'buy-blank', outcome: undefined },
+        { ...BUY, id: 'buy-kept' },
+      ],
+    });
+
+    expect(value?.buys.map((buy) => buy.id)).toEqual(['buy-kept']);
+  });
+
+  it('keeps a price only with its currency, and a shop with no names', () => {
+    const buy = toTripLine({
+      ...LINE_VIEW,
+      buys: [
+        {
+          ...BUY,
+          pricePaidCurrency: null,
+          shop: { id: 'shop-1', name: null, supermarketName: null },
+        },
+      ],
+    })?.buys[0];
+
+    expect(buy?.unitPriceCents).toBeNull();
+    expect(buy?.currency).toBeNull();
+    expect(buy?.shop).toEqual({
+      id: 'shop-1',
+      name: null,
+      address: null,
+      chainName: null,
+      logoUrl: null,
+    });
+  });
+
+  it('keeps the merge and the absorbed flags of a change', () => {
+    const changes = toTripLine({
+      ...LINE_VIEW,
+      askChanges: [
+        { ...LINE_VIEW.askChanges[0], absorbed: true },
+        { ...LINE_VIEW.askChanges[0], before: 3, after: 5, merged: true },
+      ],
+    })?.askChanges;
+
+    expect(changes?.map((change) => [change.merged, change.absorbed])).toEqual([
+      [false, true],
+      [true, false],
+    ]);
   });
 });

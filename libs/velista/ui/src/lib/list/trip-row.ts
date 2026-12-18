@@ -96,7 +96,11 @@ export class TripRow {
           ? 'line.indicator.bought'
           : 'list.trips.row.boughtBy';
       case 'partly':
-        return 'list.trips.row.partly';
+        // A session row bought in part names its buyer too, since backend `0295`
+        // serves the amount a session asked for (velista `0222`).
+        return row.buyer === null
+          ? 'list.trips.row.partly'
+          : 'list.trips.row.partlyBy';
       case 'notAvailable':
         return 'list.trips.row.notAvailable';
       case 'claimed':

@@ -565,7 +565,7 @@
             <div class="trips">
               @for (group of tripGroups(); track group.key) {
                 <lib-trip-group
-                  (opened)="openLine($event)"
+                  (opened)="openTripLine($event)"
                   (toggled)="toggleTrip($event)"
                   [group]="group"
                 />

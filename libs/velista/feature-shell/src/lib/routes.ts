@@ -595,6 +595,14 @@ function listSheetRoutes(): Route[] {
         ),
     }),
     sheet({
+      // What a row of a trip opens (velista 0222): what that trip did to the line,
+      // reached at `…/lists/:listId/sheet/trips/:kind/:tripId/lines/:lineId`, with
+      // `kind` as the gateway spells it, `basket` or `session`.
+      path: 'trips/:kind/:tripId/lines/:lineId',
+      loadComponent: () =>
+        import('@portfolio/velista/feature-lists').then((m) => m.TripBuySheet),
+    }),
+    sheet({
       // Approved member, readers included: `comment.add` requires only
       // `requireApproved` on the zone, not write access on the list.
       path: 'lines/:lineId/comments',

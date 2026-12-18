@@ -149,6 +149,30 @@ describe('TripRow (velista 0088)', () => {
         'list.trips.row.boughtBy'
       );
     });
+
+    // velista 0222, decision 2 of the build: a session row bought in part keeps
+    // its buyer's name, since backend 0295 serves the amount it asked for.
+    it.each([
+      ['es', 'Comprado en parte · Ana'],
+      ['en', 'Bought some · Ana'],
+    ] as const)(
+      'names the buyer of a session row bought in part, in %s',
+      async (lang, words) => {
+        const named = await render(
+          row({ mark: 'partly', buyer: 'Ana', bought: 1, asked: 3, left: 2 }),
+          lang
+        );
+        expect(button(named).querySelector('.mark')?.textContent?.trim()).toBe(
+          words
+        );
+        expect(spoken(named)).toContain(words);
+
+        const nameless = await render(row({ mark: 'partly' }), lang);
+        expect(
+          button(nameless).querySelector('.mark')?.textContent?.trim()
+        ).toBe(translate(lang, 'list.trips.row.partly'));
+      }
+    );
   });
 
   // velista 0220, target 1: what was bought, then what was asked for, always both.

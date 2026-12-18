@@ -6,7 +6,7 @@ import {
   output,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
-import type { TripGroupVm } from '@portfolio/velista/models';
+import type { TripGroupVm, TripRowOpened } from '@portfolio/velista/models';
 import { ChevronRightIcon } from '../icons/icons';
 import { TripRow } from './trip-row';
 
@@ -87,7 +87,16 @@ import { TripRow } from './trip-row';
             } @else {
               @for (row of vm.rows; track row.lineId) {
                 <li>
-                  <lib-trip-row (opened)="opened.emit($event)" [row]="row" />
+                  <lib-trip-row
+                    (opened)="
+                      opened.emit({
+                        kind: vm.kind,
+                        tripId: vm.tripId,
+                        lineId: $event,
+                      })
+                    "
+                    [row]="row"
+                  />
                 </li>
               }
             }
@@ -105,8 +114,11 @@ export class TripGroup {
   /** The head was pressed. The container owns what is open. */
   readonly toggled = output<string>();
 
-  /** A row was tapped, which opens its line. */
-  readonly opened = output<string>();
+  /**
+   * A row was tapped, which opens the sheet of what this trip did to its line
+   * (velista `0222`): the trip and the line, so the sheet is addressed by both.
+   */
+  readonly opened = output<TripRowOpened>();
 
   protected readonly regionId = computed(
     () => `trip-${this.group().key.replace(/[^A-Za-z0-9_-]/g, '-')}`

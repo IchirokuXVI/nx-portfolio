@@ -88,6 +88,7 @@ import {
   indicatorsFor,
   selectAbilities,
 } from '../select-list-state';
+import { IgnoresEarlyPresses } from '../trip-buy-sheet/early-presses';
 import { BoughtShopPane } from './bought-shop-pane';
 import { LineSheetEvents } from './line-sheet-events';
 import { LineWriteQueue } from './line-write-queue';
@@ -218,6 +219,7 @@ interface MergeAsk {
   // The question about the extra already bought (velista `0208`, target state 11),
   // one for this sheet, gone with it: a sheet closed before the answer asks nothing.
   providers: [ExtraAskHost],
+  hostDirectives: [IgnoresEarlyPresses], // velista 0222, target 19
 })
 export class LineDetailSheet {
   private readonly _lines = inject(LineStore);

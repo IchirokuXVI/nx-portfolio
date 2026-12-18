@@ -117,6 +117,7 @@ import { join } from 'node:path';
 import { BehaviorSubject } from 'rxjs';
 import { compile } from 'sass';
 import { LineSheetEvents } from '../line-detail-sheet/line-sheet-events';
+import { TripBuySheetEvents } from '../trip-buy-sheet/trip-buy-sheet-events';
 import { ListPage } from './list-page';
 
 const ZONE_ID = '8f14e45f-ceea-4e2c-9e0b-9c1a6a3f2b71';
@@ -5035,16 +5036,45 @@ describe('ListPage: the zone list grouped by trip', () => {
     expect(groups(fixture)).toEqual([]);
   });
 
-  it('opens the line when a trip row is tapped', async () => {
+  // velista 0222, target 1: a trip row opens the sheet of that buy, not the line's.
+  it('opens the sheet of the buy when a trip row is tapped', async () => {
     const { fixture, router } = await grouped();
 
     fixture.debugElement
       .query(By.directive(TripGroup))
-      .triggerEventHandler('opened', 'rice');
+      .triggerEventHandler('opened', {
+        kind: 'BASKET',
+        tripId: 'b-past',
+        lineId: 'rice',
+      });
 
     expect(router.navigate).toHaveBeenCalledWith(
-      ['sheet', 'lines', 'rice', 'detail'],
+      ['sheet', 'trips', 'basket', 'b-past', 'lines', 'rice'],
       expect.anything()
+    );
+  });
+
+  // velista 0222, target 15: the sheet closes before its write answers, so the page
+  // says what came of it.
+  it('says how many are on the list after the sheet of a buy raised a line', async () => {
+    const { fixture } = await grouped();
+
+    TestBed.inject(TripBuySheetEvents).added('rice');
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.announcement()).toBe(
+      'list.tripBuy.announced'
+    );
+  });
+
+  it('says on the page that the raise from the sheet of a buy failed', async () => {
+    const { fixture } = await grouped();
+
+    TestBed.inject(TripBuySheetEvents).failed('rice');
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'list.error'
     );
   });
 

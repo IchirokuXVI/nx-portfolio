@@ -16,3 +16,4 @@ export * from './lib/list-settings-sheet/list-settings-sheet';
 export * from './lib/rename-line-sheet/rename-line-sheet';
 export * from './lib/select-list-state';
 export * from './lib/select-share-summary';
+export * from './lib/trip-buy-sheet/trip-buy-sheet';

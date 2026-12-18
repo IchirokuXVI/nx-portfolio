@@ -300,6 +300,12 @@ $app-landing-short: 700px;
   // what says the row scrolls. The picture is as tall as the mock draws it.
   --app-line-product-card-width: 156px;
   --app-line-product-card-image: 96px;
+  // The sheet of an old buy (velista 0222, target 5): the photo of what was bought,
+  // larger than the line sheet's card because it is the head of the sheet. The
+  // initials of its story are a step over a member row's, as the mock draws them.
+  --app-trip-buy-picture: 104px;
+  --app-trip-buy-picture-radius: 14px;
+  --app-trip-buy-avatar: 32px;
   // The ring that separates one stacked avatar from the one behind it. Not a
   // hairline: it has to read as a gap at a glance, so it is exempt from nothing.
   --app-avatar-ring: 2px;

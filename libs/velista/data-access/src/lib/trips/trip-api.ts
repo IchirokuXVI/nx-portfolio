@@ -4,6 +4,7 @@ import {
   tripPathKind,
   type Page,
   type TripKind,
+  type TripLine,
   type TripPage,
   type TripRow,
 } from '@portfolio/velista/models';
@@ -11,7 +12,7 @@ import { firstValueFrom } from 'rxjs';
 import { ApiUrl } from '../api-url';
 import { operation } from '../auth/http-context';
 import { toPage } from '../mapping/mappers';
-import { toTripPage, toTripRow } from './trip-mappers';
+import { toTripLine, toTripPage, toTripRow } from './trip-mappers';
 import type { TripServiceI } from './trip-service';
 
 /**
@@ -56,6 +57,24 @@ export class TripApi implements TripServiceI {
     );
 
     return toPage(body, toTripRow);
+  }
+
+  async getTripLine(
+    listId: string,
+    kind: TripKind,
+    tripId: string,
+    lineId: string
+  ): Promise<TripLine | null> {
+    const body = await firstValueFrom(
+      this._http.get<unknown>(
+        this._urls.gateway(
+          `/v1/lists/${listId}/trips/${tripPathKind(kind)}/${encodeURIComponent(tripId)}/lines/${encodeURIComponent(lineId)}`
+        ),
+        { context: operation('lists.tripLine') }
+      )
+    );
+
+    return toTripLine(body);
   }
 }
 

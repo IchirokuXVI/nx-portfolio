@@ -155,6 +155,7 @@ export * from './lib/startup-probe';
 export * from './lib/testing/store-doubles';
 export * from './lib/trips/trip-api';
 export * from './lib/trips/trip-mappers';
+export * from './lib/trips/trip-memory';
 export * from './lib/trips/trip-service';
 export * from './lib/trips/trip-store';
 export * from './lib/zones/static-group-data';
