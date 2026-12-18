@@ -379,6 +379,8 @@ describe('toLine', () => {
       itemSetHash: null,
       approvedByUserId: null,
       createdAt: '2026-01-01T00:00:00.000Z',
+      // When the line last joined its list, required since backend plan 0296.
+      joinedAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     };
     expect(validateSchema(LIST_SCHEMA_IDS.lineView, wire).valid).toBe(true);
