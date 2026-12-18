@@ -1,4 +1,12 @@
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import {
+  HttpBackend,
+  HttpErrorResponse,
+  HttpResponse,
+  provideHttpClient,
+  withInterceptors,
+  type HttpEvent,
+  type HttpRequest,
+} from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -10,10 +18,117 @@ import { APP_API_CONFIG, APP_VERSION } from '@portfolio/velista/models';
 import {
   AppUpdates,
   provideFakeBrowserFacade,
+  provideVelistaTesting,
 } from '@portfolio/velista/platform';
+import { from, type Observable } from 'rxjs';
+import { ApiUrl } from '../api-url';
+import { TokenStore } from '../auth/token-store';
 import { VELISTA_DATA_ACCESS_PROVIDERS } from '../data-access-providers';
+import { GatewayError } from '../errors';
 import { gatewayInterceptor } from '../gateway-interceptor';
+import { ListMemory } from '../lists/list-memory';
+import { MembershipMemory } from '../memberships/membership-memory';
+import { ZoneMemory } from '../zones/zone-memory';
 import { addLineOptionsRequest, LineApi } from './line-api';
+import { LineMemory } from './line-memory';
+import { describeLineOrderContract } from './line-service.shared-spec';
+
+/**
+ * The line routes the order contract uses, answered by `LineMemory` and written to the
+ * wire as the gateway writes them: dates as ISO strings, a refusal as a problem body.
+ * So the API class is held to the contract through its real URLs, bodies and mapper,
+ * `toLine` reading `joinedAt` included (velista `0223`, test 11).
+ */
+class LineGatewayStandIn implements HttpBackend {
+  constructor(private readonly _memory: () => LineMemory) {}
+
+  handle(request: HttpRequest<unknown>): Observable<HttpEvent<unknown>> {
+    return from(this._answer(request));
+  }
+
+  private async _answer(
+    request: HttpRequest<unknown>
+  ): Promise<HttpEvent<unknown>> {
+    const memory = this._memory();
+    const path = new URL(request.url).pathname;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const body = (request.body ?? {}) as any;
+    const onList = /^\/v1\/lists\/([^/]+)\/lines$/.exec(path);
+    const onLine = /^\/v1\/lines\/([^/]+)(?:\/(quantity|settle))?$/.exec(path);
+
+    try {
+      let answer: unknown;
+      if (onList !== null && request.method === 'GET') {
+        const limit = request.params.get('limit');
+        answer = await memory.listLines(onList[1], {
+          order: (request.params.get('order') ?? undefined) as never,
+          ...(limit === null ? {} : { limit: Number(limit) }),
+        });
+      } else if (onList !== null && request.method === 'POST') {
+        answer = await memory.addLineResult(
+          onList[1],
+          body.content,
+          body.quantity,
+          body.itemIds,
+          body.named,
+          {
+            askIfAmbiguous: body.askIfAmbiguous,
+            intoLineId: body.intoLineId,
+            newLine: body.newLine,
+          },
+          body.unit
+        );
+      } else if (onLine !== null && onLine[2] === undefined) {
+        const result = await memory.updateLine(onLine[1], body);
+        answer = { ...result.line, absorbedLineId: result.absorbedLineId };
+      } else if (onLine !== null && onLine[2] === 'quantity') {
+        answer = await memory.addQuantity(onLine[1], body.delta, body.unit);
+      } else if (onLine !== null && onLine[2] === 'settle') {
+        answer = await memory.settle(onLine[1], body.outcome, body);
+      } else {
+        throw new HttpErrorResponse({ status: 404, url: request.url });
+      }
+      return new HttpResponse({
+        status: request.method === 'POST' ? 201 : 200,
+        // Through JSON, as the wire carries it: every `Date` becomes an ISO string.
+        body: JSON.parse(JSON.stringify(answer)),
+        url: request.url,
+      });
+    } catch (error) {
+      if (error instanceof GatewayError) {
+        throw new HttpErrorResponse({
+          status: error.status,
+          error: { code: error.code, correlationId: 'stand-in' },
+          url: request.url,
+        });
+      }
+      throw error;
+    }
+  }
+}
+
+describeLineOrderContract('LineApi', async () => {
+  TestBed.resetTestingModule();
+  await TestBed.configureTestingModule({
+    providers: [
+      provideVelistaTesting({ basePath: '/velista' }),
+      provideHttpClient(),
+      {
+        provide: HttpBackend,
+        useValue: new LineGatewayStandIn(() => TestBed.inject(LineMemory)),
+      },
+      ApiUrl,
+      TokenStore,
+      ZoneMemory,
+      MembershipMemory,
+      ListMemory,
+      LineMemory,
+      LineApi,
+    ],
+  }).compileComponents();
+
+  return { service: TestBed.inject(LineApi), listId: 'list-weekly' };
+});
 
 /**
  * What a typed add says about a name the list holds, as the request carries it

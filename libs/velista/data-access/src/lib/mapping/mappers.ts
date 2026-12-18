@@ -422,6 +422,10 @@ export function toLine(raw: unknown): Line | null {
     productGroupId: nullableStr(raw['productGroupId']),
     groupItemIds: mapArray(raw['groupItemIds'], str),
     position: numOr(raw['position'], 0),
+    // The list order (backend `0296`, velista `0223`). A server that predates it, or
+    // a value nobody can read, gives the epoch: the line is kept and drawn last, and
+    // dropping it would lose a line over an order.
+    joinedAt: date(raw['joinedAt']) ?? new Date(0),
     approvalStatus: oneOf(
       raw['approvalStatus'],
       LINE_APPROVAL_STATUSES,

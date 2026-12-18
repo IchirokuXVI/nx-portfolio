@@ -1020,7 +1020,7 @@
     "view": {
       "order": {
         "legend": "Orden",
-        "list": "Orden de la lista",
+        "list": "Más recientes primero",
         "alpha": "De la A a la Z"
       },
       "view": "Ver",

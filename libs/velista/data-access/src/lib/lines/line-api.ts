@@ -95,7 +95,8 @@ export class LineApi implements LineServiceI {
       // Validated to [1, 100], and out of range is a 400 rather than a clamp.
       params = params.set('limit', clampLimit(options.limit));
     }
-    params = params.set('order', options?.order ?? 'position');
+    // The list order since backend `0296`: newest join first (velista `0223`).
+    params = params.set('order', options?.order ?? 'joined');
 
     const body = await firstValueFrom(
       this._http.get<unknown>(`${this._list(listId)}/lines`, {

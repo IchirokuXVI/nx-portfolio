@@ -336,7 +336,28 @@ describe('toLine', () => {
   };
 
   it('maps a well formed line', () => {
-    expect(toLine(valid)).toEqual(valid);
+    expect(toLine({ ...valid, joinedAt: '2026-12-18T09:30:00.000Z' })).toEqual({
+      ...valid,
+      joinedAt: new Date('2026-12-18T09:30:00.000Z'),
+    });
+  });
+
+  /** The list order (velista `0223`, test 1; backend `0296`). */
+  describe('joinedAt (velista 0223)', () => {
+    it('reads the time the line last joined its list', () => {
+      expect(
+        toLine({ ...valid, joinedAt: '2026-12-18T09:30:00.123Z' })?.joinedAt
+      ).toEqual(new Date('2026-12-18T09:30:00.123Z'));
+    });
+
+    it('reads a missing or unreadable time as the epoch, and keeps the line', () => {
+      // A server before backend `0296` sends none: its lines are drawn last.
+      expect(toLine(valid)).toEqual({ ...valid, joinedAt: new Date(0) });
+      expect(toLine({ ...valid, joinedAt: 'yesterday' })?.joinedAt).toEqual(
+        new Date(0)
+      );
+      expect(toLine({ ...valid, joinedAt: 17 })?.joinedAt).toEqual(new Date(0));
+    });
   });
 
   describe('the unit (velista 0182, criterion 1)', () => {

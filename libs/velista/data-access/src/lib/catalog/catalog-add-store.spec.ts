@@ -76,6 +76,11 @@ function line(id: string, listId: string, overrides: Partial<Line> = {}): Line {
     favoriteItemId: null,
     preferredSupermarketId: null,
     position: 1,
+    // One minute older per position, so a spec that orders by position reads
+    // the same in the list order (velista `0223`).
+    joinedAt: new Date(
+      Date.UTC(2026, 0, 1) - (overrides.position ?? 1) * 60_000
+    ),
     approvalStatus: 'APPROVED',
     boughtCount: 0,
     lastSettlementOutcome: null,

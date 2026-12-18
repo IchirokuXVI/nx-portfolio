@@ -412,8 +412,16 @@ export interface PageRequest {
 export const MY_ZONE_ORDERS = ['name', 'joined', 'recent'] as const;
 export type MyZoneOrder = (typeof MY_ZONE_ORDERS)[number];
 
-/** Orders `GET /v1/lists/:id/lines` accepts. */
-export const LINE_ORDERS = ['position', 'created', 'updated'] as const;
+/**
+ * Orders `GET /v1/lists/:id/lines` accepts. `joined` is the list's order since backend
+ * `0296` and the one velista reads in; `position` stays for older bundles.
+ */
+export const LINE_ORDERS = [
+  'joined',
+  'position',
+  'created',
+  'updated',
+] as const;
 export type LineOrder = (typeof LINE_ORDERS)[number];
 
 /** Orders the list endpoints accept. */

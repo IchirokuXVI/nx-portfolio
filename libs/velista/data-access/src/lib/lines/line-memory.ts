@@ -3,8 +3,12 @@ import {
   ADD_CHOICE_MAX,
   addAmount,
   ALSO_ON_MAX_LISTS,
+  compareLineOrder,
   defaultPaidFor,
   foldName,
+  inLineOrder,
+  joinedNow,
+  joinsList,
   LINE_ITEM_SET_MAX,
   LINE_QUANTITY_MAX,
   LINE_QUANTITY_MIN,
@@ -107,7 +111,7 @@ export class LineMemory implements LineServiceI {
     // section 4.3), so this is the only gate on the read path.
     this._require(listId, 'READ');
 
-    const ordered = order(this._lines(listId), options?.order ?? 'position');
+    const ordered = order(this._lines(listId), options?.order ?? 'joined');
     const limit = options?.limit ?? 100;
     const start =
       options?.cursor === undefined ? 0 : Number(options.cursor) || 0;
@@ -141,7 +145,7 @@ export class LineMemory implements LineServiceI {
    *   another unit only refuses the add with `line_unit_differs`. For typed words,
    *   the free text line of the name, then (unless the person asked for a new line)
    *   the lines that hold a product under that name, in any unit. Never a turned
-   *   down line, in list position order.
+   *   down line, first on the list first (backend `0296`, target 7).
    * - `intoLineId` must name one of them, or the answer is `not_found`.
    * - None makes a line, at one step of its unit when no amount is given.
    * - One, or the chosen one: a line with an amount answers `alreadyOnList` and
@@ -258,6 +262,10 @@ export class LineMemory implements LineServiceI {
     const raised: Line = {
       ...only,
       quantity: raiseOf(only),
+      // An add asks for the line, so a raise from 0 joins it (backend `0296`).
+      ...(joinsList(only.quantity, raiseOf(only))
+        ? { joinedAt: joinedNow(this._lines(listId)) }
+        : {}),
       version: only.version + 1,
     };
     this._write(
@@ -277,7 +285,7 @@ export class LineMemory implements LineServiceI {
   }
 
   /**
-   * The lines a product add meets in its own unit, in list position order (backend
+   * The lines a product add meets in its own unit, first on the list first (backend
    * `0260`, the matches of an add): its identity lines, by the backend's
    * `lineIdentities` ({@link lineIdentities} below), and every line that holds every
    * product of the add. A free text line of the same name is no match, and neither
@@ -305,7 +313,7 @@ export class LineMemory implements LineServiceI {
           (lineIdentities(held).some((key) => own.includes(key)) ||
             itemIds.every((id) => held.itemIds.includes(id)))
       )
-      .sort((a, b) => a.position - b.position);
+      .sort(compareLineOrder);
     const inUnit = met.filter((held) => (held.unit ?? 'UNIT') === unit);
     if (inUnit.length === 0 && met.length > 0) {
       const other = met[0];
@@ -330,7 +338,7 @@ export class LineMemory implements LineServiceI {
   }
 
   /**
-   * The lines a typed add meets, in list position order (backend `0260`): the free
+   * The lines a typed add meets, first on the list first (backend `0260`): the free
    * text line of the name, then the lines that hold a product under that name, in
    * any unit. `newLine` leaves out the product lines only, so a new line asked for
    * beside a free text line of that name still lands on it (backend `0228`, 1.2).
@@ -351,7 +359,7 @@ export class LineMemory implements LineServiceI {
           foldName(held.content) === typed &&
           (!holdsProduct(held) || options?.newLine !== true)
       )
-      .sort((a, b) => a.position - b.position);
+      .sort(compareLineOrder);
   }
 
   async addLine(
@@ -394,9 +402,11 @@ export class LineMemory implements LineServiceI {
       groupItemIds: [],
       favoriteItemId: null,
       preferredSupermarketId: null,
-      // One past the highest, never `length`. Deletes leave gaps and a list whose
-      // positions collide is the bug rule L4 is about.
+      // One past the highest, as the server still writes it for older bundles
+      // (backend `0296`, target 9). Nothing here reads it for order.
       position: existing.reduce((top, l) => Math.max(top, l.position), 0) + 1,
+      // Joined now, and drawn first (backend `0296`, target 2).
+      joinedAt: joinedNow(existing),
       approvalStatus: decides || auto ? 'APPROVED' : 'PENDING',
       boughtCount: 0,
       lastSettlementOutcome: null,
@@ -528,11 +538,19 @@ export class LineMemory implements LineServiceI {
       return this._merge(line, other, changes);
     }
 
+    const joinedAt = joinedNow(this._lines(line.listId));
     const updated = this._patch(lineId, (current) => ({
       ...current,
       content: changes.content ?? current.content,
       named: namedAfter(current, changes),
       quantity: changes.quantity ?? current.quantity,
+      // An amount set asks for the line: from 0 or less to above 0 it joins the
+      // list again (backend `0296`, target 3).
+      joinedAt:
+        changes.quantity !== undefined &&
+        joinsList(current.quantity, changes.quantity)
+          ? joinedAt
+          : current.joinedAt,
       // A unit comes with the quantity it starts from (backend `0246`, 3.2).
       unit:
         changes.quantity !== undefined && changes.unit !== undefined
@@ -593,13 +611,16 @@ export class LineMemory implements LineServiceI {
         candidate.approvalStatus !== 'REJECTED' &&
         fold(candidate.content) === fold(content)
     );
-    return [...others].sort(earlierFirst)[0] ?? null;
+    return [...others].sort(compareLineOrder)[0] ?? null;
   }
 
   /**
-   * The confirmed merge: the earlier line survives with its own spelling, the summed
-   * quantity and both lines' products (backend plan 0112, section 3). The approval and
-   * product bound refusals are the server's and are not repeated here.
+   * The confirmed merge: the line first on the list survives with its own spelling, the
+   * summed quantity and both lines' products (backend plan 0112, section 3). The
+   * approval and product bound refusals are the server's and are not repeated here.
+   *
+   * It keeps the newest `joinedAt` among the two lines that were above 0, or its own
+   * when neither was (backend `0296`, target 5): a merge is not a join.
    */
   private _merge(
     line: Line,
@@ -618,10 +639,19 @@ export class LineMemory implements LineServiceI {
       quantity: changes.quantity ?? line.quantity,
     };
     const [survivor, absorbed] =
-      earlierFirst(renamed, other) < 0 ? [renamed, other] : [other, renamed];
+      compareLineOrder(renamed, other) < 0
+        ? [renamed, other]
+        : [other, renamed];
+    const visible = [line, other].filter((held) => held.quantity > 0);
 
     const merged: Line = {
       ...survivor,
+      joinedAt:
+        visible.length === 0
+          ? survivor.joinedAt
+          : new Date(
+              Math.max(...visible.map((held) => held.joinedAt.getTime()))
+            ),
       quantity: Math.min(
         LINE_QUANTITY_MAX,
         survivor.quantity + absorbed.quantity
@@ -679,9 +709,15 @@ export class LineMemory implements LineServiceI {
     }
 
     this._maybeFail();
+    const joinedAt = joinedNow(this._lines(line.listId));
     return this._patch(lineId, (current) => ({
       ...current,
       quantity: current.quantity + delta,
+      // A step asks for the line: from 0 or less to above 0 it joins the list again
+      // (backend `0296`, target 3).
+      joinedAt: joinsList(current.quantity, current.quantity + delta)
+        ? joinedAt
+        : current.joinedAt,
       version: current.version + 1,
     }));
   }
@@ -947,7 +983,7 @@ export class LineMemory implements LineServiceI {
           autoApproveLines: list.autoApproveLines,
           permissions: list.myPermissions,
         });
-        for (const line of order(this._lines(list.id), 'position')) {
+        for (const line of order(this._lines(list.id), 'joined')) {
           if (
             line.itemIds.includes(itemId) &&
             line.approvalStatus !== 'REJECTED'
@@ -1168,7 +1204,12 @@ export class LineMemory implements LineServiceI {
 }
 
 function order(lines: readonly Line[], by: LineOrder): readonly Line[] {
+  if (by === 'joined') {
+    // The list order (backend `0296`): newest join first, rejected lines last.
+    return inLineOrder(lines);
+  }
   if (by === 'position') {
+    // What an older bundle asks for by name, and the order it still means.
     return [...lines].sort((a, b) => a.position - b.position);
   }
 
@@ -1241,11 +1282,6 @@ function statusFor(code: GatewayError['code']): number {
     default:
       return 500;
   }
-}
-
-/** Which of two lines of one list comes first: by position, then by id. */
-function earlierFirst(a: Line, b: Line): number {
-  return a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 function memoryFailure(

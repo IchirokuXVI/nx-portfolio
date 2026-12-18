@@ -200,8 +200,15 @@ were taken when this plan was written, and the owner can reverse each one.
 
 ## 3. Questions for the owner
 
+Answered by the owner on 2026-12-18:
+
 1. The filter sheet still says "List order" / "Orden de la lista". Rename it to "Newest first"
    / "Más recientes primero"? It says what the order now is. The cost is two translation values
    and no key change.
+
+   Yes. Rename it to "Newest first" / "Más recientes primero".
+
 2. During a search, a line raised from 0 stays where it was in the results and goes to the top
    of To buy only when the field empties (D1). Is that right?
+
+   Yes. A line raised during a search goes to the top only once the field is cleared.

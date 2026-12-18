@@ -10,7 +10,10 @@ import {
   addAmount,
   addMayMeetLine,
   addMayMeetProduct,
+  compareLineOrder,
   defaultQuantity,
+  joinedNow,
+  joinsList,
   legacyLineUnit,
   LINE_QUANTITY_MIN,
   LINE_UNIT_FALLBACK,
@@ -400,7 +403,11 @@ export class LineStore {
     };
   }
 
-  /** One list's lines, in `position` order with rejected ones last. */
+  /**
+   * One list's lines, as the store holds them. Each one the store places itself goes
+   * where the list order puts it (`compareLineOrder`, velista `0223`); the page sorts
+   * by the same rule.
+   */
   linesIn(listId: string): readonly Line[] {
     return this._shownLines(this._byList().get(listId) ?? []);
   }
@@ -442,8 +449,9 @@ export class LineStore {
   /**
    * Whether every page has arrived.
    *
-   * The list order is the server's `position`, read page by page, so a list the client
-   * has not finished reading may still be missing lines at its end (section 4.5).
+   * The list is read newest join first, page by page (velista `0223`), so a list the
+   * client has not finished reading may still be missing its oldest lines, at its end
+   * (section 4.5).
    */
   isComplete(listId: string): boolean {
     return (this._cursor().get(listId) ?? null) === null;
@@ -526,12 +534,12 @@ export class LineStore {
     try {
       const page = await this._lines.listLines(listId, {
         limit: LINES_PAGE_SIZE,
-        order: 'position',
+        order: 'joined',
       });
 
       // Taken before the first page replaces the array. That replacement drops every
       // local line past the first page, and the later pages are merged against this
-      // snapshot, or a line past position 100 patched mid read would draw its old row.
+      // snapshot, or a line past the hundredth patched mid read would draw its old row.
       const local = this._localLines(listId);
       this._setLines(listId, this._mergeRead(local, page.items));
       this._recordReadCounts(local, page.items);
@@ -560,7 +568,7 @@ export class LineStore {
     try {
       const page = await this._lines.listLines(listId, {
         limit: LINES_PAGE_SIZE,
-        order: 'position',
+        order: 'joined',
       });
 
       const local = this._localLines(listId);
@@ -608,8 +616,15 @@ export class LineStore {
    * The answer says whether the add raised a line the list already held. A raised
    * line is patched **in its own place**, and the optimistic row, if one was drawn,
    * simply goes. Treating the answer as the new row moved the raised line into the
-   * optimistic row's slot at the end, so the line somebody had just added to left
-   * the place they knew it by.
+   * optimistic row's slot, so the line somebody had just added to left the place they
+   * knew it by. A line the add raised from 0 joins the list again, and the answer's
+   * `joinedAt` draws it first (velista `0223`, target 5).
+   *
+   * ## A new line is drawn first (velista `0223`)
+   *
+   * The placeholder joins now: `joinedNow` gives it the later of this phone's clock
+   * and one millisecond past the newest line held, so a clock that is behind the
+   * server's still draws it first. The server's answer replaces the time.
    *
    * No optimistic row is drawn when that is likely ({@link drawsBeforeAnswer}): a row
    * that appears and then vanishes is worse than a row that appears a beat late, and
@@ -672,7 +687,9 @@ export class LineStore {
       groupItemIds: [],
       favoriteItemId: null,
       preferredSupermarketId: null,
+      // Still sent by the server for older bundles; nothing here orders by it.
       position: this._nextPosition(listId),
+      joinedAt: joinedNow(this._byList().get(listId) ?? []),
       approvalStatus:
         approval.canDecide || approval.autoApproveLines
           ? 'APPROVED'
@@ -728,8 +745,8 @@ export class LineStore {
       return added(answer);
     }
 
-    // The server's row replaces the local one in place, keeping its position in the
-    // rendered order, so nothing jumps at the moment the response lands.
+    // The server's row replaces the local one in place, so nothing jumps at the
+    // moment the response lands: both are the newest line on the list.
     this._mine.add(answer.line.id);
     this._settleAdd(listId, clientKey, answer.line);
     return added(answer);
@@ -744,7 +761,7 @@ export class LineStore {
    * product a loaded line already holds at any amount, met above zero or raised from
    * a kept zero, hidden or not (velista `0185`, decision I; velista `0192`); and
    * no for a line the person chose. The page reads it too, to know whether the list
-   * follows a new row to its end or waits for the answer to say where the add went.
+   * follows a new row to the top or waits for the answer to say where the add went.
    */
   drawsBeforeAnswer(
     listId: string,
@@ -887,7 +904,17 @@ export class LineStore {
 
     const listId = before.listId;
     const fields = claimedBy(sent);
-    const apply = (line: Line) => applyLineChanges(line, sent);
+    // An amount set asks for the line: from 0 or less to above 0 it joins the list
+    // and is drawn first at once (velista `0223`, target 5). The time is taken once,
+    // so the overlay applies the same one to every echo.
+    const joinedAt =
+      sent.quantity !== undefined && joinsList(before.quantity, sent.quantity)
+        ? joinedNow(this._byList().get(listId) ?? [])
+        : null;
+    const apply = (line: Line) => {
+      const changed = applyLineChanges(line, sent);
+      return joinedAt === null ? changed : { ...changed, joinedAt };
+    };
     const overlay: Overlay<unknown> = {
       key: overlayKey(lineId, fields.join('+')),
       apply: (current) => apply(current as Line) as unknown,
@@ -1139,14 +1166,20 @@ export class LineStore {
         }
       : () => this._lines.addQuantity(lineId, delta, before.unit);
 
+    // A step asks for the line: from 0 or less to above 0 it joins the list and is
+    // drawn first at once (velista `0223`, target 5). Taken once, so the overlay puts
+    // the same time on every echo; the answer's replaces it.
+    const joinedAt = joinedNow(this._byList().get(before.listId) ?? []);
     const state = await this._write(
       lineId,
       before,
       ['quantity'],
-      (line) => ({
-        ...line,
-        quantity: Math.max(LINE_QUANTITY_MIN, line.quantity + delta),
-      }),
+      (line) => {
+        const quantity = Math.max(LINE_QUANTITY_MIN, line.quantity + delta);
+        return joinsList(line.quantity, quantity)
+          ? { ...line, quantity, joinedAt }
+          : { ...line, quantity };
+      },
       send,
       // Velista `0159`: a recovered connection no longer reloads the page (plan 0214).
       // The page stays and the stores read again, so this row's note stays too, but the
@@ -1719,7 +1752,7 @@ export class LineStore {
         const page = await this._lines.listLines(listId, {
           cursor,
           limit: LINES_PAGE_SIZE,
-          order: 'position',
+          order: 'joined',
         });
 
         // A line this store already holds past the first page is not appended again:
@@ -1825,6 +1858,8 @@ export class LineStore {
       }
 
       case 'line.reordered': {
+        // Only an older bundle reorders, and only `position` moves, which nothing here
+        // orders by since velista `0223`. Kept so the stored field stays the server's.
         // Rewritten wholesale and **never animated**, because animating somebody
         // else's reorder while a thumb is over the list moves the target under the
         // thumb (section 3.5). The store simply states the new order and the page
@@ -1918,6 +1953,9 @@ export class LineStore {
       // Claimed with the words: one edit of the name writes both (velista `0144`).
       named: claims('content') ? local.named : incoming.named,
       quantity: claims('quantity') ? local.quantity : incoming.quantity,
+      // Claimed with the quantity: a raise from 0 predicts it (velista `0223`), and an
+      // echo of the old amount must not put the row back where it was.
+      joinedAt: claims('quantity') ? local.joinedAt : incoming.joinedAt,
       approvalStatus: claims('approvalStatus')
         ? local.approvalStatus
         : incoming.approvalStatus,
@@ -2107,9 +2145,13 @@ export class LineStore {
     return null;
   }
 
+  /**
+   * Put a line where the list order puts it (velista `0223`): a new line, which is the
+   * newest, at the top, and a line read late among the others by its `joinedAt`.
+   */
   private _insert(listId: string, line: Line): void {
     this._byList.update((current) =>
-      new Map(current).set(listId, [...(current.get(listId) ?? []), line])
+      new Map(current).set(listId, placed(current.get(listId) ?? [], line))
     );
   }
 
@@ -2157,7 +2199,8 @@ export class LineStore {
    * Patched in place when it is held, so it keeps its slot. An echo that got here
    * first has already done the same, and the answer is then only as new as it, which
    * {@link _reconcile} decides by version. A line this device does not hold is put
-   * where the list's order puts it, not at the end: it was already on the list.
+   * where the list's order puts it: first when the add raised it from 0 and it joined
+   * again, among the others by its `joinedAt` otherwise (velista `0223`).
    */
   private _settleRaise(listId: string, line: Line): void {
     if (!this._byList().has(listId)) {
@@ -2169,21 +2212,13 @@ export class LineStore {
       this._patch(listId, line.id, (current) => this._reconcile(current, line));
       return;
     }
-    this._byList.update((current) => {
-      const lines = current.get(listId) ?? [];
-      const at = lines.findIndex((held) => held.position > line.position);
-      const next =
-        at === -1
-          ? [...lines, line]
-          : [...lines.slice(0, at), line, ...lines.slice(at)];
-      return new Map(current).set(listId, next);
-    });
+    this._insert(listId, line);
   }
 
   /**
    * A line an add made, with no placeholder drawn for it. The echo may have drawn it
-   * already, and is then refreshed in place; otherwise it goes at the end, where a new
-   * line is.
+   * already, and is then refreshed in place; otherwise it goes at the top, where a new
+   * line is (velista `0223`).
    */
   private _settleNew(listId: string, line: Line): void {
     if (!this._byList().has(listId)) {
@@ -2462,4 +2497,12 @@ function without<T>(
     next.delete(key);
   }
   return next;
+}
+
+/** `lines` with `line` put before the first line the list order draws after it. */
+function placed(lines: readonly Line[], line: Line): readonly Line[] {
+  const at = lines.findIndex((held) => compareLineOrder(line, held) < 0);
+  return at === -1
+    ? [...lines, line]
+    : [...lines.slice(0, at), line, ...lines.slice(at)];
 }

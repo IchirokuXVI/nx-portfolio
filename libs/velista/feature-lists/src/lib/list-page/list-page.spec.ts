@@ -188,6 +188,11 @@ function line(id: string, overrides: Partial<Line> = {}): Line {
     itemIds: [],
     itemId: null,
     position: 1,
+    // One minute older per position, so a spec that orders by position reads
+    // the same in the list order (velista `0223`).
+    joinedAt: new Date(
+      Date.UTC(2026, 0, 1) - (overrides.position ?? 1) * 60_000
+    ),
     approvalStatus: 'APPROVED',
     status: 'PENDING',
     createdByUserId: ME,
@@ -2407,9 +2412,10 @@ describe('ListPage', () => {
         page.onComposerQuery('');
         fixture.detectChanges();
 
+        // A raise from 0 joins the list again, so it is drawn first (velista 0223).
         expect(page.drawnLines().map((row) => row.id)).toEqual([
-          'ln-1',
           'ln-2',
+          'ln-1',
         ]);
         expect(page.announcement()).toBe('');
       });
@@ -4847,6 +4853,63 @@ describe('ListPage: searching and viewing one category', () => {
 });
 
 /** Velista `0088`: the zone list grouped by trip. */
+describe('ListPage: a search keeps its rows still (velista 0223, test 10)', () => {
+  const LINES = [
+    line('apples', { content: 'Apples', position: 1 }),
+    line('avocado', { content: 'Avocado', position: 2 }),
+    line('almonds', { content: 'Almonds', position: 3 }),
+    line('milk', { content: 'Milk', position: 4 }),
+  ];
+  const ids = (fixture: ComponentFixture<ListPage>) =>
+    rows(fixture).map((row) => row.id);
+
+  /** Almonds joins the list again, as a step from 0 or an event would make it. */
+  function almondsJoins(lines: FakeLineStore): void {
+    lines.set(
+      lines
+        .linesIn(LIST_ID)
+        .map((held) =>
+          held.id === 'almonds'
+            ? { ...held, joinedAt: new Date(Date.UTC(2026, 0, 2)), version: 2 }
+            : held
+        )
+    );
+  }
+
+  it('takes the snapshot when the words change, keeps it while they stay, and drops it when the field empties', async () => {
+    const { fixture, lines, view } = await render({ lines: LINES });
+
+    expect(fixture.componentInstance.searchRanks()).toBeUndefined();
+
+    view.search('a');
+    fixture.detectChanges();
+    const taken = fixture.componentInstance.searchRanks();
+
+    expect(taken).toBeDefined();
+    expect(ids(fixture)).toEqual(['apples', 'avocado', 'almonds']);
+
+    almondsJoins(lines);
+    fixture.detectChanges();
+
+    // The result that joined keeps its place, and the snapshot is the same one.
+    expect(fixture.componentInstance.searchRanks()).toBe(taken);
+    expect(ids(fixture)).toEqual(['apples', 'avocado', 'almonds']);
+
+    view.search('');
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.searchRanks()).toBeUndefined();
+    expect(ids(fixture)).toEqual(['almonds', 'apples', 'avocado', 'milk']);
+
+    // New words take the order again.
+    view.search('a');
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.searchRanks()).not.toBe(taken);
+    expect(ids(fixture)).toEqual(['almonds', 'apples', 'avocado']);
+  });
+});
+
 describe('ListPage: the zone list grouped by trip', () => {
   function trip(id: string, overrides: Partial<Trip> = {}): Trip {
     return {

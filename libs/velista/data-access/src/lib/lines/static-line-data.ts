@@ -66,6 +66,9 @@ import { SEED_USER_ID } from '../zones/static-zone-data';
  * Most lines still carry none, which is honest: free text stays first class and is what
  * most lines are.
  */
+/** When the newest seeded line joined its list. Fixed, so a spec reads the same order. */
+const SEED_JOINED_AT = Date.UTC(2026, 0, 1);
+
 export const SEED_LINES: Readonly<Record<string, readonly Line[]>> = {
   'list-weekly': [
     // Wanted again, and the shop had none last time. The combined row of the mock,
@@ -223,6 +226,9 @@ function line(
     // also keeps one in grams or millilitres since 2026-11-17, drawn in its unit.
     unit: 'UNIT',
     position,
+    // The list order is the join time, newest first (velista `0223`). One minute
+    // older per position, so the fixture draws in the order it is written.
+    joinedAt: new Date(SEED_JOINED_AT - position * 60_000),
     // Free text, which is what most lines are and stays first class (section 6).
     itemIds: [],
     // Following no group, which is every line backend `0048` created and therefore

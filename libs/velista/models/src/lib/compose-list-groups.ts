@@ -61,6 +61,15 @@ export interface ListGroupsInput<T extends ListViewLine> {
    * page takes it out of this set. Absent reads as empty.
    */
   readonly clearingIds?: ReadonlySet<string>;
+  /**
+   * The list order as it stood when the words in the field last changed: each line's
+   * rank by id (velista `0223`, target 6, decision D1). The page takes it, never a
+   * store, so a stale one cannot order the next search. Read only during a search in
+   * the list order: the results keep these ranks, so a row somebody raises from 0, or
+   * one an event moves, stays where it is. A line the ranks do not name is placed by
+   * the list order. Absent orders the results by the list order.
+   */
+  readonly searchRanks?: ReadonlyMap<string, number>;
 }
 
 /** One trip row joined to the line it is about. */
@@ -137,7 +146,11 @@ export function composeListGroups<T extends ListViewLine>(
 
   if (foldForSearch(context.query) !== '') {
     const flat = composeListView(input.lines, state, context);
-    return { kind: 'flat', lines: flat.lines, category: flat.category };
+    const lines =
+      state.order === 'list' && input.searchRanks !== undefined
+        ? keepSearchRanks(flat.lines, input.searchRanks)
+        : flat.lines;
+    return { kind: 'flat', lines, category: flat.category };
   }
 
   const unsearched: ListViewContext = { ...context, query: '' };
@@ -284,4 +297,49 @@ function dueLinesOf<T extends ListViewLine>(
   // The view decides membership only. The order stays the server's, most due first.
   const kept = new Set(narrow(offered).map((line) => line.id));
   return offered.filter((line) => kept.has(line.id));
+}
+
+/**
+ * The results of a search in the order they had when the words last changed (velista
+ * `0223`, target 6).
+ *
+ * `lines` are in today's list order. A line `ranks` names takes its rank. A line it
+ * does not name, one that joined the list since, goes where today's list order puts
+ * it: before the first ranked line that today's order draws after it. A line that
+ * stops matching and matches again is named, so it comes back at its rank.
+ */
+export function keepSearchRanks<T extends ListViewLine>(
+  lines: readonly T[],
+  ranks: ReadonlyMap<string, number>
+): readonly T[] {
+  const now = new Map(lines.map((line, index) => [line.id, index]));
+  const ranked = lines
+    .filter((line) => ranks.has(line.id))
+    .sort((a, b) => (ranks.get(a.id) as number) - (ranks.get(b.id) as number));
+  const fresh = lines.filter((line) => !ranks.has(line.id));
+  if (fresh.length === 0) {
+    return ranked;
+  }
+
+  const placed: T[] = [];
+  let next = 0;
+  for (const line of ranked) {
+    const at = now.get(line.id) as number;
+    while (next < fresh.length && (now.get(fresh[next].id) as number) < at) {
+      placed.push(fresh[next]);
+      next += 1;
+    }
+    placed.push(line);
+  }
+  return [...placed, ...fresh.slice(next)];
+}
+
+/**
+ * The ranks {@link keepSearchRanks} keeps: each line's place in the list order now, by
+ * id. The page takes them when the words in the field change.
+ */
+export function searchRanksOf(
+  lines: readonly ListViewLine[]
+): ReadonlyMap<string, number> {
+  return new Map(lines.map((line, index) => [line.id, index]));
 }
