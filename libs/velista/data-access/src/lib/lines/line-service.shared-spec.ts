@@ -147,3 +147,102 @@ export function describeLineOrderContract(
     });
   });
 }
+
+/**
+ * What both line implementations must do about a taken name (backend `0293`, velista
+ * `0221`): a rename with `allowSameName` keeps both lines, and two lines merge by id
+ * into the one above on the list, whichever of the two the call names.
+ */
+/**
+ * The code a refused call carries: on the error itself from the memory fake, and in
+ * the problem body from the API class, which no interceptor maps in these specs.
+ */
+async function refusalOf(call: Promise<unknown>): Promise<unknown> {
+  try {
+    await call;
+    return null;
+  } catch (error) {
+    const record = error as { code?: unknown; error?: { code?: unknown } };
+    return record.code ?? record.error?.code ?? null;
+  }
+}
+
+export function describeLineSameNameContract(
+  name: string,
+  make: () => LineOrderContract | Promise<LineOrderContract>
+): void {
+  describe(`${name}: the same name contract (velista 0221)`, () => {
+    let service: LineServiceI;
+    let listId: string;
+
+    beforeEach(async () => {
+      const harness = await make();
+      service = harness.service;
+      listId = harness.listId;
+    });
+
+    async function held(): Promise<readonly Line[]> {
+      return (await service.listLines(listId, { limit: 100 })).items;
+    }
+
+    it('saves a taken name with allowSameName, and both lines stay', async () => {
+      const first = await service.addLine(listId, 'Contract saffron', 2);
+      const second = await service.addLine(listId, 'Contract cumin', 1);
+
+      const result = await service.updateLine(second.id, {
+        content: 'Contract saffron',
+        allowSameName: true,
+      });
+
+      expect(result.absorbedLineId).toBeNull();
+      expect(result.line.id).toBe(second.id);
+      expect(result.line.content).toBe('Contract saffron');
+      const lines = await held();
+      expect(lines.some((line) => line.id === first.id)).toBe(true);
+      expect(lines.some((line) => line.id === second.id)).toBe(true);
+    });
+
+    it('still refuses a taken name without the flag', async () => {
+      await service.addLine(listId, 'Contract saffron', 2);
+      const second = await service.addLine(listId, 'Contract cumin', 1);
+
+      expect(
+        await refusalOf(
+          service.updateLine(second.id, { content: 'Contract saffron' })
+        )
+      ).toBe('line_merge_required');
+    });
+
+    it('merges two lines by id into the line above, from either of the two', async () => {
+      // The names are not compared by a merge by id.
+      const older = await service.addLine(listId, 'Contract saffron', 2);
+      const newer = await service.addLine(listId, 'Contract cumin', 3);
+
+      const result = await service.mergeLines(older.id, newer.id);
+
+      // The newer line is drawn above, and it survives with the sum.
+      expect(result.line.id).toBe(newer.id);
+      expect(result.absorbedLineId).toBe(older.id);
+      expect(result.line.quantity).toBe(5);
+      const lines = await held();
+      expect(lines.some((line) => line.id === older.id)).toBe(false);
+    });
+
+    it('refuses two lines that count in different units', async () => {
+      const pieces = await service.addLine(listId, 'Contract saffron', 2);
+      const grams = await service.addLine(
+        listId,
+        'Contract cumin',
+        250,
+        [],
+        undefined,
+        undefined,
+        'GRAM'
+      );
+
+      expect(await refusalOf(service.mergeLines(pieces.id, grams.id))).toBe(
+        'line_unit_differs'
+      );
+    });
+  });
+}

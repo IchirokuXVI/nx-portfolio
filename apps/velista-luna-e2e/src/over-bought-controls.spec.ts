@@ -28,7 +28,7 @@ import {
 
 /**
  * The question about the extra already bought on the other controls that raise a
- * line (velista `0208` stages 2 to 4, backend `0276`): the line sheet's Save, the
+ * line (velista `0208` stages 2 to 4, backend `0276`): the line sheet's stepper, the
  * line page's stepper, a catalog card, a row of the product page's table, the
  * zone list's "Add or find", and the basket's "Lists and amounts" and "Add or
  * find", each through the shared `ExtraAskHost`.
@@ -47,7 +47,6 @@ function question(page: Page): Locator {
 
 const isQuantity = (pathname: string) =>
   pathname === `/v1/lines/${LINE_BREAD_ID}/quantity`;
-const isLine = (pathname: string) => pathname === `/v1/lines/${LINE_BREAD_ID}`;
 const isCount = (pathname: string) =>
   pathname === `/v1/lines/${LINE_BREAD_ID}/extra`;
 
@@ -148,7 +147,7 @@ test.describe('every control that raises a line asks about the extra (velista 02
     ).toBe(0);
   });
 
-  test("the line sheet's Save asks on its stepper, and Count the extra lowers the line", async ({
+  test("the line sheet's stepper asks on itself once its run is written, and Count the extra lowers the line", async ({
     page,
   }) => {
     await signIn(page, ALICE_EMAIL);
@@ -158,13 +157,14 @@ test.describe('every control that raises a line asks about the extra (velista 02
     const dialog = page.getByRole('dialog').first();
     const stepper = dialog.locator('.amount lib-quantity-stepper');
     await expect(stepper).toHaveAttribute('data-value', '0');
+    // Four presses in the beat are one raise of four, written when the beat ends:
+    // the sheet has no Save since velista 0221.
+    const saved = answerOf(page, 'POST', isQuantity);
     for (let press = 0; press < 4; press += 1) {
       await stepper.locator('.step.plus').click();
     }
-    const saved = answerOf(page, 'PATCH', isLine);
-    await dialog.getByRole('button', { name: 'Save' }).click();
     const answer = await saved;
-    expect(answer.status).toBe(200);
+    expect(answer.status).toBeLessThan(300);
     expect(answer.body['extra']).toEqual(
       expect.objectContaining({ above: 3, countable: 3 })
     );
@@ -188,7 +188,7 @@ test.describe('every control that raises a line asks about the extra (velista 02
     ).toBe(1);
   });
 
-  test('a sheet gone before a delayed Save answer asks nothing, and the line keeps the amount saved', async ({
+  test('a sheet gone before a delayed answer of its stepper asks nothing, and the line keeps the amount saved', async ({
     page,
   }) => {
     await signIn(page, ALICE_EMAIL);
@@ -203,17 +203,17 @@ test.describe('every control that raises a line asks about the extra (velista 02
     const dialog = page.getByRole('dialog').first();
     const stepper = dialog.locator('.amount lib-quantity-stepper');
     await expect(stepper).toHaveAttribute('data-value', '0');
+    const held = await holdNext(page, 'POST', isQuantity);
     for (let press = 0; press < 3; press += 1) {
       await stepper.locator('.step.plus').click();
     }
-    const held = await holdNext(page, 'PATCH', isLine);
-    await dialog.getByRole('button', { name: 'Save' }).click();
+    // The run is written when the beat ends.
     await held.sent;
 
-    // The person leaves the sheet while the Save is out.
+    // The person leaves the sheet while the write is out.
     await page.goBack();
     await expect(page.locator('lib-line-detail-sheet')).toHaveCount(0);
-    const landed = answerOf(page, 'PATCH', isLine);
+    const landed = answerOf(page, 'POST', isQuantity);
     held.release();
     expect((await landed).body['extra']).toEqual(
       expect.objectContaining({ countable: 3 })

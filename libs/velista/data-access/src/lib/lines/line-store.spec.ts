@@ -119,6 +119,8 @@ function service(seed: readonly Line[]) {
   let extraNext: AbsorbedExtra | null = null;
   /** What the next add answers it took in, on any outcome (velista `0208`). */
   let addExtraNext: AbsorbedExtra | null = null;
+  /** Every merge by id, in order (velista `0221`). */
+  const merges: { lineId: string; otherLineId: string }[] = [];
   /** Every count sent, in order (velista `0208`). */
   const counts: { amount: number; expect: number; unit: string }[] = [];
 
@@ -222,6 +224,15 @@ function service(seed: readonly Line[]) {
       absorbNext = null;
       return {
         line: await answer(line(lineId, { ...changes, version: 2 })),
+        absorbedLineId,
+      };
+    },
+    mergeLines: async (lineId, otherLineId) => {
+      merges.push({ lineId, otherLineId });
+      const absorbedLineId = absorbNext ?? otherLineId;
+      absorbNext = null;
+      return {
+        line: await answer(line(lineId, { quantity: 2, version: 2 })),
         absorbedLineId,
       };
     },
@@ -338,6 +349,7 @@ function service(seed: readonly Line[]) {
     updates,
     deltas,
     counts,
+    merges,
     /** The rest of a long list stays out until `releaseFollowUps`. */
     holdFollowUps: () => {
       followUps = new Promise<void>((resolve) => {
@@ -1784,6 +1796,128 @@ describe('LineStore', () => {
         'Milk',
         'Bread',
       ]);
+    });
+  });
+
+  describe('a merge by id and a taken name (velista 0221, backend 0293)', () => {
+    it('passes allowSameName through with the rename', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Milk' }),
+        line('b', { content: 'Bread', position: 2 }),
+      ]);
+      await store.load(LIST);
+
+      const outcome = await store.updateLine('b', {
+        content: 'Milk',
+        allowSameName: true,
+      });
+
+      expect(outcome.state).toBe('succeeded');
+      expect(lines.updates).toEqual([{ content: 'Milk', allowSameName: true }]);
+      expect(store.linesIn(LIST).map((l) => l.id)).toEqual(['a', 'b']);
+    });
+
+    it('sends both ids, keeps the survivor the answer names and marks the other as mine', async () => {
+      const { store, lines, realtime } = await build([
+        line('a', { content: 'Milk', quantity: 2, position: 1 }),
+        line('b', { content: 'Milk', quantity: 3, position: 2 }),
+      ]);
+      await store.load(LIST);
+      // The line above survives, which is not the line the sheet was about.
+      lines.answerNext(line('a', { content: 'Milk', quantity: 5, version: 2 }));
+      lines.absorbNext('b');
+
+      const outcome = await store.mergeLines('b', 'a');
+
+      expect(lines.merges).toEqual([{ lineId: 'b', otherLineId: 'a' }]);
+      expect(outcome).toEqual(
+        expect.objectContaining({
+          state: 'succeeded',
+          absorbedLineId: 'b',
+          line: expect.objectContaining({ id: 'a', quantity: 5 }),
+        })
+      );
+      expect(store.linesIn(LIST).map((l) => [l.id, l.quantity])).toEqual([
+        ['a', 5],
+      ]);
+      expect(store.deletionOf('b')).toBe('mine');
+      realtime.emit('line.deleted', { id: 'b', listId: LIST });
+      expect(store.deletionOf('b')).toBe('mine');
+    });
+
+    it('changes nothing on a refusal and hands the error out', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Milk' }),
+        line('b', { content: 'Milk', position: 2 }),
+      ]);
+      await store.load(LIST);
+      const refusal = new GatewayError({
+        code: 'line_unit_differs',
+        status: 409,
+        correlationId: 'c',
+      });
+      lines.failNext(refusal);
+
+      const outcome = await store.mergeLines('a', 'b');
+
+      expect(outcome).toEqual({ state: 'failed', error: refusal });
+      expect(store.linesIn(LIST).map((l) => l.id)).toEqual(['a', 'b']);
+      expect(store.writeNoteOf('a')).toBeNull();
+    });
+
+    // The plan's tests 3 and 4 are the sheet's: they need the sheet's queue, and
+    // `line-detail-sheet.writes.spec.ts` runs them over this store.
+  });
+
+  describe('which writes of a line are out (velista 0221)', () => {
+    it('answers at once for a line with no write out', async () => {
+      const { store } = await build([line('a')]);
+      await store.load(LIST);
+
+      expect(store.isWriting('a')).toBe(false);
+      await expect(store.whenWritten('a')).resolves.toBeUndefined();
+    });
+
+    it('waits for every write of the line, whoever made it, and runs after the answer is in', async () => {
+      const { store, lines } = await build([
+        line('a', { quantity: 1, version: 1 }),
+      ]);
+      await store.load(LIST);
+      lines.holdWrites();
+      lines.answerNext(line('a', { quantity: 4, version: 2 }));
+
+      const writing = store.addQuantity('a', 1);
+      expect(store.isWriting('a')).toBe(true);
+      expect(store.isWriting('b')).toBe(false);
+      let seen: number | null = null;
+      const waited = store.whenWritten('a').then(() => {
+        seen = store.linesIn(LIST)[0]?.quantity ?? null;
+      });
+      await Promise.resolve();
+      expect(seen).toBeNull();
+
+      lines.releaseWrites();
+      await writing;
+      await waited;
+
+      // The answer, not the optimistic 2: the waiter reads the line as it was left.
+      expect(seen).toBe(4);
+      expect(store.isWriting('a')).toBe(false);
+    });
+
+    it('lets the waiter go after a write that failed', async () => {
+      const { store, lines } = await build([line('a', { quantity: 1 })]);
+      await store.load(LIST);
+      lines.holdWrites();
+      lines.failNext(new Error('offline'));
+
+      const writing = store.settle('a', 'NOT_AVAILABLE');
+      expect(store.isWriting('a')).toBe(true);
+      lines.releaseWrites();
+      await writing;
+
+      await expect(store.whenWritten('a')).resolves.toBeUndefined();
+      expect(store.isWriting('a')).toBe(false);
     });
   });
 

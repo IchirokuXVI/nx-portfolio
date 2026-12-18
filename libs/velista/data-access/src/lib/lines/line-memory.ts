@@ -455,8 +455,13 @@ export class LineMemory implements LineServiceI {
       preferredSupermarketId?: string | null;
       confirmMerge?: boolean;
       reportExtra?: boolean;
+      allowSameName?: boolean;
     }
   ): Promise<LineUpdateResult> {
+    // Two opposite answers to one question (backend `0293`).
+    if (changes.allowSameName === true && changes.confirmMerge === true) {
+      throw memoryFailure('validation_failed', 400);
+    }
     const line = this._lineOrThrow(lineId);
     const permissions = this._permissionsFor(line.listId);
     const approved = line.approvalStatus === 'APPROVED';
@@ -520,7 +525,12 @@ export class LineMemory implements LineServiceI {
 
     this._maybeFail();
 
-    const other = this._collision(line, changes.content);
+    // With `allowSameName` no line is looked for, so a taken name is saved as a free
+    // one and both lines stay (backend `0293`, target 1).
+    const other =
+      changes.allowSameName === true
+        ? null
+        : this._collision(line, changes.content);
     if (other !== null) {
       if (changes.confirmMerge !== true) {
         throw new GatewayError({
@@ -588,6 +598,48 @@ export class LineMemory implements LineServiceI {
       absorbedLineId: null,
       extra: raised ? { above: 0, countable: 0, buyers: [] } : null,
     };
+  }
+
+  /**
+   * Merge two lines by id (backend `0293`). The line above on the list survives, with
+   * its own name, unless it shows a product's name and the other was named by a
+   * person: then it takes that name. The names are not compared. The approval and
+   * product bound refusals are the server's and are not repeated here.
+   */
+  async mergeLines(
+    lineId: string,
+    otherLineId: string
+  ): Promise<LineUpdateResult> {
+    if (lineId === otherLineId) {
+      throw memoryFailure('validation_failed', 400);
+    }
+    const line = this._lineOrThrow(lineId);
+    const other = this._lines(line.listId).find(
+      (candidate) => candidate.id === otherLineId
+    );
+    if (
+      other === undefined ||
+      line.approvalStatus === 'REJECTED' ||
+      other.approvalStatus === 'REJECTED'
+    ) {
+      throw memoryFailure('not_found', 404);
+    }
+    const permissions = this._permissionsFor(line.listId);
+    if (!permissions.includes('WRITE') && !permissions.includes('MANAGE')) {
+      throw memoryFailure('forbidden', 403);
+    }
+    if (line.unit !== other.unit) {
+      throw memoryFailure('line_unit_differs', 409);
+    }
+    this._maybeFail();
+
+    const [above, below] =
+      compareLineOrder(line, other) < 0 ? [line, other] : [other, line];
+    return this._merge(
+      above,
+      below,
+      !above.named && below.named ? { content: below.content } : {}
+    );
   }
 
   /**

@@ -22,13 +22,15 @@ import {
   RealtimeMemory,
   type FakeItemNames,
 } from '@portfolio/velista/data-access';
-import type {
-  BasketShop,
-  CatalogItem,
-  Line,
-  LineSettlement,
-  ListPermission,
-  ShoppingListSummary,
+import {
+  NAME_QUIET_MS,
+  QUANTITY_STEP_QUIET_MS,
+  type BasketShop,
+  type CatalogItem,
+  type Line,
+  type LineSettlement,
+  type ListPermission,
+  type ShoppingListSummary,
 } from '@portfolio/velista/models';
 import {
   BrowserFacade,
@@ -233,6 +235,9 @@ async function settle(
   for (let i = 0; i < 5; i++) {
     await Promise.resolve();
   }
+  // The writes of the line go one after another (velista `0221`), each a few
+  // promises deep: a macrotask lets every one of them answer.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
@@ -243,9 +248,15 @@ const nameField = (
 ): HTMLInputElement | null =>
   fixture.nativeElement.querySelector('#line-detail-name');
 
+/** The Save button, which velista `0221` took away. */
 const saveButton = (
   fixture: ComponentFixture<LineDetailSheet>
 ): HTMLButtonElement | null => fixture.nativeElement.querySelector('.save');
+
+/** "Saving" and "Saved" at the end of the label's line (velista `0221`, target 11). */
+const saveState = (
+  fixture: ComponentFixture<LineDetailSheet>
+): HTMLElement | null => fixture.nativeElement.querySelector('.save-state');
 
 function type(fixture: ComponentFixture<LineDetailSheet>, value: string): void {
   const input = nameField(fixture) as HTMLInputElement;
@@ -254,14 +265,47 @@ function type(fixture: ComponentFixture<LineDetailSheet>, value: string): void {
   fixture.detectChanges();
 }
 
+/** Enter in the name field, which writes it now. */
+function enter(fixture: ComponentFixture<LineDetailSheet>): void {
+  nameField(fixture)?.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+  );
+  fixture.detectChanges();
+}
+
+/** Leaving the name field, which writes it. */
+function blur(fixture: ComponentFixture<LineDetailSheet>): void {
+  nameField(fixture)?.dispatchEvent(new Event('blur'));
+  fixture.detectChanges();
+}
+
+/** One press of the stepper to `to`, into the line's open run. */
 function moveReel(
   fixture: ComponentFixture<LineDetailSheet>,
   to: number
 ): void {
   const reel = fixture.debugElement.query(By.directive(QuantityStepper));
-  reel.triggerEventHandler('valueChange', to);
+  reel.triggerEventHandler('stepped', {
+    from: fixture.componentInstance.amount(),
+    to,
+    repeat: false,
+  });
   fixture.detectChanges();
 }
+
+/** The quiet beat ends: the open run is written. */
+function writeRun(fixture: ComponentFixture<LineDetailSheet>): void {
+  fixture.componentInstance.runs.flush(LINE_ID);
+  fixture.detectChanges();
+}
+
+type LineCall = ReturnType<typeof fakeLineStore>['calls'][number];
+
+const quantities = (calls: readonly LineCall[]) =>
+  calls.filter((call) => call.kind === 'quantity');
+
+const updates = (calls: readonly LineCall[]) =>
+  calls.filter((call) => call.kind === 'update');
 
 function button(
   fixture: ComponentFixture<LineDetailSheet>,
@@ -394,11 +438,12 @@ describe('LineDetailSheet', () => {
     });
   });
 
-  describe('editing the line (velista plan 0083)', () => {
-    it('draws the name and Save for both scopes, the stepper only for full, and neither with no scope', async () => {
+  describe('editing the line (velista plans 0083 and 0221)', () => {
+    it('draws the name for both scopes, the stepper only for full, no Save, and no fields with no scope', async () => {
       const full = await render();
       expect(nameField(full.fixture)?.value).toBe('Milk');
-      expect(saveButton(full.fixture)).not.toBeNull();
+      expect(saveButton(full.fixture)).toBeNull();
+      expect(saveState(full.fixture)).not.toBeNull();
       expect(
         full.fixture.debugElement.query(By.directive(QuantityStepper))
       ).not.toBeNull();
@@ -407,7 +452,7 @@ describe('LineDetailSheet', () => {
 
       const content = await render({ permissions: WRITER });
       expect(nameField(content.fixture)).not.toBeNull();
-      expect(saveButton(content.fixture)).not.toBeNull();
+      expect(saveButton(content.fixture)).toBeNull();
       expect(
         content.fixture.debugElement.query(By.directive(QuantityStepper))
       ).toBeNull();
@@ -417,7 +462,7 @@ describe('LineDetailSheet', () => {
 
       const none = await render({ permissions: READ_ONLY });
       expect(nameField(none.fixture)).toBeNull();
-      expect(saveButton(none.fixture)).toBeNull();
+      expect(saveState(none.fixture)).toBeNull();
       expect(
         none.fixture.nativeElement.querySelector('.quantity')
       ).not.toBeNull();
@@ -435,223 +480,334 @@ describe('LineDetailSheet', () => {
       ).not.toBeNull();
     });
 
-    it('enables Save only for a change, and never for a blank name on a line with no product', async () => {
-      const { fixture } = await render({ lines: [line({ itemIds: [] })] });
-      expect(saveButton(fixture)?.disabled).toBe(true);
+    describe('the amount (targets 1 to 3)', () => {
+      afterEach(() => jest.useRealTimers());
 
-      type(fixture, 'Oat milk');
-      expect(saveButton(fixture)?.disabled).toBe(false);
+      it('1. writes three presses in the beat as one write, with the sum as its delta', async () => {
+        const { fixture, lines } = await render();
+        jest.useFakeTimers();
 
-      type(fixture, '   ');
-      expect(saveButton(fixture)?.disabled).toBe(true);
-
-      type(fixture, 'Milk');
-      expect(saveButton(fixture)?.disabled).toBe(true);
-    });
-
-    describe('a line with no name of its own (velista 0144)', () => {
-      it('starts with an empty field and the product name as its hint', async () => {
-        const { fixture } = await render({ lines: [line({ named: false })] });
-
-        expect(nameField(fixture)?.value).toBe('');
-        expect(nameField(fixture)?.placeholder).toBe('Whole milk');
-        expect(saveButton(fixture)?.disabled).toBe(true);
-      });
-
-      it('names the line with what was typed', async () => {
-        const { fixture, lines } = await render({
-          lines: [line({ named: false })],
-        });
-
-        type(fixture, 'Milk for the coffee');
-        saveButton(fixture)?.click();
+        moveReel(fixture, 3);
+        moveReel(fixture, 4);
+        moveReel(fixture, 5);
+        expect(fixture.componentInstance.amount()).toBe(5);
+        jest.advanceTimersByTime(QUANTITY_STEP_QUIET_MS - 1);
+        expect(quantities(lines.calls)).toEqual([]);
+        jest.advanceTimersByTime(1);
+        jest.useRealTimers();
         await settle(fixture);
 
-        expect(lines.calls).toContainEqual({
-          kind: 'update',
-          lineId: LINE_ID,
-          content: 'Milk for the coffee',
-        });
+        expect(quantities(lines.calls)).toEqual([
+          { kind: 'quantity', lineId: LINE_ID, delta: 3, reportExtra: true },
+        ]);
+        expect(fixture.componentInstance.amount()).toBe(5);
       });
 
-      it('takes the name away with an empty save on a named line that holds a product', async () => {
+      it('writes an amount typed into the field at once (velista 0190)', async () => {
+        const { fixture, lines } = await render();
+        const stepper = fixture.debugElement.query(
+          By.directive(QuantityStepper)
+        );
+        expect(stepper.componentInstance.variant()).toBe('sheet');
+
+        stepper.triggerEventHandler('stepped', {
+          from: 2,
+          to: 7,
+          repeat: false,
+          typed: true,
+        });
+        await settle(fixture);
+
+        expect(quantities(lines.calls)).toEqual([
+          { kind: 'quantity', lineId: LINE_ID, delta: 5, reportExtra: true },
+        ]);
+      });
+
+      it('reports nothing for a lowered amount', async () => {
         const { fixture, lines } = await render();
 
-        type(fixture, '');
-        expect(saveButton(fixture)?.disabled).toBe(false);
-        saveButton(fixture)?.click();
+        moveReel(fixture, 1);
+        writeRun(fixture);
         await settle(fixture);
 
-        expect(lines.calls).toContainEqual({
-          kind: 'update',
-          lineId: LINE_ID,
-          named: false,
-          content: 'Whole milk',
+        expect(quantities(lines.calls)).toEqual([
+          { kind: 'quantity', lineId: LINE_ID, delta: -1 },
+        ]);
+      });
+
+      it('10. disables nothing and holds nothing open while a write is out', async () => {
+        const { fixture, lines } = await render();
+        lines.holdQuantities();
+
+        moveReel(fixture, 1);
+        writeRun(fixture);
+        type(fixture, 'Oat milk');
+        await settle(fixture);
+
+        const shell = fixture.debugElement.query(By.directive(SheetShell))
+          .componentInstance as SheetShell;
+        expect(shell.dismissible()).toBe(true);
+        expect(nameField(fixture)?.readOnly).toBe(false);
+        expect(
+          fixture.debugElement
+            .query(By.directive(QuantityStepper))
+            .componentInstance.disabled()
+        ).toBe(false);
+        expect(button(fixture, 'list.detail.bought')?.disabled).toBe(false);
+
+        lines.releaseQuantities();
+        await settle(fixture);
+      });
+
+      it('12. puts a failed amount back, says which change was lost, and sends it again', async () => {
+        const { fixture, lines } = await render();
+        lines.failNextQuantity();
+
+        moveReel(fixture, 3);
+        writeRun(fixture);
+        await settle(fixture);
+
+        expect(fixture.componentInstance.amount()).toBe(2);
+        expect(fixture.componentInstance.writeError()).toEqual({
+          kind: 'amount',
+          to: 3,
         });
+        const alert = fixture.nativeElement.querySelector('.write-error');
+        expect(alert?.getAttribute('role')).toBe('alert');
+        expect(alert?.textContent).toContain('list.detail.amountNotSaved');
+
+        button(fixture, 'list.detail.retry')?.click();
+        await settle(fixture);
+
+        expect(quantities(lines.calls)).toEqual([
+          { kind: 'quantity', lineId: LINE_ID, delta: 1, reportExtra: true },
+          { kind: 'quantity', lineId: LINE_ID, delta: 1, reportExtra: true },
+        ]);
+        expect(fixture.componentInstance.amount()).toBe(3);
+        expect(fixture.nativeElement.querySelector('.write-error')).toBeNull();
+      });
+
+      it('2. writes a name and an amount changed together one after the other', async () => {
+        const { fixture, lines } = await render();
+        lines.holdRaises();
+
+        moveReel(fixture, 5);
+        writeRun(fixture);
+        type(fixture, 'Oat milk');
+        enter(fixture);
+        await settle(fixture);
+
+        // The rename waits for the answer of the amount.
+        expect(lines.calls.map((call) => call.kind)).toEqual(['quantity']);
+
+        lines.releaseRaises();
+        await settle(fixture);
+
+        expect(lines.calls.map((call) => call.kind)).toEqual([
+          'quantity',
+          'update',
+        ]);
+        expect(lines.linesIn(LIST_ID)[0]).toMatchObject({
+          content: 'Oat milk',
+          quantity: 5,
+        });
+      });
+    });
+
+    describe('the name (targets 5 to 8)', () => {
+      afterEach(() => jest.useRealTimers());
+
+      it('5. writes the name 1500 ms after the last key, and says Saved until the next change', async () => {
+        const { fixture, lines } = await render();
+        jest.useFakeTimers();
+
+        type(fixture, 'Oat');
+        jest.advanceTimersByTime(1000);
+        type(fixture, 'Oat milk');
+        jest.advanceTimersByTime(NAME_QUIET_MS - 1);
+        expect(updates(lines.calls)).toEqual([]);
+        jest.advanceTimersByTime(1);
+        jest.useRealTimers();
+        await settle(fixture);
+
+        expect(updates(lines.calls)).toEqual([
+          { kind: 'update', lineId: LINE_ID, content: 'Oat milk' },
+        ]);
+        expect(saveState(fixture)?.textContent).toContain('list.detail.saved');
+        expect(saveState(fixture)?.getAttribute('aria-live')).toBe('polite');
+
+        type(fixture, 'Oat milk, 2 L');
+        expect(saveState(fixture)?.textContent).not.toContain(
+          'list.detail.saved'
+        );
+      });
+
+      it('11. says Saving after a second with no answer', async () => {
+        const { fixture, lines } = await render();
+        lines.holdWrites();
+        jest.useFakeTimers();
+
+        type(fixture, 'Oat milk');
+        enter(fixture);
+        jest.advanceTimersByTime(999);
+        fixture.detectChanges();
+        expect(saveState(fixture)?.textContent).not.toContain(
+          'list.detail.saving'
+        );
+        jest.advanceTimersByTime(1);
+        fixture.detectChanges();
+        expect(saveState(fixture)?.textContent).toContain('list.detail.saving');
+
+        jest.useRealTimers();
+        lines.releaseWrites();
+        await settle(fixture);
+        expect(saveState(fixture)?.textContent).toContain('list.detail.saved');
+      });
+
+      it('writes on Enter and on leaving the field, once', async () => {
+        const { fixture, lines } = await render();
+
+        type(fixture, 'Oat milk ');
+        enter(fixture);
+        await settle(fixture);
+        blur(fixture);
+        await settle(fixture);
+
+        expect(updates(lines.calls)).toEqual([
+          { kind: 'update', lineId: LINE_ID, content: 'Oat milk' },
+        ]);
+      });
+
+      it('6. never writes an empty field from the timer; leaving it takes the name away', async () => {
+        const { fixture, lines } = await render();
+        jest.useFakeTimers();
+
+        type(fixture, '');
+        jest.advanceTimersByTime(5000);
+        jest.useRealTimers();
+        await settle(fixture);
+        expect(updates(lines.calls)).toEqual([]);
+
+        blur(fixture);
+        await settle(fixture);
+        expect(updates(lines.calls)).toEqual([
+          {
+            kind: 'update',
+            lineId: LINE_ID,
+            named: false,
+            content: 'Whole milk',
+          },
+        ]);
         // The line now has no name of its own, so the field stays empty.
         expect(nameField(fixture)?.value).toBe('');
       });
-    });
 
-    it('sends only what changed', async () => {
-      const { fixture, lines } = await render();
+      it('6. refuses an empty name on a line with no product, and puts the old name back', async () => {
+        const { fixture, lines } = await render({
+          lines: [line({ itemIds: [] })],
+        });
 
-      type(fixture, 'Oat milk ');
-      saveButton(fixture)?.click();
-      await settle(fixture);
-      expect(lines.calls.at(-1)).toEqual({
-        kind: 'update',
-        lineId: LINE_ID,
-        content: 'Oat milk',
-      });
-
-      moveReel(fixture, 5);
-      saveButton(fixture)?.click();
-      await settle(fixture);
-      expect(lines.calls.at(-1)).toEqual({
-        kind: 'update',
-        lineId: LINE_ID,
-        quantity: 5,
-        // A raise asks what it took into the ask (velista 0208).
-        reportExtra: true,
-      });
-    });
-
-    it('saves an amount typed into the field, before the field is left (velista 0188)', async () => {
-      const { fixture, lines } = await render();
-      const stepper = fixture.debugElement.query(By.directive(QuantityStepper));
-      expect(stepper.componentInstance.variant()).toBe('sheet');
-      const input = stepper.nativeElement.querySelector(
-        'input[role="spinbutton"]'
-      ) as HTMLInputElement;
-
-      input.focus();
-      input.value = '7';
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      fixture.detectChanges();
-      expect(document.activeElement).toBe(input);
-      saveButton(fixture)?.click();
-      await settle(fixture);
-
-      expect(lines.calls.at(-1)).toEqual({
-        kind: 'update',
-        lineId: LINE_ID,
-        quantity: 7,
-        reportExtra: true,
-      });
-    });
-
-    describe('a save that lowers the line to 0 (velista 0192, owner ruling of 2026-11-16)', () => {
-      const typeAmount = (
-        fixture: ComponentFixture<LineDetailSheet>,
-        to: string
-      ) => {
-        const input = fixture.debugElement
-          .query(By.directive(QuantityStepper))
-          .nativeElement.querySelector(
-            'input[role="spinbutton"]'
-          ) as HTMLInputElement;
-        input.focus();
-        input.value = to;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        fixture.detectChanges();
-      };
-
-      it('tells the page under it once, after the write is accepted', async () => {
-        const { fixture, lines } = await render();
-        const lowered = jest.spyOn(TestBed.inject(LineSheetEvents), 'lowered');
-
-        typeAmount(fixture, '0');
-        saveButton(fixture)?.click();
+        type(fixture, '   ');
+        blur(fixture);
         await settle(fixture);
 
-        expect(lines.calls.at(-1)).toEqual({
-          kind: 'update',
-          lineId: LINE_ID,
-          quantity: 0,
-        });
-        expect(lowered.mock.calls).toEqual([[LINE_ID]]);
+        expect(updates(lines.calls)).toEqual([]);
+        expect(nameField(fixture)?.value).toBe('Milk');
       });
 
-      it('tells it nothing for a failed save, or a save that leaves an amount', async () => {
-        const failed = await render();
-        const lowered = jest.spyOn(TestBed.inject(LineSheetEvents), 'lowered');
-        failed.lines.answerNextUpdate({
+      it('names a line with no name of its own (velista 0144)', async () => {
+        const { fixture, lines } = await render({
+          lines: [line({ named: false })],
+        });
+        expect(nameField(fixture)?.value).toBe('');
+        expect(nameField(fixture)?.placeholder).toBe('Whole milk');
+
+        type(fixture, 'Milk for the coffee');
+        enter(fixture);
+        await settle(fixture);
+
+        expect(updates(lines.calls)).toEqual([
+          { kind: 'update', lineId: LINE_ID, content: 'Milk for the coffee' },
+        ]);
+      });
+
+      it('7. keeps the newer text when the answer lands after more was typed', async () => {
+        const { fixture, lines } = await render();
+        lines.holdWrites();
+
+        type(fixture, 'Oat');
+        enter(fixture);
+        await settle(fixture);
+        type(fixture, 'Oat milk');
+        lines.releaseWrites();
+        await settle(fixture);
+
+        expect(nameField(fixture)?.value).toBe('Oat milk');
+        // A later update from somebody else does not overwrite it either.
+        lines.set([line({ content: 'Skimmed milk', version: 3 })]);
+        await settle(fixture);
+        expect(nameField(fixture)?.value).toBe('Oat milk');
+      });
+
+      it('8. in content scope the timer writes nothing, and leaving the field writes it', async () => {
+        const { fixture, lines } = await render({ permissions: WRITER });
+        jest.useFakeTimers();
+
+        type(fixture, 'Oat milk');
+        jest.advanceTimersByTime(NAME_QUIET_MS * 3);
+        jest.useRealTimers();
+        await settle(fixture);
+        expect(updates(lines.calls)).toEqual([]);
+        expect(textOf(fixture)).toContain('list.detail.unapproves');
+
+        blur(fixture);
+        await settle(fixture);
+        expect(updates(lines.calls)).toEqual([
+          { kind: 'update', lineId: LINE_ID, content: 'Oat milk' },
+        ]);
+      });
+
+      it('warns about approval from the first key, and only where it applies', async () => {
+        const warned = await render({ permissions: WRITER });
+        expect(textOf(warned.fixture)).not.toContain('list.detail.unapproves');
+        type(warned.fixture, 'O');
+        expect(textOf(warned.fixture)).toContain('list.detail.unapproves');
+
+        const auto = await render({
+          permissions: WRITER,
+          autoApproveLines: true,
+        });
+        type(auto.fixture, 'Oat milk');
+        expect(textOf(auto.fixture)).not.toContain('list.detail.unapproves');
+
+        const admin = await render();
+        type(admin.fixture, 'Oat milk');
+        expect(textOf(admin.fixture)).not.toContain('list.detail.unapproves');
+      });
+
+      it('12. keeps a failed name in the field with its sentence, and sends it again', async () => {
+        const { fixture, lines } = await render();
+        lines.answerNextUpdate({
           state: 'failed',
           error: new Error('offline'),
         });
-        typeAmount(failed.fixture, '0');
-        saveButton(failed.fixture)?.click();
-        await settle(failed.fixture);
-        expect(lowered).not.toHaveBeenCalled();
 
-        const raised = await render();
-        const told = jest.spyOn(TestBed.inject(LineSheetEvents), 'lowered');
-        typeAmount(raised.fixture, '7');
-        saveButton(raised.fixture)?.click();
-        await settle(raised.fixture);
-        expect(told).not.toHaveBeenCalled();
+        type(fixture, 'Oat milk');
+        enter(fixture);
+        await settle(fixture);
+
+        expect(nameField(fixture)?.value).toBe('Oat milk');
+        expect(
+          fixture.nativeElement.querySelector('.write-error')?.textContent
+        ).toContain('list.detail.nameNotSaved');
+
+        button(fixture, 'list.detail.retry')?.click();
+        await settle(fixture);
+
+        expect(updates(lines.calls)).toHaveLength(2);
+        expect(lines.linesIn(LIST_ID)[0]?.content).toBe('Oat milk');
+        expect(fixture.nativeElement.querySelector('.write-error')).toBeNull();
       });
-
-      it('tells it the sheet closed, however it closed', async () => {
-        const { fixture } = await render();
-        const closed = jest.spyOn(TestBed.inject(LineSheetEvents), 'closed');
-
-        fixture.destroy();
-
-        expect(closed.mock.calls).toEqual([[LINE_ID]]);
-      });
-    });
-
-    it('never sends the amount in content scope', async () => {
-      const { fixture, lines } = await render({ permissions: WRITER });
-
-      type(fixture, 'Oat milk');
-      saveButton(fixture)?.click();
-      await settle(fixture);
-
-      expect(lines.calls.at(-1)).toEqual({
-        kind: 'update',
-        lineId: LINE_ID,
-        content: 'Oat milk',
-      });
-    });
-
-    it('warns about unapproval only with a change, and only when it applies', async () => {
-      const warned = await render({ permissions: WRITER });
-      expect(textOf(warned.fixture)).not.toContain('list.edit.unapproves');
-      type(warned.fixture, 'Oat milk');
-      expect(textOf(warned.fixture)).toContain('list.edit.unapproves');
-
-      const auto = await render({
-        permissions: WRITER,
-        autoApproveLines: true,
-      });
-      type(auto.fixture, 'Oat milk');
-      expect(textOf(auto.fixture)).not.toContain('list.edit.unapproves');
-
-      const admin = await render();
-      type(admin.fixture, 'Oat milk');
-      expect(textOf(admin.fixture)).not.toContain('list.edit.unapproves');
-    });
-
-    it('puts Saved on the button after a save, and Save back on the next change', async () => {
-      const { fixture, sheets } = await render();
-
-      type(fixture, 'Oat milk');
-      saveButton(fixture)?.click();
-      await settle(fixture);
-
-      expect(saveButton(fixture)?.textContent).toContain('list.detail.saved');
-      expect(saveButton(fixture)?.disabled).toBe(true);
-      expect(saveButton(fixture)?.getAttribute('aria-live')).toBe('polite');
-      // The sheet stays open on the saved values.
-      expect(sheets.dismiss).not.toHaveBeenCalled();
-      expect(nameField(fixture)?.value).toBe('Oat milk');
-
-      type(fixture, 'Oat milk, 2 L');
-      expect(saveButton(fixture)?.textContent).toContain('list.edit.save');
-      expect(saveButton(fixture)?.disabled).toBe(false);
     });
 
     it('redraws clean fields from a socket update and leaves edited ones alone', async () => {
@@ -666,33 +822,9 @@ describe('LineDetailSheet', () => {
       lines.set([line({ content: 'Skimmed milk', quantity: 6, version: 3 })]);
       await settle(fixture);
       expect(nameField(fixture)?.value).toBe('Oat milk');
-      expect(fixture.componentInstance.name()).toBe('Oat milk');
     });
 
-    it('keeps what was typed through the store renaming the line and snapping it back', async () => {
-      // The real store renames the row as the save goes out and puts the old name back
-      // on a refusal. The fields must read neither as an update to redraw from.
-      const { fixture, lines } = await render();
-      lines.answerNextUpdate({ state: 'failed', error: mergeRefusal() });
-      lines.holdWrites();
-
-      type(fixture, 'Bread');
-      saveButton(fixture)?.click();
-      lines.set([line({ content: 'Bread', version: 1 })]);
-      await settle(fixture);
-      lines.set([line()]);
-      await settle(fixture);
-      lines.releaseWrites();
-      await settle(fixture);
-
-      button(fixture, 'list.merge.keepEditing')?.click();
-      await settle(fixture);
-
-      expect(nameField(fixture)?.value).toBe('Bread');
-      expect(saveButton(fixture)?.disabled).toBe(false);
-    });
-
-    it('announces the edit on focus, and clears it after a save and on destroy', async () => {
+    it('announces the edit on focus, and clears it after the name is saved and on destroy', async () => {
       const { fixture, realtime } = await render();
       const editing = jest.spyOn(realtime, 'setEditingLine');
 
@@ -700,7 +832,7 @@ describe('LineDetailSheet', () => {
       expect(editing).toHaveBeenLastCalledWith(LIST_ID, LINE_ID);
 
       type(fixture, 'Oat milk');
-      saveButton(fixture)?.click();
+      enter(fixture);
       await settle(fixture);
       expect(editing).toHaveBeenLastCalledWith(LIST_ID, null);
 
@@ -710,68 +842,289 @@ describe('LineDetailSheet', () => {
       expect(editing).toHaveBeenLastCalledWith(LIST_ID, null);
     });
 
-    describe('while a save is in flight', () => {
-      it('cannot be dismissed, reads only, and disables everything else', async () => {
-        const { fixture, lines } = await render({ commentCount: 2 });
-        lines.holdWrites();
+    it('cannot be dismissed while a settle is out', async () => {
+      const { fixture, lines } = await render();
+      lines.holdWrites();
 
-        type(fixture, 'Oat milk');
-        saveButton(fixture)?.click();
-        fixture.detectChanges();
+      void fixture.componentInstance.recordNotAvailable();
+      await settle(fixture);
 
-        const shell = fixture.debugElement.query(By.directive(SheetShell))
-          .componentInstance as SheetShell;
-        expect(shell.dismissible()).toBe(false);
-        expect(nameField(fixture)?.readOnly).toBe(true);
-        expect(
-          fixture.debugElement
-            .query(By.directive(QuantityStepper))
-            .componentInstance.disabled()
-        ).toBe(true);
-        expect(saveButton(fixture)?.getAttribute('aria-busy')).toBe('true');
-        for (const key of [
-          'list.detail.bought',
-          'list.detail.notAvailable',
-          'list.line.comments',
-          'list.detail.delete',
-          'list.detail.everything',
-        ]) {
-          expect(button(fixture, key)?.disabled).toBe(true);
-        }
+      const shell = fixture.debugElement.query(By.directive(SheetShell))
+        .componentInstance as SheetShell;
+      expect(shell.dismissible()).toBe(false);
 
-        lines.releaseWrites();
+      lines.releaseWrites();
+      await settle(fixture);
+    });
+
+    /**
+     * The owner's rule of 2026-12-18 for D6: a press on "I bought this" saves the amount
+     * that waits for its beat first, spins, and opens the step from the saved amount.
+     */
+    describe('a buy waits for the amount (target 3, the owner, 2026-12-18)', () => {
+      it('9. writes a raise pressed inside the beat before the step opens, spinning meanwhile', async () => {
+        const { fixture, lines } = await render();
+        lines.holdQuantities();
+
+        moveReel(fixture, 5);
+        button(fixture, 'list.detail.bought')?.click();
         await settle(fixture);
-        expect(shell.dismissible()).toBe(true);
-        expect(button(fixture, 'list.line.comments')?.disabled).toBe(false);
+
+        const bought = button(fixture, 'list.detail.bought');
+        expect(fixture.componentInstance.waitingFor()).toBe('bought');
+        expect(bought?.getAttribute('aria-busy')).toBe('true');
+        expect(bought?.querySelector('lib-spinner-icon')).not.toBeNull();
+        expect(fixture.componentInstance.step()).toBe('summary');
+        // Asks nothing and reports nothing, as the write on close.
+        expect(quantities(lines.calls)).toEqual([
+          { kind: 'quantity', lineId: LINE_ID, delta: 3 },
+        ]);
+
+        // A second press while it spins does nothing.
+        bought?.click();
+        await settle(fixture);
+        expect(quantities(lines.calls)).toHaveLength(1);
+
+        lines.releaseQuantities();
+        await settle(fixture);
+
+        expect(fixture.componentInstance.step()).toBe('howMany');
+        expect(fixture.componentInstance.howMany()).toBe(5);
+        expect(fixture.componentInstance.waitingFor()).toBeNull();
+        expect(
+          fixture.debugElement.injector.get(ExtraAskHost).asked()
+        ).toBeNull();
       });
 
-      it('cannot be dismissed while a settle is out either', async () => {
-        const { fixture, lines } = await render();
-        lines.holdWrites();
+      it('opens the step at once, with no spinner, when nothing is pending', async () => {
+        const { fixture } = await render();
 
-        void fixture.componentInstance.recordNotAvailable();
-        fixture.detectChanges();
-
-        const shell = fixture.debugElement.query(By.directive(SheetShell))
-          .componentInstance as SheetShell;
-        expect(shell.dismissible()).toBe(false);
-
-        lines.releaseWrites();
+        const opening = fixture.componentInstance.startBought();
+        expect(fixture.componentInstance.waitingFor()).toBeNull();
+        await opening;
         await settle(fixture);
+
+        expect(fixture.componentInstance.step()).toBe('howMany');
+        expect(
+          fixture.nativeElement.querySelector('.actions lib-spinner-icon')
+        ).toBeNull();
+      });
+
+      it('opens nothing when the save fails, and says which change was lost', async () => {
+        const { fixture, lines } = await render();
+        lines.failNextQuantity();
+
+        moveReel(fixture, 5);
+        await fixture.componentInstance.startBought();
+        await settle(fixture);
+
+        expect(fixture.componentInstance.step()).toBe('summary');
+        expect(fixture.componentInstance.waitingFor()).toBeNull();
+        expect(fixture.componentInstance.amount()).toBe(2);
+        expect(textOf(fixture)).toContain('list.detail.amountNotSaved');
+        expect(button(fixture, 'list.detail.retry')).toBeDefined();
+      });
+
+      it('still saves the amount when the sheet closes during the wait, and opens nothing', async () => {
+        const { fixture, lines } = await render();
+        lines.holdQuantities();
+
+        moveReel(fixture, 5);
+        const opening = fixture.componentInstance.startBought();
+        await settle(fixture);
+        fixture.destroy();
+        lines.releaseQuantities();
+        await opening;
+
+        expect(fixture.componentInstance.step()).toBe('summary');
+        expect(lines.calls).toEqual([
+          { kind: 'quantity', lineId: LINE_ID, delta: 3 },
+        ]);
+        expect(lines.linesIn(LIST_ID)[0]?.quantity).toBe(5);
+      });
+
+      it('"They did not have it" waits the same way, spinning in its own button', async () => {
+        const { fixture, lines } = await render();
+        lines.holdQuantities();
+
+        moveReel(fixture, 5);
+        button(fixture, 'list.detail.notAvailable')?.click();
+        await settle(fixture);
+
+        expect(fixture.componentInstance.waitingFor()).toBe('notAvailable');
+        expect(
+          button(fixture, 'list.detail.notAvailable')?.getAttribute('aria-busy')
+        ).toBe('true');
+        expect(
+          button(fixture, 'list.detail.bought')?.querySelector(
+            'lib-spinner-icon'
+          )
+        ).toBeNull();
+        expect(lines.calls.map((call) => call.kind)).toEqual(['quantity']);
+
+        lines.releaseQuantities();
+        await settle(fixture);
+
+        expect(lines.calls.map((call) => call.kind)).toEqual([
+          'quantity',
+          'settle',
+        ]);
       });
     });
 
-    describe('the merge question', () => {
-      it('asks in place of the sheet, naming the other line and both amounts', async () => {
+    describe('lines with the same name (targets 13 to 17)', () => {
+      const breadAbove = (): Line =>
+        line({ id: 'ln-2', content: 'Bread', quantity: 3, position: 0 });
+
+      it('11. saves a taken name with allowSameName, asks nothing, and offers the merge', async () => {
+        const { fixture, lines } = await render({
+          lines: [line(), breadAbove()],
+        });
+
+        type(fixture, 'bread');
+        enter(fixture);
+        await settle(fixture);
+
+        expect(updates(lines.calls)).toEqual([
+          {
+            kind: 'update',
+            lineId: LINE_ID,
+            content: 'bread',
+            allowSameName: true,
+          },
+        ]);
+        expect(fixture.componentInstance.mergeAsk()).toBeNull();
+        expect(lines.linesIn(LIST_ID)).toHaveLength(2);
+        expect(fixture.componentInstance.sameName()).toEqual([
+          { id: 'ln-2', name: 'Bread', amount: '3', product: 'Whole milk' },
+        ]);
+        const offer = fixture.nativeElement.querySelector('.same-name');
+        expect(offer?.textContent).toContain('list.detail.sameName');
+        expect(offer?.textContent).toContain('list.detail.merge');
+      });
+
+      it('sends an ordinary rename without the flag', async () => {
+        const { fixture, lines } = await render({
+          lines: [line(), breadAbove()],
+        });
+
+        type(fixture, 'Rye');
+        enter(fixture);
+        await settle(fixture);
+
+        expect(updates(lines.calls)).toEqual([
+          { kind: 'update', lineId: LINE_ID, content: 'Rye' },
+        ]);
+      });
+
+      it('sends a refused rename once more with the flag, when the store did not hold the other line', async () => {
         const { fixture, lines } = await render();
         lines.answerNextUpdate({ state: 'failed', error: mergeRefusal() });
 
         type(fixture, 'Bread');
-        moveReel(fixture, 4);
-        saveButton(fixture)?.click();
+        enter(fixture);
         await settle(fixture);
 
-        expect(fixture.componentInstance.merge()).toEqual({
+        expect(updates(lines.calls)).toEqual([
+          { kind: 'update', lineId: LINE_ID, content: 'Bread' },
+          {
+            kind: 'update',
+            lineId: LINE_ID,
+            content: 'Bread',
+            allowSameName: true,
+          },
+        ]);
+        expect(fixture.componentInstance.writeError()).toBeNull();
+      });
+
+      it('is there when the sheet opens, compares the saved name, and needs a scope', async () => {
+        const { fixture } = await render({
+          lines: [line({ content: 'Bread' }), breadAbove()],
+          permissions: WRITER,
+        });
+        expect(
+          fixture.componentInstance.sameName().map((offer) => offer.id)
+        ).toEqual(['ln-2']);
+
+        // Typing does not move it: only the saved name counts (target 15).
+        type(fixture, 'Rye');
+        expect(fixture.componentInstance.sameName()).toHaveLength(1);
+
+        const reader = await render({
+          lines: [line({ content: 'Bread' }), breadAbove()],
+          permissions: READ_ONLY,
+        });
+        expect(reader.fixture.componentInstance.sameName()).toEqual([]);
+        expect(
+          reader.fixture.nativeElement.querySelector('.same-name')
+        ).toBeNull();
+      });
+
+      it('offers the merge between two lines named only by their product (D4, reversed on 2026-12-18)', async () => {
+        const { fixture } = await render({
+          lines: [
+            line({ named: false, content: 'Whole milk' }),
+            line({
+              id: 'ln-2',
+              named: false,
+              content: 'Whole milk',
+              position: 0,
+            }),
+          ],
+        });
+
+        expect(fixture.componentInstance.sameName()).toEqual([
+          {
+            id: 'ln-2',
+            name: 'Whole milk',
+            amount: '2',
+            product: 'Whole milk',
+          },
+        ]);
+      });
+
+      it('leaves out a line of another unit', async () => {
+        const { fixture } = await render({
+          lines: [
+            line({ content: 'Bread' }),
+            line({ ...breadAbove(), unit: 'GRAM', quantity: 500 }),
+          ],
+        });
+
+        expect(fixture.componentInstance.sameName()).toEqual([]);
+      });
+
+      it('13. goes when somebody else renames or deletes the other line', async () => {
+        const { fixture, lines } = await render({
+          lines: [line({ content: 'Bread' }), breadAbove()],
+        });
+        expect(fixture.componentInstance.sameName()).toHaveLength(1);
+
+        lines.set([
+          line({ content: 'Bread' }),
+          line({ ...breadAbove(), content: 'Rye', version: 2 }),
+        ]);
+        await settle(fixture);
+        expect(fixture.componentInstance.sameName()).toEqual([]);
+
+        lines.set([line({ content: 'Bread' }), breadAbove()]);
+        await settle(fixture);
+        expect(fixture.componentInstance.sameName()).toHaveLength(1);
+        lines.deleteByOthers('ln-2');
+        await settle(fixture);
+        expect(fixture.componentInstance.sameName()).toEqual([]);
+        expect(fixture.nativeElement.querySelector('.same-name')).toBeNull();
+      });
+
+      it('16. asks in place of the sheet, naming the other line and both amounts', async () => {
+        const { fixture } = await render({
+          lines: [line({ content: 'Bread', quantity: 4 }), breadAbove()],
+        });
+
+        button(fixture, 'list.detail.merge')?.click();
+        await settle(fixture);
+
+        expect(fixture.componentInstance.mergeAsk()?.question).toEqual({
           other: 'Bread',
           otherQuantity: 3,
           total: 7,
@@ -781,134 +1134,147 @@ describe('LineDetailSheet', () => {
         expect(text).toContain('list.merge.question');
         expect(text).toContain('list.merge.keeps');
         expect(nameField(fixture)).toBeNull();
-        // The question takes focus, so it is what is read first.
         expect(document.activeElement).toBe(
           fixture.nativeElement.querySelector('.merge-taken')
         );
       });
 
-      it('merges by sending the same save again with confirmMerge', async () => {
-        const { fixture, lines, sheets } = await render();
-        lines.answerNextUpdate({ state: 'failed', error: mergeRefusal() });
+      it('14. merges with one call naming both lines, and follows the survivor', async () => {
+        const { fixture, lines, sheets } = await render({
+          lines: [line({ content: 'Bread' }), breadAbove()],
+        });
 
-        type(fixture, 'Bread');
-        saveButton(fixture)?.click();
+        button(fixture, 'list.detail.merge')?.click();
         await settle(fixture);
-
         button(fixture, 'list.merge.confirm')?.click();
         await settle(fixture);
 
-        expect(lines.calls.at(-1)).toEqual({
-          kind: 'update',
-          lineId: LINE_ID,
-          content: 'Bread',
-          confirmMerge: true,
-        });
-        expect(fixture.componentInstance.merge()).toBeNull();
-        // This line survived, so the sheet stays where it is.
-        expect(sheets.leaveTo).not.toHaveBeenCalled();
-        // The pane's button is gone, so focus stays in the dialog on its title.
+        expect(lines.calls).toEqual([
+          { kind: 'merge', lineId: LINE_ID, otherLineId: 'ln-2' },
+        ]);
+        expect(sheets.leaveTo).toHaveBeenCalledWith(
+          `/velista/en/zones/${ZONE_ID}/lists/${LIST_ID}/sheet/lines/ln-2/detail`
+        );
+        // The reused sheet is about the survivor now, and does not close as if its
+        // line had gone.
+        expect(sheets.dismiss).not.toHaveBeenCalled();
+        expect(fixture.componentInstance.lineId()).toBe('ln-2');
+        expect(fixture.componentInstance.mergeAsk()).toBeNull();
+        expect(nameField(fixture)?.value).toBe('Bread');
+        expect(fixture.componentInstance.amount()).toBe(5);
+        expect(fixture.componentInstance.sameName()).toEqual([]);
         expect(document.activeElement).toBe(
           fixture.nativeElement.querySelector('#line-detail-title')
         );
       });
 
-      it('returns to the fields with the typed values, and focus on Save', async () => {
-        const { fixture, lines } = await render();
-        lines.answerNextUpdate({ state: 'failed', error: mergeRefusal() });
+      it('stays where it is when this line is the one above', async () => {
+        const { fixture, sheets } = await render({
+          lines: [
+            line({ content: 'Bread', position: 0 }),
+            line({ id: 'ln-2', content: 'Bread', quantity: 3, position: 1 }),
+          ],
+        });
 
-        type(fixture, 'Bread');
-        moveReel(fixture, 4);
-        saveButton(fixture)?.click();
+        button(fixture, 'list.detail.merge')?.click();
+        await settle(fixture);
+        button(fixture, 'list.merge.confirm')?.click();
         await settle(fixture);
 
+        expect(sheets.leaveTo).not.toHaveBeenCalled();
+        expect(fixture.componentInstance.amount()).toBe(5);
+      });
+
+      it('writes the pending amount before it merges (target 3)', async () => {
+        const { fixture, lines } = await render({
+          lines: [line({ content: 'Bread' }), breadAbove()],
+        });
+
+        moveReel(fixture, 4);
+        button(fixture, 'list.detail.merge')?.click();
+        await settle(fixture);
+        button(fixture, 'list.merge.confirm')?.click();
+        await settle(fixture);
+
+        expect(lines.calls).toEqual([
+          { kind: 'quantity', lineId: LINE_ID, delta: 2 },
+          { kind: 'merge', lineId: LINE_ID, otherLineId: 'ln-2' },
+        ]);
+        expect(fixture.componentInstance.amount()).toBe(7);
+      });
+
+      it.each([
+        [
+          'line_merge_needs_approval',
+          undefined,
+          'list.error.mergeNeedsApproval',
+        ],
+        [
+          'line_merge_too_many_products',
+          { max: 100, offered: 104 },
+          'list.error.mergeTooManyProducts',
+        ],
+        ['line_unit_differs', undefined, 'list.error.unitDiffers'],
+        // An older gateway answers 404 to the route: the ordinary failure.
+        ['not_found', undefined, 'list.error.failed'],
+      ])(
+        'says why a merge was refused (%s), in the question',
+        async (code, details, key) => {
+          const { fixture, lines, sheets } = await render({
+            lines: [line({ content: 'Bread' }), breadAbove()],
+          });
+          lines.refuseNextMerge(
+            new GatewayError({
+              code,
+              status: code === 'not_found' ? 404 : 409,
+              correlationId: 'c',
+              details,
+            })
+          );
+
+          button(fixture, 'list.detail.merge')?.click();
+          await settle(fixture);
+          button(fixture, 'list.merge.confirm')?.click();
+          await settle(fixture);
+
+          expect(fixture.componentInstance.mergeErrorKey()).toBe(key);
+          expect(
+            fixture.nativeElement.querySelector('[role="alert"]')?.textContent
+          ).toContain(key);
+          expect(fixture.componentInstance.mergeAsk()).not.toBeNull();
+          expect(sheets.leaveTo).not.toHaveBeenCalled();
+          expect(fixture.componentInstance.mergeErrorArgs()).toEqual(
+            code === 'line_merge_too_many_products' ? { max: 100 } : undefined
+          );
+        }
+      );
+
+      it('returns to the fields with focus on the name, and merges nothing', async () => {
+        const { fixture, lines } = await render({
+          lines: [line({ content: 'Bread' }), breadAbove()],
+        });
+
+        button(fixture, 'list.detail.merge')?.click();
+        await settle(fixture);
         button(fixture, 'list.merge.keepEditing')?.click();
         await settle(fixture);
 
         expect(nameField(fixture)?.value).toBe('Bread');
-        expect(fixture.componentInstance.amount()).toBe(4);
-        expect(document.activeElement).toBe(saveButton(fixture));
+        expect(document.activeElement).toBe(nameField(fixture));
+        expect(lines.calls).toEqual([]);
       });
 
-      it('follows the survivor with leaveTo when this line was absorbed', async () => {
-        const { fixture, lines, sheets } = await render({
-          lines: [
-            line(),
-            line({ id: 'ln-2', content: 'Bread', quantity: 3, position: 0 }),
-          ],
-        });
-        lines.answerNextUpdate({ state: 'failed', error: mergeRefusal() });
-        lines.answerNextUpdate({
-          state: 'succeeded',
-          line: { id: 'ln-2', quantity: 5 },
-          absorbedLineId: LINE_ID,
+      it('17. merges nothing when the sheet closes on the question', async () => {
+        const { fixture, lines } = await render({
+          lines: [line({ content: 'Bread' }), breadAbove()],
         });
 
-        type(fixture, 'Bread');
-        saveButton(fixture)?.click();
+        button(fixture, 'list.detail.merge')?.click();
         await settle(fixture);
-        button(fixture, 'list.merge.confirm')?.click();
-        await settle(fixture);
-
-        expect(sheets.leaveTo).toHaveBeenCalledWith(
-          `/velista/en/zones/${ZONE_ID}/lists/${LIST_ID}/sheet/lines/ln-2/detail`
-        );
-        // The reused sheet is about the survivor now, and does not close as if its line
-        // had gone.
-        expect(sheets.dismiss).not.toHaveBeenCalled();
-        expect(fixture.componentInstance.lineId()).toBe('ln-2');
-        expect(nameField(fixture)?.value).toBe('Bread');
-        // The fields show the survivor's summed amount, not the amount typed here.
-        expect(fixture.componentInstance.amount()).toBe(5);
-        expect(saveButton(fixture)?.disabled).toBe(true);
-        expect(document.activeElement).toBe(
-          fixture.nativeElement.querySelector('#line-detail-title')
-        );
-      });
-    });
-
-    describe('the other two refusals', () => {
-      it('says a pending line cannot take an approved line name', async () => {
-        const { fixture, lines } = await render();
-        lines.answerNextUpdate({
-          state: 'failed',
-          error: new GatewayError({
-            code: 'line_merge_needs_approval',
-            status: 409,
-            correlationId: 'c',
-          }),
-        });
-
-        type(fixture, 'Bread');
-        saveButton(fixture)?.click();
+        fixture.destroy();
         await settle(fixture);
 
-        const alert = fixture.nativeElement.querySelector('[role="alert"]');
-        expect(alert?.textContent).toContain('list.error.mergeNeedsApproval');
-        expect(nameField(fixture)?.value).toBe('Bread');
-        expect(fixture.componentInstance.merge()).toBeNull();
-      });
-
-      it('says the two together hold too many products, with the bound', async () => {
-        const { fixture, lines } = await render();
-        lines.answerNextUpdate({
-          state: 'failed',
-          error: new GatewayError({
-            code: 'line_merge_too_many_products',
-            status: 409,
-            correlationId: 'c',
-            details: { max: 100, offered: 104 },
-          }),
-        });
-
-        type(fixture, 'Bread');
-        saveButton(fixture)?.click();
-        await settle(fixture);
-
-        const alert = fixture.nativeElement.querySelector('[role="alert"]');
-        expect(alert?.textContent).toContain('list.error.mergeTooManyProducts');
-        expect(fixture.componentInstance.saveErrorArgs()).toEqual({ max: 100 });
-        expect(nameField(fixture)?.value).toBe('Bread');
+        expect(lines.calls).toEqual([]);
       });
     });
 
@@ -1368,6 +1734,19 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     expect(segments(fixture)[1].getAttribute('aria-checked')).toBe('true');
   });
 
+  it('writes the pending amount in the old unit before the unit (velista 0221, target 3)', async () => {
+    const { fixture, lines } = await bananas();
+
+    moveReel(fixture, 3);
+    segments(fixture)[1].click();
+    await settle(fixture);
+
+    expect(lines.calls).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 1 },
+      { kind: 'update', lineId: LINE_ID, unit: 'GRAM', quantity: 1000 },
+    ]);
+  });
+
   it('disables the chip while the write is out', async () => {
     const { fixture, lines } = await bananas();
     lines.holdWrites();
@@ -1413,31 +1792,23 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
   });
 });
 
-describe('LineDetailSheet: a Save that raises asks about the extra already bought (velista 0208, target state 11)', () => {
+describe('LineDetailSheet: a raise of the stepper asks about the extra already bought (velista 0208, target state 11)', () => {
   const EXTRA = { above: 1, countable: 1, buyers: [{ userId: 'user-ana' }] };
 
   const extraHost = (fixture: ComponentFixture<LineDetailSheet>) =>
     fixture.debugElement.injector.get(ExtraAskHost);
 
-  const updates = (calls: readonly unknown[]) =>
-    calls.filter((call) => (call as { kind?: string }).kind === 'update');
-
   it('reports a raised amount and asks on the stepper, above the amount row', async () => {
     const { fixture, lines } = await render();
-    lines.answerNextUpdate({
-      state: 'succeeded',
-      line: { id: LINE_ID, quantity: 3 },
-      extra: EXTRA,
-    });
+    lines.answerNextRaise({ extra: EXTRA });
 
-    fixture.componentInstance.onAmountChanged(3);
-    fixture.detectChanges();
-    saveButton(fixture)?.click();
+    moveReel(fixture, 3);
+    writeRun(fixture);
     await settle(fixture);
     await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([
-      { kind: 'update', lineId: LINE_ID, quantity: 3, reportExtra: true },
+    expect(quantities(lines.calls)).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 1, reportExtra: true },
     ]);
     const asked = extraHost(fixture).asked();
     expect(asked?.shown).toBe(true);
@@ -1453,14 +1824,9 @@ describe('LineDetailSheet: a Save that raises asks about the extra already bough
 
   it('"Count the extra" counts from Y and the stepper shows Z', async () => {
     const { fixture, lines } = await render();
-    lines.answerNextUpdate({
-      state: 'succeeded',
-      line: { id: LINE_ID, quantity: 3 },
-      extra: EXTRA,
-    });
-    fixture.componentInstance.onAmountChanged(3);
-    fixture.detectChanges();
-    saveButton(fixture)?.click();
+    lines.answerNextRaise({ extra: EXTRA });
+    moveReel(fixture, 3);
+    writeRun(fixture);
     await settle(fixture);
     await settle(fixture);
 
@@ -1476,62 +1842,42 @@ describe('LineDetailSheet: a Save that raises asks about the extra already bough
     expect(fixture.componentInstance.amount()).toBe(2);
   });
 
-  it.each([
-    ['a lowered amount', 1, undefined],
-    ['a rename alone', null, 'Oat milk'],
-  ])('reports nothing for %s', async (_what, amount, name) => {
+  it('asks nothing for a rename alone', async () => {
     const { fixture, lines } = await render();
-    if (amount !== null) {
-      fixture.componentInstance.onAmountChanged(amount);
-    }
-    if (name !== undefined) {
-      fixture.componentInstance.name.set(name);
-    }
-    fixture.detectChanges();
-    saveButton(fixture)?.click();
+
+    type(fixture, 'Oat milk');
+    enter(fixture);
     await settle(fixture);
 
-    const sent = updates(lines.calls);
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).not.toHaveProperty('reportExtra');
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, content: 'Oat milk' },
+    ]);
     expect(extraHost(fixture).asked()).toBeNull();
   });
 
   it('asks nothing once the sheet is gone, throws nothing, and the line holds the amount saved', async () => {
     const { fixture, lines } = await render();
-    lines.holdWrites();
-    lines.answerNextUpdate({
-      state: 'succeeded',
-      line: { id: LINE_ID, quantity: 3 },
-      extra: EXTRA,
-    });
-    fixture.componentInstance.onAmountChanged(3);
-    fixture.detectChanges();
-    // The save the button starts, held so the answer lands after the sheet is gone.
-    const saving = fixture.componentInstance.save();
-    fixture.detectChanges();
+    lines.holdRaises();
+    lines.answerNextRaise({ extra: EXTRA });
 
+    moveReel(fixture, 3);
+    writeRun(fixture);
+    await settle(fixture);
     fixture.destroy();
-    lines.releaseWrites();
+    lines.releaseRaises();
+    await settle(fixture);
 
-    // An ask on the destroyed sheet would reject the save with NG0911.
-    await expect(saving).resolves.toBeUndefined();
-    expect(updates(lines.calls)).toEqual([
-      { kind: 'update', lineId: LINE_ID, quantity: 3, reportExtra: true },
+    expect(quantities(lines.calls)).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 1, reportExtra: true },
     ]);
     expect(lines.linesIn(LIST_ID)[0]?.quantity).toBe(3);
-    expect(
-      lines.calls.filter(
-        (call) => (call as { kind?: string }).kind === 'countExtra'
-      )
-    ).toEqual([]);
+    expect(lines.calls.filter((call) => call.kind === 'countExtra')).toEqual(
+      []
+    );
   });
 });
 
-describe('LineDetailSheet: a changed amount is saved when the sheet closes (velista 0219)', () => {
-  const updates = (calls: readonly unknown[]) =>
-    calls.filter((call) => (call as { kind?: string }).kind === 'update');
-
+describe('LineDetailSheet: what is pending is written when the sheet closes (velista 0219 and 0221)', () => {
   const typeAmount = (
     fixture: ComponentFixture<LineDetailSheet>,
     to: string
@@ -1547,7 +1893,7 @@ describe('LineDetailSheet: a changed amount is saved when the sheet closes (veli
     fixture.detectChanges();
   };
 
-  it('1. writes a changed amount once on destroy, with no name', async () => {
+  it('writes a changed amount once on destroy, with no report', async () => {
     const { fixture, lines } = await render();
     const events = TestBed.inject(LineSheetEvents);
     const closing = jest.spyOn(events, 'closing');
@@ -1557,25 +1903,28 @@ describe('LineDetailSheet: a changed amount is saved when the sheet closes (veli
     fixture.destroy();
     await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([
-      { kind: 'update', lineId: LINE_ID, quantity: 5 },
+    expect(lines.calls).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 3 },
     ]);
     expect(closing.mock.calls).toEqual([[LINE_ID]]);
     expect(written.mock.calls).toEqual([[LINE_ID, { state: 'kept' }]]);
   });
 
-  it('2. writes nothing when nothing changed', async () => {
+  it('writes nothing when nothing changed, and tells the page only that it closed', async () => {
     const { fixture, lines } = await render();
-    const closing = jest.spyOn(TestBed.inject(LineSheetEvents), 'closing');
+    const events = TestBed.inject(LineSheetEvents);
+    const closing = jest.spyOn(events, 'closing');
+    const closed = jest.spyOn(events, 'closed');
 
     fixture.destroy();
     await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([]);
+    expect(lines.calls).toEqual([]);
     expect(closing).not.toHaveBeenCalled();
+    expect(closed.mock.calls).toEqual([[LINE_ID]]);
   });
 
-  it("3. writes nothing when the amount was stepped back to the line's", async () => {
+  it("writes nothing when the amount was stepped back to the line's", async () => {
     const { fixture, lines } = await render();
 
     moveReel(fixture, 5);
@@ -1583,105 +1932,83 @@ describe('LineDetailSheet: a changed amount is saved when the sheet closes (veli
     fixture.destroy();
     await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([]);
+    expect(lines.calls).toEqual([]);
   });
 
-  it('4. sends one write for a Save followed by a close', async () => {
+  it('sends one write for a run written in the beat, then a close', async () => {
     const { fixture, lines } = await render();
 
     moveReel(fixture, 1);
-    saveButton(fixture)?.click();
+    writeRun(fixture);
     await settle(fixture);
     fixture.destroy();
     await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([
-      { kind: 'update', lineId: LINE_ID, quantity: 1 },
+    expect(lines.calls).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: -1 },
     ]);
   });
 
-  it('5. sends one write when destroyed while a save is in flight', async () => {
+  it('5. sends a pending name and amount, the amount first, and asks nothing', async () => {
     const { fixture, lines } = await render();
-    lines.holdWrites();
-
-    moveReel(fixture, 1);
-    const saving = fixture.componentInstance.save();
-    fixture.detectChanges();
-    fixture.destroy();
-    lines.releaseWrites();
-    await saving;
-
-    expect(updates(lines.calls)).toEqual([
-      { kind: 'update', lineId: LINE_ID, quantity: 1 },
-    ]);
-  });
-
-  it('6. writes no pending amount after a purchase is recorded', async () => {
-    const { fixture, lines } = await render();
-
-    moveReel(fixture, 5);
-    fixture.componentInstance.startBought();
-    fixture.detectChanges();
-    await fixture.componentInstance.recordBought();
-    await settle(fixture);
-    fixture.destroy();
-    await settle(fixture);
-
-    expect(lines.calls.map((call) => (call as { kind: string }).kind)).toEqual([
-      'settle',
-    ]);
-  });
-
-  it('7. writes the pending amount after "They did not have it"', async () => {
-    const { fixture, lines } = await render();
-
-    moveReel(fixture, 5);
-    await fixture.componentInstance.recordNotAvailable();
-    await settle(fixture);
-    fixture.destroy();
-    await settle(fixture);
-
-    expect(updates(lines.calls)).toEqual([
-      { kind: 'update', lineId: LINE_ID, quantity: 5 },
-    ]);
-  });
-
-  it('8. writes nothing in content scope', async () => {
-    const { fixture, lines } = await render({ permissions: WRITER });
-
-    fixture.componentInstance.onAmountChanged(5);
-    fixture.destroy();
-    await settle(fixture);
-
-    expect(updates(lines.calls)).toEqual([]);
-  });
-
-  it('9. writes the amount only when the name changed too', async () => {
-    const { fixture, lines } = await render();
+    const host = fixture.debugElement.injector.get(ExtraAskHost);
 
     type(fixture, 'Oat milk');
     moveReel(fixture, 5);
     fixture.destroy();
     await settle(fixture);
+    await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([
-      { kind: 'update', lineId: LINE_ID, quantity: 5 },
+    expect(lines.calls).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 3 },
+      { kind: 'update', lineId: LINE_ID, content: 'Oat milk' },
+    ]);
+    expect(host.asked()).toBeNull();
+    expect(lines.linesIn(LIST_ID)[0]).toMatchObject({
+      content: 'Oat milk',
+      quantity: 5,
+    });
+  });
+
+  it('writes the amount first, then records the purchase, and nothing after it', async () => {
+    const { fixture, lines } = await render();
+
+    moveReel(fixture, 5);
+    await fixture.componentInstance.startBought();
+    await settle(fixture);
+    await fixture.componentInstance.recordBought();
+    await settle(fixture);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(lines.calls).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 3 },
+      { kind: 'settle', lineId: LINE_ID, outcome: 'BOUGHT', quantity: 5 },
     ]);
   });
 
-  it('10. writes an amount typed and not committed', async () => {
+  it('writes nothing in content scope', async () => {
+    const { fixture, lines } = await render({ permissions: WRITER });
+
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(lines.calls).toEqual([]);
+  });
+
+  it('writes an amount typed and not committed', async () => {
     const { fixture, lines } = await render();
 
     typeAmount(fixture, '7');
     fixture.destroy();
     await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([
-      { kind: 'update', lineId: LINE_ID, quantity: 7 },
+    expect(lines.calls).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 5 },
     ]);
   });
 
-  it('10b. writes nothing for typed text that does not parse', async () => {
+  it('writes nothing for typed text that does not parse', async () => {
     const { fixture, lines } = await render();
     const stepper = fixture.debugElement.query(By.directive(QuantityStepper))
       .componentInstance as QuantityStepper;
@@ -1691,10 +2018,10 @@ describe('LineDetailSheet: a changed amount is saved when the sheet closes (veli
     fixture.destroy();
     await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([]);
+    expect(lines.calls).toEqual([]);
   });
 
-  it('11. writes nothing for a line somebody else deleted under the sheet', async () => {
+  it('writes nothing for a line somebody else deleted under the sheet', async () => {
     const { fixture, lines } = await render();
 
     moveReel(fixture, 5);
@@ -1703,35 +2030,24 @@ describe('LineDetailSheet: a changed amount is saved when the sheet closes (veli
     fixture.destroy();
     await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([]);
+    expect(lines.calls).toEqual([]);
   });
 
-  it('12. writes nothing when another person set the same amount meanwhile', async () => {
-    const { fixture, lines } = await render();
-
-    moveReel(fixture, 5);
-    lines.set([line({ quantity: 5, version: 2 })]);
-    await settle(fixture);
-    fixture.destroy();
-    await settle(fixture);
-
-    expect(updates(lines.calls)).toEqual([]);
-  });
-
-  it('writes nothing when only the name changed and somebody else moved the amount', async () => {
+  it('writes nothing when only the name field was typed back and somebody else moved the amount', async () => {
     const { fixture, lines } = await render();
 
     type(fixture, 'Oat milk');
-    // Bought by another person: the store goes to 0 under a field the reader typed in.
+    type(fixture, 'Milk');
+    // Bought by another person: the store goes to 0 under the sheet.
     lines.set([line({ quantity: 0, version: 2 })]);
     await settle(fixture);
     fixture.destroy();
     await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([]);
+    expect(lines.calls).toEqual([]);
   });
 
-  it('still writes an amount the reader changed when somebody else moved the line', async () => {
+  it('adds what the reader stepped to what somebody else left, as the list does', async () => {
     const { fixture, lines } = await render();
 
     moveReel(fixture, 5);
@@ -1740,29 +2056,15 @@ describe('LineDetailSheet: a changed amount is saved when the sheet closes (veli
     fixture.destroy();
     await settle(fixture);
 
-    expect(updates(lines.calls)).toEqual([
-      { kind: 'update', lineId: LINE_ID, quantity: 5 },
-    ]);
-  });
-
-  it('counts typed text as a change when somebody else moved the line', async () => {
-    const { fixture, lines } = await render();
-
-    typeAmount(fixture, '3');
-    lines.set([line({ quantity: 0, version: 2 })]);
-    await settle(fixture);
-    fixture.destroy();
-    await settle(fixture);
-
-    expect(updates(lines.calls)).toEqual([
-      { kind: 'update', lineId: LINE_ID, quantity: 3 },
+    expect(lines.calls).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 3 },
     ]);
   });
 
   it('tells the page a failed write, with the line as the sheet held it', async () => {
     const { fixture, lines } = await render({ lines: [line({ quantity: 0 })] });
     const written = jest.spyOn(TestBed.inject(LineSheetEvents), 'closeWritten');
-    lines.answerNextUpdate({ state: 'failed', error: new Error('offline') });
+    lines.failNextQuantity();
 
     moveReel(fixture, 1);
     fixture.destroy();
@@ -1773,7 +2075,7 @@ describe('LineDetailSheet: a changed amount is saved when the sheet closes (veli
     ]);
   });
 
-  it('tells the page a write that lowered the line to 0', async () => {
+  it('4. tells the page once that a line left To buy, after its write', async () => {
     const { fixture } = await render();
     const events = TestBed.inject(LineSheetEvents);
     const order: string[] = [];
@@ -1781,6 +2083,9 @@ describe('LineDetailSheet: a changed amount is saved when the sheet closes (veli
       .spyOn(events, 'closing')
       .mockImplementation(() => order.push('closing'));
     jest.spyOn(events, 'closed').mockImplementation(() => order.push('closed'));
+    jest
+      .spyOn(events, 'lowered')
+      .mockImplementation(() => order.push('told lowered'));
     jest
       .spyOn(events, 'closeWritten')
       .mockImplementation((_id, outcome) => order.push(outcome.state));
@@ -1790,5 +2095,187 @@ describe('LineDetailSheet: a changed amount is saved when the sheet closes (veli
     await settle(fixture);
 
     expect(order).toEqual(['closing', 'closed', 'lowered']);
+  });
+
+  it('10. tells it nothing for a line stepped to 0 and back, nor for one that opened at 0', async () => {
+    const through = await render();
+    const lowered = jest.spyOn(TestBed.inject(LineSheetEvents), 'lowered');
+    const written = jest.spyOn(TestBed.inject(LineSheetEvents), 'closeWritten');
+    moveReel(through.fixture, 0);
+    writeRun(through.fixture);
+    await settle(through.fixture);
+    moveReel(through.fixture, 2);
+    writeRun(through.fixture);
+    await settle(through.fixture);
+    through.fixture.destroy();
+    await settle(through.fixture);
+    expect(lowered).not.toHaveBeenCalled();
+    expect(written).not.toHaveBeenCalled();
+
+    const atZero = await render({ lines: [line({ quantity: 0 })] });
+    const told = jest.spyOn(TestBed.inject(LineSheetEvents), 'lowered');
+    atZero.fixture.destroy();
+    await settle(atZero.fixture);
+    expect(told).not.toHaveBeenCalled();
+  });
+
+  it('tells it once, with nothing left to write, for a line already written to 0', async () => {
+    const { fixture } = await render();
+    const lowered = jest.spyOn(TestBed.inject(LineSheetEvents), 'lowered');
+
+    moveReel(fixture, 0);
+    writeRun(fixture);
+    await settle(fixture);
+    expect(lowered).not.toHaveBeenCalled();
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(lowered.mock.calls).toEqual([[LINE_ID]]);
+  });
+});
+
+describe('LineDetailSheet: what waits, what asks and what stays (velista 0221, the review of PR #1226)', () => {
+  afterEach(() => jest.useRealTimers());
+
+  const amountInput = (
+    fixture: ComponentFixture<LineDetailSheet>
+  ): HTMLInputElement =>
+    fixture.debugElement
+      .query(By.directive(QuantityStepper))
+      .nativeElement.querySelector('input[role="spinbutton"]');
+
+  it("opens the step with the amount the row's own write was answered with", async () => {
+    const { fixture, lines } = await render();
+    // The row flushed its run with the store as it opened the sheet.
+    const answer = lines.holdOutsideWrite(LINE_ID, 4);
+
+    button(fixture, 'list.detail.bought')?.click();
+    await settle(fixture);
+    expect(fixture.componentInstance.waitingFor()).toBe('bought');
+    expect(fixture.componentInstance.step()).toBe('summary');
+
+    answer(5);
+    await settle(fixture);
+
+    expect(fixture.componentInstance.step()).toBe('howMany');
+    expect(fixture.componentInstance.howMany()).toBe(5);
+    expect(lines.calls).toEqual([]);
+  });
+
+  it('writes a press made while "I bought this" spins, quietly, and opens the step with it', async () => {
+    const { fixture, lines } = await render();
+    lines.holdQuantities();
+
+    moveReel(fixture, 5);
+    button(fixture, 'list.detail.bought')?.click();
+    await settle(fixture);
+    // The stepper stays live while the button spins.
+    moveReel(fixture, 6);
+    lines.releaseQuantities();
+    await settle(fixture);
+    await settle(fixture);
+
+    expect(fixture.componentInstance.step()).toBe('howMany');
+    expect(fixture.componentInstance.howMany()).toBe(6);
+    expect(fixture.componentInstance.runs.pending().size).toBe(0);
+    // Neither write reports the extra, and nothing is left for the beat to write.
+    expect(quantities(lines.calls)).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 3 },
+      { kind: 'quantity', lineId: LINE_ID, delta: 1 },
+    ]);
+  });
+
+  it('writes a typed draft quietly when its blur goes to "I bought this" (Chrome and Android)', async () => {
+    const { fixture, lines } = await render();
+    const input = amountInput(fixture);
+    input.focus();
+    input.value = '7';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+
+    input.dispatchEvent(
+      new FocusEvent('blur', {
+        relatedTarget: button(fixture, 'list.detail.bought') ?? null,
+      })
+    );
+    fixture.detectChanges();
+    await settle(fixture);
+
+    expect(quantities(lines.calls)).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 5 },
+    ]);
+  });
+
+  it('still reports a typed raise whose blur goes anywhere else', async () => {
+    const { fixture, lines } = await render();
+    const input = amountInput(fixture);
+    input.focus();
+    input.value = '7';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+
+    input.dispatchEvent(
+      new FocusEvent('blur', { relatedTarget: nameField(fixture) })
+    );
+    fixture.detectChanges();
+    await settle(fixture);
+
+    expect(quantities(lines.calls)).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 5, reportExtra: true },
+    ]);
+  });
+
+  it('writes no name during an IME composition, nor on the Enter that confirms it', async () => {
+    const { fixture, lines } = await render();
+    const input = nameField(fixture) as HTMLInputElement;
+    jest.useFakeTimers();
+
+    input.dispatchEvent(new Event('compositionstart'));
+    input.value = 'にほ';
+    input.dispatchEvent(new InputEvent('input', { isComposing: true }));
+    jest.advanceTimersByTime(NAME_QUIET_MS * 3);
+    const confirm = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      isComposing: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(confirm);
+    expect(confirm.defaultPrevented).toBe(false);
+    expect(updates(lines.calls)).toEqual([]);
+
+    input.value = 'にほん';
+    input.dispatchEvent(new Event('compositionend'));
+    jest.advanceTimersByTime(NAME_QUIET_MS - 1);
+    expect(updates(lines.calls)).toEqual([]);
+    jest.advanceTimersByTime(1);
+    jest.useRealTimers();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, content: 'にほん' },
+    ]);
+  });
+
+  it('shows neither the approval sentence nor "Saved" of the other line on the survivor of a merge', async () => {
+    const { fixture } = await render({
+      permissions: WRITER,
+      lines: [
+        line({ content: 'Bread' }),
+        line({ id: 'ln-2', content: 'Bread', quantity: 3, position: 0 }),
+      ],
+    });
+    type(fixture, 'Bread rolls');
+    expect(fixture.componentInstance.warnsAboutUnapproval()).toBe(true);
+
+    button(fixture, 'list.detail.merge')?.click();
+    await settle(fixture);
+    button(fixture, 'list.merge.confirm')?.click();
+    await settle(fixture);
+
+    expect(fixture.componentInstance.lineId()).toBe('ln-2');
+    expect(fixture.componentInstance.warnsAboutUnapproval()).toBe(false);
+    expect(fixture.componentInstance.saveState()).toBe('idle');
+    expect(textOf(fixture)).not.toContain('list.detail.unapproves');
+    expect(textOf(fixture)).not.toContain('list.detail.saved');
   });
 });

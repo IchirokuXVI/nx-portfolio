@@ -18,6 +18,11 @@ export type ListOperation =
   | 'lines.read'
   /** Adding, editing, ticking off, deleting a line. */
   | 'lines.write'
+  /**
+   * Merging two lines by id (velista `0221`). Its `not_found` is the other line gone,
+   * or a gateway one release older that has no such route, and never the list.
+   */
+  | 'lines.merge'
   /** Approving or turning down. */
   | 'lines.decide'
   /** Reading or adding a comment. */
@@ -46,7 +51,7 @@ export function listErrorKey(
 
   switch (error.code) {
     case 'not_found':
-      return 'list.error.notAvailable';
+      return operation === 'lines.merge' ? GENERIC : 'list.error.notAvailable';
 
     case 'forbidden':
       switch (operation) {
