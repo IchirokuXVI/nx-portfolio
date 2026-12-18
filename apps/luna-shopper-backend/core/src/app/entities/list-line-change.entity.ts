@@ -44,8 +44,16 @@ import { ShoppingList } from './shopping-list.entity';
  * They answer different people. The audit trail is written by an operator's edit
  * alone, holds the whole row before as a document, lives for ever and is read by
  * the back office. This is written by every change of demand by anybody, holds
- * three typed pairs because a screen draws them, is swept after thirty days and
- * is read by a shopper, a guest included. An operator's edit writes both.
+ * three typed pairs because a screen draws them, and is read by a shopper, a
+ * guest included. An operator's edit writes both.
+ *
+ * ## A row that set an amount is kept (plan 0294)
+ *
+ * The sweep deletes a row past the retention only when its
+ * {@link quantityAfter} is null: a `DELETED`, an `APPROVAL_CHANGED` and a
+ * `RENAMED` that moved no amount. Every row that set or moved an amount stays
+ * for as long as its list does, because it is the one record of who asked for
+ * an amount, and when. The basket reads still show nothing past the retention.
  *
  * It does not extend `BaseEntity`, for {@link LineSettlement}'s reason: a change
  * is written once and never edited, so an `updatedAt` here would be a column that
@@ -54,8 +62,20 @@ import { ShoppingList } from './shopping-list.entity';
 @Entity({ name: 'list_line_changes' })
 /** Every read is "the changes of these lists since a moment", in this order. */
 @Index('ix_list_line_changes_list', ['listId', 'createdAt', 'id'])
-/** The retention sweep, which walks the oldest rows of the whole table. */
-@Index('ix_list_line_changes_created', ['createdAt'])
+/**
+ * The retention sweep, which walks the oldest rows of the whole table that it
+ * may delete. Partial on the sweep's own condition (plan 0294), so the batch
+ * never walks past a kept row.
+ */
+@Index('ix_list_line_changes_sweep', ['createdAt'], {
+  where: '"quantityAfter" IS NULL',
+})
+/** The changes of one line in order, for the read of plan 0295. */
+@Index('ix_list_line_changes_line', ['lineId', 'createdAt', 'id'])
+/** The lines merged into a line, which name it in no other column. */
+@Index('ix_list_line_changes_merged_into', ['mergedIntoLineId'], {
+  where: '"mergedIntoLineId" IS NOT NULL',
+})
 export class ListLineChange {
   @PrimaryGeneratedColumn('uuid')
   id!: string;

@@ -93,6 +93,7 @@ import {
   LAST_SEEN_REFRESH_MS,
   TokenService,
   type RecordedTokens,
+  type SupersededPresentation,
 } from '../tokens/token.service';
 import { UsernameGenerator } from '../username/username-generator.service';
 import { GoogleIdTokenVerifier } from './google-id-token-verifier';
@@ -1066,6 +1067,11 @@ export class IdentityService {
    * operator is disabled or gone) is announced after the commit, never inside
    * the transaction: an event for a rotation that then rolled back would drop
    * the sockets of a live session.
+   *
+   * A superseded row presented later (plan 0292, section 3.3) takes the same
+   * shape. The rotation revokes the live head of its chain and returns the
+   * refusal, so the revocation commits, and the 401 and its log line come
+   * after the commit.
    */
   async refresh(rawRefreshToken: string): Promise<AuthTokens> {
     const outcome = await this.dataSource.transaction(
@@ -1077,8 +1083,12 @@ export class IdentityService {
             ended: ImpersonationEndedException;
             endedNow: ImpersonationEndedEvent | null;
           }
+        | { superseded: SupersededPresentation }
       > => {
         const spent = await this.tokens.rotate(rawRefreshToken, manager);
+        if ('supersededPresented' in spent) {
+          return { superseded: spent };
+        }
         const user = await manager
           .getRepository(User)
           .findOne({ where: { id: spent.userId } });
@@ -1104,7 +1114,8 @@ export class IdentityService {
         await this.tokens.recordSuccessor(
           spent.id,
           issued.refreshRowId,
-          manager
+          manager,
+          spent.supersededRowId
         );
         return {
           tokens: issued.tokens,
@@ -1112,6 +1123,9 @@ export class IdentityService {
         };
       }
     );
+    if ('superseded' in outcome) {
+      return this.tokens.refuseSupersededPresentation(outcome.superseded);
+    }
     if ('ended' in outcome) {
       this.impersonation.announceEnded(outcome.endedNow);
       throw outcome.ended;

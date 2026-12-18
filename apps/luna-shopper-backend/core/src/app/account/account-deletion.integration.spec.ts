@@ -206,6 +206,15 @@ describeIntegration('an account deletion in core (real Postgres)', () => {
        VALUES ($1, $2, $3, 'ADDED', $4)`,
       [zoneA, listA, theirLine, person]
     );
+    // A change that set an amount, past the retention, which the sweep keeps
+    // (backend plan 0294). It names the person as any other change does.
+    const keptChange = await insert(
+      `INSERT INTO "list_line_changes"
+         ("createdAt", "zoneId", "listId", "lineId", "kind",
+          "quantityBefore", "quantityAfter", "actorUserId")
+       VALUES (now() - interval '31 days', $1, $2, $3, 'QUANTITY_CHANGED', 2, 5, $4)`,
+      [zoneA, listA, theirLine, person]
+    );
     const merge = await insert(
       `INSERT INTO "merge_requests"
          ("zoneId", "sourceUserId", "targetUserId", "requestedByUserId",
@@ -349,6 +358,7 @@ describeIntegration('an account deletion in core (real Postgres)', () => {
       friendPending,
       friendComment,
       change,
+      keptChange,
       merge,
       friendsBasket,
       seat,
@@ -567,6 +577,19 @@ describeIntegration('an account deletion in core (real Postgres)', () => {
         s.change,
       ])
     ).resolves.toEqual({ actorUserId: tA });
+    // A kept change past the retention holds the replacement too, with both
+    // amounts as they were (backend plan 0294, verification 5).
+    await expect(
+      one(
+        `SELECT "actorUserId", "quantityBefore", "quantityAfter"
+           FROM "list_line_changes" WHERE "id" = $1`,
+        [s.keptChange]
+      )
+    ).resolves.toEqual({
+      actorUserId: tA,
+      quantityBefore: 2,
+      quantityAfter: 5,
+    });
 
     // merge_requests: each column that named the person.
     await expect(
