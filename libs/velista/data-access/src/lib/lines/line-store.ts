@@ -221,6 +221,14 @@ export class LineStore {
   );
 
   /**
+   * The writes of each line this store has out, counted (velista `0221`). Not the
+   * note above: one answer clears the note while a second write of the row is out.
+   */
+  private readonly _out = new Map<string, number>();
+  /** Who waits for a line to have no write out, by line id. */
+  private readonly _outWaiters = new Map<string, (() => void)[]>();
+
+  /**
    * How many comments each line has, per line, as far as this client knows.
    *
    * From the lines read (backend `0214`), a comment page a sheet loaded, and the
@@ -459,6 +467,32 @@ export class LineStore {
 
   writeNoteOf(lineId: string): LineWriteNote | null {
     return this._writes().get(lineId) ?? null;
+  }
+
+  /**
+   * Whether this store has a write of the line out (velista `0221`): an amount, an
+   * edit or a settle, whoever asked for it. The line sheet asks, because a row of the
+   * list writes its open run as it opens the sheet, outside the sheet's own queue.
+   */
+  isWriting(lineId: string): boolean {
+    return (this._out.get(lineId) ?? 0) > 0;
+  }
+
+  /**
+   * Resolves once this store has no write of the line out, at once when it has none.
+   * A waiter runs after the last answer is in the store, so it reads the line as that
+   * answer left it.
+   */
+  whenWritten(lineId: string): Promise<void> {
+    if (!this.isWriting(lineId)) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this._outWaiters.set(lineId, [
+        ...(this._outWaiters.get(lineId) ?? []),
+        resolve,
+      ]);
+    });
   }
 
   commentCountOf(lineId: string): number | undefined {
@@ -928,6 +962,7 @@ export class LineStore {
     this._patch(listId, lineId, apply);
     this._note(lineId, { outcome: 'pending', byUserId: null });
 
+    this._sent(lineId);
     const outcome = await this._mutations.run(
       overlay,
       () => this._lines.updateLine(lineId, sent),
@@ -937,6 +972,7 @@ export class LineStore {
         result.line.id === lineId ? result.line.version : before.version + 1,
       before.version
     );
+    this._answered(lineId);
 
     if (outcome.state === 'failed') {
       this._patch(listId, lineId, () => before);
@@ -1299,9 +1335,11 @@ export class LineStore {
     this._note(lineId, { outcome: 'pending', byUserId: null });
 
     // In the line's unit, always (velista `0182`): the server requires it.
+    this._sent(lineId);
     const result = await this._mutations.run(null, () =>
       this._lines.settle(lineId, outcome, { ...options, unit: before.unit })
     );
+    this._answered(lineId);
 
     if (result.state === 'failed') {
       this._note(lineId, { outcome: 'failed', byUserId: null });
@@ -1736,6 +1774,7 @@ export class LineStore {
     this._patch(listId, lineId, apply);
     this._note(lineId, { outcome: 'pending', byUserId: null });
 
+    this._sent(lineId);
     const outcome = await this._mutations.run(
       overlay,
       send,
@@ -1743,6 +1782,7 @@ export class LineStore {
       before.version,
       dropped
     );
+    this._answered(lineId);
 
     if (outcome.state === 'failed') {
       this._patch(listId, lineId, () => before);
@@ -2312,6 +2352,30 @@ export class LineStore {
     });
 
     this._clearNote(lineId);
+  }
+
+  /** A write of the line left (velista `0221`). */
+  private _sent(lineId: string): void {
+    this._out.set(lineId, (this._out.get(lineId) ?? 0) + 1);
+  }
+
+  /**
+   * A write of the line was answered. Called in the task that patches the answer in,
+   * before it does: a waiter resolved here runs once that task ends, so after the
+   * patch. `Mutations.run` never throws, so nothing is left counted.
+   */
+  private _answered(lineId: string): void {
+    const left = (this._out.get(lineId) ?? 0) - 1;
+    if (left > 0) {
+      this._out.set(lineId, left);
+      return;
+    }
+    this._out.delete(lineId);
+    const waiters = this._outWaiters.get(lineId) ?? [];
+    this._outWaiters.delete(lineId);
+    for (const resolve of waiters) {
+      resolve();
+    }
   }
 
   private _note(lineId: string, note: LineWriteNote): void {

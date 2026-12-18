@@ -180,7 +180,8 @@ interface MergeAsk {
  *   empty field, nor a name that would send an approved line back to approval.
  * - **One write at a time.** {@link LineWriteQueue} starts each write after the answer
  *   of the one before, and it outlives the sheet, so a close sends what is pending
- *   with nothing asked: the amount first, then the name.
+ *   with nothing asked: the amount first, then the name. Each write also waits for
+ *   a write the store has out for the row that opened the sheet.
  * - **A taken name is saved, and nothing merges by itself.** The rename carries
  *   `allowSameName` when the store holds another line of that name, and the sheet
  *   offers "Merge" under the field for as long as such a line exists. Only the button
@@ -353,6 +354,17 @@ export class LineDetailSheet {
 
   /** A flush that must not report the extra: a buy, a unit change or a merge. */
   private _quiet = false;
+
+  /**
+   * Where focus went when something in the sheet last lost it, until something in the
+   * sheet takes focus. Read in the capture phase, so before the stepper's own blur
+   * commits its draft: a blur toward a control marked `data-flush-quietly` writes that
+   * draft with no report.
+   */
+  private _blurredTo: Element | null = null;
+
+  /** Whether the name field is in an IME composition (a candidate being chosen). */
+  private _composing = false;
 
   /**
    * The amount of the newest run handed to the queue and not started yet. The run
@@ -699,10 +711,27 @@ export class LineDetailSheet {
     // The announcement ends with the component, however the sheet closed, and what
     // is pending is written. The route's services are never destroyed, so this is the
     // one hook every exit reaches, the phone's back button included (velista `0219`).
-    inject(DestroyRef).onDestroy(() => this._close());
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => this._close());
     this.runs = quantityRuns<string>((lineId, run) =>
       this._sendRun(lineId, run)
     );
+    // Blur and focus do not bubble, so they are read in the capture phase, ahead of
+    // the listeners of the fields. A blur always comes before the focus it gives.
+    const host = this._host.nativeElement;
+    const onBlur = (event: FocusEvent): void => {
+      this._blurredTo =
+        event.relatedTarget instanceof Element ? event.relatedTarget : null;
+    };
+    const onFocus = (): void => {
+      this._blurredTo = null;
+    };
+    host.addEventListener('blur', onBlur, true);
+    host.addEventListener('focus', onFocus, true);
+    destroyRef.onDestroy(() => {
+      host.removeEventListener('blur', onBlur, true);
+      host.removeEventListener('focus', onFocus, true);
+    });
     // A sheet that follows the survivor of a merge is the same component on another
     // line: what it knew about the old one goes.
     let shownLineId: string | null = null;
@@ -718,6 +747,10 @@ export class LineDetailSheet {
         this._openedAbove = null;
         this._queuedAmount.set(null);
         this.writeError.set(null);
+        // The approval sentence and "Saved" were about the other line.
+        this._nameTouched.set(false);
+        this._clearSavingTimer();
+        this.saveState.set('idle');
       });
     });
   }
@@ -889,18 +922,60 @@ export class LineDetailSheet {
     }
     const lineId = this.lineId();
     this._flushQuietly(lineId);
-    if (!this._queue.busy(lineId)) {
+    if (!this._busy(lineId)) {
       return true;
     }
     const failures = this._failures;
     this.waitingFor.set(which);
-    await this._queue.idle(lineId);
+    await this._written(lineId);
     if (this.waitingFor() === which) {
       this.waitingFor.set(null);
     }
     return (
       !this._closed && this.lineId() === lineId && this._failures === failures
     );
+  }
+
+  /**
+   * Whether the line has a write out: one of this sheet's, queued or out, or one the
+   * store already has out for somebody else on this page, such as the run a row of the
+   * list wrote as it opened this sheet.
+   */
+  private _busy(lineId: string): boolean {
+    return this._queue.busy(lineId) || this._lines.isWriting(lineId);
+  }
+
+  /**
+   * Resolves once the line has no write out and no run of the stepper open, while the
+   * sheet is still open on it. The stepper stays live while a button spins, so a run
+   * stepped meanwhile is written quietly and waited for too: the step then opens with
+   * what the last press left, and nothing is written after it.
+   */
+  private async _written(lineId: string): Promise<void> {
+    while (!this._closed && this.lineId() === lineId) {
+      if (this.runs.pending().has(lineId)) {
+        this._flushQuietly(lineId);
+      }
+      if (!this._busy(lineId)) {
+        return;
+      }
+      await this._queue.idle(lineId);
+      await this._lines.whenWritten(lineId);
+    }
+  }
+
+  /**
+   * One write of the line through the queue (target 9), started only once the store
+   * has no write of the line out either. A row of the list writes its open run as it
+   * opens this sheet, with the store and not through this queue, and a write that
+   * started meanwhile would read the line from before that answer: a version that
+   * reads as somebody else's change, or a snapshot that a failure would put back.
+   */
+  private _enqueue<T>(lineId: string, write: () => Promise<T>): Promise<T> {
+    return this._queue.run(lineId, async () => {
+      await this._lines.whenWritten(lineId);
+      return write();
+    });
   }
 
   /** Write the open run of a line now, typed text included, with no report. */
@@ -929,7 +1004,7 @@ export class LineDetailSheet {
     const chosen = this.chosenItemId();
     const shop = outcome === 'BOUGHT' ? this.chosenShop() : null;
     // Through the queue, so it starts after any write still out.
-    const result = await this._queue.run(lineId, () =>
+    const result = await this._enqueue(lineId, () =>
       this._lines.settle(lineId, outcome, {
         ...(quantity === undefined ? {} : { quantity }),
         // Only a place (velista `0114`). The server works out the price scope and
@@ -967,6 +1042,29 @@ export class LineDetailSheet {
     this._nameTouched.set(true);
     this._changed();
     this._clearNameTimer();
+    // Text in an IME composition is not a name yet: a pause while a candidate is
+    // chosen writes nothing. The pause starts once the composition ends.
+    if (this._composing || (event as InputEvent).isComposing === true) {
+      return;
+    }
+    this._armNameTimer();
+  }
+
+  /** An IME composition starts in the name field: no pause runs until it ends. */
+  onNameCompositionStart(): void {
+    this._composing = true;
+    this._clearNameTimer();
+  }
+
+  /** The composition ended with the text it chose, which starts the pause. */
+  onNameCompositionEnd(event: Event): void {
+    this._composing = false;
+    this.name.set((event.target as HTMLInputElement).value);
+    this._clearNameTimer();
+    this._armNameTimer();
+  }
+
+  private _armNameTimer(): void {
     if (this.name().trim() === '' || this._unapproves()) {
       return;
     }
@@ -976,8 +1074,15 @@ export class LineDetailSheet {
     }, NAME_QUIET_MS);
   }
 
-  /** Enter in the name field writes it now. */
+  /**
+   * Enter in the name field writes it now, except the Enter that confirms an IME
+   * composition, which only chooses the text.
+   */
   onNameEnter(event: Event): void {
+    const key = event as KeyboardEvent;
+    if (this._composing || key.isComposing || key.keyCode === 229) {
+      return;
+    }
     event.preventDefault();
     this._writeName('enter');
   }
@@ -1009,7 +1114,21 @@ export class LineDetailSheet {
       this._extraHost.close('outside');
     }
     if (step.typed === true) {
-      this.runs.flush(lineId);
+      // A tap on "I bought this", "They did not have it", a unit or "Merge" moves
+      // focus to it before its click on Chrome and Android, and that blur is what
+      // committed this draft. The press's own flush asks nothing, so neither does
+      // this one (the owner's rule of 2026-12-18 for D6). Safari focuses no button:
+      // there the draft is still in the field when the press flushes it quietly.
+      const quiet =
+        (this._blurredTo?.closest('[data-flush-quietly]') ?? null) !== null;
+      this._blurredTo = null;
+      const was = this._quiet;
+      this._quiet = was || quiet;
+      try {
+        this.runs.flush(lineId);
+      } finally {
+        this._quiet = was;
+      }
     }
   }
 
@@ -1159,8 +1278,7 @@ export class LineDetailSheet {
         nameTakenOnList(
           lineId,
           change.content,
-          this._lines.linesIn(line.listId),
-          (held) => this._nameOf(held).text
+          this._lines.linesIn(line.listId)
         );
       let outcome: LineUpdateOutcome = await this._lines.updateLine(lineId, {
         ...change,
@@ -1225,8 +1343,7 @@ export class LineDetailSheet {
       }, SAYS_SAVING_AFTER_MS);
     }
     const failures = this._failures;
-    return this._queue
-      .run(lineId, write)
+    return this._enqueue(lineId, write)
       .catch(() => 'failed' as const)
       .then((outcome) => {
         const failed = isFailed(outcome);
@@ -1536,7 +1653,7 @@ export class LineDetailSheet {
     amount: number,
     expect: number
   ): Promise<'done' | 'stale' | 'failed'> {
-    const outcome = await this._queue.run(lineId, () =>
+    const outcome = await this._enqueue(lineId, () =>
       this._lines.countExtra(lineId, amount, expect)
     );
     return outcome === 'counted' ? 'done' : outcome;

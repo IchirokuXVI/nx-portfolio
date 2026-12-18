@@ -1028,6 +1028,13 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
   const mergeAnswers: { readonly error: unknown }[] = [];
   /** Quantity writes still to fail, one each, whatever `outcome` says (velista `0221`). */
   let quantityFailures = 0;
+  /**
+   * Writes the store has out that no caller of this double made, by line, each with
+   * its release: a row of the list writing its run as it opens a sheet (velista
+   * `0221`). The double's own writes answer by themselves and are not counted.
+   */
+  const outside = new Map<string, number>();
+  const outsideWaiters = new Map<string, (() => void)[]>();
 
   return {
     loadCount: loads.asReadonly(),
@@ -1038,6 +1045,48 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
     errorOf: () => error(),
     isComplete: () => complete(),
     writeNoteOf: (lineId: string) => writes().get(lineId) ?? null,
+    isWriting: (lineId: string) => (outside.get(lineId) ?? 0) > 0,
+    whenWritten: (lineId: string): Promise<void> =>
+      (outside.get(lineId) ?? 0) === 0
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            outsideWaiters.set(lineId, [
+              ...(outsideWaiters.get(lineId) ?? []),
+              resolve,
+            ]);
+          }),
+    /**
+     * A write of the line the store has out that nobody here made (velista `0221`),
+     * moving the line to `quantity` at once as the real store patches it. The
+     * function it returns answers it, with the line at `answered` when given.
+     */
+    holdOutsideWrite: (
+      lineId: string,
+      quantity?: number
+    ): ((answered?: number) => void) => {
+      outside.set(lineId, (outside.get(lineId) ?? 0) + 1);
+      const set = (to: number) =>
+        lines.update((current) =>
+          current.map((l) => (l.id === lineId ? { ...l, quantity: to } : l))
+        );
+      if (quantity !== undefined) {
+        set(quantity);
+      }
+      return (answered?: number) => {
+        if (answered !== undefined) {
+          set(answered);
+        }
+        const left = (outside.get(lineId) ?? 0) - 1;
+        if (left > 0) {
+          outside.set(lineId, left);
+          return;
+        }
+        outside.delete(lineId);
+        const waiting = outsideWaiters.get(lineId) ?? [];
+        outsideWaiters.delete(lineId);
+        waiting.forEach((resolve) => resolve());
+      };
+    },
     commentCountOf: (lineId: string) => commentCounts().get(lineId),
     commentsOf: (lineId: string) => comments().get(lineId),
     forList: () =>

@@ -1865,43 +1865,59 @@ describe('LineStore', () => {
       expect(store.writeNoteOf('a')).toBeNull();
     });
 
-    it('reads no change by somebody else between two writes that wait for each other (test 4)', async () => {
-      // The line sheet's queue starts a write after the answer of the one before
-      // (target 9), so each reads the version the last answer left.
-      const { store, lines } = await build([
-        line('a', { content: 'Milk', quantity: 1, version: 1 }),
-      ]);
+    // The plan's tests 3 and 4 are the sheet's: they need the sheet's queue, and
+    // `line-detail-sheet.writes.spec.ts` runs them over this store.
+  });
+
+  describe('which writes of a line are out (velista 0221)', () => {
+    it('answers at once for a line with no write out', async () => {
+      const { store } = await build([line('a')]);
       await store.load(LIST);
-      lines.answerNext(line('a', { content: 'Milk', quantity: 3, version: 2 }));
-      await store.addQuantity('a', 2);
-      lines.answerNext(
-        line('a', { content: 'Oat milk', quantity: 3, version: 3 })
-      );
 
-      const outcome = await store.updateLine('a', { content: 'Oat milk' });
-
-      expect(outcome.state).toBe('succeeded');
-      expect(store.writeNoteOf('a')).toBeNull();
-      expect(store.linesIn(LIST)[0]).toEqual(
-        expect.objectContaining({ content: 'Oat milk', quantity: 3 })
-      );
+      expect(store.isWriting('a')).toBe(false);
+      await expect(store.whenWritten('a')).resolves.toBeUndefined();
     });
 
-    it('keeps the amount a rename that fails after it put back (test 3)', async () => {
+    it('waits for every write of the line, whoever made it, and runs after the answer is in', async () => {
       const { store, lines } = await build([
-        line('a', { content: 'Milk', quantity: 1, version: 1 }),
+        line('a', { quantity: 1, version: 1 }),
       ]);
       await store.load(LIST);
-      lines.answerNext(line('a', { content: 'Milk', quantity: 3, version: 2 }));
-      await store.addQuantity('a', 2);
+      lines.holdWrites();
+      lines.answerNext(line('a', { quantity: 4, version: 2 }));
+
+      const writing = store.addQuantity('a', 1);
+      expect(store.isWriting('a')).toBe(true);
+      expect(store.isWriting('b')).toBe(false);
+      let seen: number | null = null;
+      const waited = store.whenWritten('a').then(() => {
+        seen = store.linesIn(LIST)[0]?.quantity ?? null;
+      });
+      await Promise.resolve();
+      expect(seen).toBeNull();
+
+      lines.releaseWrites();
+      await writing;
+      await waited;
+
+      // The answer, not the optimistic 2: the waiter reads the line as it was left.
+      expect(seen).toBe(4);
+      expect(store.isWriting('a')).toBe(false);
+    });
+
+    it('lets the waiter go after a write that failed', async () => {
+      const { store, lines } = await build([line('a', { quantity: 1 })]);
+      await store.load(LIST);
+      lines.holdWrites();
       lines.failNext(new Error('offline'));
 
-      const outcome = await store.updateLine('a', { content: 'Oat milk' });
+      const writing = store.settle('a', 'NOT_AVAILABLE');
+      expect(store.isWriting('a')).toBe(true);
+      lines.releaseWrites();
+      await writing;
 
-      expect(outcome.state).toBe('failed');
-      expect(store.linesIn(LIST)[0]).toEqual(
-        expect.objectContaining({ content: 'Milk', quantity: 3 })
-      );
+      await expect(store.whenWritten('a')).resolves.toBeUndefined();
+      expect(store.isWriting('a')).toBe(false);
     });
   });
 

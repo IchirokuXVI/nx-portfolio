@@ -2133,3 +2133,149 @@ describe('LineDetailSheet: what is pending is written when the sheet closes (vel
     expect(lowered.mock.calls).toEqual([[LINE_ID]]);
   });
 });
+
+describe('LineDetailSheet: what waits, what asks and what stays (velista 0221, the review of PR #1226)', () => {
+  afterEach(() => jest.useRealTimers());
+
+  const amountInput = (
+    fixture: ComponentFixture<LineDetailSheet>
+  ): HTMLInputElement =>
+    fixture.debugElement
+      .query(By.directive(QuantityStepper))
+      .nativeElement.querySelector('input[role="spinbutton"]');
+
+  it("opens the step with the amount the row's own write was answered with", async () => {
+    const { fixture, lines } = await render();
+    // The row flushed its run with the store as it opened the sheet.
+    const answer = lines.holdOutsideWrite(LINE_ID, 4);
+
+    button(fixture, 'list.detail.bought')?.click();
+    await settle(fixture);
+    expect(fixture.componentInstance.waitingFor()).toBe('bought');
+    expect(fixture.componentInstance.step()).toBe('summary');
+
+    answer(5);
+    await settle(fixture);
+
+    expect(fixture.componentInstance.step()).toBe('howMany');
+    expect(fixture.componentInstance.howMany()).toBe(5);
+    expect(lines.calls).toEqual([]);
+  });
+
+  it('writes a press made while "I bought this" spins, quietly, and opens the step with it', async () => {
+    const { fixture, lines } = await render();
+    lines.holdQuantities();
+
+    moveReel(fixture, 5);
+    button(fixture, 'list.detail.bought')?.click();
+    await settle(fixture);
+    // The stepper stays live while the button spins.
+    moveReel(fixture, 6);
+    lines.releaseQuantities();
+    await settle(fixture);
+    await settle(fixture);
+
+    expect(fixture.componentInstance.step()).toBe('howMany');
+    expect(fixture.componentInstance.howMany()).toBe(6);
+    expect(fixture.componentInstance.runs.pending().size).toBe(0);
+    // Neither write reports the extra, and nothing is left for the beat to write.
+    expect(quantities(lines.calls)).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 3 },
+      { kind: 'quantity', lineId: LINE_ID, delta: 1 },
+    ]);
+  });
+
+  it('writes a typed draft quietly when its blur goes to "I bought this" (Chrome and Android)', async () => {
+    const { fixture, lines } = await render();
+    const input = amountInput(fixture);
+    input.focus();
+    input.value = '7';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+
+    input.dispatchEvent(
+      new FocusEvent('blur', {
+        relatedTarget: button(fixture, 'list.detail.bought') ?? null,
+      })
+    );
+    fixture.detectChanges();
+    await settle(fixture);
+
+    expect(quantities(lines.calls)).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 5 },
+    ]);
+  });
+
+  it('still reports a typed raise whose blur goes anywhere else', async () => {
+    const { fixture, lines } = await render();
+    const input = amountInput(fixture);
+    input.focus();
+    input.value = '7';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+
+    input.dispatchEvent(
+      new FocusEvent('blur', { relatedTarget: nameField(fixture) })
+    );
+    fixture.detectChanges();
+    await settle(fixture);
+
+    expect(quantities(lines.calls)).toEqual([
+      { kind: 'quantity', lineId: LINE_ID, delta: 5, reportExtra: true },
+    ]);
+  });
+
+  it('writes no name during an IME composition, nor on the Enter that confirms it', async () => {
+    const { fixture, lines } = await render();
+    const input = nameField(fixture) as HTMLInputElement;
+    jest.useFakeTimers();
+
+    input.dispatchEvent(new Event('compositionstart'));
+    input.value = 'にほ';
+    input.dispatchEvent(new InputEvent('input', { isComposing: true }));
+    jest.advanceTimersByTime(NAME_QUIET_MS * 3);
+    const confirm = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      isComposing: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(confirm);
+    expect(confirm.defaultPrevented).toBe(false);
+    expect(updates(lines.calls)).toEqual([]);
+
+    input.value = 'にほん';
+    input.dispatchEvent(new Event('compositionend'));
+    jest.advanceTimersByTime(NAME_QUIET_MS - 1);
+    expect(updates(lines.calls)).toEqual([]);
+    jest.advanceTimersByTime(1);
+    jest.useRealTimers();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      { kind: 'update', lineId: LINE_ID, content: 'にほん' },
+    ]);
+  });
+
+  it('shows neither the approval sentence nor "Saved" of the other line on the survivor of a merge', async () => {
+    const { fixture } = await render({
+      permissions: WRITER,
+      lines: [
+        line({ content: 'Bread' }),
+        line({ id: 'ln-2', content: 'Bread', quantity: 3, position: 0 }),
+      ],
+    });
+    type(fixture, 'Bread rolls');
+    expect(fixture.componentInstance.warnsAboutUnapproval()).toBe(true);
+
+    button(fixture, 'list.detail.merge')?.click();
+    await settle(fixture);
+    button(fixture, 'list.merge.confirm')?.click();
+    await settle(fixture);
+
+    expect(fixture.componentInstance.lineId()).toBe('ln-2');
+    expect(fixture.componentInstance.warnsAboutUnapproval()).toBe(false);
+    expect(fixture.componentInstance.saveState()).toBe('idle');
+    expect(textOf(fixture)).not.toContain('list.detail.unapproves');
+    expect(textOf(fixture)).not.toContain('list.detail.saved');
+  });
+});

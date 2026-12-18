@@ -13,6 +13,14 @@ import { Injectable, signal } from '@angular/core';
  * and an amount pending sends both, in order, after the component is gone. It holds
  * nothing but the chains of promises, so it needs nothing injected; each write is a
  * closure over the store the sheet was given.
+ *
+ * `providedIn: 'root'` against velista rule D5 on purpose: it must outlive the sheet
+ * and the injector of the route it opened under, and it is not a data access
+ * implementation, so it has no token, no fake and no configuration to reach.
+ *
+ * It knows only the writes handed to it. A write the store already has out for
+ * somebody else, such as a row's open run written as the row opens the sheet, is
+ * waited for by the sheet, which asks the store before each write it hands here.
  */
 @Injectable({ providedIn: 'root' })
 export class LineWriteQueue {

@@ -51,28 +51,49 @@ export function linesWithSameName<T extends SameNameLine>(
 }
 
 /**
+ * The server's fold of a stored name, `normalizeContent` in core's `line-content.ts`,
+ * copied character for character: the decision about the flag below has to be the
+ * server's own. Not {@link foldName}, which strips every combining mark and not only
+ * the block U+0300 to U+036F.
+ */
+function serverFold(content: string): string {
+  return content
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/**
  * Whether a rename of `lineId` to `name` lands on a name another line of the list
- * holds, as the server counts it (velista `0221`): any line but a rejected one, in any
- * unit, whose stored `content` or drawn name folds to the same words.
+ * holds, exactly as the server counts it (velista `0221`; core's `findMergeTarget`):
+ * the stored `content` of any other line but a rejected one, in any unit, folded as
+ * the server folds it. A rename onto the line's own stored name looks for nothing.
  *
- * Asked before a rename is sent, so that `allowSameName` goes out only when it is
- * needed. A gateway one release older refuses that field, and an ordinary rename then
- * never carries it.
+ * Never the name a line is drawn with: a line that only shows its product's name
+ * holds other words in `content`, and the server would not count it. This decides
+ * the `allowSameName` flag, and a gateway one release older refuses that field, so
+ * a flag the server did not need would lose the rename on that gateway. Which lines
+ * the sheet *offers* to merge is {@link linesWithSameName}, by drawn name.
  */
 export function nameTakenOnList<T extends SameNameLine>(
   lineId: string,
   name: string,
-  lines: readonly T[],
-  textOf: (line: T) => string
+  lines: readonly T[]
 ): boolean {
-  const wanted = foldName(name);
+  const wanted = serverFold(name);
   if (wanted === '') {
+    return false;
+  }
+  const own = lines.find((line) => line.id === lineId);
+  if (own !== undefined && serverFold(own.content) === wanted) {
     return false;
   }
   return lines.some(
     (other) =>
       other.id !== lineId &&
       other.approvalStatus !== 'REJECTED' &&
-      (foldName(other.content) === wanted || foldName(textOf(other)) === wanted)
+      serverFold(other.content) === wanted
   );
 }

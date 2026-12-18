@@ -99,22 +99,29 @@ describe('linesWithSameName (velista 0221, target 14)', () => {
 });
 
 describe('nameTakenOnList (velista 0221, the flag of a rename)', () => {
-  it('is taken by another line of any unit, by its words or its drawn name', () => {
+  it('is taken by the stored words of another line of any unit, folded as the server folds them', () => {
     const me = line('l1', { content: 'Pan' });
     const grams = line('l2', { content: 'Leche', unit: 'GRAM' });
+    const coffee = line('l3', { content: 'Café  con leche' });
+
+    expect(nameTakenOnList('l1', 'leche', [me, grams])).toBe(true);
+    expect(nameTakenOnList('l1', ' CAFE con Leche ', [me, coffee])).toBe(true);
+  });
+
+  it('is not taken by the name a line only draws from its product, which the server does not compare', () => {
+    // The server's findMergeTarget compares the stored content alone. A flag sent
+    // for this line would be refused by a gateway one release older, and the
+    // rename lost while it runs.
+    const me = line('l1', { content: 'Pan' });
     const product = line('l3', {
       content: 'Whole milk',
       named: false,
       itemIds: ['milk-a'],
     });
+    expect(drawn(product)).toBe('Leche entera');
 
-    expect(nameTakenOnList('l1', 'leche', [me, grams], drawn)).toBe(true);
-    expect(nameTakenOnList('l1', 'Leche Entera', [me, product], drawn)).toBe(
-      true
-    );
-    expect(nameTakenOnList('l1', 'whole milk', [me, product], drawn)).toBe(
-      true
-    );
+    expect(nameTakenOnList('l1', 'Leche entera', [me, product])).toBe(false);
+    expect(nameTakenOnList('l1', 'whole milk', [me, product])).toBe(true);
   });
 
   it('is not taken by the line itself, a rejected line or a free name', () => {
@@ -124,8 +131,15 @@ describe('nameTakenOnList (velista 0221, the flag of a rename)', () => {
       approvalStatus: 'REJECTED',
     });
 
-    expect(nameTakenOnList('l1', 'Leche', [me, rejected], drawn)).toBe(false);
-    expect(nameTakenOnList('l1', 'Pan', [me, rejected], drawn)).toBe(false);
-    expect(nameTakenOnList('l1', 'Huevos', [me, rejected], drawn)).toBe(false);
+    expect(nameTakenOnList('l1', 'Leche', [me, rejected])).toBe(false);
+    expect(nameTakenOnList('l1', 'Pan', [me, rejected])).toBe(false);
+    expect(nameTakenOnList('l1', 'Huevos', [me, rejected])).toBe(false);
+  });
+
+  it("looks for nothing when the new name folds to the line's own stored name, as the server does", () => {
+    const me = line('l1', { content: 'leche' });
+    const other = line('l2', { content: 'Leche' });
+
+    expect(nameTakenOnList('l1', 'LECHE', [me, other])).toBe(false);
   });
 });

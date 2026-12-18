@@ -108,6 +108,8 @@
           </div>
           <input
             (blur)="onNameBlur()"
+            (compositionend)="onNameCompositionEnd($event)"
+            (compositionstart)="onNameCompositionStart()"
             (focus)="startEditing()"
             (input)="onNameInput($event)"
             (keydown.enter)="onNameEnter($event)"
@@ -159,6 +161,7 @@
                     [disabled]="holding()"
                     class="link same-name-merge"
                     type="button"
+                    data-flush-quietly
                   >
                     {{ 'list.detail.merge' | rokuT }}
                   </button>
@@ -183,6 +186,7 @@
                   [disabled]="unitPending()"
                   [units]="line.units"
                   [value]="unit()"
+                  data-flush-quietly
                 />
                 <lib-quantity-stepper
                   (input)="onAmountTyping(amountStepper)"
@@ -394,6 +398,7 @@
             [disabled]="line.busy"
             class="primary"
             type="button"
+            data-flush-quietly
           >
             @if (waitingFor() === 'bought') {
               <lib-spinner-icon aria-hidden="true" class="spinning" />
@@ -408,6 +413,7 @@
             [disabled]="line.busy"
             class="secondary"
             type="button"
+            data-flush-quietly
           >
             @if (waitingFor() === 'notAvailable') {
               <lib-spinner-icon aria-hidden="true" class="spinning" />
