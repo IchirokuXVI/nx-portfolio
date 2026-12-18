@@ -68,6 +68,7 @@ describeIntegration(
       owner: randomUUID(),
       writer: randomUUID(),
       reader: randomUUID(),
+      decider: randomUUID(),
     };
     const WHOLE = randomUUID();
     const OAT = randomUUID();
@@ -133,9 +134,15 @@ describeIntegration(
           status: MembershipStatus.APPROVED,
         })
       );
-      // The writer holds WRITE and not DECIDE; the reader holds READ alone.
+      // The writer holds WRITE and not DECIDE, the decider holds both, and the
+      // reader holds READ alone.
       for (const [userId, username, permissions] of [
         [ids.writer, 'Writer', [ListPermission.READ, ListPermission.WRITE]],
+        [
+          ids.decider,
+          'Decider',
+          [ListPermission.READ, ListPermission.WRITE, ListPermission.DECIDE],
+        ],
         [ids.reader, 'Reader', [ListPermission.READ]],
       ] as const) {
         const membership = await memberships.save(
@@ -177,6 +184,9 @@ describeIntegration(
       await dataSource
         .getRepository(ListLineChange)
         .delete({ listId: ids.list });
+      await dataSource
+        .getRepository(ShoppingList)
+        .update({ id: ids.list }, { autoApproveLines: false });
     });
 
     /** A line; `position` 1 is the top of the list (backend plan 0296). */
@@ -371,7 +381,7 @@ describeIntegration(
     });
 
     describe('a merge by id', () => {
-      it('sums two lines of one name onto the earlier, with both sets of products, comments, settlements and trip rows, and one MERGED change (cases 5 and 9 of the targets)', async () => {
+      it('sums two lines of one name onto the one above on the list, with both sets of products, comments, settlements and trip rows, and one MERGED change (cases 5 and 9 of the targets)', async () => {
         const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
         const first = await seedLine({
           content: 'Milk',
@@ -426,7 +436,7 @@ describeIntegration(
           );
         }
 
-        // Addressed from the later line: the earlier one survives anyway.
+        // Addressed from the line below: the line above survives anyway.
         const view = await merge(second.id, first.id);
 
         expect(view.id).toBe(first.id);
@@ -478,6 +488,85 @@ describeIntegration(
         expect(view.id).toBe(milk.id);
         expect(view.content).toBe('Milk');
         expect(await stored()).toEqual([['Milk', 2, 2]]);
+      });
+
+      describe('a pending line into an approved one, by a caller the approval rule lets through', () => {
+        it('a holder of DECIDE, and the survivor stays approved', async () => {
+          const approved = await seedLine({
+            content: 'Milk',
+            position: 1,
+            approvalStatus: LineApprovalStatus.APPROVED,
+          });
+          const pending = await seedLine({ content: 'milk', position: 2 });
+
+          const view = await merge(pending.id, approved.id, ids.decider);
+
+          expect(view.id).toBe(approved.id);
+          expect(view.absorbedLineId).toBe(pending.id);
+          expect(view.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+          expect(view.approvedByUserId).toBe(ids.owner);
+          expect(await stored()).toEqual([['Milk', 2, 2]]);
+        });
+
+        it('a plain writer on a list that approves its own lines, and the survivor takes the approval of the line below', async () => {
+          await dataSource
+            .getRepository(ShoppingList)
+            .update({ id: ids.list }, { autoApproveLines: true });
+          const pending = await seedLine({ content: 'Milk', position: 1 });
+          const approved = await seedLine({
+            content: 'milk',
+            position: 2,
+            approvalStatus: LineApprovalStatus.APPROVED,
+          });
+
+          const view = await merge(approved.id, pending.id, ids.writer);
+
+          expect(view.id).toBe(pending.id);
+          expect(view.absorbedLineId).toBe(approved.id);
+          expect(view.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+          expect(view.approvedByUserId).toBe(ids.owner);
+          expect(await stored()).toEqual([['Milk', 2, 2]]);
+        });
+      });
+
+      describe('the approval after a merge', () => {
+        it('two approved lines merged by a plain writer stay approved', async () => {
+          const first = await seedLine({
+            content: 'Milk',
+            position: 1,
+            approvalStatus: LineApprovalStatus.APPROVED,
+          });
+          const second = await seedLine({
+            content: 'milk',
+            position: 2,
+            approvalStatus: LineApprovalStatus.APPROVED,
+          });
+
+          const view = await merge(second.id, first.id, ids.writer);
+
+          expect(view.id).toBe(first.id);
+          expect(view.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+          expect(view.approvedByUserId).toBe(ids.owner);
+          const row = await dataSource
+            .getRepository(ListLine)
+            .findOneByOrFail({ id: first.id });
+          expect(row.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+        });
+
+        it('two pending lines stay pending', async () => {
+          const first = await seedLine({ content: 'Milk', position: 1 });
+          const second = await seedLine({ content: 'milk', position: 2 });
+
+          const view = await merge(first.id, second.id, ids.writer);
+
+          expect(view.id).toBe(first.id);
+          expect(view.approvalStatus).toBe(LineApprovalStatus.PENDING);
+          expect(view.approvedByUserId).toBeNull();
+          const row = await dataSource
+            .getRepository(ListLine)
+            .findOneByOrFail({ id: first.id });
+          expect(row.approvalStatus).toBe(LineApprovalStatus.PENDING);
+        });
       });
 
       it('gives a survivor nobody named the name a person typed (case 6)', async () => {
@@ -579,6 +668,25 @@ describeIntegration(
             ['Milk', 1, 1],
             ['milk', 1, 1],
           ]);
+        });
+
+        it('a deleted line, as not found', async () => {
+          const [milk, deleted] = await pair();
+          await dataSource
+            .getRepository(ListLine)
+            .softDelete({ id: deleted.id });
+          await expect(merge(milk.id, deleted.id)).rejects.toMatchObject({
+            code: 'not_found',
+          });
+          await expect(merge(deleted.id, milk.id)).rejects.toMatchObject({
+            code: 'not_found',
+          });
+          await untouched([['Milk', 1, 1]]);
+          const row = await dataSource
+            .getRepository(ListLine)
+            .findOne({ where: { id: deleted.id }, withDeleted: true });
+          expect(row?.deletedAt).not.toBeNull();
+          expect(row?.version).toBe(1);
         });
 
         it('a caller who may not edit the content, as forbidden', async () => {

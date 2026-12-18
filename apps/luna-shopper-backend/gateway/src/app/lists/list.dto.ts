@@ -593,7 +593,7 @@ export class UpdateLineDto {
 
   @ApiPropertyOptional({
     description:
-      'Merge this line with the line the new content already belongs to (plan 0112, section 2). A rename onto a name another line of the list holds answers 409 line_merge_required and writes nothing unless this is true; the refusal names the other line in details. With it, the earlier of the two lines survives with the summed quantity and both lines’ products, comments, settlements and basket origins, and the answer names the removed line in absorbedLineId. It changes nothing on a rename to a free name.',
+      'Merge this line with the line the new content already belongs to (plan 0112, section 2). A rename onto a name another line of the list holds answers 409 line_merge_required and writes nothing unless this is true; the refusal names the other line in details. With it, the line above on the list survives with the summed quantity and both lines’ products, comments, settlements and basket origins, and the answer names the removed line in absorbedLineId. It changes nothing on a rename to a free name.',
   })
   @IsOptional()
   @IsBoolean()
@@ -648,7 +648,7 @@ export class MergeLinesDto {
   @ApiProperty({
     format: 'uuid',
     description:
-      'The other line, on the same list as the line of the path and not the same line. The earlier of the two lines survives with the summed amount and both lines’ products, comments, settlements and trip rows. It keeps its own name, except when it is not named and the other line is: then it takes the name a person typed. The names are not compared.',
+      'The other line, on the same list as the line of the path and not the same line. The line above on the list (the newer joinedAt) survives with the summed amount and both lines’ products, comments, settlements and trip rows, so the id of the answer can be either of the two lines, and absorbedLineId names the other. It keeps its own name, except when it is not named and the other line is: then it takes the name a person typed. The names are not compared.',
   })
   @IsUUID()
   otherLineId!: string;

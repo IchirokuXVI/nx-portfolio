@@ -58,7 +58,8 @@ export const LINE_PATTERNS = {
   update: 'line.update',
   /**
    * Merge two lines of one list by their ids (backend plan 0293, target 5).
-   * The earlier line survives, as after a confirmed rename.
+   * The line above on the list survives, as after a confirmed rename, so the
+   * `id` of the answer can be either of the two lines.
    */
   merge: 'line.merge',
   addQuantity: 'line.addQuantity',
@@ -1065,9 +1066,9 @@ export interface UpdateLineRequest {
    *
    * A rename onto a name another line of the list holds is refused with
    * `line_merge_required` unless this is `true`, and the refusal writes nothing.
-   * The same request sent again with it merges the two lines into the earlier
-   * one. It changes nothing on a rename to a free name, or on an edit that does
-   * not rename.
+   * The same request sent again with it merges the two lines into the one
+   * above on the list. It changes nothing on a rename to a free name, or on an
+   * edit that does not rename.
    */
   confirmMerge?: boolean;
   /**
@@ -1111,11 +1112,13 @@ export interface UpdateLineResult extends LineView {
  * 9). The answer is an {@link UpdateLineResult} with `absorbedLineId`, as a
  * confirmed rename answers.
  *
- * The earlier of the two lines survives with the summed amount, and keeps its
- * own name unless it is not named and the other line is. The names are never
- * compared: a person chose the two lines. Refusals, in this order, and each
- * writes nothing: either line missing, on another list or `REJECTED`
- * (`not_found`); a caller who may not edit the content of both (`forbidden`);
+ * The line above on the list (the newer `joinedAt`, backend plan 0296)
+ * survives with the summed amount, so the `id` of the answer can be either of
+ * the two lines. It keeps its own name unless it is not named and the other
+ * line is. The names are never compared: a person chose the two lines.
+ * Refusals, in this order, and each writes nothing: either line missing, on
+ * another list or `REJECTED` (`not_found`); a caller who may not edit the
+ * content of both (`forbidden`);
  * two units (`line_unit_differs`); a line nobody approved into an approved
  * one by a caller who cannot approve (`line_merge_needs_approval`); too many
  * products (`line_merge_too_many_products`). The same id two times is
