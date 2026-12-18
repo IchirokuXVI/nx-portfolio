@@ -144,6 +144,14 @@ export const QUANTITY_HOLD_FASTEST_MS = 60;
 export const QUANTITY_STEP_QUIET_MS = 800;
 
 /**
+ * How long after the last key the line sheet writes the name (velista `0221`, decision
+ * D3). Longer than the amount's beat, because a pause in the middle of a word at 800 ms
+ * would save half of it, and each saved name is a row of history and a rename that
+ * everybody looking at the list sees.
+ */
+export const NAME_QUIET_MS = 1500;
+
+/**
  * How long a zone list row stays locked after its trash was pressed, when the write
  * to 0 has not answered (velista 0199). A line write has no client timeout, so on a
  * dead connection the lock would last for minutes. The owner's ruling of 2026-11-23:

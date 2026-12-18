@@ -7,9 +7,12 @@ import { ListMemory } from '../lists/list-memory';
 import { MembershipMemory } from '../memberships/membership-memory';
 import { ZoneMemory } from '../zones/zone-memory';
 import { LineMemory } from './line-memory';
-import { describeLineOrderContract } from './line-service.shared-spec';
+import {
+  describeLineOrderContract,
+  describeLineSameNameContract,
+} from './line-service.shared-spec';
 
-describeLineOrderContract('LineMemory', async () => {
+async function harness() {
   TestBed.resetTestingModule();
   await TestBed.configureTestingModule({
     providers: [
@@ -26,4 +29,7 @@ describeLineOrderContract('LineMemory', async () => {
 
   // The seeded caller owns this list, so it writes, decides and settles there.
   return { service: TestBed.inject(LineMemory), listId: 'list-weekly' };
-});
+}
+
+describeLineOrderContract('LineMemory', harness);
+describeLineSameNameContract('LineMemory', harness);

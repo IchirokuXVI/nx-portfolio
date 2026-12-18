@@ -59,6 +59,29 @@ describe('listErrorKey', () => {
     });
   });
 
+  describe('merging two lines by id (velista 0221)', () => {
+    it('says the ordinary failure for a line that is gone, or a gateway with no such route', () => {
+      expect(listErrorKey(gateway('not_found', 404), 'lines.merge')).toBe(
+        'list.error.failed'
+      );
+    });
+
+    it('says why for each refusal of the merge', () => {
+      expect(listErrorKey(gateway('forbidden', 403), 'lines.merge')).toBe(
+        'list.error.readOnly'
+      );
+      expect(
+        listErrorKey(gateway('line_unit_differs', 409), 'lines.merge')
+      ).toBe('list.error.unitDiffers');
+      expect(
+        listErrorKey(gateway('line_merge_needs_approval', 409), 'lines.merge')
+      ).toBe('list.error.mergeNeedsApproval');
+      expect(
+        listErrorKey(gateway('validation_failed', 400), 'lines.merge')
+      ).toBe('list.error.failed');
+    });
+  });
+
   describe('a refused validation', () => {
     it('speaks up about a refused write', () => {
       expect(
@@ -99,6 +122,7 @@ describe('listErrorKey', () => {
       'lines.decide',
       'comments',
       'list.manage',
+      'lines.merge',
     ];
 
     for (const operation of operations) {

@@ -200,6 +200,17 @@ export interface UpdateLineRequest {
    * raised `quantity`: a merge or a unit change takes nothing in.
    */
   readonly reportExtra?: boolean;
+  /**
+   * Keep both lines on a rename onto a name another line of the list holds (backend
+   * `0293`, velista `0221`). Only ever `true` on the wire, and only when the client
+   * holds such a line: a gateway one release older refuses the unknown field.
+   */
+  readonly allowSameName?: boolean;
+}
+
+/** Merge two lines of one list by id (backend `0293`, `POST /v1/lines/:id/merge`). */
+export interface MergeLinesRequest {
+  readonly otherLineId: string;
 }
 
 /**

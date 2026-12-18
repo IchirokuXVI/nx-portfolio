@@ -124,9 +124,10 @@ describe('every raise reports the extra, and only the question counts it', () =>
 
   it.each([
     [
+      // The sheet writes its stepper as the line page does since velista 0221.
       'the line sheet (target state 11)',
       'libs/velista/feature-lists/src/lib/line-detail-sheet/line-detail-sheet.ts',
-      /reportExtra: true/,
+      /\.raiseReportingExtra\(/,
       1,
     ],
     [

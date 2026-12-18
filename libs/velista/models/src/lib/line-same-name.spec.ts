@@ -1,0 +1,145 @@
+import type { Line } from './domain';
+import { lineName } from './line-name';
+import {
+  linesWithSameName,
+  nameTakenOnList,
+  SAME_NAME_OFFER_MAX,
+  type SameNameLine,
+} from './line-same-name';
+import type { LocalizedName } from './shopping-profile';
+
+type Held = SameNameLine & Pick<Line, 'named' | 'itemIds' | 'favoriteItemId'>;
+
+function line(id: string, overrides: Partial<Held> = {}): Held {
+  return {
+    id,
+    content: 'Leche',
+    unit: 'UNIT',
+    approvalStatus: 'APPROVED',
+    named: true,
+    itemIds: [],
+    favoriteItemId: null,
+    joinedAt: new Date(Date.UTC(2026, 11, 1, 10, Number(id.slice(1)))),
+    ...overrides,
+  };
+}
+
+const NAMES = new Map<string, LocalizedName>([
+  ['milk-a', { es: 'Leche entera', en: 'Whole milk' }],
+  ['milk-b', { es: 'Leche entera', en: 'Whole milk' }],
+]);
+
+/** What the app draws, as the sheet passes it: `lineName().text`. */
+const drawn = (held: Held): string =>
+  lineName(held, (itemId) => NAMES.get(itemId) ?? null, 'es').text;
+
+describe('linesWithSameName (velista 0221, target 14)', () => {
+  it('folds accents, case and spaces', () => {
+    const me = line('l1', { content: 'Café  con leche' });
+    const other = line('l2', { content: 'CAFE con Leche' });
+
+    expect(linesWithSameName(me, [me, other], drawn)).toEqual([other]);
+  });
+
+  it('leaves out the line itself, a rejected line and a line of another unit', () => {
+    const me = line('l1');
+    const rejected = line('l2', { approvalStatus: 'REJECTED' });
+    const grams = line('l3', { unit: 'GRAM' });
+    const pending = line('l4', { approvalStatus: 'PENDING' });
+
+    expect(
+      linesWithSameName(me, [me, rejected, grams, pending], drawn)
+    ).toEqual([pending]);
+  });
+
+  it('offers the merge between two lines that only show the name of their product (the owner, 2026-12-18)', () => {
+    const me = line('l1', {
+      content: 'Leche entera',
+      named: false,
+      itemIds: ['milk-a'],
+    });
+    const other = line('l2', {
+      content: 'Leche entera',
+      named: false,
+      itemIds: ['milk-b'],
+    });
+
+    expect(linesWithSameName(me, [me, other], drawn)).toEqual([other]);
+  });
+
+  it('compares the drawn name, not the stored words', () => {
+    // A line made before backend 0207 holds its product name as a name: it draws
+    // the product's name in the reader's language.
+    const me = line('l1', { content: 'Leche entera' });
+    const other = line('l2', {
+      content: 'Whole milk',
+      named: false,
+      itemIds: ['milk-a'],
+    });
+
+    expect(linesWithSameName(me, [me, other], drawn)).toEqual([other]);
+  });
+
+  it('keeps three at most, the earliest first', () => {
+    const me = line('l9');
+    const others = [line('l5'), line('l2'), line('l4'), line('l3')];
+
+    expect(
+      linesWithSameName(me, [me, ...others], drawn).map((held) => held.id)
+    ).toEqual(['l2', 'l3', 'l4']);
+    expect(SAME_NAME_OFFER_MAX).toBe(3);
+  });
+
+  it('offers nothing for a line with no words', () => {
+    const me = line('l1', { content: '' });
+    expect(
+      linesWithSameName(me, [me, line('l2', { content: ' ' })], drawn)
+    ).toEqual([]);
+  });
+});
+
+describe('nameTakenOnList (velista 0221, the flag of a rename)', () => {
+  it('is taken by the stored words of another line of any unit, folded as the server folds them', () => {
+    const me = line('l1', { content: 'Pan' });
+    const grams = line('l2', { content: 'Leche', unit: 'GRAM' });
+    const coffee = line('l3', { content: 'Café  con leche' });
+
+    expect(nameTakenOnList('l1', 'leche', [me, grams])).toBe(true);
+    expect(nameTakenOnList('l1', ' CAFE con Leche ', [me, coffee])).toBe(true);
+  });
+
+  it('is not taken by the name a line only draws from its product, which the server does not compare', () => {
+    // The server's findMergeTarget compares the stored content alone. A flag sent
+    // for this line would be refused by a gateway one release older, and the
+    // rename lost while it runs.
+    const me = line('l1', { content: 'Pan' });
+    const product = line('l3', {
+      content: 'Whole milk',
+      named: false,
+      itemIds: ['milk-a'],
+    });
+    expect(drawn(product)).toBe('Leche entera');
+
+    expect(nameTakenOnList('l1', 'Leche entera', [me, product])).toBe(false);
+    expect(nameTakenOnList('l1', 'whole milk', [me, product])).toBe(true);
+  });
+
+  it('is not taken by the line itself, a rejected line or a free name', () => {
+    const me = line('l1', { content: 'Leche' });
+    const rejected = line('l2', {
+      content: 'Pan',
+      approvalStatus: 'REJECTED',
+    });
+
+    expect(nameTakenOnList('l1', 'Leche', [me, rejected])).toBe(false);
+    expect(nameTakenOnList('l1', 'Pan', [me, rejected])).toBe(false);
+    expect(nameTakenOnList('l1', 'Huevos', [me, rejected])).toBe(false);
+  });
+
+  it("looks for nothing when the new name folds to the line's own stored name, as the server does", () => {
+    const me = line('l1', { content: 'leche' });
+    const other = line('l2', { content: 'Leche' });
+
+    expect(nameTakenOnList('l1', 'LECHE', [me, other])).toBe(false);
+  });
+});
