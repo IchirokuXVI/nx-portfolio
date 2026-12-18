@@ -20,9 +20,9 @@ import { signIn } from './support/app';
  * A changed amount is saved when the line sheet closes (velista `0219`).
  *
  * The reproduction of the shopper's report: a bought line, opened from the trip
- * history, raised to 1 in its sheet, and closed with a tap outside. Before the plan
- * no request left and the line stayed at 0. Now it is in To buy at 1, also after a
- * reload of the page.
+ * history through the sheet of its buy (velista `0222`), raised to 1 in its
+ * sheet, and closed with a tap outside. Before the plan no request left and the
+ * line stayed at 0. Now it is in To buy at 1, also after a reload of the page.
  */
 
 const NAME = 'Closed sheet e2e';
@@ -68,6 +68,14 @@ test.describe('a changed amount is saved when the line sheet closes (velista 021
       .locator('lib-trip-row', { hasText: NAME })
       .getByText(NAME)
       .click();
+    // A trip row opens the sheet of that buy (velista 0222), which leads to the line.
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'See the line' })
+      .click();
+    await expect(page).toHaveURL(/\/sheet\/lines\/[0-9a-f-]{36}\/detail$/);
+    // The line sheet opened from there ignores presses in its first 400 ms.
+    await page.waitForTimeout(500);
 
     const dialog = page.getByRole('dialog');
     const stepper = dialog

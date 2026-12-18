@@ -90,7 +90,7 @@ export const TRIP_BUY_CLOSE_MS = 600;
     <lib-sheet-shell
       (dismiss)="dismiss()"
       [dismissible]="!locked()"
-      [hasFooter]="goneReason() === null && add() !== null"
+      [hasFooter]="footer() !== null"
       labelledBy="trip-buy-title"
     >
       @if (goneReason(); as reason) {
@@ -106,15 +106,16 @@ export const TRIP_BUY_CLOSE_MS = 600;
           [vm]="vm()"
           titleId="trip-buy-title"
         />
-        @if (add(); as add) {
-          <lib-trip-buy-add
-            (added)="press($event)"
-            (amountChange)="typed.set($event)"
-            [locked]="locked()"
-            [vm]="add"
-            sheetFooter
-          />
-        }
+      }
+      <!-- A block of its own: a node is projected into the footer only when it is the one root of the block it sits in. -->
+      @if (footer(); as add) {
+        <lib-trip-buy-add
+          (added)="press($event)"
+          (amountChange)="typed.set($event)"
+          [locked]="locked()"
+          [vm]="add"
+          sheetFooter
+        />
       }
     </lib-sheet-shell>
   `,
@@ -284,6 +285,11 @@ export class TripBuySheet {
       added: this.added(),
     };
   });
+
+  /** What the footer draws: the bottom of the sheet, unless the line is gone. */
+  readonly footer = computed<TripBuyAddVm | null>(() =>
+    this.goneReason() === null ? this.add() : null
+  );
 
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;

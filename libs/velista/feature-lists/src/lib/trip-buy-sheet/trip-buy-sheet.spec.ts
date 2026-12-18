@@ -271,6 +271,21 @@ describe('TripBuySheet (velista 0222)', () => {
     expect(fixture.componentInstance.read().state).toBe('loaded');
   });
 
+  // Target 15: the stepper and the button stay in view while the story scrolls,
+  // which they do only in the shell's footer and not in its scrolling body.
+  it('puts the stepper and the button in the footer, out of the scrolling story', async () => {
+    const { fixture } = await render();
+
+    const footer = host(fixture).querySelector('.sheet-footer');
+    expect(footer?.querySelector('lib-trip-buy-add')).not.toBeNull();
+    expect(
+      host(fixture).querySelector('.sheet-body lib-trip-buy-add')
+    ).toBeNull();
+    expect(
+      host(fixture).querySelector('.sheet-body lib-trip-buy')
+    ).not.toBeNull();
+  });
+
   // Test 5, through the sheet: the trip's amount, from the page's row at once.
   it('starts the stepper at what the trip bought, before the read answers', async () => {
     const { fixture, release } = await render({
