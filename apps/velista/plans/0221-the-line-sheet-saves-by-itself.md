@@ -1,3 +1,5 @@
+> **PR:** [#1226](https://github.com/IchirokuXVI/nx-portfolio/pull/1226)
+
 # 0221: the line sheet saves by itself
 
 > Asked for by the owner on 2026-12-16: "The zone list line sheet won't have a save button
