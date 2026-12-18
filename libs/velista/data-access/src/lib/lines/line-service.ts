@@ -183,8 +183,26 @@ export interface LineServiceI {
        * amount. Never with `confirmMerge` or a unit change.
        */
       reportExtra?: boolean;
+      /**
+       * Keep both lines on a rename onto a taken name (backend `0293`): the rename
+       * is saved as one onto a free name, and nothing merges. Never with
+       * `confirmMerge`. Sent only when the caller knows the name is taken, because
+       * a gateway one release older refuses the field (velista `0221`).
+       */
+      allowSameName?: boolean;
     }
   ): Promise<LineUpdateResult>;
+
+  /**
+   * Merge two lines of one list (`POST /v1/lines/:id/merge`, backend `0293`).
+   *
+   * Answers as a confirmed merge does: `line` is the one that remains, which is the
+   * line above on the list and so can be either of the two, and `absorbedLineId` names
+   * the other. The names are not compared. Refused with `line_unit_differs`,
+   * `line_merge_needs_approval` or `line_merge_too_many_products` as a rename merge is,
+   * and with `not_found` when either line is gone, rejected or on another list.
+   */
+  mergeLines(lineId: string, otherLineId: string): Promise<LineUpdateResult>;
 
   /**
    * Move a line's quantity by a signed delta (`POST /v1/lines/:id/quantity`).

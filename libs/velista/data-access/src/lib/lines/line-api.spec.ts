@@ -31,7 +31,10 @@ import { MembershipMemory } from '../memberships/membership-memory';
 import { ZoneMemory } from '../zones/zone-memory';
 import { addLineOptionsRequest, LineApi } from './line-api';
 import { LineMemory } from './line-memory';
-import { describeLineOrderContract } from './line-service.shared-spec';
+import {
+  describeLineOrderContract,
+  describeLineSameNameContract,
+} from './line-service.shared-spec';
 
 /**
  * The line routes the order contract uses, answered by `LineMemory` and written to the
@@ -54,7 +57,9 @@ class LineGatewayStandIn implements HttpBackend {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const body = (request.body ?? {}) as any;
     const onList = /^\/v1\/lists\/([^/]+)\/lines$/.exec(path);
-    const onLine = /^\/v1\/lines\/([^/]+)(?:\/(quantity|settle))?$/.exec(path);
+    const onLine = /^\/v1\/lines\/([^/]+)(?:\/(quantity|settle|merge))?$/.exec(
+      path
+    );
 
     try {
       let answer: unknown;
@@ -83,6 +88,9 @@ class LineGatewayStandIn implements HttpBackend {
         answer = { ...result.line, absorbedLineId: result.absorbedLineId };
       } else if (onLine !== null && onLine[2] === 'quantity') {
         answer = await memory.addQuantity(onLine[1], body.delta, body.unit);
+      } else if (onLine !== null && onLine[2] === 'merge') {
+        const result = await memory.mergeLines(onLine[1], body.otherLineId);
+        answer = { ...result.line, absorbedLineId: result.absorbedLineId };
       } else if (onLine !== null && onLine[2] === 'settle') {
         answer = await memory.settle(onLine[1], body.outcome, body);
       } else {
@@ -107,7 +115,7 @@ class LineGatewayStandIn implements HttpBackend {
   }
 }
 
-describeLineOrderContract('LineApi', async () => {
+async function apiHarness() {
   TestBed.resetTestingModule();
   await TestBed.configureTestingModule({
     providers: [
@@ -128,7 +136,10 @@ describeLineOrderContract('LineApi', async () => {
   }).compileComponents();
 
   return { service: TestBed.inject(LineApi), listId: 'list-weekly' };
-});
+}
+
+describeLineOrderContract('LineApi', apiHarness);
+describeLineSameNameContract('LineApi', apiHarness);
 
 /**
  * What a typed add says about a name the list holds, as the request carries it
@@ -378,6 +389,60 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
     expect(second.request.body).toEqual({ content: 'Bananas' });
     second.flush(LINE);
     await alone;
+  });
+
+  describe('a taken name and a merge by id (velista 0221, backend 0293)', () => {
+    it('sends allowSameName only as true, and never beside confirmMerge', async () => {
+      const kept = api.updateLine('ln-1', {
+        content: 'Leche',
+        allowSameName: true,
+      });
+      const first = next();
+      expect(first.request.body).toEqual({
+        content: 'Leche',
+        allowSameName: true,
+      });
+      first.flush(LINE);
+      await kept;
+
+      const plain = api.updateLine('ln-1', {
+        content: 'Leche',
+        allowSameName: false,
+      });
+      const second = next();
+      expect(second.request.body).toEqual({ content: 'Leche' });
+      second.flush(LINE);
+      await plain;
+
+      const merge = api.updateLine('ln-1', {
+        content: 'Leche',
+        confirmMerge: true,
+        allowSameName: true,
+      });
+      const third = next();
+      expect(third.request.body).toEqual({
+        content: 'Leche',
+        confirmMerge: true,
+      });
+      third.flush(LINE);
+      await merge;
+    });
+
+    it('posts the other line to the merge route and reads the survivor and the absorbed id', async () => {
+      const merged = api.mergeLines('ln-1', 'ln-2');
+      const req = next();
+      expect(req.request.method).toBe('POST');
+      expect(req.request.url).toBe(`${GATEWAY}/v1/lines/ln-1/merge`);
+      expect(req.request.body).toEqual({ otherLineId: 'ln-2' });
+      req.flush(
+        { ...LINE, absorbedLineId: 'ln-2' },
+        { status: 201, statusText: 'Created' }
+      );
+
+      const result = await merged;
+      expect(result.line.id).toBe('ln-1');
+      expect(result.absorbedLineId).toBe('ln-2');
+    });
   });
 
   it('sends the unit on a delta', async () => {

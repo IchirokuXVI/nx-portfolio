@@ -21,12 +21,14 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   BoughtShopMemory,
+  GatewayError,
   ItemNames,
   LineStore,
   ListStore,
   MemberNames,
   REALTIME_CLIENT,
   SessionStore,
+  type LineUpdateOutcome,
   type RealtimeClientI,
 } from '@portfolio/velista/data-access';
 import {
@@ -38,12 +40,17 @@ import {
   lineName,
   lineNameChange,
   lineNameRefused,
+  linesWithSameName,
+  NAME_QUIET_MS,
+  nameTakenOnList,
   priceWordsText,
   stepAt,
   type AbsorbedExtra,
   type BasketShop,
   type Line,
+  type LineName,
   type LineUnit,
+  type QuantityStep,
   type SettlementOutcome,
 } from '@portfolio/velista/models';
 import {
@@ -51,9 +58,12 @@ import {
   formatAmount,
   lineIdOf,
   listIdOf,
+  quantityRuns,
   SheetNavigation,
   sheetSegments,
   zoneIdOf,
+  type QuantityRun,
+  type QuantityRuns,
 } from '@portfolio/velista/platform';
 import {
   CheckIcon,
@@ -70,11 +80,7 @@ import {
   type ProductRowView,
 } from '@portfolio/velista/ui';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
-import {
-  mergeProductsMaxOf,
-  mergeQuestionOf,
-  type MergeQuestion,
-} from '../line-merge-question';
+import { mergeProductsMaxOf, type MergeQuestion } from '../line-merge-question';
 import { listErrorKey } from '../list-error-copy';
 import {
   actionsFor,
@@ -82,9 +88,9 @@ import {
   indicatorsFor,
   selectAbilities,
 } from '../select-list-state';
-import { amountOnClose } from './amount-on-close';
 import { BoughtShopPane } from './bought-shop-pane';
 import { LineSheetEvents } from './line-sheet-events';
+import { LineWriteQueue } from './line-write-queue';
 import { selectLineDetail } from './select-line-detail';
 
 /**
@@ -92,6 +98,46 @@ import { selectLineDetail } from './select-line-detail';
  * (velista `0114`), a pane in its place rather than a sheet over it.
  */
 type Step = 'summary' | 'howMany' | 'shop';
+
+/** Whether a write of the sheet failed: thrown, or answered as failed. */
+function isFailed(outcome: unknown): boolean {
+  return (
+    outcome === 'failed' ||
+    (typeof outcome === 'object' &&
+      outcome !== null &&
+      (outcome as { state?: unknown }).state === 'failed')
+  );
+}
+
+/** The error a failed write carries, or null for one that threw or carried none. */
+function errorOf(outcome: unknown): unknown {
+  return typeof outcome === 'object' && outcome !== null
+    ? ((outcome as { error?: unknown }).error ?? null)
+    : null;
+}
+
+/** How long a write may go unanswered before the sheet says "Saving" (target 11). */
+const SAYS_SAVING_AFTER_MS = 1000;
+
+/** Which of the two writes of the fields failed, and what to send again. */
+type WriteError =
+  | { readonly kind: 'amount'; readonly to: number }
+  | { readonly kind: 'name' };
+
+/** One line of the list with the same name, as the offer under the field draws it. */
+export interface SameNameOffer {
+  readonly id: string;
+  readonly name: string;
+  readonly amount: string;
+  /** The product in small text, or null for "no product" said by key. */
+  readonly product: string | null;
+}
+
+/** What "Merge" in the offer asked, while its question is open. */
+interface MergeAsk {
+  readonly question: MergeQuestion;
+  readonly otherLineId: string;
+}
 
 /**
  * What the app knows about one line, and the only place a purchase is recorded
@@ -119,28 +165,34 @@ type Step = 'summary' | 'howMany' | 'shop';
  * Buying fewer leaves the rest wanted, which is backend plan 0047 section 4.1 and is
  * what makes a basket workable across two shops in an afternoon.
  *
- * ## It is also where a line is changed (velista plan 0083)
+ * ## It is also where a line is changed (velista plans 0083 and 0221)
  *
- * The row's three dots menu and the edit sheet behind it are gone. A reader who may
- * edit gets the name and the amount at the top of this sheet, with a Save button, and
- * everybody gets Comments, and Delete line when they may delete. Four rules hold it
- * together:
+ * A reader who may edit gets the name and the amount at the top of this sheet, and
+ * everybody gets Comments, and Delete line when they may delete. There is no Save
+ * button since velista `0221`: what a person changes here is saved, whichever way the
+ * sheet closes. Five rules hold it together:
  *
- * - **Save is explicit.** Nothing is written while typing or on blur. It sends only
- *   the fields that changed, because a writer may not name the quantity of an approved
- *   line at all, even unchanged (backend plan 0076, section 3).
- * - **Closing writes a changed amount** (velista `0219`), by whichever way the sheet
- *   closes, and only the amount: a pending name is dropped, because a closed sheet
- *   cannot ask the merge question a rename may need. {@link amountOnClose} decides it.
- * - **A rename onto a taken name asks first.** The server refuses it with the other
- *   line's name and amount, the sheet asks in a pane in place of its content, and Merge
- *   repeats the save with `confirmMerge`. The earlier line survives, so a merge can
- *   leave this line's id behind, and the sheet follows the survivor with `leaveTo`.
- * - **While a save is in flight nothing else writes.** Two writes to one line never
- *   race, and the shell refuses to close.
- * - **Comments and delete are pushed**, with `navigateByUrl`, so that closing them
- *   pops back here. `leaveTo` would replace this sheet's entry and closing them would
- *   land on the list.
+ * - **The amount saves as the list's does.** The stepper writes through its own
+ *   `quantityRuns`, a delta after the quiet beat, and a raise asks about the extra on
+ *   the stepper while the sheet is open (velista `0208`).
+ * - **The name saves on a pause.** {@link NAME_QUIET_MS} after the last key, on
+ *   Enter, on leaving the field and when the sheet closes. The timer never writes an
+ *   empty field, nor a name that would send an approved line back to approval.
+ * - **One write at a time.** {@link LineWriteQueue} starts each write after the answer
+ *   of the one before, and it outlives the sheet, so a close sends what is pending
+ *   with nothing asked: the amount first, then the name.
+ * - **A taken name is saved, and nothing merges by itself.** The rename carries
+ *   `allowSameName` when the store holds another line of that name, and the sheet
+ *   offers "Merge" under the field for as long as such a line exists. Only the button
+ *   of the merge question merges; the earlier line keeps its place, so a merge can
+ *   leave this line's id behind and the sheet follows the survivor with `leaveTo`.
+ * - **A buy, a unit change and a merge wait for the writes that are out**, and hold
+ *   the sheet open while their own write is out. A write of the name or the amount
+ *   disables nothing.
+ *
+ * Comments and delete are pushed, with `navigateByUrl`, so that closing them pops back
+ * here. `leaveTo` would replace this sheet's entry and closing them would land on the
+ * list.
  */
 @Component({
   selector: 'lib-line-detail-sheet',
@@ -185,6 +237,7 @@ export class LineDetailSheet {
   private readonly _events = inject(LineSheetEvents);
   private readonly _extraHost = inject(ExtraAskHost);
   private readonly _host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly _queue = inject(LineWriteQueue);
 
   readonly zoneId = zoneIdOf(this._route);
   readonly listId = listIdOf(this._route);
@@ -194,7 +247,7 @@ export class LineDetailSheet {
   /** Why the last settle failed, drawn above the settle actions. */
   readonly errorKey = signal<string | null>(null);
 
-  /** Why the last save was refused, drawn under Save (section 4). */
+  /** Why the last unit change was refused, drawn under the fields. */
   readonly saveErrorKey = signal<string | null>(null);
   /** The arguments `saveErrorKey` interpolates, when it has any. */
   readonly saveErrorArgs = signal<Record<string, number> | undefined>(
@@ -204,30 +257,48 @@ export class LineDetailSheet {
   /** A settle request is out. */
   private readonly _settling = signal(false);
 
-  /** A save is out. Everything else on the sheet waits for it (section 7). */
-  readonly saving = signal(false);
-
   /** A unit change is out (velista `0183`): the chip and the stepper wait. */
   readonly unitPending = signal(false);
 
-  /** Any write is out, which is what keeps the sheet from closing under it. */
-  readonly submitting = computed(
-    () => this._settling() || this.saving() || this.unitPending()
+  /** A merge is out: the question's button spins and nothing else writes. */
+  readonly merging = signal(false);
+
+  /**
+   * A buy, a unit change or a merge is out, which keeps the sheet from closing under
+   * it. A write of the name or the amount is not: it holds nothing (target 10).
+   */
+  readonly holding = computed(
+    () => this._settling() || this.unitPending() || this.merging()
   );
+
+  /**
+   * Which of the two settle buttons is waiting for the writes that are out before it
+   * goes on (velista `0221`, the owner's rule of 2026-12-18 for D6), or null.
+   */
+  readonly waitingFor = signal<'bought' | 'notAvailable' | null>(null);
 
   readonly maxLength = LINE_CONTENT_MAX_LENGTH;
 
   /** What the name field holds. */
   readonly name = signal('');
 
-  /** What the amount holds. Only moves in `full` scope. */
-  readonly amount = signal(0);
+  /** Which write of the fields failed, with its sentence and "Try again" (target 12). */
+  readonly writeError = signal<WriteError | null>(null);
 
-  /** Whether the last save landed and nothing has changed since (section 4). */
-  readonly saved = signal(false);
+  /**
+   * What the end of the line of the label "Name" says (target 11): nothing, "Saving"
+   * after a second with no answer, or "Saved" after an accepted write until the next
+   * change.
+   */
+  readonly saveState = signal<'idle' | 'saving' | 'saved'>('idle');
 
   /** The merge question, while it is being asked. */
-  readonly merge = signal<MergeQuestion | null>(null);
+  readonly mergeAsk = signal<MergeAsk | null>(null);
+  /** Why the merge was refused, drawn in the question's pane. */
+  readonly mergeErrorKey = signal<string | null>(null);
+  readonly mergeErrorArgs = signal<Record<string, number> | undefined>(
+    undefined
+  );
 
   /** Following the survivor of a merge, which is this sheet leaving on purpose. */
   private readonly _leaving = signal(false);
@@ -237,31 +308,61 @@ export class LineDetailSheet {
    *
    * Quietly for the reader's own delete, which is how back after a delete lands on the
    * list rather than on this sheet. With a sentence when somebody else deleted it, or
-   * when the URL named a line that is not on the list. Held while a save or a merge is
-   * out, because a merge marks this line gone and follows the survivor itself.
+   * when the URL named a line that is not on the list. Held while a merge is out,
+   * because a merge marks this line gone and follows the survivor itself.
    */
   readonly gone = watchLineGone({
     listId: this.listId,
     lineId: this.lineId,
     close: () => this.dismiss(),
-    paused: computed(() => this.saving() || this._leaving()),
+    paused: computed(() => this.merging() || this._leaving()),
   });
 
-  private readonly _saveButton =
-    viewChild<ElementRef<HTMLButtonElement>>('saveButton');
   private readonly _question = viewChild<ElementRef<HTMLElement>>('question');
   private readonly _title = viewChild<ElementRef<HTMLElement>>('title');
+  private readonly _nameField =
+    viewChild<ElementRef<HTMLInputElement>>('nameField');
 
   /** Whether this client is announcing itself as editing the line. */
   private _announcing = false;
 
   /**
-   * The line as the fields last drew it.
-   *
-   * A realtime update to the line redraws the fields only while they still hold these
-   * values, so an update never overwrites what the reader typed (section 4).
+   * What the name field held when it last agreed with the line, or null before the
+   * line was drawn. A realtime update redraws the field only while it still holds
+   * this, so an update never overwrites what the reader typed (section 4).
    */
-  private _shown: { field: string; quantity: number } | null = null;
+  private _nameBase: string | null = null;
+
+  /** Name writes queued or out. The field is not redrawn from the line meanwhile. */
+  private _nameWrites = 0;
+
+  /** The timer of the name's pause (target 5). */
+  private _nameTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** The timer that says "Saving" after a second with no answer. */
+  private _savingTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Writes of this sheet that failed, counted, so a wait can tell one failed. */
+  private _failures = 0;
+
+  /** A write that failed after the sheet closed, for the page under it. */
+  private _failedAfterClose = false;
+
+  /** Whether the line was above 0 when the sheet opened (target 4). */
+  private _openedAbove: boolean | null = null;
+
+  /** A flush that must not report the extra: a buy, a unit change or a merge. */
+  private _quiet = false;
+
+  /**
+   * The amount of the newest run handed to the queue and not started yet. The run
+   * left `pending` and the store is not patched until its write starts, so this is
+   * what the stepper draws meanwhile.
+   */
+  private readonly _queuedAmount = signal<number | null>(null);
+
+  /** The newest amount write of this sheet, numbered, so an older answer asks nothing. */
+  private _sentRuns = 0;
 
   /** How many the how many step is offering to record. */
   readonly howMany = signal(1);
@@ -289,8 +390,8 @@ export class LineDetailSheet {
   readonly howManyTypedFloor = 1;
 
   /** A quantity of this line in words: "3" for a count, "750 g" for a weight. */
-  wordsOf(quantity: number): string {
-    return formatAmount(quantity, this.unit(), this._localeStore.locale());
+  wordsOf(quantity: number, unit: LineUnit = this.unit()): string {
+    return formatAmount(quantity, unit, this._localeStore.locale());
   }
 
   /** Which product it will record, on a line carrying more than one. */
@@ -349,19 +450,27 @@ export class LineDetailSheet {
    *
    * Its own effect rather than part of the one above, because it depends on the line's
    * product set and not on the id: a set edited while the sheet is open resolves the
-   * new product without the history being read again.
+   * new product without the history being read again. The lines offered for a merge
+   * are named here too, so their products are asked for with this line's.
    *
    * Nothing waits for it. The chips draw with no names until it lands, and if it never
    * does, the sheet says the names could not be loaded and stays entirely usable: the
    * quantity, both buttons and the history are all off the line.
    */
   private readonly _loadNames = effect(() => {
-    const itemIds = this._line()?.itemIds ?? [];
-    untracked(() => void this._itemNames.ensure(itemIds));
+    const itemIds = [
+      ...(this._line()?.itemIds ?? []),
+      ...this._sameNameLines().flatMap((other) => other.itemIds),
+    ];
+    untracked(() => void this._itemNames.ensure([...new Set(itemIds)]));
   });
 
+  private readonly _listLines = computed(() =>
+    this._lines.linesIn(this.listId())
+  );
+
   private readonly _line = computed(() =>
-    this._lines.linesIn(this.listId()).find((line) => line.id === this.lineId())
+    this._listLines().find((line) => line.id === this.lineId())
   );
 
   private readonly _list = computed(() =>
@@ -407,111 +516,115 @@ export class LineDetailSheet {
     this._lines.commentCountOf(this.lineId())
   );
 
+  /** The name a line is drawn with (velista `0144`), from the names this sheet asked for. */
+  private _nameOf(line: Line): LineName {
+    return lineName(
+      line,
+      (itemId) => this._itemNames.nameOf(itemId)?.name ?? null,
+      this._localeStore.locale(),
+      this._itemNames.pricesOf,
+      this._itemNames.sizingOf
+    );
+  }
+
   /**
    * The name the line is drawn with, and what its field starts with (velista
    * `0144`). The names of the products are asked for by this sheet already.
    */
   private readonly _name = computed(() => {
     const line = this._line();
-    return line === undefined
-      ? null
-      : lineName(
-          line,
-          (itemId) => this._itemNames.nameOf(itemId)?.name ?? null,
-          this._localeStore.locale(),
-          this._itemNames.pricesOf,
-          this._itemNames.sizingOf
-        );
+    return line === undefined ? null : this._nameOf(line);
   });
 
   /** The product's name, as the hint of an empty name field. */
   readonly productName = computed(() => this._name()?.productName ?? null);
 
   /**
-   * What the name field would send, or null when it sends nothing (velista `0144`,
-   * section 4): text names the line, and an empty field on a named line that holds a
-   * product takes the name away.
+   * The other lines of the list with the saved name of this one (target 13 to 15),
+   * never the text being typed: the earliest first, three at most.
    */
-  private readonly _nameChange = computed(() => {
-    const line = this._line();
-    const name = this._name();
-    return line === undefined || name === null
-      ? null
-      : lineNameChange(line, name, this.name());
-  });
-
-  /** Whether the name or the amount differs from the line as it now stands. */
-  readonly changed = computed(() => {
+  private readonly _sameNameLines = computed((): readonly Line[] => {
     const line = this._line();
     if (line === undefined || this.scope() === null) {
-      return false;
+      return [];
     }
-    return (
-      this._nameChange() !== null ||
-      (this.scope() === 'full' && this.amount() !== line.quantity)
+    return linesWithSameName(line, this._listLines(), (held) =>
+      held === line ? (this._name()?.text ?? '') : this._nameOf(held).text
     );
   });
 
-  readonly canSave = computed(() => {
-    const line = this._line();
-    return (
-      line !== undefined &&
-      (this.changed() || this.amountTyping()) &&
-      // A line with no product needs words: there is no product to be called by.
-      !lineNameRefused(line, this.name()) &&
-      !this.submitting()
-    );
-  });
-
-  /**
-   * Whether to say that the save will put the line back to awaiting approval (plan
-   * 0066, section 3), once there is something to save.
-   *
-   * `content` scope is exactly a writer on an approved line who holds neither `DECIDE`
-   * nor `MANAGE`, which is two thirds of the server's condition. The third is that the
-   * list does not approve lines by itself.
-   */
-  readonly warnsAboutUnapproval = computed(
-    () =>
-      this.changed() &&
-      this.scope() === 'content' &&
-      !(this._list()?.autoApproveLines ?? false)
+  /** The offer under the name field, one row for each line of {@link _sameNameLines}. */
+  readonly sameName = computed((): readonly SameNameOffer[] =>
+    this._sameNameLines().map((other) => {
+      const drawn = this._nameOf(other);
+      return {
+        id: other.id,
+        name: drawn.text,
+        amount: this.wordsOf(other.quantity, other.unit),
+        product: other.itemIds.length === 0 ? null : drawn.productName,
+      };
+    })
   );
 
   /**
-   * Seeds the fields from the line, and redraws them when the line changes under a
-   * reader who has not touched them.
+   * Whether the name the reader types puts the line back to awaiting approval (plan
+   * 0066, section 3): `content` scope, which is a writer on an approved line who holds
+   * neither `DECIDE` nor `MANAGE`, on a list that does not approve lines by itself. The
+   * timer does not write such a name (target 7).
+   */
+  private readonly _unapproves = computed(
+    () =>
+      this.scope() === 'content' && !(this._list()?.autoApproveLines ?? false)
+  );
+
+  /** The name field was typed into since the sheet opened. */
+  private readonly _nameTouched = signal(false);
+
+  /** The sentence about approval, under the field from the first key (target 7). */
+  readonly warnsAboutUnapproval = computed(
+    () => this._nameTouched() && this._unapproves()
+  );
+
+  /**
+   * The amount the stepper draws: the open run, then a run handed to the queue that
+   * has not started, then the line as the store holds it. A failed write is put back
+   * by the store, so the stepper goes back to what the list holds (target 12).
+   */
+  readonly amount = computed(() => {
+    const line = this._line();
+    if (line === undefined) {
+      return 0;
+    }
+    return this.runs.shown(line.id, this._queuedAmount() ?? line.quantity);
+  });
+
+  /**
+   * Seeds the name field from the line, and redraws it when the line changes under a
+   * reader who has not touched it. Not while a name write is queued or out, nor after
+   * one failed: the field then holds what the reader typed, and the store's rename
+   * and its putting back are not updates from somebody else.
    */
   private readonly _seed = effect(() => {
     const line = this._line();
     const drawn = this._name();
-    // Not while a save is out. The store renames the row as the request leaves and
-    // puts the old name back on a refusal, and neither is an update from somebody
-    // else: redrawing from them would replace what the reader typed with the old name
-    // the moment a merge question is asked. The effect runs again when the save ends,
-    // against the line as it then stands.
-    if (line === undefined || drawn === null || this.saving()) {
+    if (line === undefined || drawn === null) {
       return;
     }
-
     untracked(() => {
+      this._openedAbove ??= line.quantity > 0;
+      if (this._nameWrites > 0 || this.writeError()?.kind === 'name') {
+        return;
+      }
       // Empty for a line with no name of its own (velista `0144`, section 5). It
       // can move once the products' names land and show that a name is a
       // product's, and the field follows while nobody has typed in it.
       const field = drawn.field;
-      const shown = this._shown;
       const name = this.name();
-      const amount = this.amount();
-      const matchesLine = name === field && amount === line.quantity;
-      const clean =
-        shown === null ||
-        matchesLine ||
-        (name === shown.field && amount === shown.quantity);
-
-      if (clean) {
+      if (this._nameBase === null || name === this._nameBase) {
         this.name.set(field);
-        this.amount.set(line.quantity);
-        this._shown = { field, quantity: line.quantity };
+        this._nameBase = field;
+      } else if (name === field) {
+        this._nameBase = field;
       }
     });
   });
@@ -557,7 +670,7 @@ export class LineDetailSheet {
         claimedBy === null
           ? null
           : this._names.nameOf(this.zoneId(), claimedBy),
-      busy: this.submitting(),
+      busy: this.holding(),
     });
   });
 
@@ -565,33 +678,47 @@ export class LineDetailSheet {
   private _closed = false;
 
   /**
-   * A purchase recorded from this sheet was accepted (velista `0219`, target 4). It
-   * moved the line's amount on the server, so a pending amount is not written over it.
-   */
-  private _bought = false;
-
-  /**
    * The amount stepper, kept from its first keystroke, so the close can read text
    * typed and not committed (velista `0219`, target 5).
    */
   private _amountStepper: QuantityStepper | null = null;
+
+  /**
+   * The steps of the stepper, gathered into one write per run (velista `0188`,
+   * section 4), keyed by the line, as the list writes its rows (target 1). Made in
+   * the constructor, after the close hook, so the close folds a typed amount in and
+   * writes the run before the run's own hook would.
+   */
+  readonly runs: QuantityRuns<string>;
 
   constructor() {
     this._extraHost.connect({
       readerId: () => this._session.userId(),
       nameOf: (zoneId, userId) => this._names.nameOf(zoneId, userId),
     });
-    // The announcement ends with the component, however the sheet closed. The route's
-    // services are never destroyed, so this is the one hook every exit reaches.
-    inject(DestroyRef).onDestroy(() => {
-      // A save that answers after this asks nothing (velista `0208`, target 11).
-      this._closed = true;
-      this._stopEditing();
-      // Every exit lands here, the phone's back button included, which never calls
-      // `dismiss` (velista `0219`, target 2).
-      this._writeOnClose();
-      // The page under it moves focus off a row that left while the sheet was open.
-      this._events.closed(this.lineId());
+    // The announcement ends with the component, however the sheet closed, and what
+    // is pending is written. The route's services are never destroyed, so this is the
+    // one hook every exit reaches, the phone's back button included (velista `0219`).
+    inject(DestroyRef).onDestroy(() => this._close());
+    this.runs = quantityRuns<string>((lineId, run) =>
+      this._sendRun(lineId, run)
+    );
+    // A sheet that follows the survivor of a merge is the same component on another
+    // line: what it knew about the old one goes.
+    let shownLineId: string | null = null;
+    effect(() => {
+      const lineId = this.lineId();
+      if (shownLineId === null || shownLineId === lineId) {
+        shownLineId = lineId;
+        return;
+      }
+      shownLineId = lineId;
+      untracked(() => {
+        this._nameBase = null;
+        this._openedAbove = null;
+        this._queuedAmount.set(null);
+        this.writeError.set(null);
+      });
     });
   }
 
@@ -601,8 +728,19 @@ export class LineDetailSheet {
    * The whole outstanding quantity, floored at one: a line at zero can still be bought
    * (somebody restocked without being asked), and offering zero would be offering to
    * record nothing.
+   *
+   * An amount the reader changed and that is not saved yet is written first, at once,
+   * and the step opens only once the line has no write out, so it opens with the
+   * amount that was saved (the owner's rule of 2026-12-18 for D6). The button spins
+   * meanwhile. A failure opens nothing and says which change was lost.
    */
-  startBought(): void {
+  async startBought(): Promise<void> {
+    if (this.detail()?.canSettle !== true) {
+      return;
+    }
+    if (!(await this._writeFirst('bought'))) {
+      return;
+    }
     const detail = this.detail();
     if (detail === null || !detail.canSettle) {
       return;
@@ -675,7 +813,7 @@ export class LineDetailSheet {
 
   /** Open the shop picker in place of the step. */
   openShop(): void {
-    if (this.submitting()) {
+    if (this.holding()) {
       return;
     }
     this.step.set('shop');
@@ -723,41 +861,89 @@ export class LineDetailSheet {
    * for: it records the trip and moves nothing (backend plan 0047, section 4). It sits
    * beside "I bought this" and carries the same weight for the same reason both are
    * here at all: it is something you say afterwards, not something you flick past.
+   *
+   * A pending amount is written first and waited for, with this button spinning, as
+   * for "I bought this".
    */
   async recordNotAvailable(): Promise<void> {
+    if (!(await this._writeFirst('notAvailable'))) {
+      return;
+    }
     await this._settle('NOT_AVAILABLE', undefined);
+  }
+
+  /**
+   * Write the open run now and wait until the line has no write out (the owner's rule
+   * of 2026-12-18 for D6, target 3). True when the caller may go on: the sheet is
+   * still open on this line and no write failed meanwhile.
+   *
+   * The flush asks nothing and reports nothing, as the write on close does. With
+   * nothing pending it answers at once and nothing spins. A press while it spins is
+   * ignored.
+   */
+  private async _writeFirst(
+    which: 'bought' | 'notAvailable'
+  ): Promise<boolean> {
+    if (this.waitingFor() !== null || this.holding()) {
+      return false;
+    }
+    const lineId = this.lineId();
+    this._flushQuietly(lineId);
+    if (!this._queue.busy(lineId)) {
+      return true;
+    }
+    const failures = this._failures;
+    this.waitingFor.set(which);
+    await this._queue.idle(lineId);
+    if (this.waitingFor() === which) {
+      this.waitingFor.set(null);
+    }
+    return (
+      !this._closed && this.lineId() === lineId && this._failures === failures
+    );
+  }
+
+  /** Write the open run of a line now, typed text included, with no report. */
+  private _flushQuietly(lineId: string): void {
+    this._quiet = true;
+    try {
+      this._commitTyping();
+      this.runs.flush(lineId);
+    } finally {
+      this._quiet = false;
+    }
   }
 
   private async _settle(
     outcome: SettlementOutcome,
     quantity: number | undefined
   ): Promise<void> {
-    if (this.submitting()) {
+    if (this.holding()) {
       return;
     }
 
     this._settling.set(true);
     this._clearError();
 
+    const lineId = this.lineId();
     const chosen = this.chosenItemId();
     const shop = outcome === 'BOUGHT' ? this.chosenShop() : null;
-    const result = await this._lines.settle(this.lineId(), outcome, {
-      ...(quantity === undefined ? {} : { quantity }),
-      // Only a place (velista `0114`). The server works out the price scope and
-      // the price from it, and records no shop when it cannot.
-      ...(shop === null ? {} : { supermarketLocationId: shop.id }),
-      // Only when the line carries a choice to make. With one product the server
-      // copies it itself, and with none there is nothing to name.
-      ...(chosen === null || this.detail()?.choices.length === 0
-        ? {}
-        : { itemId: chosen }),
-    });
+    // Through the queue, so it starts after any write still out.
+    const result = await this._queue.run(lineId, () =>
+      this._lines.settle(lineId, outcome, {
+        ...(quantity === undefined ? {} : { quantity }),
+        // Only a place (velista `0114`). The server works out the price scope and
+        // the price from it, and records no shop when it cannot.
+        ...(shop === null ? {} : { supermarketLocationId: shop.id }),
+        // Only when the line carries a choice to make. With one product the server
+        // copies it itself, and with none there is nothing to name.
+        ...(chosen === null || this.detail()?.choices.length === 0
+          ? {}
+          : { itemId: chosen }),
+      })
+    );
 
     this._settling.set(false);
-
-    if (result.state !== 'failed' && outcome === 'BOUGHT') {
-      this._bought = true;
-    }
 
     if (result.state === 'failed') {
       this.errorKey.set(
@@ -772,49 +958,72 @@ export class LineDetailSheet {
   }
 
   /**
-   * The name field was typed into.
-   *
-   * Any change takes the saved state back to Save, and a change is also what starts
-   * announcing the edit when focus did not (section 7).
+   * The name field was typed into (target 5): the pause starts again, and "Saved"
+   * leaves. An empty field is never written by the timer (target 6), nor a name that
+   * puts the line back to approval (target 7).
    */
   onNameInput(event: Event): void {
     this.name.set((event.target as HTMLInputElement).value);
-    this.saved.set(false);
+    this._nameTouched.set(true);
+    this._changed();
+    this._clearNameTimer();
+    if (this.name().trim() === '' || this._unapproves()) {
+      return;
+    }
+    this._nameTimer = setTimeout(() => {
+      this._nameTimer = null;
+      this._writeName('timer');
+    }, NAME_QUIET_MS);
+  }
+
+  /** Enter in the name field writes it now. */
+  onNameEnter(event: Event): void {
+    event.preventDefault();
+    this._writeName('enter');
   }
 
   /**
-   * The stepper's next amount: a press, a repeat, a key or a typed commit (velista
-   * `0188`, section 5.3). The amount is a form value, so nothing is written until
-   * Save. A change is also the other thing that announces the edit (section 7).
+   * Leaving the name field writes it. An empty field on a line with no product is
+   * refused, and the last name goes back into it (target 6).
    */
-  onAmountChanged(to: number): void {
-    this.amountTyping.set(false);
+  onNameBlur(): void {
+    this._writeName('blur');
+  }
+
+  /**
+   * One step of the stepper, a press, a repeat of a hold or a typed amount (velista
+   * `0188`): into the line's run, which is written after the quiet beat. A typed
+   * amount is written at once, as a sheet writes one (velista `0190`). A step is also
+   * what announces the edit (section 7).
+   */
+  stepAmount(step: QuantityStep): void {
+    const lineId = this.lineId();
     this.startEditing();
-    if (to !== this.amount()) {
-      this.amount.set(to);
-      this.saved.set(false);
+    this._changed();
+    if (this.writeError()?.kind === 'amount') {
+      this.writeError.set(null);
+    }
+    this.runs.step(lineId, step);
+    // A press on the control the question points at is no answer (velista `0208`).
+    if (this._extraHost.asked()?.lineId === lineId) {
+      this._extraHost.close('outside');
+    }
+    if (step.typed === true) {
+      this.runs.flush(lineId);
     }
   }
-
-  /**
-   * Whether the amount field holds typed text it has not committed yet (velista
-   * `0188`). Save is offered for it, and the save commits it first; leaving the field
-   * commits it or puts the shown amount back, so it ends there.
-   */
-  readonly amountTyping = signal(false);
 
   /** The amount field was typed into: an edit, before it is committed. */
   onAmountTyping(stepper?: QuantityStepper): void {
     this._amountStepper = stepper ?? this._amountStepper;
-    this.amountTyping.set(true);
     this.startEditing();
-    this.saved.set(false);
+    this._changed();
   }
 
   /**
    * Moves focus out of a sheet's typed amount, which commits what was typed (velista
-   * `0188`, section 5.3). A press on Save does not always take focus first (Safari
-   * does not focus a button), so the save itself makes sure it reads the typed amount.
+   * `0188`, section 5.3). A press on a button does not always take focus first (Safari
+   * does not focus a button), so a buy makes sure it reads the typed amount.
    */
   private _commitTyping(): void {
     const active = this._document.activeElement as HTMLElement | null;
@@ -826,46 +1035,294 @@ export class LineDetailSheet {
     }
   }
 
-  /**
-   * The amount changed and not saved, written as the sheet goes (velista `0219`).
-   *
-   * Not awaited: the store shows the amount at once, and the answer reaches the page
-   * under the sheet through {@link LineSheetEvents}, never this view, which is gone.
-   * The amount only, and no `reportExtra`, because the sheet that would ask about the
-   * extra is closed (velista `0208`, target state 11).
-   */
-  private _writeOnClose(): void {
+  /** "Try again" under the fields (target 12): the lost change, sent again. */
+  retryWrite(): void {
+    const failed = this.writeError();
     const line = this._line();
-    const quantity = amountOnClose({
-      line,
-      scope: this.scope(),
-      busy: this.submitting(),
-      leaving: this._leaving(),
-      bought: this._bought,
-      amount: this.amount(),
-      shown: this._shown?.quantity ?? null,
-      typed: this._amountStepper?.draftAmount(),
-    });
-    if (line === undefined || quantity === null) {
+    if (failed === null || line === undefined) {
       return;
     }
+    this.writeError.set(null);
+    if (failed.kind === 'name') {
+      this._writeName('retry');
+      return;
+    }
+    // The change to that amount, from what the line holds now.
+    const from = this.amount();
+    if (failed.to !== from) {
+      this.runs.step(line.id, { from, to: failed.to, repeat: false });
+      this.runs.flush(line.id);
+    }
+  }
+
+  /**
+   * A run of the stepper, written through the queue (target 1): a raise reports the
+   * extra and may ask on the stepper while the sheet is open, a lowering never. The
+   * write on close and the flush before a buy, a unit change or a merge report
+   * nothing. `reportDropped`, so a delta the network dropped is offered again on the
+   * list page, as a row's is.
+   */
+  private _sendRun(lineId: string, run: QuantityRun): void {
+    const delta = run.to - run.from;
+    const line = this._lines
+      .linesIn(this.listId())
+      .find((held) => held.id === lineId);
+    if (line === undefined) {
+      // Deleted under the sheet: there is nothing left to write to.
+      return;
+    }
+    const report = delta > 0 && !this._closed && !this._quiet;
+    const sent = ++this._sentRuns;
+    this._queuedAmount.set(run.to);
+    this._extraHost.dropWaiting(lineId);
+    void this._write(lineId, async () => {
+      const writing = report
+        ? this._lines.raiseReportingExtra(lineId, delta, {
+            reportDropped: true,
+          })
+        : this._lines
+            .addQuantity(lineId, delta, { reportDropped: true })
+            .then((state) => ({ state, extra: null, quantity: null }));
+      // The store patched the line as the request left, in this task: the stepper
+      // draws the stored amount from here on.
+      if (this._sentRuns === sent) {
+        this._queuedAmount.set(null);
+      }
+      const answer = await writing;
+      if (answer.state === 'failed') {
+        this.writeError.set({ kind: 'amount', to: run.to });
+        return 'failed' as const;
+      }
+      if (report && answer.extra !== null && answer.quantity !== null) {
+        this._askAboutExtra(
+          lineId,
+          line.unit,
+          answer.quantity,
+          answer.extra,
+          sent
+        );
+      }
+      return 'succeeded' as const;
+    });
+  }
+
+  /**
+   * Write the name, if it changed and this way of writing may (targets 5 to 8).
+   *
+   * The change is read again when the write starts, against the line as it then
+   * stands. `allowSameName` goes with it only when the store holds another line of
+   * that name, and a rename the server still calls taken is sent once more with it:
+   * a gateway one release older refuses the field on every rename.
+   */
+  private _writeName(
+    how: 'timer' | 'enter' | 'blur' | 'close' | 'retry'
+  ): void {
+    this._clearNameTimer();
+    const line = this._line();
+    const drawn = this._name();
+    if (line === undefined || drawn === null || this.scope() === null) {
+      return;
+    }
+    const typed = this.name();
+    if (lineNameRefused(line, typed)) {
+      // No product to be called by: the last name goes back, and nothing is sent.
+      if (how === 'blur' && this._nameBase !== null) {
+        this.name.set(this._nameBase);
+      }
+      return;
+    }
+    if (how === 'timer' && (typed.trim() === '' || this._unapproves())) {
+      return;
+    }
+    if (lineNameChange(line, drawn, typed) === null) {
+      return;
+    }
+    if (this.writeError()?.kind === 'name') {
+      this.writeError.set(null);
+    }
+
     const lineId = line.id;
-    const events = this._events;
-    events.closing(lineId);
-    this._lines.updateLine(lineId, { quantity }).then(
-      (outcome) => {
-        if (outcome.state === 'failed') {
-          events.closeWritten(lineId, { state: 'failed', line });
-          return;
+    this._nameWrites++;
+    void this._write(lineId, async () => {
+      const now = this._lines
+        .linesIn(line.listId)
+        .find((held) => held.id === lineId);
+      const change =
+        now === undefined
+          ? null
+          : lineNameChange(now, this._nameOf(now), typed);
+      if (change === null) {
+        return 'none' as const;
+      }
+      const taken =
+        change.content !== undefined &&
+        nameTakenOnList(
+          lineId,
+          change.content,
+          this._lines.linesIn(line.listId),
+          (held) => this._nameOf(held).text
+        );
+      let outcome: LineUpdateOutcome = await this._lines.updateLine(lineId, {
+        ...change,
+        ...(taken ? { allowSameName: true } : {}),
+      });
+      if (
+        outcome.state === 'failed' &&
+        !taken &&
+        outcome.error instanceof GatewayError &&
+        outcome.error.code === 'line_merge_required'
+      ) {
+        // The store did not hold the other line yet.
+        outcome = await this._lines.updateLine(lineId, {
+          ...change,
+          allowSameName: true,
+        });
+      }
+      return outcome;
+    }).then((outcome) => {
+      this._nameWrites--;
+      if (isFailed(outcome)) {
+        this.writeError.set({ kind: 'name' });
+        return;
+      }
+      if (
+        typeof outcome === 'string' ||
+        outcome.state === 'failed' ||
+        this._closed
+      ) {
+        return;
+      }
+      if (outcome.line.id !== this.lineId()) {
+        return;
+      }
+      // An answer changes the field only while it still holds what was sent
+      // (target 8): more typed meanwhile is the reader's, and stays.
+      const field = this._nameOf(outcome.line).field;
+      this._nameBase = field;
+      if (this.name() === typed) {
+        this.name.set(field);
+        this._stopEditing();
+      }
+    });
+  }
+
+  /**
+   * One write of this sheet, after the ones before it on the line (target 9), with
+   * "Saving" after a second and "Saved" once the line has no write out and none failed
+   * (target 11). A write that fails after the sheet closed is told to the page under
+   * it as it closes.
+   */
+  private _write<T extends LineUpdateOutcome | 'succeeded' | 'failed' | 'none'>(
+    lineId: string,
+    write: () => Promise<T>
+  ): Promise<T | 'failed'> {
+    if (this._savingTimer === null && !this._closed) {
+      this._savingTimer = setTimeout(() => {
+        this._savingTimer = null;
+        if (!this._closed && this._queue.busy(lineId)) {
+          this.saveState.set('saving');
         }
-        const lowered =
-          outcome.line.id === lineId &&
-          line.quantity > 0 &&
-          outcome.line.quantity <= 0;
-        events.closeWritten(lineId, { state: lowered ? 'lowered' : 'kept' });
-      },
-      () => events.closeWritten(lineId, { state: 'failed', line })
-    );
+      }, SAYS_SAVING_AFTER_MS);
+    }
+    const failures = this._failures;
+    return this._queue
+      .run(lineId, write)
+      .catch(() => 'failed' as const)
+      .then((outcome) => {
+        const failed = isFailed(outcome);
+        if (failed) {
+          this._failures++;
+          if (this._closed) {
+            this._failedAfterClose = true;
+          }
+        }
+        if (!this._closed && !this._queue.busy(lineId)) {
+          this._clearSavingTimer();
+          this.saveState.set(
+            failed || this._failures !== failures ? 'idle' : 'saved'
+          );
+        }
+        return outcome;
+      });
+  }
+
+  /** Something changed in the fields: "Saved" leaves (target 11). */
+  private _changed(): void {
+    if (this.saveState() === 'saved') {
+      this.saveState.set('idle');
+    }
+  }
+
+  /**
+   * The sheet closes (velista `0219` and `0221`): the open run, with text typed and
+   * not committed, then a changed name, go to the queue with nothing asked. The page
+   * under the sheet hears the outcome: the line left To buy when it was above 0 as
+   * the sheet opened and is at 0 once every write answered (target 4), or a write
+   * failed. Nothing here may schedule a render or open a question.
+   */
+  private _close(): void {
+    // A write that answers after this asks nothing (velista `0208`, target 11).
+    this._closed = true;
+    this._stopEditing();
+    this._clearSavingTimer();
+    const lineId = this.lineId();
+    const listId = this.listId();
+    const line = this._line();
+
+    if (line !== undefined && this.scope() === 'full' && !this._leaving()) {
+      const typed = this._amountStepper?.draftAmount();
+      const shown = this.amount();
+      if (typeof typed === 'number' && typed !== shown) {
+        this.runs.step(lineId, { from: shown, to: typed, repeat: false });
+      }
+    }
+    this.runs.flush(lineId);
+    if (!this._leaving()) {
+      this._writeName('close');
+    } else {
+      this._clearNameTimer();
+    }
+
+    const events = this._events;
+    const lowered = (): boolean => {
+      const now = this._lines
+        .linesIn(listId)
+        .find((held) => held.id === lineId);
+      return (
+        this._openedAbove === true && now !== undefined && now.quantity <= 0
+      );
+    };
+    if (!this._queue.busy(lineId)) {
+      if (lowered()) {
+        events.lowered(lineId);
+      }
+      events.closed(lineId);
+      return;
+    }
+    events.closing(lineId);
+    // The page under the sheet moves focus off a row that left meanwhile.
+    events.closed(lineId);
+    void this._queue.idle(lineId).then(() => {
+      if (this._failedAfterClose && line !== undefined) {
+        events.closeWritten(lineId, { state: 'failed', line });
+        return;
+      }
+      events.closeWritten(lineId, { state: lowered() ? 'lowered' : 'kept' });
+    });
+  }
+
+  private _clearNameTimer(): void {
+    if (this._nameTimer !== null) {
+      clearTimeout(this._nameTimer);
+      this._nameTimer = null;
+    }
+  }
+
+  private _clearSavingTimer(): void {
+    if (this._savingTimer !== null) {
+      clearTimeout(this._savingTimer);
+      this._savingTimer = null;
+    }
   }
 
   /** Tell the others this line is being edited. Once per stretch of editing. */
@@ -878,8 +1335,8 @@ export class LineDetailSheet {
   }
 
   /**
-   * Focus left the fields. With nothing changed there is nothing being edited, so the
-   * announcement stops; with a change it stands until the save.
+   * Focus left the fields. With no name waiting to be written there is nothing being
+   * edited, so the announcement stops.
    */
   onFieldsFocusOut(event: FocusEvent): void {
     const next = event.relatedTarget as Node | null;
@@ -887,7 +1344,7 @@ export class LineDetailSheet {
     if (next !== null && fields?.contains(next)) {
       return;
     }
-    if (!this.changed()) {
+    if (this._nameTimer === null && this._nameWrites === 0) {
       this._stopEditing();
     }
   }
@@ -895,169 +1352,146 @@ export class LineDetailSheet {
   /**
    * A segment of the unit chip (velista `0183`, target state 3): one write of
    * the unit with the amount it starts at (one piece, a kilo, a litre), which
-   * backend `0246` requires with every unit change. Written at once, not held for
-   * Save: it changes what the stepper counts, and the stepper moves to that amount
-   * and steps by the new unit. A refusal puts the line back in the store, which
-   * puts the chip back, and the amount follows it with the sheet's error line.
+   * backend `0246` requires with every unit change. The open run is written first
+   * and every write out is waited for (velista `0221`, target 3), so the delta in
+   * the old unit reaches the server before the change. A refusal puts the line back
+   * in the store, which puts the chip and the stepper back, with the error line.
    */
   async chooseUnit(unit: LineUnit): Promise<void> {
     const line = this._line();
     if (
       line === undefined ||
-      this.saving() ||
-      this.unitPending() ||
+      this.holding() ||
+      this.waitingFor() !== null ||
       unit === line.unit
     ) {
       return;
     }
-    const before = this.amount();
-    const quantity = defaultQuantity(unit);
+    const lineId = line.id;
     this.unitPending.set(true);
     this._clearError();
-    this.amount.set(quantity);
-    this.saved.set(false);
-
-    const outcome = await this._lines.updateLine(this.lineId(), {
-      unit,
-      quantity,
-    });
+    this._changed();
+    this._flushQuietly(lineId);
+    const outcome = await this._write(lineId, () =>
+      this._lines.updateLine(lineId, { unit, quantity: defaultQuantity(unit) })
+    );
     this.unitPending.set(false);
 
-    if (outcome.state === 'failed') {
-      this.amount.set(before);
+    if (isFailed(outcome)) {
       this.saveErrorKey.set(
-        listErrorKey(outcome.error, 'lines.write') ?? 'list.detail.failed'
+        listErrorKey(errorOf(outcome), 'lines.write') ?? 'list.detail.failed'
       );
-      return;
     }
-    this.amount.set(outcome.line.quantity);
-    this._shown = {
-      field: this._shown?.field ?? this.name(),
-      quantity: outcome.line.quantity,
-    };
   }
 
-  /** Save the name and the amount (section 4). */
-  async save(): Promise<void> {
-    this._commitTyping();
-    if (!this.canSave()) {
+  /**
+   * "Merge" in the offer under the name field (target 16): today's question, in place
+   * of the sheet's content, with the total the merge would ask for.
+   */
+  offerMerge(otherLineId: string): void {
+    if (this.holding() || this.waitingFor() !== null) {
       return;
     }
-    await this._save(false);
-  }
-
-  /** Merge, from the question (section 5). */
-  async confirmMerge(): Promise<void> {
-    if (this.submitting()) {
+    const other = this._listLines().find((held) => held.id === otherLineId);
+    if (other === undefined) {
       return;
     }
-    await this._save(true);
-  }
-
-  /** Back to the fields from the question, with what was typed still in them. */
-  keepEditing(): void {
-    this.merge.set(null);
-    afterNextRender(() => this._saveButton()?.nativeElement.focus(), {
+    this.mergeErrorKey.set(null);
+    this.mergeErrorArgs.set(undefined);
+    this.mergeAsk.set({
+      otherLineId,
+      question: {
+        other: this._nameOf(other).text,
+        otherQuantity: other.quantity,
+        total: Math.min(LINE_QUANTITY_MAX, this.amount() + other.quantity),
+      },
+    });
+    afterNextRender(() => this._question()?.nativeElement.focus(), {
       injector: this._injector,
     });
   }
 
-  private async _save(confirmMerge: boolean): Promise<void> {
-    const line = this._line();
-    const scope = this.scope();
-    if (line === undefined || scope === null) {
+  /**
+   * Merge, from the question (target 16). The open run is written and every write out
+   * is waited for first (target 3), then the two lines merge by id. The line above on
+   * the list survives, so the sheet follows it with `leaveTo` when it is the other.
+   * Nothing merges without this button (target 17).
+   */
+  async confirmMerge(): Promise<void> {
+    const asked = this.mergeAsk();
+    if (asked === null || this.holding()) {
+      return;
+    }
+    const lineId = this.lineId();
+    this.merging.set(true);
+    this.mergeErrorKey.set(null);
+    this.mergeErrorArgs.set(undefined);
+    this._flushQuietly(lineId);
+
+    const outcome = await this._write(lineId, () =>
+      this._lines.mergeLines(lineId, asked.otherLineId)
+    );
+    if (outcome !== 'failed' && outcome.state !== 'failed') {
+      if (outcome.line.id !== lineId) {
+        // Before `merging` drops, so the watch never sees this line gone and unheld.
+        this._leaving.set(true);
+      }
+    }
+    this.merging.set(false);
+
+    if (outcome === 'failed' || outcome.state === 'failed') {
+      const error = errorOf(outcome);
+      this.mergeErrorKey.set(
+        listErrorKey(error, 'lines.merge') ?? 'list.detail.failed'
+      );
+      const max = mergeProductsMaxOf(error);
+      this.mergeErrorArgs.set(max === null ? undefined : { max });
       return;
     }
 
-    const quantity = this.amount();
-    // A raise of the amount asks the answer what it took into the ask (velista
-    // `0208`, target state 11). A merge never reports: the merge question opens only
-    // on a refused save, so it and the question about the extra never share one.
-    const raising =
-      scope === 'full' && quantity > line.quantity && !confirmMerge;
-    // Only what changed. In `content` scope the quantity is never sent, because the
-    // server refuses a body naming it on an approved line even when it is unchanged.
-    // The name is `lineNameChange`: text, or the name taken away (velista `0144`).
-    const changes = {
-      ...(this._nameChange() ?? {}),
-      ...(scope === 'full' && quantity !== line.quantity ? { quantity } : {}),
-      ...(confirmMerge ? { confirmMerge: true } : {}),
-      ...(raising ? { reportExtra: true } : {}),
-    };
-
-    this.saving.set(true);
-    this._clearError();
-
-    const outcome = await this._lines.updateLine(this.lineId(), changes);
-
-    if (outcome.state !== 'failed' && outcome.line.id !== this.lineId()) {
-      // Before `saving` drops, so the watch never sees this line gone and unheld.
-      this._leaving.set(true);
-    }
-    this.saving.set(false);
-
-    if (outcome.state === 'failed') {
-      this._refused(outcome.error, scope === 'full' ? quantity : line.quantity);
-      return;
-    }
-
-    this.merge.set(null);
-    this.saved.set(true);
-    this._stopEditing();
-    // From the answer, not from what was typed: a merge sums the two amounts and keeps
-    // the survivor's own spelling, so the fields must show the line as it now stands.
-    const field = this._fieldOf(outcome.line);
-    this.name.set(field);
-    this.amount.set(outcome.line.quantity);
-    this._shown = { field, quantity: outcome.line.quantity };
-
-    // An accepted save that lowered the line to 0 is said by the page under the sheet,
-    // which hides the row (velista `0192`, owner ruling of 2026-11-16). A merge keeps a
-    // line with the summed amount, so it never lowers one.
-    if (
-      'quantity' in changes &&
-      line.quantity > 0 &&
-      outcome.line.quantity <= 0 &&
-      outcome.line.id === this.lineId()
-    ) {
-      this._events.lowered(outcome.line.id);
-    }
-
-    if (outcome.line.id !== this.lineId()) {
+    this.mergeAsk.set(null);
+    if (outcome.line.id !== lineId) {
       // This line was the one absorbed. The survivor is the line that remains, so the
       // reader stays on it rather than on a sheet about a line that is gone. The router
       // reuses this component for the survivor's URL, so the hold ends here.
       await this._sheet.leaveTo(this._lineUrl(outcome.line.id, 'detail'));
       this._leaving.set(false);
     }
+    // The pane that held the focused button is gone. Focus goes to the sheet's title,
+    // which keeps it inside the dialog, where Escape and Tab still work.
+    afterNextRender(() => this._title()?.nativeElement.focus(), {
+      injector: this._injector,
+    });
+  }
 
-    if (confirmMerge) {
-      // The pane that held the focused button is gone. Focus goes to the sheet's title,
-      // which keeps it inside the dialog, where Escape and Tab still work.
-      afterNextRender(() => this._title()?.nativeElement.focus(), {
-        injector: this._injector,
-      });
+  /** Back to the fields from the question, with what was typed still in them. */
+  keepEditing(): void {
+    if (this.merging()) {
+      return;
     }
-
-    const extra = outcome.extra ?? null;
-    if (raising && extra !== null && outcome.line.id === this.lineId()) {
-      this._askAboutExtra(outcome.line, extra);
-    }
+    this.mergeAsk.set(null);
+    afterNextRender(() => this._nameField()?.nativeElement.focus(), {
+      injector: this._injector,
+    });
   }
 
   /**
-   * A Save that raised the amount answered with something to count (velista
-   * `0208`, target state 11): asked on the amount stepper, above its row (the
-   * board's frame 1), once the fields are drawn at the saved amount, while the sheet
-   * is open and in front. A sheet closed before the answer has no host left, and
-   * the line holds the amount saved.
+   * A raise of the stepper answered with something to count (velista `0208`,
+   * target state 11): asked on the amount stepper, above its row (the board's
+   * frame 1), while the sheet is open and in front and no newer run of the line was
+   * sent or is open. A sheet closed before the answer has no host left, and the line
+   * holds the amount saved.
    */
-  private _askAboutExtra(line: Line, extra: AbsorbedExtra): void {
+  private _askAboutExtra(
+    lineId: string,
+    unit: LineUnit,
+    shown: number,
+    extra: AbsorbedExtra,
+    sent: number
+  ): void {
     if (this._closed) {
       return;
     }
-    const lineId = line.id;
-    const shown = line.quantity;
     const stepper = () =>
       this._host.nativeElement.querySelector<HTMLElement>(
         '.amount lib-quantity-stepper'
@@ -1067,7 +1501,7 @@ export class LineDetailSheet {
         this._extraHost.ask({
           lineId,
           zoneId: this.zoneId(),
-          unit: line.unit,
+          unit,
           extra,
           shown,
           origin: stepper,
@@ -1077,14 +1511,16 @@ export class LineDetailSheet {
           count: () => this._countExtra(lineId, extra.countable, shown),
           inFront: () =>
             !this._leaving() &&
-            this.merge() === null &&
+            this.mergeAsk() === null &&
             this.step() === 'summary' &&
             this.gone.reason() === null &&
             this.lineId() === lineId &&
-            !this.submitting() &&
+            !this.holding() &&
             this._document.visibilityState !== 'hidden',
-          // A step of the stepper since the save is a newer amount than Y.
-          current: () => this.amount() === shown,
+          current: () =>
+            this._sentRuns === sent &&
+            !this.runs.pending().has(lineId) &&
+            this.amount() === shown,
         }),
       { injector: this._injector }
     );
@@ -1092,64 +1528,18 @@ export class LineDetailSheet {
 
   /**
    * "Count the extra" from the sheet (velista `0208`, target state 4): the store
-   * shows Z at once, and the fields take the line as it then stands, the server's
-   * amount after a refusal and Y back after a failure.
+   * shows Z at once, and the stepper draws the line, so it follows. Through the
+   * queue, after any write of the line still out.
    */
   private async _countExtra(
     lineId: string,
     amount: number,
     expect: number
   ): Promise<'done' | 'stale' | 'failed'> {
-    const counting = this._lines.countExtra(lineId, amount, expect);
-    this._followLine();
-    const outcome = await counting;
-    this._followLine();
-    return outcome === 'counted' ? 'done' : outcome;
-  }
-
-  /** The amount field follows the line, unless the reader has moved it since. */
-  private _followLine(): void {
-    const line = this._line();
-    const shown = this._shown;
-    if (
-      line === undefined ||
-      shown === null ||
-      this.amount() !== shown.quantity
-    ) {
-      return;
-    }
-    this.amount.set(line.quantity);
-    this._shown = { ...shown, quantity: line.quantity };
-  }
-
-  /** What the name field holds for a line as it stands (velista `0144`). */
-  private _fieldOf(line: Line): string {
-    return lineName(
-      line,
-      (itemId) => this._itemNames.nameOf(itemId)?.name ?? null,
-      this._localeStore.locale(),
-      this._itemNames.pricesOf,
-      this._itemNames.sizingOf
-    ).field;
-  }
-
-  /** What a refused save draws (sections 4 and 5). */
-  private _refused(error: unknown, amount: number): void {
-    const question = mergeQuestionOf(error, amount);
-    if (question !== null) {
-      this.merge.set(question);
-      afterNextRender(() => this._question()?.nativeElement.focus(), {
-        injector: this._injector,
-      });
-      return;
-    }
-
-    this.merge.set(null);
-    this.saveErrorKey.set(
-      listErrorKey(error, 'lines.write') ?? 'list.detail.failed'
+    const outcome = await this._queue.run(lineId, () =>
+      this._lines.countExtra(lineId, amount, expect)
     );
-    const max = mergeProductsMaxOf(error);
-    this.saveErrorArgs.set(max === null ? undefined : { max });
+    return outcome === 'counted' ? 'done' : outcome;
   }
 
   private _clearError(): void {
@@ -1174,7 +1564,7 @@ export class LineDetailSheet {
    * back here (section 6).
    */
   async openComments(): Promise<void> {
-    if (this.saving()) {
+    if (this.merging()) {
       return;
     }
     await this._router.navigateByUrl(this._lineUrl(this.lineId(), 'comments'));
@@ -1182,7 +1572,7 @@ export class LineDetailSheet {
 
   /** Open the delete confirmation over this sheet, pushed for the same reason. */
   async openDelete(): Promise<void> {
-    if (this.saving()) {
+    if (this.merging()) {
       return;
     }
     await this._router.navigateByUrl(
@@ -1222,7 +1612,7 @@ export class LineDetailSheet {
    * is not sitting between the two.
    */
   async openPage(): Promise<void> {
-    if (this.saving()) {
+    if (this.merging()) {
       return;
     }
     await this._sheet.leaveTo(

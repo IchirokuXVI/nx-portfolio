@@ -100,8 +100,9 @@ sheet closes. A taken name never blocks the save and never merges by itself.
     opens, and it follows the list while the sheet is open.
 14. A pure function in `@portfolio/velista/models` decides which lines those are, from the
     lines in the store. It compares the names as the app draws them (`lineName().text`), folded
-    with `foldName`. It leaves out the line itself, a rejected line, a line of another unit,
-    and a pair where neither line has a name of its own (decision D4).
+    with `foldName`. It leaves out the line itself, a rejected line and a line of another unit.
+    Two lines that only show the name of their product are offered too (the owner reversed D4
+    on 2026-12-18).
 15. The offer is drawn for a reader whose scope is not null. It compares the saved name of the
     line, never the text that is being typed.
 16. "Juntar" opens today's question in place of the sheet's content, with the total. Its button
@@ -154,8 +155,8 @@ Unit tests, each of which fails on today's code or guards a trap named above:
    buy.
 10. Step to 0 and back to 2, close: the page says nothing. Close at 0: it says it one time.
 11. A taken name: the write carries `allowSameName`, no question opens, and the offer appears.
-12. The function of target 14: accents and case, a rejected line, another unit, a pair of two
-    product names, more than three.
+12. The function of target 14: accents and case, a rejected line, another unit, more than three,
+    and two lines named only by their product offer the merge (D4, reversed on 2026-12-18).
 13. Somebody else renames or deletes the other line: the offer goes.
 14. Merge from the offer: one call with both ids, and the sheet is on the survivor.
 
@@ -189,6 +190,33 @@ Run the tests and the lint of the touched projects, and `npx nx build velista`.
 
 D1 to D6 were taken when this plan was written. The owner can reverse each one alone, except
 D1, which backend `0293` is built on.
+
+**The owner's rulings of 2026-12-18**, which replace the text above where they differ:
+
+- **D1 and D3 are confirmed.** A taken name is saved and both lines stay; the name waits
+  1500 ms.
+- **D4 is reversed.** The merge is offered between two lines that only show the name of their
+  product, as between any two lines of one name. Target 14 leaves out only the line itself, a
+  rejected line and a line of another unit.
+- **D6 is replaced by the owner's rule.** The press on "Lo he comprado" sends the amount that
+  waits for its beat at once, and the "how many" step opens only once the line has no write
+  out, filled from the saved amount. The pressed button shows a spinner meanwhile, so the wait
+  reads as loading and not as stuck. With nothing pending the step opens at once and nothing
+  spins. The edges:
+  - the save fails: the step does not open, the spinner stops, and the sheet shows the sentence
+    of target 12 with "Reintentar";
+  - the button ignores presses while it spins, and carries `aria-busy`;
+  - the sheet closes during the wait: the amount is still saved through the queue, and no step
+    opens;
+  - this write sends no `reportExtra` and asks nothing, as the write on close does;
+  - "No lo tenían" follows the same rule, with the spinner in its own button. A unit change and
+    a merge wait too, as target 3 says.
+- **An older gateway.** The gateway's validation refuses a field it does not know, so a gateway
+  one release older answers 400 to any rename that carries `allowSameName`. The sheet therefore
+  sends the flag only when the store holds another line of the list with that name (any unit,
+  not rejected, as the server counts it), which overrides target 5. A rename without the flag
+  that is still answered `line_merge_required` is sent once more with it. A merge by id on an
+  older gateway is a 404, which the merge question shows as its ordinary failure.
 
 ## 3. Seen and left out
 

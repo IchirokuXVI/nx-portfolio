@@ -1175,7 +1175,14 @@
       "askedFor": "Por comprar",
       "saved": "Guardado",
       "commentsLabel": "Comentarios, {{count}}",
-      "delete": "Borrar línea"
+      "delete": "Borrar línea",
+      "saving": "Guardando",
+      "amountNotSaved": "No se ha guardado el cambio a {{amount}}.",
+      "nameNotSaved": "No se ha guardado el nombre.",
+      "retry": "Reintentar",
+      "unapproves": "Al cambiar el nombre, la línea vuelve a estar pendiente de aprobación.",
+      "sameName": "Otra línea se llama «{{name}}» y pide {{amount}}.",
+      "merge": "Juntar"
     },
     "page": {
       "where": "En {{list}}, en {{zone}}",

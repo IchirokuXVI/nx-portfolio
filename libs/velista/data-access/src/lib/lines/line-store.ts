@@ -861,6 +861,12 @@ export class LineStore {
        * merge and a unit change never report.
        */
       reportExtra?: boolean;
+      /**
+       * Keep both lines on a rename onto a taken name (backend `0293`, velista
+       * `0221`). The caller sends it only when it holds such a line, because a
+       * gateway one release older refuses the field.
+       */
+      allowSameName?: boolean;
     }
   ): Promise<LineUpdateOutcome> {
     const before = this._lineById(lineId);
@@ -969,6 +975,51 @@ export class LineStore {
       absorbedLineId,
       extra: reporting ? (outcome.value.extra ?? null) : null,
     };
+  }
+
+  /**
+   * Merge two lines of one list by id (backend `0293`, velista `0221`): the line sheet's
+   * "Merge", after its question.
+   *
+   * Not optimistic, as a settle is not: the server decides which line survives (the
+   * one above on the list), the summed amount, the products and the approval, and a
+   * merge is never undone, so nothing is drawn before the answer. No note is put on
+   * the row either: the sheet holds itself open and says the outcome where the
+   * question was.
+   *
+   * On success both lines leave the store but the survivor, which takes the answer,
+   * and each line that went is marked as this client's own, so its `line.deleted`
+   * event does not read as somebody else's delete. The survivor can be either line,
+   * so the caller follows `line.id`, as after a confirmed rename.
+   */
+  async mergeLines(
+    lineId: string,
+    otherLineId: string
+  ): Promise<LineUpdateOutcome> {
+    const before = this._lineById(lineId);
+    if (before === null || this._lineById(otherLineId) === null) {
+      return { state: 'failed', error: null };
+    }
+
+    const outcome = await this._mutations.run(null, () =>
+      this._lines.mergeLines(lineId, otherLineId)
+    );
+    if (outcome.state === 'failed') {
+      return { state: 'failed', error: outcome.error };
+    }
+
+    const { line } = outcome.value;
+    const absorbedLineId =
+      outcome.value.absorbedLineId ??
+      (line.id === lineId ? otherLineId : lineId);
+    for (const gone of [lineId, otherLineId]) {
+      if (gone !== line.id) {
+        this._markDeleted(gone, 'mine');
+        this._removeLine(gone);
+      }
+    }
+    this._patch(before.listId, line.id, () => line);
+    return { state: 'succeeded', line, absorbedLineId };
   }
 
   /**

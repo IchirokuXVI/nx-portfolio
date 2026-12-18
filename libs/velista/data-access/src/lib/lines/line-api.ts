@@ -13,6 +13,7 @@ import type {
   LineOrder,
   LineSettlement,
   LineUnit,
+  MergeLinesRequest,
   Page,
   SetLineApprovalRequest,
   SettleLineOptions,
@@ -216,6 +217,7 @@ export class LineApi implements LineServiceI {
       preferredSupermarketId?: string | null;
       confirmMerge?: boolean;
       reportExtra?: boolean;
+      allowSameName?: boolean;
     }
   ): Promise<LineUpdateResult> {
     const request: UpdateLineRequest = {};
@@ -269,6 +271,12 @@ export class LineApi implements LineServiceI {
     if (changes.reportExtra === true && changes.quantity !== undefined) {
       (request as { reportExtra?: boolean }).reportExtra = true;
     }
+    // Only ever `true`, and never beside `confirmMerge`, which the gateway refuses
+    // (backend `0293`). Absent on every rename that does not need it: a gateway one
+    // release older refuses the field as unknown (velista `0221`).
+    if (changes.allowSameName === true && changes.confirmMerge !== true) {
+      (request as { allowSameName?: boolean }).allowSameName = true;
+    }
 
     const body = await firstValueFrom(
       this._http.patch<unknown>(this._line(lineId), request, {
@@ -276,10 +284,32 @@ export class LineApi implements LineServiceI {
       })
     );
 
-    // The answer is a line view with one optional field beside it, so the line maps
-    // as any other and the extra id is read on its own, from `unknown` (rule D4).
+    return this._updateResult(body, 'lines.update');
+  }
+
+  async mergeLines(
+    lineId: string,
+    otherLineId: string
+  ): Promise<LineUpdateResult> {
+    const request: MergeLinesRequest = { otherLineId };
+    const body = await firstValueFrom(
+      this._http.post<unknown>(`${this._line(lineId)}/merge`, request, {
+        context: operation('lines.merge'),
+      })
+    );
+    // The body of a confirmed rename (backend `0293`): the line that remains, and
+    // the one it absorbed. No report of an extra: a merge takes nothing in.
+    const result = this._updateResult(body, 'lines.merge');
+    return { line: result.line, absorbedLineId: result.absorbedLineId };
+  }
+
+  /**
+   * An edit's answer: a line view with optional fields beside it, so the line maps
+   * as any other and each field beside it is read on its own, from `unknown` (rule D4).
+   */
+  private _updateResult(body: unknown, op: string): LineUpdateResult {
     return {
-      line: required(toLine(body), 'lines.update'),
+      line: required(toLine(body), op),
       absorbedLineId: isRecord(body) ? str(body['absorbedLineId']) : null,
       // Beside the line too (backend `0276`), read from `unknown` (rule D4).
       extra: isRecord(body) ? toAbsorbedExtra(body['extra']) : null,

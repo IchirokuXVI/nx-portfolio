@@ -58,8 +58,9 @@ import { listErrorKey } from '../list-error-copy';
  * save with `confirmMerge`. The earlier line survives, so a merge can leave this
  * line's id behind. The sheet then goes to the page of the line that remains.
  *
- * The refusal is read by `mergeQuestionOf`, the same function the detail sheet
- * over the list uses, so the two cannot read it differently.
+ * The refusal is read by `mergeQuestionOf`. The detail sheet over the list keeps a
+ * taken name instead and offers the merge under its field (velista `0221`), which is
+ * out of this sheet's scope: it keeps its button and its question.
  */
 @Component({
   selector: 'lib-rename-line-sheet',

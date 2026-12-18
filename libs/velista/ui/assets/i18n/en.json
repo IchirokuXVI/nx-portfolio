@@ -1175,7 +1175,14 @@
       "askedFor": "To buy",
       "saved": "Saved",
       "commentsLabel": "Comments, {{count}}",
-      "delete": "Delete line"
+      "delete": "Delete line",
+      "saving": "Saving",
+      "amountNotSaved": "Your change to {{amount}} was not saved.",
+      "nameNotSaved": "The name was not saved.",
+      "retry": "Try again",
+      "unapproves": "Changing the name puts the line back to awaiting approval.",
+      "sameName": "Another line is called “{{name}}” and asks for {{amount}}.",
+      "merge": "Merge"
     },
     "page": {
       "where": "On {{list}}, in {{zone}}",

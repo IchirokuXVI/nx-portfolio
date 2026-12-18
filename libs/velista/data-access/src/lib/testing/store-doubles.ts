@@ -41,6 +41,7 @@ import {
   addMayMeetLine,
   addMayMeetProduct,
   buildCategoryTree,
+  compareLineOrder,
   EMPTY_CATEGORY_TREE,
   isOpenBasket,
   itemShopPrices,
@@ -866,6 +867,14 @@ export type LineWriteCall =
       readonly confirmMerge?: boolean;
       /** Whether the edit asked for the report of the extra (velista `0208`). */
       readonly reportExtra?: boolean;
+      /** Whether the rename keeps a taken name (velista `0221`, backend `0293`). */
+      readonly allowSameName?: boolean;
+    }
+  /** Two lines merged by id (velista `0221`, backend `0293`). */
+  | {
+      readonly kind: 'merge';
+      readonly lineId: string;
+      readonly otherLineId: string;
     }
   | { readonly kind: 'delete'; readonly lineId: string }
   /**
@@ -1012,6 +1021,13 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
   /** Holds every raise that reports the extra until released. */
   let raiseHeld: Promise<void> | null = null;
   let releaseRaise: (() => void) | null = null;
+  /** Holds every plain delta until released (velista `0221`). */
+  let quantityHeld: Promise<void> | null = null;
+  let releaseQuantity: (() => void) | null = null;
+  /** The refusals the next merges by id answer, in order (velista `0221`). */
+  const mergeAnswers: { readonly error: unknown }[] = [];
+  /** Quantity writes still to fail, one each, whatever `outcome` says (velista `0221`). */
+  let quantityFailures = 0;
 
   return {
     loadCount: loads.asReadonly(),
@@ -1246,6 +1262,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         preferredSupermarketId?: string | null;
         confirmMerge?: boolean;
         reportExtra?: boolean;
+        allowSameName?: boolean;
       }
     ) => {
       calls.push({ kind: 'update', lineId, ...patch });
@@ -1362,16 +1379,66 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
 
     addQuantity: async (lineId: string, delta: number) => {
       calls.push({ kind: 'quantity', lineId, delta });
-      if (outcome === 'succeeded') {
+      const before = lines().find((l) => l.id === lineId);
+      // Patched as the request leaves, as the real store does, and put back on a
+      // failure, so a page that draws the store sees the number it would see.
+      lines.update((current) =>
+        current.map((l) =>
+          l.id === lineId
+            ? { ...l, quantity: Math.max(0, l.quantity + delta) }
+            : l
+        )
+      );
+      const fails = outcome === 'failed' || quantityFailures > 0;
+      quantityFailures = Math.max(0, quantityFailures - 1);
+      if (quantityHeld !== null) {
+        await quantityHeld;
+      }
+      if (fails && before !== undefined) {
         lines.update((current) =>
-          current.map((l) =>
-            l.id === lineId
-              ? { ...l, quantity: Math.max(0, l.quantity + delta) }
-              : l
-          )
+          current.map((l) => (l.id === lineId ? before : l))
         );
       }
-      return outcome;
+      return fails ? ('failed' as const) : outcome;
+    },
+
+    /**
+     * A merge by id (velista `0221`): recorded, held with the edits, and answered
+     * from what is staged, or else as the server answers it: the line above on the
+     * list survives with the sum, and the other leaves, marked as this client's.
+     */
+    mergeLines: async (lineId: string, otherLineId: string) => {
+      calls.push({ kind: 'merge', lineId, otherLineId });
+      if (updateHeld !== null) {
+        await updateHeld;
+      }
+      const staged = mergeAnswers.shift();
+      if (staged !== undefined) {
+        return { state: 'failed' as const, error: staged.error };
+      }
+      const one = lines().find((l) => l.id === lineId);
+      const other = lines().find((l) => l.id === otherLineId);
+      if (outcome === 'failed' || one === undefined || other === undefined) {
+        return { state: 'failed' as const, error: new Error('merge failed') };
+      }
+      const [survivor, absorbed] =
+        compareLineOrder(one, other) <= 0 ? [one, other] : [other, one];
+      const merged: Line = {
+        ...survivor,
+        quantity: survivor.quantity + absorbed.quantity,
+        itemIds: [...new Set([...survivor.itemIds, ...absorbed.itemIds])],
+      };
+      deletions.update((current) => new Map(current).set(absorbed.id, 'mine'));
+      lines.update((current) =>
+        current
+          .filter((l) => l.id !== absorbed.id)
+          .map((l) => (l.id === merged.id ? merged : l))
+      );
+      return {
+        state: 'succeeded' as const,
+        line: merged,
+        absorbedLineId: absorbed.id,
+      };
     },
 
     /**
@@ -1391,10 +1458,12 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       const answer = raiseAnswers.shift() ?? {
         extra: { above: 0, countable: 0, buyers: [] },
       };
+      const fails = outcome === 'failed' || quantityFailures > 0;
+      quantityFailures = Math.max(0, quantityFailures - 1);
       // The answer comes back after the request went out, as the network's does,
       // never in the task that sent it.
       await (raiseHeld ?? Promise.resolve());
-      if (outcome === 'failed' || before === undefined) {
+      if (fails || before === undefined) {
         lines.update((current) =>
           current.map((l) => (l.id === lineId && before ? before : l))
         );
@@ -1629,6 +1698,25 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       countHeld = null;
       releaseCount?.();
       releaseCount = null;
+    },
+    /** Keep every plain delta in flight until `releaseQuantities` (velista `0221`). */
+    holdQuantities: () => {
+      quantityHeld = new Promise<void>((resolve) => {
+        releaseQuantity = resolve;
+      });
+    },
+    releaseQuantities: () => {
+      quantityHeld = null;
+      releaseQuantity?.();
+      releaseQuantity = null;
+    },
+    /** Fail the next delta only, plain or raising (velista `0221`). */
+    failNextQuantity: () => {
+      quantityFailures++;
+    },
+    /** Stage a refusal of the next merge by id (velista `0221`). */
+    refuseNextMerge: (error: unknown) => {
+      mergeAnswers.push({ error });
     },
     /** Keep every raise that reports the extra in flight until `releaseRaises`. */
     holdRaises: () => {
