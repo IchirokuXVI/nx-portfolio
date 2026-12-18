@@ -74,15 +74,15 @@ the list.
    | Step                     | Words                  | Under it                       | Mark        |
    | ------------------------ | ---------------------- | ------------------------------ | ----------- |
    | The amount was set       | Luis pidió 4           |                                |             |
-   | It was raised            | Ana lo subió a 6       |                                |             |
+   | It was raised            | Ana lo subió de 4 a 6  |                                |             |
    | It was lowered           | Ana lo bajó a 3        |                                |             |
    | Two lines were merged    | Ana juntó otra línea   | ahora pide 5                   |             |
    | Bought                   | Ana compró 3           | the shop, with its logo        | green check |
    | The shop had none        | Ana no lo encontró     | the shop, with its logo        | red minus   |
 
    - A step of a buy has its product and price under it when there is more than one buy.
-   - A first change that starts from an amount and not from 0 is "Ana lo subió a 4". The record
-     does not say who asked for the rest, so the sheet does not either.
+   - A first change that starts from an amount and not from 0 is a raise, "Ana lo subió de 2 a
+     4" (D7). The record does not say who asked for the rest, so the sheet does not either.
    - With more than three changes, the three newest are drawn, and "y 2 cambios más" is above.
    - **What is not known has no step and no line.** Buys from before backend `0294` have no step
      for who asked. A line that nobody bought ends with "Nadie lo compró", with no person.
@@ -203,5 +203,14 @@ Run the tests and the lint of the touched projects, and `npx nx build velista`.
   group. The first design left the photo out, and the owner found it plain.
 - **D6. The plus on each old row is dropped.** It was a proposal of these plans (it was backlog
   `0005`). With this sheet the same thing takes two taps, and shows what is being added.
+- **D7. A raise says both amounts: "Ana lo subió de 4 a 5".** The owner's ruling of 2026-12-18.
+  The server leaves the changes that buys make out of `askChanges`, so after a partial buy the
+  story read "Luis pidió 6 · Ana compró 2 · Ana lo subió a 5". The 4 that was left was never
+  shown, and a raise to 5 after a request for 6 read as a mistake. The reader's form is "Tú lo
+  subiste de 4 a 5", and each amount is in its own unit ("de 500 g a 1 kg"), `before` in the
+  change's `unitBefore` (backend `0295` D7). The owner ruled on raises only: a lowering is still
+  "Ana lo bajó a 3", and a step from nothing or from 0 is still "Luis pidió 4". A change that
+  moved the unit (2 units to 500 g) cannot be compared, so it is neither a raise nor a lowering
+  and reads "Ana pidió 500 g"; a server that does not send `unitBefore` reads as one unit.
 
 D4 and D5 were taken when this plan was written. The owner can reverse each one alone.

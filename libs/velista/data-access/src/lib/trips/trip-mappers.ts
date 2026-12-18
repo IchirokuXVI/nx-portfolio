@@ -238,10 +238,15 @@ function toTripAskChange(raw: unknown): TripAskChange | null {
   if (at === null || after === null) {
     return null;
   }
+  const before = nullableNum(raw['before']);
   return {
     at,
     byUserId: nullableStr(raw['byUserId']),
-    before: nullableNum(raw['before']),
+    before,
+    // Optional: a server older than backend 0295 D7 does not send it. A unit this
+    // build does not know is not guessed either.
+    unitBefore:
+      before === null ? null : oneOfOrNull(raw['unitBefore'], LINE_UNITS),
     after,
     unit: oneOf(raw['unit'], LINE_UNITS, LINE_UNIT_FALLBACK),
     merged: raw['merged'] === true,
