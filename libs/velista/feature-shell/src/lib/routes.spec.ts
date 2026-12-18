@@ -606,7 +606,7 @@ describe('AppShellRoutes', () => {
         ).toContain('sheet/lists/new');
       });
 
-      it('offers the five sheets over it, as routes rather than flags', () => {
+      it('offers the six sheets over it, as routes rather than flags', () => {
         // Rule E1: each covers the page without losing it, and Android's back button
         // has to dismiss it. Ticking a line off is deliberately not among them.
         expect(routeAt(listPath)?.children?.map((route) => route.path)).toEqual(
@@ -616,6 +616,8 @@ describe('AppShellRoutes', () => {
             // `lines/:lineId` any more.
             // The edit sheet is gone: the detail sheet edits the line (velista 0083).
             'sheet/lines/:lineId/detail',
+            // What a row of a trip opens (velista 0222).
+            'sheet/trips/:kind/:tripId/lines/:lineId',
             'sheet/lines/:lineId/comments',
             'sheet/lines/:lineId/confirm/delete',
             'sheet/settings',
@@ -640,7 +642,7 @@ describe('AppShellRoutes', () => {
         // allowed, on every request.
         const sheets = routeAt(listPath)?.children ?? [];
 
-        expect(sheets).toHaveLength(5);
+        expect(sheets).toHaveLength(6);
         for (const sheet of sheets) {
           expect(sheet.canActivate).toBeUndefined();
         }
@@ -1554,7 +1556,8 @@ describe('the sheets and their exit animation', () => {
     // its history are panes of that sheet, not sheets of their own.
     //
     // `0216` took away the join code sheet, over the front door and home: two fewer.
-    expect(sheets).toHaveLength(76);
+    // `0222` added the sheet of an old buy, over the list page: one more.
+    expect(sheets).toHaveLength(77);
   });
 
   it('holds the navigation off every sheet until the panel has fallen', () => {

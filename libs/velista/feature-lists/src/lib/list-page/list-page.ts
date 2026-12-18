@@ -84,6 +84,8 @@ import {
   SUGGEST_DEBOUNCE_MS,
   SUGGEST_MIN_CHARS,
   tripKey,
+  tripPathKind,
+  type TripRowOpened,
 } from '@portfolio/velista/models';
 import {
   AppHistory,
@@ -162,6 +164,7 @@ import {
 import { selectDueLines } from '../select-due-lines';
 import { type ListStateCatalog, selectListState } from '../select-list-state';
 import { selectTripGroups } from '../select-trip-groups';
+import { TripBuySheetEvents } from '../trip-buy-sheet/trip-buy-sheet-events';
 import { voiceFailureCopy } from '../voice-error-copy';
 import {
   cardOf,
@@ -1796,8 +1799,19 @@ export class ListPage {
         this._sheetCloseWritten(lineId, outcome),
     });
 
+    // The sheet of an old buy (velista 0222): its add can answer after it closed.
+    const stopHearingTripBuy = inject(TripBuySheetEvents).listen({
+      added: (lineId) => this._tripBuyAdded(lineId),
+      failed: () =>
+        this._reportPageError(
+          this._lines.errorOf(this.listId()),
+          'lines.write'
+        ),
+    });
+
     inject(DestroyRef).onDestroy(() => {
       stopHearingSheet();
+      stopHearingTripBuy();
       // What a return to this list comes back to, taken before the stores let go.
       this._returns.keep<ListPageReturn>(listReturnKey(this.listId()), {
         view: this._view.snapshot(),
@@ -1861,6 +1875,38 @@ export class ListPage {
       closed: false,
     };
     void this._openSheet(['lines', lineId, 'detail']);
+  }
+
+  /**
+   * A row of a trip was tapped: the sheet of what that trip did to the line (velista
+   * `0222`), over this page. Rows in To buy, the search and the suggestions still
+   * open the line sheet through {@link openLine}.
+   */
+  openTripLine(event: TripRowOpened): void {
+    // The line's open run is written first, so the sheet's "Ya hay" reads the amount
+    // the row drew.
+    this.quantityRuns.flush(event.lineId);
+    void this._openSheet([
+      'trips',
+      tripPathKind(event.kind),
+      event.tripId,
+      'lines',
+      event.lineId,
+    ]);
+  }
+
+  /** The sheet of an old buy raised its line: "Leche: 3 en la lista" (target 15). */
+  private _tripBuyAdded(lineId: string): void {
+    const line = this._lineById().get(lineId);
+    if (line === undefined) {
+      return;
+    }
+    this._announce(
+      this._translator.t('list.tripBuy.announced', undefined, undefined, {
+        name: this._lineName(line),
+        amount: formatAmount(line.quantity, line.unit, this._locale()),
+      })
+    );
   }
 
   /**

@@ -50,6 +50,7 @@ export function selectTripGroups(
     return {
       key,
       kind: trip.kind,
+      tripId: trip.id,
       live,
       name: trip.kind === 'BASKET' ? trip.name : null,
       date:

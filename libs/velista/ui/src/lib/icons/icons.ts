@@ -1236,3 +1236,21 @@ export class QrCodeIcon {
       import('./qr-code-icon.svg?raw')
   );
 }
+
+/**
+ * A bar, in the badge of a step where the shop had none (velista `0222`). The words
+ * beside it say the same, so it is never the only sign.
+ */
+@Component({
+  selector: 'lib-minus-icon',
+  template: TEMPLATE,
+  styleUrl: './icon.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class MinusIcon {
+  readonly svg = inlineSvg(
+    () =>
+      // @ts-expect-error the `?raw` suffix does not match the ambient `*.svg` decl
+      import('./minus-icon.svg?raw')
+  );
+}
