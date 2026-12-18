@@ -589,7 +589,19 @@ describe('BasketApi, the writes on a row', () => {
       ],
     });
 
-    expect((await done).map((list) => list.lineId)).toEqual(['zl-8']);
+    expect((await done).lists.map((list) => list.lineId)).toEqual(['zl-8']);
+  });
+
+  it('reads the lists that can take a row with no product from the row route, with its reason (velista 0210)', async () => {
+    const done = api.rowLists(BASKET, 'zl-3');
+    const req = httpMock.expectOne(
+      `${GATEWAY}/v1/baskets/${BASKET}/rows/zl-3/lists`
+    );
+
+    expect(req.request.method).toBe('GET');
+    req.flush({ lists: [], reason: 'NO_WRITABLE_LIST' });
+
+    expect(await done).toEqual({ lists: [], reason: 'NO_WRITABLE_LIST' });
   });
 
   it('throws on a body with no lists, so the sheet can offer a retry', async () => {

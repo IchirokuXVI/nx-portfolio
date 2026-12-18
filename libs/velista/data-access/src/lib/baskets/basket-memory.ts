@@ -22,6 +22,7 @@ import {
   type BasketEntryAct,
   type BasketLinkPreview,
   type BasketListRef,
+  type BasketListsEmptyReason,
   type BasketMarks,
   type BasketParticipant,
   type BasketPriceScope,
@@ -29,6 +30,7 @@ import {
   type BasketProductAtShop,
   type BasketProductChangeRequest,
   type BasketProductList,
+  type BasketProductLists,
   type BasketProgress,
   type BasketRenameRequest,
   type BasketRevertRequest,
@@ -1788,40 +1790,152 @@ export class BasketMemory implements BasketServiceI {
    *
    * Every served list with no covered line counting as that product. A list
    * holding a line with the product among its products names it, at zero or
-   * not. A guest is refused, as the gateway refuses one.
+   * not. A guest is refused, as the gateway refuses one. An empty answer says
+   * why, by the rules of backend `0280`.
    */
   async productLists(
     _basketId: string,
     itemId: string
-  ): Promise<readonly BasketProductList[]> {
+  ): Promise<BasketProductLists> {
     if (this.me.kind === 'GUEST') {
       throw this._refuse('forbidden', 403, 'Guests cannot add to a list');
     }
-    if (!this.servesLists) {
-      return [];
-    }
-    const asking = new Set(
-      this._rows()
-        .filter((row) => row.productId === itemId)
-        .flatMap((row) => row.entries.map((entry) => entry.listId))
+    const others = this._otherLists(
+      this._rows().filter((row) => row.productId === itemId)
     );
-    return LISTS.filter((ref) => !asking.has(ref.listId)).map((ref) => {
-      const line = this._lines.find(
-        (held) =>
-          !held.deleted &&
-          held.listId === ref.listId &&
-          held.itemIds.includes(itemId)
-      );
-      return {
-        listId: ref.listId,
-        listName: ref.name,
-        zoneId: ref.zoneId,
-        zoneName: ref.zoneName,
-        lineId: line?.id ?? null,
-        lineName: line?.content ?? null,
-        quantity: line?.quantity ?? null,
-      };
+    const empty = this._emptyReason(others);
+    if (empty !== null) {
+      return { lists: [], reason: empty };
+    }
+    return {
+      lists: others.map((ref) => {
+        const line = this._lines.find(
+          (held) =>
+            !held.deleted &&
+            held.listId === ref.listId &&
+            held.itemIds.includes(itemId)
+        );
+        return this._productList(ref, line);
+      }),
+    };
+  }
+
+  /**
+   * The covered lists that could take a row with no product (backend `0280`,
+   * target states 1 to 3).
+   *
+   * Each served list that is not one of the row's: with its line of the row's
+   * name and unit with no product, else with no line when the list's own typed add
+   * would meet no line of the name there. A list holding the name in another unit,
+   * or a product line under it, is left out. A guest is refused 403, and a row
+   * that holds a product answers 409 `conflict`.
+   */
+  async rowLists(
+    _basketId: string,
+    rowKey: string
+  ): Promise<BasketProductLists> {
+    if (this.me.kind === 'GUEST') {
+      throw this._refuse('forbidden', 403, 'Guests cannot add to a list');
+    }
+    const row = this._rowOf(rowKey);
+    if (row.productId !== null) {
+      throw this._refuse('conflict', 409, 'This row holds a product');
+    }
+    const others = this._otherLists([row]);
+    const empty = this._emptyReason(others);
+    if (empty !== null) {
+      return { lists: [], reason: empty };
+    }
+    const lists = others.flatMap((ref) => {
+      const target = this._typedRowTarget(row, ref.listId);
+      return target === 'other'
+        ? []
+        : [this._productList(ref, target ?? undefined)];
     });
+    return lists.length === 0
+      ? { lists: [], reason: 'ON_EVERY_LIST' }
+      : { lists };
+  }
+
+  /** The covered lists that are not one of these rows' lists. */
+  private _otherLists(rows: readonly BasketRow[]): readonly BasketListRef[] {
+    const asking = new Set(
+      rows.flatMap((row) =>
+        row.entries.flatMap((entry) => {
+          const line = this._lines.find((held) => held.id === entry.lineId);
+          return line === undefined ? [] : [line.listId];
+        })
+      )
+    );
+    return LISTS.filter((ref) => !asking.has(ref.listId));
+  }
+
+  /**
+   * Why a read names no list before any list is looked at (backend `0280`,
+   * target state 3), or null when it may name some.
+   */
+  private _emptyReason(
+    others: readonly BasketListRef[]
+  ): BasketListsEmptyReason | null {
+    if (others.length === 0) {
+      return 'NO_OTHER_LIST';
+    }
+    // A reader served no list is one who may write none of them.
+    return this.servesLists ? null : 'NO_WRITABLE_LIST';
+  }
+
+  private _productList(
+    ref: BasketListRef,
+    line: StoredLine | undefined
+  ): BasketProductList {
+    return {
+      listId: ref.listId,
+      listName: ref.name,
+      zoneId: ref.zoneId,
+      zoneName: ref.zoneName,
+      lineId: line?.id ?? null,
+      lineName: line?.content ?? null,
+      quantity: line?.quantity ?? null,
+    };
+  }
+
+  /** The row whose entry is the line `rowKey`, or a 404. */
+  private _rowOf(rowKey: string): BasketRow {
+    const row = this._rows().find((held) =>
+      held.entries.some((entry) => entry.lineId === rowKey)
+    );
+    if (row === undefined) {
+      throw this._refuse('not_found', 404, 'No such row on this basket');
+    }
+    return row;
+  }
+
+  /**
+   * Where a buy of a row with no product lands on one list (backend `0280`,
+   * target state 2): its line of the row's name and unit with no product, null
+   * when the list's typed add meets no line of the name, and `other` when that add
+   * would meet another line, in another unit or holding a product.
+   */
+  private _typedRowTarget(
+    row: BasketRow,
+    listId: string
+  ): StoredLine | null | 'other' {
+    const key = normalizeContent(row.content);
+    const named = this._inPositionOrder(
+      this._lines.filter(
+        (line) =>
+          !line.deleted &&
+          line.listId === listId &&
+          normalizeContent(line.content) === key
+      )
+    );
+    const same = named.find(
+      (line) => line.itemIds.length === 0 && (line.unit ?? 'UNIT') === row.unit
+    );
+    if (same !== undefined) {
+      return same;
+    }
+    return named.length === 0 ? null : 'other';
   }
 
   /**
@@ -1987,10 +2101,12 @@ export class BasketMemory implements BasketServiceI {
    * The list's line of the product is the one named, else the one it holds, else
    * one made at quantity 0. The buy is recorded on it with `applied` 0, so the
    * line keeps asking for nothing. The refusals are the server's: a guest is 403,
-   * a list the basket does not cover is 404, a row with no product and a line that
-   * is already an entry of the row are 409. A made line takes the row's words,
-   * where the server takes the catalog's name: this fake names products in one
-   * language only.
+   * a list the basket does not cover is 404, and a line that is already an entry
+   * of the row is 409. A made line takes the row's words, where the server takes
+   * the catalog's name: this fake names products in one language only.
+   *
+   * A row with no product is bought too (backend `0280`), by
+   * {@link _typedRowTarget}'s rule: see {@link _buyTypedRow}.
    */
   async buyForList(
     _basketId: string,
@@ -2005,20 +2121,7 @@ export class BasketMemory implements BasketServiceI {
       // A list the basket does not cover is not found, as the server answers.
       throw this._refuse('not_found', 404, 'List not found');
     }
-    const row = this._rows().find((held) =>
-      held.entries.some((entry) => entry.lineId === rowKey)
-    );
-    if (row === undefined) {
-      throw this._refuse('not_found', 404, 'No such row on this basket');
-    }
-    const productId = row.productId;
-    if (productId === null) {
-      throw this._refuse(
-        'basket_row_has_no_product',
-        409,
-        'This row has no product'
-      );
-    }
+    const row = this._rowOf(rowKey);
     this._requireUnit(body.unit, row.unit);
     if (!Number.isInteger(body.quantity) || body.quantity < 1) {
       throw this._refuse(
@@ -2026,6 +2129,10 @@ export class BasketMemory implements BasketServiceI {
         400,
         'quantity must be a whole number of 1 or more'
       );
+    }
+    const productId = row.productId;
+    if (productId === null) {
+      return this._buyTypedRow(row, body);
     }
 
     const onList = (held: StoredLine) =>
@@ -2067,6 +2174,75 @@ export class BasketMemory implements BasketServiceI {
     }
     // At quantity 0, the whole buy is above the ask: `applied` 0.
     this._write(line.id, 'BOUGHT', body.quantity, undefined, productId);
+
+    const lineIds = [...row.entries.map((entry) => entry.lineId), line.id];
+    this._announce(lineIds, true);
+    return this._result(lineIds);
+  }
+
+  /**
+   * A buy of a row with no product for another list (backend `0280`, target
+   * state 4). A named line must be the list's line of the row's name and unit with
+   * no product, else 404, and an entry of the row is 409
+   * `basket_line_already_in_row`. With none named, that line is used, a list whose
+   * typed add would meet another line is 409 `conflict`, and otherwise a line is
+   * made with the row's name and nothing else, asking 0.
+   */
+  private async _buyTypedRow(
+    row: BasketRow,
+    body: BasketBuyForListRequest
+  ): Promise<BasketRowResult> {
+    const isEntry = (held: StoredLine) =>
+      row.entries.some((entry) => entry.lineId === held.id);
+    let found: StoredLine | null;
+    if (body.lineId !== null) {
+      const named = this._lines.find((held) => held.id === body.lineId);
+      if (named !== undefined && isEntry(named)) {
+        throw this._refuse(
+          'basket_line_already_in_row',
+          409,
+          'That list already has this row in the basket'
+        );
+      }
+      if (
+        named === undefined ||
+        this._typedRowTarget(row, body.targetListId) !== named
+      ) {
+        throw this._refuse('not_found', 404, 'Line not found');
+      }
+      found = named;
+    } else {
+      const target = this._typedRowTarget(row, body.targetListId);
+      if (target === 'other') {
+        throw this._refuse('conflict', 409, 'The list changed since the read');
+      }
+      if (target !== null && isEntry(target)) {
+        throw this._refuse(
+          'basket_line_already_in_row',
+          409,
+          'That list already has this row in the basket'
+        );
+      }
+      found = target;
+    }
+
+    const line: StoredLine = found ?? {
+      id: `zl-${this._lines.length + 1}-buy`,
+      listId: body.targetListId,
+      content: row.content,
+      quantity: 0,
+      unit: row.unit,
+      itemIds: [],
+      approved: true,
+      demandEditable: true,
+      deleted: false,
+      skippedAt: null,
+    };
+    if (found === null) {
+      this._lines.push(line);
+    }
+    // At quantity 0, the whole buy is above the ask: `applied` 0.
+    this._write(line.id, 'BOUGHT', body.quantity);
 
     const lineIds = [...row.entries.map((entry) => entry.lineId), line.id];
     this._announce(lineIds, true);

@@ -1,3 +1,5 @@
+> **PR:** [#1222](https://github.com/IchirokuXVI/nx-portfolio/pull/1222)
+
 # 0210: buy for another list on every row
 
 > Decided on 2026-11-30. The basket's line sheet draws "Comprado para otra lista" only for a

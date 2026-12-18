@@ -1759,6 +1759,36 @@ export interface BasketProductList {
 }
 
 /**
+ * Why a read of the lists that could take a row names none (backend `0280`;
+ * velista `0210`, target state 4).
+ *
+ * - `NO_OTHER_LIST`: every covered list is already one of the row's lists.
+ * - `NO_WRITABLE_LIST`: other covered lists exist, and the reader may write none.
+ * - `ON_EVERY_LIST`: the reader may write other covered lists, and each has it.
+ */
+export const BASKET_LISTS_EMPTY_REASONS = [
+  'NO_OTHER_LIST',
+  'NO_WRITABLE_LIST',
+  'ON_EVERY_LIST',
+] as const;
+
+export type BasketListsEmptyReason =
+  (typeof BASKET_LISTS_EMPTY_REASONS)[number];
+
+/**
+ * The answer of a read of the lists that could take a row: the product read
+ * (backend `0201`) or the read of a row with no product (backend `0280`).
+ *
+ * `reason` is the server's account of an empty `lists`, absent when the read
+ * names a list, when the server is older than backend `0280`, and when this build
+ * cannot read it.
+ */
+export interface BasketProductLists {
+  readonly lists: readonly BasketProductList[];
+  readonly reason?: BasketListsEmptyReason;
+}
+
+/**
  * A new name for a basket row (velista `0084`, backend `0113`).
  *
  * The server renames every entry of the row on its own list in the same write, so

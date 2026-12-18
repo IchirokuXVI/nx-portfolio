@@ -213,6 +213,7 @@ function build(
     countExtra: (id, body) => memory.countExtra(id, body),
     changeProduct: (id, body) => memory.changeProduct(id, body),
     productLists: (id, itemId) => memory.productLists(id, itemId),
+    rowLists: (id, rowKey) => memory.rowLists(id, rowKey),
     addLine: (id, body) => memory.addLine(id, body),
     buyForList: (id, rowKey, body) => memory.buyForList(id, rowKey, body),
     suggest: (id, query) => memory.suggest(id, query),
@@ -3084,8 +3085,52 @@ describe('BasketStore: skip, demand and the add', () => {
     await store.open('basket-saturday');
 
     expect(
-      (await store.productLists('item-eggs'))?.map((list) => list.lineId)
+      (await store.productLists('item-eggs'))?.lists.map((list) => list.lineId)
     ).toEqual(['zl-8']);
+  });
+
+  it('reads the lists that can take a row with no product from the row read (velista 0210)', async () => {
+    const asked: string[] = [];
+    const memory = new BasketMemory();
+    const { store } = build({
+      getBasket: () => memory.getBasket(),
+      rowLists: (id, rowKey) => {
+        asked.push(rowKey);
+        return memory.rowLists(id, rowKey);
+      },
+    });
+    await store.open('basket-saturday');
+    const loaf = rowOf(store, 'Sourdough loaf');
+
+    const read = await store.rowLists(loaf.rowKey);
+
+    expect(asked).toEqual([loaf.rowKey]);
+    expect(read?.lists.map((list) => list.listId)).toEqual(['list-groceries']);
+  });
+
+  it('reads the basket again when the row read answers conflict, and answers null (velista 0210)', async () => {
+    const memory = new BasketMemory();
+    const getBasket = jest.fn(() => memory.getBasket());
+    const { store } = build({
+      getBasket,
+      rowLists: () =>
+        Promise.reject(
+          new GatewayError({
+            code: 'conflict',
+            status: 409,
+            correlationId: 'c-1',
+            detail: 'This row holds a product',
+          })
+        ),
+    });
+    await store.open('basket-saturday');
+    const reads = getBasket.mock.calls.length;
+
+    expect(
+      await store.rowLists(rowOf(store, 'Sourdough loaf').rowKey)
+    ).toBeNull();
+    expect(getBasket.mock.calls.length).toBeGreaterThan(reads);
+    expect(store.state()).toBe('ready');
   });
 
   it('answers null for lists it could not read, and keeps the basket ready', async () => {
@@ -3997,7 +4042,7 @@ describe('BasketStore: one list of a row steps what was bought (velista 0201)', 
     });
     await store.open('basket-saturday');
     const eggs = rowOf(store, 'Eggs');
-    const lists = (await store.productLists(eggs.productId ?? '')) ?? [];
+    const lists = (await store.productLists(eggs.productId ?? ''))?.lists ?? [];
     const other = lists[0];
     expect(other).toBeDefined();
 

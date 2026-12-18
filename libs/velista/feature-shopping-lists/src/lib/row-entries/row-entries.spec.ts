@@ -27,7 +27,7 @@ import { RowEntries, type OtherListsState } from './row-entries';
  * not ask (velista `0201`).
  *
  * An entry is its list and its ask, then "zone · line", then a stepper of what
- * was bought for it, while the sheet can settle. "Bought for another list" is
+ * was bought for it, while the sheet can settle. "Buy for another list" is
  * last and closed, and is drawn only when the sheet hands it a read.
  *
  * Assertions are on translation keys rather than on rendered English, because the
@@ -362,7 +362,7 @@ describe('RowEntries: Lists and amounts (velista 0200)', () => {
     expect(html(fixture).querySelector('.head .lists-open')).not.toBeNull();
   });
 
-  it('draws no button and no "Bought for another list" for a guest who can change neither (spec 6)', async () => {
+  it('draws no button and no "Buy for another list" for a guest who can change neither (spec 6)', async () => {
     const fixture = await render(
       row([
         entry({ listId: null, canWrite: false, demandEditable: false }),
@@ -569,23 +569,47 @@ describe('RowEntries: each list steps what was bought (velista 0201)', () => {
   });
 });
 
-describe('RowEntries: Bought for another list (velista 0201, target state 7)', () => {
+describe('RowEntries: Buy for another list (velista 0201, target state 7)', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it('is not drawn without a read, which is a guest or a row with no product', async () => {
+  it('is not drawn without a read, which is a guest or a finished trip', async () => {
     const fixture = await render(row([entry()]), { others: null });
 
     expect(disclosure(fixture)).toBeNull();
   });
 
-  it('is not drawn once the read answered no list', async () => {
+  it('is drawn when the read answered no list, and says why with no reason as ON_EVERY_LIST (velista 0210, spec 4)', async () => {
     const fixture = await render(row([entry()]), {
       others: { state: 'ready', lists: [] },
     });
 
-    expect(disclosure(fixture)).toBeNull();
+    expect(disclosure(fixture)).not.toBeNull();
+    open(fixture);
+    expect(texts(fixture, '.others-note')).toEqual([
+      'basket.sheet.othersOnEvery',
+    ]);
+    expect(html(fixture).querySelector('.others .rows')).toBeNull();
   });
+
+  it.each([
+    ['NO_OTHER_LIST', 'basket.sheet.othersNoOther'],
+    ['NO_WRITABLE_LIST', 'basket.sheet.othersNoWritable'],
+    ['ON_EVERY_LIST', 'basket.sheet.othersOnEvery'],
+  ] as const)(
+    'draws the note of the reason %s as plain content, not a live region (velista 0210, spec 4)',
+    async (reason, key) => {
+      const fixture = await render(row([entry()]), {
+        others: { state: 'ready', lists: [], reason },
+      });
+      open(fixture);
+
+      expect(texts(fixture, '.others-note')).toEqual([key]);
+      const note = html(fixture).querySelector('.others-note');
+      expect(note?.getAttribute('role')).toBeNull();
+      expect(note?.getAttribute('aria-live')).toBeNull();
+    }
+  );
 
   it('is not drawn on a finished trip', async () => {
     const fixture = await render(row([entry()]), {
@@ -596,7 +620,7 @@ describe('RowEntries: Bought for another list (velista 0201, target state 7)', (
     expect(disclosure(fixture)).toBeNull();
   });
 
-  it('is headed "Bought for another list", closed on every sheet, and opens on a press', async () => {
+  it('is headed "Buy for another list", closed on every sheet, and opens on a press', async () => {
     const fixture = await render(row([entry()]), {
       others: { state: 'ready', lists: [PANTRY] },
     });
@@ -865,7 +889,7 @@ describe('RowEntries: the reel in the compact view (velista 0204)', () => {
     expect(bought).toHaveBeenCalledTimes(1);
   });
 
-  it('draws a reel from 0 for each list under "Bought for another list", with a target of 0 and no snaps input', async () => {
+  it('draws a reel from 0 for each list under "Buy for another list", with a target of 0 and no snaps input', async () => {
     const fixture = await render(row([entry()]), {
       compact: true,
       step: 250,

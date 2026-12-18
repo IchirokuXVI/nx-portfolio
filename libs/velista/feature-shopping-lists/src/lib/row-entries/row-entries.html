@@ -94,7 +94,7 @@
 
   @if (showsOthers()) {
     <!--
-      "Bought for another list": a disclosure, closed on every sheet, last.
+      "Buy for another list": a disclosure, closed on every sheet, last.
       A plain row with a chevron and never a big button, because it is a way in
       and not the act the sheet is for.
     -->
@@ -124,51 +124,60 @@
             </button>
           }
           @case ('ready') {
-            <ul class="rows">
-              @for (other of otherRows(); track other.list.listId) {
-                <li class="row">
-                  <span class="row-label">
-                    <span class="row-name">
-                      <span class="row-list">{{ other.list.listName }}</span>
+            <!--
+              No list can take the row: one line that says why, as the loading
+              row is drawn. Not a live region, because it is what the section
+              holds when it opens (velista 0210).
+            -->
+            @if (emptyNote(); as note) {
+              <p class="others-note">{{ note | rokuT }}</p>
+            } @else {
+              <ul class="rows">
+                @for (other of otherRows(); track other.list.listId) {
+                  <li class="row">
+                    <span class="row-label">
+                      <span class="row-name">
+                        <span class="row-list">{{ other.list.listName }}</span>
+                      </span>
+                      <span class="row-where">{{ other.where }}</span>
                     </span>
-                    <span class="row-where">{{ other.where }}</span>
-                  </span>
-                  <!--
+                    <!--
                     The list asks nothing, so its target is 0: any amount bought for
                     it is above the ask and amber, and 0 is plain (a target of 0 is
                     never green). No snap point but 1000.
                   -->
-                  @if (compact()) {
-                    <lib-quantity-reel
-                      (stepped)="onReeledOther(other.list, $event)"
-                      [label]="other.label"
-                      [min]="0"
-                      [readonly]="busy()"
-                      [step]="step()"
-                      [target]="0"
-                      [unit]="unit()"
-                      [value]="other.shown"
-                      class="ask-amount"
-                    />
-                  } @else {
-                    <lib-quantity-stepper
-                      (stepped)="onBoughtOther(other.list, $event)"
-                      [disabled]="busy()"
-                      [fieldName]="other.label"
-                      [min]="0"
-                      [name]="other.name"
-                      [step]="step()"
-                      [target]="0"
-                      [trashAtZero]="false"
-                      [unit]="unit()"
-                      [value]="other.shown"
-                      class="ask-amount"
-                      variant="sheet-narrow"
-                    />
-                  }
-                </li>
-              }
-            </ul>
+                    @if (compact()) {
+                      <lib-quantity-reel
+                        (stepped)="onReeledOther(other.list, $event)"
+                        [label]="other.label"
+                        [min]="0"
+                        [readonly]="busy()"
+                        [step]="step()"
+                        [target]="0"
+                        [unit]="unit()"
+                        [value]="other.shown"
+                        class="ask-amount"
+                      />
+                    } @else {
+                      <lib-quantity-stepper
+                        (stepped)="onBoughtOther(other.list, $event)"
+                        [disabled]="busy()"
+                        [fieldName]="other.label"
+                        [min]="0"
+                        [name]="other.name"
+                        [step]="step()"
+                        [target]="0"
+                        [trashAtZero]="false"
+                        [unit]="unit()"
+                        [value]="other.shown"
+                        class="ask-amount"
+                        variant="sheet-narrow"
+                      />
+                    }
+                  </li>
+                }
+              </ul>
+            }
           }
           @default {
             <p class="others-note">
