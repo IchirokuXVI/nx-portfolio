@@ -11,7 +11,7 @@ import type {
   BasketMarks,
   BasketParticipant,
   BasketProductChangeRequest,
-  BasketProductList,
+  BasketProductLists,
   BasketRenameRequest,
   BasketRevertRequest,
   BasketRowResult,
@@ -307,12 +307,21 @@ export interface BasketServiceI {
    *
    * Every covered list the reader may write with no line counting as that
    * product, each with its line that holds the product at zero when it has one.
-   * A guest is refused with `forbidden`, and the sheet does not ask for one.
+   * A guest is refused with `forbidden`, and the sheet does not ask for one. An
+   * empty answer carries the server's `reason` (backend `0280`).
    */
-  productLists(
-    basketId: string,
-    itemId: string
-  ): Promise<readonly BasketProductList[]>;
+  productLists(basketId: string, itemId: string): Promise<BasketProductLists>;
+
+  /**
+   * The covered lists that could take a row with no product (`GET
+   * /v1/baskets/:id/rows/:rowKey/lists`, backend `0280`; velista `0210`).
+   *
+   * The same answer as {@link productLists}: each list the reader may write that
+   * is not one of the row's, with its line of the row's name and unit at zero when
+   * it holds one. A guest is refused with `forbidden`, and a row that holds a
+   * product with `conflict`, which the store answers by reading the basket again.
+   */
+  rowLists(basketId: string, rowKey: string): Promise<BasketProductLists>;
 
   /**
    * Add a line, onto one of the basket's covered lists (`POST

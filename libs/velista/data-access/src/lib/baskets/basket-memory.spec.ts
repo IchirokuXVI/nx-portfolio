@@ -1520,7 +1520,10 @@ describe('BasketMemory: a row is a product (backend 0201)', () => {
   });
 
   it('answers the lists that can take a product, with the line a list holds at zero', async () => {
-    const lists = await new BasketMemory().productLists(BASKET, 'item-eggs');
+    const { lists } = await new BasketMemory().productLists(
+      BASKET,
+      'item-eggs'
+    );
 
     expect(lists).toEqual([
       expect.objectContaining({
@@ -1533,7 +1536,10 @@ describe('BasketMemory: a row is a product (backend 0201)', () => {
   });
 
   it('answers a list that holds no line of the product with three nulls', async () => {
-    const lists = await new BasketMemory().productLists(BASKET, 'item-unknown');
+    const { lists } = await new BasketMemory().productLists(
+      BASKET,
+      'item-unknown'
+    );
 
     expect(
       lists.map((list) => [
@@ -1555,6 +1561,173 @@ describe('BasketMemory: a row is a product (backend 0201)', () => {
     expect(await codeOf(memory.productLists(BASKET, 'item-eggs'))).toBe(
       'forbidden'
     );
+  });
+
+  it('says why when the reader is served no list (backend 0280)', async () => {
+    const memory = new BasketMemory();
+    memory.servesLists = false;
+
+    expect(await memory.productLists(BASKET, 'item-eggs')).toEqual({
+      lists: [],
+      reason: 'NO_WRITABLE_LIST',
+    });
+  });
+});
+
+describe('BasketMemory: a row with no product (backend 0280, velista 0210)', () => {
+  /** Sourdough loaf: a typed row on the weekly shop alone. */
+  const LOAF = 'Sourdough loaf';
+
+  it('names a list with no line of the row name, with three nulls', async () => {
+    const memory = new BasketMemory();
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+
+    expect(await memory.rowLists(BASKET, loaf.rowKey)).toEqual({
+      lists: [
+        expect.objectContaining({
+          listId: 'list-groceries',
+          lineId: null,
+          lineName: null,
+          quantity: null,
+        }),
+      ],
+    });
+  });
+
+  it('names the line a list holds at 0 in the row unit, and leaves out one in another unit', async () => {
+    const memory = new BasketMemory();
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+    const added = await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: 'sourdough loaf',
+      quantity: 1,
+    });
+    const lineId = added.entries.find(
+      (entry) => entry.listId === 'list-groceries'
+    )?.lineId;
+    await memory.setDemand(BASKET, {
+      lineId: lineId ?? '',
+      quantity: 0,
+      from: 1,
+    });
+
+    const [named] = (await memory.rowLists(BASKET, loaf.rowKey)).lists;
+    expect(named).toMatchObject({ lineId, quantity: 0 });
+
+    const grams = new BasketMemory();
+    const gramLine = await grams.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: LOAF,
+      quantity: 500,
+      unit: 'GRAM',
+    });
+    const gramId = gramLine.entries.find(
+      (entry) => entry.listId === 'list-groceries'
+    )?.lineId;
+    await grams.setDemand(BASKET, {
+      lineId: gramId ?? '',
+      quantity: 0,
+      from: 500,
+      unit: 'GRAM',
+    });
+    const gramLoaf = rowOf(await rowsOf(grams), LOAF);
+
+    expect(await grams.rowLists(BASKET, gramLoaf.rowKey)).toEqual({
+      lists: [],
+      reason: 'ON_EVERY_LIST',
+    });
+  });
+
+  it('answers NO_OTHER_LIST when every covered list is one of the row lists', async () => {
+    const memory = new BasketMemory();
+    await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: LOAF,
+      quantity: 1,
+    });
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+
+    expect(await memory.rowLists(BASKET, loaf.rowKey)).toEqual({
+      lists: [],
+      reason: 'NO_OTHER_LIST',
+    });
+  });
+
+  it('answers NO_WRITABLE_LIST to a reader served no list', async () => {
+    const memory = new BasketMemory();
+    memory.servesLists = false;
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+
+    expect(await memory.rowLists(BASKET, loaf.rowKey)).toEqual({
+      lists: [],
+      reason: 'NO_WRITABLE_LIST',
+    });
+  });
+
+  it('refuses a guest, and answers conflict for a row that holds a product', async () => {
+    const memory = new BasketMemory();
+    const rows = await rowsOf(memory);
+
+    expect(
+      await codeOf(memory.rowLists(BASKET, rowOf(rows, 'Eggs').rowKey))
+    ).toBe('conflict');
+    memory.me = { ...memory.me, kind: 'GUEST', userId: null };
+    expect(
+      await codeOf(memory.rowLists(BASKET, rowOf(rows, LOAF).rowKey))
+    ).toBe('forbidden');
+  });
+
+  it('buys for another list by making a line of the row name with no product, asking 0', async () => {
+    const memory = new BasketMemory();
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+
+    const answer = await memory.buyForList(BASKET, loaf.rowKey, {
+      targetListId: 'list-groceries',
+      lineId: null,
+      quantity: 2,
+      unit: loaf.unit,
+    });
+
+    const joined = answer.entries.find(
+      (entry) => entry.listId === 'list-groceries'
+    );
+    expect(joined).toMatchObject({ bought: 2, asked: 0, content: LOAF });
+    const after = rowOf(await rowsOf(memory), LOAF);
+    expect(after.productId).toBeNull();
+    expect(after.entries.map((entry) => entry.listId)).toContain(
+      'list-groceries'
+    );
+  });
+
+  it('answers conflict when the list holds the name in another unit since the read', async () => {
+    const memory = new BasketMemory();
+    const gramLine = await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: LOAF,
+      quantity: 500,
+      unit: 'GRAM',
+    });
+    const gramId = gramLine.entries.find(
+      (entry) => entry.listId === 'list-groceries'
+    )?.lineId;
+    await memory.setDemand(BASKET, {
+      lineId: gramId ?? '',
+      quantity: 0,
+      from: 500,
+      unit: 'GRAM',
+    });
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+
+    expect(
+      await codeOf(
+        memory.buyForList(BASKET, loaf.rowKey, {
+          targetListId: 'list-groceries',
+          lineId: null,
+          quantity: 1,
+          unit: loaf.unit,
+        })
+      )
+    ).toBe('conflict');
   });
 });
 
@@ -1604,7 +1777,9 @@ describe('BasketMemory: a buy keeps the ask it met (backend 0274, velista 0201)'
   it('buys for a list that did not ask, which joins the row at an ask of 0', async () => {
     const memory = new BasketMemory();
     const eggs = rowOf(await rowsOf(memory), 'Eggs');
-    const [other] = await memory.productLists(BASKET, eggs.productId ?? '');
+    const {
+      lists: [other],
+    } = await memory.productLists(BASKET, eggs.productId ?? '');
 
     const answer = await memory.buyForList(BASKET, eggs.rowKey, {
       targetListId: other.listId,
