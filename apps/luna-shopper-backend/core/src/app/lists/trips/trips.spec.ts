@@ -285,7 +285,7 @@ describe('the changes that led to an amount (plan 0295, targets 9 to 12)', () =>
       [
         change(0, null, 4, 'ana'),
         change(30, 1, 2, 'ana', { lineId: 'absorbed', absorbed: true }),
-        change(60, 4, 6, 'luis', { kind: 'MERGED', merged: true }),
+        change(60, 2, 6, 'luis', { kind: 'MERGED', merged: true }),
       ],
       20
     ).changes;
