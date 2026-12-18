@@ -14,6 +14,7 @@ import {
   type GetBasketPriceChoicesRequest,
   type GetBasketProductListsRequest,
   type GetBasketRequest,
+  type GetBasketRowListsRequest,
   type GetLiveBasketRequest,
   type ListBasketChangesRequest,
 } from '@portfolio/luna-shopper/contracts';
@@ -75,6 +76,14 @@ export class BasketReadController {
     @Payload() req: GetBasketProductListsRequest
   ): Promise<BasketProductListsView> {
     return this.products.productLists(req);
+  }
+
+  /** The covered lists that can take a row with no product (plan 0280). */
+  @MessagePattern(BASKET_PATTERNS.rowLists)
+  rowLists(
+    @Payload() req: GetBasketRowListsRequest
+  ): Promise<BasketProductListsView> {
+    return this.products.rowLists(req);
   }
 
   @MessagePattern(BASKET_PATTERNS.get)

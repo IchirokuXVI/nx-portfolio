@@ -16,8 +16,9 @@ import {
 import {
   BasketLineAlreadyInRowException,
   BasketProductHasNoNameException,
-  BasketRowHasNoProductException,
   CatalogUnavailableException,
+  ConflictException,
+  NotFoundException,
 } from '@portfolio/luna-shopper/platform';
 import {
   describeIntegration,
@@ -531,17 +532,6 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
     expect(await standingOf(held.id)).toHaveLength(1);
   });
 
-  it('answers basket_row_has_no_product for a row of free text and writes nothing (spec 8)', async () => {
-    const w = await world();
-    const free = await line(w.asking, w.userId, 1, [], 'Bread', true);
-
-    await expect(buy(w, { rowKey: free.id })).rejects.toBeInstanceOf(
-      BasketRowHasNoProductException
-    );
-    expect(await linesOf(w.other)).toHaveLength(0);
-    expect(await settlementsOnList(w.other)).toBe(0);
-  });
-
   it('refuses a list the actor may only read with 403 and writes nothing (spec 5)', async () => {
     const w = await world();
     // A member whose grant on the second list is READ alone.
@@ -794,6 +784,257 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
     expect(await rowOf(made.id)).toMatchObject({
       asked: w.milk.quantity,
       bought: 2,
+    });
+  });
+
+  describe('a row with no product (plan 0280)', () => {
+    /** "Bananas" typed with no product on the first list, asking 2. */
+    const typed = (w: World) =>
+      line(w.asking, w.userId, 2, [], 'Bananas', true);
+
+    /** A line of the second list, with no product unless one is given. */
+    async function onOther(
+      w: World,
+      content: string,
+      over: {
+        quantity?: number;
+        unit?: ListLine['unit'];
+        itemIds?: string[];
+        approvalStatus?: LineApprovalStatus;
+      } = {}
+    ): Promise<ListLine> {
+      const saved = await line(
+        w.other,
+        w.userId,
+        over.quantity ?? 0,
+        over.itemIds ?? [],
+        content,
+        true
+      );
+      const changed = {
+        ...(over.unit ? { unit: over.unit } : {}),
+        ...(over.approvalStatus ? { approvalStatus: over.approvalStatus } : {}),
+      };
+      if (Object.keys(changed).length > 0) {
+        await dataSource.getRepository(ListLine).update(saved.id, changed);
+      }
+      return dataSource
+        .getRepository(ListLine)
+        .findOneByOrFail({ id: saved.id });
+    }
+
+    const buyTyped = (
+      w: World,
+      rowKey: string,
+      extra: Partial<BuyForListBasketRequest> = {}
+    ) =>
+      service.buyForList({
+        basketId: w.basket.id,
+        participantId: w.participantId,
+        userId: w.userId,
+        rowKey,
+        targetListId: w.other,
+        // The gateway read no product, so it priced nothing and names none.
+        expectedItemId: null,
+        quantity: 2,
+        unit: 'UNIT',
+        ...extra,
+      });
+
+    it('makes a line of the row’s name alone, and one BOUGHT settlement with no product (spec 5)', async () => {
+      const w = await world();
+      const row = await typed(w);
+
+      await buyTyped(w, row.id);
+
+      const made = await linesOf(w.other);
+      expect(made).toHaveLength(1);
+      expect(made[0]).toMatchObject({
+        content: 'Bananas',
+        quantity: 0,
+        unit: 'UNIT',
+        named: true,
+        itemSetHash: null,
+        productGroupId: null,
+        favoriteItemId: null,
+        preferredSupermarketId: null,
+      });
+      expect(
+        await dataSource
+          .getRepository(ListLineItem)
+          .count({ where: { lineId: made[0].id } })
+      ).toBe(0);
+      const bought = await standingOf(made[0].id);
+      expect(bought).toHaveLength(1);
+      expect(bought[0]).toMatchObject({
+        outcome: SettlementOutcome.BOUGHT,
+        itemId: null,
+        quantity: 2,
+        applied: 0,
+        basketId: w.basket.id,
+        priceScopeId: null,
+        pricePaidCents: null,
+        itemSnapshot: null,
+      });
+      expect(emitted).toEqual(['line.added', 'line.settled']);
+
+      const view = await readService.read({
+        basketId: w.basket.id,
+        participantId: w.participantId,
+      });
+      const drawn = view.rows.find((candidate) =>
+        candidate.entries.some((entry) => entry.lineId === row.id)
+      );
+      expect(drawn?.entries.map((entry) => entry.lineId).sort()).toEqual(
+        [row.id, made[0].id].sort()
+      );
+      expect(
+        drawn?.entries.find((entry) => entry.lineId === made[0].id)
+      ).toMatchObject({ asked: 0, bought: 2 });
+    });
+
+    it('names the line as the anchor holds the name, whatever another entry spells or the body sends (spec 6)', async () => {
+      const w = await world();
+      const row = await typed(w);
+      // A third covered list that spells the name its own way, which joins
+      // the same row after the anchor.
+      const { zoneId } = await dataSource
+        .getRepository(ShoppingList)
+        .findOneByOrFail({ id: w.other });
+      const third = await dataSource.getRepository(ShoppingList).save({
+        zoneId,
+        name: 'Third',
+        createdByUserId: w.userId,
+      });
+      await dataSource.getRepository(BasketSource).save({
+        basketId: w.basket.id,
+        zoneId,
+        listId: third.id,
+      });
+      await line(third.id, w.userId, 1, [], ' BANANAS', true);
+
+      await buyTyped(w, row.id, { content: 'Something else' });
+
+      const [made] = await linesOf(w.other);
+      expect(made.content).toBe('Bananas');
+    });
+
+    it('records on the lineId of a line of the name and unit at zero, and makes no line (spec 7)', async () => {
+      const w = await world();
+      const row = await typed(w);
+      const zero = await onOther(w, 'bananas');
+
+      await buyTyped(w, row.id, { lineId: zero.id });
+
+      expect(await linesOf(w.other)).toHaveLength(1);
+      expect(await standingOf(zero.id)).toHaveLength(1);
+    });
+
+    it('answers basket_line_already_in_row for a lineId that is an entry, and 404 for a line of another shape (spec 7)', async () => {
+      const w = await world();
+      const row = await typed(w);
+      const entry = await onOther(w, 'Bananas', { quantity: 1 });
+      await expect(
+        buyTyped(w, row.id, { lineId: entry.id })
+      ).rejects.toBeInstanceOf(BasketLineAlreadyInRowException);
+
+      const shapes = [
+        await onOther(w, 'Bananas', { itemIds: [MILK] }),
+        await onOther(w, 'Apples'),
+        await onOther(w, 'Bananas', { unit: 'GRAM' }),
+      ];
+      for (const shape of shapes) {
+        await expect(
+          buyTyped(w, row.id, { lineId: shape.id })
+        ).rejects.toBeInstanceOf(NotFoundException);
+      }
+      expect(await settlementsOnList(w.other)).toBe(0);
+    });
+
+    it('answers conflict and writes nothing when the list has the name in another unit (spec 8)', async () => {
+      const w = await world();
+      const row = await typed(w);
+      await onOther(w, 'bananas', { unit: 'GRAM' });
+
+      await expect(buyTyped(w, row.id)).rejects.toBeInstanceOf(
+        ConflictException
+      );
+      expect(await linesOf(w.other)).toHaveLength(1);
+      expect(await settlementsOnList(w.other)).toBe(0);
+      expect(emitted).toEqual([]);
+    });
+
+    it('records on a PENDING line and leaves it PENDING (spec 9)', async () => {
+      const w = await world();
+      const row = await typed(w);
+      const pending = await onOther(w, 'Bananas', {
+        approvalStatus: LineApprovalStatus.PENDING,
+      });
+
+      await buyTyped(w, row.id);
+
+      expect(await linesOf(w.other)).toHaveLength(1);
+      expect(await standingOf(pending.id)).toHaveLength(1);
+      expect(
+        (
+          await dataSource
+            .getRepository(ListLine)
+            .findOneByOrFail({ id: pending.id })
+        ).approvalStatus
+      ).toBe(LineApprovalStatus.PENDING);
+    });
+
+    it('makes a PENDING line for a writer without DECIDE on a list that does not approve by itself (spec 9)', async () => {
+      const w = await world();
+      const row = await typed(w);
+      const writer = randomUUID();
+      const { zoneId } = await dataSource
+        .getRepository(ShoppingList)
+        .findOneByOrFail({ id: w.other });
+      const membership = await dataSource.getRepository(ZoneMembership).save({
+        zoneId,
+        userId: writer,
+        username: 'Writer',
+        role: ZoneRole.MEMBER,
+        status: MembershipStatus.APPROVED,
+      });
+      await dataSource.getRepository(ListAccess).save({
+        listId: w.other,
+        membershipId: membership.id,
+        permissions: [ListPermission.READ, ListPermission.WRITE],
+      });
+      const shopper = await participant(
+        w.basket,
+        ParticipantKind.REGISTERED,
+        writer
+      );
+
+      await buyTyped(w, row.id, { participantId: shopper, userId: writer });
+
+      const [made] = await linesOf(w.other);
+      expect(made.approvalStatus).toBe(LineApprovalStatus.PENDING);
+      expect(await standingOf(made.id)).toHaveLength(1);
+    });
+
+    it('leaves no line and no settlement when the settlement insert fails (spec 10)', async () => {
+      const w = await world();
+      const row = await typed(w);
+      const original = dataSource.transaction.bind(dataSource) as (
+        work: (manager: EntityManager) => Promise<unknown>
+      ) => Promise<unknown>;
+      jest
+        .spyOn(dataSource, 'transaction')
+        .mockImplementationOnce(((
+          work: (m: EntityManager) => Promise<unknown>
+        ) =>
+          original((manager) => work(failingSettlements(manager)))) as never);
+
+      await expect(buyTyped(w, row.id)).rejects.toThrow(
+        'forced settlement failure'
+      );
+      expect(await linesOf(w.other)).toHaveLength(0);
+      expect(await settlementsOnList(w.other)).toBe(0);
+      expect(emitted).toEqual([]);
     });
   });
 

@@ -77,11 +77,13 @@ export interface ProblemResponseOptions {
    */
   lineInRow?: boolean;
   /**
-   * The route buys the row's product for a list that does not ask, so a row
-   * with no product and a product with no name each answer 409 with a code
-   * of their own (plan 0273). A line it must make needs the product's name,
-   * so a catalog that does not answer is a 503 `catalog_unavailable`, which
-   * the client answers by trying again.
+   * The route buys the row's product for a list that does not ask, so a
+   * product with no name answers 409 with a code of its own (plan 0273). A
+   * line it must make needs the product's name, so a catalog that does not
+   * answer is a 503 `catalog_unavailable`, which the client answers by trying
+   * again. A row with no product is bought by its name since plan 0280, so
+   * `basket_row_has_no_product` is no longer answered; the code stays in the
+   * list for the clients that know it.
    */
   rowProduct?: boolean;
   /**
@@ -317,7 +319,6 @@ export function ApiProblemResponses(
   }
   if (options.rowProduct) {
     codes.push(
-      ERROR_CODES.BASKET_ROW_HAS_NO_PRODUCT,
       ERROR_CODES.BASKET_PRODUCT_HAS_NO_NAME,
       ERROR_CODES.CATALOG_UNAVAILABLE
     );

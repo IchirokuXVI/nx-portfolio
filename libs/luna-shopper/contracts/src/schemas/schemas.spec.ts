@@ -1147,6 +1147,32 @@ describe('contract schemas', () => {
       expect(
         validateMessageResponse('basket.productLists', { lists: [] }).valid
       ).toBe(true);
+      // Why the answer is empty (plan 0280, target 3).
+      for (const pattern of ['basket.productLists', 'basket.row.lists']) {
+        expect(
+          validateMessageResponse(pattern, {
+            lists: [],
+            reason: 'ON_EVERY_LIST',
+          }).valid
+        ).toBe(true);
+        expect(
+          validateMessageResponse(pattern, { lists: [], reason: 'NONE' }).valid
+        ).toBe(false);
+      }
+      // The lists that can take a row with no product.
+      expect(
+        validateMessageRequest('basket.row.lists', {
+          basketId: 'b-1',
+          participantId: 'p-1',
+          rowKey: 'l-1',
+        }).valid
+      ).toBe(true);
+      expect(
+        validateMessageRequest('basket.row.lists', {
+          basketId: 'b-1',
+          participantId: 'p-1',
+        }).valid
+      ).toBe(false);
     });
 
     it('a basket event states what moved on its lines, and an entry what a patch needs (plan 0204)', () => {

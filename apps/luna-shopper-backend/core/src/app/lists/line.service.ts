@@ -50,6 +50,7 @@ import {
   BasketProductHasNoNameException,
   CatalogUnavailableException,
   clampPageSize,
+  ConflictException,
   decodeCursor,
   encodeCursor,
   ForbiddenException,
@@ -278,6 +279,46 @@ export interface PreparedLineAtZero {
   approval: { decides: boolean; autoApproves: boolean };
   actor: LineChangeActor;
 }
+
+/**
+ * The line a basket buy of a row with no product stands on (plan 0280): the
+ * list, and the row's name and unit as core read them off the row.
+ */
+export interface TextLineAtZeroRequest {
+  /** The actor's own account, which must hold `WRITE` on the list. */
+  userId: string;
+  listId: string;
+  /** The row's name, as its anchor line holds it. Never a client's text. */
+  content: string;
+  unit: LineUnit;
+  /** The basket the buy is made through, for the change row. */
+  via: LineWriteVia;
+}
+
+/** {@link TextLineAtZeroRequest} with its access answered, before the transaction. */
+export interface PreparedTextLineAtZero {
+  list: ShoppingList;
+  userId: string;
+  content: string;
+  unit: LineUnit;
+  approval: { decides: boolean; autoApproves: boolean };
+  actor: LineChangeActor;
+}
+
+/**
+ * What a list holds of a typed name, as a buy of a row with no product reads
+ * it (plan 0280, target 2):
+ *
+ * - `LINE`: a line with no product, of the name and of the unit, which the buy
+ *   records on. The first on the list.
+ * - `NONE`: the list's own free text add of the name would meet no line.
+ * - `OTHER`: it would meet only lines of another basket row, the name in
+ *   another unit or a line holding a product or a group under the name.
+ */
+export type TextLineFit =
+  | { kind: 'LINE'; line: ListLine }
+  | { kind: 'NONE' }
+  | { kind: 'OTHER' };
 
 /** A line as the fold of a basket rename sees it (plan 0113, section 4). */
 interface FoldLine {
@@ -1673,6 +1714,180 @@ export class LineService {
       prepared.list.zoneId,
       line,
       items,
+      NO_LINE_SETTLEMENTS,
+      claim
+    );
+  }
+
+  /**
+   * What each list holds of a typed name in a unit (plan 0280, target 2), read
+   * with no lock and in list order.
+   *
+   * The list's own free text add of a name meets the line of the name with no
+   * product **in any unit** (plan 0260 R4), and every line that holds a product
+   * or a group under the name (plan 0228). Those are exactly the lines whose
+   * name folds to this one, so this reads them all and sorts them: a line with
+   * no product and no group in this unit is the one a basket row with no
+   * product can take, and any other line means the list has the name in a
+   * shape of another row. A `REJECTED` line is no line, as for the add, and a
+   * deleted one is kept out by the repository read.
+   *
+   * The basket read of a row's lists asks it outside any transaction, and the
+   * buy asks it again under the list lock, so both answer by one rule.
+   */
+  async textLineFits(
+    manager: EntityManager,
+    listIds: readonly string[],
+    content: string,
+    unit: LineUnit
+  ): Promise<Map<string, TextLineFit>> {
+    const fits = new Map<string, TextLineFit>(
+      listIds.map((listId) => [listId, { kind: 'NONE' }])
+    );
+    if (listIds.length === 0) {
+      return fits;
+    }
+    const folded = normalizeContent(content);
+    const rows = await manager.getRepository(ListLine).find({
+      where: { listId: In([...listIds]) },
+      select: {
+        id: true,
+        listId: true,
+        content: true,
+        quantity: true,
+        unit: true,
+        itemSetHash: true,
+        productGroupId: true,
+        approvalStatus: true,
+        joinedAt: true,
+      },
+      order: LIST_LINE_ORDER,
+    });
+    for (const row of rows) {
+      if (
+        row.approvalStatus === LineApprovalStatus.REJECTED ||
+        normalizeContent(row.content) !== folded
+      ) {
+        continue;
+      }
+      const current = fits.get(row.listId);
+      if (current === undefined || current.kind === 'LINE') {
+        continue;
+      }
+      const same =
+        row.itemSetHash === null &&
+        row.productGroupId === null &&
+        unitOf(row) === unit;
+      if (same) {
+        fits.set(row.listId, { kind: 'LINE', line: row });
+      } else {
+        fits.set(row.listId, { kind: 'OTHER' });
+      }
+    }
+    return fits;
+  }
+
+  /**
+   * What a basket buy of a row with no product needs from the list before its
+   * transaction opens (plan 0280): `WRITE`, asked as
+   * {@link prepareLineAtZero} asks it.
+   */
+  async prepareTextLineAtZero(
+    req: TextLineAtZeroRequest
+  ): Promise<PreparedTextLineAtZero> {
+    const { list, permissions } = await this.listAccess.requireAccess(
+      req.listId,
+      req.userId,
+      ListPermission.WRITE
+    );
+    return {
+      list,
+      userId: req.userId,
+      content: req.content,
+      unit: req.unit,
+      approval: {
+        decides: permissions.has(ListPermission.DECIDE),
+        autoApproves: list.autoApproveLines,
+      },
+      actor: actorOf(req),
+    };
+  }
+
+  /**
+   * The list's line of a row with no product, or a new one at zero, inside the
+   * caller's transaction and under the list lock (plan 0280, target 4).
+   *
+   * {@link textLineFits} again, now under the lock. A line with no product of
+   * the name and the unit is used. A list that has the name in another shape
+   * answers 409 `conflict`: it changed since the client read it, and the
+   * client reads again. With no line of the name, the line is made through the
+   * add's own create with the row's name and nothing else: quantity 0, the
+   * row's unit, no product, no group, `named` as the free text add sets it and
+   * the approval the add gives this actor.
+   */
+  async textLineAtZeroWithin(
+    manager: EntityManager,
+    prepared: PreparedTextLineAtZero
+  ): Promise<{ line: ListLine; created: boolean }> {
+    await this.lockList(manager, prepared.list.id);
+    const fit = (
+      await this.textLineFits(
+        manager,
+        [prepared.list.id],
+        prepared.content,
+        prepared.unit
+      )
+    ).get(prepared.list.id);
+    if (fit?.kind === 'OTHER') {
+      throw new ConflictException(
+        'Somebody else changed this while you were looking at it'
+      );
+    }
+    if (fit?.kind === 'LINE') {
+      const line = await this.lockCandidateLine(
+        manager,
+        prepared.list.id,
+        fit.line.id
+      );
+      if (line !== null) {
+        return { line, created: false };
+      }
+      // Deleted since the read above, which takes no list lock: the list
+      // holds no line of the name now, and one is made.
+    }
+    const line = await this.createAddedLine(manager, {
+      item: {
+        content: prepared.content,
+        quantity: 0,
+        unit: prepared.unit,
+        itemIds: [],
+      },
+      list: prepared.list,
+      userId: prepared.userId,
+      approval: prepared.approval,
+      productGroupId: null,
+      itemIds: [],
+      source: LineItemSource.USER,
+      actor: prepared.actor,
+    });
+    return { line, created: true };
+  }
+
+  /**
+   * Announce a line {@link textLineAtZeroWithin} created, after the caller's
+   * transaction committed: the `line.added` of any added line, with an empty
+   * item set.
+   */
+  async announceTextLineAtZero(
+    prepared: PreparedTextLineAtZero,
+    line: ListLine
+  ): Promise<void> {
+    const claim = await this.claims.claimOf(line.id);
+    this.emit(
+      RealtimeEvent.LineAdded,
+      prepared.list.zoneId,
+      line,
+      { itemIds: [], groupItemIds: [] },
       NO_LINE_SETTLEMENTS,
       claim
     );
