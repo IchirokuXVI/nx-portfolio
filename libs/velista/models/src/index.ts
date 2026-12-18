@@ -36,6 +36,7 @@ export * from './lib/line-amount';
 export * from './lib/line-detail-view';
 export * from './lib/line-history-view';
 export * from './lib/line-name';
+export * from './lib/line-order';
 export * from './lib/line-products';
 export * from './lib/line-unit';
 export * from './lib/list-view';

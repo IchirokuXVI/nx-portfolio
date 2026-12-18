@@ -6,6 +6,7 @@ import type {
   Line,
   Page,
 } from '@portfolio/velista/models';
+import { inLineOrder } from '@portfolio/velista/models';
 import {
   ConnectionState,
   provideFakeBrowserFacade,
@@ -42,6 +43,11 @@ function line(id: string, overrides: Partial<Line> = {}): Line {
     favoriteItemId: null,
     preferredSupermarketId: null,
     position: 1,
+    // One minute older per position, so a spec that orders by position reads
+    // the same in the list order (velista `0223`).
+    joinedAt: new Date(
+      Date.UTC(2026, 0, 1) - (overrides.position ?? 1) * 60_000
+    ),
     approvalStatus: 'APPROVED',
     boughtCount: 0,
     lastSettlementOutcome: null,
@@ -198,6 +204,8 @@ function service(seed: readonly Line[]) {
             listId,
             content,
             quantity: quantity ?? 1,
+            // A made line joins now, on the server's clock (backend `0296`).
+            joinedAt: new Date(),
             version: 1,
           })
         ),
@@ -853,7 +861,8 @@ describe('LineStore', () => {
 
       const adding = store.addLine(LIST, 'Huevos', undefined, ME, ASKS_FIRST);
 
-      expect(store.linesIn(LIST)[1]).toEqual(
+      // First, where a new line is drawn (velista `0223`).
+      expect(store.linesIn(LIST)[0]).toEqual(
         expect.objectContaining({ quantity: 1, unit: 'UNIT' })
       );
       await adding;
@@ -942,7 +951,7 @@ describe('LineStore', () => {
       expect(store.linesIn(LIST)[1].quantity).toBe(3);
     });
 
-    it('puts a new line at the end when no row was drawn for it', async () => {
+    it('puts a new line at the top when no row was drawn for it (velista 0223)', async () => {
       const { store } = await build([milk(), line('bread', { position: 2 })]);
       await store.load(LIST);
 
@@ -962,9 +971,9 @@ describe('LineStore', () => {
         expect.objectContaining({ state: 'added', merged: false })
       );
       expect(store.linesIn(LIST).map((l) => l.id)).toEqual([
+        'server-id',
         'milk',
         'bread',
-        'server-id',
       ]);
     });
 
@@ -2417,6 +2426,187 @@ describe('LineStore', () => {
       expect(store.stateOf(HELD)).toBe('loaded');
       expect(store.linesIn(HELD)).toHaveLength(1);
       expect(store.stateOf(LOOSE)).toBe('failed');
+    });
+  });
+
+  /**
+   * A line that joins the list is drawn first (velista `0223`, tests 3 to 8). "Drawn"
+   * is the list order the page sorts by, `inLineOrder`; the store also holds a line
+   * it places itself in that order.
+   */
+  describe('a line that joins the list is drawn first (velista 0223)', () => {
+    const drawn = (lines: readonly Line[]) =>
+      inLineOrder(lines).map((held) => held.id);
+    /** A line as an event carries it: the time as an ISO string (`LineView`). */
+    const onWire = (held: Line) => ({
+      ...held,
+      joinedAt: held.joinedAt.toISOString(),
+    });
+
+    it('draws the optimistic row of an add first, and the server row takes its place', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        line('b', { content: 'Huevos', position: 2 }),
+        line('c', { content: 'Leche', position: 3 }),
+      ]);
+      await store.load(LIST);
+      lines.holdWrites();
+
+      const adding = store.addLine(LIST, 'Café', 1, ME, ASKS_FIRST);
+
+      const pending = store.linesIn(LIST)[0];
+      expect(pending.content).toBe('Café');
+      expect(drawn(store.linesIn(LIST))).toEqual([pending.id, 'a', 'b', 'c']);
+
+      lines.releaseWrites();
+      await adding;
+
+      expect(store.linesIn(LIST).map((held) => held.id)).toEqual([
+        'server-id',
+        'a',
+        'b',
+        'c',
+      ]);
+      expect(drawn(store.linesIn(LIST))).toEqual(['server-id', 'a', 'b', 'c']);
+    });
+
+    it('draws an add first when the newest line is a minute ahead of this clock', async () => {
+      const ahead = new Date(Date.now() + 60_000);
+      const { store, lines } = await build([
+        line('a', { content: 'Pan', joinedAt: ahead }),
+        line('b', { content: 'Huevos', position: 2 }),
+      ]);
+      await store.load(LIST);
+      lines.holdWrites();
+
+      const adding = store.addLine(LIST, 'Café', 1, ME, ASKS_FIRST);
+
+      const pending = store.linesIn(LIST)[0];
+      expect(pending.content).toBe('Café');
+      expect(pending.joinedAt.getTime()).toBe(ahead.getTime() + 1);
+      expect(drawn(store.linesIn(LIST))[0]).toBe(pending.id);
+
+      lines.releaseWrites();
+      await adding;
+    });
+
+    it('draws another person’s new line first when its event comes before any answer', async () => {
+      const { store, realtime } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        line('b', { content: 'Huevos', position: 2 }),
+      ]);
+      await store.load(LIST);
+
+      realtime.emit(
+        'line.added',
+        onWire(line('theirs', { content: 'Café', joinedAt: new Date() }))
+      );
+
+      expect(store.linesIn(LIST).map((held) => held.id)).toEqual([
+        'theirs',
+        'a',
+        'b',
+      ]);
+      expect(drawn(store.linesIn(LIST))).toEqual(['theirs', 'a', 'b']);
+    });
+
+    it('patches the join time on a step from 0 to 1, and puts it back when the write fails', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        line('z', { content: 'Sal', quantity: 0, position: 2 }),
+      ]);
+      await store.load(LIST);
+      const before = store.linesIn(LIST)[1].joinedAt;
+      lines.holdWrites();
+      lines.failNext(new Error('offline'));
+
+      const writing = store.addQuantity('z', 1);
+
+      const raised = store.linesIn(LIST).find((held) => held.id === 'z');
+      expect(raised?.quantity).toBe(1);
+      expect(raised?.joinedAt.getTime()).toBeGreaterThan(before.getTime());
+      expect(drawn(store.linesIn(LIST))).toEqual(['z', 'a']);
+
+      lines.releaseWrites();
+      expect(await writing).toBe('failed');
+
+      const back = store.linesIn(LIST).find((held) => held.id === 'z');
+      expect(back?.quantity).toBe(0);
+      expect(back?.joinedAt).toEqual(before);
+      expect(drawn(store.linesIn(LIST))).toEqual(['a', 'z']);
+    });
+
+    it('patches the join time on an amount set from 0 too', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        line('z', { content: 'Sal', quantity: 0, position: 2 }),
+      ]);
+      await store.load(LIST);
+      lines.holdWrites();
+
+      const writing = store.updateLine('z', { quantity: 3 });
+
+      expect(drawn(store.linesIn(LIST))).toEqual(['z', 'a']);
+      // The time is the store's own: no request carries it.
+      expect(lines.updates[0]).not.toHaveProperty('joinedAt');
+
+      lines.releaseWrites();
+      await writing;
+    });
+
+    it('patches no join time on a step from 1 to 2', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        line('b', { content: 'Huevos', quantity: 1, position: 2 }),
+      ]);
+      await store.load(LIST);
+      const before = store.linesIn(LIST)[1].joinedAt;
+      lines.holdWrites();
+
+      const writing = store.addQuantity('b', 1);
+
+      const stepped = store.linesIn(LIST).find((held) => held.id === 'b');
+      expect(stepped?.quantity).toBe(2);
+      expect(stepped?.joinedAt).toEqual(before);
+      expect(drawn(store.linesIn(LIST))).toEqual(['a', 'b']);
+
+      lines.releaseWrites();
+      await writing;
+    });
+
+    it('patches no join time when the undo of a buy brings a line from 0 to 1', async () => {
+      const bought = line('b', {
+        content: 'Huevos',
+        quantity: 0,
+        boughtCount: 1,
+        lastSettlementOutcome: 'BOUGHT',
+        position: 2,
+      });
+      const { store, realtime } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        bought,
+      ]);
+      await store.load(LIST);
+
+      // The undo is a basket act; this store hears of it as the line's update, which
+      // carries the time the server left as it was (backend `0296`, target 4).
+      realtime.emit(
+        'line.updated',
+        onWire(
+          line('b', {
+            content: 'Huevos',
+            quantity: 1,
+            boughtCount: 0,
+            position: 2,
+            version: 2,
+          })
+        )
+      );
+
+      const undone = store.linesIn(LIST).find((held) => held.id === 'b');
+      expect(undone?.quantity).toBe(1);
+      expect(undone?.joinedAt).toEqual(bought.joinedAt);
+      expect(drawn(store.linesIn(LIST))).toEqual(['a', 'b']);
     });
   });
 });

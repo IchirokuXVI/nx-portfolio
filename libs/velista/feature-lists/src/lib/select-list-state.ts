@@ -1,5 +1,6 @@
 import {
   catalogName,
+  inLineOrder,
   lineAmount,
   lineAmountProductOf,
   lineShownProduct,
@@ -280,7 +281,8 @@ export function selectAbilities(
 }
 
 /**
- * Position order, with turned down lines last.
+ * The list order (velista `0223`): turned down lines last, then the line that joined
+ * most recently first. `compareLineOrder` is the rule, shared with the store.
  *
  * A rejected line **stays on the list**: removing it would make somebody's line vanish
  * with no explanation, and the person who wrote it is the one least likely to be
@@ -288,12 +290,7 @@ export function selectAbilities(
  * the same argument `0010` made for a rejected membership (section 3.4).
  */
 function sortLines(lines: readonly Line[]): readonly Line[] {
-  return [...lines].sort((a, b) => {
-    const rejected =
-      Number(a.approvalStatus === 'REJECTED') -
-      Number(b.approvalStatus === 'REJECTED');
-    return rejected !== 0 ? rejected : a.position - b.position;
-  });
+  return inLineOrder(lines);
 }
 
 function toRow(

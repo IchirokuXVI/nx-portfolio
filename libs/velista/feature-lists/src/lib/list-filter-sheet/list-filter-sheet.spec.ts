@@ -131,7 +131,7 @@ function choose(
 
 /** The list filter sheet (velista `0082`, section 4). */
 describe('ListFilterSheet', () => {
-  it('offers the two orders and the two views, List order and All lines chosen', () => {
+  it('offers the two orders and the two views, Newest first and All lines chosen', () => {
     const { fixture } = render();
 
     expect(radios(fixture, 'list-order').map((input) => input.value)).toEqual([

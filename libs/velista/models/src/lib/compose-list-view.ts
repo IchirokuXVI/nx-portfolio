@@ -16,7 +16,11 @@ import { inCategoryOrder } from './product-category';
  * with prices; this filters to one heading at most and moves nothing but the order.
  */
 
-/** "List order" is the server's `position`, and "A to Z" is the line's own name. */
+/**
+ * "Newest first" is the list order, the line that joined most recently first (velista
+ * `0223`, `compareLineOrder`), and "A to Z" is the line's own name. The value stays
+ * `'list'`, as does its key.
+ */
 export type ListViewOrder = 'list' | 'alpha';
 
 /**
@@ -232,7 +236,7 @@ export function matchesListLine(
 /**
  * The lines the page draws: the category, then the order, then the search.
  *
- * `lines` arrive in list order, which is the page's own sort, so "List order" keeps
+ * `lines` arrive in list order, which is the page's own sort, so "Newest first" keeps
  * them as they are. **No line is drawn twice**: only one category is drawn at a time,
  * so a line holding three of them is drawn once under whichever is picked, and the
  * ids are checked all the same so a duplicated input cannot break that.

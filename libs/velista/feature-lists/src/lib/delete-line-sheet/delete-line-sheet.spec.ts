@@ -43,6 +43,7 @@ function line(): Line {
     named: true,
     preferredSupermarketId: null,
     position: 1,
+    joinedAt: new Date(Date.UTC(2026, 0, 1) - 1 * 60_000),
     approvalStatus: 'PENDING',
     boughtCount: 0,
     lastSettlementOutcome: null,

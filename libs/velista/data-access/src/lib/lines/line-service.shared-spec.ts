@@ -1,0 +1,149 @@
+import type { Line } from '@portfolio/velista/models';
+import type { LineServiceI } from './line-service';
+
+/**
+ * What both line implementations must do about the list order (velista `0223`,
+ * test 11, backend `0296`).
+ *
+ * A line carries `joinedAt`, the time it last joined its list: when it was made, or
+ * when a write that asks for it raised it from 0 or less to above 0. A buy never
+ * changes it, and a merge keeps the newest among the lines that were above 0. The
+ * memory fake is held to it directly, the API class through a gateway stand in that
+ * answers what the real routes answer. A spec of either calls this first.
+ *
+ * The undo of a buy is a basket act and not a route of this service, so it is held
+ * to the rule by the basket's own specs and by the store's (test 8).
+ */
+export interface LineOrderContract {
+  readonly service: LineServiceI;
+  /** A list the caller can write, decide and settle on. */
+  readonly listId: string;
+}
+
+const time = (line: Line) => line.joinedAt.getTime();
+
+export function describeLineOrderContract(
+  name: string,
+  make: () => LineOrderContract | Promise<LineOrderContract>
+): void {
+  describe(`${name}: the list order contract (velista 0223, test 11)`, () => {
+    let service: LineServiceI;
+    let listId: string;
+
+    beforeEach(async () => {
+      const harness = await make();
+      service = harness.service;
+      listId = harness.listId;
+    });
+
+    async function first(): Promise<string | undefined> {
+      return (await service.listLines(listId)).items[0]?.id;
+    }
+
+    async function held(lineId: string): Promise<Line> {
+      const found = (
+        await service.listLines(listId, { limit: 100 })
+      ).items.find((line) => line.id === lineId);
+      if (found === undefined) {
+        throw new Error(`line ${lineId} is not on the list`);
+      }
+      return found;
+    }
+
+    it('gives a new line a joinedAt after every line on the list, and reads it first', async () => {
+      const older = await service.addLine(listId, 'Contract saffron', 1);
+      const newer = await service.addLine(listId, 'Contract cumin', 1);
+
+      expect(time(newer)).toBeGreaterThan(time(older));
+      expect(await first()).toBe(newer.id);
+    });
+
+    it('moves a line raised from 0 by a step to the top', async () => {
+      const zero = await service.addLine(listId, 'Contract saffron', 0);
+      const other = await service.addLine(listId, 'Contract cumin', 1);
+
+      const raised = await service.addQuantity(zero.id, 1, 'UNIT');
+
+      expect(raised.quantity).toBe(1);
+      expect(time(raised)).toBeGreaterThan(time(other));
+      expect(await first()).toBe(zero.id);
+    });
+
+    it('moves a line raised from 0 by an amount set to the top', async () => {
+      const zero = await service.addLine(listId, 'Contract saffron', 0);
+      const other = await service.addLine(listId, 'Contract cumin', 1);
+
+      const { line: raised } = await service.updateLine(zero.id, {
+        quantity: 3,
+      });
+
+      expect(raised.quantity).toBe(3);
+      expect(time(raised)).toBeGreaterThan(time(other));
+      expect(await first()).toBe(zero.id);
+    });
+
+    it('leaves the joinedAt of a line raised from above 0', async () => {
+      const line = await service.addLine(listId, 'Contract saffron', 1);
+      const other = await service.addLine(listId, 'Contract cumin', 1);
+
+      const stepped = await service.addQuantity(line.id, 1, 'UNIT');
+      const { line: set } = await service.updateLine(line.id, { quantity: 4 });
+
+      expect(time(stepped)).toBe(time(line));
+      expect(time(set)).toBe(time(line));
+      expect(await first()).toBe(other.id);
+    });
+
+    it('moves a line at 0 that a typed add lands on to the top', async () => {
+      const zero = await service.addLine(listId, 'Contract saffron', 0);
+      const other = await service.addLine(listId, 'Contract cumin', 1);
+
+      const result = await service.addLineResult(listId, 'Contract saffron');
+
+      expect(result.outcome).toBe('raised');
+      expect(result.line.id).toBe(zero.id);
+      expect(time(result.line)).toBeGreaterThan(time(other));
+      expect(await first()).toBe(zero.id);
+    });
+
+    it('leaves the joinedAt of a line a buy empties', async () => {
+      const line = await service.addLine(listId, 'Contract saffron', 1);
+      await service.addLine(listId, 'Contract cumin', 1);
+
+      const { line: bought } = await service.settle(line.id, 'BOUGHT', {
+        quantity: 1,
+        unit: 'UNIT',
+      });
+
+      expect(bought.quantity).toBe(0);
+      expect(time(bought)).toBe(time(line));
+      expect(time(await held(line.id))).toBe(time(line));
+    });
+
+    it('keeps the newest joinedAt among the merged lines that were above 0', async () => {
+      const older = await service.addLine(listId, 'Contract saffron', 1);
+      const newer = await service.addLine(listId, 'Contract cumin', 1);
+
+      const { line: merged } = await service.updateLine(older.id, {
+        content: 'Contract cumin',
+        confirmMerge: true,
+      });
+
+      expect(merged.quantity).toBe(2);
+      expect(time(merged)).toBe(time(newer));
+    });
+
+    it('does not take the joinedAt of a merged line that was at 0', async () => {
+      const shown = await service.addLine(listId, 'Contract saffron', 1);
+      await service.addLine(listId, 'Contract cumin', 0);
+
+      const { line: merged } = await service.updateLine(shown.id, {
+        content: 'Contract cumin',
+        confirmMerge: true,
+      });
+
+      expect(merged.quantity).toBe(1);
+      expect(time(merged)).toBe(time(shown));
+    });
+  });
+}

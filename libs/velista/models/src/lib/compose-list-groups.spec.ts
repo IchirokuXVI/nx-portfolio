@@ -1,5 +1,7 @@
 import {
   composeListGroups,
+  keepSearchRanks,
+  searchRanksOf,
   type GroupLineFacts,
   type ListGroupsInput,
 } from './compose-list-groups';
@@ -61,6 +63,7 @@ function compose(
     query?: string;
     due?: readonly string[];
     clearing?: readonly string[];
+    searchRanks?: ReadonlyMap<string, number>;
   } = {}
 ) {
   const facts = new Map(
@@ -89,6 +92,7 @@ function compose(
     dueLineIds: options.due,
     clearingIds:
       options.clearing === undefined ? undefined : new Set(options.clearing),
+    searchRanks: options.searchRanks,
   };
   const context: ListViewContext = {
     query: options.query ?? '',
@@ -584,5 +588,77 @@ describe('composeListGroups, a line being cleared (velista 0199)', () => {
 
     expect(ids(view.toBuy)).toEqual(['bread', 'milk']);
     expect(ids(view.due)).toEqual([]);
+  });
+});
+
+describe('composeListGroups, a search keeps its rows still (velista 0223, test 9)', () => {
+  // The seeds arrive in today's list order, newest first, as the page sorts them.
+  const taken = searchRanksOf(
+    ['apples', 'avocado', 'almonds'].map((id) => ({ id, content: id }))
+  );
+  const flat = (view: ReturnType<typeof compose>) => {
+    if (view.kind !== 'flat') {
+      throw new Error('expected flat');
+    }
+    return ids(view.lines);
+  };
+
+  it('keeps a result at its rank when its joinedAt becomes the newest', () => {
+    // almonds was raised from 0, so the list order now draws it first.
+    const view = compose(
+      [{ id: 'almonds' }, { id: 'apples' }, { id: 'avocado' }],
+      { query: 'a', searchRanks: taken }
+    );
+
+    expect(flat(view)).toEqual(['apples', 'avocado', 'almonds']);
+  });
+
+  it('places a line that starts to match by the list order', () => {
+    // anise joined after the words changed: the list order draws it first.
+    const view = compose(
+      [{ id: 'anise' }, { id: 'almonds' }, { id: 'apples' }, { id: 'avocado' }],
+      { query: 'a', searchRanks: taken }
+    );
+
+    expect(flat(view)).toEqual(['anise', 'apples', 'avocado', 'almonds']);
+  });
+
+  it('orders the results by the list order with no snapshot', () => {
+    const view = compose(
+      [{ id: 'almonds' }, { id: 'apples' }, { id: 'avocado' }],
+      { query: 'a' }
+    );
+
+    expect(flat(view)).toEqual(['almonds', 'apples', 'avocado']);
+  });
+
+  it('ignores the snapshot under A to Z and with no words', () => {
+    const lines: Seed[] = [
+      { id: 'almonds', content: 'Almonds' },
+      { id: 'apples', content: 'Apples' },
+      { id: 'avocado', content: 'Avocado' },
+    ];
+    const alpha = compose(lines, {
+      query: 'a',
+      searchRanks: taken,
+      state: { order: 'alpha' },
+    });
+    const unsearched = groups(compose(lines, { searchRanks: taken }));
+
+    expect(flat(alpha)).toEqual(['almonds', 'apples', 'avocado']);
+    expect(ids(unsearched.toBuy)).toEqual(['almonds', 'apples', 'avocado']);
+  });
+
+  it('brings a line that stops matching and matches again back at its rank', () => {
+    const lines = ['almonds', 'apples', 'avocado'].map((id) => ({
+      id,
+      content: id,
+    }));
+
+    expect(ids(keepSearchRanks(lines, taken))).toEqual([
+      'apples',
+      'avocado',
+      'almonds',
+    ]);
   });
 });

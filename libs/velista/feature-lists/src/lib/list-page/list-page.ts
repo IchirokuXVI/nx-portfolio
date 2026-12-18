@@ -80,6 +80,7 @@ import {
   QUANTITY_CLEAR_LOCK_MAX_MS,
   type QuantityStep,
   type RecordedAudio,
+  searchRanksOf,
   SUGGEST_DEBOUNCE_MS,
   SUGGEST_MIN_CHARS,
   tripKey,
@@ -925,6 +926,30 @@ export class ListPage {
       )
   );
 
+  /** Whether this list's lines are drawn, so the snapshot below waits for them. */
+  private readonly _linesShown = computed(() => this.loaded() !== null);
+
+  /**
+   * The list order as it stood when the words in the field last changed, each line's
+   * rank by id, or undefined with no words (velista `0223`, target 6, decision D1).
+   *
+   * Tracks the folded words, the list and whether its lines are drawn, and reads the
+   * lines untracked: a step or an event that moves a line in the list order leaves the
+   * results where they were, and new words take the order again. Held here and not in
+   * a store, which outlives the page and would order the next search with a stale one.
+   * Every line is ranked, not only the results, so a line that stops matching and
+   * matches again comes back at its rank.
+   */
+  readonly searchRanks = computed<ReadonlyMap<string, number> | undefined>(
+    () => {
+      this.listId();
+      if (this._view.folded() === '' || !this._linesShown()) {
+        return undefined;
+      }
+      return untracked(() => searchRanksOf(this.loaded()?.lines ?? []));
+    }
+  );
+
   /**
    * What the page draws: To buy and the trips, or one flat search (velista `0088`).
    *
@@ -974,6 +999,8 @@ export class ListPage {
       // A row whose trash was pressed stays where it was until its write answers
       // (velista `0199`): locked, or usable once the lock reached its ceiling.
       clearingIds: this._held(),
+      // A search keeps its rows still until the words change (velista `0223`).
+      searchRanks: this.searchRanks(),
     });
   });
 
@@ -1683,7 +1710,9 @@ export class ListPage {
     // (velista `0189`, decision H). `afterRenderEffect` because the row has to be in the
     // DOM before it can be measured, and because it runs in the browser and never on
     // the server (plan 0001, D2). Nearest, so it moves the column the least, and only
-    // the column: the field is pinned outside it.
+    // the column: the field is pinned outside it. The new row is first in To buy since
+    // velista `0223`, right under the field, so on a list scrolled down this is a scroll
+    // to the top of the column.
     //
     // Only after an add of the reader's own. Somebody else's line arriving over the
     // socket leaves the scroll alone: moving the page under a thumb that is reaching for

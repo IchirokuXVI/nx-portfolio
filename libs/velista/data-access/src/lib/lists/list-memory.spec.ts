@@ -880,9 +880,11 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
       (failure.details?.['lines'] as { lineId: string; unit: string }[]).map(
         ({ lineId, unit }) => ({ lineId, unit })
       )
+      // In list order, newest join first since velista `0223`: `other` was made
+      // after `whole`, so it is drawn above it.
     ).toEqual([
-      { lineId: whole.id, unit: 'UNIT' },
       { lineId: other.id, unit: 'UNIT' },
+      { lineId: whole.id, unit: 'UNIT' },
     ]);
   });
 
@@ -902,18 +904,20 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
     );
 
     expect(failure?.code).toBe('line_add_needs_choice');
+    // In list order: the raise from 0 to 3 made `other` join again, so it is first
+    // (velista `0223`).
     expect(failure?.details?.['lines']).toEqual([
-      expect.objectContaining({
-        lineId: whole.id,
-        quantity: 0,
-        outcome: 'RAISED',
-        resultingQuantity: 1,
-      }),
       expect.objectContaining({
         lineId: other.id,
         quantity: 3,
         outcome: 'ALREADY_ON_LIST',
         resultingQuantity: 3,
+      }),
+      expect.objectContaining({
+        lineId: whole.id,
+        quantity: 0,
+        outcome: 'RAISED',
+        resultingQuantity: 1,
       }),
     ]);
   });
@@ -941,7 +945,8 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
       (failure?.details?.['lines'] as { lineId: string }[]).map(
         (line) => line.lineId
       )
-    ).toEqual([first.id, second.id]);
+      // In list order, the newer line first (velista `0223`).
+    ).toEqual([second.id, first.id]);
 
     // newLine beside products is the gateway's 400 (backend 0260, rule 7).
     expect(
@@ -980,9 +985,10 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
     const result = await lines.addLineResult(OWNED_LIST, 'Leche entera');
 
     expect(result.outcome).toBe('alreadyOnList');
+    // In list order, the newer line first (velista `0223`).
     expect(result.alreadyOnList.map((line) => line.id)).toEqual([
-      whole.id,
       other.id,
+      whole.id,
     ]);
     expect(result.alreadyOnList.map((line) => line.quantity)).toEqual([0, 0]);
   });

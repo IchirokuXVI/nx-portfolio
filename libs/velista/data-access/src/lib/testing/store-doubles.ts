@@ -44,6 +44,7 @@ import {
   EMPTY_CATEGORY_TREE,
   isOpenBasket,
   itemShopPrices,
+  joinedNow,
   type AddOutcome,
   type CategoryNode,
   type LineProductPriceRead,
@@ -1156,6 +1157,8 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         favoriteItemId: null,
         preferredSupermarketId: null,
         position: lines().length + 1,
+        // Joined now, so it draws first (velista `0223`).
+        joinedAt: joinedNow(lines()),
         approvalStatus: addedApproval,
         boughtCount: 0,
         lastSettlementOutcome: null,

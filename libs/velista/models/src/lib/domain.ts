@@ -303,7 +303,20 @@ export interface Line {
    * distinction between the two.
    */
   readonly groupItemIds: readonly string[];
+  /**
+   * The order an Android bundle older than velista `0223` sorts by. Frozen on the
+   * server since backend `0296`, kept for `LineMemory` and the specs that
+   * build lines. Nothing here reads it for order: {@link joinedAt} is the order.
+   */
   readonly position: number;
+  /**
+   * When the line last joined its list (backend `0296`, velista `0223`): when it was
+   * made, or when a write that asks for it raised it from 0 or less to above 0. A
+   * buy and the undo of a buy never change it. The list draws the newest first
+   * (`compareLineOrder`). `new Date(0)` on a server that predates the field,
+   * which draws its lines last rather than dropping them.
+   */
+  readonly joinedAt: Date;
   readonly approvalStatus: LineApprovalStatus;
   /**
    * How many times this line has ever been bought (backend plan 0047, section 5).
