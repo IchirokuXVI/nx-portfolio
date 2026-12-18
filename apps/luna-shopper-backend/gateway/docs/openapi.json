@@ -8448,6 +8448,129 @@
         ]
       }
     },
+    "/v1/lists/{id}/trips/{kind}/{tripId}/lines/{lineId}": {
+      "get": {
+        "operationId": "ListsController_tripLine_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "basket",
+                "session"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "tripId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lineId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The `list.tripLine` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/list.TripLineView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed` — Some of the submitted values are invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "lists"
+        ]
+      }
+    },
     "/v1/lists/{id}/suggestions": {
       "get": {
         "operationId": "ListsController_listSuggestions_v1",
@@ -50510,6 +50633,258 @@
           "autoApproveLines",
           "myPermissions",
           "lines"
+        ],
+        "additionalProperties": false
+      },
+      "list.TripAskChangeView": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "byUserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "after": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unit": {
+            "$ref": "#/components/schemas/enums.LineUnit"
+          },
+          "merged": {
+            "type": "boolean"
+          },
+          "absorbed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "byUserId",
+          "before",
+          "after",
+          "unit",
+          "merged",
+          "absorbed"
+        ],
+        "additionalProperties": false
+      },
+      "list.TripBuyShopView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/catalog.LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supermarketName": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/catalog.LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supermarketLogoUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "address",
+          "supermarketName",
+          "supermarketLogoUrl"
+        ],
+        "additionalProperties": false
+      },
+      "list.TripBuyView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/enums.SettlementOutcome"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unit": {
+            "$ref": "#/components/schemas/enums.LineUnit"
+          },
+          "settledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "buyerUserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "itemId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "itemSnapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/catalog.ItemSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pricePaidCents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "paidFor": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pricePaidCurrency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 3
+          },
+          "priceScopeId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "estimated": {
+            "type": "boolean"
+          },
+          "shop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/list.TripBuyShopView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "outcome",
+          "quantity",
+          "unit",
+          "settledAt",
+          "buyerUserId",
+          "itemId",
+          "itemSnapshot",
+          "imageUrl",
+          "pricePaidCents",
+          "paidFor",
+          "pricePaidCurrency",
+          "priceScopeId",
+          "estimated",
+          "shop"
+        ],
+        "additionalProperties": false
+      },
+      "list.TripLineView": {
+        "type": "object",
+        "properties": {
+          "tripId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "$ref": "#/components/schemas/enums.TripKind"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "row": {
+            "$ref": "#/components/schemas/list.TripRowView"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/enums.LineUnit"
+          },
+          "buys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/list.TripBuyView"
+            }
+          },
+          "askChanges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/list.TripAskChangeView"
+            }
+          },
+          "askChangesTruncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tripId",
+          "kind",
+          "startedAt",
+          "live",
+          "row",
+          "unit",
+          "buys",
+          "askChanges",
+          "askChangesTruncated"
         ],
         "additionalProperties": false
       },

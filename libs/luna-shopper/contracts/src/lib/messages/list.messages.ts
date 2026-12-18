@@ -9,7 +9,7 @@ import type {
 } from '../enums/list.enums';
 import type { PageQuery, Paginated } from '../pagination';
 import type { LineUnit } from '../units/line-unit';
-import type { ItemSnapshot } from './catalog.messages';
+import type { ItemSnapshot, LocalizedText } from './catalog.messages';
 
 /**
  * Shopping list, line, and comment message contracts (plan 0007). The gateway
@@ -45,6 +45,11 @@ export const LIST_PATTERNS = {
   trips: 'list.trips',
   /** What one trip did to each zone line of the list (plan 0122, section 4). */
   tripRows: 'list.tripRows',
+  /**
+   * Everything one trip did to one zone line: its buys, and who asked for the
+   * amount (plan 0295). Not paged.
+   */
+  tripLine: 'list.tripLine',
   /**
    * Which lines of a list at zero are due again (plan 0123, section 5). Not
    * paged, and not capped: every due line (plan 0125).
@@ -1956,11 +1961,20 @@ export interface TripPage {
  */
 export interface TripRowView {
   lineId: string;
-  /** `BASKET`: what this trip's origins asked of the line. `SESSION`: null. */
+  /**
+   * `BASKET`: what this trip's origins asked of the line. `SESSION`: what was
+   * left after the session's last buy plus the units of its buys that met the
+   * ask (plan 0295, target 13), and null when the records cannot say: a buy
+   * from before backend plan 0294, an amount in another unit, or a line that
+   * absorbed another one since. 0 is a fact: the line was at 0.
+   */
   asked: number | null;
   /** Units in this trip's standing `BOUGHT` settlements of the line. */
   bought: number;
-  /** `BASKET`: `max(0, asked - bought)`. `SESSION`: null. */
+  /**
+   * `BASKET`: `max(0, asked - applied)`. `SESSION`: what was left after the
+   * session's last buy, and null exactly when {@link asked} is.
+   */
   left: number | null;
   outcome: TripRowOutcome;
   /** `SESSION` only: the latest buyer, or null if they have left the zone. */
@@ -1985,6 +1999,137 @@ export interface ListTripRowsRequest {
   tripId: string;
   cursor?: string;
   limit?: number;
+}
+
+/** Everything one trip did to one zone line of one list (plan 0295). `READ`. */
+export interface GetTripLineRequest {
+  userId: string;
+  listId: string;
+  kind: TripKind;
+  tripId: string;
+  lineId: string;
+}
+
+/** The most buys {@link TripLineView.buys} holds, newest first (plan 0295). */
+export const TRIP_LINE_BUYS_MAX = 50;
+
+/** The most changes {@link TripLineView.askChanges} holds, the newest (plan 0295). */
+export const TRIP_LINE_ASK_CHANGES_MAX = 20;
+
+/**
+ * The shop a buy was made in (plan 0295, target 6).
+ *
+ * Core knows the id alone. The gateway names it from catalog, as the recent
+ * shops read does, and when catalog does not answer the names stay null and the
+ * id is still served.
+ */
+export interface TripBuyShopView {
+  /** The `supermarket_locations` id. */
+  id: string;
+  /** The shop's own label, or null. */
+  name: LocalizedText | null;
+  address: string | null;
+  supermarketName: LocalizedText | null;
+  supermarketLogoUrl: string | null;
+}
+
+/**
+ * One standing settlement of the line on the trip (plan 0295, targets 3 to 6).
+ *
+ * A taken back buy is not here, as it is not in the row's sum. A
+ * `NOT_AVAILABLE` is, with {@link quantity} 0.
+ */
+export interface TripBuyView {
+  /** The settlement's id. */
+  id: string;
+  outcome: SettlementOutcome;
+  /** What was bought in {@link unit}, and 0 for `NOT_AVAILABLE`. */
+  quantity: number;
+  unit: LineUnit;
+  /** ISO 8601 UTC. */
+  settledAt: string;
+  /**
+   * The account behind the buy, the settling user or the participant's, and
+   * only while that person is an approved member of the zone. Null for a guest
+   * and for somebody who left.
+   */
+  buyerUserId: string | null;
+  /** The exact product bought, or null for a free text line. */
+  itemId: string | null;
+  /** What the product was called that day, or null (plan 0202). */
+  itemSnapshot: ItemSnapshot | null;
+  /**
+   * The photo catalog serves for {@link itemId} today, or null: no product,
+   * no photo, or catalog did not answer.
+   */
+  imageUrl: string | null;
+  /** As {@link LineSettlementView.pricePaidCents}. */
+  pricePaidCents: number | null;
+  /** As {@link LineSettlementView.paidFor}. */
+  paidFor: number;
+  /** As {@link LineSettlementView.pricePaidCurrency}. */
+  pricePaidCurrency: string | null;
+  /** As {@link LineSettlementView.priceScopeId}. */
+  priceScopeId: string | null;
+  /** As {@link LineSettlementView.estimated}. */
+  estimated: boolean;
+  /**
+   * The shop, or null when the buyer had picked none. With no shop the price
+   * is the cheapest one the catalog knew, not the price of a place.
+   */
+  shop: TripBuyShopView | null;
+}
+
+/**
+ * One change that led to the amount the line asked for on the trip (plan
+ * 0295, targets 7 to 11).
+ *
+ * Changes in a row by one person within ten minutes are one, from the first
+ * `before` to the last `after`.
+ */
+export interface TripAskChangeView {
+  /** ISO 8601 UTC, of the last change the entry folds in. */
+  at: string;
+  /** The account that made it, while an approved member of the zone, or null. */
+  byUserId: string | null;
+  /** Null for a line that was added. */
+  before: number | null;
+  after: number;
+  unit: LineUnit;
+  /**
+   * True when another line was merged into this one: `before` and `after` are
+   * this line's amount around the merge, and {@link byUserId} merged them.
+   */
+  merged: boolean;
+  /**
+   * True when the change was made on a line that this one later absorbed,
+   * before the merge: `before` and `after` are that line's own amount, not
+   * this one's. False for this line's own changes and for the merge itself.
+   */
+  absorbed: boolean;
+}
+
+/**
+ * Everything one trip did to one zone line (plan 0295): the head of the trip,
+ * the row as the rows read gives it, each buy, and who asked for the amount.
+ */
+export interface TripLineView {
+  tripId: string;
+  kind: TripKind;
+  /** As {@link TripView.startedAt}. */
+  startedAt: string;
+  /** As {@link TripView.live}. */
+  live: boolean;
+  /** The row, from the same SQL as the rows read. */
+  row: TripRowView;
+  /** The line's unit, which {@link row} counts. */
+  unit: LineUnit;
+  /** Newest first, at most {@link TRIP_LINE_BUYS_MAX}. */
+  buys: TripBuyView[];
+  /** Oldest first, the newest {@link TRIP_LINE_ASK_CHANGES_MAX}. */
+  askChanges: TripAskChangeView[];
+  /** True when older changes were left out of {@link askChanges}. */
+  askChangesTruncated: boolean;
 }
 
 /**
