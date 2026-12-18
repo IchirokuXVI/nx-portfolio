@@ -91,31 +91,28 @@
   background: currentColor;
 }
 
-// Where the stepper sits on a line row: what this trip left, and under it what it bought.
+// Where the stepper sits on a line row: "3 / 6" on one line (velista 0220), what the
+// trip bought in bold and what it asked for muted, both at one size. The pair never
+// wraps; the name beside it does. A 0 looks like any other amount in its place, and
+// a past trip draws the amount bought in the primary colour too.
 .tally {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--app-space-2);
   flex-shrink: 0;
   min-width: var(--app-quantity-width);
-  line-height: var(--app-leading-heading);
-  text-align: end;
-}
-
-.left {
   font-size: var(--app-text-lg);
-  font-weight: 650;
   font-variant-numeric: tabular-nums;
-  color: var(--app-text-primary);
-}
-
-.left.zero {
-  color: var(--app-text-muted);
+  line-height: var(--app-leading-heading);
+  white-space: nowrap;
 }
 
 .bought {
-  font-size: var(--app-text-2xs);
-  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  color: var(--app-text-primary);
+}
+
+.asked {
   color: var(--app-text-muted);
-  white-space: nowrap;
 }

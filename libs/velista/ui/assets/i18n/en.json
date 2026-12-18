@@ -1172,7 +1172,7 @@
       "failed": "That did not save. Try again",
       "notSavedOnClose": "Your change to {{name}} was not saved. Try again.",
       "name": "Name",
-      "askedFor": "Asked for",
+      "askedFor": "To buy",
       "saved": "Saved",
       "commentsLabel": "Comments, {{count}}",
       "delete": "Delete line"
@@ -1311,9 +1311,7 @@
       "failed": "The past trips did not load.",
       "retry": "Try again",
       "row": {
-        "boughtOf": "bought {{bought}} of {{asked}}",
-        "bought": "bought {{bought}}",
-        "left": "{{count}} left",
+        "amounts": "{{bought}} bought, {{asked}} asked for",
         "partly": "Bought some",
         "notAvailable": "Not in the shop",
         "notBought": "Was on the list, nobody bought it",
