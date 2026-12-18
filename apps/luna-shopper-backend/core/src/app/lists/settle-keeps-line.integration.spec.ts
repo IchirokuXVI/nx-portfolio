@@ -352,6 +352,30 @@ describeIntegration('a settle keeps the line it lowers (real Postgres)', () => {
         expect(deletions()).toEqual([]);
       }
     );
+
+    it('leaves joinedAt as it was on a buy that takes the line to 0 (backend plan 0296, spec 7)', async () => {
+      // `SettlementService` has no undo of its own, so the buy alone is
+      // asserted here. The basket's buy and its undo are in
+      // `basket-applied.integration.spec.ts`.
+      const line = await bareLine(2);
+      const longAgo = new Date('2026-01-01T00:00:00.000Z');
+      await dataSource
+        .getRepository(ListLine)
+        .update({ id: line.id }, { joinedAt: longAgo });
+
+      const { line: view } = await settlements.settle({
+        userId: ids.owner,
+        lineId: line.id,
+        outcome: SettlementOutcome.BOUGHT,
+        unit: 'UNIT',
+        quantity: 2,
+      });
+
+      const row = await rowOf(line.id);
+      expect(row.quantity).toBe(0);
+      expect(row.joinedAt.getTime()).toBe(longAgo.getTime());
+      expect(view.joinedAt).toBe(longAgo.toISOString());
+    });
   });
 
   describe('the basket settle (item 2)', () => {

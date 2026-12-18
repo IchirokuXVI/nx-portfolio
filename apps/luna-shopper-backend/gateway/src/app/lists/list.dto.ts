@@ -4,6 +4,7 @@ import {
   LINE_BATCH_MAX_ITEMS,
   LINE_ITEM_SET_CEILING,
   LINE_ITEM_SET_MAX,
+  LINE_ORDERS,
   LINE_QUANTITY_MAX,
   LINE_QUANTITY_MIN,
   LINE_UNITS,
@@ -252,7 +253,7 @@ export class AddLinesItemDto {
  * the basket's add, which take them alike because both are `LineService.add`.
  */
 export const ADD_CHOICE_DOCS = {
-  askIfAmbiguous: `The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most ${LINE_ADD_CHOICE_MAX}, in list position order, each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit.`,
+  askIfAmbiguous: `The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most ${LINE_ADD_CHOICE_MAX}, in list order (newest join first, backend plan 0296), each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit.`,
   intoLineId:
     'The line the person chose, the answer to line_add_needs_choice (plan 0228), on a free text add or a product add. It must be one of the lines the add meets; any other id, a line of another list and a REJECTED line answer 404 not_found, and the add never falls back to a new line. Above 0, the add writes nothing and answers ALREADY_ON_LIST; at 0, it is raised by the add amount, or by one step of its own unit when that is not the unit of the add, and answers RAISED (plan 0260). Refused beside newLine true.',
   newLine:
@@ -715,8 +716,12 @@ export class ListQueryDto extends PageQueryDto {
 }
 
 export class LineQueryDto extends PageQueryDto {
-  @ApiPropertyOptional({ enum: ['position', 'created', 'updated'] })
+  @ApiPropertyOptional({
+    enum: [...LINE_ORDERS],
+    description:
+      'joined (the default, backend plan 0296) is newest join first. position is the order of bundles older than velista 0223.',
+  })
   @IsOptional()
-  @IsIn(['position', 'created', 'updated'])
+  @IsIn([...LINE_ORDERS])
   order?: string;
 }

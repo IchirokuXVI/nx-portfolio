@@ -43,6 +43,7 @@ import { MembershipRejected1756004400000 } from './1756004400000-MembershipRejec
 import { ZoneInviteLinks1756004500000 } from './1756004500000-ZoneInviteLinks';
 import { JoinCodeGoes1756004600000 } from './1756004600000-JoinCodeGoes';
 import { LineChangesKept1756004700000 } from './1756004700000-LineChangesKept';
+import { LineJoinedAt1756004800000 } from './1756004800000-LineJoinedAt';
 
 /**
  * Every core migration, in the order TypeORM must apply them (plan 0027,
@@ -234,4 +235,8 @@ export const CORE_MIGRATIONS = [
   // comment. It reads, deletes and changes no row, and names no enum value
   // (backend plan 0294).
   LineChangesKept1756004700000,
+  // One column on `list_lines`, filled from each row's own `createdAt`, and
+  // one index. It reads no other table and names no enum value (backend plan
+  // 0296, targets 1 and 10).
+  LineJoinedAt1756004800000,
 ];

@@ -5706,6 +5706,7 @@ export type ListAddLineQuantityResult = {
   claimed: boolean;
   claimedByUserId: string | null;
   commentCount: number | null;
+  joinedAt: string;
   createdAt: string;
   updatedAt: string;
   extra?: ListAbsorbedExtra;
@@ -5785,6 +5786,7 @@ export type ListCountLineExtraResult = {
   claimed: boolean;
   claimedByUserId: string | null;
   commentCount: number | null;
+  joinedAt: string;
   createdAt: string;
   updatedAt: string;
   counted: number;
@@ -5931,6 +5933,7 @@ export type ListLineView = {
   claimed: boolean;
   claimedByUserId: string | null;
   commentCount: number | null;
+  joinedAt: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -6080,6 +6083,7 @@ export type ListUpdateLineResult = {
   claimed: boolean;
   claimedByUserId: string | null;
   commentCount: number | null;
+  joinedAt: string;
   createdAt: string;
   updatedAt: string;
   absorbedLineId?: string;

@@ -430,6 +430,7 @@ describe('contract schemas', () => {
             claimed: false,
             claimedByUserId: null,
             commentCount: null,
+            joinedAt: '2026-01-01T00:00:00.000Z',
             createdAt: '2026-01-01T00:00:00.000Z',
             updatedAt: '2026-01-01T00:00:00.000Z',
           },
@@ -477,6 +478,7 @@ describe('contract schemas', () => {
             claimed: false,
             claimedByUserId: null,
             commentCount: null,
+            joinedAt: '2026-01-01T00:00:00.000Z',
             createdAt: '2026-01-01T00:00:00.000Z',
             updatedAt: '2026-01-01T00:00:00.000Z',
           },
@@ -1618,6 +1620,7 @@ describe('contract schemas', () => {
         claimed: false,
         claimedByUserId: null,
         commentCount: null,
+        joinedAt: '2026-01-01T00:00:00.000Z',
         createdAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-01T00:00:00.000Z',
       };
@@ -1666,6 +1669,7 @@ describe('contract schemas', () => {
         claimed: false,
         claimedByUserId: null,
         commentCount: 2,
+        joinedAt: '2026-01-01T00:00:00.000Z',
         createdAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-01T00:00:00.000Z',
       };
@@ -1676,6 +1680,42 @@ describe('contract schemas', () => {
       expect(valid({ ...line, commentCount: -1 })).toBe(false);
       const { commentCount: _dropped, ...without } = line;
       expect(valid(without)).toBe(false);
+    });
+
+    it('a line carries when it joined its list, never absent (backend plan 0296)', () => {
+      const line = {
+        id: 'l',
+        listId: 'li',
+        content: 'Milk',
+        quantity: 1,
+        unit: 'UNIT',
+        itemIds: [],
+        itemSetHash: null,
+        productGroupId: null,
+        groupItemIds: [],
+        favoriteItemId: null,
+        preferredSupermarketId: null,
+        named: true,
+        position: 1,
+        approvalStatus: 'PENDING',
+        createdByUserId: 'u',
+        approvedByUserId: null,
+        version: 1,
+        boughtCount: 0,
+        lastSettlementOutcome: null,
+        claimed: false,
+        claimedByUserId: null,
+        commentCount: null,
+        joinedAt: '2026-12-18T10:00:00.123Z',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      };
+      const valid = (value: unknown) =>
+        validateMessageResponse('line.update', value).valid;
+      expect(valid(line)).toBe(true);
+      const { joinedAt: _dropped, ...without } = line;
+      expect(valid(without)).toBe(false);
+      expect(valid({ ...line, joinedAt: 'yesterday' })).toBe(false);
     });
 
     it('every write of a line takes an optional boolean `named` (plan 0207)', () => {
@@ -3513,6 +3553,7 @@ describe('a line counts in a unit (plan 0246)', () => {
       claimed: false,
       claimedByUserId: null,
       commentCount: null,
+      joinedAt: '2026-01-01T00:00:00.000Z',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     };

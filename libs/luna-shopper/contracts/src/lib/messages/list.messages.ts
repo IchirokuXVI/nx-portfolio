@@ -473,6 +473,15 @@ export interface LineView {
    * holds when a line arrives with null.
    */
   commentCount: number | null;
+  /**
+   * When the line last joined its list, ISO 8601 UTC with millisecond
+   * precision (backend plan 0296, target 8).
+   *
+   * A line joins when it is created, or when a write that asks for it raises
+   * its quantity from 0 or less to above 0. A buy, the undo of a buy and every
+   * other edit leave it alone. The list's default order is this, newest first.
+   */
+  joinedAt: string;
   /** ISO 8601 UTC (plan 0017, section 7). */
   createdAt: string;
   /** ISO 8601 UTC (plan 0017, section 7). */
@@ -827,7 +836,7 @@ export type LineAddChoiceOutcome = 'RAISED' | 'ALREADY_ON_LIST';
 /**
  * The `details` a `line_add_needs_choice` refusal carries (plan 0228,
  * section 3): every line the add meets, wanted and kept alike (the owner,
- * 2026-11-16), in list position order, at most {@link LINE_ADD_CHOICE_MAX} of
+ * 2026-11-16), in list order, at most {@link LINE_ADD_CHOICE_MAX} of
  * them.
  */
 export interface LineAddNeedsChoiceDetails {
@@ -865,7 +874,7 @@ export type AddLineOutcome = (typeof ADD_LINE_OUTCOMES)[number];
  * carries the line's own `version`, unchanged.
  */
 export interface AddLineResult {
-  /** The line created or raised, or the first line met, in list position order. */
+  /** The line created or raised, or the first line met, in list order. */
   line: LineView;
   /**
    * True when the add landed on a line that was already there: `RAISED` or
@@ -875,7 +884,7 @@ export interface AddLineResult {
   merged: boolean;
   outcome: AddLineOutcome;
   /**
-   * Every line the add met and left as it was, in list position order, at
+   * Every line the add met and left as it was, in list order, at
    * most {@link LINE_ADD_CHOICE_MAX}. Empty unless {@link outcome} is
    * `ALREADY_ON_LIST`; then {@link line} is its first. One entry is a wanted
    * line. Two or more are every line the add met, lines at zero included,
@@ -1656,7 +1665,7 @@ export const LISTS_WITH_ITEM_LINES_LIMITS = {
    * A person who reads more than a hundred lists is not the case this serves.
    */
   maxLists: 100,
-  /** How many lines of one list the answer holds, the first by position. */
+  /** How many lines of one list the answer holds, the first on the list. */
   maxLinesPerList: 20,
 } as const;
 
@@ -1703,7 +1712,7 @@ export interface ListWithItemLinesView {
   autoApproveLines: boolean;
   /** What the caller holds on this list, in the order {@link ListView} uses. */
   myPermissions: ListPermission[];
-  /** By position, at most {@link LISTS_WITH_ITEM_LINES_LIMITS.maxLinesPerList}. */
+  /** In list order, at most {@link LISTS_WITH_ITEM_LINES_LIMITS.maxLinesPerList}. */
   lines: ItemLineView[];
 }
 
@@ -1997,5 +2006,14 @@ export type CommentPage = Paginated<CommentView>;
 export const LIST_ORDERS = ['name', 'created', 'updated'] as const;
 export type ListOrder = (typeof LIST_ORDERS)[number];
 
-export const LINE_ORDERS = ['position', 'created', 'updated'] as const;
+/**
+ * `joined` is the default since backend plan 0296: newest join first.
+ * `position` is the frozen order of bundles older than velista `0223`.
+ */
+export const LINE_ORDERS = [
+  'joined',
+  'position',
+  'created',
+  'updated',
+] as const;
 export type LineOrder = (typeof LINE_ORDERS)[number];

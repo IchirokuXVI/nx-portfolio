@@ -431,6 +431,54 @@ describeIntegration(
       (await dataSource.getRepository(ListLine).findOneByOrFail({ id: lineId }))
         .quantity;
 
+    // --- the place on the list (backend plan 0296) -----------------------------
+
+    describe('the place on the list (backend plan 0296)', () => {
+      const LONG_AGO = new Date('2026-01-01T00:00:00.000Z');
+
+      /** A line that joined its list long ago, so a join is a visible move. */
+      async function oldLine(w: World, quantity: number): Promise<ListLine> {
+        const made = await line(w, quantity);
+        await dataSource
+          .getRepository(ListLine)
+          .update({ id: made.id }, { joinedAt: LONG_AGO });
+        return made;
+      }
+
+      const joinedAtOf = async (lineId: string) =>
+        (
+          await dataSource
+            .getRepository(ListLine)
+            .findOneByOrFail({ id: lineId })
+        ).joinedAt.getTime();
+
+      it('moves a line to the top when the basket asks for it from 0 (spec 6)', async () => {
+        const w = await world();
+        const milk = await oldLine(w, 0);
+        const before = Date.now();
+
+        await ask(w, milk.id, 1, 0);
+
+        expect(await quantityOf(milk.id)).toBe(1);
+        expect(await joinedAtOf(milk.id)).toBeGreaterThanOrEqual(before - 1);
+      });
+
+      it('leaves joinedAt alone on a basket buy that empties the line, and on its undo (spec 7)', async () => {
+        const w = await world();
+        const milk = await oldLine(w, 2);
+
+        await buy(w, [milk.id], 2, 2);
+        expect(await quantityOf(milk.id)).toBe(0);
+        expect(await joinedAtOf(milk.id)).toBe(LONG_AGO.getTime());
+
+        // The undo puts the units back on the line, and the line back where it
+        // was: an undone buy is not a join (the owner, 2026-12-18).
+        await minus(w, [milk.id], 2, 2);
+        expect(await quantityOf(milk.id)).toBe(2);
+        expect(await joinedAtOf(milk.id)).toBe(LONG_AGO.getTime());
+      });
+    });
+
     // --- 1. the three cases of the table --------------------------------------
 
     describe('the table of the plan (spec 1, spec 6)', () => {

@@ -176,6 +176,23 @@ describeIntegration(
       return line.id;
     }
 
+    /**
+     * Makes these lines read in this order, the first at the top of the list,
+     * whatever millisecond their adds fell in. A line made later joins above
+     * one made earlier (backend plan 0296, target 2), and two adds of one
+     * millisecond would otherwise read by id.
+     */
+    async function readInOrder(...lineIds: string[]): Promise<void> {
+      for (const [index, id] of lineIds.entries()) {
+        await dataSource
+          .getRepository(ListLine)
+          .update(
+            { id },
+            { joinedAt: new Date(Date.UTC(2026, 0, 1) - index * 1000) }
+          );
+      }
+    }
+
     /** Lowers a line to zero by hand, as a buy or an edit to 0 leaves it. */
     async function keep(lineId: string): Promise<void> {
       await dataSource
@@ -314,6 +331,8 @@ describeIntegration(
       // Both at zero, so the add would write a raise (plan 0260 R3).
       await keep(whole);
       await keep(oat);
+      // Oat was made last, so it is first on the list.
+      await readInOrder(oat, whole);
 
       const refused = await lines
         .add({
@@ -327,9 +346,10 @@ describeIntegration(
       expect(refused).toBeInstanceOf(LineAddNeedsChoiceException);
       const details = (refused as LineAddNeedsChoiceException)
         .details as unknown as LineAddNeedsChoiceDetails;
+      // In list order, the line made last first (backend plan 0296).
       expect(details.lines.map((line) => [line.lineId, line.itemIds])).toEqual([
-        [whole, [WHOLE]],
         [oat, [OAT]],
+        [whole, [WHOLE]],
       ]);
       // The refusal wrote nothing.
       expect((await stored()).map((row) => row.quantity)).toEqual([0, 0]);
@@ -432,6 +452,7 @@ describeIntegration(
         const whole = await productLine('Leche entera', WHOLE);
         const oat = await productLine('Leche entera', OAT);
         await keep(whole);
+        await readInOrder(oat, whole);
         const before = await stored();
 
         const refused = await lines
@@ -456,15 +477,8 @@ describeIntegration(
             outcome: line.outcome,
             resultingQuantity: line.resultingQuantity,
           }))
+          // In list order, the line made last first (backend plan 0296).
         ).toEqual([
-          {
-            lineId: whole,
-            itemIds: [WHOLE],
-            quantity: 0,
-            unit: 'UNIT',
-            outcome: 'RAISED',
-            resultingQuantity: 2,
-          },
           {
             lineId: oat,
             itemIds: [OAT],
@@ -472,6 +486,14 @@ describeIntegration(
             unit: 'UNIT',
             outcome: 'ALREADY_ON_LIST',
             resultingQuantity: 1,
+          },
+          {
+            lineId: whole,
+            itemIds: [WHOLE],
+            quantity: 0,
+            unit: 'UNIT',
+            outcome: 'RAISED',
+            resultingQuantity: 2,
           },
         ]);
         const after = await stored();
@@ -487,6 +509,7 @@ describeIntegration(
         const oat = await productLine('Leche entera', OAT);
         await keep(whole);
         await keep(oat);
+        await readInOrder(oat, whole);
         const before = await stored();
 
         const [result] = await lines.addMany({
@@ -498,13 +521,14 @@ describeIntegration(
         expect(result).toMatchObject({
           merged: true,
           outcome: 'ALREADY_ON_LIST',
-          line: { id: whole, quantity: 0 },
+          // The first line met, in list order (backend plan 0296).
+          line: { id: oat, quantity: 0 },
         });
         expect(
           result.alreadyOnList.map((line) => [line.id, line.quantity])
         ).toEqual([
-          [whole, 0],
           [oat, 0],
+          [whole, 0],
         ]);
         const after = await stored();
         expect(after).toHaveLength(2);
@@ -533,6 +557,7 @@ describeIntegration(
           quantity: 300,
         });
         await keep(leche.id);
+        await readInOrder(desayuno.id, leche.id);
         const milk = {
           userId: ids.owner,
           listId: ids.list,
@@ -551,9 +576,10 @@ describeIntegration(
             (asked as LineAddNeedsChoiceException)
               .details as unknown as LineAddNeedsChoiceDetails
           ).lines.map((line) => [line.lineId, line.outcome])
+          // In list order, the line made last first (backend plan 0296).
         ).toEqual([
-          [leche.id, 'RAISED'],
           [desayuno.id, 'ALREADY_ON_LIST'],
+          [leche.id, 'RAISED'],
         ]);
 
         const met = await lines.add({ ...milk, intoLineId: desayuno.id });

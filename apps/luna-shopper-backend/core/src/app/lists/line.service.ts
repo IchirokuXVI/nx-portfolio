@@ -116,11 +116,13 @@ import {
   toLineItemSet,
   type LineItemSet,
 } from './line-item-set';
+import { batchJoinedAt, LIST_LINE_ORDER, markJoin } from './line-joins';
 import {
   assertMergeFits,
-  isEarlierLine,
+  isAboveLine,
   LineMergeService,
   mergedItemIds,
+  mergedJoinedAt,
 } from './line-merge.service';
 import { namedAfterEdit, namedOnAdd } from './line-named';
 import {
@@ -280,7 +282,8 @@ export interface PreparedLineAtZero {
 /** A line as the fold of a basket rename sees it (plan 0113, section 4). */
 interface FoldLine {
   id: string;
-  position: number;
+  /** Its place on the list (backend plan 0296), which picks the survivor. */
+  joinedAt: Date;
   content: string;
   quantity: number;
   /** What the quantity counts (plan 0246): two units never fold into one. */
@@ -475,27 +478,27 @@ function lineUnitDiffers(
   );
 }
 
-/** The earliest of these lines by list position, or none. */
-function earliestLine(
+/** The first of these lines on the list, or none. */
+function firstOnList(
   lines: readonly (ListLine | undefined)[]
 ): ListLine | undefined {
   return lines
     .filter((line): line is ListLine => line !== undefined)
-    .sort((a, b) => (isEarlierLine(a, b) ? -1 : 1))[0];
+    .sort((a, b) => (isAboveLine(a, b) ? -1 : 1))[0];
 }
 
 /**
- * These lines once each by id, in list position order (plan 0260, section 1
- * step 3): the order an answer of `ALREADY_ON_LIST` names them in.
+ * These lines once each by id, in list order (plan 0260, section 1 step 3;
+ * backend plan 0296): the order an answer of `ALREADY_ON_LIST` names them in.
  */
-function inPositionOrder(lines: readonly ListLine[]): ListLine[] {
+function inListOrder(lines: readonly ListLine[]): ListLine[] {
   const byId = new Map<string, ListLine>();
   for (const line of lines) {
     if (!byId.has(line.id)) {
       byId.set(line.id, line);
     }
   }
-  return [...byId.values()].sort((a, b) => (isEarlierLine(a, b) ? -1 : 1));
+  return [...byId.values()].sort((a, b) => (isAboveLine(a, b) ? -1 : 1));
 }
 
 /**
@@ -1413,7 +1416,7 @@ export class LineService {
 
   /**
    * The lines an add could land on (the owner, 2026-11-16): every match,
-   * wanted and kept alike, once each and in position order. A product add
+   * wanted and kept alike, once each and in list order. A product add
    * that meets only lines of another unit is refused here with
    * `line_unit_differs` (plan 0260 U2).
    *
@@ -1455,8 +1458,8 @@ export class LineService {
       // name meets even a `newLine` answer (plan 0228, target 1.2).
       const own = linesUnder(identities);
       return add.newLine
-        ? inPositionOrder(own)
-        : inPositionOrder([
+        ? inListOrder(own)
+        : inListOrder([
             ...own,
             ...(await this.findNamedProductLines(
               manager,
@@ -1471,12 +1474,12 @@ export class LineService {
     // answer, and then as the refusal (plan 0260 U2; the owner,
     // 2026-11-12: "only").
     const held = await this.findLinesHolding(manager, add.listId, add.itemIds);
-    const matches = inPositionOrder([
+    const matches = inListOrder([
       ...linesUnder(identities.map((identity) => inUnit(identity, add.unit))),
       ...held.filter((line) => unitOf(line) === add.unit),
     ]);
     if (matches.length === 0) {
-      const refused = earliestLine([...linesUnder(identities), ...held]);
+      const refused = firstOnList([...linesUnder(identities), ...held]);
       if (refused !== undefined) {
         throw lineUnitDiffers(refused, add.unit, null);
       }
@@ -1486,7 +1489,8 @@ export class LineService {
 
   /**
    * Write a line an add creates, its products and the record of it arriving,
-   * in the caller's transaction (plan 0138). The position is the list's next.
+   * in the caller's transaction (plan 0138). The position is the list's next,
+   * and it joins the list now, at its top (backend plan 0296, target 2).
    *
    * {@link add} and {@link lineAtZeroWithin} both create through it, so a line
    * a buy made has the order and the change row of any added line (plan 0273).
@@ -1513,6 +1517,7 @@ export class LineService {
           created.list.id,
           created.userId,
           position,
+          new Date(),
           created.approval,
           created.productGroupId
         )
@@ -1581,12 +1586,14 @@ export class LineService {
    * The list's own add asked as an add of the product at zero with `named:
    * false` would ask it: the same matches, so a list that holds the product
    * already, at zero or not, gets no second line. Where the add would meet
-   * one line or ask between several, this takes the earliest by position and
+   * one line or ask between several, this takes the first on the list and
    * creates nothing; a line deleted since the read is no match. A line of
    * another unit alone refuses with `line_unit_differs`, as the add does.
    *
    * With no match the line is created at zero through the add's own create,
-   * so it gets the list's next position and an `ADDED` change row. It is
+   * so it gets the list's next position, joins the list now (it stays hidden
+   * at zero until a person raises it; the owner, 2026-12-18) and an `ADDED`
+   * change row. It is
    * announced by {@link announceLineAtZero} once the caller commits.
    */
   async lineAtZeroWithin(
@@ -1799,8 +1806,9 @@ export class LineService {
         return { raised: line.id };
       };
       // The matches of one item (the owner, 2026-11-16): lines already on
-      // the list, in position order, and the creations this batch planned
-      // that the item meets, which come after them. None is null, and the
+      // the list, in list order, and the creations this batch planned that
+      // the item meets, which come before them: a created line joins the top
+      // of the list (backend plan 0296, target 2). None is null, and the
       // item creates. One is met, or raised when it is a kept line this batch
       // has not raised. Two or more are answered with all of them and nothing
       // is written for the item, never a guess at which to raise: a batch
@@ -1843,9 +1851,9 @@ export class LineService {
             }
           }
         }
-        // A planned line is created after every line already on the list,
-        // so it comes last in position order.
-        met.push(...planned.map((created) => ({ created })));
+        // A planned line joins above every line already on the list, so it
+        // comes first in list order (backend plan 0296, target 2).
+        met.unshift(...planned.map((created) => ({ created })));
         // The others deleted since the read leave one match.
         const [only] = met;
         if (met.length === 1 && 'view' in only) {
@@ -1881,7 +1889,7 @@ export class LineService {
                 itemSets[index].every((id) => set.includes(id));
           return meets ? [planned] : [];
         });
-      // The earliest creation this batch planned in another unit that holds
+      // The first creation this batch planned in another unit that holds
       // every product of a product item: a single add of the item after it
       // would be refused for its unit (plan 0260 U2), and that line has no id
       // yet, so the two items cannot both stand (R7).
@@ -1906,7 +1914,7 @@ export class LineService {
           const target = targets.get(key);
           const created = byKey.get(key);
           slot = await resolve(
-            inPositionOrder([
+            inListOrder([
               ...(target === undefined ? [] : [target]),
               ...namedIn(lines.rows, items[index].content),
             ]),
@@ -1924,7 +1932,7 @@ export class LineService {
           const target = targets.get(inUnit(key, unit));
           const held = holdingIn(lines, itemSets[index]);
           slot = await resolve(
-            inPositionOrder([
+            inListOrder([
               ...(target === undefined ? [] : [target]),
               ...held.filter((line) => unitOf(line) === unit),
             ]),
@@ -1932,7 +1940,7 @@ export class LineService {
             plannedFor(index)
           );
           if (slot === null) {
-            const refused = earliestLine([
+            const refused = firstOnList([
               targets.get(key),
               ...held.filter((line) => unitOf(line) !== unit),
             ]);
@@ -1958,9 +1966,14 @@ export class LineService {
 
       // One MAX(position) for the whole batch, then an increment per created
       // line, so the lines land in the order they were given (section 6.2).
+      // `position` is frozen for old bundles (backend plan 0296, target 9).
       let position = await this.maxPosition(repo, req.listId);
+      // One clock for the batch, and a millisecond less per line given later,
+      // so the first given line is the top of the list and the batch reads in
+      // the order it was given (backend plan 0296, target 2).
+      const now = new Date();
       const created: ListLine[] = [];
-      for (const creation of creations) {
+      for (const [createdIndex, creation] of creations.entries()) {
         position += 1;
         const line = await repo.save(
           repo.create(
@@ -1975,6 +1988,7 @@ export class LineService {
               req.listId,
               req.userId,
               position,
+              batchJoinedAt(now, createdIndex, creations.length),
               approval,
               null
             )
@@ -2107,6 +2121,7 @@ export class LineService {
     listId: string,
     userId: string,
     position: number,
+    joinedAt: Date,
     approval: { decides: boolean; autoApproves: boolean },
     productGroupId: string | null
   ): DeepPartial<ListLine> {
@@ -2124,6 +2139,7 @@ export class LineService {
       // row before the join rows exist (plan 0048, section 1.1).
       itemSetHash: itemSetHash(this.validateItemIds(item.itemIds ?? [])),
       position,
+      joinedAt,
       approvalStatus:
         approval.decides || approval.autoApproves
           ? LineApprovalStatus.APPROVED
@@ -2255,7 +2271,7 @@ export class LineService {
    * {@link findNamedProductLines} reads with no lock, and a delete does not
    * take the list lock, so the line can be deleted between that read and this
    * one. A miss is then no candidate and the add creates, as
-   * {@link findEarliestLines} does on the same miss: the person asked for a
+   * {@link findFirstLines} does on the same miss: the person asked for a
    * plain add and gets one, never a line not found refusal. The list is in the
    * filter so the row read is one of this list.
    */
@@ -2280,7 +2296,7 @@ export class LineService {
 
   /**
    * The lines of a list that hold a product or a group under a typed name
-   * (plan 0228, target 1.4), in list position order.
+   * (plan 0228, target 1.4), in list order.
    *
    * The name is compared as {@link normalizeContent} folds it, against
    * `content` as the row holds it, whatever `named` says: for a line that is
@@ -2290,7 +2306,7 @@ export class LineService {
    * {@link findMergeTarget} gives, and a deleted one is kept out by the
    * repository read.
    *
-   * The same rows {@link findEarliestLines} reads, read under the list lock the
+   * The same rows {@link findFirstLines} reads, read under the list lock the
    * add already holds, so no other add to this list can change the answer
    * before the add writes. A delete does not take that lock, which is why a
    * candidate that is raised is read again by {@link lockCandidateLine}.
@@ -2305,7 +2321,7 @@ export class LineService {
 
   /**
    * The lines of a list that hold every one of these products (plan 0260 R5),
-   * in list position order: the same set, or a set of several products that
+   * in list order: the same set, or a set of several products that
    * includes them (velista 0183). Read after the identity target of the add's
    * unit, and before an identity target of another unit refuses the add: a
    * line of the add's unit that holds the product takes it (the owner,
@@ -2324,7 +2340,7 @@ export class LineService {
 
   /**
    * The lines of a list that hold a product or a group, a few columns of each,
-   * with no lock and in list position order. `REJECTED` lines are left out.
+   * with no lock and in list order. `REJECTED` lines are left out.
    */
   private async readProductLineRows(
     manager: EntityManager,
@@ -2344,9 +2360,9 @@ export class LineService {
         itemSetHash: true,
         productGroupId: true,
         approvalStatus: true,
-        position: true,
+        joinedAt: true,
       },
-      order: { position: 'ASC', id: 'ASC' },
+      order: LIST_LINE_ORDER,
     });
     return rows
       .filter(
@@ -2355,7 +2371,7 @@ export class LineService {
           row.approvalStatus !== LineApprovalStatus.REJECTED &&
           (row.itemSetHash !== null || row.productGroupId !== null)
       )
-      .sort((a, b) => (isEarlierLine(a, b) ? -1 : 1));
+      .sort((a, b) => (isAboveLine(a, b) ? -1 : 1));
   }
 
   /** The same rows, with the products each holds, in one more query. */
@@ -2475,12 +2491,14 @@ export class LineService {
    * table, it asks for a few columns, and it happens under a lock that has
    * already made this add the only one running on this list.
    *
-   * ## Earliest by position wins, and a rejected line is not a target
+   * ## The first line on the list wins, and a rejected line is not a target
    *
    * A list can already hold two lines of one name, because plan 0091 section 5
    * migrates nothing: summing them would have to pick a survivor and take the
    * loser's settlements, comments and products with it. So the next add lands on
-   * the earliest of them and the household deletes the other when it notices.
+   * the one higher on the list, the one a person sees first (backend plan 0296
+   * D3, the owner 2026-12-18), and the household deletes the other when it
+   * notices.
    *
    * A `REJECTED` line is skipped, because a rejection is a decision the household
    * made. Asking for the same thing again is a new request that they get to
@@ -2499,7 +2517,7 @@ export class LineService {
     listId: string,
     contents: readonly string[]
   ): Promise<Map<string, ListLine>> {
-    return this.findEarliestLines(
+    return this.findFirstLines(
       manager,
       listId,
       contents.map((content) => normalizeContent(content)),
@@ -2517,20 +2535,20 @@ export class LineService {
    * rename still asks the name alone, because it asks a person before it merges
    * (plan 0112), and an add asks nobody.
    *
-   * ## The earliest line in each unit as well (plan 0246 M5)
+   * ## The first line in each unit as well (plan 0246 M5)
    *
-   * Each identity is answered twice: the earliest line under it whatever its
-   * unit, and under {@link inUnit} the earliest line under it in each unit. An
-   * add raises only a line of its own unit, so it asks the second key first.
-   * Asking the first alone would answer the earliest line of another unit
-   * forever, beside a line of the add's unit created after it.
+   * Each identity is answered twice: the first line on the list under it
+   * whatever its unit, and under {@link inUnit} the first line under it in each
+   * unit. An add raises only a line of its own unit, so it asks the second key
+   * first. Asking the first alone would answer a line of another unit forever,
+   * beside a line of the add's unit.
    */
   private async findAddTarget(
     manager: EntityManager,
     listId: string,
     identities: readonly string[]
   ): Promise<Map<string, ListLine>> {
-    return this.findEarliestLines(
+    return this.findFirstLines(
       manager,
       listId,
       [
@@ -2550,12 +2568,12 @@ export class LineService {
   }
 
   /**
-   * The earliest line of a list under each wanted key, whole and locked.
+   * The first line of a list under each wanted key, whole and locked.
    *
    * The read both finders share. `keysOf` is what tells them apart: the folded
    * name for a rename, the identities for an add.
    */
-  private async findEarliestLines(
+  private async findFirstLines(
     manager: EntityManager,
     listId: string,
     keys: readonly string[],
@@ -2586,9 +2604,9 @@ export class LineService {
         // What an add asks first: a line of its own unit (plan 0246 M5).
         unit: true,
         approvalStatus: true,
-        position: true,
+        joinedAt: true,
       },
-      order: { position: 'ASC', id: 'ASC' },
+      order: LIST_LINE_ORDER,
     });
 
     const ids = new Map<string, string>();
@@ -2682,6 +2700,9 @@ export class LineService {
     // was already on the list.
     const before = snapshotOf(line);
     line.quantity = this.capQuantity(line.quantity + added);
+    // An add asks for the line: one that lands on a line at 0 or less joins
+    // it to the top of the list again (backend plan 0296, target 3).
+    markJoin(line, before.quantity, line.quantity, new Date());
     line.version += 1;
     const written = await this.writeEdit(manager, line);
     await this.changes.edited(
@@ -3077,6 +3098,8 @@ export class LineService {
     }
     if (req.quantity !== undefined) {
       line.quantity = this.validateQuantity(req.quantity);
+      // An amount set asks for the line (backend plan 0296, target 3).
+      markJoin(line, before.quantity, line.quantity, new Date());
     }
     // What the quantity counts (plan 0246, section 3.2). The gateway checked
     // that the line's products offer it; core stores what it is told.
@@ -3373,6 +3396,9 @@ export class LineService {
         if (target === undefined) {
           line.content = content;
           if (quantity !== undefined) {
+            // An amount set with the rename asks for the line (backend plan
+            // 0296, target 3).
+            markJoin(line, line.quantity, quantity, new Date());
             line.quantity = quantity;
           }
           if (unit !== undefined) {
@@ -3472,6 +3498,9 @@ export class LineService {
         }
         line.content = content;
         if (quantity !== undefined) {
+          // Before the merge, which then keeps the place of whichever line is
+          // above 0 (backend plan 0296, targets 3 and 5).
+          markJoin(line, line.quantity, quantity, new Date());
           line.quantity = quantity;
         }
         if (unit !== undefined) {
@@ -3482,7 +3511,7 @@ export class LineService {
         // with no flag leaves it named, and `named: false` leaves it with the
         // flag of the line the name already belonged to.
         line.named = namedAfterEdit(line.named, req, lineItemIds.length > 0);
-        const [survivor, absorbed] = isEarlierLine(line, target)
+        const [survivor, absorbed] = isAboveLine(line, target)
           ? [line, target]
           : [target, line];
         // The merge writes the one `MERGED` change itself (plan 0138, section
@@ -3610,8 +3639,9 @@ export class LineService {
    *
    * A basket line can come from more than one line of the same list, because
    * plan 0091 migrated no duplicates. So the lines are folded in the order a run
-   * of single renames would take them, earliest first, and each one that
-   * collides merges into the earliest line holding the name at that moment. That
+   * of single renames would take them, first on the list first, and each one
+   * that collides merges into the first line on the list holding the name at
+   * that moment. That
    * is the rule {@link applyRename} applies to one line, asked of every line
    * without writing between them.
    *
@@ -3643,13 +3673,14 @@ export class LineService {
         content: true,
         unit: true,
         approvalStatus: true,
-        position: true,
+        joinedAt: true,
       },
-      order: { position: 'ASC', id: 'ASC' },
+      order: LIST_LINE_ORDER,
     });
     const wanted = new Set(lineIds);
-    // The earliest line holding the name that this rename does not rename. A
-    // later one can never be a target, because a merge keeps the earlier line.
+    // The first line on the list holding the name that this rename does not
+    // rename. A lower one can never be a target, because a merge keeps the line
+    // above.
     const holder = rows.find(
       (row) =>
         !wanted.has(row.id) &&
@@ -3671,14 +3702,14 @@ export class LineService {
           });
     const renamed = locked
       .filter((line) => wanted.has(line.id))
-      .sort((a, b) => (isEarlierLine(a, b) ? -1 : 1));
+      .sort((a, b) => (isAboveLine(a, b) ? -1 : 1));
     for (const line of renamed) {
       this.authorizeEdit({ content }, line, permissions);
     }
 
     const fold = (line: ListLine): FoldLine => ({
       id: line.id,
-      position: line.position,
+      joinedAt: line.joinedAt,
       content: line.content,
       quantity: line.quantity,
       unit: line.unit ?? 'UNIT',
@@ -3740,10 +3771,8 @@ export class LineService {
       }
 
       const target = pool.reduce<FoldLine | undefined>(
-        (earliest, candidate) =>
-          !earliest || isEarlierLine(candidate, earliest)
-            ? candidate
-            : earliest,
+        (first, candidate) =>
+          !first || isAboveLine(candidate, first) ? candidate : first,
         undefined
       );
       if (!target) {
@@ -3781,7 +3810,7 @@ export class LineService {
         otherQuantity: target.quantity,
       };
       const renamedEntry: FoldLine = { ...fold(line), content };
-      const [survivor, absorbed] = isEarlierLine(renamedEntry, target)
+      const [survivor, absorbed] = isAboveLine(renamedEntry, target)
         ? [renamedEntry, target]
         : [target, renamedEntry];
       steps.push({
@@ -3793,6 +3822,8 @@ export class LineService {
       pool.splice(pool.indexOf(target), 1);
       pool.push({
         ...survivor,
+        // The place the merge leaves it (backend plan 0296, target 5).
+        joinedAt: mergedJoinedAt(survivor, absorbed),
         quantity: Math.min(
           survivor.quantity + absorbed.quantity,
           LINE_QUANTITY_MAX
@@ -4115,6 +4146,9 @@ export class LineService {
       // honestly say it moved from.
       const before = snapshotOf(line);
       line.quantity = quantity;
+      // A step asks for the line, from a row, a basket's set ask or anywhere
+      // else: a step from 0 joins it to the top (backend plan 0296, target 3).
+      markJoin(line, before.quantity, line.quantity, new Date());
       this.reopenAfterEdit(line, list, permissions);
       line.version += 1;
 
@@ -4220,6 +4254,10 @@ export class LineService {
 
       const before = snapshotOf(line);
       line.quantity = quantity;
+      // A count is an ask, a lowering of what the list wants that writes no
+      // buy, so it goes through the join rule (backend plan 0296, target 3).
+      // It only ever lowers, so it never joins.
+      markJoin(line, before.quantity, line.quantity, new Date());
       this.reopenAfterEdit(line, list, permissions);
       line.version += 1;
       const saved = await this.writeEdit(manager, line);
@@ -5066,7 +5104,8 @@ export class LineService {
 
   /**
    * List a list's lines (plan 0007, section 3). `READ`. Cursor paginated and
-   * orderable; default order is the manual `position`.
+   * orderable; the default order is `joined`, newest join first (backend plan
+   * 0296, target 6). `position` is still served to a bundle that names it.
    */
   async list(req: ListLinesRequest): Promise<LinePage> {
     await this.listAccess.requireRead(req.listId, req.userId);
@@ -5121,7 +5160,9 @@ export class LineService {
   }
 
   private resolveOrder(order?: string): LineOrder {
-    return order === 'created' || order === 'updated' ? order : 'position';
+    return order === 'created' || order === 'updated' || order === 'position'
+      ? order
+      : 'joined';
   }
 
   private applyOrder(
@@ -5145,7 +5186,18 @@ export class LineService {
           cid: cursor.id,
         });
       }
+    } else if (order === 'joined') {
+      // `joinedAt` holds milliseconds, so the ISO cursor is exact (backend
+      // plan 0296, target 1) and two lines of one millisecond page by id.
+      qb.orderBy('l.joinedAt', 'DESC').addOrderBy('l.id', 'DESC');
+      if (cursor) {
+        qb.andWhere('(l."joinedAt", l.id) < (:cv, :cid)', {
+          cv: cursor.value,
+          cid: cursor.id,
+        });
+      }
     } else {
+      // The frozen order of bundles older than velista 0223 (target 9).
       qb.orderBy('l.position', 'ASC').addOrderBy('l.id', 'ASC');
       if (cursor) {
         qb.andWhere('(l.position, l.id) > (:cv, :cid)', {
@@ -5162,6 +5214,9 @@ export class LineService {
     }
     if (order === 'updated') {
       return line.updatedAt.toISOString();
+    }
+    if (order === 'joined') {
+      return line.joinedAt.toISOString();
     }
     return String(line.position);
   }

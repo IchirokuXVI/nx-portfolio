@@ -48,23 +48,24 @@ interface RowCursor {
 }
 
 /**
- * Where a page of lines left off: the list, then the household's own order,
- * ties broken by id.
+ * Where a page of lines left off: the list, then the list's own order, ties
+ * broken by id.
  *
- * `position` rather than a timestamp, because that is the order the list means
- * and the order every other view of it uses. It is a number rather than a
- * string, so it is its own field on the cursor rather than reusing
- * {@link RowCursor}.
+ * `joinedAt` newest first, because that is the order the list means and the
+ * order every other view of it uses (backend plan 0296, target 7). It was
+ * `position` until that plan, so a cursor written before it carries no
+ * `joinedAt` and the read starts again from the top.
  *
  * The list leads because the collection reads across lists when none is named
- * (admin plan 0017, section 3.1). A `position` is a place inside one list, so
- * ordering four lists by it alone would interleave them into an order that
- * means nothing. Inside one list that first key is constant, so a scoped read
- * pages exactly as it did before it was there.
+ * (admin plan 0017, section 3.1). A place on a list means nothing across
+ * lists, so ordering four lists by it alone would interleave them into an
+ * order that means nothing. Inside one list that first key is constant, so a
+ * scoped read pages exactly as it would without it.
  */
 interface LineCursor {
   list: string;
-  position: number;
+  /** ISO 8601 UTC, with the column's milliseconds. */
+  joinedAt?: string;
   id: string;
 }
 
@@ -222,7 +223,8 @@ export class AdminListService {
 
     const lines = await this.lines.find({
       where: { listId: req.listId },
-      order: { position: 'ASC', id: 'ASC' },
+      // The list's order, first on the list first (backend plan 0296).
+      order: { joinedAt: 'DESC', id: 'DESC' },
     });
     return {
       ...toListRow(row),
@@ -271,13 +273,13 @@ export class AdminListService {
    *
    * The detail read keeps its embedded `lines` array, unchanged. This
    * collection serves the screen that edits one line, and it pages in the
-   * household's own order rather than by time, because that is the order the
-   * line's position means and the order every other view of the list uses.
+   * list's own order, newest join first, because that is the order every other
+   * view of the list uses (backend plan 0296, target 7).
    *
    * **`listId` is a filter and not an address.** Somebody looking for the lines
    * one person wrote does not know which lists they are on, so a read with no
-   * list lists every list's, grouped by the list they are on because a
-   * `position` means nothing across lists.
+   * list lists every list's, grouped by the list they are on because a place
+   * on a list means nothing across lists.
    *
    * `requireList` runs only when a list is named, so an unknown list is a 404
    * and an absent one is not.
@@ -293,18 +295,19 @@ export class AdminListService {
     const qb = this.lines
       .createQueryBuilder('n')
       .orderBy('n."listId"', 'ASC')
-      .addOrderBy('n.position', 'ASC')
-      .addOrderBy('n.id', 'ASC')
+      .addOrderBy('n.joinedAt', 'DESC')
+      .addOrderBy('n.id', 'DESC')
       .take(limit + 1);
     if (req.listId !== undefined) {
       qb.andWhere('n."listId" = :listId', { listId: req.listId });
     }
-    if (cursor) {
-      qb.andWhere('(n."listId", n.position, n.id) > (:cl, :cv, :cid)', {
-        cl: cursor.list,
-        cv: cursor.position,
-        cid: cursor.id,
-      });
+    if (cursor && typeof cursor.joinedAt === 'string') {
+      // The list ascending and the line descending inside it, so no single
+      // row comparison states it.
+      qb.andWhere(
+        '(n."listId" > :cl OR (n."listId" = :cl AND (n."joinedAt", n.id) < (:cv, :cid)))',
+        { cl: cursor.list, cv: cursor.joinedAt, cid: cursor.id }
+      );
     }
 
     const rows = await qb.getMany();
@@ -319,7 +322,7 @@ export class AdminListService {
         hasMore && last
           ? encodeCursor({
               list: last.listId,
-              position: last.position,
+              joinedAt: last.joinedAt.toISOString(),
               id: last.id,
             })
           : null,
@@ -397,9 +400,9 @@ export class AdminListService {
   /**
    * The names of the lists a page of lines belongs to.
    *
-   * A second query rather than a join, so the rows stay entities: `position` is
-   * a `double precision` the cursor is built from, and a raw read would hand it
-   * back as whatever the driver made of the column.
+   * A second query rather than a join, so the rows stay entities: `joinedAt`
+   * is a `Date` the cursor is built from, and a raw read would hand it back as
+   * whatever the driver made of the column.
    */
   private async listNames(listIds: string[]): Promise<Map<string, string>> {
     const unique = [...new Set(listIds)];

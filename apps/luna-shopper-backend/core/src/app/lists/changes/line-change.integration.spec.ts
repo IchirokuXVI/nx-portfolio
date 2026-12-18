@@ -162,6 +162,9 @@ describeIntegration('what every write records (real Postgres)', () => {
         content,
         quantity,
         position,
+        // Its place on the list follows `position`, 1 at the top, so the
+        // line first by position is first on the list (backend plan 0296).
+        joinedAt: new Date(Date.UTC(2026, 0, 1) - position * 1000),
         createdByUserId: ids.owner,
         approvalStatus,
       })
