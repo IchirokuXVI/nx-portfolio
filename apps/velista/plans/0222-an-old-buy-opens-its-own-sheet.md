@@ -1,3 +1,5 @@
+> **PR:** [#1227](https://github.com/IchirokuXVI/nx-portfolio/pull/1227)
+
 # 0222: an old buy opens its own sheet
 
 > Asked for by the owner on 2026-12-17: "Opening the sheet of a buy will open a different sheet
