@@ -1,3 +1,5 @@
+> **PR:** [#1225](https://github.com/IchirokuXVI/nx-portfolio/pull/1225)
+
 # 0295: one old buy of a line is read whole
 
 > Written on 2026-12-17 for velista `0222`, the sheet that opens from an old row of a list. The

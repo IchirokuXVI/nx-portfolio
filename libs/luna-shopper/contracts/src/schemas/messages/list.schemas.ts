@@ -89,6 +89,12 @@ export const LIST_SCHEMA_IDS = {
   listTripsChangedEvent: schemaId('list/ListTripsChangedEvent'),
   listTripsRequest: schemaId('msg/list.trips/request'),
   listTripRowsRequest: schemaId('msg/list.tripRows/request'),
+  // Everything one trip did to one line (plan 0295).
+  tripBuyShopView: schemaId('list/TripBuyShopView'),
+  tripBuyView: schemaId('list/TripBuyView'),
+  tripAskChangeView: schemaId('list/TripAskChangeView'),
+  tripLineView: schemaId('list/TripLineView'),
+  getTripLineRequest: schemaId('msg/list.tripLine/request'),
   lineSuggestionView: schemaId('list/LineSuggestionView'),
   lineSuggestionPage: schemaId('list/LineSuggestionPage'),
   listSuggestionsRequest: schemaId('msg/list.suggestions/request'),
@@ -1012,8 +1018,9 @@ const tripPage = object(
   ['live', 'items', 'nextCursor']
 );
 
-// What one trip did to one zone line (section 4). `asked` and `left` are null
-// for a session, which asked for nothing: it is a record of purchases alone.
+// What one trip did to one zone line (section 4). On a session `asked` and
+// `left` are worked out from the line's changes (plan 0295, target 13), and
+// null when those cannot say.
 const tripRowView = object(
   LIST_SCHEMA_IDS.tripRowView,
   {
@@ -1030,6 +1037,123 @@ const tripRowView = object(
 const tripRowPage = paginated(
   LIST_SCHEMA_IDS.tripRowPage,
   LIST_SCHEMA_IDS.tripRowView
+);
+
+// Everything one trip did to one line (plan 0295). The shop's names are the
+// gateway's, read from catalog, and null when catalog did not answer.
+const tripBuyShopView = object(
+  LIST_SCHEMA_IDS.tripBuyShopView,
+  {
+    id: nonEmptyString(),
+    name: {
+      anyOf: [ref(CATALOG_SCHEMA_IDS.localizedText), { type: 'null' }],
+    },
+    address: nullableString(),
+    supermarketName: {
+      anyOf: [ref(CATALOG_SCHEMA_IDS.localizedText), { type: 'null' }],
+    },
+    supermarketLogoUrl: nullableString(),
+  },
+  ['id', 'name', 'address', 'supermarketName', 'supermarketLogoUrl']
+);
+
+// One standing settlement of the line on the trip. A taken back buy is not
+// here; a `NOT_AVAILABLE` is, with no amount.
+const tripBuyView = object(
+  LIST_SCHEMA_IDS.tripBuyView,
+  {
+    id: nonEmptyString(),
+    outcome: ref(ENUM_IDS.settlementOutcome),
+    quantity: integer({ minimum: 0 }),
+    unit: ref(ENUM_IDS.lineUnit),
+    settledAt: string({ format: 'date-time' }),
+    buyerUserId: nullableString(),
+    itemId: nullableString(),
+    itemSnapshot: {
+      anyOf: [ref(CATALOG_SCHEMA_IDS.itemSnapshot), { type: 'null' }],
+    },
+    imageUrl: nullableString(),
+    pricePaidCents: { type: ['integer', 'null'], minimum: 0 },
+    paidFor: integer({ minimum: 1 }),
+    pricePaidCurrency: { type: ['string', 'null'], maxLength: 3 },
+    priceScopeId: nullableString(),
+    estimated: boolean(),
+    shop: {
+      anyOf: [ref(LIST_SCHEMA_IDS.tripBuyShopView), { type: 'null' }],
+    },
+  },
+  [
+    'id',
+    'outcome',
+    'quantity',
+    'unit',
+    'settledAt',
+    'buyerUserId',
+    'itemId',
+    'itemSnapshot',
+    'imageUrl',
+    'pricePaidCents',
+    'paidFor',
+    'pricePaidCurrency',
+    'priceScopeId',
+    'estimated',
+    'shop',
+  ]
+);
+
+// One change that led to the amount asked for. `before` is null for a line
+// that was added; `merged` marks another line folded into this one, and
+// `absorbed` a change made on that other line before the merge.
+const tripAskChangeView = object(
+  LIST_SCHEMA_IDS.tripAskChangeView,
+  {
+    at: string({ format: 'date-time' }),
+    byUserId: nullableString(),
+    before: { type: ['integer', 'null'], minimum: 0 },
+    after: integer({ minimum: 0 }),
+    unit: ref(ENUM_IDS.lineUnit),
+    merged: boolean(),
+    absorbed: boolean(),
+  },
+  ['at', 'byUserId', 'before', 'after', 'unit', 'merged', 'absorbed']
+);
+
+const tripLineView = object(
+  LIST_SCHEMA_IDS.tripLineView,
+  {
+    tripId: nonEmptyString(),
+    kind: ref(ENUM_IDS.tripKind),
+    startedAt: string({ format: 'date-time' }),
+    live: boolean(),
+    row: ref(LIST_SCHEMA_IDS.tripRowView),
+    unit: ref(ENUM_IDS.lineUnit),
+    buys: array(ref(LIST_SCHEMA_IDS.tripBuyView)),
+    askChanges: array(ref(LIST_SCHEMA_IDS.tripAskChangeView)),
+    askChangesTruncated: boolean(),
+  },
+  [
+    'tripId',
+    'kind',
+    'startedAt',
+    'live',
+    'row',
+    'unit',
+    'buys',
+    'askChanges',
+    'askChangesTruncated',
+  ]
+);
+
+const getTripLineRequest = object(
+  LIST_SCHEMA_IDS.getTripLineRequest,
+  {
+    userId: nonEmptyString(),
+    listId: nonEmptyString(),
+    kind: ref(ENUM_IDS.tripKind),
+    tripId: nonEmptyString(),
+    lineId: nonEmptyString(),
+  },
+  ['userId', 'listId', 'kind', 'tripId', 'lineId']
 );
 
 // The list room's "read the trips again" (section 6). One field, so it cannot
@@ -1242,6 +1366,11 @@ export const listSchemas: JsonSchema[] = [
   listTripsChangedEvent,
   listTripsRequest,
   listTripRowsRequest,
+  tripBuyShopView,
+  tripBuyView,
+  tripAskChangeView,
+  tripLineView,
+  getTripLineRequest,
   lineSuggestionView,
   lineSuggestionPage,
   listSuggestionsRequest,
@@ -1298,6 +1427,10 @@ export const listMessageContracts: Record<
   [LIST_PATTERNS.tripRows]: {
     request: LIST_SCHEMA_IDS.listTripRowsRequest,
     response: LIST_SCHEMA_IDS.tripRowPage,
+  },
+  [LIST_PATTERNS.tripLine]: {
+    request: LIST_SCHEMA_IDS.getTripLineRequest,
+    response: LIST_SCHEMA_IDS.tripLineView,
   },
   [LIST_PATTERNS.suggestions]: {
     request: LIST_SCHEMA_IDS.listSuggestionsRequest,
