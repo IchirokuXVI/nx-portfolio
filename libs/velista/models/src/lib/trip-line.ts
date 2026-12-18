@@ -76,8 +76,15 @@ export interface TripBuy {
 export interface TripAskChange {
   readonly at: Date;
   readonly byUserId: string | null;
-  /** Null for a line that was added. */
+  /** Null for a line that was added. Counted in {@link unitBefore}. */
   readonly before: number | null;
+  /**
+   * The unit {@link before} counts in, which differs from {@link unit} when the change
+   * moved the line's unit. Null when `before` is, and when the server did not say or
+   * named a unit this build does not know: then read `before` in {@link unit}.
+   */
+  readonly unitBefore: LineUnit | null;
+  /** Counted in {@link unit}. */
   readonly after: number;
   readonly unit: LineUnit;
   /** Another line was merged into this one, by {@link byUserId}. */

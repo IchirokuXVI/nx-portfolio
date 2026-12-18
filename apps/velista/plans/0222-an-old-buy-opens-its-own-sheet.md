@@ -207,8 +207,10 @@ Run the tests and the lint of the touched projects, and `npx nx build velista`.
   The server leaves the changes that buys make out of `askChanges`, so after a partial buy the
   story read "Luis pidió 6 · Ana compró 2 · Ana lo subió a 5". The 4 that was left was never
   shown, and a raise to 5 after a request for 6 read as a mistake. The reader's form is "Tú lo
-  subiste de 4 a 5", and both amounts are in the unit of the change ("de 500 g a 1 kg"). The
-  owner ruled on raises only: a lowering is still "Ana lo bajó a 3", and a step from nothing or
-  from 0 is still "Luis pidió 4".
+  subiste de 4 a 5", and each amount is in its own unit ("de 500 g a 1 kg"), `before` in the
+  change's `unitBefore` (backend `0295` D7). The owner ruled on raises only: a lowering is still
+  "Ana lo bajó a 3", and a step from nothing or from 0 is still "Luis pidió 4". A change that
+  moved the unit (2 units to 500 g) cannot be compared, so it is neither a raise nor a lowering
+  and reads "Ana pidió 500 g"; a server that does not send `unitBefore` reads as one unit.
 
 D4 and D5 were taken when this plan was written. The owner can reverse each one alone.

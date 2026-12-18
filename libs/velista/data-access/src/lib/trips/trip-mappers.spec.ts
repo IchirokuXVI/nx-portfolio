@@ -229,6 +229,7 @@ describe('toTripLine (velista 0222, test 12)', () => {
           at: new Date('2026-12-08T09:00:00.000Z'),
           byUserId: 'user-luis',
           before: null,
+          unitBefore: null,
           after: 3,
           unit: 'UNIT',
           merged: false,
@@ -237,6 +238,30 @@ describe('toTripLine (velista 0222, test 12)', () => {
       ],
       askChangesTruncated: false,
     });
+  });
+
+  it('reads the unit before counts in, and null when absent, null or unknown', () => {
+    const unitBeforeOf = (raw: Record<string, unknown>) =>
+      toTripLine({
+        ...LINE_VIEW,
+        askChanges: [
+          {
+            at: '2026-12-08T09:00:00.000Z',
+            byUserId: 'user-ana',
+            before: 2,
+            after: 500,
+            unit: 'GRAM',
+            ...raw,
+          },
+        ],
+      })?.askChanges[0]?.unitBefore;
+
+    // Backend 0295 D7: 2 units raised to 500 g.
+    expect(unitBeforeOf({ unitBefore: 'UNIT' })).toBe('UNIT');
+    // A server one release older does not send it.
+    expect(unitBeforeOf({})).toBeNull();
+    expect(unitBeforeOf({ unitBefore: null })).toBeNull();
+    expect(unitBeforeOf({ unitBefore: 'PINCH' })).toBeNull();
   });
 
   it('refuses a body with no trip id, no date or no row', () => {

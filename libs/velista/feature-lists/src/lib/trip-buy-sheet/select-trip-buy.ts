@@ -325,18 +325,28 @@ function changeStep(
   // raise: the record does not say who asked for the rest, so neither does the sheet.
   // A raise names the amount it started from, because a buy in between leaves the
   // asked amount lower than the last step drew (owner, 2026-12-18).
+  // A change that moved the unit asks for the new amount: 2 units and 500 g cannot
+  // be compared, so it is neither a raise nor a lowering.
+  const unitMoved =
+    change.unitBefore !== null && change.unitBefore !== change.unit;
   const verb = change.merged
     ? 'merged'
-    : change.before === null || change.before === 0
+    : change.before === null || change.before === 0 || unitMoved
       ? 'asked'
       : change.after > change.before
         ? 'raisedFrom'
         : 'lowered';
   const key = `list.tripBuy.${verb}${actor.you ? 'You' : ''}`;
+  // `before` counts in its own unit. A server older than backend 0295 D7 does not
+  // say it, and then the change kept the unit as far as this build can tell.
   const from =
     change.before === null
       ? ''
-      : amountWords(change.before, change.unit, input.locale);
+      : amountWords(
+          change.before,
+          change.unitBefore ?? change.unit,
+          input.locale
+        );
 
   return {
     id: `change-${index}`,

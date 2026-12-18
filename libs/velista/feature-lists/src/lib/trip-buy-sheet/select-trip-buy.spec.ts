@@ -102,6 +102,7 @@ function change(overrides: Partial<TripAskChange> = {}): TripAskChange {
     at: at(8, 9),
     byUserId: 'user-luis',
     before: null,
+    unitBefore: null,
     after: 4,
     unit: 'UNIT',
     merged: false,
@@ -311,13 +312,16 @@ describe('selectTripBuySheet (velista 0222)', () => {
         );
       });
 
-      it('draws both amounts in the unit of the change', () => {
+      it('draws both amounts in the unit of the change, not the line', () => {
+        // The line counts units now, so a version that formats with the line's
+        // unit draws "de 500 a 1000".
         const grams = line({
-          unit: 'GRAM',
+          unit: 'UNIT',
           buys: [],
           askChanges: [
             change({
               unit: 'GRAM',
+              unitBefore: 'GRAM',
               byUserId: 'user-ana',
               before: 500,
               after: 1000,
@@ -341,6 +345,74 @@ describe('selectTripBuySheet (velista 0222)', () => {
             'en'
           )[0]
         ).toBe('Ana lowered it to 3');
+      });
+
+      it('draws a raise in one unit the same with unitBefore said or not', () => {
+        for (const unitBefore of [null, 'UNIT'] as const) {
+          expect(
+            words(
+              line({
+                buys: [],
+                askChanges: [
+                  change({
+                    byUserId: 'user-ana',
+                    before: 4,
+                    unitBefore,
+                    after: 5,
+                  }),
+                ],
+              })
+            )[0]
+          ).toBe('Ana lo subió de 4 a 5');
+        }
+      });
+    });
+
+    // Backend 0295 D7: a change that moved the unit counts `before` in another unit
+    // than `after`, so the two cannot be compared, and the step asks for the new one.
+    describe('a change that moved the unit asks for the new amount', () => {
+      const moved = (
+        byUserId: string | null,
+        before: number,
+        after: number,
+        unit: 'GRAM' | 'MILLILITER'
+      ) =>
+        line({
+          unit,
+          buys: [],
+          askChanges: [
+            change({ byUserId, before, unitBefore: 'UNIT', after, unit }),
+          ],
+        });
+
+      it('says "pidió" for 2 units to 500 g, in Spanish and English', () => {
+        expect(words(moved('user-ana', 2, 500, 'GRAM'))[0]).toBe(
+          'Ana pidió 500 g'
+        );
+        expect(words(moved('user-ana', 2, 500, 'GRAM'), 'en')[0]).toBe(
+          'Ana asked for 500 g'
+        );
+      });
+
+      it('says "pidió" for a number lower than before in another unit', () => {
+        expect(words(moved('user-ana', 3, 2, 'MILLILITER'))[0]).toBe(
+          'Ana pidió 2 ml'
+        );
+        expect(words(moved('user-ana', 3, 2, 'MILLILITER'), 'en')[0]).toBe(
+          'Ana asked for 2 mL'
+        );
+      });
+
+      it('names the reader "Tú" and an unknown person "Alguien"', () => {
+        expect(words(moved('user-me', 2, 500, 'GRAM'))[0]).toBe(
+          'Tú pediste 500 g'
+        );
+        expect(words(moved('user-me', 2, 500, 'GRAM'), 'en')[0]).toBe(
+          'You asked for 500 g'
+        );
+        expect(words(moved(null, 2, 500, 'GRAM'))[0]).toBe(
+          'Alguien pidió 500 g'
+        );
       });
     });
 
