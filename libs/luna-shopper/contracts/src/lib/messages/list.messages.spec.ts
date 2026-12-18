@@ -39,6 +39,7 @@ describe('list contracts', () => {
     expect(LIST_PATTERNS.getAccess).toBe('list.getAccess');
     expect(LINE_PATTERNS.add).toBe('line.add');
     expect(LINE_PATTERNS.addMany).toBe('line.addMany');
+    expect(LINE_PATTERNS.merge).toBe('line.merge');
     expect(LINE_PATTERNS.addQuantity).toBe('line.addQuantity');
     expect(LINE_PATTERNS.settle).toBe('line.settle');
     expect(LINE_PATTERNS.settlements).toBe('line.settlements');

@@ -59,6 +59,7 @@ import {
   type TripKind,
   type TripPage,
   type TripRowPage,
+  type MergeLinesRequest,
   type UpdateLineResult,
 } from '@portfolio/luna-shopper/contracts';
 import {
@@ -93,6 +94,7 @@ import {
   SetApprovalDto,
   SetListAccessDto,
   SettleLineDto,
+  MergeLinesDto,
   UpdateLineDto,
   UpdateListDto,
 } from './list.dto';
@@ -603,9 +605,43 @@ export class LinesController {
       preferredSupermarketId: dto.preferredSupermarketId,
       named: dto.named,
       confirmMerge: dto.confirmMerge,
+      // Keep both lines on a taken name (backend plan 0293). Core reads only
+      // `true`.
+      allowSameName: dto.allowSameName,
       // Optional (plan 0276): a raise of the quantity answers what it took in.
       reportExtra: dto.reportExtra,
     });
+  }
+
+  /**
+   * Merge two lines of one list by their ids (backend plan 0293, target 5).
+   *
+   * The answer is the body of a confirmed rename: the line that remains, whose
+   * `id` can be either of the two, and `absorbedLineId` for the line that went
+   * away. The events are the ones of a confirmed rename: `line.deleted` for the
+   * absorbed line, then `line.updated` for the survivor. The names are not
+   * compared, because a person chose the two lines.
+   */
+  @Post(':id/merge')
+  @ApiContractResponse(LINE_PATTERNS.merge, {
+    status: HttpStatus.CREATED,
+  })
+  @ApiProblemResponses({
+    body: true,
+    lineMerge: 'byId',
+    lineUnitDiffers: true,
+  })
+  merge(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string,
+    @Body() dto: MergeLinesDto
+  ): Promise<UpdateLineResult> {
+    const req: MergeLinesRequest = {
+      userId: user.userId,
+      lineId: id,
+      otherLineId: dto.otherLineId,
+    };
+    return this.nats.send<UpdateLineResult>(LINE_PATTERNS.merge, req);
   }
 
   /**

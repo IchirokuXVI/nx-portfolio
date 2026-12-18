@@ -599,8 +599,59 @@ export class UpdateLineDto {
   @IsBoolean()
   confirmMerge?: boolean;
 
+  @ApiPropertyOptional({
+    description:
+      'Keep both lines on a rename onto a name another line of the list holds (backend plan 0293). Only a JSON true counts. With it, such a rename is written as a rename onto a free name: the same approval rule, the same change row and the same line.updated event, and the answer carries no absorbedLineId. Without it, such a rename answers 409 line_merge_required as before. True beside confirmMerge true answers 400 under allowSameName. To merge two lines later, POST /v1/lines/{id}/merge.',
+  })
+  // As `named`: only a JSON true or false passes.
+  @Transform(
+    ({ obj }: { obj: Record<string, unknown> }) => obj?.['allowSameName']
+  )
+  @IsOptional()
+  @IsBoolean()
+  @NotBesideConfirmMerge()
+  allowSameName?: boolean;
+
   @ReportExtra()
   reportExtra?: boolean;
+}
+
+/**
+ * `allowSameName: true` and `confirmMerge: true` are opposite answers to one
+ * question (backend plan 0293, target 2), so a body that sends both is
+ * refused. Core refuses it too, for a caller that is not this route.
+ */
+export function NotBesideConfirmMerge(): PropertyDecorator {
+  return (target, propertyName) => {
+    registerDecorator({
+      name: 'notBesideConfirmMerge',
+      target: target.constructor,
+      propertyName: propertyName as string,
+      validator: {
+        validate(value: unknown, args: ValidationArguments): boolean {
+          const body = args.object as { confirmMerge?: unknown };
+          return value !== true || body.confirmMerge !== true;
+        },
+        defaultMessage(args: ValidationArguments): string {
+          return `${args.property} cannot be sent beside confirmMerge true`;
+        },
+      },
+    });
+  };
+}
+
+/**
+ * Merge two lines of one list by their ids (backend plan 0293, target 5).
+ * The path names one line and the body the other.
+ */
+export class MergeLinesDto {
+  @ApiProperty({
+    format: 'uuid',
+    description:
+      'The other line, on the same list as the line of the path and not the same line. The earlier of the two lines survives with the summed amount and both lines’ products, comments, settlements and trip rows. It keeps its own name, except when it is not named and the other line is: then it takes the name a person typed. The names are not compared.',
+  })
+  @IsUUID()
+  otherLineId!: string;
 }
 
 export class SetApprovalDto {

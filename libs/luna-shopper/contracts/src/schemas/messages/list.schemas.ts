@@ -67,6 +67,7 @@ export const LIST_SCHEMA_IDS = {
   addLineQuantityRequest: schemaId('msg/line.addQuantity/request'),
   countLineExtraRequest: schemaId('msg/line.countExtra/request'),
   updateLineRequest: schemaId('msg/line.update/request'),
+  mergeLinesRequest: schemaId('msg/line.merge/request'),
   setApprovalRequest: schemaId('msg/line.setApproval/request'),
   settleLineRequest: schemaId('msg/line.settle/request'),
   settlePickRequest: schemaId('msg/line.settlePick/request'),
@@ -774,11 +775,24 @@ const updateLineRequest = object(
     // Merge onto the line that already holds the new name (plan 0112, section
     // 2). Anything but `true` refuses such a rename and writes nothing.
     confirmMerge: boolean(),
+    // Keep both lines on a rename onto a taken name (backend plan 0293).
+    // Only `true` counts, and beside `confirmMerge: true` it is refused.
+    allowSameName: boolean(),
     // Ask for the report of what a raise of the quantity took into the ask
     // (plan 0276).
     reportExtra: boolean(),
   },
   ['userId', 'lineId']
+);
+// Merge two lines of one list by their ids (backend plan 0293, target 5).
+const mergeLinesRequest = object(
+  LIST_SCHEMA_IDS.mergeLinesRequest,
+  {
+    userId: nonEmptyString(),
+    lineId: nonEmptyString(),
+    otherLineId: nonEmptyString(),
+  },
+  ['userId', 'lineId', 'otherLineId']
 );
 const setApprovalRequest = object(
   LIST_SCHEMA_IDS.setApprovalRequest,
@@ -1206,6 +1220,7 @@ export const listSchemas: JsonSchema[] = [
   addLineQuantityRequest,
   countLineExtraRequest,
   updateLineRequest,
+  mergeLinesRequest,
   setApprovalRequest,
   settleLineRequest,
   settlePickRequest,
@@ -1298,6 +1313,10 @@ export const listMessageContracts: Record<
   },
   [LINE_PATTERNS.update]: {
     request: LIST_SCHEMA_IDS.updateLineRequest,
+    response: LIST_SCHEMA_IDS.updateLineResult,
+  },
+  [LINE_PATTERNS.merge]: {
+    request: LIST_SCHEMA_IDS.mergeLinesRequest,
     response: LIST_SCHEMA_IDS.updateLineResult,
   },
   [LINE_PATTERNS.addQuantity]: {
