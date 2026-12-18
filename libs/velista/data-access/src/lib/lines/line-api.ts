@@ -95,8 +95,13 @@ export class LineApi implements LineServiceI {
       // Validated to [1, 100], and out of range is a 400 rather than a clamp.
       params = params.set('limit', clampLimit(options.limit));
     }
-    // The list order since backend `0296`: newest join first (velista `0223`).
-    params = params.set('order', options?.order ?? 'joined');
+    // No order unless one is asked for. The server's default is newest join first since
+    // backend `0296` (velista `0223`). A gateway older than `0296` answers 400 to
+    // `joined` but reads a request with no order in position order, so a rollback or a
+    // bundle ahead of its server draws the list instead of failing it.
+    if (options?.order !== undefined) {
+      params = params.set('order', options.order);
+    }
 
     const body = await firstValueFrom(
       this._http.get<unknown>(`${this._list(listId)}/lines`, {

@@ -534,7 +534,6 @@ export class LineStore {
     try {
       const page = await this._lines.listLines(listId, {
         limit: LINES_PAGE_SIZE,
-        order: 'joined',
       });
 
       // Taken before the first page replaces the array. That replacement drops every
@@ -568,7 +567,6 @@ export class LineStore {
     try {
       const page = await this._lines.listLines(listId, {
         limit: LINES_PAGE_SIZE,
-        order: 'joined',
       });
 
       const local = this._localLines(listId);
@@ -1752,7 +1750,6 @@ export class LineStore {
         const page = await this._lines.listLines(listId, {
           cursor,
           limit: LINES_PAGE_SIZE,
-          order: 'joined',
         });
 
         // A line this store already holds past the first page is not appended again:

@@ -229,6 +229,20 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
     return req;
   }
 
+  it('sends no order unless asked, so a gateway older than backend 0296 still answers (velista 0223)', async () => {
+    const plain = api.listLines('list-1', { limit: 100 });
+    const first = next();
+    expect(first.request.params.has('order')).toBe(false);
+    first.flush({ items: [LINE], nextCursor: null });
+    await plain;
+
+    const named = api.listLines('list-1', { order: 'position' });
+    const second = next();
+    expect(second.request.params.get('order')).toBe('position');
+    second.flush({ items: [LINE], nextCursor: null });
+    await named;
+  });
+
   it('sends the unit of a product added by weight, and none for typed text', async () => {
     const weighed = api.addLineResult(
       'list-1',
