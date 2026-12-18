@@ -50533,6 +50533,9 @@
           },
           "merged": {
             "type": "boolean"
+          },
+          "absorbed": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -50541,7 +50544,8 @@
           "before",
           "after",
           "unit",
-          "merged"
+          "merged",
+          "absorbed"
         ],
         "additionalProperties": false
       },

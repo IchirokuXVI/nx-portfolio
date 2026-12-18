@@ -405,7 +405,9 @@ export class ListsController {
    * Everything one trip did to one zone line of this list (plan 0295): the
    * head of the trip, the row as the rows read gives it, each standing buy
    * with its price, product and shop, and the changes that led to the amount
-   * asked for.
+   * asked for. A change carries `merged` for another line folded into this
+   * one, and `absorbed` for a change made on that other line before the
+   * merge, whose amounts are that line's own and not this one's.
    *
    * `READ` on the list, and the gate is core's. Not found for a trip, a line or
    * a pair that the rows read would not show. Not paged: at most 50 buys,

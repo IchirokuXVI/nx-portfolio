@@ -192,6 +192,9 @@ interface PendingChange {
  *
  * - **A merge** is a change of this line: its amount before is what the line
  *   held without the absorbed one, `after - absorbed`, and `merged` says so.
+ * - **A change of the absorbed line**, made on it before the merge, carries
+ *   that line's own amounts, and `absorbed` says so, so a client never reads
+ *   it as a change of this line.
  * - **A run by one person** on one line, each change within
  *   {@link ASK_CHANGE_FOLD_MS} of the run's first, is one change from the first
  *   `before` to the last `after`. A stepper writes one row for each run of
@@ -261,6 +264,7 @@ function pendingOf(row: TripLineChangeRow): PendingChange | null {
         after,
         unit,
         merged: true,
+        absorbed: false,
       },
       firstAt: at.getTime(),
       unitBefore: unit,
@@ -279,6 +283,7 @@ function pendingOf(row: TripLineChangeRow): PendingChange | null {
       after,
       unit,
       merged: false,
+      absorbed: row.absorbed === true,
     },
     firstAt: at.getTime(),
     unitBefore,

@@ -2059,6 +2059,12 @@ export interface TripAskChangeView {
    * this line's amount around the merge, and {@link byUserId} merged them.
    */
   merged: boolean;
+  /**
+   * True when the change was made on a line that this one later absorbed,
+   * before the merge: `before` and `after` are that line's own amount, not
+   * this one's. False for this line's own changes and for the merge itself.
+   */
+  absorbed: boolean;
 }
 
 /**

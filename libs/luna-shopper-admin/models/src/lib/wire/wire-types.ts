@@ -6022,6 +6022,7 @@ export type ListTripAskChangeView = {
   after: number;
   unit: EnumsLineUnit;
   merged: boolean;
+  absorbed: boolean;
 };
 
 /**

@@ -12,7 +12,11 @@ import {
   type LineUnit,
   type TripLineView,
 } from '@portfolio/luna-shopper/contracts';
-import { NotFoundException } from '@portfolio/luna-shopper/platform';
+import {
+  ERROR_CODES,
+  ForbiddenException,
+  NotFoundException,
+} from '@portfolio/luna-shopper/platform';
 import {
   describeIntegration,
   requiredEnv,
@@ -168,6 +172,11 @@ describeIntegration('one old buy of a line, read whole (real Postgres)', () => {
     priceCents?: number;
     shopId?: string;
     estimated?: boolean;
+    /**
+     * The settlement's `createdAt`, the start of its transaction, which the
+     * change the buy wrote shares. Left out, the database writes now.
+     */
+    writtenAt?: Date;
   }
 
   async function bought(
@@ -217,6 +226,9 @@ describeIntegration('one old buy of a line, read whole (real Postgres)', () => {
         replacesSettlementId: options.replaces ?? null,
       })
     );
+    if (options.writtenAt) {
+      await repo.update({ id: saved.id }, { createdAt: options.writtenAt });
+    }
     return saved.id;
   }
 
@@ -297,7 +309,18 @@ describeIntegration('one old buy of a line, read whole (real Postgres)', () => {
       before: change.before,
       after: change.after,
       ...(change.merged ? { merged: true } : {}),
+      ...(change.absorbed ? { absorbed: true } : {}),
     }));
+  }
+
+  /** A not found with its code, never any error (a SQL error included). */
+  async function expectNotFound(read: Promise<unknown>): Promise<void> {
+    const error = await read.then(
+      () => null,
+      (thrown: unknown) => thrown
+    );
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect(error).toMatchObject({ code: ERROR_CODES.NOT_FOUND });
   }
 
   beforeAll(async () => {
@@ -663,6 +686,29 @@ describeIntegration('one old buy of a line, read whole (real Postgres)', () => {
 
       expect(row).toMatchObject({ asked: null, left: null, bought: 3 });
     });
+
+    it('keeps the ask when the line absorbed another one before the session (5)', async () => {
+      const flat = await list('Merged first');
+      const milk = await line(flat, 'Milk', 3);
+      const other = await line(flat, 'Old milk');
+      await changed(flat, milk, at(6, 0), null, 2, { by: ids.ana });
+      await changed(flat, other, at(6, 10), 1, 3, {
+        kind: LineChangeKind.MERGED,
+        mergedInto: milk,
+      });
+      const when = at(6, 60);
+      const trip = await bought(flat, milk, when, { quantity: 3 });
+      await changed(flat, milk, when, 3, 0, { kind: LineChangeKind.BOUGHT });
+
+      const row = await rowOf(flat, TripKind.SESSION, trip, milk);
+
+      expect(row).toMatchObject({
+        asked: 3,
+        left: 0,
+        bought: 3,
+        outcome: TripRowOutcome.BOUGHT,
+      });
+    });
   });
 
   describe('who asked (targets 7 to 12)', () => {
@@ -725,6 +771,120 @@ describeIntegration('one old buy of a line, read whole (real Postgres)', () => {
       expect(amounts(view)).toEqual([{ by: ids.ana, before: 0, after: 3 }]);
     });
 
+    it('never starts at the 0 the first buy wrote, 3 s before it settled (8)', async () => {
+      // Two people settle one line: the first buy's transaction starts, waits
+      // on the line's lock, and settles 3 s later. Its change and its
+      // settlement share the transaction's start.
+      const flat = await list('Lock wait');
+      const milk = await line(flat, 'Milk');
+      await changed(flat, milk, at(21, 0), null, 2, { by: ids.ana });
+      const settled = at(21, 60);
+      const started = new Date(settled.getTime() - 3000);
+      const trip = await bought(flat, milk, settled, {
+        quantity: 2,
+        writtenAt: started,
+      });
+      await changed(flat, milk, started, 2, 0, {
+        kind: LineChangeKind.BOUGHT,
+      });
+
+      const view = await read(flat, TripKind.SESSION, trip, milk);
+
+      expect(amounts(view)).toEqual([{ by: ids.ana, before: null, after: 2 }]);
+    });
+
+    it('starts at a 0 under a second before the buy, whose own change lands a few ms after it (8)', async () => {
+      // Luis's basket takes the line to 0, Ana raises it to 3 at once, and
+      // the session buys it 800 ms after Luis. The session's own change lands
+      // 5 ms after its settledAt, as two clocks can write it.
+      const flat = await list('Back to back');
+      const milk = await line(flat, 'Milk');
+      await changed(flat, milk, at(22, 0), null, 2, { by: ids.ana });
+      const settled = at(22, 60);
+      const luisAt = new Date(settled.getTime() - 800);
+      const basket = await finishedBasket(flat, milk, 2, at(22, 30));
+      const luis = await participant(basket, ids.luis);
+      await bought(flat, milk, luisAt, {
+        basketId: basket,
+        participantId: luis,
+        quantity: 2,
+        writtenAt: luisAt,
+      });
+      await changed(flat, milk, luisAt, 2, 0, {
+        kind: LineChangeKind.BOUGHT,
+        by: ids.luis,
+      });
+      await changed(flat, milk, new Date(settled.getTime() - 400), 0, 3, {
+        by: ids.ana,
+      });
+      const ownAt = new Date(settled.getTime() + 5);
+      const trip = await bought(flat, milk, settled, {
+        quantity: 3,
+        writtenAt: ownAt,
+      });
+      await changed(flat, milk, ownAt, 3, 0, { kind: LineChangeKind.BOUGHT });
+
+      const view = await read(flat, TripKind.SESSION, trip, milk);
+
+      expect(amounts(view)).toEqual([{ by: ids.ana, before: 0, after: 3 }]);
+    });
+
+    it('ends a basket with no buy when its finish froze the row (8)', async () => {
+      const flat = await list('Frozen');
+      const milk = await line(flat, 'Milk', 5);
+      await changed(flat, milk, at(20, 10), null, 2, { by: ids.ana });
+      const basket = await finishedBasket(flat, milk, 2, at(20, 0));
+      await dataSource
+        .getRepository(BasketTripRow)
+        .update({ basketId: basket, lineId: milk }, { createdAt: at(20, 60) });
+      // After the freeze, and before the basket's `updatedAt` (now).
+      await changed(flat, milk, at(20, 90), 2, 5, { by: ids.luis });
+
+      const view = await read(flat, TripKind.BASKET, basket, milk);
+
+      expect(view.buys).toEqual([]);
+      expect(amounts(view)).toEqual([{ by: ids.ana, before: null, after: 2 }]);
+    });
+
+    it('ends a live basket with no buy now (8)', async () => {
+      const flat = await list('Live');
+      const milk = await line(flat, 'Milk', 3);
+      const now = Date.now();
+      await changed(flat, milk, new Date(now - 60 * 60 * 1000), null, 2, {
+        by: ids.ana,
+      });
+      await changed(flat, milk, new Date(now - 60 * 1000), 2, 3, {
+        by: ids.luis,
+      });
+      // Not yet: a change the clock has not reached is past the window.
+      await changed(flat, milk, new Date(now + 60 * 60 * 1000), 3, 7, {
+        by: ids.ana,
+      });
+      const baskets = dataSource.getRepository(Basket);
+      const basket = await baskets.save(
+        baskets.create({
+          ownerUserId: ids.shopper,
+          name: 'Today',
+          status: BasketStatus.OPEN,
+          generatedAt: new Date(now - 2 * 60 * 60 * 1000),
+          kind: BasketKind.GENERATED,
+          idempotencyKey: null,
+        })
+      );
+      await dataSource
+        .getRepository(BasketSource)
+        .save({ basketId: basket.id, zoneId: ids.zone, listId: flat });
+
+      const view = await read(flat, TripKind.BASKET, basket.id, milk);
+
+      expect(view.live).toBe(true);
+      expect(view.buys).toEqual([]);
+      expect(amounts(view)).toEqual([
+        { by: ids.ana, before: null, after: 2 },
+        { by: ids.luis, before: 2, after: 3 },
+      ]);
+    });
+
     it('answers a merge and the absorbed line’s own changes (9)', async () => {
       const flat = await list('Merge');
       const milk = await line(flat, 'Milk');
@@ -742,8 +902,41 @@ describeIntegration('one old buy of a line, read whole (real Postgres)', () => {
 
       expect(amounts(view)).toEqual([
         { by: ids.ana, before: null, after: 2 },
-        { by: ids.luis, before: null, after: 1 },
+        { by: ids.luis, before: null, after: 1, absorbed: true },
         { by: ids.shopper, before: 2, after: 3, merged: true },
+      ]);
+    });
+
+    it('tells a change of the absorbed line from one of this line (9)', async () => {
+      // Ana sets the survivor to 4, Luis raises the other line from 1 to 2,
+      // Ana merges. "Luis raised it to 2" is about the other line, and only
+      // `absorbed` says so.
+      const flat = await list('Absorbed');
+      const milk = await line(flat, 'Milk');
+      const old = await line(flat, 'Old milk');
+      await changed(flat, old, at(12, 0), null, 1, { by: ids.shopper });
+      await changed(flat, milk, at(12, 5), null, 4, { by: ids.ana });
+      await changed(flat, old, at(12, 10), 1, 2, { by: ids.luis });
+      await changed(flat, old, at(12, 20), 2, 6, {
+        kind: LineChangeKind.MERGED,
+        mergedInto: milk,
+        by: ids.ana,
+      });
+      const trip = await bought(flat, milk, at(12, 60), { quantity: 6 });
+
+      const view = await read(flat, TripKind.SESSION, trip, milk);
+
+      expect(amounts(view)).toEqual([
+        { by: ids.shopper, before: null, after: 1, absorbed: true },
+        { by: ids.ana, before: null, after: 4 },
+        { by: ids.luis, before: 1, after: 2, absorbed: true },
+        { by: ids.ana, before: 4, after: 6, merged: true },
+      ]);
+      expect(view.askChanges.map((change) => change.absorbed)).toEqual([
+        true,
+        false,
+        true,
+        false,
       ]);
     });
 
@@ -843,17 +1036,67 @@ describeIntegration('one old buy of a line, read whole (real Postgres)', () => {
       const milk = await line(flat, 'Milk');
       const trip = await bought(flat, milk, at(17, 0));
 
-      await expect(
-        read(flat, TripKind.SESSION, trip, milk, ids.stranger)
-      ).rejects.toThrow();
-      await expect(
-        trips.rows({
-          userId: ids.stranger,
-          listId: flat,
-          kind: TripKind.SESSION,
-          tripId: trip,
-        })
-      ).rejects.toThrow();
+      // Somebody with no membership is told the zone is not there, by both.
+      for (const refused of [
+        () => read(flat, TripKind.SESSION, trip, milk, ids.stranger),
+        () =>
+          trips.rows({
+            userId: ids.stranger,
+            listId: flat,
+            kind: TripKind.SESSION,
+            tripId: trip,
+          }),
+      ]) {
+        const error = await refused().then(
+          () => null,
+          (thrown: unknown) => thrown
+        );
+        expect(error).toBeInstanceOf(NotFoundException);
+        expect(error).toMatchObject({
+          code: ERROR_CODES.NOT_FOUND,
+          message: 'Zone not found',
+        });
+      }
+    });
+
+    it('refuses a member who left the zone, as the rows read does', async () => {
+      const flat = await list('Left');
+      const milk = await line(flat, 'Milk');
+      const trip = await bought(flat, milk, at(17, 0));
+
+      for (const refused of [
+        () => read(flat, TripKind.SESSION, trip, milk, ids.leaver),
+        () =>
+          trips.rows({
+            userId: ids.leaver,
+            listId: flat,
+            kind: TripKind.SESSION,
+            tripId: trip,
+          }),
+      ]) {
+        const error = await refused().then(
+          () => null,
+          (thrown: unknown) => thrown
+        );
+        expect(error).toBeInstanceOf(ForbiddenException);
+        expect(error).toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+      }
+    });
+
+    it('answers not found for a trip of another list, with either line', async () => {
+      const flat = await list('Mine');
+      const elsewhere = await list('Theirs');
+      const milk = await line(flat, 'Milk');
+      const theirs = await line(elsewhere, 'Milk');
+      await bought(flat, milk, at(19, 0));
+      const theirSession = await bought(elsewhere, theirs, at(19, 0));
+      const theirBasket = await finishedBasket(elsewhere, theirs, 2);
+      await bought(elsewhere, theirs, at(19, 10), { basketId: theirBasket });
+
+      await expectNotFound(read(flat, TripKind.SESSION, theirSession, milk));
+      await expectNotFound(read(flat, TripKind.SESSION, theirSession, theirs));
+      await expectNotFound(read(flat, TripKind.BASKET, theirBasket, milk));
+      await expectNotFound(read(flat, TripKind.BASKET, theirBasket, theirs));
     });
 
     it('answers not found for a line of another list, and a pair the rows do not show', async () => {

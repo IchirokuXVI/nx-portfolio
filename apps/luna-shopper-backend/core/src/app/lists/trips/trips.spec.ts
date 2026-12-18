@@ -208,6 +208,7 @@ describe('the changes that led to an amount (plan 0295, targets 9 to 12)', () =>
     lineId: LINE,
     kind: before === null ? 'ADDED' : 'QUANTITY_CHANGED',
     merged: false,
+    absorbed: false,
     quantityBefore: before,
     quantityAfter: after,
     unitBefore: before === null ? null : 'UNIT',
@@ -271,7 +272,30 @@ describe('the changes that led to an amount (plan 0295, targets 9 to 12)', () =>
       [change(0, 1, 3, 'ana', { kind: 'MERGED', merged: true })],
       20
     ).changes;
-    expect(merge).toMatchObject({ before: 2, after: 3, merged: true });
+    expect(merge).toMatchObject({
+      before: 2,
+      after: 3,
+      merged: true,
+      absorbed: false,
+    });
+  });
+
+  it('marks a change of the absorbed line, and never folds it with this one', () => {
+    const served = foldAskChanges(
+      [
+        change(0, null, 4, 'ana'),
+        change(30, 1, 2, 'ana', { lineId: 'absorbed', absorbed: true }),
+        change(60, 4, 6, 'luis', { kind: 'MERGED', merged: true }),
+      ],
+      20
+    ).changes;
+    expect(
+      served.map((c) => [c.before, c.after, c.merged, c.absorbed])
+    ).toEqual([
+      [null, 4, false, false],
+      [1, 2, false, true],
+      [4, 6, true, false],
+    ]);
   });
 
   it('keeps the newest and says when it left some out', () => {

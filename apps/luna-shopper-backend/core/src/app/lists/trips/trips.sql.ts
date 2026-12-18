@@ -618,6 +618,25 @@ export const LOOSE_TRIP_BUYS_SQL = `
 `;
 
 /**
+ * Whether a change `z` was written by a buy of its line that settled at or
+ * after `$3`, the trip's first buy: the trip's own buys, and any buy the line's
+ * lock let through after them.
+ *
+ * A buy writes its settlement and its change in one transaction, and both take
+ * their `createdAt` from the database's `now()`, the start of that
+ * transaction. The schema has no column from a change to its settlement, so
+ * that shared moment on the same line is the key. It is exact on every clock:
+ * it does not compare a database time with core's `settledAt`.
+ */
+const WRITTEN_BY_A_LATER_BUY = `EXISTS (
+        SELECT 1
+        FROM "line_settlements" bs
+        WHERE bs."lineId" = z."lineId"
+          AND bs."createdAt" = z."createdAt"
+          AND bs."settledAt" >= $3::timestamptz
+      )`;
+
+/**
  * The changes that led to the amount a trip found on a line (plan 0295,
  * targets 7 to 10), oldest first. `$1` is the list, `$2` the line, `$3` the
  * moment of the trip's first buy of the line (or `$4` when there is none), `$4`
@@ -629,10 +648,14 @@ export const LOOSE_TRIP_BUYS_SQL = `
  * It ends at `$4`. It starts after the newest change before `$3` that left
  * the line at 0, of any kind, a buy included, or at the line's first change
  * when there is none: an amount that one trip left over is still the request
- * of the person who made it. The 0 has to be **a second before** the first
- * buy, for the reason {@link SESSION_ASK_JOINS} gives: otherwise the change
- * the first buy wrote, which may land a few milliseconds early, would be the 0
- * and leave nothing.
+ * of the person who made it.
+ *
+ * **The 0 is never one this trip's buys wrote**, nor one of a later buy
+ * ({@link WRITTEN_BY_A_LATER_BUY}). The two moments come from two clocks:
+ * a change's `createdAt` is the start of its transaction, and a buy's
+ * `settledAt` is set later, after the line's lock. A first buy that takes
+ * the line to 0 while it waits on that lock writes its 0 well before its
+ * `settledAt`, and that 0 would otherwise start the window and leave it empty.
  *
  * ## A line that absorbed another
  *
@@ -656,7 +679,8 @@ export const TRIP_LINE_CHANGES_SQL = `
     FROM "list_line_changes" z
     WHERE z."lineId" = $2::uuid
       AND z."quantityAfter" = 0
-      AND z."createdAt" < $3::timestamptz - interval '1 second'
+      AND z."createdAt" < $3::timestamptz
+      AND NOT ${WRITTEN_BY_A_LATER_BUY}
   ),
   "merges" AS (
     SELECT m.*
@@ -667,26 +691,24 @@ export const TRIP_LINE_CHANGES_SQL = `
       AND m."createdAt" <= $4::timestamptz
   ),
   "picked" AS (
-    SELECT c.*, false AS "merged"
+    SELECT c.*, false AS "merged", false AS "absorbed"
     FROM "list_line_changes" c, "since" w
     WHERE c."lineId" = $2::uuid
       AND c."createdAt" > w."at"
       AND c."createdAt" <= $4::timestamptz
     UNION ALL
-    SELECT m.*, true AS "merged"
+    SELECT m.*, true AS "merged", false AS "absorbed"
     FROM "merges" m
     UNION ALL
-    SELECT a.*, false AS "merged"
+    SELECT a.*, false AS "merged", true AS "absorbed"
     FROM "merges" m
     CROSS JOIN LATERAL (
       SELECT COALESCE(MAX(z."createdAt"), '-infinity'::timestamptz) AS "at"
       FROM "list_line_changes" z
       WHERE z."lineId" = m."lineId"
         AND z."quantityAfter" = 0
-        AND z."createdAt" < LEAST(
-          m."createdAt",
-          $3::timestamptz - interval '1 second'
-        )
+        AND z."createdAt" < LEAST(m."createdAt", $3::timestamptz)
+        AND NOT ${WRITTEN_BY_A_LATER_BUY}
     ) aw
     JOIN "list_line_changes" a
       ON a."lineId" = m."lineId"
@@ -698,6 +720,7 @@ export const TRIP_LINE_CHANGES_SQL = `
          c."lineId" AS "lineId",
          c."kind" AS "kind",
          c."merged" AS "merged",
+         c."absorbed" AS "absorbed",
          c."quantityBefore" AS "quantityBefore",
          c."quantityAfter" AS "quantityAfter",
          c."unitBefore"::text AS "unitBefore",
@@ -830,6 +853,8 @@ export interface TripLineChangeRow {
   lineId: string;
   kind: string;
   merged: boolean;
+  /** A change made on a line this one absorbed, before the merge. */
+  absorbed: boolean;
   quantityBefore: number | null;
   quantityAfter: number | null;
   unitBefore: string | null;

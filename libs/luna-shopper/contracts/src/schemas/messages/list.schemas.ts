@@ -1088,7 +1088,8 @@ const tripBuyView = object(
 );
 
 // One change that led to the amount asked for. `before` is null for a line
-// that was added; `merged` marks another line folded into this one.
+// that was added; `merged` marks another line folded into this one, and
+// `absorbed` a change made on that other line before the merge.
 const tripAskChangeView = object(
   LIST_SCHEMA_IDS.tripAskChangeView,
   {
@@ -1098,8 +1099,9 @@ const tripAskChangeView = object(
     after: integer({ minimum: 0 }),
     unit: ref(ENUM_IDS.lineUnit),
     merged: boolean(),
+    absorbed: boolean(),
   },
-  ['at', 'byUserId', 'before', 'after', 'unit', 'merged']
+  ['at', 'byUserId', 'before', 'after', 'unit', 'merged', 'absorbed']
 );
 
 const tripLineView = object(
