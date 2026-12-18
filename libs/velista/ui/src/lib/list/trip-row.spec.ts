@@ -1,10 +1,39 @@
+import { signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
-import { RokuTranslatorTestingModule } from '@portfolio/localization/rokutranslator-angular';
+import {
+  RokuTranslatorService,
+  RokuTranslatorTestingModule,
+} from '@portfolio/localization/rokutranslator-angular';
 import type { TripRowVm } from '@portfolio/velista/models';
 import { provideVelistaTesting } from '@portfolio/velista/platform';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import en from '../../../assets/i18n/en.json';
+import es from '../../../assets/i18n/es.json';
 import { TripRow } from './trip-row';
+
+const FILES: Record<'en' | 'es', unknown> = { en, es };
+
+/** The shipped string, with its `{{values}}` filled, as i18next fills them. */
+function translate(
+  lang: 'en' | 'es',
+  key: string,
+  values: Record<string, unknown> = {}
+): string {
+  const found = key
+    .split('.')
+    .reduce<unknown>(
+      (node, part) =>
+        typeof node === 'object' && node !== null
+          ? (node as Record<string, unknown>)[part]
+          : undefined,
+      FILES[lang]
+    );
+  if (typeof found !== 'string') {
+    throw new Error(`${lang} has no string at ${key}`);
+  }
+  return found.replace(/\{\{(\w+)\}\}/g, (_all, name: string) =>
+    String(values[name])
+  );
+}
 
 function row(overrides: Partial<TripRowVm> = {}): TripRowVm {
   return {
@@ -21,11 +50,35 @@ function row(overrides: Partial<TripRowVm> = {}): TripRowVm {
   };
 }
 
-async function render(vm: TripRowVm): Promise<ComponentFixture<TripRow>> {
+/**
+ * The row, drawn with the testing translator (keys), or with `lang`, the shipped
+ * words of that language filled with the arguments the template really passes.
+ */
+async function render(
+  vm: TripRowVm,
+  lang?: 'en' | 'es'
+): Promise<ComponentFixture<TripRow>> {
   TestBed.resetTestingModule();
   await TestBed.configureTestingModule({
     imports: [TripRow, RokuTranslatorTestingModule.forTesting()],
-    providers: [provideVelistaTesting()],
+    providers: [
+      provideVelistaTesting(),
+      lang === undefined
+        ? []
+        : {
+            provide: RokuTranslatorService,
+            useValue: {
+              locale: signal(lang),
+              loaded: signal(true),
+              t: (
+                key: string,
+                _ns?: string,
+                _locale?: string,
+                values?: Record<string, unknown>
+              ) => translate(lang, key, values),
+            },
+          },
+    ],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(TripRow);
@@ -51,26 +104,9 @@ function drawn(fixture: ComponentFixture<TripRow>): string {
     .replace(/\s+/g, ' ');
 }
 
-/**
- * The numbers of the accessible name in the shipped words. The testing translator
- * answers keys, so the spec fills the shipped sentence with the row's own arguments.
- */
-function spoken(
-  fixture: ComponentFixture<TripRow>,
-  locale: 'en' | 'es'
-): string {
-  const copy = JSON.parse(
-    readFileSync(join(__dirname, `../../../assets/i18n/${locale}.json`), 'utf8')
-  ) as { list: { trips: { row: Record<string, string> } } };
-  const args = (
-    fixture.componentInstance as unknown as {
-      numbersArgs: () => Record<string, string>;
-    }
-  ).numbersArgs();
-  return copy.list.trips.row['amounts'].replace(
-    /\{\{(\w+)\}\}/g,
-    (_, name: string) => args[name]
-  );
+/** The accessible name of the row, as a screen reader says it. */
+function spoken(fixture: ComponentFixture<TripRow>): string {
+  return button(fixture).getAttribute('aria-label') ?? '';
 }
 
 describe('TripRow (velista 0088)', () => {
@@ -238,10 +274,13 @@ describe('TripRow (velista 0088)', () => {
       ).toBe(asked);
       expect(drawn(fixture)).toBe(pair);
 
-      const label = button(fixture).getAttribute('aria-label') ?? '';
-      expect(label).toContain('list.trips.row.amounts');
-      expect(spoken(fixture, 'en')).toBe(en);
-      expect(spoken(fixture, 'es')).toBe(es);
+      // The name ends with the numbers, filled with what the template passes.
+      expect(spoken(await render(row(overrides), 'en'))).toMatch(
+        new RegExp(`^Bananas, .+, ${en}$`)
+      );
+      expect(spoken(await render(row(overrides), 'es'))).toMatch(
+        new RegExp(`^Bananas, .+, ${es}$`)
+      );
     });
 
     it('hides the pair, and so its slash, from a screen reader', async () => {
@@ -254,23 +293,21 @@ describe('TripRow (velista 0088)', () => {
     });
 
     // velista 0220, verification 2: what the trip left is neither drawn nor said.
-    it.each<[Partial<TripRowVm>]>([
-      [{ bought: 3, asked: 6, left: 3 }],
-      [{ bought: 0, asked: 2, left: 2 }],
-      [{ unit: 'GRAM', bought: 250, asked: 1000, left: 750 }],
-      [{ mark: 'bought', bought: 2, asked: null, left: null }],
+    // Each `left` equals neither `bought` nor `asked`, so it cannot hide in them.
+    it.each<[Partial<TripRowVm>, string]>([
+      [{ bought: 3, asked: 7, left: 4 }, '4'],
+      [{ bought: 1, asked: 9, left: 8 }, '8'],
+      [{ unit: 'GRAM', bought: 250, asked: 1000, left: 750 }, '750'],
+      [{ mark: 'bought', bought: 2, asked: null, left: 5 }, '5'],
     ])(
       'draws and says nothing of what the trip left: %o',
-      async (overrides) => {
-        const fixture = await render(row(overrides));
-        const label = button(fixture).getAttribute('aria-label') ?? '';
+      async (overrides, left) => {
+        for (const lang of ['en', 'es'] as const) {
+          const fixture = await render(row(overrides), lang);
 
-        expect(button(fixture).querySelector('.left')).toBeNull();
-        expect(label).not.toContain('list.trips.row.left');
-        expect(label).not.toContain('boughtOf');
-        if (overrides.unit === 'GRAM') {
-          expect(drawn(fixture)).toBe('250 g / 1 kg');
-          expect(drawn(fixture)).not.toContain('750');
+          expect(drawn(fixture)).not.toContain(left);
+          expect(button(fixture).textContent).not.toContain(left);
+          expect(spoken(fixture)).not.toContain(left);
         }
       }
     );
