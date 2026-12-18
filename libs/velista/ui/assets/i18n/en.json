@@ -1346,6 +1346,7 @@
       "nobody": "Nobody bought it",
       "more_one": "and {{count}} more change",
       "more_other": "and {{count}} more changes",
+      "moreUncounted": "and more changes",
       "failed": "The details could not be loaded.",
       "retry": "Try again",
       "onList": "Already {{amount}} on the list",

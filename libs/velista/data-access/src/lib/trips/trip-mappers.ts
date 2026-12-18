@@ -1,7 +1,6 @@
 import {
   LINE_UNIT_FALLBACK,
   LINE_UNITS,
-  SETTLEMENT_OUTCOME_FALLBACK,
   SETTLEMENT_OUTCOMES,
   TRIP_KIND_FALLBACK,
   TRIP_KINDS,
@@ -143,8 +142,8 @@ export function toTripLine(raw: unknown): TripLine | null {
 
 /**
  * One buy. The id and the date are required: a step with no time cannot be placed in
- * the story. An outcome this build does not know reads as `NOT_AVAILABLE`, the one
- * that claims no purchase, with no amount.
+ * the story. An outcome this build does not know drops the buy: any step drawn for it
+ * would claim what the record does not say (target 7, rule D4).
  */
 function toTripBuy(raw: unknown): TripBuy | null {
   if (!isRecord(raw)) {
@@ -157,11 +156,10 @@ function toTripBuy(raw: unknown): TripBuy | null {
     return null;
   }
 
-  const outcome = oneOf(
-    raw['outcome'],
-    SETTLEMENT_OUTCOMES,
-    SETTLEMENT_OUTCOME_FALLBACK
-  );
+  const outcome = oneOfOrNull(raw['outcome'], SETTLEMENT_OUTCOMES);
+  if (outcome === null) {
+    return null;
+  }
   const unit = oneOf(raw['unit'], LINE_UNITS, LINE_UNIT_FALLBACK);
   const cents = raw['pricePaidCents'];
   const currency = str(raw['pricePaidCurrency']);

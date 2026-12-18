@@ -355,6 +355,21 @@ describe('selectTripBuySheet (velista 0222)', () => {
       ).toBeNull();
     });
 
+    it('gives no number when the server cut the list of changes', () => {
+      const changes = [1, 2, 3, 4, 5].map((n) =>
+        change({ at: at(n, 9), before: n === 1 ? null : n - 1, after: n })
+      );
+      const cut = line({
+        buys: [],
+        askChanges: changes,
+        askChangesTruncated: true,
+      });
+
+      expect(story(cut).more).toBe('y más cambios');
+      expect(story(cut, 'en').more).toBe('and more changes');
+      expect(story(cut).steps).toHaveLength(4);
+    });
+
     // Decision 1 of the build: a change made on a line this one absorbed is not a step.
     it('draws no step for a change made on another line, and the merge stands for it', () => {
       const value = line({

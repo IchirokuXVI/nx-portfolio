@@ -170,4 +170,9 @@ export interface TripBuyAddVm {
   readonly onList: number;
   /** The press went: "Añadido" with a check. */
   readonly added: boolean;
+  /**
+   * The amount is not known yet: the page holds no row of the trip and the read has
+   * not answered. The button waits, in place, rather than add one step.
+   */
+  readonly waiting: boolean;
 }

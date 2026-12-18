@@ -300,6 +300,51 @@ describe('TripBuySheet (velista 0222)', () => {
     await release();
   });
 
+  // A cold arrival: the page holds no row, so nothing says the amount until the read.
+  describe('with no row on the page yet', () => {
+    it('makes the button wait, then starts at what the trip bought', async () => {
+      const { fixture, lines, release } = await render({
+        read: 'hold',
+        rows: [],
+      });
+      const spy = jest.spyOn(lines, 'addQuantity');
+
+      expect(fixture.componentInstance.waiting()).toBe(true);
+      expect(addButton(fixture)?.getAttribute('aria-busy')).toBe('true');
+      addButton(fixture)?.click();
+      expect(spy).not.toHaveBeenCalled();
+
+      await release();
+
+      expect(fixture.componentInstance.waiting()).toBe(false);
+      expect(addButton(fixture)?.getAttribute('aria-busy')).toBeNull();
+      expect(stepper(fixture).value()).toBe(3);
+      addButton(fixture)?.click();
+      expect(spy).toHaveBeenCalledWith(LINE_ID, 3, { reportDropped: true });
+    });
+
+    it('works at one step once the read failed (target 11)', async () => {
+      const { fixture, lines } = await render({ read: 'fail', rows: [] });
+      const spy = jest.spyOn(lines, 'addQuantity');
+
+      expect(fixture.componentInstance.waiting()).toBe(false);
+      expect(stepper(fixture).value()).toBe(1);
+      addButton(fixture)?.click();
+      expect(spy).toHaveBeenCalledWith(LINE_ID, 1, { reportDropped: true });
+    });
+
+    it('never moves an amount the reader touched while it waited', async () => {
+      const { fixture, release } = await render({ read: 'hold', rows: [] });
+
+      fixture.componentInstance.typed.set(2);
+      fixture.detectChanges();
+      expect(fixture.componentInstance.waiting()).toBe(false);
+      await release();
+
+      expect(fixture.componentInstance.amount()).toBe(2);
+    });
+  });
+
   it('keeps an amount the reader chose when the read answers', async () => {
     const { fixture, release } = await render({ read: 'hold' });
 
@@ -449,5 +494,20 @@ describe('TripBuySheet (velista 0222)', () => {
     );
     expect(marked).toBe(true);
     expect(arrival.take()).toBe(false);
+  });
+
+  // A navigation the router cancelled or replaced without throwing: the sheet stays,
+  // and it must not stay locked.
+  it('answers again when the way to the line sheet did not happen', async () => {
+    const { fixture, sheets } = await render();
+
+    host(fixture).querySelector<HTMLButtonElement>('.see')?.click();
+    await settle(fixture);
+
+    expect(sheets.leaveTo).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.locked()).toBe(false);
+    host(fixture).querySelector<HTMLButtonElement>('.see')?.click();
+    await settle(fixture);
+    expect(sheets.leaveTo).toHaveBeenCalledTimes(2);
   });
 });

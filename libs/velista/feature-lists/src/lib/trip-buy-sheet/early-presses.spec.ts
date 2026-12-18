@@ -207,6 +207,44 @@ describe('the line sheet opened from an old buy (velista 0222, target 19)', () =
     expect(heard).toHaveBeenCalledTimes(1);
   });
 
+  it('answers a tap after the window when a drag that started inside it made no click', async () => {
+    const { fixture } = await render(true);
+    const { button, heard } = control(fixture);
+
+    // A drag: a start inside the window, an end, and no click.
+    clock += 100;
+    for (const type of ['pointerdown', 'touchstart', 'pointerup', 'touchend']) {
+      button.dispatchEvent(
+        new Event(type, { bubbles: true, cancelable: true })
+      );
+    }
+
+    clock += 600;
+    tap(button);
+
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('swallows the late mouse echo of a touch that started in the window', async () => {
+    const { fixture } = await render(true);
+    const { button, heard } = control(fixture);
+
+    clock += 100;
+    for (const type of ['pointerdown', 'touchstart', 'pointerup', 'touchend']) {
+      button.dispatchEvent(
+        new Event(type, { bubbles: true, cancelable: true })
+      );
+    }
+    clock += EARLY_PRESS_WINDOW_MS;
+    for (const type of ['mousedown', 'mouseup', 'click']) {
+      button.dispatchEvent(
+        new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1 })
+      );
+    }
+
+    expect(heard).not.toHaveBeenCalled();
+  });
+
   it('takes a key at once: a keyboard click has no pointer start', async () => {
     const { fixture } = await render(true);
     const { button, heard } = control(fixture);

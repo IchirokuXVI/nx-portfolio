@@ -204,7 +204,8 @@ export class TripBuy {
       />
       <button
         (click)="pressed()"
-        [attr.aria-disabled]="locked() ? 'true' : null"
+        [attr.aria-busy]="vm().waiting ? 'true' : null"
+        [attr.aria-disabled]="locked() || vm().waiting ? 'true' : null"
         [attr.aria-label]="
           vm().added ? null : (labelKey() | rokuT: { amount: amountWords() })
         "
@@ -254,7 +255,7 @@ export class TripBuyAdd {
   );
 
   protected pressed(): void {
-    if (this.locked() || this.vm().added) {
+    if (this.locked() || this.vm().added || this.vm().waiting) {
       return;
     }
     this.added.emit(this.vm().amount);

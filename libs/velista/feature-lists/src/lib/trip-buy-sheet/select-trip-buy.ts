@@ -281,7 +281,12 @@ function storyOf(line: TripLine, input: TripBuySheetInput): TripStoryVm {
   }
 
   return {
-    more: hidden > 0 ? input.t('list.tripBuy.more', { count: hidden }) : null,
+    // A list the server cut gives no true count of what is not drawn.
+    more: line.askChangesTruncated
+      ? input.t('list.tripBuy.moreUncounted')
+      : hidden > 0
+        ? input.t('list.tripBuy.more', { count: hidden })
+        : null,
     steps: drawn,
   };
 }

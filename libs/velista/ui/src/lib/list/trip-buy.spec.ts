@@ -302,6 +302,7 @@ function add(overrides: Partial<TripBuyAddVm> = {}): TripBuyAddVm {
     min: 1,
     onList: 0,
     added: false,
+    waiting: false,
     ...overrides,
   };
 }
@@ -393,6 +394,19 @@ describe('TripBuyAdd (velista 0222, target 14)', () => {
     button(locked).click();
     expect(none).not.toHaveBeenCalled();
     expect(button(locked).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('waits in place, with the same words, while the amount is not known', async () => {
+    const fixture = await renderAdd(add({ waiting: true }));
+    const added = jest.fn();
+    fixture.componentInstance.added.subscribe(added);
+
+    button(fixture).click();
+
+    expect(added).not.toHaveBeenCalled();
+    expect(text(button(fixture))).toBe('Añadir a la lista');
+    expect(button(fixture).getAttribute('aria-busy')).toBe('true');
+    expect(button(fixture).getAttribute('aria-disabled')).toBe('true');
   });
 
   // Target 13: the floor is one step, minus is disabled there, and there is no bin.

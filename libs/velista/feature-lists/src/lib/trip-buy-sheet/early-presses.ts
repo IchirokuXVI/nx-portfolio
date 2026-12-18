@@ -74,14 +74,29 @@ export class IgnoresEarlyPresses {
     // a mouse start, the last after the finger lifts, so a press stays swallowed
     // until its click, or until it is plainly over without one.
     let swallowedAt: number | null = null;
+    // The last start was a pointer start, so a touch start now is the same press.
+    let afterPointerStart = false;
 
     const start = (event: Event): void => {
       const now = performance.now();
-      if (swallowedAt !== null && now - swallowedAt > PRESS_OVER_MS) {
-        swallowedAt = null;
-      }
-      if (swallowedAt === null && now - openedAt < EARLY_PRESS_WINDOW_MS) {
-        swallowedAt = now;
+      const early = now - openedAt < EARLY_PRESS_WINDOW_MS;
+      if (event.type === 'mousedown') {
+        // A mouse start may be the late echo of a touch that began in the window.
+        // A real mouse press fires its pointer start first, which ends any old one.
+        if (swallowedAt !== null && now - swallowedAt > PRESS_OVER_MS) {
+          swallowedAt = null;
+        }
+        if (swallowedAt === null && early) {
+          swallowedAt = now;
+        }
+      } else if (event.type === 'touchstart' && afterPointerStart) {
+        // The touch start of the pointer start just seen: judged with it.
+        afterPointerStart = false;
+      } else {
+        // A new press. One that starts after the window is never cut, even when an
+        // earlier press, a drag, ended with no click and is still being swallowed.
+        swallowedAt = early ? now : null;
+        afterPointerStart = event.type === 'pointerdown';
       }
       if (swallowedAt !== null) {
         swallow(event);

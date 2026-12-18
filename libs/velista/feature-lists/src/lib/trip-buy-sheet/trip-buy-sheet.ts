@@ -163,6 +163,7 @@ export class TripBuySheet {
   readonly locked = computed(() => this.added() || this._leaving());
 
   private _closeTimer: ReturnType<typeof setTimeout> | null = null;
+  private _destroyed = false;
   private _readGeneration = 0;
 
   /** The line deleted under the sheet, or named by a URL to a line that is gone. */
@@ -248,7 +249,10 @@ export class TripBuySheet {
         );
   });
 
-  /** What the stepper shows: the reader's choice, or the trip's amount (target 12). */
+  /**
+   * What the stepper shows (target 12). Until the reader touches it, it follows the best
+   * start known: the read's row, else the page's. Once touched, nothing moves it.
+   */
   readonly amount = computed(() => {
     const typed = this.typed();
     if (typed !== null) {
@@ -258,6 +262,18 @@ export class TripBuySheet {
     const row = read.state === 'loaded' ? read.line.row : this._storeRow();
     return tripBuyStartAmount(row ?? null, this._floor());
   });
+
+  /**
+   * A cold arrival: the page holds no row of the trip and the read has not answered,
+   * so the amount is not known. The button waits rather than add one step. A failed
+   * read ends the wait at one step (target 11).
+   */
+  readonly waiting = computed(
+    () =>
+      this.typed() === null &&
+      this._storeRow() === undefined &&
+      this.read().state === 'loading'
+  );
 
   /**
    * The bottom of the sheet, for a reader who may decide and a line that is not
@@ -283,6 +299,7 @@ export class TripBuySheet {
       min: this._floor(),
       onList: Math.max(0, line.quantity),
       added: this.added(),
+      waiting: this.waiting(),
     };
   });
 
@@ -322,6 +339,7 @@ export class TripBuySheet {
       host.addEventListener(type, refuse, { capture: true });
     }
     inject(DestroyRef).onDestroy(() => {
+      this._destroyed = true;
       for (const type of types) {
         host.removeEventListener(type, refuse, { capture: true });
       }
@@ -341,7 +359,12 @@ export class TripBuySheet {
    * write for any number of presses (test 7).
    */
   press(amount: number): void {
-    if (this.locked() || this._line() === undefined || amount <= 0) {
+    if (
+      this.locked() ||
+      this.waiting() ||
+      this._line() === undefined ||
+      amount <= 0
+    ) {
       return;
     }
     const lineId = this.lineId();
@@ -394,6 +417,11 @@ export class TripBuySheet {
       // Taken by the line sheet as it was created; a navigation that did not happen
       // leaves nothing for a later one to find.
       this._arrival.clear();
+      // A navigation that went destroyed this sheet on the way. One the router
+      // cancelled or replaced without throwing left it here: it answers again.
+      if (!this._destroyed) {
+        this._leaving.set(false);
+      }
     }
   }
 

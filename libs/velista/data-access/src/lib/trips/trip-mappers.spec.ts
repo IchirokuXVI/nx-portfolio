@@ -252,8 +252,13 @@ describe('toTripLine (velista 0222, test 12)', () => {
       startedAt: '2026-12-10T17:00:00.000Z',
       row: { lineId: 'l-1', bought: 1 },
       buys: [
-        { id: 'settle-1', settledAt: '2026-12-10T17:42:00.000Z' },
-        { id: 'no-date' },
+        {
+          id: 'settle-1',
+          outcome: 'NOT_AVAILABLE',
+          settledAt: '2026-12-10T17:42:00.000Z',
+        },
+        { id: 'no-outcome', settledAt: '2026-12-10T17:43:00.000Z' },
+        { id: 'no-date', outcome: 'BOUGHT' },
         'not a buy',
       ],
       askChanges: [{ at: '2026-12-08T09:00:00.000Z' }],
@@ -287,14 +292,17 @@ describe('toTripLine (velista 0222, test 12)', () => {
     ]);
   });
 
-  it('reads an outcome this build does not know as not available, with no amount', () => {
-    const buy = toTripLine({
+  it('drops a buy whose outcome this build does not know, and keeps the rest', () => {
+    const value = toTripLine({
       ...LINE_VIEW,
-      buys: [{ ...BUY, outcome: 'RETURNED' }],
-    })?.buys[0];
+      buys: [
+        { ...BUY, id: 'buy-returned', outcome: 'RETURNED' },
+        { ...BUY, id: 'buy-blank', outcome: undefined },
+        { ...BUY, id: 'buy-kept' },
+      ],
+    });
 
-    expect(buy?.outcome).toBe('NOT_AVAILABLE');
-    expect(buy?.quantity).toBe(0);
+    expect(value?.buys.map((buy) => buy.id)).toEqual(['buy-kept']);
   });
 
   it('keeps a price only with its currency, and a shop with no names', () => {

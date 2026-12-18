@@ -54,6 +54,13 @@
   &[aria-disabled='true'] {
     cursor: default;
   }
+
+  // Waiting for the amount: dimmed in place, same size and words, so nothing moves
+  // when it is ready.
+  &[aria-busy='true'] {
+    opacity: 0.6;
+    cursor: progress;
+  }
 }
 
 .add-glyph {

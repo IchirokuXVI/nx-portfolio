@@ -1346,6 +1346,7 @@
       "nobody": "Nadie lo compró",
       "more_one": "y {{count}} cambio más",
       "more_other": "y {{count}} cambios más",
+      "moreUncounted": "y más cambios",
       "failed": "No se han podido cargar los detalles.",
       "retry": "Reintentar",
       "onList": "Ya hay {{amount}} en la lista",
