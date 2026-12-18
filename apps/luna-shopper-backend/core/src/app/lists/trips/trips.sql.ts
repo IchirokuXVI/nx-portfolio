@@ -182,6 +182,10 @@ const LOOSE_ROWS_CTE = `
            -- within one line, and a buy made before a unit change counts none.
            (CASE WHEN s."unit" = ll."unit" THEN s."quantity" ELSE 0 END)
              AS "quantity",
+           -- The units that met the ask, in the line's unit too (plan 0295,
+           -- target 13): the half of a session's ask that its buys took off.
+           (CASE WHEN s."unit" = ll."unit" THEN s."applied" ELSE 0 END)
+             AS "applied",
            COALESCE(s."settledByUserId", p."userId") AS "buyerUserId"
     FROM "line_settlements" s
     JOIN "list_lines" ll
@@ -227,9 +231,13 @@ const LOOSE_ROWS_CTE = `
            x."lineId" AS "lineId",
            x."position" AS "position",
            MIN(x."settledAt") AS "firstSettledAt",
+           MAX(x."settledAt") AS "lastSettledAt",
            COALESCE(
              SUM(x."quantity") FILTER (WHERE x."outcome" = 'BOUGHT'), 0
            )::int AS "bought",
+           COALESCE(
+             SUM(x."applied") FILTER (WHERE x."outcome" = 'BOUGHT'), 0
+           )::int AS "applied",
            (ARRAY_AGG(x."outcome" ORDER BY x."settledAt" DESC, x."id" DESC))[1]
              AS "lastOutcome",
            (ARRAY_AGG(x."buyerUserId" ORDER BY x."settledAt" DESC, x."id" DESC))[1]
@@ -381,37 +389,331 @@ export const BASKET_TRIP_ROWS_SQL = `
 `;
 
 /**
- * The rows of one loose trip, in the zone line's own order. `$1` is the list,
- * `$2` is {@link PURCHASE_SESSION_GAP_MS}, `$3` the session's id, `$4` the cursor
- * line's id or null, `$5` the limit.
- *
- * The buyer is served only while they are an approved member of the list's zone,
- * which is the rule `LINE_CLAIMS_SQL` follows for a claim: somebody who has left
- * reports as nobody rather than as an id the reader can no longer resolve. The
- * gate is word for word what it was before plan 0134 widened who the buyer can
- * be: a purchase a deleted basket left behind names nobody, because its
- * participant row went with the basket, and a guest's names nobody either.
+ * The buyer of a loose row, served only while they are an approved member of
+ * the list's zone, which is the rule `LINE_CLAIMS_SQL` follows for a claim:
+ * somebody who has left reports as nobody rather than as an id the reader can
+ * no longer resolve. `$1` is the list. A purchase a deleted basket left behind
+ * names nobody, because its participant row went with the basket, and a
+ * guest's names nobody either.
  */
-export const LOOSE_TRIP_ROWS_SQL = `
-  WITH ${LOOSE_ROWS_CTE}
-  SELECT r."lineId",
-         r."bought",
-         r."lastOutcome",
-         CASE
-           WHEN EXISTS (
+function approvedMember(userExpr: string): string {
+  return `EXISTS (
              SELECT 1
              FROM "shopping_lists" sl
              JOIN "zone_memberships" zm ON zm."zoneId" = sl."zoneId"
              WHERE sl.id = $1::uuid
-               AND zm."userId" = r."buyer"
+               AND zm."userId" = ${userExpr}
                AND zm.status = 'APPROVED'
-           )
-           THEN r."buyer"
-         END AS "settledByUserId"
+           )`;
+}
+
+/**
+ * What a session asked of a line (plan 0295, targets 13 to 15), as two joins
+ * over a `loose_rows` row `r`: the line itself as `al`, and as `k` the newest
+ * change of the line that set an amount, at or before the session's last buy
+ * of it.
+ *
+ * **One second on top of that buy.** The database writes a change's
+ * `createdAt` (the transaction's start) and core writes `settledAt`, so two
+ * clocks a few milliseconds apart would miss the change the buy itself wrote,
+ * and the ask would read too high.
+ */
+const SESSION_ASK_JOINS = `
+  JOIN "list_lines" al ON al.id = r."lineId"
+  LEFT JOIN LATERAL (
+    SELECT c."quantityAfter" AS "leftAfter",
+           c."unitAfter" AS "unitAfter"
+    FROM "list_line_changes" c
+    WHERE c."lineId" = r."lineId"
+      AND c."quantityAfter" IS NOT NULL
+      AND c."createdAt" <= r."lastSettledAt" + interval '1 second'
+    ORDER BY c."createdAt" DESC, c.id DESC
+    LIMIT 1
+  ) k ON TRUE`;
+
+/**
+ * What was left after the session's last buy of the line, or null when the
+ * records cannot say (target 15), beside the units its buys applied.
+ *
+ * - no change at all: a buy from before backend plan 0294, whose record was
+ *   swept;
+ * - a change in another unit than the line counts now. A change from before
+ *   plan 0246 has no unit and counted units;
+ * - the line absorbed another one since the session's first buy of it,
+ *   because the buys of both are then on one line and the changes of one.
+ *
+ * `asked` is `sessionLeft + applied`, worked out by `toTripRowView`, which is
+ * the rule of an open basket (`OPEN_BASKET_ASKED`).
+ */
+const SESSION_ASK_COLUMNS = `
+  CASE
+    WHEN k."leftAfter" IS NOT NULL
+     AND COALESCE(k."unitAfter"::text, 'UNIT') = al."unit"::text
+     AND NOT EXISTS (
+       SELECT 1
+       FROM "list_line_changes" m
+       WHERE m."mergedIntoLineId" = r."lineId"
+         AND m."createdAt" >= r."firstSettledAt"
+     )
+    THEN k."leftAfter"
+  END AS "sessionLeft",
+  r."applied" AS "applied"`;
+
+/** The columns of one loose row, shared by the rows read and the line read. */
+const LOOSE_ROW_COLUMNS = `
+  r."lineId",
+  r."bought",
+  r."lastOutcome",
+  CASE WHEN ${approvedMember('r."buyer"')} THEN r."buyer" END
+    AS "settledByUserId",
+  ${SESSION_ASK_COLUMNS}`;
+
+/**
+ * The rows of one loose trip, in the zone line's own order. `$1` is the list,
+ * `$2` is {@link PURCHASE_SESSION_GAP_MS}, `$3` the session's id, `$4` the cursor
+ * line's id or null, `$5` the limit.
+ *
+ * The buyer follows {@link approvedMember}, word for word what it was before
+ * plan 0134 widened who the buyer can be. What the session asked follows
+ * {@link SESSION_ASK_COLUMNS} (plan 0295).
+ */
+export const LOOSE_TRIP_ROWS_SQL = `
+  WITH ${LOOSE_ROWS_CTE}
+  SELECT ${LOOSE_ROW_COLUMNS}
   FROM "loose_rows" r
+  ${SESSION_ASK_JOINS}
   WHERE r."tripId" = $3::uuid
     AND ${lineKeyset('$4')}
   ORDER BY r."position", r."lineId"
+  LIMIT $5
+`;
+
+/**
+ * One row of one basket trip, with the head of the trip and the bounds of the
+ * line's buys on it (plan 0295). `$1` is the list, `$2` the basket, `$3` the
+ * line, `$4` the oldest a basket may have been generated and still be live.
+ *
+ * The row comes from {@link basketRowsCte}, the relation the rows read
+ * selects from, so the sheet and the row cannot disagree.
+ *
+ * `endedAt` is when the window of the line's changes ends when nothing was
+ * bought (target 8): when the basket was finished, which is when its finish
+ * wrote the line's frozen row, or now for a basket still open.
+ */
+export const BASKET_TRIP_LINE_SQL = `
+  WITH ${basketRowsCte('$2')}
+  SELECT r."lineId", r."asked", r."bought", r."applied", r."lastOutcome",
+         ll."unit"::text AS "unit",
+         gl."generatedAt" AS "startedAt",
+         (
+           ${OPEN_GENERATED_BASKET}
+           AND gl."generatedAt" >= $4::timestamptz
+         ) AS "live",
+         sb."firstAt"::text AS "firstBuyAt",
+         sb."lastAt"::text AS "lastBuyAt",
+         COALESCE(
+           (
+             SELECT MIN(t."createdAt")
+             FROM "basket_trip_rows" t
+             WHERE t."basketId" = gl.id AND t."lineId" = r."lineId"
+           ),
+           CASE WHEN gl."status" <> 'OPEN' THEN gl."updatedAt" END,
+           now()
+         )::text AS "endedAt"
+  FROM "basket_rows" r
+  JOIN "baskets" gl ON gl.id = r."tripId"
+  JOIN "list_lines" ll ON ll.id = r."lineId"
+  LEFT JOIN LATERAL (
+    SELECT MIN(s."settledAt") AS "firstAt",
+           MAX(s."settledAt") AS "lastAt"
+    FROM "line_settlements" s
+    WHERE s."basketId" = gl.id
+      AND s."lineId" = r."lineId"
+      AND s."revertedAt" IS NULL
+  ) sb ON TRUE
+  WHERE r."lineId" = $3::uuid
+`;
+
+/**
+ * One row of one loose trip, with the head of the trip and the bounds of the
+ * line's buys on it (plan 0295). `$1` is the list, `$2` is
+ * {@link PURCHASE_SESSION_GAP_MS}, `$3` the session's id, `$4` the line.
+ *
+ * A session starts at the `settledAt` of the settlement its id names, which is
+ * its earliest, and is never live.
+ */
+export const LOOSE_TRIP_LINE_SQL = `
+  WITH ${LOOSE_ROWS_CTE}
+  SELECT ${LOOSE_ROW_COLUMNS},
+         al."unit"::text AS "unit",
+         (SELECT f."settledAt" FROM "line_settlements" f WHERE f.id = $3::uuid)
+           AS "startedAt",
+         false AS "live",
+         r."firstSettledAt"::text AS "firstBuyAt",
+         r."lastSettledAt"::text AS "lastBuyAt",
+         r."lastSettledAt"::text AS "endedAt"
+  FROM "loose_rows" r
+  ${SESSION_ASK_JOINS}
+  WHERE r."tripId" = $3::uuid
+    AND r."lineId" = $4::uuid
+`;
+
+/**
+ * The columns of one buy on the line read (plan 0295, target 4), over a
+ * settlement `s` and its participant `p`. The buyer follows
+ * {@link approvedMember}.
+ */
+const TRIP_BUY_COLUMNS = `
+  s.id AS "id",
+  s."outcome"::text AS "outcome",
+  s."quantity" AS "quantity",
+  s."unit"::text AS "unit",
+  s."settledAt" AS "settledAt",
+  CASE
+    WHEN ${approvedMember('COALESCE(s."settledByUserId", p."userId")')}
+    THEN COALESCE(s."settledByUserId", p."userId")
+  END AS "buyerUserId",
+  s."itemId" AS "itemId",
+  s."itemSnapshot" AS "itemSnapshot",
+  s."pricePaidCents" AS "pricePaidCents",
+  s."paidFor" AS "paidFor",
+  s."pricePaidCurrency" AS "pricePaidCurrency",
+  s."priceScopeId" AS "priceScopeId",
+  s."estimated" AS "estimated",
+  s."supermarketLocationId" AS "supermarketLocationId"`;
+
+/**
+ * The standing buys of one line on one basket trip, newest first (targets 3
+ * and 4). `$1` is the list, `$2` the basket, `$3` the line, `$4` the limit.
+ * A taken back buy is not here, as it is not in the row's sum.
+ */
+export const BASKET_TRIP_BUYS_SQL = `
+  SELECT ${TRIP_BUY_COLUMNS}
+  FROM "line_settlements" s
+  JOIN "baskets" gl ON gl.id = s."basketId" AND ${GENERATED_BASKET}
+  LEFT JOIN "basket_participants" p ON p.id = s."settledByParticipantId"
+  WHERE s."listId" = $1::uuid
+    AND s."basketId" = $2::uuid
+    AND s."lineId" = $3::uuid
+    AND s."revertedAt" IS NULL
+  ORDER BY s."settledAt" DESC, s.id DESC
+  LIMIT $4
+`;
+
+/**
+ * The standing buys of one line on one loose trip, newest first. `$1` is the
+ * list, `$2` is {@link PURCHASE_SESSION_GAP_MS}, `$3` the session's id, `$4`
+ * the line, `$5` the limit. The session is the one the rows read cuts.
+ */
+export const LOOSE_TRIP_BUYS_SQL = `
+  WITH ${LOOSE_ROWS_CTE}
+  SELECT ${TRIP_BUY_COLUMNS}
+  FROM "sessioned" x
+  JOIN "line_settlements" s ON s.id = x."id"
+  LEFT JOIN "basket_participants" p ON p.id = s."settledByParticipantId"
+  WHERE x."tripId" = $3::uuid
+    AND x."lineId" = $4::uuid
+  ORDER BY s."settledAt" DESC, s.id DESC
+  LIMIT $5
+`;
+
+/**
+ * The changes that led to the amount a trip found on a line (plan 0295,
+ * targets 7 to 10), oldest first. `$1` is the list, `$2` the line, `$3` the
+ * moment of the trip's first buy of the line (or `$4` when there is none), `$4`
+ * the end of the window, `$5` the most rows to read. Both moments arrive as
+ * the text Postgres wrote, so no microsecond is lost on the way.
+ *
+ * ## The window
+ *
+ * It ends at `$4`. It starts after the newest change before `$3` that left
+ * the line at 0, of any kind, a buy included, or at the line's first change
+ * when there is none: an amount that one trip left over is still the request
+ * of the person who made it. The 0 has to be **a second before** the first
+ * buy, for the reason {@link SESSION_ASK_JOINS} gives: otherwise the change
+ * the first buy wrote, which may land a few milliseconds early, would be the 0
+ * and leave nothing.
+ *
+ * ## A line that absorbed another
+ *
+ * A merge inside the window is served as a change of this line, `merged`, by
+ * the person who merged. The absorbed line's own changes are served too, from
+ * its own window: after its last 0, up to the merge.
+ *
+ * ## What is served
+ *
+ * A change that set an amount, and not a buy or a taken back buy: those move
+ * the window and are the buys of the read. `byUserId` follows
+ * {@link approvedMember}. Folding a run by one person, dropping a change that
+ * moved nothing, and the limit of twenty are the service's.
+ *
+ * The newest `$5` rows are read, so a line whose amount moves for years
+ * without reaching 0 reads a bounded number.
+ */
+export const TRIP_LINE_CHANGES_SQL = `
+  WITH "since" AS (
+    SELECT COALESCE(MAX(z."createdAt"), '-infinity'::timestamptz) AS "at"
+    FROM "list_line_changes" z
+    WHERE z."lineId" = $2::uuid
+      AND z."quantityAfter" = 0
+      AND z."createdAt" < $3::timestamptz - interval '1 second'
+  ),
+  "merges" AS (
+    SELECT m.*
+    FROM "list_line_changes" m, "since" w
+    WHERE m."mergedIntoLineId" = $2::uuid
+      AND m."kind" = 'MERGED'
+      AND m."createdAt" > w."at"
+      AND m."createdAt" <= $4::timestamptz
+  ),
+  "picked" AS (
+    SELECT c.*, false AS "merged"
+    FROM "list_line_changes" c, "since" w
+    WHERE c."lineId" = $2::uuid
+      AND c."createdAt" > w."at"
+      AND c."createdAt" <= $4::timestamptz
+    UNION ALL
+    SELECT m.*, true AS "merged"
+    FROM "merges" m
+    UNION ALL
+    SELECT a.*, false AS "merged"
+    FROM "merges" m
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(MAX(z."createdAt"), '-infinity'::timestamptz) AS "at"
+      FROM "list_line_changes" z
+      WHERE z."lineId" = m."lineId"
+        AND z."quantityAfter" = 0
+        AND z."createdAt" < LEAST(
+          m."createdAt",
+          $3::timestamptz - interval '1 second'
+        )
+    ) aw
+    JOIN "list_line_changes" a
+      ON a."lineId" = m."lineId"
+     AND a."createdAt" > aw."at"
+     AND a."createdAt" < m."createdAt"
+  )
+  SELECT c.id AS "id",
+         c."createdAt" AS "at",
+         c."lineId" AS "lineId",
+         c."kind" AS "kind",
+         c."merged" AS "merged",
+         c."quantityBefore" AS "quantityBefore",
+         c."quantityAfter" AS "quantityAfter",
+         c."unitBefore"::text AS "unitBefore",
+         c."unitAfter"::text AS "unit",
+         c."actorUserId" AS "actorUserId",
+         c."actorParticipantId" AS "actorParticipantId",
+         CASE
+           WHEN ${approvedMember('c."actorUserId"')} THEN c."actorUserId"
+         END AS "byUserId"
+  FROM "picked" c
+  WHERE c."merged"
+     OR (
+       c."kind" NOT IN ('BOUGHT', 'BUY_REVERTED', 'MERGED')
+       AND c."quantityAfter" IS NOT NULL
+     )
+  ORDER BY c."createdAt" DESC, c.id DESC
   LIMIT $5
 `;
 
@@ -479,10 +781,60 @@ export interface TripLineRow {
   asked?: number;
   bought: number;
   /**
-   * The units of {@link bought} that met the ask (plan 0274). Absent for a
-   * loose trip, which asked for nothing.
+   * The units of {@link bought} that met the ask (plan 0274). On a loose trip,
+   * those of the session's buys (plan 0295).
    */
   applied?: number;
   lastOutcome: string | null;
   settledByUserId?: string | null;
+  /**
+   * A loose trip only: what was left after the session's last buy, or null
+   * when the records cannot say (plan 0295, target 15).
+   */
+  sessionLeft?: number | null;
+}
+
+/** One row of {@link BASKET_TRIP_LINE_SQL} or {@link LOOSE_TRIP_LINE_SQL}. */
+export interface TripLineHeadRow extends TripLineRow {
+  unit: string;
+  startedAt: string | Date;
+  live: boolean;
+  /** As Postgres wrote it, to be handed back without losing a microsecond. */
+  firstBuyAt: string | null;
+  lastBuyAt: string | null;
+  endedAt: string;
+}
+
+/** One row of {@link BASKET_TRIP_BUYS_SQL} or {@link LOOSE_TRIP_BUYS_SQL}. */
+export interface TripBuyRow {
+  id: string;
+  outcome: string;
+  quantity: number;
+  unit: string;
+  settledAt: string | Date;
+  buyerUserId: string | null;
+  itemId: string | null;
+  itemSnapshot: unknown;
+  pricePaidCents: number | null;
+  paidFor: number | null;
+  pricePaidCurrency: string | null;
+  priceScopeId: string | null;
+  estimated: boolean | null;
+  supermarketLocationId: string | null;
+}
+
+/** One row of {@link TRIP_LINE_CHANGES_SQL}. */
+export interface TripLineChangeRow {
+  id: string;
+  at: string | Date;
+  lineId: string;
+  kind: string;
+  merged: boolean;
+  quantityBefore: number | null;
+  quantityAfter: number | null;
+  unitBefore: string | null;
+  unit: string | null;
+  actorUserId: string | null;
+  actorParticipantId: string | null;
+  byUserId: string | null;
 }
