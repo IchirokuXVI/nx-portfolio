@@ -20,10 +20,8 @@ import { composerField, signIn } from './support/app';
 /**
  * The line sheet saves by itself (velista `0221`, backend `0293`).
  *
- * - A line at 0, raised to 3 in its sheet and closed with a tap outside, is in To buy
- *   at 3 after a reload. The plan opens it from a trip through "See the line", which
- *   velista `0222` adds; until then it is opened through the list's search, which
- *   draws a line at 0 too.
+ * - A line at 0, opened from its trip through "See the line" (velista `0222`), raised
+ *   to 3 in its sheet and closed with a tap outside, is in To buy at 3 after a reload.
  * - A line given the name of another keeps that name, and both lines stay. Its sheet
  *   offers the merge under the name field, and the merge leaves one line with the sum.
  */
@@ -35,6 +33,28 @@ const OTHER = 'Another name e2e';
 async function openList(page: Page): Promise<void> {
   await page.goto(`/en/zones/${ZONE_WEEKLY_ID}/lists/${LIST_GROCERIES_ID}`);
   await expect(composerField(page)).toBeVisible();
+}
+
+/** The row of the line named `name` under the trip it was bought on, opened. */
+async function openTripRow(page: Page, name: string): Promise<void> {
+  const group = page.locator('lib-trip-group', {
+    has: page.locator('lib-trip-row', { hasText: name }),
+  });
+  // A folded trip reads its rows when it opens, so look for the head first.
+  const heads = page.locator('lib-trip-group button.head');
+  await expect(heads.first()).toBeVisible();
+  if ((await group.count()) === 0) {
+    for (const head of await heads.all()) {
+      if ((await head.getAttribute('aria-expanded')) !== 'true') {
+        await head.click();
+      }
+      if ((await group.count()) > 0) break;
+    }
+  }
+  await group
+    .locator('lib-trip-row', { hasText: name })
+    .getByText(name)
+    .click();
 }
 
 /** Lines of Groceries whose name is `content`. */
@@ -80,17 +100,21 @@ test.describe('the line sheet saves by itself (velista 0221)', () => {
 
     await signIn(page, ALICE_EMAIL);
     await openList(page);
-    // Opened through "See the line" of a trip once velista 0222 is in; the search
-    // draws the line at 0 meanwhile.
-    await composerField(page).fill(AT_ZERO);
-    await page
-      .locator(`li.line[data-line-id="${lineId}"] [data-line-row]`)
-      .getByText(AT_ZERO, { exact: true })
-      .click();
+    // A line at 0 is drawn only under its trip. Its row opens the sheet of the buy,
+    // and "See the line" gives that sheet's place to the line sheet (velista 0222).
+    await openTripRow(page, AT_ZERO);
+    const buySheet = page.getByRole('dialog', { name: AT_ZERO });
+    await buySheet.getByRole('button', { name: 'See the line' }).click();
+    await expect(page).toHaveURL(/\/sheet\/lines\/[0-9a-f-]{36}\/detail$/);
 
     const dialog = page.getByRole('dialog');
     const stepper = dialog.locator('.amount lib-quantity-stepper');
     await expect(stepper).toHaveAttribute('data-value', '0');
+    // Opened from the sheet of a buy, the line sheet ignores every press that starts
+    // in its first 400 ms (velista 0222, target 19), so a double tap on the link
+    // does not land on a control. The presses below come after it.
+    // eslint-disable-next-line playwright/no-wait-for-timeout -- the window is a fixed 400 ms
+    await page.waitForTimeout(500);
     // No Save in the sheet any more.
     await expect(
       dialog.getByRole('button', { name: 'Save', exact: true })
