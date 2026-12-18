@@ -237,6 +237,8 @@ describeIntegration('one old buy of a line, read whole (real Postgres)', () => {
     by?: string | null;
     participantId?: string;
     unit?: LineUnit;
+    /** The unit `before` counts in, when the change moved it. */
+    unitBefore?: LineUnit;
     mergedInto?: string;
   }
 
@@ -266,7 +268,7 @@ describeIntegration('one old buy of a line, read whole (real Postgres)', () => {
       contentAfter: kind === LineChangeKind.MERGED ? 'Milk' : null,
       quantityBefore: before,
       quantityAfter: after,
-      unitBefore: before === null ? null : unit,
+      unitBefore: before === null ? null : (options.unitBefore ?? unit),
       unitAfter: unit,
       approvalBefore: null,
       approvalAfter: null,
@@ -991,6 +993,42 @@ describeIntegration('one old buy of a line, read whole (real Postgres)', () => {
       expect(view.row).toMatchObject({ asked: 500, bought: 500, left: 0 });
       expect(view.askChanges).toEqual([
         expect.objectContaining({ after: 500, unit: 'GRAM' }),
+      ]);
+    });
+
+    it('says the unit each amount counts in when a change moved it (7)', async () => {
+      const flat = await list('Units to grams');
+      const flour = await line(flat, 'Flour', 500, 'GRAM');
+      await changed(flat, flour, at(14, 0), null, 2, { by: ids.ana });
+      await changed(flat, flour, at(14, 30), 2, 500, {
+        by: ids.luis,
+        unitBefore: 'UNIT',
+        unit: 'GRAM',
+      });
+      const trip = await bought(flat, flour, at(14, 60), {
+        quantity: 500,
+        unit: 'GRAM',
+      });
+      await changed(flat, flour, at(14, 60), 500, 0, {
+        kind: LineChangeKind.BOUGHT,
+        unit: 'GRAM',
+      });
+
+      const view = await read(flat, TripKind.SESSION, trip, flour);
+
+      expect(view.askChanges).toEqual([
+        expect.objectContaining({
+          before: null,
+          unitBefore: null,
+          after: 2,
+          unit: 'UNIT',
+        }),
+        expect.objectContaining({
+          before: 2,
+          unitBefore: 'UNIT',
+          after: 500,
+          unit: 'GRAM',
+        }),
       ]);
     });
 

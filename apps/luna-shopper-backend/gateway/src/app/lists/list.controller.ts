@@ -409,7 +409,10 @@ export class ListsController {
    * with its price, product and shop, and the changes that led to the amount
    * asked for. A change carries `merged` for another line folded into this
    * one, and `absorbed` for a change made on that other line before the
-   * merge, whose amounts are that line's own and not this one's.
+   * merge, whose amounts are that line's own and not this one's. `before`
+   * counts in `unitBefore` and `after` in `unit`: the two differ when the
+   * change moved the line's unit, and `unitBefore` is null for a line that
+   * was added.
    *
    * `READ` on the list, and the gate is core's. Not found for a trip, a line or
    * a pair that the rows read would not show. Not paged: at most 50 buys,
