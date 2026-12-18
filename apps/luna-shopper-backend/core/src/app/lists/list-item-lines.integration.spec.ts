@@ -1,11 +1,11 @@
 import {
   LineApprovalStatus,
   ListPermission,
-  type LineUnit,
   LISTS_WITH_ITEM_LINES_LIMITS,
   MembershipStatus,
   ZoneRole,
   ZoneStatus,
+  type LineUnit,
 } from '@portfolio/luna-shopper/contracts';
 import {
   describeIntegration,
@@ -138,6 +138,11 @@ describeIntegration(
           unit: options.unit ?? 'UNIT',
           approvalStatus: options.approvalStatus ?? LineApprovalStatus.APPROVED,
           position: options.position ?? 1,
+          // Its place on the list follows `position`, 1 at the top, so the
+          // line first by position is first on the list (backend plan 0296).
+          joinedAt: new Date(
+            Date.UTC(2026, 0, 1) - (options.position ?? 1) * 1000
+          ),
           createdByUserId: users.shopper,
         })
       );

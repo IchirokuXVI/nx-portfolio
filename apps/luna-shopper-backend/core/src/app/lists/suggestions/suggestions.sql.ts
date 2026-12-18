@@ -72,7 +72,7 @@ import { basketAskedCte } from '../trips/basket-asked.sql';
  */
 export const SUGGESTION_CANDIDATES_SQL = `
   SELECT ll.id AS "lineId",
-         ll."position" AS "position"
+         ll."joinedAt" AS "joinedAt"
   FROM "list_lines" ll
   WHERE ll."listId" = $1::uuid
     AND ll."deletedAt" IS NULL
@@ -264,7 +264,8 @@ export const SUGGESTION_LAST_ASKED_SQL = `
 /** One row of {@link SUGGESTION_CANDIDATES_SQL}. */
 export interface CandidateRow {
   lineId: string;
-  position: number;
+  /** The line's place on its list (backend plan 0296), the last tie break. */
+  joinedAt: Date | string;
 }
 
 /** One row of {@link SUGGESTION_PURCHASES_SQL}. */

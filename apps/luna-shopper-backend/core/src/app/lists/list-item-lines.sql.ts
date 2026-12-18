@@ -89,7 +89,7 @@ export const LINES_HOLDING_ITEM_SQL = `
            ll."approvalStatus" AS "approvalStatus",
            row_number() OVER (
              PARTITION BY ll."listId"
-             ORDER BY ll."position" ASC, ll.id ASC
+             ORDER BY ll."joinedAt" DESC, ll.id DESC
            ) AS rn
     FROM "list_line_items" lli
     JOIN "list_lines" ll ON ll.id = lli."lineId"

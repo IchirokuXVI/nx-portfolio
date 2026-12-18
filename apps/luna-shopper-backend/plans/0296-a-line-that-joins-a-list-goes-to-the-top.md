@@ -190,7 +190,14 @@ was written, and the owner can reverse each one.
 
 ## 3. Questions for the owner
 
+Answered by the owner on 2026-12-18:
+
 1. A line created at 0 (a buy for a list that does not ask, plan `0273`) still joins now, but
    it is hidden. Is that fine?
+
+   Yes. It joins now and stays hidden until a person raises it.
+
 2. When two lines have the same name, an add now lands on the one higher on the list (D3). Is
    that right?
+
+   Yes. An add lands on the line higher on the list.

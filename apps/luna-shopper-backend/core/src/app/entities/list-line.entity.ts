@@ -52,6 +52,9 @@ import { ShoppingList } from './shopping-list.entity';
 @Index('ix_lines_list_quantity', ['listId', 'quantity'], {
   where: '"deletedAt" IS NULL',
 })
+// `ix_lines_list_joined` on ("listId", "joinedAt" DESC, id DESC) serves the
+// list's order (backend plan 0296, target 1). The migration alone declares it,
+// because the decorator cannot state a descending key.
 export class ListLine extends BaseEntity {
   @Column({ type: 'uuid' })
   listId!: string;
@@ -152,8 +155,28 @@ export class ListLine extends BaseEntity {
   @Column({ type: 'boolean', default: true })
   named!: boolean;
 
+  /**
+   * The order of bundles older than velista `0223`, frozen (backend plan 0296,
+   * target 9). A new line still takes `MAX(position) + 1` and `reorder` still
+   * writes it, but nothing new reads it.
+   */
   @Column({ type: 'double precision', default: 0 })
   position!: number;
+
+  /**
+   * When the line last joined its list (backend plan 0296, target 1). The
+   * list's order is this, newest first, then `id` descending.
+   *
+   * A line joins when it is created, or when a write that asks for it raises
+   * its quantity from 0 or less to above 0 (`joinsList` in `line-joins.ts`).
+   * A buy, the undo of a buy, a decrease, a rename and every other edit leave
+   * it alone, so an undone buy puts the line back where it was.
+   *
+   * Three digits of precision, so the stored value is exactly what a JS
+   * `Date`, the wire and a page cursor can hold.
+   */
+  @Column({ type: 'timestamptz', precision: 3, default: () => 'now()' })
+  joinedAt!: Date;
 
   @Column({
     type: 'enum',

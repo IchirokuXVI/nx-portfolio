@@ -8549,9 +8549,11 @@
             "name": "order",
             "required": false,
             "in": "query",
+            "description": "joined (the default, backend plan 0296) is newest join first. position is the order of bundles older than velista 0223.",
             "schema": {
               "type": "string",
               "enum": [
+                "joined",
                 "position",
                 "created",
                 "updated"
@@ -32571,7 +32573,7 @@
           },
           "askIfAmbiguous": {
             "type": "boolean",
-            "description": "The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most 10, in list position order, each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit."
+            "description": "The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most 10, in list order (newest join first, backend plan 0296), each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit."
           },
           "intoLineId": {
             "type": "string",
@@ -33358,7 +33360,7 @@
           },
           "askIfAmbiguous": {
             "type": "boolean",
-            "description": "The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most 10, in list position order, each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit."
+            "description": "The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most 10, in list order (newest join first, backend plan 0296), each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit."
           },
           "intoLineId": {
             "type": "string",
@@ -49268,6 +49270,10 @@
             ],
             "minimum": 0
           },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -49303,6 +49309,7 @@
           "claimed",
           "claimedByUserId",
           "commentCount",
+          "joinedAt",
           "createdAt",
           "updatedAt"
         ],
@@ -49557,6 +49564,10 @@
             ],
             "minimum": 0
           },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -49593,6 +49604,7 @@
           "claimed",
           "claimedByUserId",
           "commentCount",
+          "joinedAt",
           "createdAt",
           "updatedAt",
           "counted"
@@ -50114,6 +50126,10 @@
             ],
             "minimum": 0
           },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -50146,6 +50162,7 @@
           "claimed",
           "claimedByUserId",
           "commentCount",
+          "joinedAt",
           "createdAt",
           "updatedAt"
         ],
@@ -50621,6 +50638,10 @@
             ],
             "minimum": 0
           },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -50660,6 +50681,7 @@
           "claimed",
           "claimedByUserId",
           "commentCount",
+          "joinedAt",
           "createdAt",
           "updatedAt"
         ],

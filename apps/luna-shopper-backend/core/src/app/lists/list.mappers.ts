@@ -147,6 +147,9 @@ export function toLineView(
     claimed: claim.claimed,
     claimedByUserId: claim.claimedByUserId,
     commentCount,
+    // When the line last joined its list (backend plan 0296, target 8). The
+    // `??` is for a line that was built by hand: it joined when it was made.
+    joinedAt: (line.joinedAt ?? line.createdAt).toISOString(),
     createdAt: line.createdAt.toISOString(),
     updatedAt: line.updatedAt.toISOString(),
   };

@@ -395,6 +395,9 @@ describeIntegration(
           content: seed.content,
           quantity: seed.quantity ?? 1,
           position: seed.position,
+          // Its place on the list follows `position`, 1 at the top, so the
+          // line first by position is first on the list (backend plan 0296).
+          joinedAt: new Date(Date.UTC(2026, 0, 1) - seed.position * 1000),
           itemSetHash: itemSetHash(itemIds),
           productGroupId: seed.productGroupId ?? null,
           favoriteItemId: seed.favoriteItemId ?? null,

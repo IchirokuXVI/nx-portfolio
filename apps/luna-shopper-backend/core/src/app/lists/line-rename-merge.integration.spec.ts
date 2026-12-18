@@ -19,10 +19,11 @@ import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { CoreAuditService } from '../audit/core-audit.service';
 import { fakeBasketAnnouncer } from '../baskets/basket-announcer.fake';
+import { fakeLineClaims } from '../baskets/line-claims.fake';
 import {
+  Basket,
   BasketTripRow,
   CORE_ENTITIES,
-  Basket,
   LineComment,
   LineSettlement,
   ListAccess,
@@ -33,7 +34,6 @@ import {
   Zone,
   ZoneMembership,
 } from '../entities';
-import { fakeLineClaims } from '../baskets/line-claims.fake';
 import { ZoneAuthzService } from '../zones/zone-authz.service';
 import { LineChangeRecorder } from './changes/line-change.recorder';
 import { itemSetHash } from './item-set-hash';
@@ -179,9 +179,7 @@ describeIntegration('a rename that collides merges (real Postgres)', () => {
 
   afterAll(async () => {
     if (ids.zone) {
-      await dataSource
-        .getRepository(Basket)
-        .delete({ ownerUserId: ids.owner });
+      await dataSource.getRepository(Basket).delete({ ownerUserId: ids.owner });
       // Memberships, lists, access rows and lines all cascade from the zone.
       await dataSource.getRepository(Zone).delete({ id: ids.zone });
     }
@@ -193,9 +191,7 @@ describeIntegration('a rename that collides merges (real Postgres)', () => {
     // Reset beside the emit, so a test can count the announcements one write
     // makes (plan 0139, section 3).
     announcer.reset();
-    await dataSource
-      .getRepository(Basket)
-      .delete({ ownerUserId: ids.owner });
+    await dataSource.getRepository(Basket).delete({ ownerUserId: ids.owner });
     await dataSource.getRepository(ListLine).delete({ listId: ids.list });
     await dataSource.getRepository(ListLine).delete({ listId: ids.autoList });
   });
@@ -215,6 +211,9 @@ describeIntegration('a rename that collides merges (real Postgres)', () => {
         content: seed.content,
         quantity: seed.quantity ?? 1,
         position: seed.position,
+        // Its place on the list follows `position`, 1 at the top, so the
+        // line first by position is first on the list (backend plan 0296).
+        joinedAt: new Date(Date.UTC(2026, 0, 1) - seed.position * 1000),
         approvalStatus: seed.approvalStatus ?? LineApprovalStatus.PENDING,
         createdByUserId: ids.owner,
         approvedByUserId: approved ? ids.owner : null,

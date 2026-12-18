@@ -221,6 +221,9 @@ const lineViewProperties: Record<string, JsonSchema> = {
   // nullable: a number on the lines read, null on events and on the answer of
   // a write, where null means "unknown" and never "none".
   commentCount: { type: ['integer', 'null'], minimum: 0 },
+  // When the line last joined its list, the list's order newest first
+  // (backend plan 0296, target 8). Required, as every timestamp here is.
+  joinedAt: string({ format: 'date-time' }),
   ...timestamps,
 };
 const lineViewRequired = [
@@ -246,6 +249,7 @@ const lineViewRequired = [
   'claimed',
   'claimedByUserId',
   'commentCount',
+  'joinedAt',
   ...timestampKeys,
 ];
 const lineView = object(

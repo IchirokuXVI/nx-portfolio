@@ -97,6 +97,12 @@ interface Seed {
   id: string;
   content: string;
   quantity?: number;
+  /**
+   * Its place on the list, 1 at the top. The harness writes it to `position`
+   * and turns it into a `joinedAt`, a lower place a newer join, so these specs
+   * kept their meaning when the list's order became `joinedAt` (backend plan
+   * 0296, target 7): the line that was first by position is first on the list.
+   */
   position?: number;
   approvalStatus?: LineApprovalStatus;
   productGroupId?: string | null;
@@ -106,6 +112,11 @@ interface Seed {
   listId?: string;
   /** What its quantity counts (plan 0246). `UNIT` when absent. */
   unit?: LineUnit;
+}
+
+/** The `joinedAt` of a seed at this place on the list, 1 at the top. */
+function placeJoinedAt(place: number): Date {
+  return new Date(Date.parse('2026-01-01T00:00:00.000Z') - place * 1000);
 }
 
 interface Harness {
@@ -166,6 +177,7 @@ function build(options: {
         ),
         productGroupId: seed.productGroupId ?? null,
         position: seed.position ?? index + 1,
+        joinedAt: placeJoinedAt(seed.position ?? index + 1),
         approvalStatus: seed.approvalStatus ?? LineApprovalStatus.APPROVED,
         createdByUserId: AUTHOR,
         approvedByUserId:
@@ -197,12 +209,16 @@ function build(options: {
         ? null
         : (held.find((row) => row.id === where.id) ?? null),
     // What the add folds over to decide whether the name is already on the list.
-    // By position, as the query asks for, which is what decides the target when
-    // the list already holds two lines of one name.
+    // In list order, newest join first, as the query asks for, which is what
+    // decides the target when the list already holds two lines of one name.
     find: async ({ where }: { where: { listId: string } }) =>
       held
         .filter((row) => row.listId === where.listId)
-        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+        .sort(
+          (a, b) =>
+            b.joinedAt.getTime() - a.joinedAt.getTime() ||
+            (a.id < b.id ? 1 : -1)
+        )
         .map((row) => ({ ...row })),
     create: (data: Partial<ListLine>) => ({ ...data }),
     // A reorder writes its two columns and reads nothing back (plan 0294).
