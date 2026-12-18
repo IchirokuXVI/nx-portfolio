@@ -41,6 +41,7 @@ import {
   type LineView,
   type LineWriteVia,
   type ListLinesRequest,
+  type MergeLinesRequest,
   type ReorderLinesRequest,
   type SetLineApprovalRequest,
   type UpdateLineRequest,
@@ -335,6 +336,12 @@ interface LineEdit {
    * operator's colliding rename is refused rather than merged or duplicated.
    */
   confirmMerge?: boolean;
+  /**
+   * Keep both lines on a rename onto a taken name (backend plan 0293, target
+   * 1). Only `true` counts. The operator path never names it, so an
+   * operator's colliding rename is still refused.
+   */
+  allowSameName?: boolean;
   /**
    * The quantity the client saw (plan 0209, section 2.2). When present, the
    * quantity of the line as the lock reads it must equal it, or the edit is
@@ -790,7 +797,11 @@ export class LineService {
    */
   private validateReference(
     value: string | null | undefined,
-    field: 'favoriteItemId' | 'preferredSupermarketId' | 'intoLineId'
+    field:
+      | 'favoriteItemId'
+      | 'preferredSupermarketId'
+      | 'intoLineId'
+      | 'otherLineId'
   ): string | null | undefined {
     if (value === undefined || value === null) {
       return value;
@@ -2847,6 +2858,14 @@ export class LineService {
    * path, and the answer then names the line that went away.
    */
   async update(req: UpdateLineRequest): Promise<UpdateLineResult> {
+    // Two opposite answers to one question (backend plan 0293, target 2),
+    // refused before anything is read.
+    if (req.allowSameName === true && req.confirmMerge === true) {
+      throw new ValidationException(
+        'allowSameName cannot be sent beside confirmMerge true',
+        { messageArgs: { field: 'allowSameName' } }
+      );
+    }
     const line = await this.listAccess.getLine(req.lineId);
     const { list, permissions } = await this.listAccess.resolve(
       line.listId,
@@ -3383,8 +3402,12 @@ export class LineService {
         // there is nothing to collide with. Asked of the fresh row, because
         // `findMergeTarget` would otherwise offer an earlier duplicate the list
         // already held for a rename that changes nothing.
+        //
+        // With `allowSameName` (backend plan 0293, target 1) no line is looked
+        // for, so the rename is written as a rename onto a free name, still
+        // under the list lock.
         const target =
-          normalizeContent(line.content) === key
+          normalizeContent(line.content) === key || req.allowSameName === true
             ? undefined
             : (await this.findMergeTarget(manager, list.id, [content])).get(
                 key
@@ -3541,25 +3564,145 @@ export class LineService {
       const view = this.announce(list, outcome.written);
       return outcome.extra ? { ...view, extra: outcome.extra } : view;
     }
-    // Section 5: the absorbed line goes first, so a client that applies events
-    // in order never draws two lines of one name, then the survivor as it now
-    // stands.
+    return this.announceMerge(list, outcome.written, outcome.absorbedLineId);
+  }
+
+  /**
+   * What a committed merge announces, for a confirmed rename and for a merge
+   * by id alike (backend plan 0293, target 9), and the answer of both.
+   *
+   * Plan 0112, section 5: the absorbed line goes first, so a client that
+   * applies events in order never draws two lines of one name, then the
+   * survivor as it now stands.
+   */
+  private announceMerge(
+    list: ShoppingList,
+    written: WrittenLine,
+    absorbedLineId: string
+  ): UpdateLineResult {
     this.events.emit(
       RealtimeEvent.LineDeleted,
       list.zoneId,
-      { id: outcome.absorbedLineId, listId: list.id },
+      { id: absorbedLineId, listId: list.id },
       list.id
     );
-    const view = this.announce(list, outcome.written, 'caller');
+    const view = this.announce(list, written, 'caller');
     // One announcement naming both lines (plan 0139, section 3), rather than the
     // two single ones the delete and the helper would each have made. A basket
     // holding the absorbed line and the survivor is one row either way, and two
     // events would make it read the basket twice to draw the same row.
-    void this.baskets.linesChanged(list.id, [
-      outcome.absorbedLineId,
-      outcome.written.line.id,
-    ]);
-    return { ...view, absorbedLineId: outcome.absorbedLineId };
+    void this.baskets.linesChanged(list.id, [absorbedLineId, written.line.id]);
+    return { ...view, absorbedLineId };
+  }
+
+  /**
+   * Merge two lines of one list by their ids (backend plan 0293, targets 5 to
+   * 8).
+   *
+   * A person chose the two lines, so the names are never compared: the same
+   * person can already merge any two by a rename (target 8). Two lines that
+   * share a name cannot be merged by a rename, because a rename to the name a
+   * line already has changes nothing, and this is the way they meet.
+   *
+   * ## Under the list lock, with both rows locked
+   *
+   * The lock a rename takes, then the two rows in id order, so two merges of
+   * one pair wait for each other rather than deadlock. The second then finds
+   * the absorbed line gone and answers not found (verification case 8).
+   *
+   * ## Every refusal before any write, in the plan's order
+   *
+   * Not found, the permission, the unit, the approval, the product bound.
+   * A refusal writes nothing.
+   */
+  async merge(req: MergeLinesRequest): Promise<UpdateLineResult> {
+    if (req.lineId === req.otherLineId) {
+      throw new ValidationException('otherLineId must name another line', {
+        messageArgs: { field: 'otherLineId' },
+      });
+    }
+    this.validateReference(req.otherLineId, 'otherLineId');
+    const line = await this.listAccess.getLine(req.lineId);
+    const { list, permissions } = await this.listAccess.resolve(
+      line.listId,
+      req.userId
+    );
+    const actor = actorOf(req);
+
+    const outcome = await this.dataSource.transaction(async (manager) => {
+      const locked = await this.lockList(manager, list.id);
+      const rows = new Map<string, ListLine>();
+      for (const id of [req.lineId, req.otherLineId].sort()) {
+        const row = await manager.getRepository(ListLine).findOne({
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        // A line of another list, or one nobody wants, is not a line this
+        // request can reach (target 6).
+        if (
+          !row ||
+          row.listId !== locked.id ||
+          row.approvalStatus === LineApprovalStatus.REJECTED
+        ) {
+          throw new NotFoundException('Line not found');
+        }
+        rows.set(id, row);
+      }
+      const first = rows.get(req.lineId) as ListLine;
+      const second = rows.get(req.otherLineId) as ListLine;
+
+      // The content of both lines is what a merge edits.
+      this.authorizeEdit({ content: first.content }, first, permissions);
+      this.authorizeEdit({ content: second.content }, second, permissions);
+
+      // Two units never merge (plan 0246 M5).
+      if ((first.unit ?? 'UNIT') !== (second.unit ?? 'UNIT')) {
+        throw new LineUnitDiffersException(
+          `"${second.content}" counts in another unit`,
+          { messageArgs: { content: second.content } }
+        );
+      }
+
+      // Asked with the line that is not approved as the renamed one. When
+      // both are or neither is, the rule refuses nothing.
+      const [pending, other] =
+        first.approvalStatus === LineApprovalStatus.APPROVED
+          ? [second, first]
+          : [first, second];
+      if (this.mergeNeedsApproval(pending, other, locked, permissions)) {
+        throw new LineMergeNeedsApprovalException(
+          'One of the two lines is approved, and only somebody who can approve lines can merge a pending line into it'
+        );
+      }
+
+      const firstItemIds = (await this.itemSetOf(first.id, manager)).itemIds;
+      const secondItemIds = (await this.itemSetOf(second.id, manager)).itemIds;
+      assertMergeFits(
+        firstItemIds.length,
+        secondItemIds.length,
+        mergedItemIds(firstItemIds, secondItemIds).length
+      );
+
+      const [survivor, absorbed] = isAboveLine(first, second)
+        ? [first, second]
+        : [second, first];
+      // The survivor keeps its own name, except when nobody typed it and
+      // somebody typed the other: that is the only name a person chose
+      // (target 7). The merge then names the survivor.
+      if (!survivor.named && absorbed.named) {
+        survivor.content = absorbed.content;
+      }
+      await this.merges.merge(manager, survivor, absorbed, {
+        list: this.listRef(locked),
+        actor,
+      });
+      return {
+        written: await this.readWritten(manager, survivor.id),
+        absorbedLineId: absorbed.id,
+      };
+    });
+
+    return this.announceMerge(list, outcome.written, outcome.absorbedLineId);
   }
 
   /**

@@ -54,12 +54,12 @@ import {
   type ListTripRowsRequest,
   type ListTripsRequest,
   type ListView,
+  type MergeLinesRequest,
   type SettleLineRequest,
   type SettlePick,
   type TripKind,
   type TripPage,
   type TripRowPage,
-  type MergeLinesRequest,
   type UpdateLineResult,
 } from '@portfolio/luna-shopper/contracts';
 import {
@@ -90,11 +90,11 @@ import {
   CreateListDto,
   LineQueryDto,
   ListQueryDto,
+  MergeLinesDto,
   ReorderLinesDto,
   SetApprovalDto,
   SetListAccessDto,
   SettleLineDto,
-  MergeLinesDto,
   UpdateLineDto,
   UpdateListDto,
 } from './list.dto';
