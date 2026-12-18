@@ -61,6 +61,12 @@ export const LINE_PATTERNS = {
   add: 'line.add',
   addMany: 'line.addMany',
   update: 'line.update',
+  /**
+   * Merge two lines of one list by their ids (backend plan 0293, target 5).
+   * The line above on the list survives, as after a confirmed rename, so the
+   * `id` of the answer can be either of the two lines.
+   */
+  merge: 'line.merge',
   addQuantity: 'line.addQuantity',
   /**
    * "Count the extra" (plan 0276, section 7): lower a line by what a raise's
@@ -1065,11 +1071,22 @@ export interface UpdateLineRequest {
    *
    * A rename onto a name another line of the list holds is refused with
    * `line_merge_required` unless this is `true`, and the refusal writes nothing.
-   * The same request sent again with it merges the two lines into the earlier
-   * one. It changes nothing on a rename to a free name, or on an edit that does
-   * not rename.
+   * The same request sent again with it merges the two lines into the one
+   * above on the list. It changes nothing on a rename to a free name, or on an
+   * edit that does not rename.
    */
   confirmMerge?: boolean;
+  /**
+   * Keep both lines on a rename onto a name another line of the list holds
+   * (backend plan 0293, target 1). Only a JSON `true` counts.
+   *
+   * With it, such a rename is written as a rename onto a free name: the same
+   * approval rule, the same change row, the same event, and no
+   * `absorbedLineId`. Without it, the rename answers `line_merge_required` as
+   * before. Beside `confirmMerge: true` it is a validation error, because the
+   * two are opposite answers to one question.
+   */
+  allowSameName?: boolean;
   /**
    * Ask for {@link UpdateLineResult.extra} (plan 0276): when this edit
    * raised the quantity, what the raise took into the ask. The raise takes it
@@ -1093,6 +1110,31 @@ export interface UpdateLineResult extends LineView {
    * merge.
    */
   extra?: AbsorbedExtra;
+}
+
+/**
+ * Merge two lines of one list by their ids (backend plan 0293, targets 5 to
+ * 9). The answer is an {@link UpdateLineResult} with `absorbedLineId`, as a
+ * confirmed rename answers.
+ *
+ * The line above on the list (the newer `joinedAt`, backend plan 0296)
+ * survives with the summed amount, so the `id` of the answer can be either of
+ * the two lines. It keeps its own name unless it is not named and the other
+ * line is. The names are never compared: a person chose the two lines.
+ * Refusals, in this order, and each writes nothing: either line missing, on
+ * another list or `REJECTED` (`not_found`); a caller who may not edit the
+ * content of both (`forbidden`);
+ * two units (`line_unit_differs`); a line nobody approved into an approved
+ * one by a caller who cannot approve (`line_merge_needs_approval`); too many
+ * products (`line_merge_too_many_products`). The same id two times is
+ * `validation_failed`.
+ */
+export interface MergeLinesRequest {
+  userId: string;
+  /** The line the request addresses. */
+  lineId: string;
+  /** The other line of the same list. */
+  otherLineId: string;
 }
 
 /**

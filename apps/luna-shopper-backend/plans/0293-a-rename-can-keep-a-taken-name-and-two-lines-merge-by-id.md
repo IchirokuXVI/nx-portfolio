@@ -1,3 +1,5 @@
+> **PR:** [#1224](https://github.com/IchirokuXVI/nx-portfolio/pull/1224)
+
 # 0293: a rename can keep a taken name, and two lines merge by id
 
 > Written on 2026-12-16 for velista `0221`, the line sheet with no Save button. The owner: when
