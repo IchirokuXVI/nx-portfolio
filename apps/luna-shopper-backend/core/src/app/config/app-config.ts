@@ -168,8 +168,10 @@ export const coreValidationSchema = Joi.object({
   BASKET_CHANGE_MARK_WINDOW: Joi.string().default('10m'),
 
   /**
-   * How long a change is kept, and the sweep that deletes the rest (plan 0138,
-   * section 10).
+   * How long a change is shown, and the sweep that deletes the rest of the
+   * changes that set no amount (plan 0138, section 10, and plan 0294). A
+   * change with a `quantityAfter` is kept past it with no end date, and no
+   * basket read shows it.
    *
    * Thirty days. It is the one number the reads do **not** trust the sweep for:
    * both of them filter `"createdAt" >= now() - retention` themselves, so a row

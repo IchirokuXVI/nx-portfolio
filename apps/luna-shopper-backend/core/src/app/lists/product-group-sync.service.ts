@@ -35,6 +35,19 @@ import { toLineView } from './list.mappers';
 import { readLineSettlementSummaries } from './settlement.sql';
 
 /**
+ * How every read of the lines this sync rewrites takes them (plan 0294): locked
+ * in this transaction, in id order so two syncs over one set queue rather than
+ * deadlock. Each line is then written whole through `save`, which writes every
+ * column that differs from the row. Read unlocked, a quantity somebody changed
+ * between the read and the save was written back with no change row for it,
+ * which breaks the rule below that this sync never touches `quantity`.
+ */
+const LOCKED_IN_ID_ORDER = {
+  order: { id: 'ASC' },
+  lock: { mode: 'pessimistic_write' },
+} as const;
+
+/**
  * Core's reaction to a product's group changing (plan 0070, sections 5 and 6).
  *
  * Catalog owns which products are in Milk; a line that picked Milk carries a copy
@@ -282,6 +295,7 @@ export class ProductGroupSyncService {
     const lines = await lineRepo.find({
       where: { id: In(lineIds) },
       withDeleted: true,
+      ...LOCKED_IN_ID_ORDER,
     });
     const rows = await items.find({
       where: { lineId: In(lineIds) },
@@ -324,6 +338,7 @@ export class ProductGroupSyncService {
   ): Promise<ListLine[]> {
     const lines = await manager.getRepository(ListLine).find({
       where: { productGroupId: groupId },
+      ...LOCKED_IN_ID_ORDER,
     });
     if (lines.length === 0) {
       return [];
@@ -385,6 +400,7 @@ export class ProductGroupSyncService {
   ): Promise<ListLine[]> {
     const lines = await manager.getRepository(ListLine).find({
       where: { productGroupId: groupId },
+      ...LOCKED_IN_ID_ORDER,
     });
     if (lines.length === 0) {
       return [];
@@ -436,6 +452,7 @@ export class ProductGroupSyncService {
   ): Promise<ListLine[]> {
     const lines = await manager.getRepository(ListLine).find({
       where: { productGroupId: groupId },
+      ...LOCKED_IN_ID_ORDER,
     });
     if (lines.length === 0) {
       return [];

@@ -42,6 +42,7 @@ import { SettlementPaidFor1756004300000 } from './1756004300000-SettlementPaidFo
 import { MembershipRejected1756004400000 } from './1756004400000-MembershipRejected';
 import { ZoneInviteLinks1756004500000 } from './1756004500000-ZoneInviteLinks';
 import { JoinCodeGoes1756004600000 } from './1756004600000-JoinCodeGoes';
+import { LineChangesKept1756004700000 } from './1756004700000-LineChangesKept';
 
 /**
  * Every core migration, in the order TypeORM must apply them (plan 0027,
@@ -229,4 +230,8 @@ export const CORE_MIGRATIONS = [
   // way up and names no enum value, so it may share the one transaction with
   // every migration before it (backend plan 0289).
   JoinCodeGoes1756004600000,
+  // Three indexes on `list_line_changes` and one dropped, plus its table
+  // comment. It reads, deletes and changes no row, and names no enum value
+  // (backend plan 0294).
+  LineChangesKept1756004700000,
 ];
