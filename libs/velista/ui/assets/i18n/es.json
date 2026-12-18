@@ -1172,7 +1172,7 @@
       "failed": "No se ha guardado. Inténtalo otra vez",
       "notSavedOnClose": "Tu cambio en {{name}} no se ha guardado. Inténtalo otra vez.",
       "name": "Nombre",
-      "askedFor": "Pedido",
+      "askedFor": "Por comprar",
       "saved": "Guardado",
       "commentsLabel": "Comentarios, {{count}}",
       "delete": "Borrar línea"
@@ -1311,9 +1311,7 @@
       "failed": "No se han cargado las compras anteriores.",
       "retry": "Reintentar",
       "row": {
-        "boughtOf": "{{bought}} de {{asked}} comprados",
-        "bought": "{{bought}} comprados",
-        "left": "quedan {{count}}",
+        "amounts": "{{bought}} comprados, {{asked}} pedidos",
         "partly": "Comprado en parte",
         "notAvailable": "No había en la tienda",
         "notBought": "Estaba en la lista y nadie lo compró",

@@ -19,7 +19,10 @@ import { CheckIcon, XCircleIcon } from '../icons/icons';
  *
  * A trip row is a fact about a trip, so its numbers never follow the line: the one
  * place the live quantity changes is To buy. Where a line row carries its stepper, this
- * carries what the trip left, and under it what the trip bought.
+ * carries what the trip bought and what it asked for on one line, "3 / 6", with the
+ * amount bought in bold (velista `0220`). Both numbers are always there: an amount
+ * nobody recorded draws 0, and a 0 draws with no unit. A live trip follows the same
+ * rule (`0220` D2), so a row never changes its meaning on the day its trip ends.
  *
  * The row is a button, because a tap opens the line detail sheet exactly as a line row
  * does. Its name is the line, then the outcome, then the numbers in words (section 10).
@@ -36,9 +39,7 @@ import { CheckIcon, XCircleIcon } from '../icons/icons';
         ', ' +
         (markKey() | rokuT: markArgs()) +
         ', ' +
-        ('list.trips.row.left' | rokuT: { count: leftWords() }) +
-        ', ' +
-        (numbersKey() | rokuT: numbersArgs())
+        ('list.trips.row.amounts' | rokuT: numbersArgs())
       "
       [attr.data-line-id]="vm.lineId"
       [class.quiet]="vm.quiet"
@@ -68,11 +69,12 @@ import { CheckIcon, XCircleIcon } from '../icons/icons';
         </span>
       </span>
 
+      @let numbers = numbersArgs();
       <span aria-hidden="true" class="tally">
-        <span [class.zero]="(vm.left ?? 0) === 0" class="left">
-          {{ leftWords() }}
-        </span>
-        <span class="bought">{{ numbersKey() | rokuT: numbersArgs() }}</span>
+        <span class="bought">{{ numbers.bought }}</span>
+        <span class="asked"
+          ><span class="slash">/</span> {{ numbers.asked }}</span
+        >
       </span>
     </button>
   `,
@@ -111,13 +113,11 @@ export class TripRow {
     return { name: (row.mark === 'claimed' ? row.claimedBy : row.buyer) ?? '' };
   });
 
-  /** "bought 3 of 6" on a basket row, "bought 3" on a session one. */
-  protected readonly numbersKey = computed(() =>
-    this.row().asked === null
-      ? 'list.trips.row.bought'
-      : 'list.trips.row.boughtOf'
-  );
-
+  /**
+   * What the trip bought and what it asked for, in the line's unit: "850 g" and
+   * "1 kg" (velista `0182`). A session row's `asked` is null, no amount recorded,
+   * and draws 0 like an ask of 0. What the trip left is not drawn (`0220`).
+   */
   protected readonly numbersArgs = computed(() => {
     const row = this.row();
     return {
@@ -126,18 +126,15 @@ export class TripRow {
     };
   });
 
-  /** What the trip left, in the line's unit: "3", or "750 g" (velista `0182`). */
-  protected readonly leftWords = computed(() =>
-    this._words(this.row().left ?? 0)
-  );
-
   private readonly _localeStore = inject(RokuLocaleStore, { optional: true });
 
+  /** An amount in the line's unit, and a 0 with no unit: "0", never "0 g". */
   private _words(quantity: number): string {
+    const locale = this._localeStore?.locale() ?? 'en';
     return formatAmount(
       quantity,
-      this.row().unit ?? 'UNIT',
-      this._localeStore?.locale() ?? 'en'
+      quantity === 0 ? 'UNIT' : (this.row().unit ?? 'UNIT'),
+      locale
     );
   }
 }
