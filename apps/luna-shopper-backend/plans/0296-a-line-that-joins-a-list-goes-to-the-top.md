@@ -5,10 +5,13 @@
 > line that is increased from 0 to another amount. That is because users might increase the
 > amount of a line they are currently seeing, and it would disappear and go to the top."
 >
+> The same day he chose a `joinedAt` time over reusing `position`, and decided that "an undo
+> won't put it back on top, it will leave it where it was".
+>
 > Today a new line takes `MAX(position) + 1` and every read sorts `position ASC`, so a new line
 > goes to the bottom. Velista `0189` removed the reorder mode and kept that rule (its decision
-> A). The owner confirmed it on 2026-11-17. This plan replaces that rule. It amends velista
-> `0189` decision A and backend `0007` section 2 (the order a list's lines are read in).
+> A), which the owner confirmed on 2026-11-17. This plan replaces that rule. It amends velista
+> `0189` decision A and backend `0007` section 3 (the default order of a list's lines).
 >
 > Every code fact below was read on `dev` at `5f67e8d0e`.
 >
@@ -20,26 +23,31 @@ Read "Luna Shopper backend" in `CLAUDE.md` before you write code.
 
 ### Objective
 
-The line that most recently **joined** a list is first in the list's order, for every reader of
-that order. A line joins a list when it is created on it, or when a write that asks for it
-raises its quantity from 0 or less to above 0. Nothing else moves a line.
+Every line records when it last **joined** its list, and the list's order is newest join first.
+A line joins a list when it is created on it, or when a write that asks for it raises its
+quantity from 0 or less to above 0. Nothing else changes the time.
 
 ### Context
 
-- `list_lines.position` (`entities/list-line.entity.ts:156`) is the list's order. It is an
-  integer with no unique constraint. It is **not** `list_line_items.position`, which orders the
-  products inside one line. That column is out of scope. Do not touch it.
-- Two places give a new line its position, both through `maxPosition`
-  (`lists/line.service.ts:2708`): the single add at `:1508` and the batch add at `:1961`, which
-  gives the batch's lines consecutive positions in the order they were given.
-- Every reader sorts `position ASC, id ASC`: the line page read (`applyOrder`, `:5139`, with a
-  cursor on `(position, id)`), the add target and choice reads (`:2347`, `:2439`, `:2589`),
-  the merge (`line-merge.service.ts:212` and `isEarlier` at `:108`), the settlement read
-  (`settlement.service.ts:505`), the suggestions tie break, the admin list read
+- `list_lines.position` (`entities/list-line.entity.ts:156`, `double precision`) is the list's
+  order today. Two places write it for a new line, both through `maxPosition`
+  (`lists/line.service.ts:2708`): the single add at `:1508` and the batch add at `:1961`.
+  `reorder` (`:4834`) rewrites it. Velista has not called `reorder` since `0189`, and the route
+  stays for Android bundles older than `0189`.
+- `list_line_items.position` orders the products inside one line. It is a different column and
+  out of scope.
+- Readers that sort lines `position ASC, id ASC`: the page read (`applyOrder`, `:5139`), the add
+  target and choice reads (`:2347`, `:2439`, `:2589`), the merge (`line-merge.service.ts:212`,
+  `isEarlier` at `:108`), the settlement read (`settlement.service.ts:505`), the suggestions tie
+  break (`suggestions/suggestions.service.ts:238`), the admin list read
   (`admin/admin-list.service.ts:225`), and the list card statement (`list.service.ts:838`).
-  Velista sorts by the same field (`select-list-state.ts:290`).
-- `reorder` (`:4834`) rewrites positions to `1..n`. Velista has not called it since `0189`. The
-  route stays for Android bundles older than `0189`.
+- The page read takes `order` from `LINE_ORDERS = ['position', 'created', 'updated']`
+  (`libs/luna-shopper/contracts/src/lib/messages/list.messages.ts:2000`). `created` already
+  pages a time column with a `(createdAt, id) <` cursor (`:5124`). Its cursor value is
+  `toISOString()`, which has millisecond precision while the column has microseconds.
+- `LineView` (`list.messages.ts:283`) is the line on the wire: every read, every write answer,
+  and the `line.added` and `line.updated` events. It carries `position`, `createdAt` and
+  `updatedAt` as ISO strings.
 - The quantity of a line is written in many places. Some ask for the line, and some record or
   undo a buy:
   - Asks: the line update (amount set from a row, the sheet or the line page), `addQuantity`
@@ -49,131 +57,140 @@ raises its quantity from 0 or less to above 0. Nothing else moves a line.
     (`baskets/basket-line-add.service.ts`).
   - Buys and their undo: `settlement.service.ts:217`, `baskets/basket-settle.service.ts:228`,
     `baskets/basket-revert.step.ts:232`.
-  - Unclear from a first read: `countExtra` (`:4177`). Classify it by the rule in target 3 and
-    say which side it fell on in the PR.
+  - Not clear from a first read: `countExtra` (`:4177`). Classify it by the rule of target 3
+    and say in the PR which side it fell on.
 - A line at 0 or less is hidden on the zone list at rest (velista `0192`). The search finds it.
 
 ### Target state
 
-1. **The order is "lower position is higher on the list", unchanged.** No new column. Every
-   reader keeps `position ASC, id ASC`. The meaning of a low number changes from "added first"
-   to "joined last".
-2. **A created line takes the list's lowest position minus one.** Replace `maxPosition` with
-   `minPosition` (`COALESCE(MIN(position), 1)`). A batch of `n` lines takes `min - n` to
-   `min - 1`, the first given line lowest, so the batch reads in the order it was given, above
-   every line that was there. Negative numbers are fine.
-3. **A write that asks for a line and raises its quantity from `<= 0` to `> 0` gives it the
-   lowest position minus one**, in the same transaction and the same save as the quantity. One
-   helper decides it, for example `joinsList(before, after): boolean`, and every "ask" site of
-   the context calls it. A write that records a buy, or takes one back, never changes
-   `position`. A revert that brings a line back above 0 thus puts it where it was.
-4. **A raise above 0 from above 0 never moves a line.** Neither does a decrease, a rename that
-   does not merge, a product change, an approval decision or a comment.
-5. **A merge keeps the visible line's place.** When two lines merge, the survivor takes the
-   lowest position among the two lines that were above 0 before the merge. When neither was,
-   it keeps its own position. A merge is not a join, even when the survivor was at 0.
-6. **The answer and the event carry the new position.** The line view of the write and its
-   `line.updated` or `line.added` already carry `position` (`list.mappers.ts:140`). No wire
-   shape changes, and no OpenAPI change is expected. Run the generator anyway and commit any
-   diff.
-7. **One migration puts every existing list in the new order.** Per list,
-   `position = ROW_NUMBER() OVER (PARTITION BY "listId" ORDER BY "createdAt" DESC, id DESC)`.
-   The newest line is 1 and goes on top. The hand order that lists had before `0189` is not
-   kept (owner, 2026-12-18). The `down` renumbers by `createdAt ASC`, which is the order of a
-   list that was never reordered by hand, and says in a comment that the hand order is gone.
-8. **The memory fakes and the in-process fakes follow the same rules.** `line-items.fake.ts`
-   and any fake that hands out `position`.
+1. **A new column `list_lines."joinedAt"`, `timestamptz(3) NOT NULL DEFAULT now()`.** Three
+   digits, so the stored value equals what a JS `Date`, the wire and a cursor can hold. One
+   index, `ix_lines_list_joined` on `("listId", "joinedAt" DESC, id DESC)`.
+2. **A created line joins now.** The single add sets `joinedAt` to the time of the write. A
+   batch of `n` lines gives the line given at index `i` that time plus `n - 1 - i`
+   milliseconds, so the first given line is newest and the batch reads in the order it was
+   given, above every line that was there.
+3. **A write that asks for a line and raises its quantity from `<= 0` to `> 0` sets
+   `joinedAt` to now**, in the same save as the quantity. One helper decides it, for example
+   `joinsList(before, after): boolean`, and every "ask" site of the context calls it.
+4. **Nothing else changes `joinedAt`.** Not a raise from above 0, a decrease, a rename that
+   does not merge, a product change, an approval decision, a comment, or a reorder. **A buy
+   that empties a line, and the undo of a buy, never change it** (owner, 2026-12-18). An undone
+   buy thus brings the line back to the place it had.
+5. **A merge keeps the visible line's place.** The survivor takes the newest `joinedAt` among
+   the lines that were above 0 before the merge. When neither was, it keeps its own. A merge is
+   not a join, even when the survivor was at 0.
+6. **`joined` is the default order.** Add `'joined'` to `LINE_ORDERS`. `resolveOrder` returns
+   it when no order is given. It sorts `"joinedAt" DESC, id DESC`, with a
+   `("joinedAt", id) < (:cv, :cid)` cursor. `'position'` stays accepted and keeps its meaning,
+   for bundles that ask for it by name.
+7. **Every reader of the list's order reads `joined`.** The readers of the context switch from
+   `position ASC, id ASC` to `"joinedAt" DESC, id DESC`. "Earliest by position" in their names
+   and comments becomes "first on the list".
+8. **`LineView` carries `joinedAt`**, an ISO 8601 UTC string, beside `createdAt`. The mapper
+   (`list.mappers.ts`) and every place that builds a `LineView` by hand fill it. Regenerate the
+   OpenAPI document and the admin wire types and commit both.
+9. **`position` is frozen as the order of old bundles.** A new line still takes
+   `MAX(position) + 1`, and `reorder` still writes it. Nothing new reads it. Removing the column
+   is a backlog plan for when no bundle older than velista `0223` is in use.
+10. **The migration fills `joinedAt` from `createdAt`**, truncated to milliseconds, so every
+    existing list reads newest line first. The hand order that lists had before `0189` is not
+    kept (owner, 2026-12-18). The `down` drops the column and its index.
+11. **The fakes follow the same rules**, including `line-items.fake.ts` if it hands out lines,
+    and any in-process fake that builds a `LineView`.
 
 ### Scope
 
-In: `apps/luna-shopper-backend/core/src/app/lists/line.service.ts`, `line-merge.service.ts`,
-the basket write services named in the context, one migration under
-`apps/luna-shopper-backend/core/src/app/db/migrations` with its line in `index.ts`, the specs
-of those files, and the comments that state the old order (`maxPosition`, "the list's next"
-at `:1489`, "goes at the end" and "comes last in position order" at `:1847`).
+In: `apps/luna-shopper-backend/core/src/app/entities/list-line.entity.ts`, `lists/line.service.ts`,
+`lists/line-merge.service.ts`, `lists/list.mappers.ts`, the readers named in the context, the
+basket write services named in the context, one migration under
+`apps/luna-shopper-backend/core/src/app/db/migrations` with its line in `index.ts`,
+`libs/luna-shopper/contracts/src/lib/messages/list.messages.ts`, the gateway query DTO that
+validates `order`, the two generated files, and the specs of all of these.
 
 Out:
 
-- The `reorder` route and `ReorderLinesRequest`. They stay. A reorder from an old bundle
-  writes `1..n`, which reads in the same direction.
+- Removing `position`, the `reorder` route, or `ReorderLinesRequest`.
 - `list_line_items.position`.
-- The `created` and `updated` read orders. They stay as they are.
+- The `created` and `updated` orders. Their cursor precision is a defect of its own: note it
+  in the PR if the specs of target 6 show it.
 - Velista. That is plan `0223`.
 
 ### Constraints
 
-- Read the lowest position in the same transaction as the write that uses it. Two adds at the
-  same moment can read the same minimum. They then share a position and `id` breaks the tie,
-  as two adds can today with the maximum. Do not add a lock or a unique index for it.
-- A buy that reaches 0 and a revert of it must leave `position` exactly as it was. Assert that
+- Write `joinedAt` from one clock per write, the service's `new Date()`, never per row inside a
+  batch except for the offsets of target 2. Two writes in the same millisecond tie, and `id`
+  breaks the tie.
+- A buy that reaches 0 and the undo of it must leave `joinedAt` exactly as it was. Assert that
   in a spec of each of the three buy sites.
-- No new environment variable, no new column, no new route.
+- `joinedAt` is a fact about the line, not a client field. No request DTO accepts it.
+- No new environment variable and no new route.
 
 ### Action boundaries
 
 Build this plan only. Stop and ask if a quantity write cannot be classified as an ask or a buy
-by the rule of target 3, or if a reader turns out to depend on "low position means old" for
-something other than order (for example a retention or a "first line" rule). Open the PR
-against `dev` and do not merge it.
+by the rule of target 3, or if a reader turns out to need "the oldest line" rather than "the
+first line on the list". Open the PR against `dev` and do not merge it.
 
 ### Progress evidence
 
-Report the specs of section 1 by name with their result, the migration run on an ephemeral
-luna slot with a before and after query of one list, and the `openapi` generator result.
+Report the specs of section 1 by name with their result, the migration run on an ephemeral luna
+slot with a before and after query of one list, and the diff of the two generated files.
 
 ## 1. Verification
 
 Unit and integration specs, each of which fails on today's code or guards a trap above:
 
-1. A single add on a list with lines at positions 1 to 3 gets position 0 and reads first.
+1. A single add on a list of three lines reads first.
 2. A batch of three adds reads above the old lines, in the order given.
-3. A row step from 0 to 1 moves the line first. A step from 1 to 2 does not move it.
+3. A row step from 0 to 1 moves the line first. A step from 1 to 2 does not change `joinedAt`.
 4. An amount set from 0 to 3 through the update moves it. From 2 to 3 does not.
 5. A typed add that lands on a hidden line at 0 moves it. One that lands on a line at 2 does not.
 6. A basket set ask from 0 to 1 moves the line.
-7. A buy that takes a line to 0, then its revert, leaves `position` unchanged, for each of the
-   three buy sites.
-8. A merge of a line at 0 (higher on the list) into or from a line at 2 leaves the merged line
-   at the place of the line at 2.
-9. The page read with a cursor walks a list with negative positions in full, once each.
-10. The migration: on a list with hand order `[c, a, b]` and creation order `a, b, c`, the
-    result reads `c, b, a`.
-11. The add target rule ("earliest by position wins") now picks the line higher on the list.
-    Update the specs that state it, and keep their reason in the comment.
+7. A buy that takes a line to 0, then its undo, leave `joinedAt` unchanged, for each of the three
+   buy sites.
+8. A merge of a line at 0 with a line at 2 gives the merged line the `joinedAt` of the line at 2.
+9. The page read in `joined` order with a page size of 2 walks a list of five lines, two of them
+   in the same millisecond, once each and in order.
+10. `order=position` still answers `position ASC`.
+11. The add target rule now picks the line first on the list. Update the specs that state the
+    old rule and keep their reason in the comment.
+12. The answer of an add, a step and a merge, and the `line.added` and `line.updated` events,
+    carry `joinedAt`.
+13. The migration: a list with lines created `a`, `b`, `c` reads `c, b, a`.
 
-Run on an ephemeral luna slot (`luna-slot.sh --ephemeral --up <n>`): the migration, an add
-over the gateway, a step from 0, and a read of `GET /v1/lists/:id/lines`.
+Run on an ephemeral luna slot (`luna-slot.sh --ephemeral --up <n>`): the migration, an add over
+the gateway, a step from 0, and `GET /v1/lists/:id/lines` with no order.
 
-Run `npx nx test luna-shopper-backend-core`, the lint of the touched projects, and
-`npx nx run luna-shopper-backend-gateway:openapi`.
+Run `npx nx test luna-shopper-backend-core`, `npx nx test luna-shopper-backend-gateway`, the lint
+of the touched projects, `npx nx run luna-shopper-backend-gateway:openapi`, and
+`npx nx run luna-shopper-admin/models:wire-types`.
 
 ## 2. Decisions
 
-- **D1. Reuse `position`, add no column.** The alternative is a timestamp, for example
-  `joinedAt`, read `DESC`. It states the fact more plainly, but it is a new wire field, an
-  OpenAPI and admin wire type change, a velista mapper change, and a second order beside a
-  `position` that every reader already uses. The owner dropped hand order, so `position` has no
-  other job left.
-- **D2. Only a write that asks moves a line** (target 3). A buy that empties a line and its
-  undo are one act and its reverse. Undo puts things back where they were.
-- **D3. "Earliest by position" now means "highest on the list"** for the add target, the add
-  choice order and the merge survivor. That is the line a person sees first. The alternative
-  keeps the old meaning by sorting those reads by `createdAt`, which makes the server pick a
-  line that is drawn lower than another one of the same name.
+- **D1. A time, not a reused `position`** (owner, 2026-12-18). It states a fact a reader can
+  use, needs no lookup of the lowest number before a write, and does not grow one number per
+  join.
+- **D2. Only a write that asks sets the time** (target 3). The undo of a buy leaves the line
+  where it was (owner, 2026-12-18).
+- **D3. Every reader of the list's order switches to `joined`** (target 7), so the line the
+  server calls "first" is the line drawn first. Today that is the add target, the add choice
+  order and the merge survivor. The alternative leaves them on `position` and picks a line
+  drawn below another one of the same name.
 - **D4. The merge keeps the visible place** (target 5), because a merge is done from a line
   the person is looking at.
-- **D5. Existing lists are renumbered by creation, newest first** (target 7). The history of
-  when each line last went from 0 to more is in `list_line_changes` for only 30 days, so it
-  cannot order an older list.
+- **D5. `position` stays, frozen** (target 9). An Android bundle older than velista `0223`
+  sorts by it, so it keeps today's meaning for them until they update. Dropping it now would
+  break their order and the `reorder` route at once.
+- **D6. Existing lists start from `createdAt`** (target 10). When each line last went from 0
+  to more is kept in `list_line_changes` for only 30 days, so it cannot order an older list.
 
-The rule of target 3 is the owner's. D1 to D5 were taken when this plan was written, and the
-owner can reverse each one.
+The rule of what joins a list, D1 and D2 are the owner's. D3 to D6 were taken when this plan
+was written, and the owner can reverse each one.
 
 ## 3. Questions for the owner
 
-1. A revert of a buy brings the line back to its old place, not to the top (D2). Is that
-   right?
-2. A line created at 0 (a buy for a list that does not ask, plan `0273`) still gets the top
-   position, but it is hidden. Is that fine?
-3. When two lines have the same name, an add now lands on the one higher on the list (D3).
-   Is that right?
+1. A line created at 0 (a buy for a list that does not ask, plan `0273`) still joins now, but
+   it is hidden. Is that fine?
+2. When two lines have the same name, an add now lands on the one higher on the list (D3). Is
+   that right?
