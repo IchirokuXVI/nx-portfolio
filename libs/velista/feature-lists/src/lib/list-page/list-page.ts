@@ -148,7 +148,10 @@ import {
   TripGroup,
   ViewPicker,
 } from '@portfolio/velista/ui';
-import { LineSheetEvents } from '../line-detail-sheet/line-sheet-events';
+import {
+  type CloseWriteOutcome,
+  LineSheetEvents,
+} from '../line-detail-sheet/line-sheet-events';
 import {
   correlationIdOf,
   listErrorEffect,
@@ -1758,7 +1761,10 @@ export class ListPage {
     // What the line's sheet over this page did (velista 0192, owner ruling).
     const stopHearingSheet = inject(LineSheetEvents).listen({
       lowered: (lineId) => this._sheetLowered(lineId),
+      closing: (lineId) => this._sheetClosing(lineId),
       closed: (lineId) => this._sheetClosed(lineId),
+      closeWritten: (lineId, outcome) =>
+        this._sheetCloseWritten(lineId, outcome),
     });
 
     inject(DestroyRef).onDestroy(() => {
@@ -1822,6 +1828,8 @@ export class ListPage {
       focus: column === undefined ? null : focusAfterLeaving(column, lineId),
       left: false,
       due: false,
+      writing: false,
+      closed: false,
     };
     void this._openSheet(['lines', lineId, 'detail']);
   }
@@ -1838,6 +1846,10 @@ export class ListPage {
     readonly focus: LeavingRowFocus | null;
     left: boolean;
     due: boolean;
+    /** The sheet closed with an amount whose answer is not in yet (velista `0219`). */
+    writing: boolean;
+    /** The sheet is gone, and the focus waits for that answer. */
+    closed: boolean;
   } | null = null;
 
   /**
@@ -1892,6 +1904,12 @@ export class ListPage {
         if (this._teardown.destroying || this._route.firstChild) {
           return;
         }
+        if (opened.writing) {
+          // The amount the sheet wrote as it closed may lower the line, and that
+          // answer decides the focus: it is kept until then (velista `0219`).
+          opened.closed = true;
+          return;
+        }
         if (this._sheetLine === opened) {
           this._sheetLine = null;
         }
@@ -1911,6 +1929,52 @@ export class ListPage {
       },
       { injector: this._injector }
     );
+  }
+
+  /**
+   * The line's sheet is closing with an amount it is writing (velista `0219`). Said
+   * before the sheet's `closed`, so the line it opened is kept past that close.
+   */
+  private _sheetClosing(lineId: string): void {
+    const opened = this._sheetLine;
+    if (opened !== null && opened.lineId === lineId) {
+      opened.writing = true;
+    }
+  }
+
+  /**
+   * The amount the line's sheet wrote as it closed has its answer (velista `0219`).
+   *
+   * A failure is said under the add field, naming the line, because the row's own
+   * note is not drawn on a line at 0 (target 8). A lowering to 0 is said once, and
+   * focus goes where it goes for a row that left, as for a Save to 0 (target 9).
+   */
+  private _sheetCloseWritten(lineId: string, outcome: CloseWriteOutcome): void {
+    if (this._teardown.destroying) {
+      return;
+    }
+    if (outcome.state === 'failed' && outcome.line.listId === this.listId()) {
+      const line = this._lineById().get(lineId) ?? outcome.line;
+      this._setNotice(
+        this._translator.t(
+          'list.detail.notSavedOnClose',
+          undefined,
+          this._locale(),
+          { name: this._lineName(line) }
+        )
+      );
+    }
+    const opened = this._sheetLine;
+    if (opened === null || opened.lineId !== lineId || !opened.writing) {
+      return;
+    }
+    opened.writing = false;
+    if (outcome.state === 'lowered') {
+      this._sheetLowered(lineId);
+    }
+    if (opened.closed) {
+      this._sheetClosed(lineId);
+    }
   }
 
   /**

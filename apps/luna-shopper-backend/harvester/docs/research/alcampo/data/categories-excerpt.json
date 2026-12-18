@@ -1,0 +1,701 @@
+{
+ "note": "GET /api/webproductpagews/v1/categories, 2026-12-11. 28 roots and 330 children in the full answer; this excerpt keeps the roots (children dropped) plus one root (OC16) whole.",
+ "roots": [
+  {
+   "childCategories": "[14 children dropped]",
+   "name": "Folletos y Promociones",
+   "categoryId": "464dc2a7-3e11-4f9c-9979-4b7b7345a1d0",
+   "productCount": 17765,
+   "imageProductId": "983c5b9d-3eb9-44c0-83b4-cddfb7693bfd",
+   "breadcrumbs": [
+    {
+     "name": "Folletos y Promociones",
+     "categoryId": "464dc2a7-3e11-4f9c-9979-4b7b7345a1d0",
+     "retailerCategoryId": "OCFYP"
+    }
+   ],
+   "retailerCategoryId": "OCFYP"
+  },
+  {
+   "childCategories": "[10 children dropped]",
+   "name": "Frescos",
+   "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+   "productCount": 5726,
+   "imageProductId": "52698dec-cd3b-498d-bf11-f3a02ab21825",
+   "breadcrumbs": [
+    {
+     "name": "Frescos",
+     "categoryId": "fe16f111-2da2-4c24-9bad-56b10b28b87a",
+     "retailerCategoryId": "OC2112"
+    }
+   ],
+   "retailerCategoryId": "OC2112"
+  },
+  {
+   "childCategories": "[13 children dropped]",
+   "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+   "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+   "productCount": 1710,
+   "imageProductId": "38b00f81-540a-445d-86cd-2a85271e8ac3",
+   "breadcrumbs": [
+    {
+     "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+     "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+     "retailerCategoryId": "OC16"
+    }
+   ],
+   "retailerCategoryId": "OC16"
+  },
+  {
+   "childCategories": "[12 children dropped]",
+   "name": "Alimentación",
+   "categoryId": "dc4ac5ed-f53e-4f6d-b2fd-8de2aa8e723c",
+   "productCount": 5017,
+   "imageProductId": "a67cd022-969b-4806-ace2-4c2cc5085ff5",
+   "breadcrumbs": [
+    {
+     "name": "Alimentación",
+     "categoryId": "dc4ac5ed-f53e-4f6d-b2fd-8de2aa8e723c",
+     "retailerCategoryId": "OCC10"
+    }
+   ],
+   "retailerCategoryId": "OCC10"
+  },
+  {
+   "childCategories": "[11 children dropped]",
+   "name": "Desayuno y Merienda",
+   "categoryId": "d611a12e-a365-4ec5-9f0f-d2baf03e1f69",
+   "productCount": 4039,
+   "imageProductId": "b5ccf39f-2529-45f6-9840-4e26f26a98ee",
+   "breadcrumbs": [
+    {
+     "name": "Desayuno y Merienda",
+     "categoryId": "d611a12e-a365-4ec5-9f0f-d2baf03e1f69",
+     "retailerCategoryId": "OC10"
+    }
+   ],
+   "retailerCategoryId": "OC10"
+  },
+  {
+   "childCategories": "[10 children dropped]",
+   "name": "Congelados",
+   "categoryId": "ab82727b-0a66-4fac-bff6-d9864ecd9dbc",
+   "productCount": 1395,
+   "imageProductId": "6ff86f9c-50a6-483d-a61a-52adc557e83f",
+   "breadcrumbs": [
+    {
+     "name": "Congelados",
+     "categoryId": "ab82727b-0a66-4fac-bff6-d9864ecd9dbc",
+     "retailerCategoryId": "OC200220183"
+    }
+   ],
+   "retailerCategoryId": "OC200220183"
+  },
+  {
+   "childCategories": "[16 children dropped]",
+   "name": "Comida Preparada",
+   "categoryId": "78da9a99-800a-4cbe-91c7-d77378efc4b8",
+   "productCount": 1163,
+   "imageProductId": "ac9eed63-51a5-49d5-97ba-bd49aa44a05b",
+   "breadcrumbs": [
+    {
+     "name": "Comida Preparada",
+     "categoryId": "78da9a99-800a-4cbe-91c7-d77378efc4b8",
+     "retailerCategoryId": "OC20022018"
+    }
+   ],
+   "retailerCategoryId": "OC20022018"
+  },
+  {
+   "childCategories": "[9 children dropped]",
+   "name": "Supermercado Ecológico",
+   "categoryId": "0c242a41-af16-45f5-a4a7-a9faca6b30d1",
+   "productCount": 1286,
+   "imageProductId": "f3ae7084-3f2d-4a58-b3fa-ca3490d82dcb",
+   "breadcrumbs": [
+    {
+     "name": "Supermercado Ecológico",
+     "categoryId": "0c242a41-af16-45f5-a4a7-a9faca6b30d1",
+     "retailerCategoryId": "OC26112021"
+    }
+   ],
+   "retailerCategoryId": "OC26112021"
+  },
+  {
+   "childCategories": "[14 children dropped]",
+   "name": "Bebidas",
+   "categoryId": "d01a3417-5a84-4135-8d0c-a368cfd581a8",
+   "productCount": 4516,
+   "imageProductId": "b26033aa-e81e-4be5-ab97-367ff075d7ec",
+   "breadcrumbs": [
+    {
+     "name": "Bebidas",
+     "categoryId": "d01a3417-5a84-4135-8d0c-a368cfd581a8",
+     "retailerCategoryId": "OCC11"
+    }
+   ],
+   "retailerCategoryId": "OCC11"
+  },
+  {
+   "childCategories": "[10 children dropped]",
+   "name": "Sin Gluten / Sin Lactosa, Nutrición deportiva y Funcional",
+   "categoryId": "51be547f-e1b0-46a4-a48a-769e7708fcf9",
+   "productCount": 1065,
+   "imageProductId": "21d62729-cf2a-4b00-b13b-ff9834047a3b",
+   "breadcrumbs": [
+    {
+     "name": "Sin Gluten / Sin Lactosa, Nutrición deportiva y Funcional",
+     "categoryId": "51be547f-e1b0-46a4-a48a-769e7708fcf9",
+     "retailerCategoryId": "OCSINGSINL"
+    }
+   ],
+   "retailerCategoryId": "OCSINGSINL"
+  },
+  {
+   "childCategories": "[4 children dropped]",
+   "name": "Veganos",
+   "categoryId": "4dd1c5fb-c146-406b-a14b-a7441c77cff8",
+   "productCount": 245,
+   "imageProductId": "16306c5b-be77-434b-a3b7-0e4fbc4aac71",
+   "breadcrumbs": [
+    {
+     "name": "Veganos",
+     "categoryId": "4dd1c5fb-c146-406b-a14b-a7441c77cff8",
+     "retailerCategoryId": "OC09112021"
+    }
+   ],
+   "retailerCategoryId": "OC09112021"
+  },
+  {
+   "childCategories": "[12 children dropped]",
+   "name": "Droguería",
+   "categoryId": "9e5e4785-69d4-497a-b0f9-b98f3ff2e1c1",
+   "productCount": 2257,
+   "imageProductId": "3f94be9f-8211-45c2-a2a9-bec0aa127e48",
+   "breadcrumbs": [
+    {
+     "name": "Droguería",
+     "categoryId": "9e5e4785-69d4-497a-b0f9-b98f3ff2e1c1",
+     "retailerCategoryId": "OCC14"
+    }
+   ],
+   "retailerCategoryId": "OCC14"
+  },
+  {
+   "childCategories": "[17 children dropped]",
+   "name": "Perfumeria",
+   "categoryId": "b32a0543-a2f5-48ac-b67b-026732872193",
+   "productCount": 5933,
+   "imageProductId": "7b8f1604-e417-4f1f-9ee9-7ed34c59924d",
+   "breadcrumbs": [
+    {
+     "name": "Perfumeria",
+     "categoryId": "b32a0543-a2f5-48ac-b67b-026732872193",
+     "retailerCategoryId": "OC70"
+    }
+   ],
+   "retailerCategoryId": "OC70"
+  },
+  {
+   "childCategories": "[16 children dropped]",
+   "name": "Bebé",
+   "categoryId": "8ca2b92f-9542-4e13-8140-8281fbd13cec",
+   "productCount": 1756,
+   "imageProductId": "4d155771-0a4e-49ed-a6e5-dc789491fcef",
+   "breadcrumbs": [
+    {
+     "name": "Bebé",
+     "categoryId": "8ca2b92f-9542-4e13-8140-8281fbd13cec",
+     "retailerCategoryId": "OCC13"
+    }
+   ],
+   "retailerCategoryId": "OCC13"
+  },
+  {
+   "childCategories": "[10 children dropped]",
+   "name": "Parafarmacia",
+   "categoryId": "9bd0f840-9680-46ee-b16b-270cf00d7e08",
+   "productCount": 1826,
+   "imageProductId": "a40e7ca0-e383-4249-8a10-c31418f1b1c4",
+   "breadcrumbs": [
+    {
+     "name": "Parafarmacia",
+     "categoryId": "9bd0f840-9680-46ee-b16b-270cf00d7e08",
+     "retailerCategoryId": "OC69"
+    }
+   ],
+   "retailerCategoryId": "OC69"
+  },
+  {
+   "childCategories": "[18 children dropped]",
+   "name": "Electrodomésticos",
+   "categoryId": "7914c59e-4c90-47a4-b2cd-acf57860ff1f",
+   "productCount": 1230,
+   "imageProductId": "d387f893-4192-4471-82b0-b0517061363a",
+   "breadcrumbs": [
+    {
+     "name": "Electrodomésticos",
+     "categoryId": "7914c59e-4c90-47a4-b2cd-acf57860ff1f",
+     "retailerCategoryId": "OC555"
+    }
+   ],
+   "retailerCategoryId": "OC555"
+  },
+  {
+   "childCategories": "[13 children dropped]",
+   "name": "Tecnología",
+   "categoryId": "0762f331-378f-4a53-bed2-f0f0d41b9dde",
+   "productCount": 1722,
+   "imageProductId": "1762e5e2-6d22-45fd-9b1c-27c88743d7ee",
+   "breadcrumbs": [
+    {
+     "name": "Tecnología",
+     "categoryId": "0762f331-378f-4a53-bed2-f0f0d41b9dde",
+     "retailerCategoryId": "OC679"
+    }
+   ],
+   "retailerCategoryId": "OC679"
+  },
+  {
+   "childCategories": "[16 children dropped]",
+   "name": "Hogar y Decoración",
+   "categoryId": "6aac4874-b534-4dfe-be76-d76cc1975721",
+   "productCount": 8373,
+   "imageProductId": "8d4407a7-12d0-47ed-acca-817a3e381795",
+   "breadcrumbs": [
+    {
+     "name": "Hogar y Decoración",
+     "categoryId": "6aac4874-b534-4dfe-be76-d76cc1975721",
+     "retailerCategoryId": "OCC115"
+    }
+   ],
+   "retailerCategoryId": "OCC115"
+  },
+  {
+   "childCategories": "[19 children dropped]",
+   "name": "Juguetes",
+   "categoryId": "d66d2249-e162-4f95-827c-e7595fa5da6c",
+   "productCount": 3914,
+   "imageProductId": "b0162874-dc54-4207-a42d-95355ff4fdbe",
+   "breadcrumbs": [
+    {
+     "name": "Juguetes",
+     "categoryId": "d66d2249-e162-4f95-827c-e7595fa5da6c",
+     "retailerCategoryId": "OC1021"
+    }
+   ],
+   "retailerCategoryId": "OC1021"
+  },
+  {
+   "childCategories": "[10 children dropped]",
+   "name": "Mascotas",
+   "categoryId": "a678de4b-d1b5-49cc-aff4-3988a1c2a1c1",
+   "productCount": 1242,
+   "imageProductId": "21c776cd-3176-4553-92ce-e2933bac91b6",
+   "breadcrumbs": [
+    {
+     "name": "Mascotas",
+     "categoryId": "a678de4b-d1b5-49cc-aff4-3988a1c2a1c1",
+     "retailerCategoryId": "OC062"
+    }
+   ],
+   "retailerCategoryId": "OC062"
+  },
+  {
+   "childCategories": "[14 children dropped]",
+   "name": "Jardín y terraza",
+   "categoryId": "931d2f2e-b64b-4b80-8e95-816a082024d4",
+   "productCount": 1652,
+   "imageProductId": "35af253a-a70b-40da-b13d-aba4e39d55f6",
+   "breadcrumbs": [
+    {
+     "name": "Jardín y terraza",
+     "categoryId": "931d2f2e-b64b-4b80-8e95-816a082024d4",
+     "retailerCategoryId": "OC6014"
+    }
+   ],
+   "retailerCategoryId": "OC6014"
+  },
+  {
+   "childCategories": "[16 children dropped]",
+   "name": "Papelería",
+   "categoryId": "f4c0fac4-a722-4b33-8fed-f22f73146a64",
+   "productCount": 3286,
+   "imageProductId": "0b92e9e2-5e26-4812-8634-e7eeadf65e99",
+   "breadcrumbs": [
+    {
+     "name": "Papelería",
+     "categoryId": "f4c0fac4-a722-4b33-8fed-f22f73146a64",
+     "retailerCategoryId": "OC191102"
+    }
+   ],
+   "retailerCategoryId": "OC191102"
+  },
+  {
+   "childCategories": "[8 children dropped]",
+   "name": "Bricolaje",
+   "categoryId": "8535fee3-1053-4fa9-9eb9-784767330cbd",
+   "productCount": 1742,
+   "imageProductId": "77bf3ba0-e746-4536-ac72-a5193b441d66",
+   "breadcrumbs": [
+    {
+     "name": "Bricolaje",
+     "categoryId": "8535fee3-1053-4fa9-9eb9-784767330cbd",
+     "retailerCategoryId": "OCC153"
+    }
+   ],
+   "retailerCategoryId": "OCC153"
+  },
+  {
+   "childCategories": "[9 children dropped]",
+   "name": "Automóvil",
+   "categoryId": "6aed4eed-a58e-452a-aa5b-4b0d0fcd9420",
+   "productCount": 1327,
+   "imageProductId": "ace56715-f4bf-41ed-bc1f-8c1e66e4bbca",
+   "breadcrumbs": [
+    {
+     "name": "Automóvil",
+     "categoryId": "6aed4eed-a58e-452a-aa5b-4b0d0fcd9420",
+     "retailerCategoryId": "OCAUTM"
+    }
+   ],
+   "retailerCategoryId": "OCAUTM"
+  },
+  {
+   "childCategories": "[6 children dropped]",
+   "name": "Libros",
+   "categoryId": "584c9180-f564-4e03-a05e-1623671f5de1",
+   "productCount": 1284,
+   "imageProductId": "5a35c05c-9322-48dd-aedc-140ef9828649",
+   "breadcrumbs": [
+    {
+     "name": "Libros",
+     "categoryId": "584c9180-f564-4e03-a05e-1623671f5de1",
+     "retailerCategoryId": "OC19082019"
+    }
+   ],
+   "retailerCategoryId": "OC19082019"
+  },
+  {
+   "childCategories": "[6 children dropped]",
+   "name": "Deportes y Maletas",
+   "categoryId": "1cb68947-2ed1-48f6-a748-b79ea72d2e9c",
+   "productCount": 612,
+   "imageProductId": "aea2edbd-146a-4837-8ad4-56df23b67265",
+   "breadcrumbs": [
+    {
+     "name": "Deportes y Maletas",
+     "categoryId": "1cb68947-2ed1-48f6-a748-b79ea72d2e9c",
+     "retailerCategoryId": "OCC112"
+    }
+   ],
+   "retailerCategoryId": "OCC112"
+  },
+  {
+   "childCategories": "[4 children dropped]",
+   "name": "Textil",
+   "categoryId": "3068733d-0080-4a72-a659-d7e5e55af9f3",
+   "productCount": 2145,
+   "imageProductId": "6a4720c1-45c1-4c77-89d6-f7ff0fec7df5",
+   "breadcrumbs": [
+    {
+     "name": "Textil",
+     "categoryId": "3068733d-0080-4a72-a659-d7e5e55af9f3",
+     "retailerCategoryId": "OC0301"
+    }
+   ],
+   "retailerCategoryId": "OC0301"
+  },
+  {
+   "childCategories": "[13 children dropped]",
+   "name": "Campañas",
+   "categoryId": "29e6a3bf-9751-4f7b-ab4e-af067359b33e",
+   "productCount": 1393,
+   "imageProductId": "cddc46c1-7884-4a66-a7f6-ae2533188415",
+   "breadcrumbs": [
+    {
+     "name": "Campañas",
+     "categoryId": "29e6a3bf-9751-4f7b-ab4e-af067359b33e",
+     "retailerCategoryId": "OCC"
+    }
+   ],
+   "retailerCategoryId": "OCC"
+  }
+ ],
+ "oneRootWhole": {
+  "childCategories": [
+   {
+    "childCategories": [],
+    "name": "Leche",
+    "categoryId": "48c34870-c5a3-46c9-870b-590c66fe8848",
+    "productCount": 346,
+    "imageProductId": "176cfd5e-afa9-4aa1-8b6f-fe3d757c535e",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Leche",
+      "categoryId": "48c34870-c5a3-46c9-870b-590c66fe8848",
+      "retailerCategoryId": "OC1603"
+     }
+    ],
+    "retailerCategoryId": "OC1603"
+   },
+   {
+    "childCategories": [],
+    "name": "Bebidas vegetales",
+    "categoryId": "f14cc519-de84-4d4d-a264-a0e726301290",
+    "productCount": 179,
+    "imageProductId": "16306c5b-be77-434b-a3b7-0e4fbc4aac71",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Bebidas vegetales",
+      "categoryId": "f14cc519-de84-4d4d-a264-a0e726301290",
+      "retailerCategoryId": "OC1609"
+     }
+    ],
+    "retailerCategoryId": "OC1609"
+   },
+   {
+    "childCategories": [],
+    "name": "Preparado lácteo",
+    "categoryId": "46a16e03-091e-4ddd-b617-c9758a81d56f",
+    "productCount": 44,
+    "imageProductId": "b4b6f745-9f41-4092-9f9c-22b5c40d58d7",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Preparado lácteo",
+      "categoryId": "46a16e03-091e-4ddd-b617-c9758a81d56f",
+      "retailerCategoryId": "OCPreparadolacteo"
+     }
+    ],
+    "retailerCategoryId": "OCPreparadolacteo"
+   },
+   {
+    "childCategories": [],
+    "name": "Huevos",
+    "categoryId": "23c47a04-857d-4d28-9768-7622fdcafd16",
+    "productCount": 55,
+    "imageProductId": "38b00f81-540a-445d-86cd-2a85271e8ac3",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Huevos",
+      "categoryId": "23c47a04-857d-4d28-9768-7622fdcafd16",
+      "retailerCategoryId": "OC1608"
+     }
+    ],
+    "retailerCategoryId": "OC1608"
+   },
+   {
+    "childCategories": [],
+    "name": "Yogures, Bífidus, L-Casei y productos vegetales y fermentados",
+    "categoryId": "978c072d-5441-4380-8b90-51d90e100dfe",
+    "productCount": 474,
+    "imageProductId": "2323e764-803c-4f2b-af29-ea3a84249cdb",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Yogures, Bífidus, L-Casei y productos vegetales y fermentados",
+      "categoryId": "978c072d-5441-4380-8b90-51d90e100dfe",
+      "retailerCategoryId": "OC1601"
+     }
+    ],
+    "retailerCategoryId": "OC1601"
+   },
+   {
+    "childCategories": [],
+    "name": "Postres",
+    "categoryId": "6ece27a2-0311-42e2-bb0f-9693ce28959b",
+    "productCount": 355,
+    "imageProductId": "59796ca5-ff79-4d10-bad7-694eee9e17cc",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Postres",
+      "categoryId": "6ece27a2-0311-42e2-bb0f-9693ce28959b",
+      "retailerCategoryId": "OC1602"
+     }
+    ],
+    "retailerCategoryId": "OC1602"
+   },
+   {
+    "childCategories": [],
+    "name": "Mantequilla",
+    "categoryId": "284b4c3b-33dc-4f0f-9713-d327ca2277b3",
+    "productCount": 65,
+    "imageProductId": "09562684-d18c-46a2-9f12-aab3b5684093",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Mantequilla",
+      "categoryId": "284b4c3b-33dc-4f0f-9713-d327ca2277b3",
+      "retailerCategoryId": "OC1606"
+     }
+    ],
+    "retailerCategoryId": "OC1606"
+   },
+   {
+    "childCategories": [],
+    "name": "Margarinas y otros untables",
+    "categoryId": "29304309-cbeb-41a7-b64e-8c4826c806fb",
+    "productCount": 33,
+    "imageProductId": "f98e0f5f-9e46-46ba-8d7e-aeaf61d2ce5d",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Margarinas y otros untables",
+      "categoryId": "29304309-cbeb-41a7-b64e-8c4826c806fb",
+      "retailerCategoryId": "OC1607"
+     }
+    ],
+    "retailerCategoryId": "OC1607"
+   },
+   {
+    "childCategories": [],
+    "name": "Nata",
+    "categoryId": "bf0c15c3-6009-469b-8372-3f149f956746",
+    "productCount": 51,
+    "imageProductId": "f24bb48a-c3ef-4aab-8439-54bb08cd3213",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Nata",
+      "categoryId": "bf0c15c3-6009-469b-8372-3f149f956746",
+      "retailerCategoryId": "OC1605"
+     }
+    ],
+    "retailerCategoryId": "OC1605"
+   },
+   {
+    "childCategories": [],
+    "name": "Batidos, horchatas y bebidas frías de café",
+    "categoryId": "f7f4c8d7-8132-446f-8963-ba5697dc7c31",
+    "productCount": 136,
+    "imageProductId": "67d865b0-1a1e-418f-9c2e-b6a32130acb2",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Batidos, horchatas y bebidas frías de café",
+      "categoryId": "f7f4c8d7-8132-446f-8963-ba5697dc7c31",
+      "retailerCategoryId": "OC1604"
+     }
+    ],
+    "retailerCategoryId": "OC1604"
+   },
+   {
+    "childCategories": [],
+    "name": "Zumos con leche",
+    "categoryId": "9ace4eda-69ed-4ad4-8b93-4157314b4bf0",
+    "productCount": 22,
+    "imageProductId": "c0159716-aa89-401f-bc56-0009f7d3ba80",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Zumos con leche",
+      "categoryId": "9ace4eda-69ed-4ad4-8b93-4157314b4bf0",
+      "retailerCategoryId": "OC160403"
+     }
+    ],
+    "retailerCategoryId": "OC160403"
+   },
+   {
+    "childCategories": [],
+    "name": "Leche condensada, polvo y evaporada",
+    "categoryId": "a5af685d-6356-49a2-b858-8dff0f2c1ac6",
+    "productCount": 16,
+    "imageProductId": "0d36f9c0-ddb4-4496-92b1-65de2bc91ffd",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Leche condensada, polvo y evaporada",
+      "categoryId": "a5af685d-6356-49a2-b858-8dff0f2c1ac6",
+      "retailerCategoryId": "OC160316"
+     }
+    ],
+    "retailerCategoryId": "OC160316"
+   },
+   {
+    "childCategories": [],
+    "name": "Productos proteicos",
+    "categoryId": "c9f16f3b-c9ba-4777-a14e-4b8b146faf7b",
+    "productCount": 76,
+    "imageProductId": "76fd045d-8c8d-48ed-a36c-c2635286d2cc",
+    "breadcrumbs": [
+     {
+      "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+      "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+      "retailerCategoryId": "OC16"
+     },
+     {
+      "name": "Productos proteicos",
+      "categoryId": "c9f16f3b-c9ba-4777-a14e-4b8b146faf7b",
+      "retailerCategoryId": "OC1612"
+     }
+    ],
+    "retailerCategoryId": "OC1612"
+   }
+  ],
+  "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+  "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+  "productCount": 1710,
+  "imageProductId": "38b00f81-540a-445d-86cd-2a85271e8ac3",
+  "breadcrumbs": [
+   {
+    "name": "Leche, Huevos, Lácteos, Yogures y Bebidas vegetales",
+    "categoryId": "e33fcb5b-8a16-4202-b88b-13d7dfc547ce",
+    "retailerCategoryId": "OC16"
+   }
+  ],
+  "retailerCategoryId": "OC16"
+ }
+}
