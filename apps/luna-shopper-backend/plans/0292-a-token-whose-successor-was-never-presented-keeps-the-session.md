@@ -1,3 +1,5 @@
+> **PR:** [#1215](https://github.com/IchirokuXVI/nx-portfolio/pull/1215)
+
 # 0292: a token whose successor was never presented keeps the session
 
 > Found on 2026-12-10, while a production user was signed out for the second time. The

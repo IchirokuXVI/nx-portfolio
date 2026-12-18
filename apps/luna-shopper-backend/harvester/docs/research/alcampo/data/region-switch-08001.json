@@ -1,0 +1,218 @@
+{
+ "_note": "2026-12-11, plain Node fetch, one session. defaultSession is session.metadata of the home HTML __INITIAL_STATE__ before any switch; then POST temporary-delivery-destinations (answer: the id as a JSON string), GET v4/delivery-addresses/<id>, PUT customersessions/v2/sessions/active, and the home HTML metadata after the switch.",
+ "defaultSession": {
+  "regionId": "ac90d761-9d58-4918-a37d-dd14e1ce384a",
+  "retailerRegionId": "5",
+  "regionName": "Vaguada",
+  "bannerBusinessModel": "CENTRALIZED"
+ },
+ "cookiesSetByHome": [
+  {
+   "tag": "home",
+   "name": "VISITORID",
+   "attrs": "Max-Age=3600; Path=/; Domain=www.compraonline.alcampo.es; Secure; HTTPOnly"
+  },
+  {
+   "tag": "home",
+   "name": "AWSALB",
+   "attrs": "Max-Age=604800; Path=/; Domain=www.compraonline.alcampo.es"
+  },
+  {
+   "tag": "home",
+   "name": "AWSALBCORS",
+   "attrs": "Max-Age=604800; Path=/; Domain=www.compraonline.alcampo.es; Secure; SameSite=None"
+  },
+  {
+   "tag": "home",
+   "name": "global_sid",
+   "attrs": "Path=/; Domain=www.compraonline.alcampo.es; Secure; HTTPOnly"
+  }
+ ],
+ "postTemporaryDestination": {
+  "request": {
+   "visitorId": "<session.metadata.visitorId>",
+   "postalCode": "08001",
+   "latitude": 41.3809,
+   "longitude": 2.17,
+   "formattedAddress": ""
+  },
+  "answer": "161b9df7-59ad-4023-802e-e374ddb7f0e0"
+ },
+ "deliveryAddress": {
+  "deliveryDestinationId": "161b9df7-59ad-4023-802e-e374ddb7f0e0",
+  "formattedAddress": "",
+  "name": "08001",
+  "coordinates": {
+   "latitude": 41.3809,
+   "longitude": 2.17
+  },
+  "timeZoneId": "Europe/Madrid",
+  "deliverability": "DELIVERABLE",
+  "deliveryType": "BRANDED_VAN",
+  "deliveryMethod": "HOME_DELIVERY",
+  "resolvedRegionId": "0e859bc4-dfe7-413c-a25b-715154498548",
+  "postalCode": "08001",
+  "isPrimary": false,
+  "temporaryDeliveryDetails": {
+   "defaultDeliveryDestination": false
+  },
+  "propositions": [
+   {
+    "deliveryPropositionId": "89654e6b-e00d-4522-a061-ae65390a6cb0",
+    "propositionType": "SCHEDULED",
+    "regionId": "0e859bc4-dfe7-413c-a25b-715154498548"
+   }
+  ]
+ },
+ "putSessionsActive": {
+  "request": {
+   "deliveryDestinationId": "161b9df7-59ad-4023-802e-e374ddb7f0e0",
+   "regionId": "0e859bc4-dfe7-413c-a25b-715154498548"
+  },
+  "answer": {
+   "cartId": "732d1e70-c5d6-4a0f-b25f-21c5b04dd1df",
+   "regionId": "0e859bc4-dfe7-413c-a25b-715154498548",
+   "type": "FIRST_CHECKOUT",
+   "deliveryDestinationId": "161b9df7-59ad-4023-802e-e374ddb7f0e0"
+  }
+ },
+ "homeMetadataAfterSwitch": {
+  "regionId": "0e859bc4-dfe7-413c-a25b-715154498548",
+  "retailerRegionId": "43",
+  "regionName": "Diagonal Mar"
+ },
+ "fruitOC1701_VaguadaVsDiagonalMar": {
+  "rowsA": 133,
+  "rowsB": 161,
+  "common": 117,
+  "onlyA": 16,
+  "onlyB": 44,
+  "priceDiffs": 89,
+  "availabilityDiffs": 6,
+  "promotionDiffs": 1,
+  "diffSample": [
+   {
+    "id": "74301",
+    "name": "Melón galia",
+    "a": "3.35",
+    "b": "2.99",
+    "unitA": "2.79",
+    "unitB": "2.49"
+   },
+   {
+    "id": "11317",
+    "name": "Peras conferencia bandeja.",
+    "a": "3.99",
+    "b": "4.39",
+    "unitA": "4.69",
+    "unitB": "5.16"
+   },
+   {
+    "id": "13405",
+    "name": "CALIDAD EXTRA Piña color al peso.",
+    "a": "4.12",
+    "b": "3.51",
+    "unitA": "2.29",
+    "unitB": "1.95"
+   },
+   {
+    "id": "59772",
+    "name": "Banana al peso.",
+    "a": "1.34",
+    "b": "1.45",
+    "unitA": "1.34",
+    "unitB": "1.45"
+   },
+   {
+    "id": "429318",
+    "name": "Uvas blancas sin pepitas, cesta 500 g.",
+    "a": "2.69",
+    "b": "2.25",
+    "unitA": "5.38",
+    "unitB": "4.50"
+   },
+   {
+    "id": "55624",
+    "name": "Aguacates al peso.",
+    "a": "3.29",
+    "b": "3.30",
+    "unitA": "5.48",
+    "unitB": "5.50"
+   },
+   {
+    "id": "56761",
+    "name": "Manzanas gala 1 kg.",
+    "a": "1.44",
+    "b": "1.69",
+    "unitA": "1.44",
+    "unitB": "1.69"
+   },
+   {
+    "id": "57229",
+    "name": "Limones, malla 750 g.",
+    "a": "1.79",
+    "b": "1.59",
+    "unitA": "2.39",
+    "unitB": "2.12"
+   },
+   {
+    "id": "74124",
+    "name": "Caquis al peso.",
+    "a": "0.99",
+    "b": "1.48",
+    "unitA": "1.98",
+    "unitB": "2.95"
+   },
+   {
+    "id": "646602",
+    "name": "Naranjas de zumo de 3 kg.",
+    "a": "2.85",
+    "b": "5.55",
+    "unitA": "0.95",
+    "unitB": "1.85"
+   },
+   {
+    "id": "56825",
+    "name": "Manzanas Golden 1 kg.",
+    "a": "1.68",
+    "b": "1.75",
+    "unitA": "1.68",
+    "unitB": "1.75"
+   },
+   {
+    "id": "57509",
+    "name": "Mandarinas malla 1 kg.",
+    "a": "1.49",
+    "b": "1.75",
+    "unitA": "1.49",
+    "unitB": "1.75"
+   },
+   {
+    "id": "56915",
+    "name": "Pera conferencia cesta de 1 kg.",
+    "a": "1.98",
+    "b": "2.25",
+    "unitA": "1.98",
+    "unitB": "2.25"
+   },
+   {
+    "id": "74694",
+    "name": "Manzanas golden al peso.",
+    "a": "1.78",
+    "b": "2.25",
+    "unitA": "1.78",
+    "unitB": "2.25"
+   },
+   {
+    "id": "55042",
+    "name": "Mangos al peso.",
+    "a": "2.27",
+    "b": "2.20",
+    "unitA": "2.84",
+    "unitB": "2.75"
+   }
+  ],
+  "countA": 220,
+  "countB": 213
+ }
+}

@@ -24,7 +24,7 @@ import { REFRESH_RETRY_FLOOR_MS, TokenService } from './token.service';
 
 /**
  * The rotation of a refresh token against real Postgres (plan 0229, section
- * 4.1).
+ * 4.1, and plan 0292, section 4).
  *
  * What only a database can answer: that one conditional `UPDATE` lets exactly
  * one of ten presentations at the same instant pass, that a retry after a lost
@@ -63,6 +63,9 @@ describeIntegration('refresh token rotation (real Postgres)', () => {
 
   /** The reason of each warn and info line of the rotation, in order. */
   const reasons: string[] = [];
+
+  /** Each warn and info line of the rotation that has a reason, in order. */
+  const lines: Array<Record<string, unknown>> = [];
 
   /**
    * Each announced end of a support session, with the `endedAt` that another
@@ -158,11 +161,13 @@ describeIntegration('refresh token rotation (real Postgres)', () => {
 
   beforeEach(() => {
     reasons.length = 0;
+    lines.length = 0;
     ended.length = 0;
     const record = (message: unknown) => {
       const reason = (message as { reason?: unknown } | null)?.reason;
       if (typeof reason === 'string') {
         reasons.push(reason);
+        lines.push(message as Record<string, unknown>);
       }
     };
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(record);
@@ -199,6 +204,43 @@ describeIntegration('refresh token rotation (real Postgres)', () => {
    */
   const afterLostAnswer = () =>
     new Promise((resolve) => setTimeout(resolve, REFRESH_RETRY_FLOOR_MS + 50));
+
+  /**
+   * Moves the rotation of `spent` into `successor` back by `interval`, as if
+   * that much time had passed since it: the spent row's `revokedAt` and
+   * `replacedAt`, and the successor's `createdAt`, which the rotation wrote
+   * with the same `now()` as `revokedAt`. Moving `revokedAt` alone would make
+   * the first successor look like a reissue.
+   */
+  async function age(spent: string, successor: string, interval: string) {
+    await dataSource.query(
+      `UPDATE "refresh_tokens"
+          SET "revokedAt" = "revokedAt" - $2::interval,
+              "replacedAt" = "replacedAt" - $2::interval
+        WHERE "tokenHash" = $1`,
+      [hashOf(spent), interval]
+    );
+    await dataSource.query(
+      `UPDATE "refresh_tokens" SET "createdAt" = "createdAt" - $2::interval WHERE "tokenHash" = $1`,
+      [hashOf(successor), interval]
+    );
+  }
+
+  /**
+   * Plan 0292, case 1: a lost write a day later. The pair of the first
+   * rotation was never stored, and the app presents r1 again at its next
+   * open.
+   */
+  async function lostWriteADayLater() {
+    const { user, pair: r1 } = await person();
+    const r2 = await identity.refresh(r1.refreshToken);
+    await age(r1.refreshToken, r2.refreshToken, '24 hours');
+    const r3 = await identity.refresh(r1.refreshToken);
+    return { user, r1, r2, r3 };
+  }
+
+  const live = (userId: string) =>
+    refreshTokens.findBy({ userId, revokedAt: IsNull() });
 
   describe('the migration', () => {
     it('adds a nullable replacedById that points at another row and is cleared when that row goes, and a nullable replacedAt', async () => {
@@ -260,6 +302,78 @@ describeIntegration('refresh token rotation (real Postgres)', () => {
     });
   });
 
+  describe('the migration of plan 0292', () => {
+    it('adds a nullable supersededById that points at another row, is cleared when that row goes, and has a partial index', async () => {
+      const columns = (await dataSource.query(
+        `SELECT data_type, is_nullable FROM information_schema.columns
+          WHERE table_schema = $1 AND table_name = 'refresh_tokens'
+            AND column_name = 'supersededById'`,
+        [SCHEMA]
+      )) as Array<{ data_type: string; is_nullable: string }>;
+      expect(columns).toEqual([{ data_type: 'uuid', is_nullable: 'YES' }]);
+
+      const [index] = (await dataSource.query(
+        `SELECT "indexdef" FROM pg_indexes WHERE "schemaname" = $1 AND "indexname" = 'ix_refresh_tokens_superseded_by'`,
+        [SCHEMA]
+      )) as Array<{ indexdef: string }>;
+      expect(index.indexdef).toContain('WHERE ("supersededById" IS NOT NULL)');
+      // The entity names the same index, so TypeORM would not touch it.
+      const pending = await dataSource.driver.createSchemaBuilder().log();
+      expect(pending.upQueries.map((q) => q.query).join('\n')).not.toContain(
+        'ix_refresh_tokens_superseded_by'
+      );
+
+      const { pair } = await person();
+      const first = await rowOf(pair.refreshToken);
+      const second = await refreshTokens.save(
+        refreshTokens.create({
+          userId: first.userId,
+          tokenHash: hashOf(`${pair.refreshToken}-superseding`),
+          expiresAt: first.expiresAt,
+        })
+      );
+      await refreshTokens.update(
+        { id: first.id },
+        { supersededById: second.id }
+      );
+      await refreshTokens.delete({ id: second.id });
+      expect((await rowOf(pair.refreshToken)).supersededById).toBeNull();
+    });
+
+    it('comes down and goes up again, and keeps every refresh row', async () => {
+      const { user } = await person();
+      const before = await refreshTokens.countBy({ userId: user.id });
+      const index = AUTH_MIGRATIONS.findIndex(
+        (migration) =>
+          migration.name === 'RefreshTokenSupersededBy1773600000000'
+      );
+      expect(index).toBeGreaterThanOrEqual(0);
+      for (let step = AUTH_MIGRATIONS.length; step > index; step -= 1) {
+        await dataSource.undoLastMigration();
+      }
+      const gone = await dataSource.query(
+        `SELECT 1 FROM information_schema.columns
+          WHERE table_schema = $1 AND table_name = 'refresh_tokens'
+            AND column_name = 'supersededById'
+         UNION ALL
+         SELECT 1 FROM pg_indexes
+          WHERE "schemaname" = $1 AND "indexname" = 'ix_refresh_tokens_superseded_by'`,
+        [SCHEMA]
+      );
+      expect(gone).toHaveLength(0);
+
+      await dataSource.runMigrations();
+      expect(await refreshTokens.countBy({ userId: user.id })).toBe(before);
+      const back = await dataSource.query(
+        `SELECT 1 FROM information_schema.columns
+          WHERE table_schema = $1 AND table_name = 'refresh_tokens'
+            AND column_name = 'supersededById'`,
+        [SCHEMA]
+      );
+      expect(back).toHaveLength(1);
+    });
+  });
+
   it('1. lets one of ten presentations at the same instant pass', async () => {
     const { user, pair } = await person();
     // Every transaction starts on a connection that is already open, so the
@@ -300,19 +414,23 @@ describeIntegration('refresh token rotation (real Postgres)', () => {
     const r3 = await identity.refresh(r1.refreshToken);
 
     expect(reasons).toEqual(['reissued']);
-    expect((await rowOf(r2.refreshToken)).revokedAt).toBeInstanceOf(Date);
     const third = await rowOf(r3.refreshToken);
+    const second = await rowOf(r2.refreshToken);
+    expect(second.revokedAt).toBeInstanceOf(Date);
+    expect(second.supersededById).toBe(third.id);
     expect((await rowOf(r1.refreshToken)).replacedById).toBe(third.id);
     expect(third.revokedAt).toBeNull();
 
+    // r3 first: since plan 0292 a presentation of r2 is the theft signal,
+    // which revokes the head of the chain (case 4 of that plan).
     reasons.length = 0;
-    await expect(identity.refresh(r2.refreshToken)).rejects.toMatchObject(
-      refused
-    );
-    expect(reasons).toEqual(['revoked']);
     await expect(identity.refresh(r3.refreshToken)).resolves.toMatchObject({
       userId: r1.userId,
     });
+    await expect(identity.refresh(r2.refreshToken)).rejects.toMatchObject(
+      refused
+    );
+    expect(reasons).toEqual(['superseded_presented']);
   });
 
   it('refuses a copy of the request that comes right after the rotation', async () => {
@@ -508,8 +626,9 @@ describeIntegration('refresh token rotation (real Postgres)', () => {
   it('5. refuses a rotated row outside the grace, on the clock of the database', async () => {
     const { pair: r1 } = await person();
     const r2 = await identity.refresh(r1.refreshToken);
+    // Outside the seven days of plan 0292, section 3.2.
     await dataSource.query(
-      `UPDATE "refresh_tokens" SET "revokedAt" = now() - interval '3 minutes' WHERE "tokenHash" = $1`,
+      `UPDATE "refresh_tokens" SET "revokedAt" = now() - interval '8 days' WHERE "tokenHash" = $1`,
       [hashOf(r1.refreshToken)]
     );
 
@@ -586,6 +705,217 @@ describeIntegration('refresh token rotation (real Postgres)', () => {
       userId: user.id,
     });
     expect(reasons).toEqual([]);
+  });
+
+  describe('plan 0292: a successor that was never presented', () => {
+    it('1. answers a lost write a day later with a fresh pair, and keeps one live row', async () => {
+      const { user, r1, r2, r3 } = await lostWriteADayLater();
+
+      expect(reasons).toEqual(['reissued']);
+      const third = await rowOf(r3.refreshToken);
+      const second = await rowOf(r2.refreshToken);
+      expect(second.revokedAt).toBeInstanceOf(Date);
+      expect(second.supersededById).toBe(third.id);
+      expect((await rowOf(r1.refreshToken)).replacedById).toBe(third.id);
+      expect((await live(user.id)).map((row) => row.id)).toEqual([third.id]);
+      // How long after its rotation the row came back, a number from SQL.
+      const spentAgoMs = lines[0].spentAgoMs;
+      expect(typeof spentAgoMs).toBe('number');
+      expect(spentAgoMs).toBeGreaterThanOrEqual(24 * 60 * 60 * 1000);
+      expect(spentAgoMs).toBeLessThan(24 * 60 * 60 * 1000 + 60_000);
+    });
+
+    it('2. refuses the same presentation past the bound', async () => {
+      const { pair: r1 } = await person();
+      const r2 = await identity.refresh(r1.refreshToken);
+      await age(r1.refreshToken, r2.refreshToken, '8 days');
+
+      await expect(identity.refresh(r1.refreshToken)).rejects.toMatchObject(
+        refused
+      );
+
+      expect(reasons).toEqual(['grace_over']);
+      expect((await rowOf(r2.refreshToken)).revokedAt).toBeNull();
+    });
+
+    it('3. keeps a spent successor final', async () => {
+      const { user, pair: r1 } = await person();
+      const r2 = await identity.refresh(r1.refreshToken);
+      const r3 = await identity.refresh(r2.refreshToken);
+      await age(r1.refreshToken, r2.refreshToken, '24 hours');
+      reasons.length = 0;
+
+      await expect(identity.refresh(r1.refreshToken)).rejects.toMatchObject(
+        refused
+      );
+
+      expect(reasons).toEqual(['successor_spent']);
+      const third = await rowOf(r3.refreshToken);
+      expect((await live(user.id)).map((row) => row.id)).toEqual([third.id]);
+    });
+
+    it('4. revokes the head of the chain when the superseded successor comes back, and the revocation outlives the 401', async () => {
+      const { user, r2, r3 } = await lostWriteADayLater();
+      const third = await rowOf(r3.refreshToken);
+      reasons.length = 0;
+      lines.length = 0;
+
+      await expect(identity.refresh(r2.refreshToken)).rejects.toMatchObject(
+        refused
+      );
+
+      // Read after the call returned, on another connection: committed.
+      expect((await rowOf(r3.refreshToken)).revokedAt).toBeInstanceOf(Date);
+      expect(await live(user.id)).toEqual([]);
+      const second = await rowOf(r2.refreshToken);
+      expect(lines).toEqual([
+        {
+          msg: 'Refresh refused',
+          reason: 'superseded_presented',
+          rowId: second.id,
+          userId: user.id,
+          headId: third.id,
+        },
+      ]);
+      expect(JSON.stringify(lines)).not.toContain(hashOf(r2.refreshToken));
+
+      await expect(identity.refresh(r3.refreshToken)).rejects.toMatchObject(
+        refused
+      );
+    });
+
+    it('5. finds the head further down the chain', async () => {
+      const { user, r2, r3 } = await lostWriteADayLater();
+      const r4 = await identity.refresh(r3.refreshToken);
+      const fourth = await rowOf(r4.refreshToken);
+      lines.length = 0;
+
+      await expect(identity.refresh(r2.refreshToken)).rejects.toMatchObject(
+        refused
+      );
+
+      expect((await rowOf(r4.refreshToken)).revokedAt).toBeInstanceOf(Date);
+      expect(await live(user.id)).toEqual([]);
+      expect(lines[0]).toMatchObject({
+        reason: 'superseded_presented',
+        headId: fourth.id,
+      });
+    });
+
+    it('6. leaves another chain of the same user alone', async () => {
+      const { user, r2 } = await lostWriteADayLater();
+      // A second sign in of the same person: another device, another chain.
+      const other = await tokens.issueTokens(user);
+      const otherRow = await rowOf(other.refreshToken);
+
+      await expect(identity.refresh(r2.refreshToken)).rejects.toMatchObject(
+        refused
+      );
+
+      expect((await live(user.id)).map((row) => row.id)).toEqual([otherRow.id]);
+    });
+
+    it('7. keeps a reset final inside the new window', async () => {
+      const { user, pair: r1 } = await person();
+      const r2 = await identity.refresh(r1.refreshToken);
+      await age(r1.refreshToken, r2.refreshToken, '24 hours');
+      reasons.length = 0;
+
+      await tokens.revokeAllForUser(user.id);
+
+      await expect(identity.refresh(r2.refreshToken)).rejects.toMatchObject(
+        refused
+      );
+      await expect(identity.refresh(r1.refreshToken)).rejects.toMatchObject(
+        refused
+      );
+      expect(reasons).toEqual(['revoked', 'successor_spent']);
+      expect(await live(user.id)).toEqual([]);
+    });
+
+    it('answers 401 with no head when the chain has no live row', async () => {
+      const { user, r2 } = await lostWriteADayLater();
+      await tokens.revokeAllForUser(user.id);
+      lines.length = 0;
+
+      await expect(identity.refresh(r2.refreshToken)).rejects.toMatchObject(
+        refused
+      );
+
+      expect(lines).toEqual([
+        expect.objectContaining({
+          reason: 'superseded_presented',
+          headId: null,
+        }),
+      ]);
+    });
+
+    it('revokes the child of a head whose rotation commits while the signal waits on it', async () => {
+      const { user, r2, r3 } = await lostWriteADayLater();
+      const third = await rowOf(r3.refreshToken);
+      lines.length = 0;
+
+      // A rotation of the head r3 that holds its lock and commits late.
+      const holder = dataSource.createQueryRunner();
+      await holder.connect();
+      await holder.startTransaction();
+      let childId = '';
+      try {
+        await holder.query(
+          `UPDATE "refresh_tokens" SET "revokedAt" = now() WHERE "id" = $1 AND "revokedAt" IS NULL`,
+          [third.id]
+        );
+        const [child] = (await holder.query(
+          `INSERT INTO "refresh_tokens" ("userId", "tokenHash", "expiresAt")
+           VALUES ($1, $2, now() + interval '1 day') RETURNING "id"`,
+          [user.id, hashOf(`${r3.refreshToken}-rotated`)]
+        )) as Array<{ id: string }>;
+        childId = child.id;
+        await holder.query(
+          `UPDATE "refresh_tokens"
+              SET "replacedById" = $2, "replacedAt" = clock_timestamp()
+            WHERE "id" = $1`,
+          [third.id, childId]
+        );
+
+        // The signal reads r3 as the head in its snapshot, and its revoke
+        // waits on the lock of the rotation.
+        const signal = identity.refresh(r2.refreshToken).then(
+          () => 'passed',
+          (error: unknown) => error
+        );
+        for (let waited = 0; ; waited += 10) {
+          const [waiting] = (await dataSource.query(
+            `SELECT count(*)::int AS "n" FROM pg_stat_activity
+              WHERE wait_event_type = 'Lock' AND query LIKE 'UPDATE%'
+                AND query LIKE '%refresh_tokens%'`
+          )) as Array<{ n: number }>;
+          if (waiting.n > 0) {
+            break;
+          }
+          if (waited > 5_000) {
+            throw new Error('the signal never waited on the head');
+          }
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        await holder.commitTransaction();
+
+        expect(await signal).toMatchObject(refused);
+      } finally {
+        if (holder.isTransactionActive) {
+          await holder.rollbackTransaction();
+        }
+        await holder.release();
+      }
+
+      expect(await live(user.id)).toEqual([]);
+      expect(lines).toEqual([
+        expect.objectContaining({
+          reason: 'superseded_presented',
+          headId: childId,
+        }),
+      ]);
+    });
   });
 
   describe('7. a support row', () => {

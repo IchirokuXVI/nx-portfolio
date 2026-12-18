@@ -52,7 +52,8 @@ export class RefreshToken extends BaseEntity {
    * that those revoked stays dead.
    *
    * After a reissue inside the grace it names the newest successor, and the
-   * successor that it replaced is revoked with none of its own.
+   * successor that it replaced is revoked with none of its own, and names the
+   * newest one in {@link supersededById} (plan 0292).
    *
    * Indexed for the `ON DELETE SET NULL` below: the retention sweep deletes
    * tokens in bulk, and each delete looks up the rows that name it (plan
@@ -76,4 +77,25 @@ export class RefreshToken extends BaseEntity {
    */
   @Column({ type: 'timestamptz', nullable: true })
   replacedAt!: Date | null;
+
+  /**
+   * The row that superseded this one (plan 0292, section 3.3). Set only on a
+   * successor that was never presented and that a reissue revoked when its
+   * parent was presented again. It names the row that the reissue issued in
+   * its place. A later presentation of this row is a theft signal: no honest
+   * client holds a successor that lost to its parent, so the live head of the
+   * chain is revoked.
+   *
+   * Indexed for the `ON DELETE SET NULL` below, as {@link replacedById} is:
+   * the retention sweep deletes tokens in bulk.
+   */
+  @Index('ix_refresh_tokens_superseded_by', {
+    where: '"supersededById" IS NOT NULL',
+  })
+  @Column({ type: 'uuid', nullable: true })
+  supersededById!: string | null;
+
+  @ManyToOne(() => RefreshToken, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'supersededById' })
+  supersededBy!: RefreshToken | null;
 }

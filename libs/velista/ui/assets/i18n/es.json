@@ -1170,6 +1170,7 @@
       "record": "Guárdalo",
       "cancel": "Cancelar",
       "failed": "No se ha guardado. Inténtalo otra vez",
+      "notSavedOnClose": "Tu cambio en {{name}} no se ha guardado. Inténtalo otra vez.",
       "name": "Nombre",
       "askedFor": "Pedido",
       "saved": "Guardado",
