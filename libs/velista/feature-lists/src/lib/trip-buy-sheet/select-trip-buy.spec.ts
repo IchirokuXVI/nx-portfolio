@@ -239,7 +239,7 @@ describe('selectTripBuySheet (velista 0222)', () => {
 
       expect(words(value)).toEqual([
         'Luis pidió 4',
-        'Ana lo subió a 6',
+        'Ana lo subió de 4 a 6',
         'Ana lo bajó a 3',
         'Ana compró 3',
       ]);
@@ -256,10 +256,92 @@ describe('selectTripBuySheet (velista 0222)', () => {
     it('reads a first change from an amount as a raise, and one from 0 as asked', () => {
       expect(
         words(line({ buys: [], askChanges: [change({ before: 2, after: 4 })] }))
-      ).toEqual(['Luis lo subió a 4', 'Nadie lo compró']);
+      ).toEqual(['Luis lo subió de 2 a 4', 'Nadie lo compró']);
       expect(
         words(line({ buys: [], askChanges: [change({ before: 0, after: 4 })] }))
       ).toEqual(['Luis pidió 4', 'Nadie lo compró']);
+      expect(
+        words(
+          line({ buys: [], askChanges: [change({ before: 2, after: 4 })] }),
+          'en'
+        )
+      ).toEqual(['Luis raised it from 2 to 4', 'Nobody bought it']);
+    });
+
+    // The owner's ruling of 2026-12-18: a raise says where it started, so the amount
+    // a buy left is not lost between "pidió 6" and the raise.
+    describe('a raise after a partial buy says from and to', () => {
+      const partial = (byUserId: string | null) =>
+        line({
+          row: {
+            ...line().row,
+            asked: 7,
+            bought: 2,
+            left: 5,
+            outcome: 'PARTLY',
+          },
+          askChanges: [
+            change({ at: at(10, 17), after: 6 }),
+            change({ at: at(10, 19), byUserId, before: 4, after: 5 }),
+          ],
+          buys: [buy({ quantity: 2, settledAt: at(10, 18) })],
+        });
+
+      it('names the person in Spanish and English', () => {
+        expect(words(partial('user-ana'))).toEqual([
+          'Luis pidió 6',
+          'Ana compró 2',
+          'Ana lo subió de 4 a 5',
+        ]);
+        expect(words(partial('user-ana'), 'en')).toEqual([
+          'Luis asked for 6',
+          'Ana bought 2',
+          'Ana raised it from 4 to 5',
+        ]);
+      });
+
+      it('names the reader "Tú" and an unknown person "Alguien"', () => {
+        expect(words(partial('user-me')).at(-1)).toBe('Tú lo subiste de 4 a 5');
+        expect(words(partial('user-me'), 'en').at(-1)).toBe(
+          'You raised it from 4 to 5'
+        );
+        expect(words(partial(null)).at(-1)).toBe('Alguien lo subió de 4 a 5');
+        expect(words(partial(null), 'en').at(-1)).toBe(
+          'Someone raised it from 4 to 5'
+        );
+      });
+
+      it('draws both amounts in the unit of the change', () => {
+        const grams = line({
+          unit: 'GRAM',
+          buys: [],
+          askChanges: [
+            change({
+              unit: 'GRAM',
+              byUserId: 'user-ana',
+              before: 500,
+              after: 1000,
+            }),
+          ],
+        });
+
+        expect(words(grams)[0]).toBe('Ana lo subió de 500 g a 1 kg');
+        expect(words(grams, 'en')[0]).toBe('Ana raised it from 500 g to 1 kg');
+      });
+
+      it('leaves a lowering as it was', () => {
+        expect(
+          words(
+            line({
+              buys: [],
+              askChanges: [
+                change({ byUserId: 'user-ana', before: 6, after: 3 }),
+              ],
+            }),
+            'en'
+          )[0]
+        ).toBe('Ana lowered it to 3');
+      });
     });
 
     it('draws a shop that had none with its shop and a mark that is not only colour', () => {
@@ -326,7 +408,7 @@ describe('selectTripBuySheet (velista 0222)', () => {
       expect(words(value)).toEqual([
         'Luis pidió 2',
         'Ana compró 2',
-        'Ana lo subió a 5',
+        'Ana lo subió de 2 a 5',
         'Luis compró 3',
       ]);
     });
@@ -339,9 +421,9 @@ describe('selectTripBuySheet (velista 0222)', () => {
       const vm = story(line({ buys: [], askChanges: changes }));
       expect(vm.more).toBe('y 2 cambios más');
       expect(vm.steps.map((step) => step.words)).toEqual([
-        'Luis lo subió a 3',
-        'Luis lo subió a 4',
-        'Luis lo subió a 5',
+        'Luis lo subió de 2 a 3',
+        'Luis lo subió de 3 a 4',
+        'Luis lo subió de 4 a 5',
         'Nadie lo compró',
       ]);
       expect(story(line({ buys: [], askChanges: changes }), 'en').more).toBe(
