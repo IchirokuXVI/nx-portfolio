@@ -1,3 +1,5 @@
+> **PR:** [#1218](https://github.com/IchirokuXVI/nx-portfolio/pull/1218)
+
 # 0296: a line that joins a list goes to the top
 
 > Asked for by the owner on 2026-12-18: "make new lines go to the top of the list. No need to
