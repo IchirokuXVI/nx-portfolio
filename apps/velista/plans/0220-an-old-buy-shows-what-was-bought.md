@@ -1,3 +1,5 @@
+> **PR:** [#1223](https://github.com/IchirokuXVI/nx-portfolio/pull/1223)
+
 # 0220: an old buy shows what was bought
 
 > Asked for by the owner on 2026-12-16. People use the old trips of a list to write the next
