@@ -6013,6 +6013,65 @@ export type ListListWithItemLinesView = {
 };
 
 /**
+ * `list.TripAskChangeView` in the gateway's OpenAPI document.
+ */
+export type ListTripAskChangeView = {
+  at: string;
+  byUserId: string | null;
+  before: number | null;
+  after: number;
+  unit: EnumsLineUnit;
+  merged: boolean;
+};
+
+/**
+ * `list.TripBuyShopView` in the gateway's OpenAPI document.
+ */
+export type ListTripBuyShopView = {
+  id: string;
+  name: CatalogLocalizedText | null;
+  address: string | null;
+  supermarketName: CatalogLocalizedText | null;
+  supermarketLogoUrl: string | null;
+};
+
+/**
+ * `list.TripBuyView` in the gateway's OpenAPI document.
+ */
+export type ListTripBuyView = {
+  id: string;
+  outcome: EnumsSettlementOutcome;
+  quantity: number;
+  unit: EnumsLineUnit;
+  settledAt: string;
+  buyerUserId: string | null;
+  itemId: string | null;
+  itemSnapshot: CatalogItemSnapshot | null;
+  imageUrl: string | null;
+  pricePaidCents: number | null;
+  paidFor: number;
+  pricePaidCurrency: string | null;
+  priceScopeId: string | null;
+  estimated: boolean;
+  shop: ListTripBuyShopView | null;
+};
+
+/**
+ * `list.TripLineView` in the gateway's OpenAPI document.
+ */
+export type ListTripLineView = {
+  tripId: string;
+  kind: EnumsTripKind;
+  startedAt: string;
+  live: boolean;
+  row: ListTripRowView;
+  unit: EnumsLineUnit;
+  buys: ListTripBuyView[];
+  askChanges: ListTripAskChangeView[];
+  askChangesTruncated: boolean;
+};
+
+/**
  * `list.TripPage` in the gateway's OpenAPI document.
  */
 export type ListTripPage = {

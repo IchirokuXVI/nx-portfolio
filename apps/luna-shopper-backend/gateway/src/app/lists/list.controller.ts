@@ -38,6 +38,7 @@ import {
   type CommentView,
   type CountLineExtraRequest,
   type CountLineExtraResult,
+  type GetTripLineRequest,
   type LinePage,
   type LineSettlementPage,
   type LineSettlementResult,
@@ -57,6 +58,7 @@ import {
   type SettleLineRequest,
   type SettlePick,
   type TripKind,
+  type TripLineView,
   type TripPage,
   type TripRowPage,
   type UpdateLineResult,
@@ -96,6 +98,7 @@ import {
   UpdateLineDto,
   UpdateListDto,
 } from './list.dto';
+import { TripLineCatalog } from './trip-line-catalog';
 import {
   VOICE_RECORDING_FIELD,
   VoiceRecordingInterceptor,
@@ -263,9 +266,12 @@ export class ItemHistoryController {
 export class ListsController {
   /** The unit a line is allowed (plan 0246, section 4.2). */
   private readonly units: LineUnitCheck;
+  /** The shops and photos of one old buy (plan 0295, target 6). */
+  private readonly tripLineCatalog: TripLineCatalog;
 
   constructor(private readonly nats: NatsClient) {
     this.units = new LineUnitCheck(nats);
+    this.tripLineCatalog = new TripLineCatalog(nats);
   }
 
   @Patch(':id')
@@ -393,6 +399,46 @@ export class ListsController {
       limit: query.limit,
     };
     return this.nats.send<TripRowPage>(LIST_PATTERNS.tripRows, req);
+  }
+
+  /**
+   * Everything one trip did to one zone line of this list (plan 0295): the
+   * head of the trip, the row as the rows read gives it, each standing buy
+   * with its price, product and shop, and the changes that led to the amount
+   * asked for.
+   *
+   * `READ` on the list, and the gate is core's. Not found for a trip, a line or
+   * a pair that the rows read would not show. Not paged: at most 50 buys,
+   * newest first, and the newest 20 changes.
+   *
+   * Composed here: core knows the shop and the product by id, and catalog
+   * names the shop and serves the product's photo of today. When catalog does
+   * not answer the body is served all the same, with the shop's id and null
+   * names, and no photo.
+   */
+  @Get(':id/trips/:kind/:tripId/lines/:lineId')
+  @ApiParam({ name: 'kind', enum: ['basket', 'session'] })
+  @ApiContractResponse(LIST_PATTERNS.tripLine)
+  @ApiProblemResponses({ body: true })
+  async tripLine(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string,
+    @Param('kind') kind: string,
+    @Param('tripId') tripId: string,
+    @Param('lineId') lineId: string
+  ): Promise<TripLineView> {
+    const req: GetTripLineRequest = {
+      userId: user.userId,
+      listId: id,
+      kind: kind.toUpperCase() as TripKind,
+      tripId,
+      lineId,
+    };
+    const view = await this.nats.send<TripLineView>(
+      LIST_PATTERNS.tripLine,
+      req
+    );
+    return this.tripLineCatalog.compose(view);
   }
 
   /**
