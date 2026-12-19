@@ -1,3 +1,5 @@
+> **PR:** [#1232](https://github.com/IchirokuXVI/nx-portfolio/pull/1232)
+
 # 0224: the shopping e2e catches up with the basket
 
 > Asked for by the owner on 2026-12-19: check whether velista `0096` is correctly implemented,
