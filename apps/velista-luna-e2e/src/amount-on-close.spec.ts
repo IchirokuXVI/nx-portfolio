@@ -14,7 +14,7 @@ import {
   type LineView,
   type Session,
 } from './support/api';
-import { signIn } from './support/app';
+import { openSessionHolding, signIn } from './support/app';
 
 /**
  * A changed amount is saved when the line sheet closes (velista `0219`).
@@ -58,16 +58,11 @@ test.describe('a changed amount is saved when the line sheet closes (velista 021
     await signIn(page, ALICE_EMAIL);
     await page.goto(`/en/zones/${ZONE_WEEKLY_ID}/lists/${LIST_GROCERIES_ID}`);
 
-    // The newest trip, folded until opened: its rows are read when it opens.
-    const head = page.locator('lib-trip-group').first().locator('button.head');
-    await expect(head).toBeVisible();
-    if ((await head.getAttribute('aria-expanded')) !== 'true') {
-      await head.click();
-    }
-    await page
-      .locator('lib-trip-row', { hasText: NAME })
-      .getByText(NAME)
-      .click();
+    // The session the buy landed in, which is not the newest trip: every basket
+    // generated since the session's first purchase is newer (`openSessionHolding`).
+    const tripRow = page.locator('lib-trip-row', { hasText: NAME });
+    const group = await openSessionHolding(page, tripRow);
+    await group.locator(tripRow).getByText(NAME).click();
     // A trip row opens the sheet of that buy (velista 0222), which leads to the line.
     await page
       .getByRole('dialog')

@@ -105,6 +105,7 @@ test.describe('a visit that ends', () => {
     let link = '';
     let secret = '';
     let before: RowFacts[] = [];
+    let milk: BasketRowView | undefined;
     let guest: Page;
 
     await test.step('1. Alice generates a basket and makes a link, and a guest joins', async () => {
@@ -131,8 +132,10 @@ test.describe('a visit that ends', () => {
         'core is not running the short lifetime E2E_LINK_VISIT_TTL_SECONDS names'
       ).toContainText('Your time on this list ends at');
 
-      before = factsOf(await readBasketRows(alice, basketId));
-      expect(before.length).toBeGreaterThan(0);
+      const rowsRead = await readBasketRows(alice, basketId);
+      before = factsOf(rowsRead);
+      milk = rowsRead.find((one) => one.content === 'Milk');
+      expect(milk, 'the basket has a Milk row to write on').toBeDefined();
     });
 
     await test.step('2. the guest page says the time ended, with no reload', async () => {
@@ -145,20 +148,41 @@ test.describe('a visit that ends', () => {
       await expectBasketUrl(guest, basketId);
     });
 
-    await test.step('3. the guest wrote nothing, and their credential is refused as expired', async () => {
-      expect(factsOf(await readBasketRows(alice, basketId))).toEqual(before);
+    await test.step('3. the guest\u2019s credential is refused as expired, for a read and a write', async () => {
+      const read = await asParticipant(
+        secret,
+        'GET',
+        `/v1/baskets/${basketId}`
+      );
+      expect(read.status).toBe(401);
+      expect(read.code).toBe('participant_expired');
 
-      const refused = await readAsParticipant(secret, basketId);
-      expect(refused.status).toBe(401);
-      expect(refused.code).toBe('participant_expired');
+      // A buy of the whole Milk row with the expired secret, the body the app
+      // sends from the row (`POST /v1/baskets/:id/rows/:rowKey/settle`).
+      const target = milk as BasketRowView;
+      const write = await asParticipant(
+        secret,
+        'POST',
+        `/v1/baskets/${basketId}/rows/${target.rowKey}/settle`,
+        {
+          outcome: 'BOUGHT',
+          lineIds: target.entries.map((entry) => entry.lineId),
+          quantity: target.left,
+          from: target.bought,
+          unit: 'UNIT',
+        }
+      );
+      expect(write.status).toBe(401);
+      expect(write.code).toBe('participant_expired');
+
+      // And the refused write moved nothing.
+      expect(factsOf(await readBasketRows(alice, basketId))).toEqual(before);
     });
 
     await test.step('4. a second guest opens the same link and joins', async () => {
+      // `joinAsGuest` asserts the join's 201 and the landing on the basket.
       const second = await joinAsGuest(browser, link, basketId);
       visitors.push(second.page);
-      await expect(
-        second.page.getByText('Your time on this list has ended')
-      ).toHaveCount(0);
     });
   });
 });
@@ -217,22 +241,26 @@ function factsOf(rows: readonly BasketRowView[]): RowFacts[] {
 }
 
 /**
- * `GET /v1/baskets/:id` with the guest's own credential, the header
+ * One request with the guest's own credential, the header
  * `x-participant-secret` and no bearer, as the app sends it. Answers the status
  * and the problem's code and never throws, because its caller expects a
  * refusal.
  */
-async function readAsParticipant(
+async function asParticipant(
   secret: string,
-  basketId: string
+  method: 'GET' | 'POST',
+  path: string,
+  data?: unknown
 ): Promise<{ status: number; code: unknown }> {
   const ctx = await request.newContext({
     baseURL: GATEWAY_URL,
     ignoreHTTPSErrors: true,
   });
   try {
-    const res = await ctx.get(`/v1/baskets/${basketId}`, {
+    const res = await ctx.fetch(path, {
+      method,
       headers: { 'x-participant-secret': secret },
+      data,
     });
     const body = (await res.json().catch(() => null)) as {
       code?: unknown;

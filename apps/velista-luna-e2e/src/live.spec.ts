@@ -26,15 +26,18 @@ import {
   type Session,
 } from './support/api';
 import {
+  amountCell,
   banner,
+  changesSheet,
   closeSettleSheet,
   expectBasketUrl,
   gotButton,
+  markDrawn,
   markOf,
   namedRow,
-  openChangesSheet,
   openLiveBasket,
   openSettleSheet,
+  pressBannerWhenItSays,
   rows,
   sheet,
   signIn,
@@ -106,7 +109,10 @@ test.describe('the live basket', () => {
       }
       // Apples is rejected, and a rejected line is never covered.
       await expect(namedRow(page, 'Apples')).toHaveCount(0);
-      // The socket is up before anything is written over the gateway.
+      // The socket is up before anything is written over the gateway. With
+      // its rows drawn, the page says "Not updating right now" for as long as
+      // its socket is not connected (`basket-page.html`, `BasketStore.live`),
+      // so this waits for the connection; it is not an absence check.
       await expect(page.getByText('Not updating right now')).toHaveCount(0);
 
       // Nothing was generated to get here: the reset finished every open
@@ -135,21 +141,22 @@ test.describe('the live basket', () => {
     });
 
     await test.step('3. the changes sheet', async () => {
-      const counted = bannerSays(page, '1 change on your lists');
+      // Pressed in the frame that first draws it: the new row may be on
+      // screen, and the banner then stands only for the dwell.
+      const pressed = pressBannerWhenItSays(page, '1 change on your lists');
       await addLine(dana, LIST_GROCERIES_ID, ryeBread, 1);
-      await counted;
+      await pressed;
 
-      // Pressed as soon as it is drawn: the new row may be on screen, and the
-      // banner then stands only for the dwell.
-      const dialog = await openChangesSheet(page);
+      const dialog = await changesSheet(page);
       const entry = dialog.locator('li', {
         hasText: `“${ryeBread}” was added, asking for 1`,
       });
       await expect(entry).toBeVisible();
       await expect(entry).toContainText('in Groceries');
 
-      // The sheet drawing entries is a look too: the server's count goes to
-      // zero while it is open, and it is closed only after that.
+      // Everything is acknowledged on the server before the sheet is closed,
+      // whether the sheet or the row's dwell did it: this poll cannot tell
+      // the two apart, and the sheet is closed only after it.
       await expect
         .poll(async () => (await readLiveBasket(alice)).unseenChangeCount)
         .toBe(0);
@@ -177,8 +184,12 @@ test.describe('the live basket', () => {
       await deleteLine(dana, oatMilkId);
 
       await changed;
+      // A "Changed" mark alone could be an earlier run's: core keeps a mark
+      // drawn for ten minutes after it was acknowledged
+      // (`BASKET_CHANGE_MARK_WINDOW`). The new amount is this change's.
       const eggs = namedRow(page, 'Eggs');
       await expect(markOf(eggs)).toHaveText('Changed');
+      await expect(amountCell(eggs).locator('.number')).toHaveText('6');
 
       // The removed row stays where it was, says why, and holds nothing to press.
       const removed = namedRow(page, oatMilk);
@@ -236,7 +247,10 @@ test.describe('the live basket', () => {
       const changed = markDrawn(page, 'Nails', 'Changed');
       await openLiveBasket(page);
       await changed;
-      await expect(namedRow(page, 'Nails')).toBeVisible();
+      // The amount and not the mark alone, as in step 4.
+      await expect(
+        amountCell(namedRow(page, 'Nails')).locator('.number')
+      ).toHaveText('50');
     });
 
     await test.step('6. skip and take back', async () => {
@@ -381,24 +395,6 @@ test.describe('the live basket', () => {
     return (await lineSettlements(alice, lineId)).map((one) => one.id);
   }
 });
-
-/**
- * Resolves once the row named `name` has worn `word` ("New", "Changed") on
- * any frame. Started before the write: the mark is drawn from the first read
- * after it, and the page acknowledges 1.5 seconds later.
- */
-function markDrawn(page: Page, name: string, word: string) {
-  return page.waitForFunction(
-    ([wanted, mark]) =>
-      [...document.querySelectorAll('lib-basket-row')].some(
-        (row) =>
-          row.querySelector('.content .name')?.textContent?.trim() === wanted &&
-          row.querySelector('.content .mark')?.textContent?.trim() === mark
-      ),
-    [name, word] as const,
-    { polling: 'raf', timeout: 20_000 }
-  );
-}
 
 /** Resolves once the changes banner has said `words` on any frame. */
 function bannerSays(page: Page, words: string) {

@@ -80,7 +80,7 @@ export async function generateBasket(
   for (const name of names) {
     const rowByName = rows.filter({
       has: page.locator('.list-name', {
-        hasText: new RegExp(`^\\s*${name}\\s*$`),
+        hasText: new RegExp(`^\\s*${escapeRegExp(name)}\\s*$`),
       }),
     });
     const wanted = lists.includes(name);
@@ -95,7 +95,9 @@ export async function generateBasket(
   const picker = dialog.locator('lib-people-picker');
   for (const username of people) {
     const box = picker
-      .getByRole('checkbox', { name: new RegExp(`^\\s*${username}\\b`) })
+      .getByRole('checkbox', {
+        name: new RegExp(`^\\s*${escapeRegExp(username)}\\b`),
+      })
       .first();
     await box.check();
     await expect(box).toBeChecked();
@@ -126,7 +128,7 @@ export function row(page: Page, name: string): Locator {
 export function namedRow(page: Page, name: string): Locator {
   return rows(page).filter({
     has: page.locator('.content .name', {
-      hasText: new RegExp(`^\\s*${name}\\s*$`),
+      hasText: new RegExp(`^\\s*${escapeRegExp(name)}\\s*$`),
     }),
   });
 }
@@ -434,15 +436,39 @@ export function banner(page: Page): Locator {
 }
 
 /**
- * Open "What changed" from the banner, and answer the sheet. The sheet is a
- * child route under the page's `sheet` segment.
+ * Press the changes banner in the frame that first sees it say `words`, and
+ * resolve once it was pressed: the way to "What changed". Start it before the
+ * write that causes the change, then await it, then {@link changesSheet}.
  *
  * **The banner stands for 1.5 seconds at most** while a marked row is on
- * screen (`CHANGE_SEEN_DWELL_MS`): the page then acknowledges, and the count
- * the banner draws goes to zero. A caller presses it as soon as it is drawn.
+ * screen (`CHANGE_SEEN_DWELL_MS`): the page then acknowledges, and the banner
+ * goes. A click sent from the test after a poll saw the banner can arrive
+ * after it is gone, so the press happens inside the page, in the same frame
+ * as the check.
  */
-export async function openChangesSheet(page: Page): Promise<Locator> {
-  await banner(page).getByRole('button').click();
+export function pressBannerWhenItSays(
+  page: Page,
+  words: string
+): Promise<unknown> {
+  return page.waitForFunction(
+    (said) => {
+      const host = document.querySelector('lib-changes-banner');
+      if (host?.textContent?.includes(said) !== true) return false;
+      const button = host.querySelector('button');
+      if (button === null) return false;
+      button.click();
+      return true;
+    },
+    words,
+    { polling: 'raf', timeout: 20_000 }
+  );
+}
+
+/**
+ * "What changed", once the banner was pressed: the sheet is a child route
+ * under the page's `sheet` segment.
+ */
+export async function changesSheet(page: Page): Promise<Locator> {
   await expect(page).toHaveURL(/\/sheet\/changes(\?.*)?$/);
   const dialog = sheet(page, 'What changed');
   await expect(dialog).toBeVisible();
@@ -455,6 +481,87 @@ export async function openChangesSheet(page: Page): Promise<Locator> {
  */
 export function markOf(row: Locator): Locator {
   return row.locator('.content .mark');
+}
+
+/**
+ * Resolves once the row named `name` has worn `word` ("New", "Changed") on
+ * any frame. Start it before the write: the mark is drawn from the first read
+ * after it, and the page acknowledges 1.5 seconds later, so a check made after
+ * the write can come too late to see it.
+ */
+export function markDrawn(
+  page: Page,
+  name: string,
+  word: string
+): Promise<unknown> {
+  return page.waitForFunction(
+    ([wanted, mark]) =>
+      [...document.querySelectorAll('lib-basket-row')].some(
+        (row) =>
+          row.querySelector('.content .name')?.textContent?.trim() === wanted &&
+          row.querySelector('.content .mark')?.textContent?.trim() === mark
+      ),
+    [name, word] as const,
+    { polling: 'raf', timeout: 20_000 }
+  );
+}
+
+/**
+ * On a zone list page, the session trip that holds `row`, opened: a trip of
+ * the purchases no generated basket made (made by hand, or through the live
+ * basket). Answers the group.
+ *
+ * **The trip can be far down the list.** Trips are ordered by when they
+ * started, the page draws twenty at a time, and a session starts at its first
+ * purchase and grows for as long as purchases come less than six hours apart.
+ * Every basket generated from the list since then is a newer trip, and one run
+ * of the suite generates some thirty five from Groceries. So "Show older trips"
+ * is pressed until the session is drawn.
+ *
+ * Only a session's head is opened, told by its count ("3 lines", where a
+ * basket's says "2 of 3 bought"): an open trip reads its rows, and opening
+ * every basket's would be a read per trip.
+ */
+export async function openSessionHolding(
+  page: Page,
+  row: Locator
+): Promise<Locator> {
+  const heads = page.locator('lib-trip-group button.head');
+  await expect(heads.first()).toBeVisible();
+  const sessionHeads = heads.filter({
+    has: page.locator('.count', { hasText: /^\s*\d+ lines?\s*$/ }),
+  });
+  const older = page.getByRole('button', { name: 'Show older trips' });
+  const group = page.locator('lib-trip-group', { has: row }).first();
+
+  for (;;) {
+    for (const head of await sessionHeads.all()) {
+      if ((await head.getAttribute('aria-expanded')) !== 'true') {
+        await head.click();
+        await expect(head).toHaveAttribute('aria-expanded', 'true');
+      }
+    }
+    // An opened trip draws a skeleton until its rows are read.
+    await expect(
+      page.locator('lib-trip-group .fold.open li.skeleton')
+    ).toHaveCount(0);
+    if ((await group.count()) > 0) return group;
+
+    if ((await older.count()) === 0) break;
+    const drawn = await heads.count();
+    await older.click();
+    await expect.poll(() => heads.count()).toBeGreaterThan(drawn);
+  }
+  await expect(
+    group,
+    'no session trip on the page holds the row'
+  ).toBeVisible();
+  return group;
+}
+
+/** `text` as a pattern that matches it literally. */
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** The tools row's filter control, whatever its count. */

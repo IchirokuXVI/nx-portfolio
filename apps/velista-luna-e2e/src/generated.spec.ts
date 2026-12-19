@@ -20,6 +20,7 @@ import {
   expectBasketUrl,
   generateBasket,
   gotButton,
+  markDrawn,
   namedRow,
   newVisitor,
   openFilterSheet,
@@ -76,6 +77,13 @@ test.describe('a generated basket, shared, to a named trip', () => {
 
     await test.step('1. generate with sources and a person', async () => {
       await signIn(page, ALICE_EMAIL);
+      // The request that makes the basket, watched from before the press: it
+      // names Dana among the people it is shared with, by her account's id.
+      const created = page.waitForRequest(
+        (request) =>
+          request.method() === 'POST' &&
+          /\/v1\/baskets$/.test(new URL(request.url()).pathname)
+      );
       basketId = await generateBasket(
         page,
         ['Groceries', 'Hardware'],
@@ -84,6 +92,10 @@ test.describe('a generated basket, shared, to a named trip', () => {
         // "dana" in the demo world; "Calm Harbour" is her account's name.
         ['dana']
       );
+      const sent = (await created).postDataJSON() as {
+        memberUserIds?: string[];
+      };
+      expect(sent.memberUserIds).toEqual([dana.userId]);
       for (const name of ['Milk', 'Bread', 'Eggs', 'Nails']) {
         await expect(namedRow(page, name)).toBeVisible();
       }
@@ -100,7 +112,10 @@ test.describe('a generated basket, shared, to a named trip', () => {
     });
 
     await test.step('2. it follows its lists', async () => {
-      // The socket is up before anything is written over the gateway.
+      // The socket is up before anything is written over the gateway. With
+      // its rows drawn, the page says "Not updating right now" for as long as
+      // its socket is not connected (`basket-page.html`, `BasketStore.live`),
+      // so this waits for the connection; it is not an absence check.
       await expect(page.getByText('Not updating right now')).toHaveCount(0);
       const marked = markDrawn(page, screws, 'New');
 
@@ -296,22 +311,4 @@ async function openTripMilk(page: Page, tripName: string): Promise<Locator> {
   );
   await expect(milk).toBeVisible();
   return milk;
-}
-
-/**
- * Resolves once the row named `name` has worn `word` on any frame, as
- * `live.spec.ts` watches it: started before the write, because the page
- * acknowledges a mark 1.5 seconds after it is drawn.
- */
-function markDrawn(page: Page, name: string, word: string) {
-  return page.waitForFunction(
-    ([wanted, mark]) =>
-      [...document.querySelectorAll('lib-basket-row')].some(
-        (row) =>
-          row.querySelector('.content .name')?.textContent?.trim() === wanted &&
-          row.querySelector('.content .mark')?.textContent?.trim() === mark
-      ),
-    [name, word] as const,
-    { polling: 'raf', timeout: 20_000 }
-  );
 }

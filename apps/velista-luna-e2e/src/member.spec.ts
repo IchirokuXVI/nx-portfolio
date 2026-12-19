@@ -387,9 +387,11 @@ test.describe('a registered participant', () => {
       await expect(
         pane.getByRole('button', { name: 'Keep on this list' })
       ).toHaveCount(0);
-      // Finding: core's keep of a live visitor (`invite`, becameLive false)
-      // emits no event to the basket room, so Dana's open page keeps the notice
-      // until its next read. Asserted after a reload until that is fixed.
+      // Finding F1 of velista plan 0224, section 11: core's keep of a live
+      // visitor (`invite`, becameLive false) emits no event to the basket
+      // room, so Dana's open page keeps the notice until its next read.
+      // Asserted after a reload until that is fixed; the `test.fixme` at the
+      // end of this describe names the half with no reload.
       await dana.reload();
       await expect(row(dana, 'Milk')).toBeVisible();
       await expect(dana.locator('lib-visit-notice')).toHaveCount(0);
@@ -487,6 +489,18 @@ test.describe('a registered participant', () => {
       await expect(open).toBeVisible();
       await expect(open).not.toHaveAttribute('aria-disabled', 'true');
     });
+  });
+
+  // Finding F1 of velista plan 0224, section 11: when the owner keeps a
+  // visitor with an account, core announces nothing to the basket's room
+  // (`addParticipant` announces only a member who became live), so the
+  // visitor's open page never reads the participants again and keeps its
+  // notice until a reload. Step 6 above asserts the notice after a reload.
+  // This stands in the report for the half that is missing, until a plan
+  // fixes core and the test is written.
+  // eslint-disable-next-line playwright/expect-expect -- a fixme names the gap; it has nothing to run yet
+  test.fixme("a kept visitor's notice goes with no reload", async () => {
+    // Nothing to run until finding F1 is fixed.
   });
 });
 

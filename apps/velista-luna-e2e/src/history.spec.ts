@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   LINE_EGGS_ID,
   LINE_MILK_ID,
@@ -22,6 +22,7 @@ import {
   namedRow,
   openFilterSheet,
   openLiveBasket,
+  openSessionHolding,
   sheet,
   signIn,
   undoGotButton,
@@ -73,6 +74,10 @@ test.describe('purchases with no basket made for them', () => {
       ...(await settlementIds(alice, LINE_EGGS_ID)),
     ]);
 
+    // A second of slack for the two clocks: core writes `settledAt`, and this
+    // process reads its own.
+    const stepOneStart = Date.now() - 1_000;
+
     await test.step('1. a buy from the live basket at a shop, and one by hand', async () => {
       const open = (await listBaskets(alice)).filter(
         (basket) => basket.kind === 'GENERATED' && basket.status === 'OPEN'
@@ -117,13 +122,25 @@ test.describe('purchases with no basket made for them', () => {
         .toBe(0);
     });
 
-    await test.step('2. the zone list shows both under the newest dated trip', async () => {
+    await test.step('2. the zone list shows both under one dated trip', async () => {
       await page.goto(groceriesUrl());
-      const group = await openNewestSession(page);
+      // Found by what it holds: the Eggs row with a buyer's name, which only a
+      // session row draws (a basket's trip names no buyer). Not by its head:
+      // an unnamed generated basket (`sync.spec.ts` makes one) is a bare date
+      // too, and not as the newest trip: the session started at its first
+      // purchase, and every basket generated since then is newer.
+      const group = await openSessionHolding(
+        page,
+        page.locator(
+          `lib-trip-row button[data-line-id="${LINE_EGGS_ID}"][aria-label*=", Bought · "]`
+        )
+      );
 
-      // A session's head is its date: no name, so none of the "name · date"
-      // a named trip carries.
-      await expect(group.locator('button.head .name')).not.toContainText('·');
+      // A session's head is its date and the number of its lines: no
+      // "name · date", and no "N of M bought", which a basket's head says.
+      const head = group.locator('button.head');
+      await expect(head.locator('.name')).not.toContainText('·');
+      await expect(head.locator('.count')).toHaveText(/^\s*\d+ lines?\s*$/);
 
       // Each row names who bought it, then what was bought and what was asked
       // for. The name drawn for a line is the zone list's (velista `0145`), so
@@ -153,16 +170,23 @@ test.describe('purchases with no basket made for them', () => {
         (await mine(LINE_EGGS_ID)).map((one) => one.pricePaidCents ?? null)
       ).toEqual([null]);
 
-      // Newest by its last purchase: entries are listed by when they started,
-      // and a session six hours wide can have started before a generated
-      // basket another spec made since.
-      const entries = await purchaseSessions(alice);
-      const [newest] = [...entries].sort((a, b) =>
-        b.endedAt.localeCompare(a.endedAt)
+      // The session that holds step 1's buys: a session whose last purchase
+      // is no older than step 1. Not the entry that ended last: a generated
+      // basket's entry ends with its last buy, and another spec's can be the
+      // newest. Exactly one session can qualify, because two sessions are six
+      // hours apart.
+      const sessions = (await purchaseSessions(alice)).filter(
+        (entry) =>
+          entry.kind === 'SESSION' && Date.parse(entry.endedAt) >= stepOneStart
       );
-      expect(newest.kind).toBe('SESSION');
+      expect(sessions).toHaveLength(1);
+      const [session] = sessions;
 
-      const rowsRead = await purchaseSessionRows(alice, newest.kind, newest.id);
+      const rowsRead = await purchaseSessionRows(
+        alice,
+        session.kind,
+        session.id
+      );
       // A row is one line at one price (backend `0143`), so a line bought at
       // two prices in one session is two rows: each is asked for by its price.
       const milk = rowsRead.filter((one) => one.lineId === LINE_MILK_ID);
@@ -210,30 +234,4 @@ async function chooseColon(page: Page): Promise<void> {
     .click();
   await expectBasketUrl(page, 'live');
   await expect(page.locator('lib-filter-sheet')).toHaveCount(0);
-}
-
-/**
- * The newest session on a zone list page, opened. Trips are listed newest
- * first, and a session's head carries no name, so it is the first head with
- * no "name · date" in it. A folded trip reads its rows when it opens.
- */
-async function openNewestSession(page: Page): Promise<Locator> {
-  const heads = page.locator('lib-trip-group button.head');
-  await expect(heads.first()).toBeVisible();
-  const head = heads.filter({ hasNotText: '·' }).first();
-  await expect(head).toBeVisible();
-  if ((await head.getAttribute('aria-expanded')) !== 'true') {
-    await head.click();
-  }
-  await expect(head).toHaveAttribute('aria-expanded', 'true');
-  const label = (await head.locator('.name').textContent())?.trim() ?? '';
-  return page.locator('lib-trip-group', {
-    has: page.locator('button.head .name', {
-      hasText: new RegExp(`^\\s*${escapeRegExp(label)}\\s*$`),
-    }),
-  });
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

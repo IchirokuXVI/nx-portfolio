@@ -12,12 +12,13 @@ import {
 } from './support/api';
 import {
   banner,
+  changesSheet,
   chooseBasketView,
   expectBasketUrl,
   generateBasket,
   newVisitor,
-  openChangesSheet,
   openSettleSheet,
+  pressBannerWhenItSays,
   pressBasketMenuRow,
   readShareLinkFromSheet,
   row,
@@ -233,20 +234,14 @@ test.describe('the owner and a guest', () => {
 
       // A change somebody else made is told to the guest too, with no list
       // and no person named: the guest is served neither (velista `0139`).
-      // Watched from before the write, because the banner stands only for the
-      // dwell once the new row is on screen.
-      const counted = guest.waitForFunction(
-        () =>
-          document
-            .querySelector('lib-changes-banner')
-            ?.textContent?.includes('1 change on your lists') === true,
-        null,
-        { polling: 'raf', timeout: 20_000 }
-      );
+      // Pressed in the frame that first draws it, from before the write,
+      // because the banner stands only for the dwell once the new row is on
+      // screen.
+      const pressed = pressBannerWhenItSays(guest, '1 change on your lists');
       await addLine(dana, LIST_GROCERIES_ID, danasLine, 1);
-      await counted;
+      await pressed;
 
-      const changes = await openChangesSheet(guest);
+      const changes = await changesSheet(guest);
       const entry = changes.locator('li', {
         hasText: `“${danasLine}” was added, asking for 1`,
       });

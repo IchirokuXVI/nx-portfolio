@@ -383,7 +383,11 @@ export async function listBaskets(s: Session): Promise<BasketSummary[]> {
 }
 
 /**
- * `PATCH /v1/baskets/:id` to FINISHED on every open generated basket.
+ * `PATCH /v1/baskets/:id` to FINISHED on every open generated basket the
+ * caller **owns**. `GET /v1/baskets` lists only those: core filters it on
+ * `ownerUserId`, and a basket somebody shared with the caller is under
+ * `GET /v1/baskets/shared` instead. So a basket Dana is only a participant of
+ * is never finished by her reset, and its owner's trip is left as it was.
  *
  * An open generated basket claims its lines and draws a card of its own, so a
  * spec that reads either needs every earlier one out of the way first. The
@@ -512,6 +516,16 @@ export async function readLiveBasket(s: Session): Promise<BasketReadView> {
 }
 
 /**
+ * `GET /v1/baskets/live/rows`: the same basket with no catalog half (backend
+ * `0205`, section 3). It carries the id, the rows with their entries and both
+ * change fields, which is everything the reset reads, and it asks catalog for
+ * no product, scope or shop. The reset runs before every spec, so it reads this.
+ */
+async function readLiveBasketRows(s: Session): Promise<BasketReadView> {
+  return s.get<BasketReadView>('/v1/baskets/live/rows');
+}
+
+/**
  * `POST /v1/baskets/:id/rows/:rowKey/revert`: take back units somebody bought
  * through this basket (`UNITS`, with `units` and `from`, the sum of `bought`
  * over `lineIds` as the reader drew it), or the standing "the shop had none"
@@ -548,13 +562,13 @@ export async function unskipRow(
 }
 
 /**
- * `GET /v1/baskets/live`, then `POST /v1/baskets/:id/changes/seen` with the
- * newest unseen change as `through`: every change on the caller's live basket
- * acknowledged, as if its reader had looked. Nothing is sent when nothing is
- * unseen, which is what the app does too (`ChangeAcknowledger`).
+ * `GET /v1/baskets/live/rows`, then `POST /v1/baskets/:id/changes/seen` with
+ * the newest unseen change as `through`: every change on the caller's live
+ * basket acknowledged, as if its reader had looked. Nothing is sent when
+ * nothing is unseen, which is what the app does too (`ChangeAcknowledger`).
  */
 export async function acknowledgeChanges(s: Session): Promise<void> {
-  const live = await readLiveBasket(s);
+  const live = await readLiveBasketRows(s);
   if (live.newestUnseenChangeId === null) return;
   await s.post(`/v1/baskets/${live.id}/changes/seen`, {
     through: live.newestUnseenChangeId,
@@ -688,14 +702,27 @@ export interface PurchaseRowView {
   settledAt: string;
 }
 
-/** `GET /v1/purchases/sessions`: the caller's history, newest first. */
+/**
+ * `GET /v1/purchases/sessions`, every page: the caller's whole history, newest
+ * start first. Every page and not the first, because the order is by start: a
+ * session six hours wide started before every basket generated since, and one
+ * run of the suite generates dozens, so the session the reader is in can be
+ * pages down.
+ */
 export async function purchaseSessions(
   s: Session
 ): Promise<PurchaseEntryView[]> {
-  const page = await s.get<{ items: PurchaseEntryView[] }>(
-    '/v1/purchases/sessions?limit=50'
-  );
-  return page.items;
+  const entries: PurchaseEntryView[] = [];
+  let cursor: string | null = null;
+  do {
+    const query: string =
+      cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`;
+    const page: { items: PurchaseEntryView[]; nextCursor: string | null } =
+      await s.get(`/v1/purchases/sessions?limit=50${query}`);
+    entries.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  return entries;
 }
 
 /**
@@ -729,11 +756,17 @@ export const SEEDED_QUANTITIES: Record<string, number> = {
  * and on the run after it (velista `0080`, and the six steps of velista
  * `0224`, section 2, in that order):
  *
- * 1. every open generated basket of Alice's and of Dana's finished, so the
+ * 1. every open generated basket that Alice or Dana owns finished, so the
  *    lines are free to be drawn again and no card of an old trip is drawn;
- * 2. on Alice's live basket, every standing skip taken back, every standing
- *    "the shop had none" taken back, and every purchase of the current session
- *    on a seeded line reverted;
+ * 2. on **Alice's live basket only**, and on the seeded lines only: every
+ *    standing skip and every standing "the shop had none" taken back, and
+ *    every purchase made **through that basket** in the current session
+ *    reverted. A purchase made by hand on the zone list, through a generated
+ *    basket or through Dana's live basket is not reverted: the revert of a
+ *    basket row reaches only the buys of that basket, and the reset calls it
+ *    on Alice's live basket alone. Those buys stay in the session, which is
+ *    why a spec asserts the pending number of a live basket and never its
+ *    "got" count;
  * 3. any line an earlier run added to Groceries or Hardware deleted;
  * 4. Dana's access on both lists back to the set the demo world gives her;
  * 5. Milk asking for 2 and carrying Bread as a second product, with Milk its
@@ -819,18 +852,26 @@ async function resetWorld(alice: Session, dana: Session): Promise<void> {
 
 /**
  * Step 2 of the reset: on Alice's live basket, take back every act a spec left
- * standing on a seeded line. A skip and a "the shop had none" stand for the
- * skip window, and a purchase counts in the six hour session (backend `0203`),
- * so without this a spec reads what the one before it did. Only the seeded
- * lines: a line a spec added is deleted by step 3, and what was bought of it is
- * the history `trip-buy-sheet.spec.ts` and its kin read on purpose.
+ * standing on a seeded line through that basket. A skip and a "the shop had
+ * none" stand for the skip window, and a purchase counts in the six hour
+ * session (backend `0203`), so without this a spec reads what the one before
+ * it did. Only the seeded lines: a line a spec added is deleted by step 3, and
+ * what was bought of it is the history `trip-buy-sheet.spec.ts` and its kin
+ * read on purpose.
+ *
+ * **What it cannot reach.** `bought` on a live basket entry counts the buys
+ * of that basket, so the revert below takes back only what was bought through
+ * Alice's live basket. A buy by hand (`history.spec.ts` buys Eggs so), a buy
+ * through a generated basket and a buy through Dana's live basket stay: the
+ * first two have no basket row of Alice's live basket behind them, and Dana's
+ * basket is not read here.
  *
  * A row can hold several lines, so each write names the seeded entries of one
  * row, keyed by the first of them, and `from` is the sum of their `bought` as
  * this read found it.
  */
 async function clearLiveBasketActs(alice: Session): Promise<void> {
-  const live = await readLiveBasket(alice);
+  const live = await readLiveBasketRows(alice);
   for (const row of live.rows) {
     const entries = (row.entries ?? []).filter((entry) =>
       SEEDED_LINES.has(entry.lineId)
