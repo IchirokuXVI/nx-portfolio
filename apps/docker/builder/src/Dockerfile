@@ -11,7 +11,7 @@
 # Pinned by digest rather than by the `node:24` tag so the image is reproducible until
 # someone changes this line on purpose. Bump it with
 # `docker buildx imagetools inspect node:24 --format '{{println .Manifest.Digest}}'`.
-FROM node:24@sha256:6449e19d8184d84062525b6a7524def03146c2cb04a7f08b076680d0e8e4240a
+FROM node:24@sha256:4263982f73a031278ff65ad6b3ddcc9d1c636d841d09cc827b291030995dec3b
 WORKDIR /app
 # Copy only dependency files first to leverage Docker cache
 COPY --parents **/package*.json .
