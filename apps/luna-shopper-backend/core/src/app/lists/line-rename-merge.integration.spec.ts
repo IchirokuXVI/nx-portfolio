@@ -457,25 +457,133 @@ describeIntegration('a rename that collides merges (real Postgres)', () => {
     });
   });
 
-  it('leaves an approved survivor when an approved line is renamed onto a pending one (case 8)', async () => {
-    const milk = await seedLine({ content: 'Milk', position: 1 });
+  describe('an approved line renamed onto a pending one (case 8)', () => {
+    it('is refused for a caller who only writes, and writes nothing', async () => {
+      // The merged line would be approved and hold the pending line's amount
+      // and products, which nobody who may decide approved. The merge by id
+      // refuses the same pair from either side (plan 0293, target 6).
+      const milk = await seedLine({
+        content: 'Milk',
+        position: 1,
+        quantity: 3,
+      });
+      const bread = await seedLine({
+        content: 'Bread',
+        position: 2,
+        quantity: 2,
+        approvalStatus: LineApprovalStatus.APPROVED,
+      });
+
+      await expect(
+        rename(bread, 'milk', { userId: ids.writer, confirmMerge: true })
+      ).rejects.toMatchObject({ code: 'line_merge_needs_approval' });
+
+      const after = await stored();
+      expect(
+        after.map((line) => [
+          line.id,
+          line.content,
+          line.quantity,
+          line.approvalStatus,
+          line.version,
+        ])
+      ).toEqual([
+        [milk.id, 'Milk', 3, LineApprovalStatus.PENDING, 1],
+        [bread.id, 'Bread', 2, LineApprovalStatus.APPROVED, 1],
+      ]);
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('merges for a caller who decides, and leaves an approved survivor', async () => {
+      const milk = await seedLine({ content: 'Milk', position: 1 });
+      const bread = await seedLine({
+        content: 'Bread',
+        position: 2,
+        approvalStatus: LineApprovalStatus.APPROVED,
+      });
+
+      // Section 3 reads both statuses from before the edit.
+      const view = await rename(bread, 'milk', {
+        userId: ids.decider,
+        confirmMerge: true,
+      });
+
+      expect(view.id).toBe(milk.id);
+      expect(view.absorbedLineId).toBe(bread.id);
+      expect(view.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+      // Only the absorbed line was approved, so its approver stands.
+      expect(view.approvedByUserId).toBe(ids.owner);
+      expect(await stored()).toHaveLength(1);
+    });
+
+    it('merges for a plain writer on a list that approves lines by itself', async () => {
+      const milk = await seedLine({
+        content: 'Milk',
+        position: 1,
+        listId: ids.autoList,
+      });
+      const bread = await seedLine({
+        content: 'Bread',
+        position: 2,
+        approvalStatus: LineApprovalStatus.APPROVED,
+        listId: ids.autoList,
+      });
+
+      const view = await rename(bread, 'milk', {
+        userId: ids.writer,
+        confirmMerge: true,
+      });
+
+      expect(view.id).toBe(milk.id);
+      expect(view.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+      expect(await stored(ids.autoList)).toHaveLength(1);
+    });
+
+    it('is refused before the question for a plain writer who did not confirm', async () => {
+      // The approval refusal is step 2 and the question step 4 (section 2), as
+      // for a pending line renamed onto an approved one: nobody is asked to
+      // confirm a merge that would then be refused.
+      await seedLine({ content: 'Milk', position: 1 });
+      const bread = await seedLine({
+        content: 'Bread',
+        position: 2,
+        approvalStatus: LineApprovalStatus.APPROVED,
+      });
+
+      await expect(
+        rename(bread, 'milk', { userId: ids.writer })
+      ).rejects.toMatchObject({ code: 'line_merge_needs_approval' });
+    });
+  });
+
+  it('merges two approved lines and two pending lines for a plain writer', async () => {
+    const milk = await seedLine({
+      content: 'Milk',
+      position: 1,
+      approvalStatus: LineApprovalStatus.APPROVED,
+    });
     const bread = await seedLine({
       content: 'Bread',
       position: 2,
       approvalStatus: LineApprovalStatus.APPROVED,
     });
+    const eggs = await seedLine({ content: 'Eggs', position: 3 });
+    const oats = await seedLine({ content: 'Oats', position: 4 });
 
-    // A plain writer, whose content edit would otherwise put an approved line
-    // back to pending. Section 3 reads both statuses from before the edit.
-    const view = await rename(bread, 'milk', {
+    const approved = await rename(bread, 'milk', {
+      userId: ids.writer,
+      confirmMerge: true,
+    });
+    const pending = await rename(oats, 'eggs', {
       userId: ids.writer,
       confirmMerge: true,
     });
 
-    expect(view.id).toBe(milk.id);
-    expect(view.approvalStatus).toBe(LineApprovalStatus.APPROVED);
-    // Only the absorbed line was approved, so its approver stands.
-    expect(view.approvedByUserId).toBe(ids.owner);
+    expect(approved.id).toBe(milk.id);
+    expect(approved.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+    expect(pending.id).toBe(eggs.id);
+    expect(pending.approvalStatus).toBe(LineApprovalStatus.PENDING);
+    expect((await stored()).map((line) => line.id)).toEqual([milk.id, eggs.id]);
   });
 
   it('moves comments and settlements, and the purchases keep the basket they were made on (case 9)', async () => {

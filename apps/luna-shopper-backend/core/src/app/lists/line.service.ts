@@ -3482,10 +3482,13 @@ export class LineService {
           );
         }
 
-        // Section 2, step 2. Statuses as they stand before the edit.
-        if (this.mergeNeedsApproval(line, target, locked, permissions)) {
+        // Section 2, step 2. Statuses as they stand before the edit, and asked
+        // from both sides as the merge by id asks it: an approved line renamed
+        // onto a pending one would otherwise approve the pending line's
+        // amount and products for a caller who may not decide.
+        if (this.pairNeedsApproval(line, target, locked, permissions)) {
           throw new LineMergeNeedsApprovalException(
-            'That name belongs to an approved line, and only somebody who can approve lines can merge a pending line into it'
+            'One of the two lines is approved and the other is not, and only somebody who can approve lines can merge them'
           );
         }
 
@@ -3663,13 +3666,7 @@ export class LineService {
         );
       }
 
-      // Asked with the line that is not approved as the renamed one. When
-      // both are or neither is, the rule refuses nothing.
-      const [pending, other] =
-        first.approvalStatus === LineApprovalStatus.APPROVED
-          ? [second, first]
-          : [first, second];
-      if (this.mergeNeedsApproval(pending, other, locked, permissions)) {
+      if (this.pairNeedsApproval(first, second, locked, permissions)) {
         throw new LineMergeNeedsApprovalException(
           'One of the two lines is approved, and only somebody who can approve lines can merge a pending line into it'
         );
@@ -3753,6 +3750,27 @@ export class LineService {
       !permissions.has(ListPermission.MANAGE) &&
       !list.autoApproveLines
     );
+  }
+
+  /**
+   * `mergeNeedsApproval` for a merge where either line can be the one that
+   * folds in: a confirmed rename and the merge by id (plan 0293, target 6).
+   *
+   * Asked with the line that is not approved as the renamed one, so one
+   * approved and one pending line are refused from either side. When both
+   * are approved or neither is, the rule refuses nothing.
+   */
+  private pairNeedsApproval(
+    first: Pick<ListLine, 'approvalStatus'>,
+    second: Pick<ListLine, 'approvalStatus'>,
+    list: ShoppingList,
+    permissions: ReadonlySet<ListPermission>
+  ): boolean {
+    const [pending, other] =
+      first.approvalStatus === LineApprovalStatus.APPROVED
+        ? [second, first]
+        : [first, second];
+    return this.mergeNeedsApproval(pending, other, list, permissions);
   }
 
   // --- A basket rename (plan 0113) --------------------------------------------
