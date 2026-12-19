@@ -147,6 +147,54 @@ if [ "$with_luna" = true ]; then
     npx nx e2e velista-luna-e2e --skip-nx-cache || rc=1
   echo "::endgroup::"
   ran="$ran velista-luna-e2e"
+
+  # The expiry pass (velista plan 0224, section 5): a link visit that runs out
+  # while the guest's page is open. It needs a core whose visits last seconds,
+  # and that core would end the visit under every other spec with a visitor in
+  # it, so it is a second start of core after the suite, with expiry.spec.ts
+  # alone. Above, that spec skipped itself, because E2E_LINK_VISIT_TTL_SECONDS
+  # was not set.
+  #
+  # Thirty seconds and not twenty: the guest has to draw the basket and its
+  # notice inside the visit, which is two waits of up to ten seconds each on a
+  # runner that is also running both stacks. The sweep is what closes the
+  # socket, so at its default of a minute the end could arrive a minute late.
+  #
+  # The same two compose files and the same project as `stack.sh e2e-up`: the
+  # project comes from COMPOSE_PROJECT_NAME, exported above, through the
+  # `name:` of compose.yml, and CI has no .env.slot (removed above), so stack.sh
+  # passed no --env-file either. Anything else would start a second core beside
+  # the first. The published ports are the ones stack.sh exported to its own
+  # process, read again here, so core's mapping is the one it had.
+  # --no-deps keeps the databases, NATS and the other services as they are;
+  # --wait returns when core's healthcheck passes, and core subscribes to NATS
+  # before it listens on HTTP, so a healthy core is one the gateway and
+  # realtime can reach again. The databases keep the suite's world.
+  expiry_visit_seconds=30
+  expiry_sweep_seconds=5
+  echo "::group::e2e velista-luna-e2e, the expiry pass"
+  if (
+    eval "$(bash "$LUNA_DIR/run-services.sh" ports)"
+    export LUNA_GATEWAY_PORT LUNA_REALTIME_PORT LUNA_AUTH_PORT LUNA_CORE_PORT LUNA_CATALOG_PORT LUNA_ASSISTANT_PORT
+    BASKET_LINK_SESSION_TTL="${expiry_visit_seconds}s" \
+      BASKET_ACCESS_SWEEP_INTERVAL="${expiry_sweep_seconds}s" \
+      docker compose -f "$LUNA_DIR/compose.yml" -f "$LUNA_DIR/compose.apps.yml" \
+      up -d --wait --no-deps --force-recreate core
+  ); then
+    VELISTA_BASE_URL=https://staging.velista.app \
+      E2E_GATEWAY_URL=https://api.staging.velista.app \
+      E2E_LINK_VISIT_TTL_SECONDS="$expiry_visit_seconds" \
+      E2E_ACCESS_SWEEP_SECONDS="$expiry_sweep_seconds" \
+      npx nx e2e velista-luna-e2e --skip-nx-cache -- expiry.spec.ts || rc=1
+  else
+    # The image log says why core did not come back, as in stack.sh e2e-up.
+    echo "::error::core did not come back healthy with the short visit lifetime"
+    docker compose -f "$LUNA_DIR/compose.yml" -f "$LUNA_DIR/compose.apps.yml" \
+      logs --no-color --tail 100 core || true
+    rc=1
+  fi
+  echo "::endgroup::"
+  ran="$ran velista-luna-e2e(expiry)"
 fi
 
 [ "$rc" -eq 0 ] || GATE_FAILED=1

@@ -286,6 +286,13 @@ services:
       BASKET_SWEEP_ENABLED: 'false'
       BASKET_SWEEP_INTERVAL: 1h
       BASKET_SWEEP_BATCH: '100'
+      # How long a link visit lasts and how often core ends the ones that ran
+      # out (backend plan 0140). The real twelve hours and one minute by
+      # default. The browser gate's expiry pass (velista plan 0224, section 5)
+      # recreates core alone with both short, after the suite, because a short
+      # lifetime ends the visit under every other spec that has a visitor.
+      BASKET_LINK_SESSION_TTL: ${BASKET_LINK_SESSION_TTL:-12h}
+      BASKET_ACCESS_SWEEP_INTERVAL: ${BASKET_ACCESS_SWEEP_INTERVAL:-1m}
       # The same two numbers the gateway above is running with (plan 0045,
       # section 6). Core checks them again on the far side of the broker, and the
       # two disagreeing is a recording the gateway accepts and core refuses.

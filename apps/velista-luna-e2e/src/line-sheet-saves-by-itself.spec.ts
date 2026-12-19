@@ -15,7 +15,7 @@ import {
   type LineView,
   type Session,
 } from './support/api';
-import { composerField, signIn } from './support/app';
+import { composerField, openSessionHolding, signIn } from './support/app';
 
 /**
  * The line sheet saves by itself (velista `0221`, backend `0293`).
@@ -37,24 +37,12 @@ async function openList(page: Page): Promise<void> {
 
 /** The row of the line named `name` under the trip it was bought on, opened. */
 async function openTripRow(page: Page, name: string): Promise<void> {
-  const group = page.locator('lib-trip-group', {
-    has: page.locator('lib-trip-row', { hasText: name }),
-  });
-  // A folded trip reads its rows when it opens, so look for the head first.
-  const heads = page.locator('lib-trip-group button.head');
-  await expect(heads.first()).toBeVisible();
-  if ((await group.count()) === 0) {
-    for (const head of await heads.all()) {
-      if ((await head.getAttribute('aria-expanded')) !== 'true') {
-        await head.click();
-      }
-      if ((await group.count()) > 0) break;
-    }
-  }
-  await group
-    .locator('lib-trip-row', { hasText: name })
-    .getByText(name)
-    .click();
+  // The session the buy landed in, opened, with older trips shown until it is
+  // drawn: it is not the newest trip once a basket was generated after its
+  // first purchase (`openSessionHolding`).
+  const tripRow = page.locator('lib-trip-row', { hasText: name });
+  const group = await openSessionHolding(page, tripRow);
+  await group.locator(tripRow).getByText(name).click();
 }
 
 /** Lines of Groceries whose name is `content`. */
