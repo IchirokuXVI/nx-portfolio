@@ -38,7 +38,14 @@ export async function signIn(page: Page, email: string): Promise<void> {
 export async function generateBasket(
   page: Page,
   lists: string[],
-  name?: string
+  name?: string,
+  /**
+   * The usernames to tick under "Share with" (velista `0085`, section 3), the
+   * people who get the basket as named people rather than through a link.
+   * Nobody is ticked by default, and the section is drawn only when there is
+   * somebody to choose.
+   */
+  people: readonly string[] = []
 ): Promise<string> {
   await page.goto('/en/shopping-lists');
   await page.getByRole('button', { name: 'Get shopping list' }).click();
@@ -82,6 +89,18 @@ export async function generateBasket(
     await expect(rowByName).toHaveAttribute('aria-checked', String(wanted));
   }
 
+  // A person is a real checkbox whose label is the username, under one heading
+  // per group. One person in two groups is two boxes over one choice (the
+  // picker keys the selection by account), so the first box is enough.
+  const picker = dialog.locator('lib-people-picker');
+  for (const username of people) {
+    const box = picker
+      .getByRole('checkbox', { name: new RegExp(`^\\s*${username}\\b`) })
+      .first();
+    await box.check();
+    await expect(box).toBeChecked();
+  }
+
   await dialog.getByRole('button', { name: 'Generate', exact: true }).click();
   await expect(page).toHaveURL(/\/en\/shopping-lists\/[0-9a-f-]{36}$/);
   return page.url().split('/shopping-lists/')[1];
@@ -95,6 +114,20 @@ export function rows(page: Page): Locator {
 export function row(page: Page, name: string): Locator {
   return rows(page).filter({
     has: page.locator('.content', { hasText: new RegExp(`^\\s*${name}\\s*$`) }),
+  });
+}
+
+/**
+ * The row for a named line whatever it wears beside its name: the mark "New"
+ * or "Changed" (velista `0093`) sits inside `.content`, so {@link row}, which
+ * matches the whole of `.content`, misses a marked row. This matches the name
+ * alone, which a crossed out row ("No longer on the list") draws too.
+ */
+export function namedRow(page: Page, name: string): Locator {
+  return rows(page).filter({
+    has: page.locator('.content .name', {
+      hasText: new RegExp(`^\\s*${name}\\s*$`),
+    }),
   });
 }
 
@@ -372,6 +405,56 @@ export async function expectBasketUrl(
   await expect(page).toHaveURL(
     new RegExp(`/en/shopping-lists/${basketId}(\\?.*)?$`)
   );
+}
+
+/**
+ * Open the live basket the way a person does: the bottom bar's "Shopping list"
+ * tab. The tab opens `shopping-lists/current`, which goes on to the newest open
+ * generated basket, or to the live one when there is none (velista `0111`), so
+ * this asserts where it landed. The reset finishes every open generated basket,
+ * which is what makes the live one the answer.
+ *
+ * The tab's name can end with the badge's sentence ("3 still to get"), so it is
+ * matched from its start.
+ */
+export async function openLiveBasket(page: Page): Promise<void> {
+  await page
+    .getByRole('navigation', { name: 'Main sections' })
+    .getByRole('link', { name: /^Shopping list/ })
+    .click();
+  await expect(page).toHaveURL(/\/en\/shopping-lists\/live(\?.*)?$/);
+}
+
+/**
+ * The changes banner of an open basket (velista `0093`, section 5): "N change
+ * on your lists", drawn only while the reader has something unseen.
+ */
+export function banner(page: Page): Locator {
+  return page.locator('lib-changes-banner');
+}
+
+/**
+ * Open "What changed" from the banner, and answer the sheet. The sheet is a
+ * child route under the page's `sheet` segment.
+ *
+ * **The banner stands for 1.5 seconds at most** while a marked row is on
+ * screen (`CHANGE_SEEN_DWELL_MS`): the page then acknowledges, and the count
+ * the banner draws goes to zero. A caller presses it as soon as it is drawn.
+ */
+export async function openChangesSheet(page: Page): Promise<Locator> {
+  await banner(page).getByRole('button').click();
+  await expect(page).toHaveURL(/\/sheet\/changes(\?.*)?$/);
+  const dialog = sheet(page, 'What changed');
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/**
+ * The mark a row wears beside its name: "New" or "Changed" (velista `0093`,
+ * section 3). Absent from a row with nothing unseen.
+ */
+export function markOf(row: Locator): Locator {
+  return row.locator('.content .mark');
 }
 
 /** The tools row's filter control, whatever its count. */

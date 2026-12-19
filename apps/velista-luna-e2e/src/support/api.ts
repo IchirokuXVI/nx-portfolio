@@ -1,6 +1,8 @@
 import { expect, request, type APIRequestContext } from '@playwright/test';
+import { progressOf } from '@portfolio/luna-shopper/basket-rules';
 import {
   DEMO_PASSWORD,
+  demoWorld,
   ITEM_BREAD_ID,
   ITEM_MILK_ID,
   LINE_APPLES_ID,
@@ -10,6 +12,7 @@ import {
   LINE_NAILS_ID,
   LIST_GROCERIES_ID,
   LIST_HARDWARE_ID,
+  MEMBERSHIP_DANA_ID,
 } from '@portfolio/luna-shopper/test-fixtures';
 import { GATEWAY_URL } from '../../playwright.config';
 
@@ -51,6 +54,12 @@ export class Session {
   async patch<T>(path: string, data: unknown): Promise<T> {
     const res = await this.ctx.patch(path, { headers: this.headers, data });
     await expect(res, `PATCH ${path}`).toBeOK();
+    return (await res.json()) as T;
+  }
+
+  async put<T>(path: string, data: unknown): Promise<T> {
+    const res = await this.ctx.put(path, { headers: this.headers, data });
+    await expect(res, `PUT ${path}`).toBeOK();
     return (await res.json()) as T;
   }
 
@@ -263,6 +272,59 @@ export async function deleteLine(s: Session, lineId: string): Promise<void> {
   await s.delete(`/v1/lines/${lineId}`);
 }
 
+/**
+ * `POST /v1/lists/:id/lines`: one line of free words, in pieces, the body
+ * `trip-buy-sheet.spec.ts` sends. `named: true` keeps the words as the line's
+ * own, so no product is looked up for it. Answers the line the add made.
+ */
+export async function addLine(
+  s: Session,
+  listId: string,
+  content: string,
+  quantity: number
+): Promise<LineView> {
+  const answer = await s.post<{ line: LineView }>(`/v1/lists/${listId}/lines`, {
+    content,
+    named: true,
+    quantity,
+    unit: 'UNIT',
+  });
+  return answer.line;
+}
+
+/** What one member may do on one list (backend `0036`). */
+export type ListPermission = 'READ' | 'WRITE' | 'DECIDE' | 'MANAGE';
+
+/** One row of a list's stored access table, as the wire names it. */
+export interface ListAccessEntry {
+  membershipId: string;
+  permissions: ListPermission[];
+}
+
+/** `GET /v1/lists/:id/access`: the stored table. `MANAGE` only. */
+export async function readListAccess(
+  s: Session,
+  listId: string
+): Promise<ListAccessEntry[]> {
+  const view = await s.get<{ entries: ListAccessEntry[] }>(
+    `/v1/lists/${listId}/access`
+  );
+  return view.entries;
+}
+
+/**
+ * `PUT /v1/lists/:id/access` with `{ entries }`. Each named membership's set is
+ * replaced outright and the others are left alone; an empty set removes the
+ * row (backend `0036`, section 5). `MANAGE` only.
+ */
+export async function setListAccess(
+  s: Session,
+  listId: string,
+  entries: readonly ListAccessEntry[]
+): Promise<void> {
+  await s.put(`/v1/lists/${listId}/access`, { entries });
+}
+
 /** `GET /v1/lines/:id/settlements`: a zone line's settlement history, newest first. */
 export async function lineSettlements(
   s: Session,
@@ -332,11 +394,40 @@ export async function listBaskets(s: Session): Promise<BasketSummary[]> {
 export async function finishOpenBaskets(s: Session): Promise<void> {
   for (const basket of await listBaskets(s)) {
     if (basket.status === 'OPEN' && basket.kind !== 'LIVE') {
-      await s.patch(`/v1/baskets/${basket.id}`, {
-        status: 'FINISHED',
-      });
+      await finishBasket(s, basket.id);
     }
   }
+}
+
+/** `PATCH /v1/baskets/:id` with `{ status: 'FINISHED' }`: the trip is over. */
+export async function finishBasket(
+  s: Session,
+  basketId: string
+): Promise<void> {
+  await s.patch(`/v1/baskets/${basketId}`, { status: 'FINISHED' });
+}
+
+/**
+ * One covered list line inside a row (backend `0130`, section 4), as narrow as
+ * the reset and the assertions need. `bought` counts this basket's purchases in
+ * its trip, which on the live basket is the six hour session (backend `0203`).
+ */
+export interface BasketRowEntryView {
+  lineId: string;
+  /** Absent for a reader who is not served the list (a guest). */
+  listId?: string;
+  content: string;
+  left: number;
+  bought: number;
+  asked: number;
+  state: string;
+  approvalStatus: 'PENDING' | 'APPROVED';
+  /** A standing skip of this basket on the line (backend `0137`). */
+  skipped: boolean;
+  /** A standing "the shop had none" of this basket on the line. */
+  closed: boolean;
+  /** Whether a change of demand is allowed, asked of the basket's owner. */
+  demandEditable: boolean;
 }
 
 /**
@@ -353,6 +444,52 @@ export interface BasketRowView {
   /** Units bought through another basket, or through none (backend `0188`). */
   boughtElsewhere?: number;
   state: string;
+  /**
+   * What this reader has not seen about the row (backend `0138`, section 7):
+   * the mark the screen draws as "New" or "Changed", until it is acknowledged
+   * and its lapse has run.
+   */
+  mark: 'ADDED' | 'CHANGED' | 'REMOVED' | null;
+  /** At least one entry is `PENDING`. */
+  awaitingApproval: boolean;
+  /** Oldest first, the anchor at index 0. */
+  entries: BasketRowEntryView[];
+}
+
+/** The numbers a basket's progress line is drawn from (backend `0201`). */
+export interface BasketProgressView {
+  done: number;
+  unavailable: number;
+  total: number;
+  pending: number;
+}
+
+/**
+ * A basket as its reader reads it, as narrow as the assertions need. The two
+ * change fields belong to the **reader**: another participant of the same
+ * basket reads other numbers (backend `0138`, section 7).
+ */
+export interface BasketReadView {
+  id: string;
+  kind: 'LIVE' | 'GENERATED';
+  status: 'OPEN' | 'FINISHED' | 'ARCHIVED';
+  rows: BasketRowView[];
+  progress: BasketProgressView;
+  /** Capped by the server; zero when everything was acknowledged. */
+  unseenChangeCount: number;
+  /** What an acknowledgement sends as `through`, or null with nothing unseen. */
+  newestUnseenChangeId: string | null;
+}
+
+/**
+ * The pending number a basket's progress line says ("N to buy"), counted from
+ * rows with the rule the app counts them with (`progressOf` of
+ * `@portfolio/luna-shopper/basket-rules`): a removed row and a row bought
+ * elsewhere count for nothing, and a skipped row is still pending. The same
+ * function as the screen's, so the spec and the page cannot count two ways.
+ */
+export function pendingOf(rows: readonly { state: string }[]): number {
+  return progressOf(rows).pending;
 }
 
 /** `GET /v1/baskets/:id`: the basket as a participant reads it, as rows. */
@@ -370,10 +507,91 @@ export async function readBasketRows(
  * `GET /v1/baskets/live`: the caller's own permanent basket, which covers every
  * list they can write (backend `0133`).
  */
-export async function readLiveBasket(
-  s: Session
-): Promise<{ id: string; rows: BasketRowView[] }> {
-  return s.get<{ id: string; rows: BasketRowView[] }>('/v1/baskets/live');
+export async function readLiveBasket(s: Session): Promise<BasketReadView> {
+  return s.get<BasketReadView>('/v1/baskets/live');
+}
+
+/**
+ * `POST /v1/baskets/:id/rows/:rowKey/revert`: take back units somebody bought
+ * through this basket (`UNITS`, with `units` and `from`, the sum of `bought`
+ * over `lineIds` as the reader drew it), or the standing "the shop had none"
+ * (`CLOSE`). The key must be one of `lineIds`.
+ */
+export async function revertRow(
+  s: Session,
+  basketId: string,
+  rowKey: string,
+  body: {
+    lineIds: readonly string[];
+    target: 'UNITS' | 'CLOSE';
+    units?: number;
+    from?: number;
+  }
+): Promise<void> {
+  await s.post(`/v1/baskets/${basketId}/rows/${rowKey}/revert`, body);
+}
+
+/**
+ * `DELETE /v1/baskets/:id/rows/:rowKey/skip?lineIds=a,b`: take a skip back.
+ * The lines ride the query, because a body on a `DELETE` is not delivered
+ * reliably. Finding no skip is not an error.
+ */
+export async function unskipRow(
+  s: Session,
+  basketId: string,
+  rowKey: string,
+  lineIds: readonly string[]
+): Promise<void> {
+  await s.delete(
+    `/v1/baskets/${basketId}/rows/${rowKey}/skip?lineIds=${lineIds.join(',')}`
+  );
+}
+
+/**
+ * `GET /v1/baskets/live`, then `POST /v1/baskets/:id/changes/seen` with the
+ * newest unseen change as `through`: every change on the caller's live basket
+ * acknowledged, as if its reader had looked. Nothing is sent when nothing is
+ * unseen, which is what the app does too (`ChangeAcknowledger`).
+ */
+export async function acknowledgeChanges(s: Session): Promise<void> {
+  const live = await readLiveBasket(s);
+  if (live.newestUnseenChangeId === null) return;
+  await s.post(`/v1/baskets/${live.id}/changes/seen`, {
+    through: live.newestUnseenChangeId,
+  });
+}
+
+/**
+ * `POST /v1/baskets/:id/lines` as a link guest: the credential is the
+ * participant secret in `x-participant-secret`, with no bearer, which is how
+ * the app sends a guest's writes. Answers the status and the body and never
+ * throws, because its one caller expects a refusal and asserts it.
+ */
+export async function guestAddLine(
+  secret: string,
+  basketId: string,
+  body: { targetListId: string; content: string; quantity?: number }
+): Promise<{ status: number; body: unknown }> {
+  const ctx = await request.newContext({
+    baseURL: GATEWAY_URL,
+    ignoreHTTPSErrors: true,
+  });
+  try {
+    const res = await ctx.post(`/v1/baskets/${basketId}/lines`, {
+      headers: { 'x-participant-secret': secret },
+      data: body,
+    });
+    const text = await res.text();
+    let parsed: unknown = text;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // Not JSON: the text is the answer.
+    }
+    return { status: res.status(), body: parsed };
+  } finally {
+    await ctx.dispose();
+  }
 }
 
 /**
@@ -436,6 +654,65 @@ export async function readShareLink(
   return body.link;
 }
 
+// --- The purchase history (backend 0142) ----------------------------------------
+
+/**
+ * One entry of the caller's history: a generated basket they own, or a session
+ * (purchases closer than six hours to each other, across lists and baskets).
+ */
+export interface PurchaseEntryView {
+  /** The basket's id, or the id of the session's earliest settlement. */
+  id: string;
+  kind: 'BASKET' | 'SESSION';
+  /** `BASKET` only. Null is "shown as its date". */
+  name: string | null;
+  open: boolean;
+  startedAt: string;
+  endedAt: string;
+}
+
+/** One row of a history entry, as narrow as the assertions need. */
+export interface PurchaseRowView {
+  id: string;
+  itemId: string | null;
+  outcome: 'BOUGHT' | 'NOT_AVAILABLE';
+  quantity: number;
+  unit: 'UNIT' | 'GRAM' | 'MILLILITER';
+  /** What one cost, or null when nothing recorded a price. */
+  pricePaid: { cents: number; currency: string } | null;
+  priceScopeId: string | null;
+  /** Null together with the four below when the reader no longer reads the list. */
+  lineId: string | null;
+  listId: string | null;
+  content: string | null;
+  settledAt: string;
+}
+
+/** `GET /v1/purchases/sessions`: the caller's history, newest first. */
+export async function purchaseSessions(
+  s: Session
+): Promise<PurchaseEntryView[]> {
+  const page = await s.get<{ items: PurchaseEntryView[] }>(
+    '/v1/purchases/sessions?limit=50'
+  );
+  return page.items;
+}
+
+/**
+ * `GET /v1/purchases/sessions/:kind/:id/rows`: the rows of one entry. The kind
+ * rides the path in lower case.
+ */
+export async function purchaseSessionRows(
+  s: Session,
+  kind: 'BASKET' | 'SESSION',
+  id: string
+): Promise<PurchaseRowView[]> {
+  const page = await s.get<{ items: PurchaseRowView[] }>(
+    `/v1/purchases/sessions/${kind.toLowerCase()}/${id}/rows?limit=100`
+  );
+  return page.items;
+}
+
 // --- The world every spec starts from ----------------------------------------
 
 /** The five seeded lines, and what each one asks for at the start of a spec. */
@@ -449,30 +726,64 @@ export const SEEDED_QUANTITIES: Record<string, number> = {
 /**
  * Put Alice's household in the state section 5 of the plan describes, as
  * absolute values rather than deltas, so the suite passes on a fresh database
- * and on the run after it:
+ * and on the run after it (velista `0080`, and the six steps of velista
+ * `0224`, section 2, in that order):
  *
- * - every live basket of hers finished, so the lines are free to be drawn again;
- * - any line an earlier run added to Groceries or Hardware deleted;
- * - Milk asking for 2 and carrying Bread as a second product, with Milk its
- *   favourite, Bread approved, Eggs and Nails back at their seeded amounts;
- * - postal code 46004 on her default profile, where the demo store is.
+ * 1. every open generated basket of Alice's and of Dana's finished, so the
+ *    lines are free to be drawn again and no card of an old trip is drawn;
+ * 2. on Alice's live basket, every standing skip taken back, every standing
+ *    "the shop had none" taken back, and every purchase of the current session
+ *    on a seeded line reverted;
+ * 3. any line an earlier run added to Groceries or Hardware deleted;
+ * 4. Dana's access on both lists back to the set the demo world gives her;
+ * 5. Milk asking for 2 and carrying Bread as a second product, with Milk its
+ *    favourite, Bread approved, Eggs and Nails back at their seeded amounts,
+ *    and postal code 46004 on her default profile, where the demo store is;
+ * 6. every change on Alice's live basket and on Dana's acknowledged.
+ *
+ * Every step reads before it writes and writes only what differs, so on a
+ * fresh seed each new one is a read and nothing else. It runs before every
+ * spec of the suite: a step that threw on an empty world would break them all.
  */
 export async function resetAliceWorld(alice: Session): Promise<void> {
-  await finishOpenBaskets(alice);
+  const dana = await login(DANA_EMAIL);
+  try {
+    await resetWorld(alice, dana);
+  } finally {
+    await dana.dispose();
+  }
+}
 
-  const seeded = new Set([
-    LINE_MILK_ID,
-    LINE_APPLES_ID,
-    LINE_BREAD_ID,
-    LINE_EGGS_ID,
-    LINE_NAILS_ID,
-  ]);
+/** The seeded lines, the ones the reset keeps; every other line is a spec's. */
+const SEEDED_LINES = new Set([
+  LINE_MILK_ID,
+  LINE_APPLES_ID,
+  LINE_BREAD_ID,
+  LINE_EGGS_ID,
+  LINE_NAILS_ID,
+]);
+
+async function resetWorld(alice: Session, dana: Session): Promise<void> {
+  // Step 1. Dana's too (decision D3): the over bought specs leave her a trip
+  // that claims the seeded lines, and member steps open her live basket.
+  await finishOpenBaskets(alice);
+  await finishOpenBaskets(dana);
+
+  // Step 2, before step 5: a revert puts the units back on the zone line, so
+  // the amounts are set after it, as absolute values, and land where they must.
+  await clearLiveBasketActs(alice);
+
+  // Step 3.
   for (const listId of [LIST_GROCERIES_ID, LIST_HARDWARE_ID]) {
     for (const line of await listLines(alice, listId)) {
-      if (!seeded.has(line.id)) await deleteLine(alice, line.id);
+      if (!SEEDED_LINES.has(line.id)) await deleteLine(alice, line.id);
     }
   }
 
+  // Step 4.
+  await restoreDanaAccess(alice);
+
+  // Step 5.
   const groceries = await listLines(alice, LIST_GROCERIES_ID);
   const bread = groceries.find((l) => l.id === LINE_BREAD_ID);
   if (bread?.approvalStatus === 'PENDING')
@@ -497,6 +808,91 @@ export async function resetAliceWorld(alice: Session): Promise<void> {
   await setLineProducts(alice, LINE_EGGS_ID, []);
 
   await ensurePostalCode(alice, '46004');
+
+  // Step 6, and last: steps 1 to 5 are changes of demand, which Dana's basket
+  // counts (a reader's own changes are never counted, so Alice's counts only
+  // what Dana or an earlier spec did). A spec that asserts "1 change" must
+  // start from none.
+  await acknowledgeChanges(alice);
+  await acknowledgeChanges(dana);
+}
+
+/**
+ * Step 2 of the reset: on Alice's live basket, take back every act a spec left
+ * standing on a seeded line. A skip and a "the shop had none" stand for the
+ * skip window, and a purchase counts in the six hour session (backend `0203`),
+ * so without this a spec reads what the one before it did. Only the seeded
+ * lines: a line a spec added is deleted by step 3, and what was bought of it is
+ * the history `trip-buy-sheet.spec.ts` and its kin read on purpose.
+ *
+ * A row can hold several lines, so each write names the seeded entries of one
+ * row, keyed by the first of them, and `from` is the sum of their `bought` as
+ * this read found it.
+ */
+async function clearLiveBasketActs(alice: Session): Promise<void> {
+  const live = await readLiveBasket(alice);
+  for (const row of live.rows) {
+    const entries = (row.entries ?? []).filter((entry) =>
+      SEEDED_LINES.has(entry.lineId)
+    );
+
+    const skipped = entries.filter((entry) => entry.skipped);
+    if (skipped.length > 0) {
+      const lineIds = skipped.map((entry) => entry.lineId);
+      await unskipRow(alice, live.id, lineIds[0], lineIds);
+    }
+
+    const closed = entries.filter((entry) => entry.closed);
+    if (closed.length > 0) {
+      const lineIds = closed.map((entry) => entry.lineId);
+      await revertRow(alice, live.id, lineIds[0], {
+        lineIds,
+        target: 'CLOSE',
+      });
+    }
+
+    const bought = entries.filter((entry) => entry.bought > 0);
+    if (bought.length > 0) {
+      const lineIds = bought.map((entry) => entry.lineId);
+      const units = bought.reduce((sum, entry) => sum + entry.bought, 0);
+      await revertRow(alice, live.id, lineIds[0], {
+        lineIds,
+        target: 'UNITS',
+        units,
+        from: units,
+      });
+    }
+  }
+}
+
+/**
+ * Step 4 of the reset: Dana's set on each weekly list, as the demo world seeds
+ * it, written only where the stored table says something else. The set is read
+ * from `demoWorld.core.listAccess` rather than written out again, so a change to the
+ * seed is a change here too. `GET` and `PUT /v1/lists/:id/access`, as Alice, who
+ * holds `MANAGE` on both by being the group's owner.
+ */
+async function restoreDanaAccess(alice: Session): Promise<void> {
+  for (const listId of [LIST_GROCERIES_ID, LIST_HARDWARE_ID]) {
+    const seeded = demoWorld.core.listAccess.find(
+      (row) => row.listId === listId && row.membershipId === MEMBERSHIP_DANA_ID
+    );
+    if (!seeded) {
+      throw new Error(`the demo world gives Dana no access on list ${listId}`);
+    }
+    const wanted = seeded.permissions
+      .map((permission): ListPermission => permission)
+      .sort();
+    const held = (await readListAccess(alice, listId)).find(
+      (entry) => entry.membershipId === MEMBERSHIP_DANA_ID
+    );
+    const now = [...(held?.permissions ?? [])].sort();
+    if (now.join(',') !== wanted.join(',')) {
+      await setListAccess(alice, listId, [
+        { membershipId: MEMBERSHIP_DANA_ID, permissions: wanted },
+      ]);
+    }
+  }
 }
 
 // --- The back office ---------------------------------------------------------
