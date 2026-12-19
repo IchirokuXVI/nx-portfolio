@@ -1,15 +1,22 @@
 import { expect, test, type Page, type Response } from '@playwright/test';
+import { LIST_GROCERIES_ID } from '@portfolio/luna-shopper/test-fixtures';
 import {
+  addLine,
   ALICE_EMAIL,
+  DANA_EMAIL,
+  guestAddLine,
+  listLines,
   login,
   resetAliceWorld,
   type Session,
 } from './support/api';
 import {
+  banner,
   chooseBasketView,
   expectBasketUrl,
   generateBasket,
   newVisitor,
+  openChangesSheet,
   openSettleSheet,
   pressBasketMenuRow,
   readShareLinkFromSheet,
@@ -32,15 +39,18 @@ import {
  */
 test.describe('the owner and a guest', () => {
   let alice: Session;
+  let dana: Session;
   let guest: Page;
 
   test.beforeAll(async () => {
     alice = await login(ALICE_EMAIL);
+    dana = await login(DANA_EMAIL);
     await resetAliceWorld(alice);
   });
 
   test.afterAll(async () => {
     await guest?.context().close();
+    await dana?.dispose();
     await alice?.dispose();
   });
 
@@ -50,6 +60,13 @@ test.describe('the owner and a guest', () => {
   }) => {
     let basketId = '';
     let link = '';
+    // The credential the guest's requests carry, from the join's answer.
+    let secret = '';
+    // Stamped, because a line the next reset deletes stays on a basket as a
+    // removed row, and two rows of one name could not be told apart.
+    const stamp = Date.now();
+    const refusedLine = `Guest crisps ${stamp}`;
+    const danasLine = `Lemons ${stamp}`;
 
     await test.step('1. Alice generates a basket and reads the share link', async () => {
       await signIn(page, ALICE_EMAIL);
@@ -73,10 +90,49 @@ test.describe('the owner and a guest', () => {
       await expect(
         guest.getByRole('heading', { name: 'You’ve been invited to shop' })
       ).toBeVisible();
+      // How long the visit lasts, said before the guest commits to anything.
+      await expect(
+        guest.getByText('You can shop this list for 12 hours.')
+      ).toBeVisible();
+
+      // The join's answer carries the guest's own credential, which step 5
+      // uses to ask the server directly for what the screen does not offer.
+      const joined = guest.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          /\/v1\/share-links\/[^/]+\/join$/.test(
+            new URL(response.url()).pathname
+          )
+      );
       // No name typed: the primary action is the skip.
       await guest.getByRole('button', { name: 'Continue as guest' }).click();
+      const answer = await joined;
+      expect(answer.status(), 'POST /v1/share-links/:secret/join').toBe(201);
+      const body = (await answer.json()) as { sessionSecret?: unknown };
+      expect(typeof body.sessionSecret).toBe('string');
+      secret = body.sessionSecret as string;
+
       await expectBasketUrl(guest, basketId);
       await expect(row(guest, 'Milk')).toBeVisible();
+
+      // Until when, in the guest's own shape of the sentence: no name to ask,
+      // because a guest has no account to be kept by (velista `0094`).
+      const notice = guest.locator('lib-visit-notice .words');
+      await expect(notice).toHaveText(/^You are on this list until .+\.$/);
+      await expect(notice).not.toContainText('Ask');
+
+      // Nothing to add lines with: a guest writes to no household (backend
+      // `0130` section 11), so the composer is not drawn at all.
+      await expect(guest.locator('lib-line-composer')).toHaveCount(0);
+      await expect(
+        guest.getByRole('searchbox', { name: 'Add or find something' })
+      ).toHaveCount(0);
+      // And nothing that asks the guest to sign up (rule C2).
+      await expect(
+        guest.getByText(
+          /create an account|make an account|create account|register|sign up/i
+        )
+      ).toHaveCount(0);
 
       await pressBasketMenuRow(guest, 'People');
       const people = sheet(guest, 'On this list');
@@ -161,6 +217,45 @@ test.describe('the owner and a guest', () => {
       ).toBeVisible();
       await guest.keyboard.press('Escape');
       await expectBasketUrl(guest, basketId);
+
+      // The server refuses the add the screen never offers. This is the one
+      // assertion of the suite about a request the screen does not make: the
+      // guest's own credential, a valid body, and a 403.
+      const refused = await guestAddLine(secret, basketId, {
+        targetListId: LIST_GROCERIES_ID,
+        content: refusedLine,
+        quantity: 1,
+      });
+      expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+      expect(
+        (await listLines(alice, LIST_GROCERIES_ID)).map((l) => l.content)
+      ).not.toContain(refusedLine);
+
+      // A change somebody else made is told to the guest too, with no list
+      // and no person named: the guest is served neither (velista `0139`).
+      // Watched from before the write, because the banner stands only for the
+      // dwell once the new row is on screen.
+      const counted = guest.waitForFunction(
+        () =>
+          document
+            .querySelector('lib-changes-banner')
+            ?.textContent?.includes('1 change on your lists') === true,
+        null,
+        { polling: 'raf', timeout: 20_000 }
+      );
+      await addLine(dana, LIST_GROCERIES_ID, danasLine, 1);
+      await counted;
+
+      const changes = await openChangesSheet(guest);
+      const entry = changes.locator('li', {
+        hasText: `“${danasLine}” was added, asking for 1`,
+      });
+      await expect(entry).toBeVisible();
+      await expect(entry).not.toContainText('Groceries');
+      await expect(entry).not.toContainText(/Calm Harbour|dana/);
+      await changes.getByRole('button', { name: 'Close', exact: true }).click();
+      await expectBasketUrl(guest, basketId);
+      await expect(banner(guest)).toHaveCount(0);
     });
 
     await test.step('6. Alice opens the people sheet and sees Guest 1', async () => {
@@ -169,6 +264,23 @@ test.describe('the owner and a guest', () => {
       const guestRow = people.locator('li.person', { hasText: 'Guest 1' });
       await expect(guestRow).toBeVisible();
       await expect(guestRow.locator('.guest-tag')).toHaveText('Guest');
+
+      // The guest's own pane: here on the link until a time, with nothing that
+      // would keep them, and the sentence that says why (velista `0094`,
+      // section 6). Said to the owner only.
+      await guestRow.getByRole('button').click();
+      const pane = sheet(page, 'Guest 1');
+      await expect(pane.locator('.until')).toHaveText(
+        /^with the link, until .+/
+      );
+      await expect(
+        pane.getByRole('button', { name: 'Keep on this list' })
+      ).toHaveCount(0);
+      await expect(pane.locator('.cannot-stay')).toHaveText(
+        'A guest is here until the time above. To stay longer they need to be added from your groups.'
+      );
+      await pane.getByRole('button', { name: 'Close', exact: true }).click();
+
       await people.getByRole('button', { name: 'Close', exact: true }).click();
       await expectBasketUrl(page, basketId);
     });
@@ -176,6 +288,8 @@ test.describe('the owner and a guest', () => {
     await test.step('7. Alice revokes the link with the cascade, and the guest is refused on screen', async () => {
       await page.getByRole('button', { name: 'Share this list' }).click();
       const share = sheet(page, 'Share this list');
+      // When the link stops letting people in, beside it (velista `0094`).
+      await expect(share.locator('.works-until')).toHaveText(/^Works until /);
       await share.getByRole('button', { name: 'Revoke the link' }).click();
 
       const revoke = sheet(page, 'Revoke the link?');
@@ -223,6 +337,14 @@ test.describe('the owner and a guest', () => {
         await guest.waitForTimeout(150);
       }
       await expectBasketUrl(guest, basketId);
+
+      // A removal, said as one: not the sentence of a visit that ran out.
+      await expect(
+        guest.getByText('Whoever shared it took it back.')
+      ).toBeVisible();
+      await expect(
+        guest.getByText('Your time on this list has ended')
+      ).toHaveCount(0);
     });
   });
 });

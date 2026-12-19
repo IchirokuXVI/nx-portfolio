@@ -1,9 +1,15 @@
-import { expect, test, type Page } from '@playwright/test';
-import { LIST_HARDWARE_ID } from '@portfolio/luna-shopper/test-fixtures';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  LIST_GROCERIES_ID,
+  LIST_HARDWARE_ID,
+  MEMBERSHIP_DANA_ID,
+} from '@portfolio/luna-shopper/test-fixtures';
 import { SHOP_ASK_OFF_KEY } from '../playwright.config';
 import {
   addBasketLine,
+  addLine,
   ALICE_EMAIL,
+  approveLine,
   buyBasketRow,
   DANA_EMAIL,
   listLines,
@@ -11,7 +17,9 @@ import {
   readBasketRows,
   readLiveBasket,
   resetAliceWorld,
+  setListAccess,
   type BasketRowView,
+  type LineView,
   type Session,
 } from './support/api';
 import {
@@ -22,6 +30,7 @@ import {
   expectBasketUrl,
   generateBasket,
   gotButton,
+  namedRow,
   newVisitor,
   openListsAndAmounts,
   openSettleSheet,
@@ -62,18 +71,28 @@ import {
  * member's open basket keeps the row crossed out, saying it was bought from
  * another shopping list, with nothing to undo it, and one change in the banner,
  * without a reload.
+ *
+ * Then the visit itself (velista `0224`, section 3.4). Dana came in on the
+ * link, so she is on the basket until a time, like a guest; unlike a guest she
+ * has an account, so the owner can keep her. Last, two things about her own live basket once Alice narrows her
+ * access on Hardware: a line she adds there waits for the list to agree, and
+ * the amount Hardware asks for is locked with the reason why.
  */
 test.describe('a registered participant', () => {
   let alice: Session;
+  let danaSession: Session;
   let dana: Page;
 
   test.beforeAll(async () => {
     alice = await login(ALICE_EMAIL);
+    danaSession = await login(DANA_EMAIL);
+    // It also puts Dana's access on Hardware back, which step 7 narrows.
     await resetAliceWorld(alice);
   });
 
   test.afterAll(async () => {
     await dana?.context().close();
+    await danaSession?.dispose();
     await alice?.dispose();
   });
 
@@ -87,6 +106,9 @@ test.describe('a registered participant', () => {
     // A line of its own, which the next run's reset deletes, so the purchase made
     // on it leaves nothing behind on the seeded lines the other specs read.
     const elsewhereLine = `Rope ${Date.now()}`;
+    // Added by Dana to Hardware from her live basket in step 7, and to
+    // Groceries in step 8; the next reset deletes both, like the two above.
+    const washers = `Washers ${Date.now()}`;
 
     await test.step('1. Alice generates a basket from Groceries and Hardware and shares it', async () => {
       await signIn(page, ALICE_EMAIL);
@@ -327,5 +349,163 @@ test.describe('a registered participant', () => {
       await expect(amountCell(hers)).toHaveCount(0);
       await expectBasketUrl(dana, basketId);
     });
+
+    await test.step('5. a visitor with an account is here for a limited time', async () => {
+      // Her own screen: until when, and whom to ask. The owner's name there is
+      // a username, so it is matched as a pattern.
+      await expect(dana.locator('lib-visit-notice .words')).toHaveText(
+        /^You are on this list until .+\. Ask .+ to add you to keep it\.$/
+      );
+
+      // The owner's people sheet: Dana's pane says the same until. Step 3 left
+      // "Lists and amounts" open over Alice's basket, so the basket is opened
+      // again under it first.
+      await page.goto(`/en/shopping-lists/${basketId}`);
+      await expect(row(page, 'Milk')).toBeVisible();
+      await pressBasketMenuRow(page, 'People');
+      const people = sheet(page, 'On this list');
+      const herRow = people.locator('li.person', {
+        hasNot: page.locator('.you-tag'),
+      });
+      await expect(herRow).toHaveCount(1);
+      await expect(herRow.locator('.guest-tag')).toHaveCount(0);
+      const herName = (await herRow.locator('.person-name').innerText()).trim();
+      await herRow.getByRole('button').click();
+      const pane = sheet(page, herName);
+      await expect(pane.locator('.until')).toHaveText(
+        /^with the link, until .+/
+      );
+      await expect(pane.locator('.cannot-stay')).toHaveCount(0);
+    });
+
+    await test.step('6. Alice keeps her, and she is named on the basket', async () => {
+      const pane = page.getByRole('dialog');
+      await pane.getByRole('button', { name: 'Keep on this list' }).click();
+
+      // Kept is added by name: no until, and nothing left to keep.
+      await expect(pane.locator('.until')).toHaveCount(0);
+      await expect(
+        pane.getByRole('button', { name: 'Keep on this list' })
+      ).toHaveCount(0);
+      // Finding: core's keep of a live visitor (`invite`, becameLive false)
+      // emits no event to the basket room, so Dana's open page keeps the notice
+      // until its next read. Asserted after a reload until that is fixed.
+      await dana.reload();
+      await expect(row(dana, 'Milk')).toBeVisible();
+      await expect(dana.locator('lib-visit-notice')).toHaveCount(0);
+
+      await pane.getByRole('button', { name: 'Close', exact: true }).click();
+      const people = sheet(page, 'On this list');
+      await people.getByRole('button', { name: 'Close', exact: true }).click();
+      await expectBasketUrl(page, basketId);
+
+      // Ticked in the share sheet's picker, which is what being named means
+      // (velista `0094`). The picker labels her by her username in the group.
+      await page.getByRole('button', { name: 'Share this list' }).click();
+      const share = sheet(page, 'Share this list');
+      await expect(
+        share
+          .locator('lib-people-picker')
+          .getByRole('checkbox', { name: /^\s*dana\b/ })
+          .first()
+      ).toBeChecked();
+      await share.getByRole('button', { name: 'Close', exact: true }).click();
+      await expectBasketUrl(page, basketId);
+    });
+
+    await test.step('7. an add from Dana\u2019s basket names its list and waits for it', async () => {
+      // Read and write, no decide: what she adds to Hardware now asks the list
+      // first (backend `0036`). The next reset gives her the full set back.
+      await setListAccess(alice, LIST_HARDWARE_ID, [
+        { membershipId: MEMBERSHIP_DANA_ID, permissions: ['READ', 'WRITE'] },
+      ]);
+
+      // Opened directly: the bottom bar's tab would land on an open generated
+      // basket, and Dana is on Alice's.
+      await dana.goto('/en/shopping-lists/live');
+      await expectBasketUrl(dana, 'live');
+      await expect(namedRow(dana, 'Nails')).toBeVisible();
+
+      await addInTheAisle(dana, 'live', 'Hardware', washers);
+      await expect(row(dana, washers).locator('.from')).toHaveText(
+        'waiting for the list to agree'
+      );
+
+      // Pending on the list, written by her.
+      let lineId = '';
+      await expect
+        .poll(async () => {
+          const line = (await listLines(alice, LIST_HARDWARE_ID)).find(
+            (l) => l.content === washers
+          ) as (LineView & { createdByUserId?: string | null }) | undefined;
+          lineId = line?.id ?? '';
+          return line === undefined
+            ? null
+            : { status: line.approvalStatus, author: line.createdByUserId };
+        })
+        .toEqual({ status: 'PENDING', author: danaSession.userId });
+
+      // Alice agrees, and Dana's row loses the sentence with no reload. By
+      // name alone: Alice's approval is a change Dana has not seen, so the row
+      // may wear its mark.
+      await approveLine(alice, lineId);
+      await expect(namedRow(dana, washers)).toBeVisible();
+      await expect(namedRow(dana, washers).locator('.from')).toHaveCount(0);
+    });
+
+    await test.step('8. a locked amount says why', async () => {
+      // "Lists and amounts" is offered only on a row with an ask the reader may
+      // change (velista `0200`, target state 2), and Nails, one list that Dana
+      // may not decide on, has none. So the row is made of two lists: Dana asks
+      // for the same words on Groceries, where she still holds the full set.
+      // Her own write, so her page draws no mark for it.
+      await addLine(danaSession, LIST_GROCERIES_ID, washers, 1);
+      await expect(
+        namedRow(dana, washers).locator('.caption-lists')
+      ).toContainText('Groceries');
+
+      // On Dana's live basket Hardware's ask is locked: the basket's owner is
+      // Dana, who may not decide on Hardware now. Still a control, with the
+      // sentence that sends her to the list (the owner, 2026-11-25).
+      const danasSheet = await openMarkedSettleSheet(dana, washers);
+      const hers = await openListsAndAmounts(dana, danasSheet);
+      const locked = amountField(hers, /^Hardware.*, asks for$/);
+      await expect(locked).toHaveAttribute('aria-disabled', 'true');
+      await expect(locked).toHaveAccessibleDescription(
+        'What this list asks for cannot be changed from this shopping list. Change it on the list itself.'
+      );
+      await expect(
+        amountField(hers, /^Groceries.*, asks for$/)
+      ).not.toHaveAttribute('aria-disabled', 'true');
+
+      // On Alice's own live basket, the same stepper takes a change.
+      await page.goto('/en/shopping-lists/live');
+      await expectBasketUrl(page, 'live');
+      const alicesSheet = await openMarkedSettleSheet(page, washers);
+      const ours = await openListsAndAmounts(page, alicesSheet);
+      const open = amountField(ours, /^Hardware.*, asks for$/);
+      await expect(open).toBeVisible();
+      await expect(open).not.toHaveAttribute('aria-disabled', 'true');
+    });
   });
 });
+
+/**
+ * Open a row's settle sheet by the row's name alone, as {@link openSettleSheet}
+ * does by the whole of `.content`: a row somebody else changed wears its mark
+ * beside the name for a while, and this row is one.
+ */
+async function openMarkedSettleSheet(
+  page: Page,
+  name: string
+): Promise<Locator> {
+  const held = namedRow(page, name);
+  await held
+    .getByRole('button', { name: `Edit ${name}`, exact: true })
+    .or(held.locator('button.body'))
+    .click();
+  await expect(page).toHaveURL(/\/sheet\/rows\/[0-9a-f-]{36}\/settle$/);
+  const dialog = sheet(page, name);
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
