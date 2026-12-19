@@ -38,6 +38,7 @@ import {
   type CountBasketRowExtraRequest,
   type GetBasketMarksRequest,
   type GetBasketProductListsRequest,
+  type GetBasketRowListsRequest,
   type GetLiveBasketRequest,
   type ItemSnapshot,
   type LineUnit,
@@ -364,6 +365,47 @@ export class BasketController {
     );
   }
 
+  /**
+   * The covered lists that can take a row with no product (plan 0280).
+   *
+   * The product read's answer, for a row that names no product: every
+   * covered list the actor may write that is not an entry of the row, and on
+   * which the list's own add of the row's name would meet nothing, or only a
+   * line of the row's name and unit with no product. Such a line is named,
+   * and a list with no line of the name answers the three line fields null.
+   * A list that has the name in another unit, or under a product, is left
+   * out. An empty answer carries `reason`, as on the product read.
+   *
+   * Account participants only: core refuses a guest with `forbidden`. A row
+   * that holds a product answers 409 `conflict`, and the client reads the
+   * basket again and uses the product read. Unthrottled like the other reads
+   * on this surface.
+   */
+  @Get(':id/rows/:rowKey/lists')
+  @ApiContractResponse(BASKET_PATTERNS.rowLists)
+  @ApiProblemResponses({
+    auth: true,
+    participant: true,
+    membership: true,
+    notFound: true,
+    conflict: true,
+  })
+  rowLists(
+    @Participant() participant: BasketParticipantContext,
+    @UuidParam('id') id: string,
+    @Param('rowKey') rowKey: string
+  ): Promise<BasketProductListsView> {
+    const req: GetBasketRowListsRequest = {
+      basketId: id,
+      participantId: participant.participantId,
+      rowKey,
+    };
+    return this.nats.send<BasketProductListsView>(
+      BASKET_PATTERNS.rowLists,
+      req
+    );
+  }
+
   /** Say what happened to a row at the shelf. */
   @Post(':id/rows/:rowKey/settle')
   @ParticipantThrottle(PARTICIPANT_THROTTLE_LIMITS.write)
@@ -546,10 +588,17 @@ export class BasketController {
    * body names none, because this write can make a line on another
    * household's list. The gateway learns it as a settle that names no
    * product does, from `basket.searchScope` with the row key's line, and core
-   * reads it again from the row and refuses a row with no product. The
-   * product priced here rides the message as `expectedItemId`, and a row that
-   * holds another by the time core reads it answers 409 `conflict`, so the
-   * client reads the row again and retries.
+   * reads it again from the row. The product priced here rides the message as
+   * `expectedItemId`, and a row that holds another by the time core reads it
+   * answers 409 `conflict`, so the client reads the row again and retries.
+   *
+   * **A row with no product is bought by its name** (plan 0280). The gateway
+   * prices nothing, reads no catalog, checks no unit and sends
+   * `expectedItemId: null`. Core reads the row's name from the row, never
+   * from the body, and records the buy on the list's line of that name and
+   * unit with no product, or on a new one made from the name alone at zero.
+   * A list that has the name in another unit or under a product answers 409
+   * `conflict`. A `lineId` that is not such a line answers 404.
    *
    * The price and the name are read as for a settle, as the basket's owner.
    * The name is catalog's, in the reader's language or else any it holds, and
@@ -580,6 +629,7 @@ export class BasketController {
     shopLocked: true,
     lineInRow: true,
     rowProduct: true,
+    notFound: true,
     lineUnitMismatch: true,
     lineUnitDiffers: true,
     lineUnitNotOffered: true,
@@ -592,7 +642,7 @@ export class BasketController {
   ): Promise<BasketRowResult> {
     const userId = requireAccount(participant);
     // The row's product, read off the row key's line. A row with no product
-    // prices nothing here, and core answers `basket_row_has_no_product`. Not
+    // prices nothing here, and core buys it by its name (plan 0280). Not
     // through `searchScopeOf`: a core that cannot answer this is a failed core
     // call, as on every other route here, and never a catalog that was silent.
     const scopeReq: BasketSearchScopeRequest = {

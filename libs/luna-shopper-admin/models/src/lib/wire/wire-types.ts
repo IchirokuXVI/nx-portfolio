@@ -2541,6 +2541,7 @@ export type BasketBasketProductListView = {
  */
 export type BasketBasketProductListsView = {
   lists: BasketBasketProductListView[];
+  reason?: EnumsBasketListsEmptyReason;
 };
 
 /**
@@ -4069,6 +4070,14 @@ export type EnumsBasketEntryActOutcome = 'BOUGHT' | 'NOT_AVAILABLE' | 'SKIPPED';
  * `enums.BasketKind` in the gateway's OpenAPI document.
  */
 export type EnumsBasketKind = 'LIVE' | 'GENERATED';
+
+/**
+ * `enums.BasketListsEmptyReason` in the gateway's OpenAPI document.
+ */
+export type EnumsBasketListsEmptyReason =
+  | 'NO_OTHER_LIST'
+  | 'NO_WRITABLE_LIST'
+  | 'ON_EVERY_LIST';
 
 /**
  * `enums.BasketRowMark` in the gateway's OpenAPI document.

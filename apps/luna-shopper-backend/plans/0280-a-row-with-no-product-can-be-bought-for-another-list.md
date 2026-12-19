@@ -1,3 +1,5 @@
+> **PR:** [#1221](https://github.com/IchirokuXVI/nx-portfolio/pull/1221)
+
 # 0280: a row with no product can be bought for another list
 
 > Decided on 2026-11-30. In the basket's line sheet, "Comprado para otra lista" records a buy
