@@ -201,7 +201,7 @@ services:
   # survive a restart, mirroring the persistent volume the cluster uses.
   #   4222 client / 8222 monitoring
   nats:
-    image: nats:2.10-alpine
+    image: nats:2.10-alpine@sha256:b83efabe3e7def1e0a4a31ec6e078999bb17c80363f881df35edc70fcb6bb927
     restart: unless-stopped
     # `-c` for one setting: `max_payload` is raised above the broker's 1 MB default
     # so a voice recording can reach the assistant at all (plan 0041, section 4.2),
@@ -258,7 +258,7 @@ services:
   # defines carries a TTL, and restricting eviction to those means pressure can
   # never drop a key that was meant to be held.
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     command:
       [
@@ -286,7 +286,7 @@ services:
   # provider. Mailpit is the maintained drop in for Mailhog.
   #   1025 SMTP / 8025 web UI (http://localhost:8025)
   mailpit:
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:latest@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     restart: unless-stopped
     ports:
       - '${LUNA_SMTP_PORT:-1025}:1025'
@@ -339,7 +339,7 @@ services:
   # Trace viewing. Accepts OTLP directly, so the collector forwards rather than
   # translating, and the trace backend stays swappable.
   jaeger:
-    image: jaegertracing/all-in-one:1.62.0
+    image: jaegertracing/all-in-one:1.62.0@sha256:836e9b69c88afbedf7683ea7162e179de63b1f981662e83f5ebb68badadc710f
     profiles: ['observability']
     restart: unless-stopped
     environment:
@@ -350,7 +350,7 @@ services:
   # Scrapes the collector, which has already gathered the five services. One
   # static target here keeps prometheus.yml free of per slot knowledge.
   prometheus:
-    image: prom/prometheus:v3.0.1
+    image: prom/prometheus:v3.0.1@sha256:565ee86501224ebbb98fc10b332fa54440b100469924003359edf49cbce374bd
     profiles: ['observability']
     restart: unless-stopped
     command:
