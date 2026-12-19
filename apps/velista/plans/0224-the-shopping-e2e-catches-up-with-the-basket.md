@@ -188,8 +188,15 @@ empty world thus breaks all eighteen files. Each new step must be a no-op on a f
   `/en/shopping-lists/live`.
 - `namedRow(page, name)`: a row by the name it draws, which also finds a marked row and a
   crossed out row. `row()` finds neither.
-- `banner(page)` (`lib-changes-banner`), `openChangesSheet(page)` (the URL ends in
+- `banner(page)` (`lib-changes-banner`), `changesSheet(page)` (the URL ends in
   `/sheet/changes`, the sheet is "What changed"), `markOf(row)` (the `.mark` text).
+- `openSessionHolding(page, row)`: on a zone list, the group of loose buys that holds a row.
+  The page orders trips by their start and draws twenty, and a session starts at its first
+  buy, up to six hours back. One run of the suite makes about thirty five baskets from
+  Groceries, each a trip of its own, so the session is pages down. The helper presses "Show
+  older trips" until the row is drawn. `trip-buy-sheet.spec.ts`, `amount-on-close.spec.ts`
+  and `line-sheet-saves-by-itself.spec.ts` took the first group or the first page, and went
+  red on the second run in a row. They use the helper now.
 - `markDrawn` and `pressBannerWhenItSays`: the two `page.waitForFunction` waits with
   `polling: 'raf'` that the dwell forces. The second presses the banner in the frame that
   sees it, because the banner can be gone before a click from the test arrives.
@@ -503,7 +510,10 @@ backend `0180` and is left out.
   gives the reason.
 - **D13. The kept visitor's notice is asserted after a reload,** with a `test.fixme` for the
   half that the app does not do (finding F1).
-- **D14. One plan, in velista's directory,** although two of its files are under `k8s/e2e`.
+- **D14. Three older specs changed by a few lines** to find their trip through
+  `openSessionHolding`. The scope said to leave them, and the suite could not be green two
+  times in a row without it.
+- **D15. One plan, in velista's directory,** although two of its files are under `k8s/e2e`.
   They exist only for this suite.
 
 ## 10. Verification
@@ -527,6 +537,9 @@ Nothing here was fixed. Each one is for a plan of its own.
   `basket-sharing.service.ts` `addParticipant` announces only when the member became live,
   and a visitor who is already on the basket is not that case. Nothing reaches the basket's
   room, so the visitor's page never reads the participants again.
+- **F4. The current session sinks below every newer basket.** The zone list and the purchases
+  read order a session by its first buy. A person who buys by hand during a day with many
+  generated baskets finds the session they are in several "Show older trips" presses down.
 - **F2. A finished trip keeps its pencil.** The row's "Edit X" stays enabled on a finished
   trip and opens a sheet with nothing to do in it.
 - **F3. A trip on the zone list names the Milk line "Bread".** The list shows the cheapest
