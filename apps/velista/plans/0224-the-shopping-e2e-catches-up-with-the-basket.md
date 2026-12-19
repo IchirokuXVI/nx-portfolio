@@ -40,7 +40,8 @@ row against one slot with no reseed between the runs.
 - The suite has eighteen spec files today. This plan adds four and extends two. It deletes
   none and renames none.
 - The demo world: Alice owns the zone "Weekly shop" with the lists Groceries and Hardware. Dana
-  holds the full permission set on both, and her username is "Calm Harbour". The seeded lines
+  holds the full permission set on both. Her account is named "Calm Harbour", and the screens
+  that list the people of a group call her `dana`. The seeded lines
   are Milk (2), Bread (1), Eggs (12), Nails (100) and Apples (rejected).
 - The suite runs in CI from the gate script `k8s/e2e/velista-luna/gate.sh`, which
   `stage-unit.yml` calls on a push to `main`. A pull request never runs it. A change here is
@@ -145,8 +146,11 @@ runs at the same time race on it:
 - `addLine(s, listId, content, quantity)`: `POST /v1/lists/:id/lines` with
   `{ content, named: true, quantity, unit: 'UNIT' }`, the body that
   `trip-buy-sheet.spec.ts` line 62 sends.
-- `setListAccess(s, listId, entries)`: `PUT /v1/lists/:id/access` with `{ entries }`. Read the
-  DTO in `gateway/src/app/lists/list.controller.ts` for the shape of an entry.
+- `setListAccess(s, listId, entries)`: `PUT /v1/lists/:id/access` with `{ entries }`, and
+  `readListAccess(s, listId)`, the `GET` of the same route. Read the DTO in
+  `gateway/src/app/lists/list.controller.ts` for the shape of an entry.
+- `pendingOf(rows)`: the pending number of a basket, counted with `progressOf` from
+  `@portfolio/luna-shopper/basket-rules`, the rule the app itself counts with.
 - `purchaseSessions(s)` and `purchaseSessionRows(s, kind, id)`: `GET /v1/purchases/sessions`
   and `GET /v1/purchases/sessions/:kind/:id/rows`.
 - `guestAddLine(secret, basketId, body)`: `POST /v1/baskets/:id/lines` with the header
@@ -159,11 +163,14 @@ runs at the same time race on it:
 
 1. As today, and also for Dana: each `OPEN` `GENERATED` basket of hers is finished. The
    over bought specs do this by hand today. Leave their calls as they are.
-2. New. On Alice's live basket each standing skip is taken back, and each purchase of the
-   current session on a seeded line is reverted.
+2. New. On Alice's live basket, for the seeded lines: each standing skip and each standing
+   "No stock" is taken back, and each purchase made through that basket in the current
+   session is reverted. A purchase made by hand, through a generated basket or through
+   Dana's live basket has no revert that the reset can call, and it stays in the session.
+   That is why a spec asserts the pending number of a live basket and never its "got" count.
 3. As today: each line that an earlier run added is deleted.
-4. New. Dana's access on both lists is put back to the full set. Read the full set from the
-   demo world, do not write it again by hand.
+4. New. Dana's access on both lists is put back to the set that the demo world gives her
+   (`demoWorld.core.listAccess`), written only when the stored table differs.
 5. As today: Bread approved, the quantities, the products, the postal code.
 6. New, and last. The changes of Alice's live basket are acknowledged, and Dana's. Steps 1
    to 5 are changes of demand, and a spec that asserts "1 change" must start from none.
@@ -179,8 +186,13 @@ empty world thus breaks all eighteen files. Each new step must be a no-op on a f
   with". Each present caller stays valid.
 - `openLiveBasket(page)`: from the bottom bar's "Shopping list" link, and asserts the URL
   `/en/shopping-lists/live`.
+- `namedRow(page, name)`: a row by the name it draws, which also finds a marked row and a
+  crossed out row. `row()` finds neither.
 - `banner(page)` (`lib-changes-banner`), `openChangesSheet(page)` (the URL ends in
   `/sheet/changes`, the sheet is "What changed"), `markOf(row)` (the `.mark` text).
+- `markDrawn` and `pressBannerWhenItSays`: the two `page.waitForFunction` waits with
+  `polling: 'raf'` that the dwell forces. The second presses the banner in the frame that
+  sees it, because the banner can be gone before a click from the test arrives.
 - `openSettleSheet` already waits for `/sheet/rows/<rowKey>/settle`. `0096` says `lines`. The
   code is right.
 
@@ -191,7 +203,9 @@ Its header comment names the job `e2e-velista-luna`. Change that to the gate.
 ## 3. The journeys
 
 Each numbered item is one `test.step`. "Through the API" means `support/api.ts`, as the named
-user.
+user. Each line that a spec adds carries the stamp of its run in its name ("Oat milk
+<stamp>"), because a row that somebody else removed stays on a live basket for six hours.
+The names below leave the stamp out.
 
 ### 3.1 `live.spec.ts`: the basket that is always there
 
@@ -203,13 +217,14 @@ user.
    the banner reads "1 change on your lists".
 3. **The changes sheet.** Dana adds a second line, "Rye bread", so that the banner stands
    again. Alice opens the sheet from the banner. It says "“Rye bread” was added, asking for
-   1" and "in Groceries". After the sheet is closed, the banner goes, and `readLiveBasket`
-   says the unseen count is zero.
-4. **A changed amount and a delete.** Dana, through the API, sets Eggs to 6 and deletes "Oat
-   milk". The Eggs row shows "Changed". The "Oat milk" row stays, says "No longer on the
-   list" and holds no button. The progress says "4 to buy" (the rows of step 3 included, so
-   read the number that the screen must say from the rows through the API, and assert that
-   the removed row is not in it).
+   1" and "in Groceries". With the sheet open, `readLiveBasket` comes to say that the unseen
+   count is zero. After the sheet is closed, the banner is gone.
+4. **A changed amount and a delete.** Alice first grants Dana `MANAGE` on Groceries through
+   the API: a line that Dana adds is approved at once, and only `MANAGE` deletes an approved
+   line. The next reset takes the grant back. Dana then sets Eggs to 6 and deletes "Oat
+   milk". The Eggs row shows "Changed" and the new amount. The "Oat milk" row stays, says "No
+   longer on the list" and holds no button. The progress says "N to buy", where N is
+   `pendingOf` over the rows that the API gives, and the removed row is not in it.
 5. **Marks wait for a person to see them.** Alice leaves the basket for the home page. Dana,
    through the API, sets Nails to 50. Through the API, Alice's live basket carries the mark
    on Nails and an unseen count of one, and it still does after a `page.reload()` of the home
@@ -239,7 +254,8 @@ user.
 file holds what it lacks.
 
 1. **Generate with sources and a person.** From Groceries and Hardware, with a name, and
-   "Calm Harbour" ticked under "Share with". The people sheet lists her.
+   `dana` ticked under "Share with". The request that makes the basket names her, and the
+   people sheet lists her.
 2. **It follows its lists.** Dana, through the API, adds "Screws" (1) to Hardware. On Alice's
    page the row arrives with the mark "New".
 3. **A buy carries the shop and no amount.** With a shop chosen (the flow of `shop.spec.ts`
@@ -249,10 +265,13 @@ file holds what it lacks.
    price that is not null.
 4. **Presence.** Dana opens the basket in her own context. Alice's header shows two faces in
    "See who is on this list". On Alice's live basket, in a second tab, that button is absent.
-5. **Finish.** The banner says "This trip is finished.", and no row offers a control to buy
-   or to edit.
+5. **Finish.** The banner says "This trip is finished.". The parts of each row's bar are
+   disabled, and no row offers a buy or a skip. The pencil still opens the row's sheet, which
+   offers no "Got …" and no "No stock".
 6. **A named trip on the zone list.** The Groceries page shows a group whose head carries the
-   name of the trip. Open, its Milk row says what was bought and what was asked for.
+   name of the trip. Open, the row of the Milk line says what was bought and what was asked
+   for. Find that row by its line id: the zone list names a line by its cheapest product
+   (velista `0145`), so the seeded Milk line is drawn there as "Bread".
 7. **The numbers froze.** Dana, through the API, sets Milk to 7. After a reload, the trip's
    Milk row says what it said in step 6.
 8. **Reopen.** Alice presses "Reopen" on the banner. The banner goes, and the rows offer
@@ -288,28 +307,38 @@ readable.
 1. **A visitor with an account is here for a limited time.** On Dana's basket a notice says
    she is on the list until a time and to ask the owner to add her. In Alice's people sheet,
    Dana's pane says "with the link, until …".
-2. **Alice keeps her.** "Keep on this list" in that pane. The "until" line goes, Dana's
-   notice goes with no reload, and the share sheet's people picker shows her ticked.
+2. **Alice keeps her.** "Keep on this list" in that pane. The "until" line goes, and the share
+   sheet's people picker shows her ticked. Dana's notice is gone after a reload of her page.
+   It was meant to go with no reload, and it does not: core announces nothing when a visitor
+   is kept (finding F1, section 11). The spec carries a `test.fixme` for the missing half.
 3. **An add from the basket names its list and waits.** Through the API, Alice narrows
-   Dana's access on Hardware to read and write. Dana, in her own live basket, adds "Washers"
+   Dana's access on Hardware to read and write. Dana, in her own live basket (opened by its
+   URL, because the bottom bar leads to the shared basket while it is open), adds "Washers"
    and picks Hardware. The row says "waiting for the list to agree". Through the API the zone
    line is `PENDING` with Dana as its author. Alice approves it through the API, and the row
    loses that sentence with no reload.
-4. **A locked amount says why.** In Dana's live basket, the "Lists and amounts" sheet of
-   Nails draws Hardware's amount as a stepper that is `aria-disabled`, with the sentence that
-   sends her to the list itself. In Alice's own live basket the same stepper is not disabled.
+4. **A locked amount says why.** "Lists and amounts" opens only for a row with at least one
+   amount that its reader can change (velista `0200`), so a row on Hardware alone never shows
+   Dana a locked control. Dana thus adds "Washers" to Groceries too, through the API. In her
+   live basket, that row's sheet draws Hardware's amount as a stepper that is
+   `aria-disabled`, with the sentence that sends her to the list itself, and Groceries'
+   amount as one that is not. In Alice's own live basket the Hardware stepper of the same row
+   is not disabled.
    `0096` expected no control at all. The owner changed that on 2026-11-25 to a locked
    control with a reason.
 
 ### 3.5 `history.spec.ts`: purchases with no basket made for them
 
-1. After the reset Alice has no open generated basket. She buys Eggs from the live basket
-   with a shop chosen, and Bread by hand from the Groceries page ("I bought this" on the
-   line's sheet).
-2. The Groceries page shows both under the newest dated group. The head carries a date and no
-   name. Each row names who bought it and says what was bought and what was asked for.
-3. Through the API, the newest entry of `purchaseSessions` has kind `SESSION`, and its rows
-   hold Eggs with a price and Bread with none.
+1. After the reset Alice has no open generated basket. She buys Milk from the live basket
+   with a shop chosen, and Eggs by hand from the Groceries page ("I bought this" on the
+   line's sheet). The seeded Eggs line names no product, so its buy can carry no price. A
+   buy by hand of a line that has a product gets the cheapest price of the buyer's shops
+   (backend `0202`), so Bread by hand would not be "without a price".
+2. The Groceries page shows both under one dated group, found as the group that holds the
+   Eggs row with a buyer's name on it. Its head carries a date and no name. Each row, found
+   by its line id, names who bought it and says what was bought and what was asked for.
+3. Through the API, the entry of `purchaseSessions` that ended last has kind `SESSION`, and
+   its rows hold Milk with a price and Eggs with none.
 
 The "Bought" tab and the empty "My lists" of `0096` are not here. Section 8 says why.
 
@@ -317,11 +346,14 @@ The "Bought" tab and the empty "My lists" of `0096` are not here. Section 8 says
 
 Gated: `test.skip(!LINK_VISIT_TTL_SECONDS, …)` with a reason that says how to run it.
 
-1. Alice generates a basket and makes a link. A guest joins.
+1. Alice generates a basket and makes a link. A guest joins. The guest's notice says "Your
+   time on this list ends at …", the wording of the last thirty minutes of a visit, which
+   proves that core runs the short lifetime.
 2. The guest's page says "Your time on this list has ended", with no reload, inside the
    lifetime plus the sweep interval plus thirty seconds. One `expect` with that timeout, no
    sleep.
-3. Through the API, the rows are as they were: the guest wrote nothing.
+3. The guest's own read is refused with 401 and the code `participant_expired`, and so is a
+   write with the guest's secret. Through the API, the rows are as they were.
 4. A second guest opens the same link and joins, because the link's twelve hours are not the
    visit's.
 
@@ -338,8 +370,9 @@ These save a search. They are not a contract: read the component before you asse
   asking for 1", "“X” asks for 6 instead of 12", "“X” was removed", and "in Groceries".
 - Settle sheet: "Got all N", "No stock", "Skip", "Back on the list".
 - Finished trip: `.finished[role=status]`, "This trip is finished.", button "Reopen".
-- Zone list trips: `lib-trip-group button.head`, `lib-trip-row button` named "X, Bought ·
-  name, N bought, M asked for".
+- Zone list trips: `lib-trip-group button.head`, `lib-trip-row button[data-line-id]`. A row
+  of a session is named "X, Bought · name, N bought, M asked for". A row of a basket's trip
+  names no buyer: "X, Bought, N bought, M asked for".
 - Visit: `lib-visit-notice`, "You are on this list until {time}. Ask {name} to add you to
   keep it." The owner's name there is a username, so match it with a pattern.
 - People sheet pane: `.until` "with the link, until {time}", button "Keep on this list",
@@ -364,10 +397,12 @@ BASKET_ACCESS_SWEEP_INTERVAL: ${BASKET_ACCESS_SWEEP_INTERVAL:-1m}
 Each other run keeps the real values.
 
 **`gate.sh`**, inside `if [ "$with_luna" = true ]`, after the run of the suite: recreate core
-alone with `BASKET_LINK_SESSION_TTL=20s` and `BASKET_ACCESS_SWEEP_INTERVAL=5s` (`docker
+alone with `BASKET_LINK_SESSION_TTL=30s` and `BASKET_ACCESS_SWEEP_INTERVAL=5s` (`docker
 compose … up -d --wait --no-deps --force-recreate core`, over the two compose files and the
 project name that `stack.sh e2e-up` used), then run `expiry.spec.ts` alone with
-`E2E_LINK_VISIT_TTL_SECONDS=20`. A failure sets `rc=1` as the suite's does. Read how
+`E2E_LINK_VISIT_TTL_SECONDS=30` and `E2E_ACCESS_SWEEP_SECONDS=5`. Thirty seconds and not
+twenty: the guest has to land and to read the notice inside the visit, which is two waits of
+up to ten seconds each on a loaded runner. A failure sets `rc=1` as the suite's does. Read how
 `stack.sh` names its compose files and its project before you write the command, and reuse
 its variables where the script exports them.
 
@@ -418,8 +453,8 @@ backend `0180` and is left out.
 - [ ] `history.spec.ts` passes for purchases made with no generated basket.
 - [ ] `expiry.spec.ts` passes against a backend with a short lifetime, and skips itself with
       a reason against any other.
-- [ ] `resetAliceWorld` leaves no skip, no session buy of a seeded line, no narrowed access
-      and no unseen change behind it.
+- [ ] `resetAliceWorld` leaves on Alice's live basket no skip, no "No stock" and no buy made
+      through it on a seeded line, and it leaves no narrowed access and no unseen change.
 - [ ] The whole suite is green two times in a row against one slot with no reseed.
 - [ ] `gate.sh` runs the expiry pass after the suite, and a failure of it fails the gate.
 
@@ -456,13 +491,19 @@ backend `0180` and is left out.
 - **D6. The stale write becomes "an open sheet follows a change".** See section 8.
 - **D7. "No spec sleeps" holds for new code.** The old sleeps stay.
 - **D8. The expiry pass is in `gate.sh` and can fail the gate.** `0096` placed it in a
-  workflow that no longer exists. A pass that cannot fail proves nothing. It adds two to
-  three minutes to a gate that has forty five.
+  workflow that no longer exists. A pass that cannot fail proves nothing. It adds a restart
+  of core, a reseed and about a minute of waiting to a gate that has forty five.
 - **D9. The expiry pass shortens the sweep too.** `0096` named one variable. With the sweep
   at its default of one minute, the eviction can arrive a minute after the visit ends.
 - **D10. Member step 6 asserts a locked control with its reason,** which is what the owner
   ruled on 2026-11-25, and not the absent control of `0096`.
-- **D11. One plan, in velista's directory,** although two of its files are under `k8s/e2e`.
+- **D11. The visit of the expiry pass lasts 30 seconds,** not the 20 of `0096`. Section 5
+  gives the reason.
+- **D12. The history buys Milk at a shop and Eggs by hand,** not Eggs and Bread. Section 3.5
+  gives the reason.
+- **D13. The kept visitor's notice is asserted after a reload,** with a `test.fixme` for the
+  half that the app does not do (finding F1).
+- **D14. One plan, in velista's directory,** although two of its files are under `k8s/e2e`.
   They exist only for this suite.
 
 ## 10. Verification
@@ -475,3 +516,19 @@ bash -n k8s/e2e/velista-luna/gate.sh
 
 Then section 6, the whole suite, two times, and the expiry pass one time. Paste the three
 summary lines into the pull request. Give every slot back.
+
+## 11. Findings about the app
+
+Nothing here was fixed. Each one is for a plan of its own.
+
+- **F1. A kept visitor is not told.** The owner presses "Keep on this list" for a visitor with
+  an account, and `POST …/participants` answers 201. The visitor's open basket keeps the
+  notice "You are on this list until …" until a reload. In core,
+  `basket-sharing.service.ts` `addParticipant` announces only when the member became live,
+  and a visitor who is already on the basket is not that case. Nothing reaches the basket's
+  room, so the visitor's page never reads the participants again.
+- **F2. A finished trip keeps its pencil.** The row's "Edit X" stays enabled on a finished
+  trip and opens a sheet with nothing to do in it.
+- **F3. A trip on the zone list names the Milk line "Bread".** The list shows the cheapest
+  product of a line (velista `0145`) and the basket shows its favourite. On a trip the two
+  screens name one purchase in two ways.
