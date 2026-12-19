@@ -31,7 +31,7 @@ import {
   type BasketPresenceEntry,
   type BasketProduct,
   type BasketProductChangeRequest,
-  type BasketProductList,
+  type BasketProductLists,
   type BasketProgress,
   type BasketRenameRequest,
   type BasketRevertRequest,
@@ -1594,9 +1594,7 @@ export class BasketStore {
    * A read and not a write, so a failure here moves nothing: the basket on screen
    * stays, and the sheet says the lists did not load with a retry beside it.
    */
-  async productLists(
-    itemId: string
-  ): Promise<readonly BasketProductList[] | null> {
+  async productLists(itemId: string): Promise<BasketProductLists | null> {
     const id = this._id;
     if (id === null) {
       return null;
@@ -1606,6 +1604,35 @@ export class BasketStore {
       // A basket let go or switched while the read was out answers for none.
       return this._id === id ? lists : null;
     } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The covered lists that could take a row with no product, or null when the
+   * read failed (backend `0280`; velista `0210`, target state 3).
+   *
+   * A `conflict` says the row holds a product by now: the basket is read again,
+   * as after a refused buy, so the sheet sees the product and asks the product
+   * read. The read still answers null, which the sheet draws as a failure until
+   * the new row replaces it.
+   */
+  async rowLists(rowKey: string): Promise<BasketProductLists | null> {
+    const id = this._id;
+    if (id === null) {
+      return null;
+    }
+    try {
+      const lists = await this._service.rowLists(id, rowKey);
+      return this._id === id ? lists : null;
+    } catch (error) {
+      if (
+        error instanceof GatewayError &&
+        error.code === 'conflict' &&
+        this._id === id
+      ) {
+        await this.refresh();
+      }
       return null;
     }
   }

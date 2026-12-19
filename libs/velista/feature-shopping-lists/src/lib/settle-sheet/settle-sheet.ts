@@ -126,6 +126,27 @@ interface MergeQuestion {
   readonly rows: readonly MergeRow[];
 }
 
+/**
+ * What "Buy for another list" reads (velista `0210`, target state 3): the product
+ * read for a row with a product, keyed by the product, and the row read for one
+ * with none, keyed by the row.
+ */
+interface OthersTarget {
+  readonly key: string;
+  readonly itemId: string | null;
+  readonly rowKey: string;
+}
+
+function othersTargetOf(row: BasketRowModel): OthersTarget {
+  return row.productId === null
+    ? { key: `row:${row.rowKey}`, itemId: null, rowKey: row.rowKey }
+    : {
+        key: `item:${row.productId}`,
+        itemId: row.productId,
+        rowKey: row.rowKey,
+      };
+}
+
 /** How the settlement history's read has got on. Four states, not two booleans. */
 type HistoryLoad = 'idle' | 'loading' | 'loaded' | 'failed';
 
@@ -862,28 +883,27 @@ export class SettleSheet {
   });
 
   /**
-   * The lists that could take the product, or null when "Add it to another list"
-   * is not drawn (velista `0139`, section 3): a guest, a row with no product, a
-   * finished trip, a reader served no list.
+   * The lists that could take the row, or null when "Buy for another list" is not
+   * drawn (velista `0139`, section 3; velista `0210`, target state 2): a guest, a
+   * finished trip, a `BOUGHT_ELSEWHERE` row, and while there is no row. A row with
+   * no product and a reader served no list draw it too, and the server says why
+   * when no list can take the row.
    *
-   * Read once for the product when the sheet opens, not when the disclosure
-   * does: the disclosure is not drawn when the read answers no list, and only a
-   * read can say so. A failure is drawn inside it, with a retry.
+   * Read once for the row when the sheet opens, not when the disclosure does. A
+   * failure is drawn inside it, with a retry.
    */
   protected readonly others = computed<OtherListsState | null>(() => {
     const row = this.row();
     if (
       row === null ||
-      row.productId === null ||
       this.boughtElsewhere() ||
       this.basketFinished() ||
-      this._store.me()?.kind === 'GUEST' ||
-      this.lists().size === 0
+      this._store.me()?.kind === 'GUEST'
     ) {
       return null;
     }
     const read = this._others();
-    if (read === null || read.itemId !== row.productId) {
+    if (read === null || read.key !== othersTargetOf(row).key) {
       return { state: 'loading' };
     }
     if (read.state.state !== 'ready') {
@@ -894,33 +914,44 @@ export class SettleSheet {
     // it, and it is left out here (backend `0201`, "What the build decided",
     // point 14).
     const drawn = new Set(row.entries.map((entry) => entry.listId));
+    const lists = read.state.lists.filter((list) => !drawn.has(list.listId));
+    // The server's reason speaks for its own empty answer only. An answer this
+    // client emptied carries none, which the section reads as `ON_EVERY_LIST`
+    // (velista `0210`, target state 4).
+    const reason =
+      read.state.lists.length === 0 ? read.state.reason : undefined;
     return {
       state: 'ready',
-      lists: read.state.lists.filter((list) => !drawn.has(list.listId)),
+      lists,
+      ...(reason === undefined ? {} : { reason }),
     };
   });
 
-  /** The read of {@link others}, and the product it was for. */
+  /**
+   * The read of {@link others}, and the key of what it was asked for: the
+   * product, or the row for a row with no product (velista `0210`, target state
+   * 3). A row that gains or loses its product while open changes the key, and so
+   * reads again.
+   */
   private readonly _others = signal<{
-    readonly itemId: string;
+    readonly key: string;
     readonly state: OtherListsState;
   } | null>(null);
 
   private readonly _readOthers = effect(() => {
     const row = this.row();
-    const itemId = row?.productId ?? null;
     const eligible =
-      itemId !== null &&
+      row !== null &&
       !this.basketFinished() &&
       this._store.me() !== null &&
-      this._store.me()?.kind !== 'GUEST' &&
-      this.lists().size > 0;
-    if (!eligible || itemId === null) {
+      this._store.me()?.kind !== 'GUEST';
+    if (!eligible || row === null) {
       return;
     }
+    const target = othersTargetOf(row);
     untracked(() => {
-      if (this._others()?.itemId !== itemId) {
-        void this._loadOthers(itemId);
+      if (this._others()?.key !== target.key) {
+        void this._loadOthers(target);
       }
     });
   });
@@ -929,14 +960,14 @@ export class SettleSheet {
   private _entryLists: ReadonlySet<string> | null = null;
 
   /**
-   * A list that leaves the row is read again into "Bought for another list"
+   * A list that leaves the row is read again into "Buy for another list"
    * (velista `0201`, after its review). A list made by a buy for it asks 0, so
    * once its buys go back to 0 its line is no longer in this trip and the entry
-   * goes; {@link buyOther} took it out of the read, which ran once for the
-   * product, so without a new read the list would be in neither section. Read
-   * again rather than put back, because the line it holds now is a fact only the
-   * server knows. A list that joins the row needs nothing: {@link others} leaves
-   * out every list the row draws.
+   * goes; {@link buyOther} took it out of the read, which ran once for the row,
+   * so without a new read the list would be in neither section. Read again rather
+   * than put back, because the line it holds now is a fact only the server knows.
+   * A list that joins the row needs nothing: {@link others} leaves out every list
+   * the row draws.
    */
   private readonly _rereadOthers = effect(() => {
     const row = this.row();
@@ -948,36 +979,47 @@ export class SettleSheet {
     );
     const before = this._entryLists;
     this._entryLists = now;
-    const itemId = row.productId;
-    if (
-      before === null ||
-      itemId === null ||
-      ![...before].some((listId) => !now.has(listId))
-    ) {
+    if (before === null || ![...before].some((listId) => !now.has(listId))) {
       return;
     }
+    const target = othersTargetOf(row);
     untracked(() => {
       if (this._others() !== null && this.others() !== null) {
-        void this._loadOthers(itemId, true);
+        void this._loadOthers(target, true);
       }
     });
   });
 
   /**
-   * Read the lists of the product. A quiet read keeps what is drawn until the
-   * answer, so an open section does not flash its loading row.
+   * Read the lists that could take the row: the product read for a row with a
+   * product, the row read for one with none (backend `0280`). A quiet read keeps
+   * what is drawn until the answer, so an open section does not flash its
+   * loading row.
    */
-  private async _loadOthers(itemId: string, quiet = false): Promise<void> {
-    if (!quiet || this._others()?.itemId !== itemId) {
-      this._others.set({ itemId, state: { state: 'loading' } });
+  private async _loadOthers(
+    target: OthersTarget,
+    quiet = false
+  ): Promise<void> {
+    if (!quiet || this._others()?.key !== target.key) {
+      this._others.set({ key: target.key, state: { state: 'loading' } });
     }
-    const lists = await this._store.productLists(itemId);
-    if (this._others()?.itemId !== itemId) {
+    const read =
+      target.itemId === null
+        ? await this._store.rowLists(target.rowKey)
+        : await this._store.productLists(target.itemId);
+    if (this._others()?.key !== target.key) {
       return;
     }
     this._others.set({
-      itemId,
-      state: lists === null ? { state: 'failed' } : { state: 'ready', lists },
+      key: target.key,
+      state:
+        read === null
+          ? { state: 'failed' }
+          : {
+              state: 'ready',
+              lists: read.lists,
+              ...(read.reason === undefined ? {} : { reason: read.reason }),
+            },
     });
   }
 
@@ -1017,9 +1059,9 @@ export class SettleSheet {
 
   /** The read failed and the reader asked again. */
   protected retryOthers(): void {
-    const itemId = this.row()?.productId ?? null;
-    if (itemId !== null) {
-      void this._loadOthers(itemId);
+    const row = this.row();
+    if (row !== null) {
+      void this._loadOthers(othersTargetOf(row));
     }
   }
 
@@ -1086,10 +1128,10 @@ export class SettleSheet {
 
   /**
    * A buy for a list that did not ask (velista `0201`, target state 7; backend
-   * `0273`).
+   * `0273`; for a row with no product velista `0210` and backend `0280`).
    *
-   * A run up buys the difference for that list, with its line from
-   * `productLists` or none, and the server finds or makes the line at an ask of
+   * A run up buys the difference for that list, with its line from the read of
+   * {@link others} or none, and the server finds or makes the line at an ask of
    * 0. Once the answer is in, the list is an entry of the row and leaves this
    * read. A run that ends at or below where it started sends nothing: a buy for
    * another list is taken back on its entry, once it is one.
@@ -1124,10 +1166,13 @@ export class SettleSheet {
     }
 
     this._failedOp.set(null);
-    const shop = this._view.settleShop(
-      this._product(),
-      this.row()?.entries
-    ).supermarketLocationId;
+    // A row with no product has no price to scope, so it names no shop
+    // (velista `0210`, target state 5).
+    const shop =
+      row.productId === null
+        ? undefined
+        : this._view.settleShop(this._product(), this.row()?.entries)
+            .supermarketLocationId;
     const result = await this._store.buyForList(this._rowKey, {
       targetListId: list.listId,
       lineId: list.lineId,
@@ -1148,7 +1193,7 @@ export class SettleSheet {
     const now = this._others();
     if (now !== null && now.state.state === 'ready') {
       this._others.set({
-        itemId: now.itemId,
+        key: now.key,
         state: {
           state: 'ready',
           lists: now.state.lists.filter((held) => held.listId !== listId),

@@ -11,7 +11,7 @@ import type {
   BasketMarks,
   BasketParticipant,
   BasketProductChangeRequest,
-  BasketProductList,
+  BasketProductLists,
   BasketRenameRequest,
   BasketRevertRequest,
   BasketRowResult,
@@ -498,7 +498,7 @@ export class BasketApi implements BasketServiceI {
   async productLists(
     basketId: string,
     itemId: string
-  ): Promise<readonly BasketProductList[]> {
+  ): Promise<BasketProductLists> {
     const answer = await firstValueFrom(
       this._http.get<unknown>(
         `${this._basket(basketId)}/products/${encodeURIComponent(itemId)}/lists`,
@@ -507,6 +507,24 @@ export class BasketApi implements BasketServiceI {
     );
 
     return required(toBasketProductLists(answer), 'basket.productLists');
+  }
+
+  /**
+   * The covered lists that could take a row with no product (backend `0280`),
+   * thrown on failure for {@link productLists}'s reason.
+   */
+  async rowLists(
+    basketId: string,
+    rowKey: string
+  ): Promise<BasketProductLists> {
+    const answer = await firstValueFrom(
+      this._http.get<unknown>(
+        `${this._row(basketId, rowKey)}/lists`,
+        this._participantOptions(basketId, 'basket.rowLists')
+      )
+    );
+
+    return required(toBasketProductLists(answer), 'basket.rowLists');
   }
 
   /**

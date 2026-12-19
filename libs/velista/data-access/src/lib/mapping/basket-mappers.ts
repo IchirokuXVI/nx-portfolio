@@ -2,6 +2,7 @@ import {
   BASKET_CHANGE_MARKS,
   BASKET_KIND_FALLBACK,
   BASKET_KINDS,
+  BASKET_LISTS_EMPTY_REASONS,
   BASKET_ROW_NOTES,
   BASKET_ROW_STATE_FALLBACK,
   BASKET_ROW_STATES,
@@ -29,6 +30,7 @@ import {
   type BasketProduct,
   type BasketProductAtShop,
   type BasketProductList,
+  type BasketProductLists,
   type BasketProgress,
   type BasketRow,
   type BasketRowEntry,
@@ -537,20 +539,27 @@ export function toBasketRowResult(raw: unknown): BasketRowResult | null {
 
 /**
  * From `BasketProductListsView` (`GET /v1/baskets/:id/products/:itemId/lists`,
- * backend `0201`, section 5): the covered lists that could take a product.
+ * backend `0201`, section 5, and `GET /v1/baskets/:id/rows/:rowKey/lists`,
+ * backend `0280`): the covered lists that could take a row.
  *
  * Null for a body with no `lists` array, which the sheet draws as a read that
  * failed. A list without its ids or names is dropped, because a row naming no list
  * is a control that says nothing. The line fields go together: a line with no id
  * cannot be raised, so it reads as no line, and the list then adds one.
+ *
+ * `reason` is kept when it is one of the codes this build knows, and dropped
+ * otherwise (velista `0210`, target state 4): the sheet reads an absent reason as
+ * `ON_EVERY_LIST`.
  */
-export function toBasketProductLists(
-  raw: unknown
-): readonly BasketProductList[] | null {
+export function toBasketProductLists(raw: unknown): BasketProductLists | null {
   if (!isRecord(raw) || !Array.isArray(raw['lists'])) {
     return null;
   }
-  return mapArray(raw['lists'], toBasketProductList);
+  const reason = oneOfOrNull(raw['reason'], BASKET_LISTS_EMPTY_REASONS);
+  return {
+    lists: mapArray(raw['lists'], toBasketProductList),
+    ...(reason === null ? {} : { reason }),
+  };
 }
 
 function toBasketProductList(raw: unknown): BasketProductList | null {

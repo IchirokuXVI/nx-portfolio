@@ -29,10 +29,12 @@ import {
 import type {
   Basket,
   BasketListRef,
+  BasketListsEmptyReason,
   BasketParticipant,
   BasketPriceScope,
   BasketProduct,
   BasketProductList,
+  BasketProductLists,
   BasketRow,
   BasketRowEntry,
   BasketRowResult,
@@ -217,6 +219,13 @@ interface World {
    */
   readonly productLists?: readonly BasketProductList[] | null;
   /**
+   * What the read of the lists that could take a row with no product answers
+   * (velista `0210`, backend `0280`), as {@link productLists} does.
+   */
+  readonly rowLists?: readonly BasketProductList[] | null;
+  /** The server's reason for an empty answer of either read (backend `0280`). */
+  readonly listsReason?: BasketListsEmptyReason;
+  /**
    * Whether a buy here asks where the person is first (velista `0141`). Off by
    * default, as on a device that answered "Don't ask again", so every other test
    * here writes its buy at once.
@@ -235,6 +244,20 @@ interface World {
   readonly groupMembers?: FakeGroupMembers;
   /** Whether the page's list search is open under the sheet (`?search=1`). */
   readonly search?: boolean;
+}
+
+/** A read of the lists that could take a row, as the store answers it. */
+function listsAnswer(
+  lists: readonly BasketProductList[] | null | undefined,
+  reason?: BasketListsEmptyReason
+): BasketProductLists | null {
+  if (lists === null) {
+    return null;
+  }
+  const held = lists ?? [];
+  return held.length === 0 && reason !== undefined
+    ? { lists: held, reason }
+    : { lists: held };
 }
 
 /** Every settlement read the sheet made, so a test can assert it asked both origins. */
@@ -318,8 +341,13 @@ function storeDouble(world: World) {
       return Promise.resolve();
     }),
     itemIdFor,
-    productLists: jest.fn(async () =>
-      world.productLists === undefined ? [] : world.productLists
+    productLists: jest.fn(
+      async (): Promise<BasketProductLists | null> =>
+        listsAnswer(world.productLists, world.listsReason)
+    ),
+    rowLists: jest.fn(
+      async (): Promise<BasketProductLists | null> =>
+        listsAnswer(world.rowLists, world.listsReason)
     ),
     lineLeft: (result: BasketRowResult, lineId: string) =>
       !result.entries.some((held) => held.lineId === lineId),
@@ -2431,6 +2459,12 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
     fixture.detectChanges();
   }
 
+  /** The notes the open section draws. */
+  const others = (fixture: ComponentFixture<SettleSheet>) =>
+    [...el(fixture).querySelectorAll('.others .others-note')].map((node) =>
+      node.textContent?.trim()
+    );
+
   const PANTRY: BasketProductList = {
     listId: 'l-pantry',
     listName: 'Pantry',
@@ -2902,7 +2936,7 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
 
       expect(text(fixture)).toContain('basket.sheet.othersFailed');
 
-      store.productLists.mockResolvedValue([PANTRY]);
+      store.productLists.mockResolvedValue({ lists: [PANTRY] });
       el(fixture).querySelector<HTMLButtonElement>('.retry')?.click();
       await fixture.whenStable();
       fixture.detectChanges();
@@ -2932,27 +2966,81 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       ).toEqual(['Office']);
     });
 
-    it('is not drawn when every list it answers is already drawn', async () => {
+    it('says it is on every list when every list it answers is already drawn (velista 0210, spec 4)', async () => {
       const { fixture } = await render({
         lines: [milkRow()],
         products,
         productLists: [{ ...PANTRY, listId: 'l1' }],
       });
+      await openOthers(fixture);
 
-      expect(disclosure(fixture)).toBeNull();
+      expect(others(fixture)).toEqual(['basket.sheet.othersOnEvery']);
+      expect(el(fixture).querySelector('.others .rows')).toBeNull();
     });
 
-    it('is not drawn when the read answers no list', async () => {
+    it('says it is on every list when the read answers no list and no reason (velista 0210, spec 4)', async () => {
       const { fixture } = await render({
         lines: [milkRow()],
         products,
         productLists: [],
       });
+      await openOthers(fixture);
 
-      expect(disclosure(fixture)).toBeNull();
+      expect(others(fixture)).toEqual(['basket.sheet.othersOnEvery']);
     });
 
-    it('is headed "Bought for another list"', async () => {
+    it.each([
+      ['NO_OTHER_LIST', 'basket.sheet.othersNoOther'],
+      ['NO_WRITABLE_LIST', 'basket.sheet.othersNoWritable'],
+      ['ON_EVERY_LIST', 'basket.sheet.othersOnEvery'],
+    ] as const)(
+      'draws the note of the server reason %s (velista 0210, spec 4)',
+      async (reason, key) => {
+        const { fixture } = await render({
+          lines: [milkRow()],
+          products,
+          productLists: [],
+          listsReason: reason,
+        });
+        await openOthers(fixture);
+
+        expect(others(fixture)).toEqual([key]);
+        // The section's content as it opens, not an announcement.
+        expect(
+          el(fixture)
+            .querySelector('.others .others-note')
+            ?.getAttribute('role')
+        ).toBeNull();
+      }
+    );
+
+    it('draws the section for a reader served no list, with the server NO_WRITABLE_LIST note (velista 0210, spec 3)', async () => {
+      const { fixture, store } = await render({
+        lines: [milkRow()],
+        products,
+        served: [],
+        productLists: [],
+        listsReason: 'NO_WRITABLE_LIST',
+      });
+
+      expect(store.productLists).toHaveBeenCalledWith(MILK.id);
+      await openOthers(fixture);
+      expect(others(fixture)).toEqual(['basket.sheet.othersNoWritable']);
+    });
+
+    it('is not drawn on a finished trip, which is not read for (velista 0210, spec 2)', async () => {
+      const { fixture, store } = await render({
+        lines: [milkRow()],
+        products,
+        basketFinished: true,
+        productLists: [PANTRY],
+      });
+
+      expect(disclosure(fixture)).toBeNull();
+      expect(store.productLists).not.toHaveBeenCalled();
+    });
+
+    it('is headed "Buy for another list"', async () => {
       const { fixture } = await render({
         lines: [milkRow()],
         products,
@@ -3029,7 +3117,8 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
         lineId: null,
         quantity: 1,
       });
-      expect(disclosure(fixture)).toBeNull();
+      // The section stays, and says no other list is left (velista 0210).
+      expect(others(fixture)).toEqual(['basket.sheet.othersOnEvery']);
     });
 
     it('reads the lists again when a list made by a buy gives its last buy back, so it is back at 0', async () => {
@@ -3055,11 +3144,13 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       });
       await openOthers(fixture);
       await raise(fixture, 1);
-      expect(disclosure(fixture)).toBeNull();
+      expect(others(fixture)).toEqual(['basket.sheet.othersOnEvery']);
       expect(store.productLists).toHaveBeenCalledTimes(1);
 
       // The server now holds the list's line at an ask of 0.
-      store.productLists.mockResolvedValue([{ ...BREAKFAST, lineId: 'zl10' }]);
+      store.productLists.mockResolvedValue({
+        lists: [{ ...BREAKFAST, lineId: 'zl10' }],
+      });
       await commitAmount(fixture, '', { from: 1, to: 0 }, 2);
       await fixture.whenStable();
       fixture.detectChanges();
@@ -3216,12 +3307,57 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       expect(store.productLists).not.toHaveBeenCalled();
     });
 
-    it('is not offered on a row with no product, which keeps its rename', async () => {
-      const { fixture, store } = await render({ productLists: [PANTRY] });
+    it('is offered on a row with no product, which reads the row read and keeps its rename (velista 0210, spec 1)', async () => {
+      const { fixture, store } = await render({ rowLists: [PANTRY] });
 
-      expect(disclosure(fixture)).toBeNull();
+      expect(disclosure(fixture)).not.toBeNull();
+      expect(store.rowLists).toHaveBeenCalledTimes(1);
+      expect(store.rowLists).toHaveBeenCalledWith(LINE_ID);
       expect(store.productLists).not.toHaveBeenCalled();
       expect(el(fixture).querySelector('#settle-name')).not.toBeNull();
+    });
+
+    it('buys a row with no product for a named list with the row key and no shop (velista 0210, spec 1)', async () => {
+      const { fixture, store } = await render({
+        rowLists: [BREAKFAST],
+        readAt: 'loc-1',
+      });
+      store.buyForList.mockResolvedValue({
+        entries: [entry('l-breakfast', 'zl10', 0, { bought: 2, asked: 0 })],
+        skippedCount: 0,
+      });
+      await openOthers(fixture);
+
+      await raise(fixture, 2);
+
+      expect(store.buyForList).toHaveBeenCalledWith(LINE_ID, {
+        targetListId: 'l-breakfast',
+        lineId: null,
+        quantity: 2,
+      });
+    });
+
+    it('reads the product read once a row with no product gains a product while open (velista 0210, spec 6)', async () => {
+      const { fixture, store } = await render({
+        products,
+        rowLists: [BREAKFAST],
+        productLists: [PANTRY],
+      });
+      expect(store.rowLists).toHaveBeenCalledTimes(1);
+      expect(store.productLists).not.toHaveBeenCalled();
+
+      store.rows.set([milkRow()]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      await openOthers(fixture);
+
+      expect(store.productLists).toHaveBeenCalledWith(MILK.id);
+      expect(
+        [...el(fixture).querySelectorAll('.others .row-name')].map((node) =>
+          node.textContent?.trim()
+        )
+      ).toEqual(['Pantry']);
     });
 
     it('offers no rename on a product row, which the catalog names', async () => {
@@ -3956,7 +4092,7 @@ describe('SettleSheet: the reels of the compact view (velista 0204)', () => {
     expect(steppers()).toHaveLength(0);
   });
 
-  describe('Bought for another list', () => {
+  describe('Buy for another list', () => {
     const MILK: BasketProduct = {
       id: 'i-whole',
       packCount: null,
