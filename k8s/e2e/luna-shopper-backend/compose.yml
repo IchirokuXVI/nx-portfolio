@@ -39,7 +39,7 @@ name: ${COMPOSE_PROJECT_NAME:-luna-shopper-backend}
 services:
   # Auth service database.
   auth-db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     restart: unless-stopped
     environment:
       POSTGRES_USER: luna_auth
@@ -57,7 +57,7 @@ services:
 
   # Core service database. A separate instance (and a separate port) from auth.
   core-db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     restart: unless-stopped
     environment:
       POSTGRES_USER: luna_core
@@ -76,7 +76,7 @@ services:
   # Catalog service database. A separate instance (and port) from auth and core,
   # so the "no shared database" rule holds even locally (plan 0012).
   catalog-db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     restart: unless-stopped
     environment:
       POSTGRES_USER: luna_catalog
@@ -101,7 +101,7 @@ services:
   # the arrangement: the harvester runs LOCALLY, where a discovery run has the
   # memory and the minutes to spare, and stays switched off on both VPSs.
   harvester-db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     restart: unless-stopped
     environment:
       POSTGRES_USER: luna_harvester
@@ -125,7 +125,7 @@ services:
   # Then run any db target with LUNA_ENV=test (which loads each .env.test). A
   # separate instance and port per service keeps the "no shared database" rule.
   auth-db-test:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     profiles: ['test']
     restart: unless-stopped
     environment:
@@ -143,7 +143,7 @@ services:
       retries: 10
 
   core-db-test:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     profiles: ['test']
     restart: unless-stopped
     environment:
@@ -161,7 +161,7 @@ services:
       retries: 10
 
   catalog-db-test:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     profiles: ['test']
     restart: unless-stopped
     environment:
@@ -179,7 +179,7 @@ services:
       retries: 10
 
   harvester-db-test:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     profiles: ['test']
     restart: unless-stopped
     environment:
