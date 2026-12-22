@@ -6,6 +6,7 @@ import {
   isOpenBasket,
   LINE_QUANTITY_MAX,
   LINK_VISIT_HOURS,
+  renameMeets,
   rowCategoryOf,
   type AbsorbedExtra,
   type Basket,
@@ -2455,35 +2456,30 @@ export class BasketMemory implements BasketServiceI {
     }
 
     const name = normalizeContent(content);
-    const folds = this._rows().find(
-      (other) =>
-        other.rowKey !== row.rowKey &&
-        other.productId === null &&
-        // Two categories of one name stay two rows (backend `0298`), but one list
-        // never takes a second line of a name by a rename, whatever it stores.
-        (other.categoryId === row.categoryId || this._shareList(row, other)) &&
-        normalizeContent(other.content) === name
+    const named = new Set(target.lineIds);
+    const typed = this._lines.filter((line) => named.has(line.id));
+    const met = new Map(
+      typed.flatMap((line) => {
+        const held = this._renameTarget(line, name, named);
+        return held === null ? [] : [[line.id, held] as const];
+      })
     );
 
-    if (folds !== undefined && body.confirmMerge !== true) {
+    if (met.size > 0 && body.confirmMerge !== true) {
       throw this._refuse(
         'line_merge_required',
         409,
-        'That name is already on this basket'
+        'That name is already on a list of this row'
       );
     }
 
-    const named = new Set(target.lineIds);
-    // Core merges the two lines of one list, and the one left keeps its category or
-    // takes the other's. This twin keeps both lines, so they share one category.
-    if (folds !== undefined && this._shareList(row, folds)) {
-      const merged = [...row.entries, ...folds.entries].map(
-        (entry) => entry.lineId
-      );
-      for (const line of this._lines) {
-        if (merged.includes(line.id)) {
-          line.categoryId = folds.categoryId ?? row.categoryId;
-        }
+    // Core merges each pair into one line. This twin keeps both, and puts them in one
+    // row: a line that meets a product takes it, and two typed lines share a category.
+    for (const line of typed) {
+      const held = met.get(line.id);
+      if (held !== undefined && held.itemIds.length > 0) {
+        line.itemIds = held.itemIds;
+        line.favoriteItemId = held.favoriteItemId;
       }
     }
     for (const line of this._lines) {
@@ -2498,14 +2494,35 @@ export class BasketMemory implements BasketServiceI {
     return this._result(target.lineIds);
   }
 
-  /** Whether two rows have a line on one list. */
-  private _shareList(a: BasketRow, b: BasketRow): boolean {
-    const listsOf = (row: BasketRow) =>
-      row.entries.map(
-        (entry) => this._lines.find((line) => line.id === entry.lineId)?.listId
-      );
-    const held = new Set(listsOf(a));
-    return listsOf(b).some((listId) => held.has(listId));
+  /**
+   * The line that a rename of this one meets on its own list, or null: core's
+   * `planListRename` (backend `0298`), with the rule of `renameMeets`. A line of
+   * another list is never one, because two rows of one name and one category are one
+   * row on the next read with nothing to merge.
+   */
+  private _renameTarget(
+    line: StoredLine,
+    name: string,
+    named: ReadonlySet<string>
+  ): StoredLine | null {
+    if (normalizeContent(line.content) === name) {
+      return null;
+    }
+    const side = (held: StoredLine) => ({
+      itemIds: held.itemIds,
+      productGroupId: null,
+      categoryId: held.categoryId ?? null,
+    });
+    return (
+      this._inPositionOrder(this._lines).find(
+        (held) =>
+          !held.deleted &&
+          !named.has(held.id) &&
+          held.listId === line.listId &&
+          normalizeContent(held.content) === name &&
+          renameMeets(side(line), side(held))
+      ) ?? null
+    );
   }
 
   async suggest(

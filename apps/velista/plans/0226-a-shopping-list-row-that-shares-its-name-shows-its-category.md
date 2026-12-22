@@ -399,6 +399,14 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
 - **The shopping list asks for the tree in every grouping when a row beside a namesake has a
   category that the read did not name.** Before, it asked only when grouped by category. The tree
   is read once for each session, and a basket with no such row asks for nothing.
+- **A rename of a row asks to merge only with a line of the same category on the same list** (the
+  owner changed this on 2026-12-22; the rule is backend `0297`, D7). "Sopas" with no category
+  renamed to "Sopa" beside a "Sopa" under dairy asks nothing, and two rows stay. A line with a
+  product is met by its name alone, as before. The memory basket follows it with `renameMeets`,
+  the function the memory lines use. An earlier build of this plan made the fake ask across
+  categories, and it also asked for a name on another list, which core never does: those two
+  are one row on the next read. No screen changed, because the row sheet asks only what the
+  server asks.
 - **The memory basket has two knobs for specs**, `categorize` and `holdTyped`, because no
   basket write sets a category.
 - **A row that is reached stops below the pinned field.** The page measures the field and hands
