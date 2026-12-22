@@ -607,6 +607,12 @@ describe('what a settle of a kilo piece records (plan 0244, section 4)', () => {
       pricePaidCurrency: 'EUR',
       price: 13.42,
       piecePrice: null,
+      // The product's own size fields, read with the price and not again.
+      sizing: {
+        defaultUnit: UnitOfMeasure.KILOGRAM,
+        unitSize: null,
+        approxWeight: 1560,
+      },
     };
     expect(await w.service.choose(input())).toEqual({
       paid: null,

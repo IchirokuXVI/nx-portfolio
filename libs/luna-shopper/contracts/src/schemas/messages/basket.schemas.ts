@@ -874,6 +874,8 @@ const buyForListOffer = object(
     pricePaidCurrency: nonEmptyString({ maxLength: 3 }),
     price: { type: ['number', 'null'] },
     piecePrice: { type: ['number', 'null'] },
+    // Beside the figures, so a failed read of `sizing` costs no price.
+    sizing: ref(LIST_SCHEMA_IDS.productSizing),
   },
   [
     'priceScopeId',
@@ -881,6 +883,7 @@ const buyForListOffer = object(
     'pricePaidCurrency',
     'price',
     'piecePrice',
+    'sizing',
   ]
 );
 

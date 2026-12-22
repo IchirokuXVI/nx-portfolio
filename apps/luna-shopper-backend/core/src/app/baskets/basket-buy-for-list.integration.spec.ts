@@ -11,6 +11,7 @@ import {
   ZoneStatus,
   type BuyForListBasketRequest,
   type ItemSnapshot,
+  type LineUnit,
   type SettlementPaid,
 } from '@portfolio/luna-shopper/contracts';
 import {
@@ -649,7 +650,19 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
       approxWeight: null,
     };
 
-    it.each([
+    it.each<
+      [
+        string,
+        {
+          quantity: number;
+          unit: LineUnit;
+          sizing: Sizing;
+          sizingRead?: boolean;
+        },
+        { unit: LineUnit; estimate: number },
+        Record<string, unknown>,
+      ]
+    >([
       [
         '2 pieces of a kilo product on a line of grams that states 125 g',
         { quantity: 2, unit: 'UNIT' as const, sizing: KILO },
@@ -668,6 +681,17 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
         { unit: 'UNIT' as const, estimate: 125 },
         { quantity: 2, unit: 'UNIT', pricePaidCents: 124, paidFor: 1 },
       ],
+      [
+        '2 pieces of a kilo product on a line of pieces that states 125 g, when the separate read of the size fields failed',
+        {
+          quantity: 2,
+          unit: 'UNIT' as const,
+          sizing: KILO,
+          sizingRead: false,
+        },
+        { unit: 'UNIT' as const, estimate: 125 },
+        { quantity: 2, unit: 'UNIT', pricePaidCents: 124, paidFor: 1 },
+      ],
     ])('%s', async (_what, said, landing, recorded) => {
       const w = await world();
       const lines = dataSource.getRepository(ListLine);
@@ -682,7 +706,9 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
       await buy(w, {
         quantity: said.quantity,
         unit: said.unit,
-        sizing: { [MILK]: said.sizing },
+        ...(said.sizingRead === false
+          ? {}
+          : { sizing: { [MILK]: said.sizing } }),
         // What the gateway sends when the row's unit gives no price.
         paid: undefined,
         offer: {
@@ -692,6 +718,7 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
           pricePaidCurrency: 'EUR',
           price: 9.95,
           piecePrice: null,
+          sizing: said.sizing,
         },
       });
 

@@ -17,6 +17,7 @@ import {
   type LineUnit,
   type PaidOne,
   type PieceEstimate,
+  type ProductSizing,
   type SettlePick,
   type SettlementPaid,
   type ShopAvailabilityRequest,
@@ -387,7 +388,7 @@ export class SettlePriceService {
       at.priceScopeId === null ||
       at.currency === null
         ? { paid: null }
-        : recorded(paidOnLines(product, offer, input), offer, {
+        : recorded(paidOnLines(product, offer, input), product, offer, {
             priceScopeId: at.priceScopeId,
             supermarketLocationId: shop.location.id,
             supermarketId: shop.supermarket.id,
@@ -434,7 +435,7 @@ export class SettlePriceService {
     // a kilo.
     return {
       ...(best && best.currency !== null
-        ? recorded(paidOnLines(product, best, input), best, {
+        ? recorded(paidOnLines(product, best, input), product, best, {
             priceScopeId: best.priceScopeId,
             supermarketLocationId: null,
             supermarketId: null,
@@ -593,6 +594,15 @@ export function snapshotOf(product: ItemView): ItemSnapshot {
   };
 }
 
+/** The size fields a price is read with, of the catalog's own view. */
+function sizingOfProduct(product: ItemView): ProductSizing {
+  return {
+    defaultUnit: product.defaultUnit,
+    unitSize: product.unitSize ?? null,
+    approxWeight: product.approxWeight ?? null,
+  };
+}
+
 /**
  * What a settle records as paid for this product under this offer: the rule of
  * {@link linePaidOf}, asked of the catalog's own view of the product.
@@ -604,11 +614,7 @@ export function paidOf(
   estimate: PieceEstimate | null = null
 ): PaidOne | null {
   return linePaidOf(
-    {
-      defaultUnit: product.defaultUnit,
-      unitSize: product.unitSize ?? null,
-      approxWeight: product.approxWeight ?? null,
-    },
+    sizingOfProduct(product),
     offer && { price: offer.price, piecePrice: offer.piecePrice ?? null },
     unit,
     estimate
@@ -656,6 +662,7 @@ function samePaid(a: PaidOne | null, b: PaidOne | null): boolean {
  */
 function recorded(
   on: PaidOnLines,
+  product: ItemView | null,
   offer: ItemOfferView | null,
   place: Pick<
     SettlementPaid,
@@ -678,12 +685,13 @@ function recorded(
     ? {
         paid: paid(on.one),
         ...(on.one?.whole ? { whole: true as const } : {}),
-        ...(on.one === null && offer !== null
+        ...(on.one === null && product !== null && offer !== null
           ? {
               offer: {
                 ...place,
                 price: offer.price,
                 piecePrice: offer.piecePrice ?? null,
+                sizing: sizingOfProduct(product),
               },
             }
           : {}),
