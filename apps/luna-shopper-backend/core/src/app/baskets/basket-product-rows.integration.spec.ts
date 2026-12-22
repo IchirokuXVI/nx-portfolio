@@ -2607,11 +2607,7 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
         ['none onto none', null],
         ['dairy onto dairy', DAIRY],
       ])('asks, and merges on a yes: %s', async (name, category) => {
-        const { held, sopa, sopas, rename } = await soups(
-          name,
-          category,
-          category
-        );
+        const { held, sopas, rename } = await soups(name, category, category);
 
         await expect(rename()).rejects.toMatchObject({
           code: 'line_merge_required',
@@ -2620,11 +2616,13 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
 
         await rename(true);
 
+        // "Sopas" joined the list last, so it is the line above and it stays.
         const view = await viewOf(held);
         expect(categoriesOf(view)).toEqual([
-          { categoryId: category, lines: [[sopa.id, category]] },
+          { categoryId: category, lines: [[sopas.id, category]] },
         ]);
-        expect(await quantityOf(sopa.id)).toBe(3);
+        expect(await contentOf(sopas.id)).toBe('Sopa');
+        expect(await quantityOf(sopas.id)).toBe(3);
       });
 
       it('asks for a line with a product, whatever category it stores', async () => {
