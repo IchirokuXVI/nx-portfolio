@@ -39251,6 +39251,18 @@
               }
             ]
           },
+          "categoryIdBefore": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "categoryIdAfter": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "listId": {
             "type": "string",
             "minLength": 1
@@ -39288,6 +39300,8 @@
           "quantityAfter",
           "approvalBefore",
           "approvalAfter",
+          "categoryIdBefore",
+          "categoryIdAfter",
           "actor",
           "origin"
         ],
@@ -45304,7 +45318,8 @@
           "DELETED",
           "APPROVAL_CHANGED",
           "BOUGHT",
-          "BUY_REVERTED"
+          "BUY_REVERTED",
+          "CATEGORY_CHANGED"
         ]
       },
       "enums.LineSuggestionReason": {

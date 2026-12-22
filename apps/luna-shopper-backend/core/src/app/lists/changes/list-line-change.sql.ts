@@ -12,8 +12,8 @@
  *
  * ## A row that set an amount is kept (plan 0294)
  *
- * Only a row with no `quantityAfter` is deleted: `DELETED`, `APPROVAL_CHANGED`
- * and a `RENAMED` that moved no amount. A row that set or moved the amount of a
+ * Only a row with no `quantityAfter` is deleted: `DELETED`, `APPROVAL_CHANGED`,
+ * `CATEGORY_CHANGED` and a `RENAMED` that moved no amount. A row that set or moved the amount of a
  * line (`ADDED`, `QUANTITY_CHANGED`, a `RENAMED` with an amount, `MERGED`,
  * `BOUGHT`, `BUY_REVERTED`) is kept with no end date, because it is the only
  * record of who asked for an amount and when. An increase and a decrease are

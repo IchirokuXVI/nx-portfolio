@@ -30,9 +30,9 @@ import type { LineApprovalStatus } from '../enums/list.enums';
  *
  * One row per line per write, and the kind names the most significant thing that
  * moved, in this order: `MERGED`, `DELETED`, `RENAMED`, `QUANTITY_CHANGED`,
- * `APPROVAL_CHANGED`. The before and after columns carry **everything** that
- * moved, so an edit that renames a line, sets its quantity and sends it back to
- * `PENDING` is one `RENAMED` change with all six values filled.
+ * `APPROVAL_CHANGED`, `CATEGORY_CHANGED`. The before and after columns carry
+ * **everything** that moved, so an edit that renames a line, sets its quantity
+ * and sends it back to `PENDING` is one `RENAMED` change with those three pairs filled.
  *
  * A purchase that lowers the quantity of a line, and a revert that raises it,
  * are changes since plan 0203, which reversed decision 12 of plan 0130. Each is
@@ -56,12 +56,14 @@ export enum LineChangeKind {
   BOUGHT = 'BOUGHT',
   /** A buy was taken back, so more are left again (plan 0203). */
   BUY_REVERTED = 'BUY_REVERTED',
+  /** The category moved and nothing else did (backend plan 0297, D3). */
+  CATEGORY_CHANGED = 'CATEGORY_CHANGED',
 }
 
 /**
  * The two kinds that a buy writes (plan 0203, section 1).
  *
- * They share one rule that the other six do not have: a basket is shown the
+ * They share one rule that the other kinds do not have: a basket is shown the
  * change exactly when it was not made through that basket.
  */
 export const BUY_CHANGE_KINDS: readonly LineChangeKind[] = [
@@ -144,6 +146,13 @@ export interface BasketChangeView {
   quantityAfter: number | null;
   approvalBefore: LineApprovalStatus | null;
   approvalAfter: LineApprovalStatus | null;
+  /**
+   * The root category of the catalog the line stored before and after (backend
+   * plan 0297, D3). Null is "no category" on the side of a move that had none,
+   * and both are null when the change moved no category. Core serves no name.
+   */
+  categoryIdBefore: string | null;
+  categoryIdAfter: string | null;
   /**
    * The list, served only where the reader holds `WRITE` on it (plan 0130,
    * section 6). Absent rather than null, so a reader cannot tell "a list you may
