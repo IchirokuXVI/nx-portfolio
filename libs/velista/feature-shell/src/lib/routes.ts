@@ -610,6 +610,16 @@ function listSheetRoutes(): Route[] {
         import('@portfolio/velista/feature-lists').then((m) => m.CommentsSheet),
     }),
     sheet({
+      // Which root category a line with no product is in (velista `0225`), opened by
+      // the detail sheet. No guard, like the others here: the sheet closes by itself
+      // for a line with a product and for a reader who may not write the list.
+      path: 'lines/:lineId/category',
+      loadComponent: () =>
+        import('@portfolio/velista/feature-lists').then(
+          (m) => m.LineCategorySheet
+        ),
+    }),
+    sheet({
       path: 'lines/:lineId/confirm/delete',
       // Opened by the detail sheet, which it pops back to after the delete; that sheet
       // then closes itself (velista plan 0083, section 6). The line page's copy of this
@@ -1049,7 +1059,10 @@ export const AppShellRoutes: Route[] = [
               }),
               sheet({
                 // Which root category a line with no product is in (velista `0225`).
+                // The sheet the line sheet of the list opens too: the flag tells it
+                // which page it covers. It refuses by itself, so it has no guard.
                 path: 'category',
+                data: { overLinePage: true },
                 loadComponent: () =>
                   import('@portfolio/velista/feature-lists').then(
                     (m) => m.LineCategorySheet

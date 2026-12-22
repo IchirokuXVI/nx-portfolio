@@ -1137,9 +1137,24 @@ describe('LinePage', () => {
       expect(buttonWith(fixture, 'list.page.category')).toBeNull();
     });
 
-    it('is text with no button for a guest who may write the list', async () => {
+    it('opens for a guest who may write the list, as for a member', async () => {
+      const { fixture, router } = await render({
+        lines: [line(FREE)],
+        permissions: ['READ', 'WRITE'],
+        identity: 'TEMPORARY',
+      });
+
+      buttonWith(fixture, 'list.page.category')?.click();
+      await drain(fixture);
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        `${LINE_URL}/sheet/category`
+      );
+    });
+
+    it('is text with no button for a guest who may only read the list', async () => {
       const { fixture } = await render({
         lines: [line(FREE)],
+        permissions: READER,
         identity: 'TEMPORARY',
       });
 

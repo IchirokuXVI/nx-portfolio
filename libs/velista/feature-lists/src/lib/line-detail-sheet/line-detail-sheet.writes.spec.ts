@@ -13,6 +13,7 @@ import {
   LINE_SERVICE,
   LineStore,
   Mutations,
+  provideFakeCategoryStore,
   provideFakeItemNames,
   provideFakeListStore,
   provideFakeMemberNames,
@@ -207,6 +208,7 @@ async function render(seed: readonly Line[] = [line()]): Promise<{
       provideFakeMemberNames(fakeMemberNames({})),
       provideFakeItemNames(fakeItemNames({ items: [] })),
       provideFakeSessionStore('REGISTERED'),
+      provideFakeCategoryStore(),
       { provide: BrowserFacade, useValue: fakeBrowserFacade(new Map()) },
       {
         provide: SheetNavigation,

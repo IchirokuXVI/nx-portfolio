@@ -8,7 +8,6 @@ import {
   type AlsoOnVm,
   type CatalogItem,
   type Line,
-  type LineCategoryVm,
   type LinePageVm,
   type LineProductCardVm,
   type LineProductPrice,
@@ -16,7 +15,6 @@ import {
   type LineUnit,
   type LineUnitProduct,
   type LineUnitProductRead,
-  type LocalizedName,
   type PriceWords,
   type ShoppingListSummary,
 } from '@portfolio/velista/models';
@@ -28,6 +26,7 @@ import {
   productDetailText,
   unitPriceWords,
 } from '@portfolio/velista/ui';
+import { lineCategoryRow, type CategoryNameOf } from './line-category';
 
 /**
  * What the line page draws (velista plan `0135`, section 2).
@@ -68,9 +67,7 @@ export interface LinePageInput {
    * The name of the line's category: null for none, `undefined` while nobody can
    * say. See `lineCategoryName`.
    */
-  readonly categoryNameOf: (
-    categoryId: string | null
-  ) => LocalizedName | null | undefined;
+  readonly categoryNameOf: CategoryNameOf;
   readonly alsoOn: AlsoOnVm | null;
   readonly commentCount: number | null;
   /** Whether this caller may change the products, the favourite and the supermarket. */
@@ -132,31 +129,11 @@ export function selectLinePage(input: LinePageInput): LinePageVm | null {
             name: supermarketLabel(line.preferredSupermarketId, input),
             canChange: input.canEdit,
           },
-    category: line.itemIds.length === 0 ? categoryOf(line, input) : null,
+    category: line.itemIds.length === 0 ? lineCategoryRow(line, input) : null,
     boughtCount: line.boughtCount,
     commentCount: input.commentCount,
     alsoOn: input.alsoOn,
     canEdit: input.canEdit,
-  };
-}
-
-/** The category row of a line with no product (velista `0225`, targets 4, 5 and 9). */
-function categoryOf(
-  line: Line,
-  input: Pick<
-    LinePageInput,
-    'categoryNameOf' | 'canSetCategory' | 'locale' | 'translate'
-  >
-): LineCategoryVm {
-  const name = input.categoryNameOf(line.categoryId);
-  return {
-    name:
-      name === undefined
-        ? null
-        : name === null
-          ? input.translate('list.page.categoryNone')
-          : catalogName(name, input.locale),
-    canChange: input.canSetCategory,
   };
 }
 
