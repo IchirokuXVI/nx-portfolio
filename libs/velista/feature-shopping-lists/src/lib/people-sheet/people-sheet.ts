@@ -1,7 +1,3 @@
-import { basketErrorKey } from '../basket-error-copy';
-import { type FailureCopy } from '@portfolio/velista/models';
-import { withRetryWords } from '@portfolio/velista/models';
-import { FailureMessage } from '@portfolio/velista/ui';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -24,10 +20,13 @@ import {
   APP_BASE_PATH,
   formatGeneratedDate,
   isLinkVisitor,
+  withRetryWords,
   type BasketParticipant,
+  type FailureCopy,
 } from '@portfolio/velista/models';
 import { appPath, SheetNavigation } from '@portfolio/velista/platform';
-import { SheetShell } from '@portfolio/velista/ui';
+import { FailureMessage, SheetShell } from '@portfolio/velista/ui';
+import { basketErrorKey } from '../basket-error-copy';
 import {
   participantInitials,
   participantName,
@@ -108,7 +107,7 @@ export class PeopleSheet {
 
   protected readonly askingLeave = this._askingLeave.asReadonly();
 
-  /** The key of the failure under the leave question, or null. */
+  /** What the failure under the leave question says, or null. */
   protected readonly leaveFailure = signal<FailureCopy | null>(null);
 
   private readonly _question =
@@ -261,7 +260,7 @@ export class PeopleSheet {
     );
   });
 
-  /** The key of a failed keep, under the button, or null. */
+  /** What a failed keep says under the button, or null. */
   protected readonly keepFailure = signal<FailureCopy | null>(null);
 
   /**

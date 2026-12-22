@@ -45,6 +45,7 @@ import {
 import { AppResumed, ConnectionState } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import { GatewayError, hasResponse } from '../errors';
+import type { LineCountResult } from '../lines/line-store';
 import type { WriteOutcome } from '../mutations';
 import {
   REALTIME_CLIENT,
@@ -1438,17 +1439,20 @@ export class BasketStore {
    *
    * **Never sent again by itself**, and never a dropped write: a count replayed
    * later would lower a line on numbers the person no longer sees.
+   *
+   * The error is this count's own, null when nothing was sent, and never what
+   * {@link error} still holds of an older write (plan 0228).
    */
   async countExtra(
     rowKey: string,
     lineId: string,
     amount: number,
     expect: number
-  ): Promise<'counted' | 'stale' | 'failed'> {
+  ): Promise<LineCountResult> {
     const row = this.rowFor(lineId) ?? this.rowFor(rowKey);
     const entry = row?.entries.find((held) => held.lineId === lineId);
     if (row === null || entry === undefined) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
     const before = basketEntryPatchOf(entry);
     const lowered = {
@@ -1457,20 +1461,25 @@ export class BasketStore {
       asked: Math.max(0, entry.asked - amount),
     };
     this._applyPatch([lineId], [lowered]);
+    let error: unknown = null;
     const result = await this._write(row.rowKey, async (id) => {
-      const answer = await this._service.countExtra(id, {
-        lineId,
-        unit: entry.unit,
-        amount,
-        expect,
-      });
-      this._fold(answer, [lineId]);
-      return answer;
+      try {
+        const answer = await this._service.countExtra(id, {
+          lineId,
+          unit: entry.unit,
+          amount,
+          expect,
+        });
+        this._fold(answer, [lineId]);
+        return answer;
+      } catch (caught) {
+        error = caught;
+        throw caught;
+      }
     });
     if (result !== null) {
-      return 'counted';
+      return { state: 'counted' };
     }
-    const error = this._error();
     // Put back only what this count drew: a newer state of the entry stays. A
     // stale count was read again by the write, which then holds the server's
     // entry; a read that failed too left the lowered one, and nothing was counted.
@@ -1486,8 +1495,8 @@ export class BasketStore {
       this._applyPatch([lineId], [before]);
     }
     return error instanceof GatewayError && error.code === 'stale_quantity'
-      ? 'stale'
-      : 'failed';
+      ? { state: 'stale' }
+      : { state: 'failed', error };
   }
 
   /**

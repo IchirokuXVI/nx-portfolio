@@ -1,4 +1,7 @@
-import { listErrorKey } from '@portfolio/velista/data-access';
+import {
+  listErrorKey,
+  type ListOperation,
+} from '@portfolio/velista/data-access';
 import {
   catalogName,
   inLineOrder,
@@ -73,6 +76,8 @@ export interface ListStateInput {
       readonly byUserId: string | null;
       /** What a failed write failed with, for the row's words (plan 0228). */
       readonly error: unknown;
+      /** What the write was doing. Absent is `lines.write`. */
+      readonly operation?: ListOperation;
     }
   >;
   readonly commentCounts: ReadonlyMap<string, number>;
@@ -342,7 +347,7 @@ function toRow(
     failure:
       note?.outcome === 'failed'
         ? withRetryWords(
-            listErrorKey(note.error, 'lines.write'),
+            listErrorKey(note.error, note.operation ?? 'lines.write'),
             'list.line.failed'
           )
         : null,

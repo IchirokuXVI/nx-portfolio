@@ -111,7 +111,7 @@ export class GroupPage {
   /** From the `:zoneId` segment. See the class comment on why it is a signal. */
   readonly zoneId = zoneIdOf(this._route);
 
-  /** A failure from claiming an ownerless group, as a key. Null when there is none. */
+  /** What a failed claim of an ownerless group says. Null when there is none. */
   readonly claimFailure = signal<FailureCopy | null>(null);
   readonly claiming = signal(false);
 

@@ -1,6 +1,3 @@
-import { FailureMessage } from '@portfolio/velista/ui';
-import { walkFailure } from './walk-failure';
-import type { FailureCopy } from '@portfolio/velista/models';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -18,6 +15,7 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import type { WalkEntry } from '@portfolio/luna-shopper/shop-map/model';
 import { ShopWalksStore } from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
 import {
   APP_BASE_PATH,
   SHOP_WALK_NAME_MAX_LENGTH,
@@ -34,7 +32,8 @@ import {
   WALK_SENSORS,
   walkIdOf,
 } from '@portfolio/velista/platform';
-import { PageHeader } from '@portfolio/velista/ui';
+import { FailureMessage, PageHeader } from '@portfolio/velista/ui';
+import { walkFailure } from './walk-failure';
 import {
   clockText,
   dayKey,

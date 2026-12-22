@@ -1,6 +1,3 @@
-import { FailureMessage } from '@portfolio/velista/ui';
-import { walkFailure } from './walk-failure';
-import type { FailureCopy } from '@portfolio/velista/models';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -14,6 +11,7 @@ import {
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
 import { ShopWalksStore } from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
 import { APP_BASE_PATH } from '@portfolio/velista/models';
 import {
   locationIdOf,
@@ -22,7 +20,8 @@ import {
   shopWalksPath,
   walkIdOf,
 } from '@portfolio/velista/platform';
-import { SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import { FailureMessage, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import { walkFailure } from './walk-failure';
 
 /**
  * Deleting a walk (velista `0122`, target 5), over the walk's page. The walk leaves

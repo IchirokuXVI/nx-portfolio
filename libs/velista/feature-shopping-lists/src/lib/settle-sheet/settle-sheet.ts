@@ -1,5 +1,3 @@
-import { type FailureCopy } from '@portfolio/velista/models';
-import { FailureMessage } from '@portfolio/velista/ui';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -55,6 +53,7 @@ import {
   type BasketProductList,
   type BasketRow as BasketRowModel,
   type BasketRowResult,
+  type FailureCopy,
   type LineUnit,
   type QuantityStep,
   type RowChain,
@@ -74,14 +73,15 @@ import {
 } from '@portfolio/velista/platform';
 import {
   CheckIcon,
+  FailureMessage,
   lineAmountWords,
   SheetShell,
   SpinnerIcon,
 } from '@portfolio/velista/ui';
 import {
   basketErrorKey,
-  withCount,
   correlationIdOf,
+  withCount,
   type BasketOperation,
 } from '../basket-error-copy';
 import {
@@ -230,7 +230,8 @@ interface FrozenFailure {
  */
 @Component({
   selector: 'lib-settle-sheet',
-  imports: [FailureMessage, 
+  imports: [
+    FailureMessage,
     CheckIcon,
     RouterLink,
     RowEntries,

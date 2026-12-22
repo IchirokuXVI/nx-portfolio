@@ -313,7 +313,7 @@ export class GetListSheet {
   readonly name = signal('');
   readonly submitting = signal(false);
 
-  /** The key of the message under the submit, or null. Copy, never a server string. */
+  /** What the failure under the submit says, or null. */
   readonly failure = signal<FailureCopy | null>(null);
 
   /** Which groups are expanded. Ids, so a reload of the zones does not collapse them. */

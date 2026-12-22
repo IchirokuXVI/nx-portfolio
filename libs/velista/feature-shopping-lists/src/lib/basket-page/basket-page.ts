@@ -1,6 +1,3 @@
-import { type FailureCopy } from '@portfolio/velista/models';
-import { withRetryWords } from '@portfolio/velista/models';
-import { FailureMessage } from '@portfolio/velista/ui';
 import { CdkOverlayOrigin } from '@angular/cdk/overlay';
 import {
   afterNextRender,
@@ -63,6 +60,8 @@ import {
   type CatalogSuggestion,
   cheaperForLineInGroup,
   countableBasketRows,
+  type FailureCopy,
+  failureText,
   inLocale,
   isLinkVisitor,
   lineMemberOf,
@@ -73,6 +72,7 @@ import {
   SUGGEST_DEBOUNCE_MS,
   SUGGEST_MIN_CHARS,
   VISIT_WARNING_MINUTES,
+  withRetryWords,
 } from '@portfolio/velista/models';
 import {
   AppHistory,
@@ -107,6 +107,7 @@ import {
   ExtraAskHost,
   ExtraAskPopover,
   type ExtraCountOutcome,
+  FailureMessage,
   InfoIcon,
   LineComposer,
   type LineComposerSubmit,
@@ -132,10 +133,9 @@ import {
 import {
   basketCountOutcome,
   basketErrorKey,
-  withCount,
   type BasketOperation,
+  withCount,
 } from '../basket-error-copy';
-import { failureText } from '@portfolio/velista/models';
 import {
   basketRowName,
   listPickerRows,
@@ -268,7 +268,8 @@ const NO_SCOPES: ReadonlyMap<string, BasketPriceScope> = new Map();
  */
 @Component({
   selector: 'lib-basket-page',
-  imports: [FailureMessage, 
+  imports: [
+    FailureMessage,
     AnchoredPopover,
     BasketIcon,
     BasketRow,
@@ -3173,7 +3174,7 @@ export class BasketPage {
       amount,
       expect
     );
-    return basketCountOutcome(outcome, this._store.error());
+    return basketCountOutcome(outcome);
   }
 
   /**

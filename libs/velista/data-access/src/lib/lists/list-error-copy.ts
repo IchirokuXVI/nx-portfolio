@@ -56,6 +56,13 @@ const GENERIC_READ = {
 
 const READS: readonly ListOperation[] = ['lines.read', 'comments.read'];
 
+/** The writes that name one line, whose `not_found` may be that line. */
+const LINE_WRITES: readonly ListOperation[] = [
+  'lines.write',
+  'lines.decide',
+  'lines.merge',
+];
+
 /**
  * The words of a failure and whether sending the same request again can work (plan
  * 0228). Never null: no failure is silent here since the reorder mode left (velista
@@ -90,7 +97,9 @@ function ownKey(error: unknown, operation: ListOperation): string | null {
 
   switch (error.code) {
     case 'not_found':
-      return operation === 'lines.merge' ? null : 'list.error.notAvailable';
+      // A write on a line answers this for a line that was deleted as well as for the
+      // list, so the sentence about the list may be false (plan 0228).
+      return LINE_WRITES.includes(operation) ? null : 'list.error.notAvailable';
 
     case 'forbidden':
       switch (operation) {

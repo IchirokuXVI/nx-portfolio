@@ -1,7 +1,3 @@
-import { basketErrorKey } from '../basket-error-copy';
-import { type FailureCopy } from '@portfolio/velista/models';
-import { withRetryWords } from '@portfolio/velista/models';
-import { FailureMessage } from '@portfolio/velista/ui';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -29,6 +25,8 @@ import {
   groupContacts,
   isLinkVisitor,
   isNamedPerson,
+  withRetryWords,
+  type FailureCopy,
 } from '@portfolio/velista/models';
 import {
   BrowserFacade,
@@ -36,11 +34,13 @@ import {
   SheetNavigation,
 } from '@portfolio/velista/platform';
 import {
+  FailureMessage,
   PeoplePicker,
   ShareIcon,
   SheetShell,
   type PeoplePickerToggle,
 } from '@portfolio/velista/ui';
+import { basketErrorKey } from '../basket-error-copy';
 import { visitTime } from '../basket-labels';
 import { basketPath, basketShareUrl } from '../basket-paths';
 
@@ -124,7 +124,13 @@ type LinkState = 'unknown' | 'none' | 'working' | 'ended';
  */
 @Component({
   selector: 'lib-share-sheet',
-  imports: [FailureMessage, RokuTranslatorPipe, PeoplePicker, ShareIcon, SheetShell],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    PeoplePicker,
+    ShareIcon,
+    SheetShell,
+  ],
   templateUrl: './share-sheet.html',
   styleUrl: './share-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -288,7 +294,7 @@ export class ShareSheet {
   /** People being removed while the request is out, drawn unticked. */
   private readonly _removing = signal<ReadonlySet<string>>(new Set());
 
-  /** The key of the failure under the section, or null. */
+  /** What the failure under the section says, or null. */
   protected readonly peopleFailure = signal<FailureCopy | null>(null);
 
   protected readonly contactGroups = computed(() => {

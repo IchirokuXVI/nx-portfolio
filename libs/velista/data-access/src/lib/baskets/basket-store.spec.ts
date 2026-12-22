@@ -4202,7 +4202,9 @@ describe('BasketStore: the extra already bought (velista 0208)', () => {
   it('counts, and the entry takes the answered line', async () => {
     const { store, lineId, rowKey, over } = await raisedOverExtra();
 
-    expect(await store.countExtra(rowKey, lineId, 2, 2)).toBe('counted');
+    expect(await store.countExtra(rowKey, lineId, 2, 2)).toEqual({
+      state: 'counted',
+    });
     expect(entryOf(store, lineId)).toMatchObject({
       left: 0,
       asked: over.asked + 2,
@@ -4229,13 +4231,15 @@ describe('BasketStore: the extra already bought (velista 0208)', () => {
       asked: built.over.asked + 2,
     });
     answer();
-    expect(await counting).toBe('counted');
+    expect(await counting).toEqual({ state: 'counted' });
   });
 
   it('answers stale for a line that moved, and shows the server line', async () => {
     const { store, lineId, rowKey, over } = await raisedOverExtra();
 
-    expect(await store.countExtra(rowKey, lineId, 1, 1)).toBe('stale');
+    expect(await store.countExtra(rowKey, lineId, 1, 1)).toEqual({
+      state: 'stale',
+    });
     await flush();
     expect(entryOf(store, lineId)).toMatchObject({
       left: 2,
@@ -4259,9 +4263,9 @@ describe('BasketStore: the extra already bought (velista 0208)', () => {
       },
     });
 
-    expect(await built.store.countExtra(built.rowKey, built.lineId, 2, 2)).toBe(
-      'stale'
-    );
+    expect(
+      await built.store.countExtra(built.rowKey, built.lineId, 2, 2)
+    ).toEqual({ state: 'stale' });
     await flush();
     expect(entryOf(built.store, built.lineId)).toMatchObject({
       left: 2,
@@ -4283,12 +4287,34 @@ describe('BasketStore: the extra already bought (velista 0208)', () => {
       },
     });
 
-    expect(await store.countExtra(rowKey, lineId, 2, 2)).toBe('failed');
+    expect(await store.countExtra(rowKey, lineId, 2, 2)).toMatchObject({
+      state: 'failed',
+      error: { code: 'forbidden' },
+    });
     await flush();
     expect(entryOf(store, lineId)).toMatchObject({
       left: 2,
       asked: over.asked + 4,
     });
     expect(sent).toHaveLength(1);
+  });
+
+  it('answers no error for a line that is gone, whatever an older write left (plan 0228)', async () => {
+    const { store, lineId, rowKey } = await raisedOverExtra({
+      countExtra: async () => {
+        throw new GatewayError({
+          code: 'forbidden',
+          status: 403,
+          correlationId: 'spec',
+        });
+      },
+    });
+    await store.countExtra(rowKey, lineId, 2, 2);
+    expect(store.error()).toMatchObject({ code: 'forbidden' });
+
+    expect(await store.countExtra('row-gone', 'zl-gone', 1, 1)).toEqual({
+      state: 'failed',
+      error: null,
+    });
   });
 });

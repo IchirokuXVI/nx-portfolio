@@ -1409,6 +1409,33 @@ describe('selectListState', () => {
       });
     });
 
+    it('says the role changed under a refused approval, not that the list is read only (plan 0228)', () => {
+      const error = new GatewayError({
+        code: 'forbidden',
+        status: 403,
+        correlationId: 'c1',
+      });
+      const state = select({
+        writes: new Map([
+          [
+            'ln-1',
+            {
+              outcome: 'failed',
+              error,
+              operation: 'lines.decide',
+              byUserId: null,
+            },
+          ],
+        ]),
+      });
+
+      expect(loaded(state).lines[0].failure).toEqual({
+        key: 'list.error.roleChanged',
+        text: null,
+        kind: 'refused',
+      });
+    });
+
     it('says why a write failed, and to open the line when it can pass later (plan 0228)', () => {
       const failed = (error: unknown) =>
         loaded(

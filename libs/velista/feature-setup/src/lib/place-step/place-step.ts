@@ -266,7 +266,11 @@ export class PlaceStep {
     const profile = this._flow.shoppingProfile();
     if (profile === null) {
       // Nothing was sent: the profile is read again, and then the same press works.
-      this.saveFailure.set(profileErrorKey(null));
+      this.saveFailure.set({
+        key: 'profiles.error.save',
+        text: null,
+        kind: 'retry',
+      });
       this._flow.loadProfiles();
       return;
     }

@@ -1,5 +1,3 @@
-import { type FailureCopy } from '@portfolio/velista/models';
-import { FailureMessage } from '@portfolio/velista/ui';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -37,6 +35,7 @@ import {
   type BasketProduct,
   type BasketRow,
   type BasketRowEntry,
+  type FailureCopy,
   type LineUnit,
   type PriceWords,
   type ProductOffer,
@@ -59,6 +58,7 @@ import {
   ChevronLeftIcon,
   ExtraAskHost,
   ExtraAskPopover,
+  FailureMessage,
   priceWords,
   productBrandSizeText,
   ProductPicture,
@@ -68,7 +68,12 @@ import {
   type AnchoredPopoverClose,
   type ExtraCountOutcome,
 } from '@portfolio/velista/ui';
-import { basketCountOutcome, basketErrorKey, correlationIdOf, withCount } from '../basket-error-copy';
+import {
+  basketCountOutcome,
+  basketErrorKey,
+  correlationIdOf,
+  withCount,
+} from '../basket-error-copy';
 import { basketLineStep } from '../basket-line-step';
 import { ExtraAskHandoff } from '../basket-page/extra-ask-handoff';
 import { settleSheetPath } from '../basket-paths';
@@ -164,7 +169,8 @@ interface DrawnList {
  */
 @Component({
   selector: 'lib-row-lists-sheet',
-  imports: [FailureMessage, 
+  imports: [
+    FailureMessage,
     AmountFigure,
     AnchoredPopover,
     ChevronLeftIcon,
@@ -729,7 +735,7 @@ export class RowListsSheet {
     amount: number,
     expect: number
   ): Promise<ExtraCountOutcome> {
-    let outcome = basketCountOutcome('failed', null);
+    let outcome = basketCountOutcome({ state: 'failed', error: null });
     const asked = this._entry(lineId)?.asked ?? amount;
     await this._write(lineId, Math.max(0, asked - amount), async () => {
       const counted = await this._store.countExtra(
@@ -738,7 +744,7 @@ export class RowListsSheet {
         amount,
         expect
       );
-      outcome = basketCountOutcome(counted, this._store.error());
+      outcome = basketCountOutcome(counted);
       // The entry as the count left it: lowered, put back, or read again.
       const now = this._entry(lineId);
       if (now === undefined) {
@@ -746,7 +752,7 @@ export class RowListsSheet {
       } else {
         this._answered.set(lineId, now.left);
       }
-      return counted === 'counted';
+      return counted.state === 'counted';
     });
     return outcome;
   }
