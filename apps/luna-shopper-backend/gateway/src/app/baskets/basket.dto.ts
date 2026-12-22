@@ -32,6 +32,7 @@ import {
 } from 'class-validator';
 import {
   ADD_CHOICE_DOCS,
+  asLowerCaseId,
   AsSpelledNumber,
   AtMostExpect,
   LINE_CATEGORY_DOCS,
@@ -427,6 +428,7 @@ export class AddBasketLineDto {
     nullable: true,
     description: LINE_CATEGORY_DOCS.add,
   })
+  @Transform(asLowerCaseId)
   @IsOptional()
   @IsUUID()
   categoryId?: string | null;

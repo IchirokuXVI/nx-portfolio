@@ -391,15 +391,6 @@ describe('a row with no product is its name and its category (plan 0298)', () =>
     ]);
   });
 
-  it('is not split by a deleted line with another category', () => {
-    expect(
-      drawn([sopa('dish'), sopa(null), sopa('ingredient', { deleted: true })])
-    ).toEqual([
-      ['dish', ['dish', null]],
-      ['ingredient', ['ingredient']],
-    ]);
-  });
-
   it('groups by the keys the marks and the changes use', () => {
     const entries = [
       sopa('dish'),

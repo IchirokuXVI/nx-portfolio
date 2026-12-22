@@ -78,7 +78,8 @@ holds several lines of that name with no product.
    basket that are not deleted and answers the category each line with no product counts as.
    For each normalized name, over every unit: collect the distinct stored categories that are
    not null. A line with a stored category counts as it. A line with none counts as the one
-   category of its name when exactly one was collected, and as none otherwise.
+   category of its name when exactly one was collected, and as none otherwise. (Amended on
+   2026-12-22 for the deleted lines of a finished trip: see "What the build decided".)
 2. A line with a product has no category here, whatever it stores.
 
 **The key**
@@ -156,7 +157,8 @@ Out:
 
 - One function decides the category a line counts as. Do not write the rule twice.
 - The collection reads covered lines only. A deleted line, a line of a list the basket does
-  not cover and a line with a product never count.
+  not cover and a line with a product never count. (Amended on 2026-12-22 for the deleted
+  lines of a finished trip: see "What the build decided".)
 - Keep the key of a row with no category byte for byte, so marks and changes recorded before
   this plan still find their row.
 - Core never calls the catalog. The names of target 9 are the gateway's.
@@ -189,7 +191,8 @@ Core unit:
    one with none, are one row whose `categoryId` is that category.
 4. `basket-line-keys` and `groupEntries` answer the same key for the same lines (one test that
    feeds both).
-5. A deleted line with another category does not split the rows that remain.
+5. A deleted line with another category does not split the rows that remain. (Replaced on
+   2026-12-22: see "What the build decided".)
 
 Core integration (real Postgres):
 
@@ -268,11 +271,14 @@ him on 2026-12-20 and 2026-12-21.
 - **`newLineOffered: boolean` in the details of `line_add_needs_choice` says if a new line is on offer** (target 16). It is false when two or more lines of the name hold no product, and false for an add with a product or a group. It is true with one line with no product, as before, and that answer still meets that line.
 - **An `intoLineId` answer must name one of the lines the add itself matches.** An answer that also states a category is thus checked against the lines of that category.
 - **`addMany` ignores the category of an item that meets a line**, as `0297` says (target 19).
-- **A deleted line of a finished trip gives no category away.** It is drawn by what it stores. A line deleted after the trip ended can thus join two rows of that trip that were separate.
+- **A deleted line of a finished trip still gives its category** (amended on 2026-12-22, after the review of the PR). Target 1, the second constraint and test 5 said that a deleted line never counts, and the first build did that. A deletion after a trip then changed the rows and the counts of that trip: three rows became two, or one became two. A finished trip now collects over every line it froze, deleted or not. An open basket is not affected, because it never covers a deleted line. A line that left an open basket still gives nothing (target 4).
 - **`categories` is also on the two rows alone routes**, because a client that reads only the rows needs the names too. The gateway asks the catalog only when a row has a category.
 - **`categories[].name` is one string in the language of the request**, in another language when that one is missing. The category tree route answers every language, so the two shapes differ.
 - **A list that holds both a line of the row's category and one with none takes the first** (target 11). A line that another row of the basket draws is left out of the lists of a row, and a buy that names it answers 409 `conflict`.
-- **A buy on a line with no category does not set one on it.** Targets 11 and 12 ask only for a new line to store it.
+- **A buy on a line with no category sets one on it only when the line would leave the row without it** (amended on 2026-12-22, after the review of the PR; the first build never set one). Beside one category of the name the line joins the row and keeps none. Beside two it counts as none, so the purchase showed as a third row and the row that was bought showed nothing. The buy then stores the row's category on the line, in the same save that raises its version, and the covering baskets read again. The next buy on that line is a settle, as for any entry.
+- **An add or a buy looks at the category again after it locks the line** (2026-12-22). An edit of a category takes the lock of the line and not of the list, so a match can store another category by then. For an add that states a category such a line is no match: `intoLineId` answers 404, an answer over several lines leaves it out, and with no match left a line is created. A buy for another list answers 409 `conflict`.
+- **The gateway writes a `categoryId` in lower case** (2026-12-22). A UUID in upper case is valid, and core compares ids as text, so the three DTO fields lower it before the check and before core.
+- **The gateway keeps the names of the categories for 30 seconds, in process** (2026-12-22). The tree costs catalog a count over every product, and its answer is the same for every reader and every language. A read that fails is not kept. The check of a written category reads the tree each time.
 - **A buy for another list of a row with no product reads the covered lines one more time**, to know what the row counts as.
 - **A removed row carries the category it counted as.** The patch of `basket.linesChanged` carries none: an edit of a category already makes the covering baskets read again.
 - **Two specs of other plans changed**: `settlement-applied.migration.integration.spec.ts` adds the column of `0297` to its probe database, because it runs today's read over an older schema, and `basket-patch.integration.spec.ts` lists the field a patch leaves out.

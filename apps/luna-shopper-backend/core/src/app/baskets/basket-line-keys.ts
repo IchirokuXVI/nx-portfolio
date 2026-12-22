@@ -46,7 +46,6 @@ export class BasketLineKeys {
         content: line.content,
         categoryId: line.categoryId,
         productId: productOf(line, this.picks),
-        deleted: line.deleted,
       }))
     );
     return this.addDeparted(covered);

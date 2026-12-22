@@ -242,7 +242,6 @@ export function toEntries(
       tripItemId: tripItemIdOf(settled),
       elsewhere: elsewhereByLine.get(line.id) ?? null,
       categoryId: line.categoryId ?? null,
-      deleted: line.deleted === true,
     };
   });
 }

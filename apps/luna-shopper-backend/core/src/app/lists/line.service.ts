@@ -508,6 +508,24 @@ function fillsCategory(
   return Boolean(categoryId) && !line.categoryId && !holdsProduct(line);
 }
 
+/**
+ * Whether a line stores a category other than the one stated (plan 0298).
+ *
+ * Asked again of a line once it is locked. An edit of a category takes the
+ * lock of the line and not of the list, so a line that matched can be another
+ * thing of its name by then, and is no match.
+ */
+function storesAnotherCategory(
+  line: { categoryId?: string | null },
+  categoryId: string | null | undefined
+): boolean {
+  return (
+    Boolean(categoryId) &&
+    Boolean(line.categoryId) &&
+    line.categoryId !== categoryId
+  );
+}
+
 /** What a line counts, `UNIT` for a row of before plan 0246. */
 function unitOf(line: Pick<ListLine, 'unit'>): LineUnit {
   return line.unit ?? 'UNIT';
@@ -1455,6 +1473,10 @@ export class LineService {
           categoryId: req.categoryId ?? null,
         });
 
+        /** A match edited since into another thing of its name (plan 0298). */
+        const isAnother = (line: { categoryId?: string | null }): boolean =>
+          freeText && storesAnotherCategory(line, req.categoryId);
+
         // The person chose a line (plan 0228, target 1.1): one of the add's
         // matches, a product add's included (the owner, 2026-11-16). It is
         // met or raised, and the add never falls back to a new line.
@@ -1464,7 +1486,10 @@ export class LineService {
             req.listId,
             choice.intoLineId
           );
-          if (!matches.some((line) => line.id === chosen.id)) {
+          if (
+            isAnother(chosen) ||
+            !matches.some((line) => line.id === chosen.id)
+          ) {
             throw new NotFoundException('Line not found');
           }
           return meet(chosen);
@@ -1483,7 +1508,9 @@ export class LineService {
               freeText,
             });
           }
-          const views = await this.viewsOfMet(manager, matches);
+          const views = (await this.viewsOfMet(manager, matches)).filter(
+            (view) => !isAnother(view)
+          );
           if (views.length > 1) {
             return { kind: 'ALREADY_ON_LIST', views };
           }
@@ -1497,7 +1524,7 @@ export class LineService {
             req.listId,
             single.id
           );
-          if (line !== null) {
+          if (line !== null && !isAnother(line)) {
             return meet(line);
           }
         }
@@ -2014,6 +2041,16 @@ export class LineService {
         prepared.list.id,
         fit.line.id
       );
+      if (
+        line !== null &&
+        line.categoryId &&
+        line.categoryId !== prepared.categoryId
+      ) {
+        // Edited since the read above into another thing of the name.
+        throw new ConflictException(
+          'Somebody else changed this while you were looking at it'
+        );
+      }
       if (line !== null) {
         return { line, created: false };
       }

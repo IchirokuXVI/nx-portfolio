@@ -262,9 +262,6 @@ export const FROZEN_LINES_SQL = `
     ll."favoriteItemId" AS "favoriteItemId",
     ll."preferredSupermarketId" AS "preferredSupermarketId",
     ll."categoryId" AS "categoryId",
-    -- A line deleted after the finish is still drawn, and gives no other line
-    -- a category (plan 0298).
-    ll."deletedAt" IS NOT NULL AS "deleted",
     ll."approvalStatus" AS "approvalStatus",
     ll."createdAt" AS "createdAt"
   FROM "basket_trip_rows" r
@@ -300,8 +297,6 @@ export interface CoveredLineRow {
   createdAt: Date;
   /** The category the line stores (plan 0297), part of its row (plan 0298). */
   categoryId: string | null;
-  /** Read by {@link FROZEN_LINES_SQL} alone: no other read of a row draws one. */
-  deleted?: boolean;
 }
 
 /**

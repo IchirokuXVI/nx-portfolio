@@ -52,6 +52,7 @@ import { fakeBasketAnnouncer } from './basket-announcer.fake';
 import { BasketBuyForListService } from './basket-buy-for-list.service';
 import { fakeCoreConfig } from './basket-config.fake';
 import { BasketCoverageService } from './basket-coverage.service';
+import { BasketProductService } from './basket-product.service';
 import { BasketReadService } from './basket-read.service';
 import { BasketRevertService } from './basket-revert.service';
 import { BasketRowResolver } from './basket-row-resolver';
@@ -80,6 +81,7 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
   let settleService: BasketSettleService;
   let revertService: BasketRevertService;
   let readService: BasketReadService;
+  let productService: BasketProductService;
 
   const announcer = fakeBasketAnnouncer();
   const emitted: string[] = [];
@@ -221,6 +223,13 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
       claims,
       events,
       new LineChangeRecorder()
+    );
+    productService = new BasketProductService(
+      baskets,
+      context,
+      read,
+      {} as never,
+      lines
     );
     settleService = new BasketSettleService(
       dataSource,
@@ -1078,6 +1087,76 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
         const made = await linesOf(w.other);
         expect(made).toHaveLength(1);
         expect(made[0].categoryId).toBe(FRUIT);
+      });
+
+      it('sets the category on a line with none that the row could not keep beside a second category', async () => {
+        const w = await world();
+        const row = await store(await typed(w), FRUIT);
+        const sweets = await store(
+          await line(w.asking, w.userId, 1, [], 'Bananas', true),
+          SWEETS
+        );
+        const none = await onOther(w, 'Bananas');
+        const offered = await productService.rowLists({
+          basketId: w.basket.id,
+          participantId: w.participantId,
+          rowKey: row.id,
+        });
+        expect(offered.lists).toEqual([
+          expect.objectContaining({ listId: w.other, lineId: none.id }),
+        ]);
+
+        const answer = await buyTyped(w, row.id, { lineId: none.id });
+
+        expect(await linesOf(w.other)).toMatchObject([
+          { id: none.id, categoryId: FRUIT, quantity: 0, version: 2 },
+        ]);
+        expect(
+          answer.entries.find((entry) => entry.lineId === none.id)
+        ).toMatchObject({ categoryId: FRUIT, bought: 2 });
+        // A patch carries no category, so every basket is told to read again.
+        expect(announcer.calls.linesChanged).toEqual([
+          { listId: w.other, lineIds: [none.id] },
+        ]);
+        expect(announcer.calls.linesMoved).toEqual([]);
+        const drawn = async () =>
+          (
+            await readService.read({
+              basketId: w.basket.id,
+              participantId: w.participantId,
+            })
+          ).rows
+            .filter((one) => one.content === 'Bananas')
+            .map((one) => ({
+              categoryId: one.categoryId,
+              bought: one.bought,
+              lines: one.entries.map((entry) => entry.lineId),
+            }));
+        expect(await drawn()).toEqual([
+          { categoryId: FRUIT, bought: 2, lines: [row.id, none.id] },
+          { categoryId: SWEETS, bought: 0, lines: [sweets.id] },
+        ]);
+
+        // The line is an entry of the row now, so the next buy for that list
+        // is told to settle, and the settle is taken.
+        await expect(
+          buyTyped(w, row.id, { lineId: none.id })
+        ).rejects.toBeInstanceOf(BasketLineAlreadyInRowException);
+        await settleService.settle({
+          basketId: w.basket.id,
+          participantId: w.participantId,
+          rowKey: none.id,
+          lineIds: [none.id],
+          outcome: SettlementOutcome.BOUGHT,
+          unit: 'UNIT',
+          quantity: 1,
+          from: 0,
+        });
+        expect((await drawn())[0]).toEqual({
+          categoryId: FRUIT,
+          bought: 3,
+          lines: [row.id, none.id],
+        });
       });
 
       it('answers conflict, and not "already in the row", for a line that is another row of the name', async () => {
