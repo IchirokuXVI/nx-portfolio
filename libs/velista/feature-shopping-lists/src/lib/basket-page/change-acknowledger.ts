@@ -83,9 +83,12 @@ export class ChangeAcknowledger {
 
   constructor() {
     effect(() => {
-      const seen =
-        this._browser.visible() &&
-        (this._rowCount() > 0 || this._sheetEntries() > 0);
+      // Both are read on every run. In one `||` the sheet's count was not watched
+      // while a marked row was on screen, so a sheet opened over a row that was
+      // already acknowledged started no dwell, and its changes stayed unseen.
+      const rows = this._rowCount();
+      const entries = this._sheetEntries();
+      const seen = this._browser.visible() && (rows > 0 || entries > 0);
 
       untracked(() => {
         if (!seen) {

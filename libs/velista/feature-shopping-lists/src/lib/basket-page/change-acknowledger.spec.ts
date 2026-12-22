@@ -133,6 +133,23 @@ describe('ChangeAcknowledger', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
+  it('sends for a sheet that opens while an acknowledged row is still on screen', async () => {
+    // The row keeps its mark for a while after its acknowledgement, so it goes on
+    // reporting itself. The new change is on a row out of sight, and in the sheet.
+    const harness = build();
+    harness.acknowledger.reportRowSeen(ROW, true);
+    await dwell();
+    expect(harness.acknowledge).toHaveBeenCalledTimes(1);
+
+    harness.held.set(basket({ newestUnseenChangeId: 'chg-6' }));
+    harness.entries.set([change('chg-6'), change('chg-5')]);
+    harness.acknowledger.reportSheetEntries(2);
+    await dwell();
+
+    expect(harness.acknowledge).toHaveBeenCalledTimes(2);
+    expect(harness.acknowledge).toHaveBeenLastCalledWith('chg-6');
+  });
+
   it('sends the newest id the read drew, once the row has been on screen', async () => {
     const harness = build();
 
