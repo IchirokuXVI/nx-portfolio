@@ -2,6 +2,7 @@ import type { ProductShopPrice } from './catalog-browse';
 import type { ProductOffer } from './domain';
 import type { LineAmountProduct } from './line-amount';
 import {
+  askAmount,
   cheaperForLine,
   cheaperForLineInGroup,
   favoriteFirst,
@@ -14,6 +15,9 @@ import {
   lineSupermarketRows,
   listCost,
   orderLineCards,
+  sameLineAsk,
+  servesAsk,
+  type LineAsk,
   type LineMember,
   type LineProductPriceRead,
   type LineRank,
@@ -472,7 +476,13 @@ describe('listCost (velista 0145, section 6; 0182, section 3)', () => {
   const counted = (
     quantity: number,
     price: ProductOffer | null
-  ): ListCostLine => ({ quantity, unit: 'UNIT', offer: price, product: pack });
+  ): ListCostLine => ({
+    quantity,
+    unit: 'UNIT',
+    pieceEstimate: null,
+    offer: price,
+    product: pack,
+  });
 
   it('sums the quantity times the price of the lines still wanted, exact for counts', () => {
     expect(
@@ -948,5 +958,95 @@ describe('cheaperForLine and cheaperForLineInGroup (velista 0183)', () => {
         { id: 'piece', ...piece },
       ])
     ).toBe(false);
+  });
+});
+
+describe('askAmount, an ask of several lines (velista 0227, target state 8; backend 0299 F7)', () => {
+  const HAM: LineAmountProduct = {
+    kind: 'BY_THE_KILO',
+    unit: 'KILOGRAM',
+    size: null,
+    approxWeight: null,
+  };
+  const RICE: LineAmountProduct = {
+    kind: 'PACK',
+    unit: 'GRAM',
+    size: 500,
+    approxWeight: null,
+  };
+  const at = (price: number) => ({ price, piecePrice: null });
+  const grams = (amount: number) => ({ amount, unit: 'GRAM' as const });
+  const row = (
+    unit: LineAsk['unit'],
+    ...lines: readonly [number, LineAsk['pieceEstimate']][]
+  ): LineAsk => ({
+    quantity: lines.reduce((sum, [quantity]) => sum + quantity, 0),
+    unit,
+    pieceEstimate: null,
+    lines: lines.map(([quantity, pieceEstimate]) => ({
+      quantity,
+      pieceEstimate,
+    })),
+  });
+
+  it('prices each line at its own estimate and sums the amounts', () => {
+    expect(
+      askAmount(row('UNIT', [2, grams(125)], [1, grams(200)]), HAM, at(9.95))
+    ).toEqual({ cents: 249 + 199, estimated: true, pieces: null });
+  });
+
+  it('has none while one line has none, and leaves a line at nothing out', () => {
+    expect(
+      askAmount(row('UNIT', [2, grams(125)], [1, null]), HAM, at(9.95))
+    ).toBeNull();
+    expect(
+      askAmount(row('UNIT', [2, grams(125)], [0, null]), HAM, at(9.95))?.cents
+    ).toBe(249);
+  });
+
+  it('costs nothing with every line at nothing, when one converts', () => {
+    expect(
+      askAmount(row('UNIT', [0, null], [0, grams(125)]), HAM, at(9.95))?.cents
+    ).toBe(0);
+  });
+
+  it('rounds the packs of each line up on its own', () => {
+    expect(
+      askAmount(row('GRAM', [300, null], [600, null]), RICE, at(1.2))
+    ).toEqual({ cents: 360, estimated: false, pieces: 3 });
+  });
+
+  it('serves a product when every line that asks can say one piece', () => {
+    const ham = { unit: 'KILOGRAM', size: null, approxWeight: null };
+    expect(servesAsk(row('UNIT', [2, grams(125)], [0, null]), ham)).toBe(true);
+    expect(servesAsk(row('UNIT', [2, grams(125)], [1, null]), ham)).toBe(false);
+    expect(servesAsk(row('GRAM', [500, null]), ham)).toBe(true);
+  });
+
+  it('tells two asks apart by an estimate alone', () => {
+    const one = row('UNIT', [2, grams(125)]);
+    expect(sameLineAsk(one, row('UNIT', [2, grams(125)]))).toBe(true);
+    expect(sameLineAsk(one, row('UNIT', [2, grams(130)]))).toBe(false);
+    expect(sameLineAsk(one, row('UNIT', [2, null]))).toBe(false);
+  });
+
+  it('orders a loose product with an estimate by its cost, not last', () => {
+    const line: LineAsk = {
+      quantity: 2,
+      unit: 'UNIT',
+      pieceEstimate: grams(125),
+    };
+    const ham: LineMember = {
+      product: { unit: 'KILOGRAM', size: null, approxWeight: null },
+      offer: at(9.95),
+    };
+    const pack: LineMember = {
+      product: { unit: 'UNIT', size: null, approxWeight: null },
+      offer: at(1.5),
+    };
+    expect([pack, ham].sort(cheaperForLine(line))).toEqual([ham, pack]);
+    expect(
+      [ham, pack].sort(cheaperForLine({ ...line, pieceEstimate: null }))
+    ).toEqual([pack, ham]);
   });
 });

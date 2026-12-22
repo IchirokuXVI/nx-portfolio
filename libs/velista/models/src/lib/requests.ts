@@ -4,7 +4,7 @@ import type {
   SettlementOutcome,
   ZoneRole,
 } from './enums';
-import type { LineUnit } from './line-unit';
+import type { LineUnit, PieceEstimate } from './line-unit';
 
 /**
  * Request bodies, declared explicitly rather than derived from a model.
@@ -194,6 +194,11 @@ export interface UpdateLineRequest {
   readonly favoriteItemId?: string | null;
   /** The supermarket of the line, a chain, or null for any (backend `0199`). */
   readonly preferredSupermarketId?: string | null;
+  /**
+   * What one piece weighs or holds, or null to clear it (backend `0299`, velista
+   * `0227`). Sent only when it changes.
+   */
+  readonly pieceEstimate?: PieceEstimate | null;
   /**
    * Ask a save that raises the quantity to say what the raise took into the ask
    * (backend `0276`, velista `0208`). Only ever `true` on the wire, and only with a

@@ -1,6 +1,6 @@
 // The mirror of `libs/luna-shopper/contracts/src/lib/units/line-amount.spec.ts`,
 // the normative table of backend plan 0246 section 2 (velista plan 0182,
-// criterion 2). A row changed there is changed here in the same series.
+// criterion 2) and of plan 0299 section 2 (velista plan 0227, criterion 1). A row changed there is changed here in the same series.
 import {
   lineAmount,
   lineAmountProductOf,
@@ -265,6 +265,80 @@ describe('lineAmount, the table of plan 0246 section 2', () => {
         268
       );
     });
+  });
+});
+
+describe('lineAmount with what the line says one piece is (backend plan 0299, section 2)', () => {
+  const grams = (amount: number) => ({ amount, unit: 'GRAM' as const });
+  const millis = (amount: number) => ({ amount, unit: 'MILLILITER' as const });
+
+  it('UNIT, BY_THE_KILO: price × q × e / 1000, estimated, with no pieces', () => {
+    expect(
+      lineAmount(4, 'UNIT', LOOSE_BANANAS, priced(1.99), grams(200))
+    ).toEqual({ cents: 159, estimated: true, pieces: null });
+  });
+
+  it('rounds once, at the end: two pieces of 125 g at 9.95 are 249 cents, not twice 124', () => {
+    expect(
+      lineAmount(2, 'UNIT', LOOSE_BANANAS, priced(9.95), grams(125))?.cents
+    ).toBe(249);
+    expect(
+      lineAmount(1, 'UNIT', LOOSE_BANANAS, priced(9.95), grams(125))?.cents
+    ).toBe(124);
+  });
+
+  it('UNIT, BY_THE_LITRE: price × q × e / 1000, estimated', () => {
+    expect(
+      lineAmount(3, 'UNIT', LOOSE_OLIVE_OIL, priced(8), millis(250))
+    ).toEqual({ cents: 600, estimated: true, pieces: null });
+  });
+
+  it('GRAM and MILLILITER, a PACK with no size: price × ⌈q / e⌉, estimated, with the packs', () => {
+    expect(lineAmount(700, 'GRAM', EGGS_6, priced(1.25), grams(300))).toEqual({
+      cents: 375,
+      estimated: true,
+      pieces: 3,
+    });
+    expect(
+      lineAmount(660, 'MILLILITER', EGGS_6, priced(1.25), millis(330))
+    ).toEqual({ cents: 250, estimated: true, pieces: 2 });
+  });
+
+  it('a PACK sized in the other unit is read by the estimate too', () => {
+    expect(
+      lineAmount(1000, 'GRAM', MILK_1000_ML, priced(1), grams(500))
+    ).toEqual({ cents: 200, estimated: true, pieces: 2 });
+  });
+
+  it.each([
+    ['UNIT by the kilo, none', 'UNIT', LOOSE_BANANAS, null],
+    ['UNIT by the kilo, in millilitres', 'UNIT', LOOSE_BANANAS, millis(125)],
+    ['UNIT by the litre, in grams', 'UNIT', LOOSE_OLIVE_OIL, grams(125)],
+    ['GRAM, a pack with no size, none', 'GRAM', EGGS_6, undefined],
+    ['GRAM, a pack with no size, in ml', 'GRAM', EGGS_6, millis(125)],
+    ['MILLILITER by the kilo', 'MILLILITER', LOOSE_BANANAS, millis(125)],
+    ['GRAM by the litre', 'GRAM', LOOSE_OLIVE_OIL, grams(125)],
+    ['MILLILITER, a kilo piece', 'MILLILITER', BANANA_BUNCH, millis(125)],
+    ['an amount of 0', 'UNIT', LOOSE_BANANAS, grams(0)],
+  ] as const)('none for %s', (_name, unit, product, estimate) => {
+    expect(
+      lineAmount(2, unit, product, priced(9.95, 1.39), estimate)
+    ).toBeNull();
+  });
+
+  // F4: an estimate fills a gap and never corrects the catalog.
+  it.each([
+    ['a kilo piece in grams', 1000, 'GRAM', BANANA_BUNCH],
+    ['a kilo piece counted', 2, 'UNIT', BANANA_BUNCH],
+    ['a pack of a stated size', 1000, 'GRAM', RICE_500_G],
+    ['a piece of a stated weight', 1800, 'GRAM', MELON_PIECE],
+    ['a pack counted', 2, 'UNIT', EGGS_6],
+    ['a loose product weighed', 750, 'GRAM', LOOSE_BANANAS],
+  ] as const)('the catalog wins for %s', (_name, quantity, unit, product) => {
+    const offer = priced(1.99, 1.39);
+    expect(lineAmount(quantity, unit, product, offer, grams(90))).toEqual(
+      lineAmount(quantity, unit, product, offer)
+    );
   });
 });
 

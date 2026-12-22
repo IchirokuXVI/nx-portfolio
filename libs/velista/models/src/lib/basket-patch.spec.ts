@@ -40,6 +40,7 @@ function entry(
     act: null,
     version: 3,
     unit: 'UNIT',
+    pieceEstimate: null,
     left,
     bought,
     asked: left + bought,
@@ -116,6 +117,7 @@ function patch(
     lineId: held.lineId,
     version: held.version,
     unit: held.unit,
+    pieceEstimate: held.pieceEstimate,
     left: held.left,
     bought: held.bought,
     // What a server before backend `0274` meant, unless the case states it.
@@ -155,6 +157,33 @@ describe('applyBasketPatch', () => {
         [patch(milkA, { version: 4, unit: 'GRAM', left: 1000 })]
       )
     ).toBe(BASKET_PATCH_READ);
+  });
+
+  describe('the estimate of one piece (velista 0227)', () => {
+    const said = { amount: 125, unit: 'GRAM' } as const;
+
+    it('puts it on the entry of a line with one product', () => {
+      const next = applied(
+        applyBasketPatch(
+          held,
+          ['a'],
+          [patch(milkA, { version: 4, pieceEstimate: said })]
+        )
+      );
+      expect(next.rows[0].entries[0].pieceEstimate).toEqual(said);
+      expect(next.rows[0].entries[1]).toBe(milkB);
+    });
+
+    it('reads when it moves on a line the server picks a product for by price', () => {
+      const several = entry('a', { itemIds: ['p-milk', 'p-oat'] });
+      expect(
+        applyBasketPatch(
+          basket([row('a', [several])]),
+          ['a'],
+          [patch(several, { version: 4, pieceEstimate: said })]
+        )
+      ).toBe(BASKET_PATCH_READ);
+    });
   });
 
   describe('the table of section 2', () => {

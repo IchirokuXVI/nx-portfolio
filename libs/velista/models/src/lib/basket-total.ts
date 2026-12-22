@@ -1,4 +1,5 @@
 import {
+  basketRowAsk,
   basketRowProduct,
   basketShelfMark,
   countableBasketRows,
@@ -7,7 +8,8 @@ import {
   type BasketProduct,
   type BasketRow,
 } from './basket-view';
-import { lineAmount, lineAmountProductOf } from './line-amount';
+import { lineAmountProductOf } from './line-amount';
+import { askAmount } from './line-products';
 
 /**
  * What the visible lines of a basket come to (velista `0132`, section 2).
@@ -100,10 +102,11 @@ export const EMPTY_BASKET_TOTAL: BasketTotal = {
  *   kilo piece whose offer has a price and no piece price is unpriced too
  *   (velista `0179`, section 3): velista never derives a piece price.
  *
- * The amount of a row is {@link lineAmount} of its quantity in its unit
- * (velista `0182`): a count at the price of one, a weight at the price per kilo
- * times its grams, a kilo piece at its piece price. Each side is rounded once
- * by that table, and a row the table cannot price adds none.
+ * The amount of a row is the sum of `lineAmount` over its lines (velista `0227`,
+ * target state 8; backend `0299` F7): a count at the price of one, a weight at
+ * the price per kilo times its grams, a kilo piece at its piece price, and
+ * pieces of a loose product at the line's own estimate. Each line is rounded
+ * once by that table, and a row with one line it cannot price adds none.
  *
  * ## The quantity
  *
@@ -122,7 +125,7 @@ export const EMPTY_BASKET_TOTAL: BasketTotal = {
  *
  * ## Money
  *
- * Every amount is integer cents, rounded half up once by {@link lineAmount}, so
+ * Every amount is integer cents, rounded half up once by `lineAmount`, so
  * 0.1 and 0.2 come to 30 and never to 30.000000000000004. **The first priced row that names a
  * currency names the total's.** A row priced in another currency adds no price,
  * because two currencies have no sum. A price with no currency is counted under
@@ -168,8 +171,16 @@ export function basketTotal(
     }
     const sized = lineAmountProductOf(product);
     const figures = { price: offer.price, piecePrice: offer.piecePrice };
-    const total = lineAmount(row.bought + row.left, row.unit, sized, figures);
-    const bought = lineAmount(row.bought, row.unit, sized, figures);
+    const total = askAmount(
+      basketRowAsk(row, (one) => one.bought + one.left),
+      sized,
+      figures
+    );
+    const bought = askAmount(
+      basketRowAsk(row, (one) => one.bought),
+      sized,
+      figures
+    );
     if (total === null || bought === null) {
       continue;
     }

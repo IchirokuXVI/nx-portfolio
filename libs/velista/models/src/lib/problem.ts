@@ -128,7 +128,6 @@ export const ERROR_CODES = [
    * section 4.2), as a 422. `details.offered` lists the units it allows; velista
    * `0183` draws the choice.
    */
-  'line_unit_not_offered',
   /**
    * A contribution was set below what this basket has already bought against it
    * (backend plan 0057, section 5.2), as a 409.

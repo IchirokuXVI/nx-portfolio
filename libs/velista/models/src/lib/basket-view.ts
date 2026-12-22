@@ -11,7 +11,8 @@ import type {
   SettlementOutcome,
 } from './enums';
 import { isOpenBasket } from './enums';
-import type { LineUnit } from './line-unit';
+import type { LineAsk } from './line-products';
+import type { LineUnit, PieceEstimate } from './line-unit';
 import type { ProductCategory } from './product-category';
 import type { AbsorbedExtra } from './requests';
 import type { ShopSectionName } from './shop';
@@ -600,6 +601,11 @@ export interface BasketRowEntry {
    * since a row is one unit (backend `0246` M6).
    */
   readonly unit: LineUnit;
+  /**
+   * The line's own estimate of one piece (velista `0227`, backend `0299`), or
+   * null. Two lines of one row can state two, so a row is priced line by line.
+   */
+  readonly pieceEstimate: PieceEstimate | null;
   readonly left: number;
   readonly bought: number;
   readonly asked: number;
@@ -2060,4 +2066,27 @@ export interface LiveBasketSummary {
   readonly progress: BasketProgress;
   /** `total - done - unavailable`, by the server, as {@link Basket.pending} is. */
   readonly pending: number;
+}
+
+/** The numbers a row and each of its entries both carry. */
+type BasketCounts = Pick<BasketRowEntry, 'left' | 'bought' | 'asked'>;
+
+/**
+ * What a row asks for, line by line (velista `0227`, target state 8; backend
+ * `0299` F7), for the amount rule and the comparisons that read it. `amountOf`
+ * says which of the counts is meant: what is left, what was bought, or the ask.
+ */
+export function basketRowAsk(
+  row: Pick<BasketRow, 'unit' | 'entries'> & BasketCounts,
+  amountOf: (counts: BasketCounts) => number
+): LineAsk {
+  return {
+    quantity: amountOf(row),
+    unit: row.unit,
+    pieceEstimate: null,
+    lines: (row.entries ?? []).map((entry) => ({
+      quantity: amountOf(entry),
+      pieceEstimate: entry.pieceEstimate ?? null,
+    })),
+  };
 }

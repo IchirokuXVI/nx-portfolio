@@ -222,7 +222,7 @@ export interface LineDetailVm {
   /** What {@link quantity} counts (velista `0182`). */
   readonly unit: LineUnit;
   /**
-   * The units the line's products offer (velista `0183`). Two or more draws
+   * The units the line can count in (velista `0227`). Two or more draws
    * the chip above the amount.
    */
   readonly units: readonly LineUnit[];
@@ -431,7 +431,7 @@ export interface LinePageVm {
   /** What {@link quantity} counts (velista `0182`). */
   readonly unit: LineUnit;
   /**
-   * The units the line's products offer (velista `0183`). Two or more draws
+   * The units the line can count in (velista `0227`). Two or more draws
    * the chip that chooses among them.
    */
   readonly units: readonly LineUnit[];
