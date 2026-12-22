@@ -12,6 +12,8 @@ import {
 } from '@angular/core';
 import {
   adminAuthInterceptor,
+  CATEGORY_USAGE_SERVICE,
+  CategoryUsageApi,
   clientVersionInterceptor,
   contentLocaleInterceptor,
   DASHBOARD_SERVICE,
@@ -114,6 +116,10 @@ export const appProviders: (Provider | EnvironmentProviders)[] = [
   // backends behind one client, because the postal code screen is one subject
   // asking three services and the third is the harvester above.
   provideService(POSTAL_CODE_SERVICE, PostalCodeApi),
+
+  // How many lines draw a category, which core answers and the category screens
+  // say before a root is deleted or moved (admin plan 0077).
+  provideService(CATEGORY_USAGE_SERVICE, CategoryUsageApi),
 
   // The one read the dashboard makes (admin plan 0016), bound here for the same
   // reason as the rest: it needs the `HttpClient` configured above.
