@@ -158,6 +158,50 @@ test.describe('rows of one name in several categories (velista 0226)', () => {
     });
   });
 
+  test('a jump up the page stops below the pinned field', async ({ page }) => {
+    await categorize(ours, first.id);
+    await categorize(theirs, second.id);
+    // Under the first category and after "Soup" by name, so the two rows stand more
+    // than a screen apart when they are grouped by category.
+    for (let at = 1; at <= 12; at += 1) {
+      const between = await addLine(
+        alice,
+        LIST_GROCERIES_ID,
+        `Zest ${at} row category e2e`,
+        1
+      );
+      await categorize(between.id, first.id);
+    }
+    await openEverything(page);
+    const filter = await openFilterSheet(page);
+    await filter.getByRole('radio', { name: 'Category', exact: true }).check();
+    await filter.getByRole('button', { name: /^Show \d+ lines?$/ }).click();
+
+    const soups = row(page, SOUP);
+    const upper = soups.filter({ hasText: first.name.en });
+    const lower = soups.filter({ hasText: second.name.en });
+    await mark(lower).scrollIntoViewIfNeeded();
+    await expect(upper).not.toBeInViewport();
+
+    await mark(lower).click();
+    const others = page.getByRole('dialog', {
+      name: 'Also under other categories',
+    });
+    await others.getByRole('button').click();
+    // The popover names the other category, so the two rows are told apart by their
+    // words only once it is gone.
+    await expect(others).toHaveCount(0);
+    await expect(mark(upper)).toBeFocused();
+    await expect(upper).toBeInViewport();
+
+    const dock = await page.locator('.composer-dock').boundingBox();
+    const reached = await upper.boundingBox();
+    if (dock === null || reached === null) {
+      throw new Error('the field and the row are both drawn');
+    }
+    expect(reached.y).toBeGreaterThanOrEqual(dock.y + dock.height);
+  });
+
   test('a buy of one leaves the other to buy', async ({ page }) => {
     await categorize(ours, first.id);
     await categorize(theirs, second.id);
@@ -172,6 +216,13 @@ test.describe('rows of one name in several categories (velista 0226)', () => {
     await expect(a.locator('.is-done')).toHaveCount(1);
     await expect(gotButton(b, SOUP)).toBeVisible();
     await expect(b.locator('.is-done')).toHaveCount(0);
+
+    // The bought row says what was asked, and so does the popover of the other.
+    await mark(b).click();
+    const others = page.getByRole('dialog', {
+      name: 'Also under other categories',
+    });
+    await expect(others.getByRole('button').locator('.amount')).toHaveText('1');
 
     const rows = (await readLiveBasket(alice)).rows.filter(
       (held) => held.content === SOUP

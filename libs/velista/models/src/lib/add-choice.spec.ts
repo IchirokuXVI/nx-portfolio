@@ -88,6 +88,10 @@ describe('addChoiceRows', () => {
       null,
     ]);
     expect(addChoiceRows(choice, facts)[0].product).toBeNull();
+    // A category nothing can name yet draws no words.
+    expect(
+      addChoiceRows(choice, { ...facts, categoryNameOf: () => null })[0].product
+    ).toBeNull();
   });
 
   it('draws each line as its row would, in the refusal’s order', () => {

@@ -122,7 +122,7 @@ const VIEWPORT_MARGIN = 16;
  */
 const POINTER_GAP = 12;
 
-/** The least a popover with a pointer keeps from the screen's end edge, in pixels. */
+/** The least a popover with a `pointAt` keeps from the screen's end edge, in pixels. */
 const SCREEN_EDGE = 8;
 
 /** A box on the screen, in the viewport's pixels. */
@@ -364,7 +364,8 @@ export class AnchoredPopover {
 
   /**
    * The part of the anchor the pointer aims at, such as the mark inside a button
-   * (velista `0226`). The anchor's own middle by default.
+   * (velista `0226`). The anchor's own middle by default. With `align` `start`, a
+   * popover that has one also keeps clear of the screen's end edge.
    */
   readonly pointAt = input<Element | null>(null);
 
@@ -401,7 +402,7 @@ export class AnchoredPopover {
   });
 
   /**
-   * How far a popover with a pointer was moved back from the screen's end edge, in
+   * How far a popover with {@link pointAt} was moved back from the screen's end edge, in
    * pixels (velista `0226`). Nothing pushes it, so one that starts at a control in
    * the middle of a 360 px screen would run past the edge.
    */
@@ -514,7 +515,13 @@ export class AnchoredPopover {
   private keepOnScreen(): boolean {
     const pop = this.popRef()?.nativeElement;
     const view = this.document.defaultView;
-    if (!this.pointer() || this.align() !== 'start' || !pop || !view) {
+    if (
+      !this.pointer() ||
+      this.pointAt() === null ||
+      this.align() !== 'start' ||
+      !pop ||
+      !view
+    ) {
       return false;
     }
     const end =

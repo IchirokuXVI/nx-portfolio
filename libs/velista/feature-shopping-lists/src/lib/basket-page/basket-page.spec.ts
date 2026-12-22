@@ -3730,6 +3730,71 @@ describe('the composer and the list it adds to', () => {
         expect(field(fixture).value).toBe('Leche entera');
       });
 
+      /** Two soups with no product, one kept at 0, so the read names no category of it. */
+      async function askedAboutSoups() {
+        const categories = fakeCategoryStore();
+        const rendered = await render({ served, categories });
+        const { fixture, store } = rendered;
+        store.categoryNames.set(new Map([['cat-other', 'Other']]));
+        const soup = (
+          lineId: string,
+          quantity: number,
+          categoryId: unknown
+        ) => ({
+          lineId,
+          content: 'Soup',
+          named: true,
+          quantity,
+          itemIds: [],
+          productGroupId: null,
+          categoryId,
+          approvalStatus: 'APPROVED',
+          outcome: quantity === 0 ? 'RAISED' : 'ALREADY_ON_LIST',
+          resultingQuantity: 1,
+        });
+        store.addLine.mockImplementationOnce(() => {
+          store.error.set(
+            new GatewayError({
+              code: 'line_add_needs_choice',
+              status: 409,
+              correlationId: 'ref',
+              details: {
+                lines: [
+                  soup('zl-0', 0, 'cat-root'),
+                  soup('zl-1', 1, 'cat-other'),
+                  soup('zl-2', 1, null),
+                ],
+              },
+            })
+          );
+          return Promise.resolve(null);
+        });
+        typeInto(fixture, 'Soup');
+        expect(categories.ensured()).toBe(0);
+        plus(fixture).click();
+        fixture.detectChanges();
+        options()[0]?.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        return { ...rendered, categories };
+      }
+
+      const said = () => choiceRows().map((each) => each.textContent ?? '');
+
+      it('never says "No category" for a line that has one, and asks for the tree (velista 0226)', async () => {
+        const { fixture, categories } = await askedAboutSoups();
+
+        expect(categories.ensured()).toBe(1);
+        // Nothing can name the first yet, so it says nothing.
+        expect(said()[0]).not.toContain('basket.category.none');
+        expect(said()[1]).toContain('Other');
+        expect(said()[2]).toContain('basket.category.none');
+
+        categories.land(PAGE_TREE);
+        fixture.detectChanges();
+        expect(said()[0]).toContain('Groceries');
+      });
+
       it('sends the chosen line, then closes and clears the field', async () => {
         const { fixture, store } = await asked();
 
@@ -7135,6 +7200,61 @@ describe('BasketPage: rows of one name in other categories (velista 0226)', () =
     jest.advanceTimersByTime(2500);
     fixture.detectChanges();
     expect(none.classList).not.toContain('took');
+  });
+
+  /** Go to the second soup, whose row stands here on a column from 0 to 600. */
+  function jumpTo(fixture: ComponentFixture<BasketPage>, top: number) {
+    const column = query(fixture, 'main.page') as HTMLElement;
+    column.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect;
+    const [dish, none] = buttons(fixture);
+    const target = none.closest('li') as HTMLElement;
+    const scrolled = jest.fn();
+    target.scrollIntoView = scrolled;
+    target.getBoundingClientRect = () => ({ top, bottom: top + 60 }) as DOMRect;
+    dish.click();
+    fixture.detectChanges();
+    TestBed.tick();
+    document.querySelector<HTMLElement>('[data-row-namesakes] button')?.click();
+    fixture.detectChanges();
+    TestBed.tick();
+    return { column, scrolled };
+  }
+
+  /** The pinned field, 80 high at the top of the column. */
+  function pinned(fixture: ComponentFixture<BasketPage>) {
+    const dock = query(fixture, '.composer-dock') as HTMLElement;
+    dock.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 80, height: 80 }) as DOMRect;
+  }
+
+  it.each([
+    ['above the view', -500, true],
+    ['behind the pinned field', 30, true],
+    ['right under the pinned field', 80, false],
+  ])('keeps a row %s clear of the field', async (_where, top, scrolls) => {
+    const { fixture } = await soups();
+    pinned(fixture);
+
+    const { column, scrolled } = jumpTo(fixture, top);
+
+    expect(scrolled).toHaveBeenCalledTimes(scrolls ? 1 : 0);
+    // The rows keep the field's height clear above them when they are scrolled to.
+    expect(column.style.getPropertyValue('--basket-dock-size')).toBe('80px');
+    const css = readFileSync(join(__dirname, 'basket-page.scss'), 'utf8');
+    expect(css).toMatch(
+      /\[data-line-ids\]\s*\{[^}]*scroll-margin-block-start:\s*calc\(\s*var\(--basket-dock-size, 0px\) \+ var\(--app-space-2\)\s*\)/
+    );
+  });
+
+  it('keeps nothing clear on a page with no field', async () => {
+    // Served no list, as a guest is: there is nowhere to put a line.
+    const { fixture } = await render({ lines: SOUPS, served: [] });
+    expect(query(fixture, '.composer-dock')).toBeNull();
+
+    const { column, scrolled } = jumpTo(fixture, 30);
+
+    expect(scrolled).not.toHaveBeenCalled();
+    expect(column.style.getPropertyValue('--basket-dock-size')).toBe('0px');
   });
 
   it('puts the list filter back when it hides the row', async () => {

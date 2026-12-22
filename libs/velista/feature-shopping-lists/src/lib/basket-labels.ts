@@ -598,6 +598,19 @@ export function listsCaption(
       });
 }
 
+/**
+ * The amount a row draws (velista `0190`, decision B): what is still to get, and
+ * what was asked on a row that is bought or that the shop had none of. Of a row, or
+ * of one of its entries under a list heading.
+ */
+export function drawnAmount(
+  of: Pick<BasketRowEntry, 'state' | 'left' | 'asked'>
+): number {
+  return of.state === 'DONE' || of.state === 'NOT_AVAILABLE'
+    ? of.asked
+    : of.left;
+}
+
 /** One row of the same name in another category, as the popover and the sheet say it. */
 export interface RowNamesake {
   readonly rowKey: string;
@@ -605,7 +618,7 @@ export interface RowNamesake {
   readonly category: string;
   /** "Mum's list · Mum's flat", or null when no list can be said. */
   readonly where: string | null;
-  /** What is left to get: "2", or "750 g". */
+  /** The amount its own row draws ({@link drawnAmount}): "2", or "750 g". */
   readonly amount: string;
 }
 
@@ -650,7 +663,7 @@ export function rowNamesakes(
         only === undefined
           ? listsCaption(row, facts.lists, facts.translator, facts.locale)
           : `${only.name} · ${only.zoneName}`,
-      amount: formatAmount(row.left, row.unit, facts.locale),
+      amount: formatAmount(drawnAmount(row), row.unit, facts.locale),
     };
   });
 }

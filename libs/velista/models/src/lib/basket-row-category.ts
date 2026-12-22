@@ -63,14 +63,17 @@ export function sameRowName(a: string, b: string): boolean {
 }
 
 /**
- * Whether a change to these lines can move the grouping of the rows, which only a
- * read can say (velista `0226`, target 2).
+ * Whether these lines, as they leave the basket, can change what the lines that stay
+ * count as, which only a read can say (velista `0226`, target 2).
  *
- * The rule above looks at every line of a name, and an event carries only the lines
- * that moved and no category. So the answer is yes when a changed line has no
- * product and either another row with no product has its name, or its own row holds
- * lines that store different categories. An event about a category itself carries no
- * entries at all, and that is always a read.
+ * The rule above looks at every line of a name. So the answer is yes when a line that
+ * leaves has no product and either another row with no product has its name, or its
+ * own row holds lines that store different categories: a line with none that stays
+ * alone there counts as none, under another heading.
+ *
+ * Only for a line that leaves. One that stays changes no category, whatever its
+ * numbers do; one that joins is a read already, because no row holds it; and an
+ * event about a category itself carries no entries, which is always a read.
  */
 export function movesRowCategories(
   rows: readonly BasketRow[],

@@ -17,6 +17,7 @@ import {
   participantInitials,
   participantName,
   quantityCaption,
+  rowNamesakes,
   skipCaption,
   touchedCaption,
 } from './basket-labels';
@@ -1472,4 +1473,28 @@ describe('listsSentence', () => {
       listsCaption(more, lists, translator, 'en')
     );
   });
+});
+
+/** Velista `0226`: the amount of a namesake is the one its own row draws. */
+describe('rowNamesakes', () => {
+  const amounts = (over: Partial<BasketRow>) =>
+    rowNamesakes([row(over)], {
+      lists: new Map(),
+      categoryNameOf: () => null,
+      translator,
+      locale: 'en',
+    }).map((each) => each.amount);
+
+  it('says what is left to get of an open row', () => {
+    expect(amounts({ state: 'PARTLY', left: 1, bought: 1, asked: 2 })).toEqual([
+      '1',
+    ]);
+  });
+
+  it.each(['DONE', 'NOT_AVAILABLE'] as const)(
+    'says what was asked of a %s row, and not 0',
+    (state) => {
+      expect(amounts({ state, left: 0, bought: 2, asked: 2 })).toEqual(['2']);
+    }
+  );
 });

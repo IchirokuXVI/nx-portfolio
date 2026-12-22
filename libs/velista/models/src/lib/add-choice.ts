@@ -119,9 +119,10 @@ export interface AddChoiceFacts {
   readonly brandSizeOf: (item: CatalogItem) => string | null;
   /**
    * What tells two lines of one name and no product apart: the name of the category,
-   * or "No category" (velista `0226`). Absent where the screen names none.
+   * or "No category" (velista `0226`). Null for a category that nothing can name yet,
+   * which draws no words. Absent where the screen names none.
    */
-  readonly categoryNameOf?: (categoryId: string | null) => string;
+  readonly categoryNameOf?: (categoryId: string | null) => string | null;
 }
 
 /**

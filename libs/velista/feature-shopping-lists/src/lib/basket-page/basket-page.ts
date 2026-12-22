@@ -25,6 +25,7 @@ import {
   BasketListStore,
   BasketStore,
   BasketViewStore,
+  CategoryStore,
   ChangeLandingStore,
   GatewayError,
   GroupMembers,
@@ -2477,6 +2478,8 @@ export class BasketPage {
 
   private readonly _itemNames = inject(ItemNames);
 
+  private readonly _categories = inject(CategoryStore);
+
   /**
    * The second question, once a list was picked and its answer was that the typed
    * name is on two or more of its lines (velista `0170`, target 6). Null while the
@@ -2519,11 +2522,24 @@ export class BasketPage {
         favoriteOf: () => null,
         locale,
         brandSizeOf: (item) => productBrandSizeText(item, locale, translate),
-        categoryNameOf: (categoryId) =>
-          rowCategoryText(categoryId, this._namesakeFacts()),
+        categoryNameOf: (categoryId) => this._choiceCategory(categoryId),
       }),
     };
   });
+
+  /**
+   * The category of a line of the question, in words. The question also names lines
+   * kept at 0, which the basket does not hold, so the read may not name theirs and
+   * the tree does. Null while neither can: "No category" there would be false, and
+   * the shopper picks a line by it.
+   */
+  private _choiceCategory(categoryId: string | null): string | null {
+    const facts = this._namesakeFacts();
+    return categoryId === null
+      ? rowCategoryText(null, facts)
+      : (this._store.categoryNames().get(categoryId) ??
+          facts.categoryNameOf(categoryId));
+  }
 
   // --- The rows of one name (velista `0226`) ---------------------------------
 
@@ -2826,7 +2842,13 @@ export class BasketPage {
           found?.(null);
           return;
         }
-        if (!rowInView(row, column)) {
+        // The field is pinned over the top of the column, so a row behind it is out
+        // of view, and one scrolled to stops below it (velista `0226`).
+        const covered =
+          column.querySelector('.composer-dock')?.getBoundingClientRect()
+            .height ?? 0;
+        column.style.setProperty('--basket-dock-size', `${covered}px`);
+        if (!rowInView(row, column, covered)) {
           // Instant: the edge is the news, not the trip.
           row.scrollIntoView?.({ block, behavior: 'auto' });
         }
@@ -3392,6 +3414,8 @@ export class BasketPage {
         void this._itemNames.ensure(
           choice.lines.flatMap((line) => line.itemIds)
         );
+        // Names the category of a line the basket does not hold (velista `0226`).
+        void this._categories.ensure();
         const listName = this._listNameOf(listId);
         this._choice.set({
           listId,

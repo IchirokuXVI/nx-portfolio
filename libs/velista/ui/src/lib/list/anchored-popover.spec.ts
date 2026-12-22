@@ -2,7 +2,7 @@ import {
   CdkConnectedOverlay,
   type ConnectedPosition,
 } from '@angular/cdk/overlay';
-import { Component, signal } from '@angular/core';
+import { Component, signal, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { resolve } from 'node:path';
@@ -322,6 +322,23 @@ class Host {
   readonly frame = signal<AnchoredPopoverFrame>('note');
 }
 
+/** A caller from before velista `0226`, which binds neither of its two inputs. */
+@Component({
+  imports: [AnchoredPopover],
+  template: `
+    <lib-anchored-popover
+      [align]="align()"
+      [open]="open()"
+      [origin]="origin"
+      [pointer]="pointer()"
+      [side]="side()"
+    >
+      <p class="said">One sentence.</p>
+    </lib-anchored-popover>
+  `,
+})
+class PlainHost extends Host {}
+
 let row: HTMLDivElement;
 let control: HTMLButtonElement;
 
@@ -337,9 +354,12 @@ async function openHost(inputs: {
   readonly startOffset?: number;
   /** A mark inside the control, for the pointer to aim at. */
   readonly mark?: Rect;
+  /** The component that draws the popover. */
+  readonly host?: Type<Host>;
 }): Promise<ComponentFixture<Host>> {
+  const type = inputs.host ?? Host;
   TestBed.resetTestingModule();
-  await TestBed.configureTestingModule({ imports: [Host] }).compileComponents();
+  await TestBed.configureTestingModule({ imports: [type] }).compileComponents();
 
   row?.remove();
   row = document.createElement('div');
@@ -352,7 +372,7 @@ async function openHost(inputs: {
     inputs.control ?? { left: 28, top: 412, width: 112, height: 40 }
   );
 
-  const fixture = TestBed.createComponent(Host);
+  const fixture = TestBed.createComponent(type);
   const host = fixture.componentInstance;
   host.origin = control;
   host.pointer.set(inputs.pointer ?? false);
@@ -866,10 +886,37 @@ describe('AnchoredPopover pointer (velista 0206)', () => {
       side: 'below',
       startOffset: -12,
       control: { left, top: 412, width: 100, height: 20 },
+      mark: { left: left + 80, top: 414, width: 16, height: 16 },
     });
 
     const box = popBox();
     expect(box.left + box.width).toBeLessThanOrEqual(window.innerWidth - 8);
+  });
+
+  it.each([true, false])(
+    'starts 12 px after its anchor for a caller that says no more, with the pointer %s (velista 0226)',
+    async (withPointer) => {
+      await openHost({ host: PlainHost, pointer: withPointer, side: 'below' });
+
+      const anchor = rects.get(control) as Rect;
+      expect(popBox().left).toBe(anchor.left + 12);
+      if (withPointer) {
+        // The middle of the anchor, because nothing inside it was named.
+        expect(pointerCentreX()).toBeCloseTo(anchor.left + anchor.width / 2, 1);
+      }
+    }
+  );
+
+  it('stays where it starts at the end edge when no mark is aimed at (velista 0226)', async () => {
+    const left = window.innerWidth - 120;
+    await openHost({
+      host: PlainHost,
+      pointer: true,
+      side: 'below',
+      control: { left, top: 412, width: 100, height: 20 },
+    });
+
+    expect(popBox().left).toBe(left + 12);
   });
 
   it('flips below when there is no room above, with the pointer on the top edge', async () => {

@@ -69,6 +69,7 @@ import {
   basketRowName,
   buyerLine,
   crossedOutNoteKey,
+  drawnAmount,
   listsCaption,
   quantityCaption,
   skipCaption,
@@ -505,35 +506,20 @@ export class BasketRow {
     () => this.state() === 'DONE' || this.state() === 'NOT_AVAILABLE'
   );
 
-  /**
-   * How many are still to get, which the amount cell shows on an open row.
-   *
-   * **The entry's, on a row drawn under one** (velista `0077`, section 4.1): a
-   * household that asked for six and got two has four still to get, whatever the
-   * other households on the same row have done.
-   *
-   * Read off whichever of the two the row is about, and never computed: `left` is
-   * what the server says is still wanted, and this side has no way to work it out
-   * from anything else.
-   */
-  protected readonly stillToGet = computed(
-    () => this.entry()?.left ?? this.row().left
-  );
-
   /** What the row counts, which the amount cell draws by (velista `0182`). */
   protected readonly unit = computed(() => this.row().unit);
 
   /**
-   * The amount the cell draws (velista `0190`, decision B): what is still to get,
-   * and what was asked on a row that is bought or that the shop had none of. The
-   * entry's under a list heading, the row's everywhere else.
+   * The amount the cell draws ({@link drawnAmount}), which is read and never
+   * computed here.
+   *
+   * **The entry's, on a row drawn under a list heading** (velista `0077`, section
+   * 4.1): a household that asked for six and got two has four still to get, whatever
+   * the other households on the same row have done. The row's everywhere else.
    */
-  protected readonly shownAmount = computed(() => {
-    const state = this.state();
-    return state === 'DONE' || state === 'NOT_AVAILABLE'
-      ? (this.entry()?.asked ?? this.row().asked)
-      : this.stillToGet();
-  });
+  protected readonly shownAmount = computed(() =>
+    drawnAmount(this.entry() ?? this.row())
+  );
 
   /**
    * The cell's accessible name (velista `0190`, decision D): "Amount of Milk: 2",

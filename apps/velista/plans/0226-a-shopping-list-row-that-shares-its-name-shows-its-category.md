@@ -297,6 +297,8 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
 2. D2: which compact row, A to C? The plan builds C.
 3. D4: amber here, or the violet the design system uses for "check this"?
 4. Should the mark also show for two rows of one name that differ only by unit?
+5. A reader whose category tree cannot be read sees the shopping list with no headings when
+   grouped by category. Should the names on the read draw the headings in that case?
 
 ## What the build decided
 
@@ -306,9 +308,11 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
 - **A patch that takes a line away from a shared name reads the first page too.** Example:
   three rows "Soup", one in a category for dishes, one in a category for ingredients, one with
   none. The ingredient goes to 0 and leaves. One category is left, so the server counts the
-  line with none as a dish, and no line of that row was in the patch. A line that joins was
-  already a read. A line that stays, a buy for example, is drawn at once and a coalesced read
-  follows. The rule is `movesRowCategories` in `basket-row-category.ts`.
+  line with none as a dish, and no line of that row was in the patch. The same holds for a line
+  that leaves a row whose lines store different categories, because a line with none that stays
+  there alone counts as none. A line that joins was already a read. **A line that stays asks for
+  no read**, on either phone: a plus or a buy on a row of a shared name moves no category. The
+  rule is `movesRowCategories` in `basket-row-category.ts`.
 - **A crossed out row is not a namesake and has no mark.** It is a removed row or one bought in
   another basket, and there is nothing left to mix up with it. A bought row of this trip still
   counts (board `OneBought`).
@@ -331,3 +335,14 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
   only be refused. It is one condition in `list-page.ts`, outside the scope above.
 - **The memory basket has two knobs for specs**, `categorize` and `holdTyped`, because no
   basket write sets a category.
+- **A row that is reached stops below the pinned field.** The page measures the field and hands
+  its height to the rows as `--basket-dock-size`, which is their `scroll-margin-block-start`
+  with 4 px more. A row behind the field counts as out of view. The same holds for a row that an
+  add raised, which goes to the centre of what shows under the field. A reader with no field
+  keeps nothing clear.
+- **The question never says "No category" for a line that has one.** It also names lines kept at
+  0, which the shopping list does not hold, so the read may not name their category. The page
+  asks for the category tree when the question opens. Until a name is known the line has no
+  second line.
+- **A namesake shows the amount its own row shows**: what was asked, when it is bought or the
+  shop had none. The row, the popover and the row sheet call one function, `drawnAmount`.

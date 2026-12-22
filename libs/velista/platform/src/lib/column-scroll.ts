@@ -139,13 +139,18 @@ export class ColumnScroll {
 }
 
 /**
- * Whether a row is wholly inside the scrolling column. The field is pinned above the
- * column, outside it, so the column's own box is the whole of what shows. Reads
+ * Whether a row is wholly inside what shows of the scrolling column. `covered` is how
+ * much of the column's top something pinned over it hides, in pixels: a row behind a
+ * pinned field is in the column's box and cannot be read (velista `0226`). Reads
  * geometry, so it says yes where there is none to read (jsdom), and nothing scrolls
  * there.
  */
-export function rowInView(row: HTMLElement, column: HTMLElement): boolean {
+export function rowInView(
+  row: HTMLElement,
+  column: HTMLElement,
+  covered = 0
+): boolean {
   const box = row.getBoundingClientRect();
   const frame = column.getBoundingClientRect();
-  return box.top >= frame.top && box.bottom <= frame.bottom;
+  return box.top >= frame.top + covered && box.bottom <= frame.bottom;
 }

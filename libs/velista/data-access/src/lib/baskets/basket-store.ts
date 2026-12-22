@@ -17,7 +17,6 @@ import {
   basketRowNamesakes,
   foldBasketEntries,
   isOpenBasket,
-  movesRowCategories,
   regroupBasketEntries,
   withHeldChoices,
   type Basket,
@@ -1790,9 +1789,6 @@ export class BasketStore {
         ...new Set([...named, ...result.entries.map((entry) => entry.lineId)]),
       ];
       if (this._applyPatch(lineIds, result.entries.map(basketEntryPatchOf))) {
-        if (this._categoriesMayMove(lineIds)) {
-          this._eventReads.ask();
-        }
         return;
       }
     }
@@ -2074,23 +2070,9 @@ export class BasketStore {
       this._eventReads.ask();
       return;
     }
-    if (this._categoriesMayMove(lineIds)) {
-      // The read brings the marks too.
-      this._eventReads.ask();
-      return;
-    }
     if (marksMoved) {
       this._askMarks();
     }
-  }
-
-  /**
-   * Whether these lines are of a row whose grouping only a read can state (velista
-   * `0226`, target 2): see `movesRowCategories`. The numbers are drawn at once and
-   * the rows are read after them.
-   */
-  private _categoriesMayMove(lineIds: readonly string[]): boolean {
-    return movesRowCategories(this._basket()?.rows ?? [], new Set(lineIds));
   }
 
   /**
