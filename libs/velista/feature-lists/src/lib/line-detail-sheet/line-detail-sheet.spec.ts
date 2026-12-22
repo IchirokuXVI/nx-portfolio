@@ -1119,6 +1119,33 @@ describe('LineDetailSheet', () => {
         ]);
       });
 
+      it('renames beside a line of the name in another category with no flag and no question (the owner, 2026-12-22)', async () => {
+        const { fixture, lines } = await render({
+          lines: [
+            line({ content: 'Sopas', itemIds: [] }),
+            line({
+              id: 'ln-2',
+              content: 'Sopa',
+              itemIds: [],
+              categoryId: 'cat-1',
+              position: 0,
+            }),
+          ],
+        });
+
+        type(fixture, 'Sopa');
+        enter(fixture);
+        await settle(fixture);
+
+        // The server looks for no line to merge with, so the flag has nothing to say.
+        expect(updates(lines.calls)).toEqual([
+          { kind: 'update', lineId: LINE_ID, content: 'Sopa' },
+        ]);
+        expect(fixture.componentInstance.mergeAsk()).toBeNull();
+        expect(fixture.componentInstance.writeError()).toBeNull();
+        expect(lines.linesIn(LIST_ID)).toHaveLength(2);
+      });
+
       it('sends a refused rename once more with the flag, when the store did not hold the other line', async () => {
         const { fixture, lines } = await render();
         lines.answerNextUpdate({ state: 'failed', error: mergeRefusal() });

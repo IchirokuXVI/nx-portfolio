@@ -12,6 +12,7 @@ import {
   LINE_ITEM_SET_MAX,
   LINE_QUANTITY_MAX,
   LINE_QUANTITY_MIN,
+  renameMeets,
   type AbsorbedExtra,
   type AddLineOptions,
   type AlsoOnPlaceVm,
@@ -539,9 +540,7 @@ export class LineMemory implements LineServiceI {
     // With `allowSameName` no line is looked for, so a taken name is saved as a free
     // one and both lines stay (backend `0293`, target 1).
     const other =
-      changes.allowSameName === true
-        ? null
-        : this._collision(line, changes.content);
+      changes.allowSameName === true ? null : this._collision(line, changes);
     if (other !== null) {
       if (changes.confirmMerge !== true) {
         throw new GatewayError({
@@ -663,8 +662,19 @@ export class LineMemory implements LineServiceI {
    *
    * Case and surrounding space only, where the server also folds accents: enough for
    * a development fake to reach the question, and not a second normalization rule.
+   *
+   * Which line of the name it meets is `renameMeets`, asked of the line as this edit
+   * leaves it: the category or the products of the same request decide.
    */
-  private _collision(line: Line, content: string | undefined): Line | null {
+  private _collision(
+    line: Line,
+    changes: {
+      content?: string;
+      itemIds?: readonly string[];
+      categoryId?: string | null;
+    }
+  ): Line | null {
+    const { content } = changes;
     if (content === undefined) {
       return null;
     }
@@ -673,11 +683,18 @@ export class LineMemory implements LineServiceI {
       return null;
     }
 
+    const renamed = {
+      itemIds: changes.itemIds ?? line.itemIds,
+      productGroupId: line.productGroupId,
+      categoryId:
+        changes.categoryId === undefined ? line.categoryId : changes.categoryId,
+    };
     const others = this._lines(line.listId).filter(
       (candidate) =>
         candidate.id !== line.id &&
         candidate.approvalStatus !== 'REJECTED' &&
-        fold(candidate.content) === fold(content)
+        fold(candidate.content) === fold(content) &&
+        renameMeets(renamed, candidate)
     );
     return [...others].sort(compareLineOrder)[0] ?? null;
   }
@@ -698,6 +715,7 @@ export class LineMemory implements LineServiceI {
       named?: false;
       quantity?: number;
       itemIds?: readonly string[];
+      categoryId?: string | null;
     }
   ): LineUpdateResult {
     const renamed: Line = {
@@ -705,6 +723,9 @@ export class LineMemory implements LineServiceI {
       content: changes.content ?? line.content,
       named: namedAfter(line, changes),
       quantity: changes.quantity ?? line.quantity,
+      itemIds: changes.itemIds ?? line.itemIds,
+      categoryId:
+        changes.categoryId === undefined ? line.categoryId : changes.categoryId,
     };
     const [survivor, absorbed] =
       compareLineOrder(renamed, other) < 0
