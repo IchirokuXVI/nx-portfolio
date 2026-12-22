@@ -589,7 +589,7 @@ export class RenameBasketRowDto {
 
   @ApiPropertyOptional({
     description:
-      'Agree to the merge the new name would cause on a list where another line already holds it. A line with no product holds the name only when it stores the same category as the renamed line, and no category counts as the same as no category. A line with a product or a product group holds it by its name alone (backend plan 0297, D7). When a line holds the name, anything but true refuses the rename with `line_merge_required`, and the refusal writes nothing. When none does, the rename asks nothing.',
+      'Agree to the merge the new name would cause on a list where another line already holds it. A line with no product holds the name only when it stores the same category as the renamed line, and no category counts as the same as no category. A line with a product or a product group holds it by its name alone (backend plan 0297, D7). Two of the named lines on one list meet each other by the same rule. When two lines would merge, anything but true refuses the rename with `line_merge_required`, and the refusal writes nothing. When none would, the rename asks nothing.',
   })
   @IsOptional()
   @IsBoolean()
