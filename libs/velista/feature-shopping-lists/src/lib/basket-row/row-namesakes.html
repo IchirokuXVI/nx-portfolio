@@ -15,6 +15,7 @@
       (keydown)="onKey($event)"
       [attr.data-row-namesakes]="id"
       class="namesakes"
+      tabindex="-1"
     >
       <h2 [id]="titleId" class="title">{{ 'basket.category.also' | rokuT }}</h2>
       <ul class="rows" role="list">

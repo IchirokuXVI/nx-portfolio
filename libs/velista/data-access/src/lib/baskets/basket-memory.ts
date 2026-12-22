@@ -1994,9 +1994,13 @@ export class BasketMemory implements BasketServiceI {
           normalizeContent(line.content) === key
       )
     );
-    const same = named.find(
+    // The line of the row's category first, then one with none (backend `0298`).
+    const typed = named.filter(
       (line) => line.itemIds.length === 0 && (line.unit ?? 'UNIT') === row.unit
     );
+    const same =
+      typed.find((line) => (line.categoryId ?? null) === row.categoryId) ??
+      typed.find((line) => (line.categoryId ?? null) === null);
     if (same !== undefined) {
       return same;
     }
@@ -2316,6 +2320,17 @@ export class BasketMemory implements BasketServiceI {
     }
     // At quantity 0, the whole buy is above the ask: `applied` 0.
     this._write(line.id, 'BOUGHT', body.quantity);
+
+    // A line with none beside two categories of its name would be a row of its own,
+    // so the buy stores the category of the row that was bought (backend `0298`).
+    if (row.categoryId !== null && (line.categoryId ?? null) === null) {
+      const drawn = this._rows().find((held) =>
+        held.entries.some((entry) => entry.lineId === line.id)
+      );
+      if (drawn?.categoryId !== row.categoryId) {
+        line.categoryId = row.categoryId;
+      }
+    }
 
     const lineIds = [...row.entries.map((entry) => entry.lineId), line.id];
     this._announce(lineIds, true);

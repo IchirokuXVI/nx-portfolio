@@ -1947,6 +1947,33 @@ describe('BasketMemory: a raise takes the extra into the ask (backend 0276, veli
 });
 
 describe('BasketMemory: the category of a row (velista 0226)', () => {
+  it('keeps a buy for another list in the row that was bought (backend 0298)', async () => {
+    const memory = new BasketMemory();
+    const dish = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+    memory.holdTyped('list-weekly', 'Soup', 'c-ingredient');
+    const none = memory.holdTyped('list-groceries', 'Soup', null);
+
+    await memory.buyForList(BASKET, dish, {
+      targetListId: 'list-groceries',
+      lineId: none,
+      quantity: 1,
+      unit: 'UNIT',
+    });
+
+    const rows = (await memory.getBasket()).rows.filter(
+      (row) => row.content === 'Soup'
+    );
+    expect(
+      rows.map((row) => [
+        row.categoryId,
+        row.entries.map((entry) => entry.lineId),
+      ])
+    ).toEqual([
+      ['c-dish', [dish, none]],
+      ['c-ingredient', [expect.any(String)]],
+    ]);
+  });
+
   describeBasketCategories(() => {
     const memory = new BasketMemory();
     return { memory, read: () => memory.getBasket() };

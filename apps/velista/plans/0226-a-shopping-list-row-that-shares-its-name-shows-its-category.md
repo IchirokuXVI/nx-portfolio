@@ -295,3 +295,37 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
 2. D2: which compact row, A to C? The plan builds C.
 3. D4: amber here, or the violet the design system uses for "check this"?
 4. Should the mark also show for two rows of one name that differ only by unit?
+
+## What the build decided
+
+- **Target 2 needed no change to an event of the backend.** An edit of a category sends
+  `basket.linesChanged` with the ids and no lines, and velista already answers that with a
+  coalesced read of the first page.
+- **A patch that takes a line away from a shared name reads the first page too.** Example:
+  three rows "Soup", one in a category for dishes, one in a category for ingredients, one with
+  none. The ingredient goes to 0 and leaves. One category is left, so the server counts the
+  line with none as a dish, and no line of that row was in the patch. A line that joins was
+  already a read. A line that stays, a buy for example, is drawn at once and a coalesced read
+  follows. The rule is `movesRowCategories` in `basket-row-category.ts`.
+- **A crossed out row is not a namesake and has no mark.** It is a removed row or one bought in
+  another basket, and there is nothing left to mix up with it. A bought row of this trip still
+  counts (board `OneBought`).
+- **Namesakes are read over every row of the basket, not over the filtered ones.** A filter
+  hides a row and does not remove it from the shop trip. When the list filter or the filter of
+  usual products hides the row a person goes to, those two filters are put back first.
+- **`lib-anchored-popover` gained two inputs**: `startOffset`, where the popover starts from its
+  anchor (12 px by default, as before, and 12 px to the left here), and `pointAt`, the element
+  inside the anchor that the pointer aims at. The pointer aims at the icon. A popover with
+  `pointAt` also moves back to stay 8 px from the edge of the screen: in the compact row at
+  360 px it would leave it. The other popovers are not affected.
+- **Going to a row moves the focus to its category button**, so a person with a keyboard or a
+  screen reader arrives too. From the row sheet the page waits until the sheet has gone.
+- **In the default row the mark of target 16 stands 4 px clear of the words on each side.** On
+  the box of the button itself the ring touched the text.
+- **The page sees its own names first.** A category is named by the tree when the page has it
+  and by the names of the read otherwise, so the heading and the row never disagree.
+- **"A new line" also goes from the question of the list page** when the answer says that it is
+  not on offer. That page asks the same question from the same answer, and the button would
+  only be refused. It is one condition in `list-page.ts`, outside the scope above.
+- **The memory basket has two knobs for specs**, `categorize` and `holdTyped`, because no
+  basket write sets a category.
