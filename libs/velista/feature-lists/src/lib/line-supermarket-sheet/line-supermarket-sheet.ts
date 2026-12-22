@@ -12,18 +12,24 @@ import {
   RokuTranslatorPipe,
   RokuTranslatorService,
 } from '@portfolio/localization/rokutranslator-angular';
-import { LineStore, ListStore } from '@portfolio/velista/data-access';
+import {
+  LineStore,
+  listErrorKey,
+  ListStore,
+} from '@portfolio/velista/data-access';
 import {
   catalogName,
   LINE_PRICED_PRODUCTS_MAX,
   lineSupermarketRows,
   priceWordsText,
   soldAsOf,
+  type FailureCopy,
   type ProductOffer,
 } from '@portfolio/velista/models';
 import { formatMoney, SheetNavigation } from '@portfolio/velista/platform';
 import {
   ChainLogo,
+  FailureMessage,
   SheetShell,
   type ChainLogoView,
 } from '@portfolio/velista/ui';
@@ -31,7 +37,6 @@ import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
 import { watchLineName } from '../line-page/line-name';
 import { LineProductPrices } from '../line-page/line-product-prices';
 import { lineUrls } from '../line-page/line-urls';
-import { listErrorKey } from '../list-error-copy';
 
 /** One radio row of the sheet, with every word already chosen. */
 export interface SupermarketChoiceVm {
@@ -66,7 +71,13 @@ export interface SupermarketChoiceVm {
  */
 @Component({
   selector: 'lib-line-supermarket-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, ChainLogo, LineGoneNotice],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    SheetShell,
+    ChainLogo,
+    LineGoneNotice,
+  ],
   templateUrl: './line-supermarket-sheet.html',
   styleUrl: './line-supermarket-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -82,7 +93,7 @@ export class LineSupermarketSheet {
 
   /** The row being written, so it can say so and the others can wait. */
   readonly saving = signal<string | null | undefined>(undefined);
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   readonly gone = watchLineGone({
     listId: this._urls.listId,
@@ -235,7 +246,7 @@ export class LineSupermarketSheet {
     }
 
     this.saving.set(supermarketId);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     const outcome = await this._lines.updateLine(line.id, {
       preferredSupermarketId: supermarketId,
@@ -243,9 +254,7 @@ export class LineSupermarketSheet {
 
     if (outcome.state === 'failed') {
       this.saving.set(undefined);
-      this.errorKey.set(
-        listErrorKey(outcome.error, 'lines.write') ?? 'list.supermarket.failed'
-      );
+      this.failure.set(listErrorKey(outcome.error, 'lines.write'));
       return;
     }
 

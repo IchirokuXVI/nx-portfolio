@@ -7,6 +7,7 @@ import {
   ContactStore,
   fakeZoneStore,
   LIST_SERVICE,
+  NetworkError,
   provideFakeSessionStore,
   provideFakeZoneStore,
   SHOP_FINDER_SERVICE,
@@ -272,7 +273,7 @@ async function render(
     create: async (request: CreateBasketRequest) => {
       created.push(request);
       if (options.createRejects) {
-        throw new Error('refused');
+        throw new NetworkError('c1', 'generated.create');
       }
       return {
         list: {
@@ -559,7 +560,7 @@ describe('GetListSheet', () => {
       await fixture.componentInstance.submit();
       fixture.detectChanges();
 
-      expect(fixture.componentInstance.errorKey()).toBe('getList.error');
+      expect(fixture.componentInstance.failure()?.key).toBe('getList.error');
       expect(fixture.componentInstance.submitting()).toBe(false);
       // Nothing lost: the name and the ticks are still there to try again with.
       expect(fixture.componentInstance.name()).toBe('Tonight');

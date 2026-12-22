@@ -79,15 +79,24 @@
         <!--
           A signed in reader is joined as themselves and never sees the guest
           offer. Only a join that failed for no named reason reaches here, and it
-          says so with the one thing worth doing.
+          says so with the one thing worth doing: again when it can pass later, and
+          the way home when it cannot (plan 0228).
         -->
         <section class="card">
-          <p aria-live="assertive" class="card-title failed" role="alert">
-            {{ 'basket.join.failed' | rokuT }}
-          </p>
-          <button (click)="join()" class="primary" type="button">
-            {{ 'basket.join.retry' | rokuT }}
-          </button>
+          @if (failure(); as copy) {
+            <p aria-live="assertive" class="card-title failed" role="alert">
+              <lib-failure-message [copy]="copy" />
+            </p>
+          }
+          @if (failure()?.kind === 'retry') {
+            <button (click)="join()" class="primary" type="button">
+              {{ 'basket.join.retry' | rokuT }}
+            </button>
+          } @else {
+            <button (click)="goHome()" class="primary" type="button">
+              {{ 'basket.join.home' | rokuT }}
+            </button>
+          }
         </section>
       } @else {
         <section class="offer">
@@ -154,9 +163,9 @@
             {{ 'basket.join.continue' | rokuT }}
           </button>
 
-          @if (state() === 'failed') {
+          @if (state() === 'failed' && failure(); as copy) {
             <p aria-live="assertive" class="failed" role="alert">
-              {{ 'basket.join.failed' | rokuT }}
+              <lib-failure-message [copy]="copy" />
             </p>
           }
 

@@ -1,3 +1,7 @@
+import { basketErrorKey } from '../basket-error-copy';
+import { type FailureCopy } from '@portfolio/velista/models';
+import { withRetryWords } from '@portfolio/velista/models';
+import { FailureMessage } from '@portfolio/velista/ui';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -59,7 +63,7 @@ import { basketPath } from '../basket-paths';
  */
 @Component({
   selector: 'lib-finish-sheet',
-  imports: [RokuTranslatorPipe, SheetShell],
+  imports: [FailureMessage, RokuTranslatorPipe, SheetShell],
   templateUrl: './finish-sheet.html',
   styleUrl: './finish-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -83,10 +87,11 @@ export class FinishSheet {
   private readonly _address = this._basket.address;
 
   private readonly _busy = signal(false);
-  private readonly _failed = signal(false);
+  private readonly _failure = signal<FailureCopy | null>(null);
 
   protected readonly busy = this._busy.asReadonly();
-  protected readonly failed = this._failed.asReadonly();
+  /** Why the trip was not ended, or null. */
+  protected readonly failure = this._failure.asReadonly();
 
   /**
    * How many lines nobody settled, which is the sentence this sheet is for.
@@ -108,16 +113,21 @@ export class FinishSheet {
    */
   protected async finish(): Promise<void> {
     this._busy.set(true);
-    this._failed.set(false);
+    this._failure.set(null);
 
     // The id off the basket itself, which is the same id the URL carries and the
     // one thing that is true on both routes.
     const basketId = this._basket.basket()?.id ?? '';
-    const landed = await this._generated.setStatus(basketId, 'FINISHED');
+    const outcome = await this._generated.setStatus(basketId, 'FINISHED');
 
-    if (!landed) {
+    if (outcome.state === 'failed') {
       this._busy.set(false);
-      this._failed.set(true);
+      this._failure.set(
+        withRetryWords(
+          basketErrorKey(outcome.error, 'basket.status'),
+          'basket.finish.failed'
+        )
+      );
       return;
     }
 

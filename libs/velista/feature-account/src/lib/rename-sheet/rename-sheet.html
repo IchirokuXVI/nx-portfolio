@@ -58,7 +58,7 @@
 
     @if (failure(); as problem) {
       <p class="error" id="account-rename-error" role="alert">
-        {{ problem.key | rokuT: { wait: problem.wait } }}
+        <lib-failure-message [copy]="problem" />
       </p>
     }
 

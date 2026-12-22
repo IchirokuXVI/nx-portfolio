@@ -73,7 +73,7 @@ export function selectGroupState(input: {
     // and the two read alike so that nobody learns which groups exist (velista 0157).
     // The copy table already says so for `zone.read`, so the choice is read from it
     // rather than restated here.
-    return zoneErrorKey(input.zoneError, 'zone.read') ===
+    return zoneErrorKey(input.zoneError, 'zone.read')?.key ===
       'zone.error.notAvailable'
       ? { kind: 'not-available' }
       : { kind: 'error', correlationId };

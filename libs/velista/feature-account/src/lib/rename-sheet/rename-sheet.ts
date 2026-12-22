@@ -18,12 +18,13 @@ import {
   USERNAME_SCOPE_DEFAULT,
   usernameLength,
   usernameProblem,
+  type FailureCopy,
   type UsernameProblem,
   type UsernameScope,
 } from '@portfolio/velista/models';
 import { appPath, SheetNavigation } from '@portfolio/velista/platform';
-import { SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
-import { accountFailure, asClock } from '../account-error-copy';
+import { FailureMessage, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import { accountFailure } from '../account-error-copy';
 import { RenameAnnouncement } from '../rename-announcement';
 
 /**
@@ -80,7 +81,7 @@ const PROBLEM_KEYS: Record<Exclude<UsernameProblem, 'length'>, string> = {
  */
 @Component({
   selector: 'lib-rename-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, SpinnerIcon],
+  imports: [FailureMessage, RokuTranslatorPipe, SheetShell, SpinnerIcon],
   templateUrl: './rename-sheet.html',
   styleUrl: './rename-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -109,8 +110,8 @@ export class RenameSheet {
 
   readonly busy = signal(false);
 
-  /** The failure's copy and the wait it interpolates, or null. */
-  readonly failure = signal<{ key: string; wait: string } | null>(null);
+  /** The failure's words, or null. */
+  readonly failure = signal<FailureCopy | null>(null);
 
   /**
    * Code points of the name as the server stores it (spaces collapsed, trimmed, NFC),
@@ -170,12 +171,7 @@ export class RenameSheet {
     try {
       const outcome = await this._profile.rename(username, this.scope());
       if (outcome.state === 'failed') {
-        const problem = accountFailure(outcome.error, 'account.rename');
-        this.failure.set({
-          key: problem.key,
-          wait:
-            problem.waitSeconds === null ? '' : asClock(problem.waitSeconds),
-        });
+        this.failure.set(accountFailure(outcome.error, 'account.rename').copy);
         return;
       }
 

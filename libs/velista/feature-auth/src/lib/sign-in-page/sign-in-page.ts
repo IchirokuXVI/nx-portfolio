@@ -27,6 +27,7 @@ import {
 import {
   AuthScreen,
   EmailField,
+  FailureTextPipe,
   FormError,
   GoogleOption,
   LegalLinks,
@@ -59,6 +60,7 @@ const GOOGLE_ERROR_ID = 'sign-in-google-error';
     RokuTranslatorPipe,
     AuthScreen,
     EmailField,
+    FailureTextPipe,
     FormError,
     GoogleOption,
     LegalLinks,

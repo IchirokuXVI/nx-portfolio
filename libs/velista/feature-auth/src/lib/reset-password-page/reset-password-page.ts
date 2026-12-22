@@ -31,6 +31,7 @@ import {
 } from '@portfolio/velista/platform';
 import {
   AuthScreen,
+  FailureTextPipe,
   FormError,
   OutcomeScreen,
   PasswordField,
@@ -101,6 +102,7 @@ export type ConfirmKind = 'held' | 'guest';
   imports: [
     RokuTranslatorPipe,
     AuthScreen,
+    FailureTextPipe,
     FormError,
     OutcomeScreen,
     PasswordField,
@@ -356,6 +358,8 @@ export class ResetPasswordPage {
         this.view.set('form');
         this.error.set({
           key: 'auth.error.shortPassword',
+          text: null,
+          kind: 'refused',
           placement: 'password',
         });
         return;

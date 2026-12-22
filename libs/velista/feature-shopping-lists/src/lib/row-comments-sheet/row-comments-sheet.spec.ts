@@ -13,6 +13,7 @@ import {
   LINE_SERVICE,
   LineStore,
   Mutations,
+  NetworkError,
   provideFakeMemberNames,
   provideFakeOperatorSettingsStore,
   provideFakeSessionStore,
@@ -237,7 +238,7 @@ async function render(world: World = {}) {
       const failure = failing.indexOf(lineId);
       if (failure !== -1) {
         failing.splice(failure, 1);
-        throw new Error('offline');
+        throw new NetworkError('c1', 'comments.list');
       }
       return pageFor(world, lineId, options?.cursor);
     },

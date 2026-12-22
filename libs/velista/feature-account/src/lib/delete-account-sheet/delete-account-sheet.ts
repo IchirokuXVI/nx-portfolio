@@ -17,14 +17,15 @@ import {
   TokenStore,
   ZoneStore,
 } from '@portfolio/velista/data-access';
-import { APP_BASE_PATH } from '@portfolio/velista/models';
+import { APP_BASE_PATH, type FailureCopy } from '@portfolio/velista/models';
 import { appPath, SheetNavigation } from '@portfolio/velista/platform';
-import { SheetShell, SpinnerIcon, WarningIcon } from '@portfolio/velista/ui';
 import {
-  accountCorrelationId,
-  accountFailure,
-  asClock,
-} from '../account-error-copy';
+  FailureMessage,
+  SheetShell,
+  SpinnerIcon,
+  WarningIcon,
+} from '@portfolio/velista/ui';
+import { accountCorrelationId, accountFailure } from '../account-error-copy';
 
 /**
  * Leaving, with the typed confirmation in front of it.
@@ -72,7 +73,13 @@ import {
  */
 @Component({
   selector: 'lib-delete-account-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, SpinnerIcon, WarningIcon],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    SheetShell,
+    SpinnerIcon,
+    WarningIcon,
+  ],
   templateUrl: './delete-account-sheet.html',
   styleUrl: './delete-account-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -91,8 +98,8 @@ export class DeleteAccountSheet {
   readonly typed = signal('');
   readonly busy = signal(false);
 
-  /** The failure's copy and its wait, or null. A failed delete stays on this sheet. */
-  readonly failure = signal<{ key: string; wait: string } | null>(null);
+  /** The failure's words, or null. A failed delete stays on this sheet. */
+  readonly failure = signal<FailureCopy | null>(null);
   readonly correlationId = signal<string | null>(null);
 
   /** The name that has to be typed, and the one on screen the whole time. */
@@ -151,13 +158,8 @@ export class DeleteAccountSheet {
     try {
       const outcome = await this._profile.remove();
       if (outcome.state === 'failed') {
-        const problem = accountFailure(outcome.error, 'account.delete');
         this.correlationId.set(accountCorrelationId(outcome.error));
-        this.failure.set({
-          key: problem.key,
-          wait:
-            problem.waitSeconds === null ? '' : asClock(problem.waitSeconds),
-        });
+        this.failure.set(accountFailure(outcome.error, 'account.delete').copy);
         return;
       }
 

@@ -9,7 +9,10 @@ import {
   RokuLocaleStore,
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
-import { ShoppingProfileStore } from '@portfolio/velista/data-access';
+import {
+  profileErrorKey,
+  ShoppingProfileStore,
+} from '@portfolio/velista/data-access';
 import { APP_BASE_PATH } from '@portfolio/velista/models';
 import {
   appPath,
@@ -17,7 +20,7 @@ import {
   SheetNavigation,
   type GeolocationReaderI,
 } from '@portfolio/velista/platform';
-import { SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import { FailureMessage, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
 
 /**
  * What the sheet is showing.
@@ -77,7 +80,7 @@ type SheetState =
  */
 @Component({
   selector: 'lib-location-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, SpinnerIcon],
+  imports: [FailureMessage, RokuTranslatorPipe, SheetShell, SpinnerIcon],
   templateUrl: './location-sheet.html',
   styleUrl: './location-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -90,6 +93,14 @@ export class LocationSheet {
   private readonly _basePath = inject(APP_BASE_PATH);
 
   protected readonly state = signal<SheetState>('explaining');
+
+  /** What the last lookup or write failed with. Read only while `state` is `failed`. */
+  private readonly _failed = signal<unknown>(null);
+
+  /** The words above the button in the `failed` state (plan 0228). */
+  protected readonly failure = computed(() =>
+    profileErrorKey(this._failed(), 'profiles.location.failed')
+  );
 
   /** The code the lookup answered, held only until it is confirmed or dropped. */
   protected readonly resolved = signal<string | null>(null);
@@ -158,9 +169,10 @@ export class LocationSheet {
 
       this.resolved.set(answer.postalCode);
       this.state.set('resolved');
-    } catch {
+    } catch (error) {
       // We could not ask. Distinct from `unplaceable` on purpose: this one is worth
       // trying again, and that one is not.
+      this._failed.set(error);
       this.state.set('failed');
     }
   }
@@ -193,6 +205,7 @@ export class LocationSheet {
     if (outcome === 'failed') {
       // Back to the answer rather than out of the sheet: the code is still right, and
       // the page's own failed treatment has nothing to draw for a write made from here.
+      this._failed.set(this._store.saveError(profile.id, 'postalCodes'));
       this.state.set('failed');
       return;
     }

@@ -4,9 +4,12 @@ import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { RokuTranslatorTestingModule } from '@portfolio/localization/rokutranslator-angular';
 import {
+  GatewayError,
   MappingSettingsStore,
   MEMORY_OTHER_WALK_ID,
   MEMORY_SHOWN_WALK_ID,
+  NetworkError,
+  SHOP_WALK_SERVICE,
 } from '@portfolio/velista/data-access';
 import type { ShopWalkHistoryRow } from '@portfolio/velista/models';
 import { ShopMapView } from '../shop-map-view/shop-map-view';
@@ -584,6 +587,31 @@ describe('DeleteWalkSheet', () => {
     expect(sheets.dismiss).toHaveBeenCalledWith(
       `${BASE}/${MEMORY_SHOWN_WALK_ID}`
     );
+  });
+
+  // Plan 0228: these screens have no mapper, so a refusal is the server's sentence.
+  it.each([
+    [
+      new GatewayError({
+        code: 'conflict',
+        status: 409,
+        correlationId: 'c1',
+        serverMessage: 'Alguien está grabando este recorrido.',
+      }),
+      'Alguien está grabando este recorrido.',
+    ],
+    [new NetworkError('c1', 'shopWalks.remove'), 'shopWalks.delete.failed'],
+  ])('stays open and says why it did not delete: %s', async (error, words) => {
+    const { fixture, sheets } = await render(DeleteWalkSheet);
+    jest
+      .spyOn(TestBed.inject(SHOP_WALK_SERVICE), 'remove')
+      .mockRejectedValue(error);
+
+    await (fixture.componentInstance as DeleteWalkSheet).confirm();
+    fixture.detectChanges();
+
+    expect(all(fixture, '.error')).toEqual([words]);
+    expect(sheets.leaveTo).not.toHaveBeenCalled();
   });
 
   it('deletes the walk and leaves for the list', async () => {

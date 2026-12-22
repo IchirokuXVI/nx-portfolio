@@ -45,7 +45,9 @@
     (createZone)="createZone()"
     (signInWithEmail)="signInWithEmail()"
     [connectingMessage]="'startup.actions.connecting' | rokuT"
-    [failureMessage]="googleError() === null ? '' : (googleError()! | rokuT)"
+    [failureMessage]="
+      googleError() === null ? '' : (googleError()! | failureText)
+    "
     [googleBusy]="googleStarting() || signingInSilently()"
     [googleOffered]="googleOffered()"
     [held]="actionsHeld() || signingInSilently()"

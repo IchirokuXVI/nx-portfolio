@@ -10,8 +10,8 @@ import {
   RokuLocaleStore,
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
-import { LineStore } from '@portfolio/velista/data-access';
-import { APP_BASE_PATH } from '@portfolio/velista/models';
+import { LineStore, listErrorKey } from '@portfolio/velista/data-access';
+import { APP_BASE_PATH, type FailureCopy } from '@portfolio/velista/models';
 import {
   appPath,
   lineIdOf,
@@ -22,7 +22,6 @@ import {
 import { ConfirmSheet, SheetShell } from '@portfolio/velista/ui';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
 import { watchLineName } from '../line-page/line-name';
-import { listErrorKey } from '../list-error-copy';
 
 /**
  * Take one line off the list, for everybody.
@@ -58,7 +57,7 @@ import { listErrorKey } from '../list-error-copy';
         [busy]="submitting()"
         [confirmLabel]="'list.confirm.deleteLine.action' | rokuT"
         [destructive]="true"
-        [errorKey]="errorKey()"
+        [failure]="failure()"
         [title]="'list.confirm.deleteLine.title' | rokuT: { name: lineName() }"
         titleId="delete-line-title"
       />
@@ -78,7 +77,7 @@ export class DeleteLineSheet {
   readonly lineId = lineIdOf(this._route);
 
   readonly submitting = signal(false);
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   /**
    * The line going away under the confirmation (velista plan 0083).
@@ -106,13 +105,13 @@ export class DeleteLineSheet {
     }
 
     this.submitting.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     const outcome = await this._lines.deleteLine(this.lineId());
 
     if (outcome.state === 'failed') {
       this.submitting.set(false);
-      this.errorKey.set(listErrorKey(outcome.error, 'lines.write'));
+      this.failure.set(listErrorKey(outcome.error, 'lines.write'));
       return;
     }
 

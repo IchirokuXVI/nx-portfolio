@@ -13,6 +13,7 @@ import {
   fakeListStore,
   fakeMemberNames,
   GatewayError,
+  NetworkError,
   provideFakeItemNames,
   provideFakeLineStore,
   provideFakeListStore,
@@ -336,6 +337,16 @@ function mergeRefusal(): GatewayError {
 const textOf = (fixture: ComponentFixture<LineDetailSheet>): string =>
   fixture.nativeElement.textContent ?? '';
 
+/** A 409 with the sentence the server wrote, which this app has no words for. */
+function refusedWrite(): GatewayError {
+  return new GatewayError({
+    code: 'conflict',
+    status: 409,
+    correlationId: 'c',
+    serverMessage: 'Esta línea ya no admite cambios.',
+  });
+}
+
 describe('LineDetailSheet', () => {
   it('asks the service for the line products, once, as a set', async () => {
     // One request for the set rather than one per product, which is the acceptance
@@ -568,7 +579,7 @@ describe('LineDetailSheet', () => {
         await settle(fixture);
 
         expect(fixture.componentInstance.amount()).toBe(2);
-        expect(fixture.componentInstance.writeError()).toEqual({
+        expect(fixture.componentInstance.writeError()).toMatchObject({
           kind: 'amount',
           to: 3,
         });
@@ -585,6 +596,47 @@ describe('LineDetailSheet', () => {
         ]);
         expect(fixture.componentInstance.amount()).toBe(3);
         expect(fixture.nativeElement.querySelector('.write-error')).toBeNull();
+      });
+
+      it('says why a refused amount was refused, puts it back, and offers no second try (plan 0228)', async () => {
+        const { fixture, lines } = await render();
+        lines.setWriteError(refusedWrite());
+        lines.failNextQuantity();
+
+        moveReel(fixture, 3);
+        writeRun(fixture);
+        await settle(fixture);
+
+        expect(fixture.componentInstance.amount()).toBe(2);
+        const alert = fixture.nativeElement.querySelector('.write-error');
+        expect(alert?.textContent).toContain(
+          'Esta línea ya no admite cambios.'
+        );
+        expect(alert?.textContent).not.toContain('list.detail.amountNotSaved');
+        expect(button(fixture, 'list.detail.retry')).toBeUndefined();
+        expect(quantities(lines.calls)).toHaveLength(1);
+      });
+
+      it('offers a second try for an amount the server could not take now (plan 0228)', async () => {
+        const { fixture, lines } = await render();
+        lines.setWriteError(
+          new GatewayError({
+            code: 'internal',
+            status: 503,
+            correlationId: 'c',
+            serverMessage: 'Something went wrong.',
+          })
+        );
+        lines.failNextQuantity();
+
+        moveReel(fixture, 3);
+        writeRun(fixture);
+        await settle(fixture);
+
+        const alert = fixture.nativeElement.querySelector('.write-error');
+        expect(alert?.textContent).toContain('list.detail.amountNotSaved');
+        expect(alert?.textContent).not.toContain('Something went wrong.');
+        expect(button(fixture, 'list.detail.retry')).toBeDefined();
       });
 
       it('2. writes a name and an amount changed together one after the other', async () => {
@@ -789,7 +841,11 @@ describe('LineDetailSheet', () => {
         const { fixture, lines } = await render();
         lines.answerNextUpdate({
           state: 'failed',
-          error: new Error('offline'),
+          error: new GatewayError({
+            code: 'internal',
+            status: 503,
+            correlationId: 'c',
+          }),
         });
 
         type(fixture, 'Oat milk');
@@ -807,6 +863,23 @@ describe('LineDetailSheet', () => {
         expect(updates(lines.calls)).toHaveLength(2);
         expect(lines.linesIn(LIST_ID)[0]?.content).toBe('Oat milk');
         expect(fixture.nativeElement.querySelector('.write-error')).toBeNull();
+      });
+
+      it('says why a refused name was refused, puts it back, and offers no second try (plan 0228)', async () => {
+        const { fixture, lines } = await render();
+        lines.answerNextUpdate({ state: 'failed', error: refusedWrite() });
+
+        type(fixture, 'Oat milk');
+        enter(fixture);
+        await settle(fixture);
+
+        expect(nameField(fixture)?.value).toBe('Milk');
+        const alert = fixture.nativeElement.querySelector('.write-error');
+        expect(alert?.textContent).toContain(
+          'Esta línea ya no admite cambios.'
+        );
+        expect(button(fixture, 'list.detail.retry')).toBeUndefined();
+        expect(updates(lines.calls)).toHaveLength(1);
       });
     });
 
@@ -1215,8 +1288,8 @@ describe('LineDetailSheet', () => {
           'list.error.mergeTooManyProducts',
         ],
         ['line_unit_differs', undefined, 'list.error.unitDiffers'],
-        // An older gateway answers 404 to the route: the ordinary failure.
-        ['not_found', undefined, 'list.error.failed'],
+        // An older gateway answers 404 to the route: it was not accepted.
+        ['not_found', undefined, 'list.error.refused'],
       ])(
         'says why a merge was refused (%s), in the question',
         async (code, details, key) => {
@@ -1237,13 +1310,13 @@ describe('LineDetailSheet', () => {
           button(fixture, 'list.merge.confirm')?.click();
           await settle(fixture);
 
-          expect(fixture.componentInstance.mergeErrorKey()).toBe(key);
+          expect(fixture.componentInstance.mergeFailure()?.key).toBe(key);
           expect(
             fixture.nativeElement.querySelector('[role="alert"]')?.textContent
           ).toContain(key);
           expect(fixture.componentInstance.mergeAsk()).not.toBeNull();
           expect(sheets.leaveTo).not.toHaveBeenCalled();
-          expect(fixture.componentInstance.mergeErrorArgs()).toEqual(
+          expect(fixture.componentInstance.mergeFailure()?.args).toEqual(
             code === 'line_merge_too_many_products' ? { max: 100 } : undefined
           );
         }
@@ -2071,7 +2144,14 @@ describe('LineDetailSheet: what is pending is written when the sheet closes (vel
     await settle(fixture);
 
     expect(written.mock.calls).toEqual([
-      [LINE_ID, { state: 'failed', line: line({ quantity: 0 }) }],
+      [
+        LINE_ID,
+        {
+          state: 'failed',
+          line: line({ quantity: 0 }),
+          error: expect.any(NetworkError),
+        },
+      ],
     ]);
   });
 

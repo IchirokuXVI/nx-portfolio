@@ -1,3 +1,7 @@
+import { basketErrorKey } from '../basket-error-copy';
+import { type FailureCopy } from '@portfolio/velista/models';
+import { withRetryWords } from '@portfolio/velista/models';
+import { FailureMessage } from '@portfolio/velista/ui';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -71,7 +75,7 @@ import { basketPath } from '../basket-paths';
  */
 @Component({
   selector: 'lib-people-sheet',
-  imports: [RokuTranslatorPipe, SheetShell],
+  imports: [FailureMessage, RokuTranslatorPipe, SheetShell],
   templateUrl: './people-sheet.html',
   styleUrl: './people-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -105,7 +109,7 @@ export class PeopleSheet {
   protected readonly askingLeave = this._askingLeave.asReadonly();
 
   /** The key of the failure under the leave question, or null. */
-  protected readonly leaveError = signal<string | null>(null);
+  protected readonly leaveFailure = signal<FailureCopy | null>(null);
 
   private readonly _question =
     viewChild<ElementRef<HTMLElement>>('leaveQuestion');
@@ -258,7 +262,7 @@ export class PeopleSheet {
   });
 
   /** The key of a failed keep, under the button, or null. */
-  protected readonly keepError = signal<string | null>(null);
+  protected readonly keepFailure = signal<FailureCopy | null>(null);
 
   /**
    * Which leave question the reader is asked (velista `0094`, section 6).
@@ -289,13 +293,18 @@ export class PeopleSheet {
     }
 
     this._busy.set(true);
-    this.keepError.set(null);
+    this.keepFailure.set(null);
     const kept = await this._store.addParticipant(userId);
     this._busy.set(false);
-    if (!kept) {
+    if (kept.state === 'failed') {
       // The pane stays where it is, with the sentence under the button that was
       // pressed: the person is still on the basket and still visiting.
-      this.keepError.set('basket.people.keepFailed');
+      this.keepFailure.set(
+        withRetryWords(
+          basketErrorKey(kept.error, 'basket.people'),
+          'basket.people.keepFailed'
+        )
+      );
     }
   }
 
@@ -354,7 +363,7 @@ export class PeopleSheet {
 
   /** Ask before leaving, and put focus on the question (section 9). */
   protected askLeave(): void {
-    this.leaveError.set(null);
+    this.leaveFailure.set(null);
     this._askingLeave.set(true);
     afterNextRender(() => this._question()?.nativeElement.focus(), {
       injector: this._injector,
@@ -362,7 +371,7 @@ export class PeopleSheet {
   }
 
   protected stay(): void {
-    this.leaveError.set(null);
+    this.leaveFailure.set(null);
     this._askingLeave.set(false);
   }
 
@@ -375,11 +384,16 @@ export class PeopleSheet {
    */
   protected async leave(): Promise<void> {
     this._busy.set(true);
-    this.leaveError.set(null);
+    this.leaveFailure.set(null);
     const left = await this._store.leaveBasket();
-    if (!left) {
+    if (left.state === 'failed') {
       this._busy.set(false);
-      this.leaveError.set('basket.people.leaveFailed');
+      this.leaveFailure.set(
+        withRetryWords(
+          basketErrorKey(left.error, 'basket.leave'),
+          'basket.people.leaveFailed'
+        )
+      );
       return;
     }
     await this._sheet.leaveTo(

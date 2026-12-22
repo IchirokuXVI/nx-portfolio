@@ -70,7 +70,7 @@
       <input
         (input)="onInput($event)"
         [attr.aria-describedby]="
-          errorKey() ? 'rename-line-note rename-line-error' : 'rename-line-note'
+          failure() ? 'rename-line-note rename-line-error' : 'rename-line-note'
         "
         [attr.maxlength]="maxLength"
         [attr.placeholder]="productName()"
@@ -86,9 +86,9 @@
         {{ 'list.rename.note' | rokuT }}
       </p>
 
-      @if (errorKey(); as key) {
+      @if (failure(); as copy) {
         <p class="error" id="rename-line-error" role="alert">
-          {{ key | rokuT: errorArgs() }}
+          <lib-failure-message [copy]="copy" />
         </p>
       }
 

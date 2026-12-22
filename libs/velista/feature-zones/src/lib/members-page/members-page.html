@@ -37,8 +37,8 @@
   } @else if (current.kind === 'loading') {
     <lib-row-skeleton [count]="4" labelKey="zone.members.loading" />
   } @else {
-    @if (errorKey(); as key) {
-      <p class="error" role="alert">{{ key | rokuT }}</p>
+    @if (failure(); as copy) {
+      <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
     }
 
     <!--

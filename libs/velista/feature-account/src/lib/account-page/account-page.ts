@@ -26,6 +26,7 @@ import {
   APP_BRAND,
   APP_STANDALONE_ORIGIN,
   type AccountVm,
+  type FailureCopy,
 } from '@portfolio/velista/models';
 import {
   appPath,
@@ -38,6 +39,7 @@ import {
 import {
   AccountRow,
   AppVersion,
+  FailureMessage,
   LegalLinks,
   localeName,
   PageHeader,
@@ -97,6 +99,7 @@ import { RenameAnnouncement } from '../rename-announcement';
     RouterOutlet,
     AccountRow,
     AppVersion,
+    FailureMessage,
     LegalLinks,
     PageHeader,
     SectionHeading,
@@ -146,8 +149,8 @@ export class AccountPage {
     { state: 'failed' }
   > | null>(null);
 
-  /** A failure's copy, and the number it interpolates. Null when nothing failed. */
-  readonly failure = signal<{ key: string; wait: string } | null>(null);
+  /** A failure's words. Null when nothing failed. */
+  readonly failure = signal<FailureCopy | null>(null);
 
   /** The support reference beside a generic failure, when there is one. */
   readonly correlationId = signal<string | null>(null);
@@ -424,10 +427,7 @@ export class AccountPage {
   ): void {
     const failure = accountFailure(error, operation);
     this.correlationId.set(accountCorrelationId(error));
-    this.failure.set({
-      key: failure.key,
-      wait: failure.waitSeconds === null ? '' : asClock(failure.waitSeconds),
-    });
+    this.failure.set(failure.copy);
 
     if (failure.endSession) {
       this._tokens.clear();

@@ -15,6 +15,7 @@ import {
 import {
   COMMENT_SERVICE,
   LineStore,
+  listErrorKey,
   ListStore,
   MemberNames,
   OperatorSettingsStore,
@@ -29,6 +30,7 @@ import {
   VOICE_COMMENT_WARN_SECONDS,
   type Comment,
   type CommentRowVm,
+  type FailureCopy,
   type RecordedAudio,
 } from '@portfolio/velista/models';
 import {
@@ -43,10 +45,14 @@ import {
   zoneIdOf,
   type RecordingLimits,
 } from '@portfolio/velista/platform';
-import { CommentComposer, CommentRow, SheetShell } from '@portfolio/velista/ui';
+import {
+  CommentComposer,
+  CommentRow,
+  FailureMessage,
+  SheetShell,
+} from '@portfolio/velista/ui';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
 import { watchLineName } from '../line-page/line-name';
-import { listErrorKey } from '../list-error-copy';
 import { selectAbilities } from '../select-list-state';
 
 /**
@@ -126,6 +132,7 @@ const PENDING_ROW: CommentRowVm = {
 @Component({
   selector: 'lib-comments-sheet',
   imports: [
+    FailureMessage,
     RokuTranslatorPipe,
     CommentComposer,
     CommentRow,
@@ -201,7 +208,7 @@ export class CommentsSheet {
 
   readonly loading = signal(true);
   readonly sending = signal(false);
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   /**
    * Whether a voice comment is on its way up (plan 0039, section 5).
@@ -335,7 +342,7 @@ export class CommentsSheet {
     onEdge(this._connection.recoveries, () => {
       void this._reread().then((read) => {
         if (read) {
-          this.errorKey.set(null);
+          this.failure.set(null);
         }
       });
     });
@@ -390,7 +397,7 @@ export class CommentsSheet {
   async sendVoice(recording: RecordedAudio): Promise<void> {
     this.sending.set(true);
     this._sendingVoice.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     try {
       const comment = await this._comments.addVoiceComment(
@@ -405,12 +412,10 @@ export class CommentsSheet {
       this._lines.addComment(comment);
       this._composer()?.clear();
     } catch (error) {
-      const key = listErrorKey(error, 'comments');
-      this.errorKey.set(key);
-      // `listErrorKey` answers null for the one failure that is meant to be
-      // silent, and the composer still has to be told the send failed so it holds
-      // on to the recording. The generic line stands in for that case.
-      this._composer()?.reportError(key ?? 'list.error.failed');
+      const copy = listErrorKey(error, 'comments');
+      this.failure.set(copy);
+      // The composer is told too, so it holds on to the recording.
+      this._composer()?.reportError(copy);
     } finally {
       this._sendingVoice.set(false);
       this.sending.set(false);
@@ -419,7 +424,7 @@ export class CommentsSheet {
 
   async send(body: string): Promise<void> {
     this.sending.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     try {
       const comment = await this._comments.addComment(this.lineId(), body);
@@ -431,7 +436,7 @@ export class CommentsSheet {
       // nothing racing it.
       this._lines.addComment(comment);
     } catch (error) {
-      this.errorKey.set(listErrorKey(error, 'comments'));
+      this.failure.set(listErrorKey(error, 'comments'));
     } finally {
       this.sending.set(false);
     }
@@ -466,7 +471,7 @@ export class CommentsSheet {
       // list disagrees with.
       await this._read();
     } catch (error) {
-      this.errorKey.set(listErrorKey(error, 'comments'));
+      this.failure.set(listErrorKey(error, 'comments.read'));
     } finally {
       this.loading.set(false);
     }

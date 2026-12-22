@@ -546,7 +546,7 @@ describe('MembersPage', () => {
       await fixture.componentInstance.approve('m-ines');
       fixture.detectChanges();
 
-      expect(fixture.componentInstance.errorKey()).toBeNull();
+      expect(fixture.componentInstance.failure()).toBeNull();
       expect(text(fixture)).not.toContain('zone.error');
     });
 
@@ -557,7 +557,7 @@ describe('MembersPage', () => {
 
       await fixture.componentInstance.approve('m-ines');
 
-      expect(fixture.componentInstance.errorKey()).toBe(
+      expect(fixture.componentInstance.failure()?.key).toBe(
         'zone.error.roleChanged'
       );
     });

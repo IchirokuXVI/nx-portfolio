@@ -17,6 +17,7 @@ import {
 import {
   BasketListStore,
   ContactStore,
+  failureCopy,
   LIST_SERVICE,
   SHOPPING_PROFILE_SERVICE,
   ShoppingProfileStore,
@@ -33,6 +34,7 @@ import {
   groupContacts,
   inLocale,
   type BasketSource,
+  type FailureCopy,
   type ProfileGenerationScope,
   type Shop,
 } from '@portfolio/velista/models';
@@ -42,6 +44,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
+  FailureMessage,
   OutsideAreas,
   PeoplePicker,
   PinIcon,
@@ -150,6 +153,7 @@ const MAX_LIST_PAGES = 100;
     ChevronDownIcon,
     ChevronRightIcon,
     CloseIcon,
+    FailureMessage,
     GetListShopPane,
     OutsideAreas,
     PeoplePicker,
@@ -310,7 +314,7 @@ export class GetListSheet {
   readonly submitting = signal(false);
 
   /** The key of the message under the submit, or null. Copy, never a server string. */
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   /** Which groups are expanded. Ids, so a reload of the zones does not collapse them. */
   readonly expanded = signal<ReadonlySet<string>>(new Set());
@@ -673,7 +677,7 @@ export class GetListSheet {
     }
 
     this.submitting.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     try {
       const typed = this.name().trim();
@@ -708,12 +712,17 @@ export class GetListSheet {
       await this._sheet.leaveTo(
         appPath(this._locale(), this._basePath, 'shopping-lists', run.list.id)
       );
-    } catch {
+    } catch (error) {
       // The sheet stays open with everything still ticked, which is the whole of
       // section 3.4's failed state: nothing is lost, and the same key retries the same
       // run rather than composing a second one.
       this.submitting.set(false);
-      this.errorKey.set('getList.error');
+      this.failure.set(
+        failureCopy(error, null, {
+          retry: 'getList.error',
+          refused: 'basket.error.refused',
+        })
+      );
     }
   }
 

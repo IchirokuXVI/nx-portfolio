@@ -144,8 +144,8 @@
     </section>
   }
 
-  @if (saveFailed()) {
-    <p class="error" role="alert">{{ 'profiles.error.save' | rokuT }}</p>
+  @if (saveFailure(); as copy) {
+    <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
   }
 
   <div class="foot">

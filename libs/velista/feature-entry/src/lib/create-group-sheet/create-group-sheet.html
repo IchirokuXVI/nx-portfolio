@@ -24,7 +24,7 @@
     -->
     <input
       (input)="onNameInput($event)"
-      [attr.aria-describedby]="errorKey() === null ? null : 'create-zone-error'"
+      [attr.aria-describedby]="failure() === null ? null : 'create-zone-error'"
       [attr.maxlength]="maxLength"
       [placeholder]="'entry.createZone.placeholder' | rokuT"
       [readOnly]="submitting()"
@@ -37,13 +37,13 @@
 
     <p class="counter">{{ name().length }} / {{ maxLength }}</p>
 
-    @if (errorKey(); as key) {
+    @if (failure(); as copy) {
       <p class="error" id="create-zone-error" role="alert">
         <lib-alert-icon aria-hidden="true" class="glyph" />
         <!-- A refusal about the terms links them (velista 0173); any other sentence
              has no brackets and is drawn as text. -->
         <span>
-          <lib-linked-text [href]="termsUrl()" [text]="key | rokuT" />
+          <lib-linked-text [href]="termsUrl()" [text]="copy | failureText" />
         </span>
       </p>
     }
