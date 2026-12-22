@@ -3045,7 +3045,7 @@ describe('a category edited between the read and the lock (plan 0298)', () => {
     'creates a line rather than meet a %s one that stores another category by then',
     async (_, quantity) => {
       const w = build({
-        holds: [soup({ quantity })],
+        holds: [soup({ quantity, categoryId: DISH })],
         recategorized: { [WHOLE_LINE]: INGREDIENT },
       });
 
@@ -3062,7 +3062,7 @@ describe('a category edited between the read and the lock (plan 0298)', () => {
 
   it('answers 404 for a chosen line that stores another category by then', async () => {
     const w = build({
-      holds: [soup()],
+      holds: [soup({ categoryId: DISH })],
       recategorized: { [WHOLE_LINE]: INGREDIENT },
     });
 
@@ -3074,7 +3074,10 @@ describe('a category edited between the read and the lock (plan 0298)', () => {
 
   it('leaves such a line out of an answer over several', async () => {
     const w = build({
-      holds: [soup(), soup({ id: OAT_LINE })],
+      holds: [
+        soup({ categoryId: DISH }),
+        soup({ id: OAT_LINE, categoryId: DISH }),
+      ],
       recategorized: { [WHOLE_LINE]: INGREDIENT },
     });
 
@@ -3099,9 +3102,21 @@ describe('a category edited between the read and the lock (plan 0298)', () => {
     });
   });
 
+  it('creates a line for a new line chosen, when the plain one stores a category by then', async () => {
+    const w = build({
+      holds: [soup()],
+      recategorized: { [WHOLE_LINE]: INGREDIENT },
+    });
+
+    expect(await add(w, 'sopa', { newLine: true })).toMatchObject({
+      outcome: 'CREATED',
+      line: { categoryId: null },
+    });
+  });
+
   it('refuses a buy for the list rather than land it on that line', async () => {
     const w = build({
-      holds: [soup({ quantity: 0 })],
+      holds: [soup({ quantity: 0, categoryId: DISH })],
       recategorized: { [WHOLE_LINE]: INGREDIENT },
     });
     const prepared = await w.service.prepareTextLineAtZero({

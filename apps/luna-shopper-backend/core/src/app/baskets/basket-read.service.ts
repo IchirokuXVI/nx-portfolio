@@ -233,8 +233,7 @@ export class BasketReadService {
    * the row its product is still on (plan 0138, section 7; plan 0201).
    *
    * One query for their product sets. Their purchases are not read: a line
-   * that left counts as its favourite or its first product. Its category is its
-   * own, and it changes no covered line's (plan 0298).
+   * that left counts as its favourite or its first product.
    */
   async keyDeparted(
     keys: BasketLineKeys,
@@ -247,7 +246,7 @@ export class BasketReadService {
       COVERED_LINE_ITEMS_SQL,
       [departed.map((line) => line.id)]
     );
-    keys.addDeparted(toEntries(departed, items, []));
+    keys.add(toEntries(departed, items, []));
   }
 
   /**
@@ -677,7 +676,7 @@ export class BasketReadService {
     // line that left is keyed with no purchases.
     const keys = new BasketLineKeys(picks)
       .add(entries)
-      .addDeparted(toEntries(departed, items, []));
+      .add(toEntries(departed, items, []));
     const marks = foldBasketMarks(changes, lines, keys.keyOf);
     const groups = groupEntries(entries, picks);
 

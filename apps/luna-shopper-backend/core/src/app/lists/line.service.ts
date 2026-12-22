@@ -292,7 +292,7 @@ export interface TextLineAtZeroRequest {
   /** The row's name, as its anchor line holds it. Never a client's text. */
   content: string;
   unit: LineUnit;
-  /** The category the row counts as (plan 0298), or null. */
+  /** The category the row's anchor stores (plan 0298), or null. */
   categoryId: string | null;
   /** The basket the buy is made through, for the change row. */
   via: LineWriteVia;
@@ -452,12 +452,7 @@ function inUnit(identity: string, unit: LineUnit): string {
 type AddOutcome =
   | { kind: 'CREATED'; line: ListLine }
   | { kind: 'RAISED'; written: WrittenLine; extra?: AbsorbedExtra }
-  | {
-      kind: 'ALREADY_ON_LIST';
-      views: LineView[];
-      /** The line whose empty category the add filled (plan 0298), if any. */
-      categorized?: WrittenLine;
-    };
+  | { kind: 'ALREADY_ON_LIST'; views: LineView[] };
 
 /**
  * A line one item of {@link LineService.addMany} met and left as it was: the
@@ -498,32 +493,19 @@ function holdsProduct(
 }
 
 /**
- * Whether a free text add that states this category sets it on a line it meets
- * (plan 0298): the line has no product and no category of its own.
- */
-function fillsCategory(
-  line: ListLine,
-  categoryId: string | null | undefined
-): boolean {
-  return Boolean(categoryId) && !line.categoryId && !holdsProduct(line);
-}
-
-/**
- * Whether a line stores a category other than the one stated (plan 0298).
+ * Whether a line stores this category, or none when it is null (plan 0298).
+ * Two lines of one name with no product are one thing only when they do, so
+ * none is never read as "the same as the other one" (the owner, 2026-12-22).
  *
  * Asked again of a line once it is locked. An edit of a category takes the
  * lock of the line and not of the list, so a line that matched can be another
- * thing of its name by then, and is no match.
+ * thing of its name by then.
  */
-function storesAnotherCategory(
+function storesCategory(
   line: { categoryId?: string | null },
   categoryId: string | null | undefined
 ): boolean {
-  return (
-    Boolean(categoryId) &&
-    Boolean(line.categoryId) &&
-    line.categoryId !== categoryId
-  );
+  return (line.categoryId ?? null) === (categoryId ?? null);
 }
 
 /** What a line counts, `UNIT` for a row of before plan 0246. */
@@ -1309,17 +1291,18 @@ export class LineService {
    *
    * A free text add, with no product and no group, meets the free text line of
    * the name and the lines that hold a product or a group under the typed name
-   * ({@link matchesOfName}). A `newLine` answer leaves out the second
-   * kind, and never the first.
+   * ({@link matchesOfName}). A `newLine` answer leaves out the second kind and
+   * the lines that store a category, and never a line with neither.
    *
    * ## A typed name with a category meets by both (plan 0298)
    *
    * Every line of the name with no product is met, not the first alone: two of
    * them can be two things, "Sopa" the dish and "Sopa" the ingredient. An add
-   * that states a category meets the one of that category, else one with no
-   * category, which takes the category of the add, else none, and then it
-   * creates a line beside the others of the name. An add that states none
-   * meets them all, and the rule below decides.
+   * that states a category meets the one that stores it, else none, and then
+   * it creates a line beside the others of the name. A line that stores no
+   * category is one of those others: an add never writes a category on a line
+   * it meets. An add that states none meets them all, and the rule below
+   * decides.
    *
    * ## Two or more matches are never guessed between (the owner, 2026-11-16)
    *
@@ -1436,28 +1419,8 @@ export class LineService {
           return views.length > 0 ? { kind: 'ALREADY_ON_LIST', views } : null;
         };
         // A whole, locked line: wanted is met, kept is raised (R2).
-        const meet = async (line: ListLine): Promise<AddOutcome> => {
-          // The add says what a line with no category is (plan 0298). As an
-          // edit of the category alone, it is no new question for whoever
-          // approves the line and no change of what is asked.
-          const fills = freeText && fillsCategory(line, req.categoryId);
-          if (fills) {
-            line.categoryId = req.categoryId as string;
-          }
-          if (!isWanted(line)) {
-            return raise(line);
-          }
-          if (!fills) {
-            return (await met([line])) as AddOutcome;
-          }
-          line.version += 1;
-          const written = await this.writeEdit(manager, line);
-          return {
-            kind: 'ALREADY_ON_LIST',
-            views: [written.view],
-            categorized: written,
-          };
-        };
+        const meet = async (line: ListLine): Promise<AddOutcome> =>
+          isWanted(line) ? ((await met([line])) as AddOutcome) : raise(line);
 
         // The flag the new line would carry, so an add that is not named meets
         // a line that is not named by its products alone (plan 0214, section 1).
@@ -1475,7 +1438,9 @@ export class LineService {
 
         /** A match edited since into another thing of its name (plan 0298). */
         const isAnother = (line: { categoryId?: string | null }): boolean =>
-          freeText && storesAnotherCategory(line, req.categoryId);
+          freeText &&
+          (Boolean(req.categoryId) || choice.newLine) &&
+          !storesCategory(line, req.categoryId);
 
         // The person chose a line (plan 0228, target 1.1): one of the add's
         // matches, a product add's included (the owner, 2026-11-16). It is
@@ -1506,6 +1471,7 @@ export class LineService {
               unit,
               quantity,
               freeText,
+              categoryId: req.categoryId ?? null,
             });
           }
           const views = (await this.viewsOfMet(manager, matches)).filter(
@@ -1545,11 +1511,7 @@ export class LineService {
 
     if (outcome.kind === 'ALREADY_ON_LIST') {
       // Nothing was written, so nothing is announced: no list event and no
-      // basket nudge. A category the add filled is the one write there is, and
-      // it can move the line to another row of a basket (plan 0298).
-      if (outcome.categorized) {
-        this.announce(list, outcome.categorized);
-      }
+      // basket nudge.
       return {
         line: outcome.views[0],
         merged: true,
@@ -1665,12 +1627,14 @@ export class LineService {
    * order.
    *
    * With no category stated: every line of the name with no product, of any
-   * unit (plan 0260 R4), and every line that holds a product or a group under
-   * the name, unless the person already chose a new line.
+   * unit (plan 0260 R4), whatever category it stores, and every line that holds
+   * a product or a group under the name.
    *
-   * With one stated: the lines with no product of the name and that category,
-   * else those with no category, and never a product line, because the person
-   * said which thing of the name they mean.
+   * With one stated: the lines with no product of the name that store it, and
+   * no other line, because the person said which thing of the name they mean.
+   * A person who chose a new line over the matches of an add with no category
+   * said it too: the thing with no product and no category. A list holds one
+   * line of it, so one that is there is met.
    *
    * The name is compared as {@link normalizeContent} folds it, against
    * `content` as the row holds it, whatever `named` says: for a line that is
@@ -1697,12 +1661,12 @@ export class LineService {
       await this.readLineRows(manager, add.listId),
       add.content
     );
-    const own = lines.filter((line) => !holdsProduct(line));
-    if (add.categoryId === null) {
-      return add.newLine ? own : lines;
+    if (add.categoryId === null && !add.newLine) {
+      return lines;
     }
-    const same = own.filter((line) => line.categoryId === add.categoryId);
-    return same.length > 0 ? same : own.filter((line) => !line.categoryId);
+    return lines.filter(
+      (line) => !holdsProduct(line) && storesCategory(line, add.categoryId)
+    );
   }
 
   /**
@@ -1904,12 +1868,17 @@ export class LineService {
    * The list's own free text add of a name meets the line of the name with no
    * product **in any unit** (plan 0260 R4), and every line that holds a product
    * or a group under the name (plan 0228). Those are exactly the lines whose
-   * name folds to this one, so this reads them all and sorts them: a line with
-   * no product and no group in this unit, storing the row's category or none
-   * (plan 0298), is the one a basket row with no product can take, and any
-   * other line means the list has the name in a shape of another row. A line
-   * of the row's own category is taken before one with none. A `REJECTED` line is no line, as for the add, and a
-   * deleted one is kept out by the repository read.
+   * name folds to this one, so this reads them all and sorts them:
+   *
+   * - A line with no product and no group that stores another category than the
+   *   row is another thing of the name (plan 0298), and is passed over. A list
+   *   that holds no other line of the name has none of the row's.
+   * - A line with no product and no group in this unit that stores the row's
+   *   category, none for a row with none, is the one the row can take.
+   * - Any other line means the list has the name in another shape.
+   *
+   * A `REJECTED` line is no line, as for the add, and a deleted one is kept out
+   * by the repository read.
    *
    * The basket read of a row's lists asks it outside any transaction, and the
    * buy asks it again under the list lock, so both answer by one rule.
@@ -1919,7 +1888,7 @@ export class LineService {
     listIds: readonly string[],
     content: string,
     unit: LineUnit,
-    /** What the row counts as (plan 0298), or null. */
+    /** The category the row's lines store (plan 0298), or null. */
     categoryId: string | null
   ): Promise<Map<string, TextLineFit>> {
     const fits = new Map<string, TextLineFit>(
@@ -1948,30 +1917,17 @@ export class LineService {
     for (const row of rows) {
       if (
         row.approvalStatus === LineApprovalStatus.REJECTED ||
-        normalizeContent(row.content) !== folded
+        normalizeContent(row.content) !== folded ||
+        (!holdsProduct(row) && !storesCategory(row, categoryId)) ||
+        fits.get(row.listId)?.kind === 'LINE'
       ) {
-        continue;
-      }
-      const current = fits.get(row.listId);
-      const stored = row.categoryId ?? null;
-      const fitting =
-        !holdsProduct(row) &&
-        unitOf(row) === unit &&
-        (stored === null || stored === categoryId);
-      if (current?.kind === 'LINE') {
-        // Only a line of the row's own category replaces one with none.
-        if (
-          fitting &&
-          stored !== null &&
-          (current.line.categoryId ?? null) === null
-        ) {
-          fits.set(row.listId, { kind: 'LINE', line: row });
-        }
         continue;
       }
       fits.set(
         row.listId,
-        fitting ? { kind: 'LINE', line: row } : { kind: 'OTHER' }
+        !holdsProduct(row) && unitOf(row) === unit
+          ? { kind: 'LINE', line: row }
+          : { kind: 'OTHER' }
       );
     }
     return fits;
@@ -2009,12 +1965,13 @@ export class LineService {
    * caller's transaction and under the list lock (plan 0280, target 4).
    *
    * {@link textLineFits} again, now under the lock. A line with no product of
-   * the name and the unit is used. A list that has the name in another shape
-   * answers 409 `conflict`: it changed since the client read it, and the
-   * client reads again. With no line of the name, the line is made through the
+   * the name, the unit and the category is used as it is. A list that has the
+   * name in another shape answers 409 `conflict`: it changed since the client
+   * read it, and the client reads again. With no line of the row, also when the
+   * list has the name under another category, the line is made through the
    * add's own create with the row's name and category (plan 0298) and nothing
-   * else: quantity 0, the row's unit, no product, no group, `named` as the free text add sets it and
-   * the approval the add gives this actor.
+   * else: quantity 0, the row's unit, no product, no group, `named` as the free
+   * text add sets it and the approval the add gives this actor.
    */
   async textLineAtZeroWithin(
     manager: EntityManager,
@@ -2041,11 +1998,7 @@ export class LineService {
         prepared.list.id,
         fit.line.id
       );
-      if (
-        line !== null &&
-        line.categoryId &&
-        line.categoryId !== prepared.categoryId
-      ) {
+      if (line !== null && !storesCategory(line, prepared.categoryId)) {
         // Edited since the read above into another thing of the name.
         throw new ConflictException(
           'Somebody else changed this while you were looking at it'
@@ -2854,15 +2807,21 @@ export class LineService {
    * are read in one query. Nothing has been written when this is thrown, so
    * the transaction rolls back an add that changed nothing.
    *
-   * It says whether a new line is an answer too (plan 0298): `newLine` leaves
-   * out the lines that hold a product, so with two or more left the same
-   * question would come back.
+   * It says whether a new line is an answer too (plan 0298). `newLine` meets
+   * only the lines with no product that store the category of the add, none
+   * when it states none, so with two or more of those the same question would
+   * come back.
    */
   private async needsChoice(
     manager: EntityManager,
     content: string,
     candidates: readonly ListLine[],
-    add: { unit: LineUnit; quantity: number; freeText: boolean }
+    add: {
+      unit: LineUnit;
+      quantity: number;
+      freeText: boolean;
+      categoryId: string | null;
+    }
   ): Promise<LineAddNeedsChoiceException> {
     const shown = candidates.slice(0, LINE_ADD_CHOICE_MAX);
     const rows = await manager.getRepository(ListLineItem).find({
@@ -2891,7 +2850,9 @@ export class LineService {
       // Over every match and not the ones shown.
       newLineOffered:
         add.freeText &&
-        candidates.filter((line) => !holdsProduct(line)).length < 2,
+        candidates.filter(
+          (line) => !holdsProduct(line) && storesCategory(line, add.categoryId)
+        ).length < 2,
     };
     return new LineAddNeedsChoiceException(
       `${candidates.length} lines of this list match "${content}"`,

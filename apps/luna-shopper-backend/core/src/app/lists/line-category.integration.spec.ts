@@ -270,23 +270,18 @@ describeIntegration('the category of a line (real Postgres)', () => {
       expect((await row(lineId)).categoryId).toBe(BAKERY);
     });
 
-    it('sets the category it states on a line that stores none (plan 0298)', async () => {
+    it('creates a line beside one that stores none, and leaves that one as it was (plan 0298)', async () => {
       const lineId = await approvedLine();
+      const before = await row(lineId);
 
-      const met = await add({ content: 'Bread', categoryId: DAIRY });
+      const made = await add({ content: 'Bread', categoryId: DAIRY });
 
-      expect(met).toMatchObject({
-        outcome: 'ALREADY_ON_LIST',
-        line: { id: lineId, categoryId: DAIRY },
+      expect(made).toMatchObject({
+        outcome: 'CREATED',
+        line: { categoryId: DAIRY },
       });
-      expect(await row(lineId)).toMatchObject({
-        categoryId: DAIRY,
-        approvalStatus: LineApprovalStatus.APPROVED,
-        version: 2,
-      });
-      expect(emit.mock.calls).toHaveLength(1);
-      expect(emit.mock.calls[0][0]).toBe(RealtimeEvent.LineUpdated);
-      expect(emit.mock.calls[0][2]).toEqual(met.line);
+      expect(made.line.id).not.toBe(lineId);
+      expect(await row(lineId)).toEqual(before);
     });
 
     it('refuses a value that is not a uuid and writes nothing', async () => {

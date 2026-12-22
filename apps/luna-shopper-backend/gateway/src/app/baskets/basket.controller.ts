@@ -373,12 +373,12 @@ export class BasketController {
    * The covered lists that can take a row with no product (plan 0280).
    *
    * The product read's answer, for a row that names no product: every
-   * covered list the actor may write that is not an entry of the row, and on
-   * which the list's own add of the row's name would meet nothing, or only a
-   * line of the row's name and unit with no product. Such a line is named,
-   * and a list with no line of the name answers the three line fields null.
-   * A list that has the name in another unit, or under a product, is left
-   * out. An empty answer carries `reason`, as on the product read.
+   * covered list the actor may write that is not an entry of the row. A line
+   * with no product of the row's name, unit and category is named, and a list
+   * with no such line answers the three line fields null, also when it has the
+   * name under another category, or under none where the row has one (plan
+   * 0298). A list that has the name in another unit, or under a product, is
+   * left out. An empty answer carries `reason`, as on the product read.
    *
    * Account participants only: core refuses a guest with `forbidden`. A row
    * that holds a product answers 409 `conflict`, and the client reads the
@@ -598,11 +598,15 @@ export class BasketController {
    *
    * **A row with no product is bought by its name** (plan 0280). The gateway
    * prices nothing, reads no catalog, checks no unit and sends
-   * `expectedItemId: null`. Core reads the row's name from the row, never
-   * from the body, and records the buy on the list's line of that name and
-   * unit with no product, or on a new one made from the name alone at zero.
-   * A list that has the name in another unit or under a product answers 409
-   * `conflict`. A `lineId` that is not such a line answers 404.
+   * `expectedItemId: null`. Core reads the row's name and category from the
+   * row, never from the body, and records the buy on the list's line of that
+   * name, unit and category with no product, or on a new one made from the
+   * three at zero. A line of the name that stores another category, or none
+   * where the row has one, is another thing: a new line is made beside it,
+   * and no buy writes a category on a line that exists (plan 0298). A list
+   * that has the name in another unit or under a product answers 409
+   * `conflict`, and so does a `lineId` of a line that is the row's but for its
+   * category. Any other `lineId` answers 404.
    *
    * The price and the name are read as for a settle, as the basket's owner.
    * The name is catalog's, in the reader's language or else any it holds, and

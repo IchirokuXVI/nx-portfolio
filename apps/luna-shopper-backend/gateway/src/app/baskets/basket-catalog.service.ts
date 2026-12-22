@@ -382,8 +382,8 @@ export class BasketCatalogService {
   }
 
   /**
-   * The name of each category the rows count as, once each, in the order of
-   * the rows (plan 0298).
+   * The name of the category of each row, once each, in the order of the rows
+   * (plan 0298).
    *
    * One read of the category tree at most ({@link categoryNamesFor}), and none
    * for a basket whose rows have no category. Every reader is answered, guests

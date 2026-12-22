@@ -378,9 +378,10 @@ describe('a row with no product is its name and its category (plan 0298)', () =>
     ]);
   });
 
-  it('joins a line with none to the only category, and each entry keeps what it stores', () => {
-    expect(drawn([sopa(null), sopa('dish')])).toEqual([
-      ['dish', [null, 'dish']],
+  it('keeps a line with none apart from the only category of its name', () => {
+    expect(drawn([sopa(null), sopa('dish'), sopa(null)])).toEqual([
+      [null, [null, null]],
+      ['dish', ['dish']],
     ]);
   });
 

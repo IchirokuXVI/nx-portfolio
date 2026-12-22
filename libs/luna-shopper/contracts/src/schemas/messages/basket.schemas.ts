@@ -356,7 +356,8 @@ const rowView = object(
     content: string(),
     // The product every entry counts as, or null (plan 0201, section 2).
     productId: nullableString(),
-    // The category a row with no product counts as, or null (plan 0298).
+    // The category every line of a row with no product stores, or null (plan
+    // 0298).
     categoryId: nullableString(),
     // What the three numbers below count: a row is one unit (plan 0246 M6).
     unit: ref(ENUM_IDS.lineUnit),
@@ -397,7 +398,7 @@ const rowView = object(
   ]
 );
 
-/** The name of a category a row counts as (plan 0298). */
+/** The name of the category of a row (plan 0298). */
 const categoryRef = object(
   BASKET_SCHEMA_IDS.categoryRef,
   { id: nonEmptyString(), name: string() },
@@ -423,7 +424,7 @@ const viewProperties = {
   status: ref(BASKET_SCHEMA_IDS.basketStatus),
   createdAt: nonEmptyString(),
   rows: array(ref(BASKET_SCHEMA_IDS.rowView)),
-  // The names of the categories the rows count as (plan 0298). Required and
+  // The names of the categories of the rows (plan 0298). Required and
   // possibly empty: core never fills it, and the gateway cannot always.
   categories: array(ref(BASKET_SCHEMA_IDS.categoryRef)),
   lists: array(ref(BASKET_SCHEMA_IDS.listRef)),

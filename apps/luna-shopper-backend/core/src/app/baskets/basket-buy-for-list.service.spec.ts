@@ -15,7 +15,6 @@ import type { CoreEventsPublisher } from '../events/core-events.publisher';
 import type { LineChangeRecorder } from '../lists/changes/line-change.recorder';
 import type { LineService } from '../lists/line.service';
 import { BasketBuyForListService } from './basket-buy-for-list.service';
-import { BasketLineKeys } from './basket-line-keys';
 import type { BasketWriteContext } from './basket-write.context';
 import type { LineClaimService } from './line-claim.service';
 
@@ -77,12 +76,6 @@ function build(
         touched.push('row');
         const anchor = entry(opened.rowItemIds ?? [MILK]);
         return { anchor, entries: [anchor] };
-      },
-      lineKeys: async () => {
-        touched.push('keys');
-        return new BasketLineKeys().add([
-          { ...entry(opened.rowItemIds ?? [MILK]), unit: 'UNIT' as const },
-        ]);
       },
     }),
   } as unknown as BasketWriteContext;
@@ -200,7 +193,7 @@ describe('a buy for a list that did not ask (plan 0273)', () => {
       .buyForList(request({ expectedItemId: null, content: 'Something else' }))
       .catch(() => undefined);
 
-    expect(touched).toEqual(['row', 'keys', 'prepare text', 'transaction']);
+    expect(touched).toEqual(['row', 'prepare text', 'transaction']);
     expect(prepared).toEqual([
       expect.objectContaining({
         listId: WRITTEN,

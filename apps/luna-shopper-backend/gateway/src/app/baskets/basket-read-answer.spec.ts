@@ -31,6 +31,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CatalogSuggestService } from '../catalog/catalog-suggest.service';
 import type { ShopperSelection } from '../catalog/scope-resolution.service';
+import { LineCategoryCheck } from '../lists/line-category-check';
 import { BasketCatalogService } from './basket-catalog.service';
 import { BasketController, BasketLiveController } from './basket.controller';
 import { SettlePriceService } from './settle-price.service';
@@ -135,7 +136,7 @@ interface World {
   fails?: Failure;
   /** The participant was removed after the guard resolved them. */
   removed?: boolean;
-  /** What the row with no product counts as (plan 0298). `c-ready` if absent. */
+  /** The category of the row with no product (plan 0298). `c-ready` if absent. */
   dinner?: string | null;
   /** More rows with no product, each of one of these categories. */
   soups?: (string | null)[];
@@ -668,7 +669,7 @@ function build(world: World) {
     new SettlePriceService({ send } as never, scopes as never)
   );
   const live = new BasketLiveController({ send } as never, catalog);
-  return { controller, live, subjects };
+  return { controller, live, subjects, nats: { send } as never };
 }
 
 type Route = ':id' | 'live';
@@ -988,7 +989,7 @@ describe('the basket reads answer what they answered (plan 0205, section 4)', ()
   });
 });
 
-/** The names of the categories the rows count as (plan 0298, target 9). */
+/** The names of the categories of the rows (plan 0298, target 9). */
 describe('the categories of a read (plan 0298)', () => {
   const read = async (world: World, locale?: string) => {
     const { controller, subjects } = build(world);
@@ -1026,6 +1027,34 @@ describe('the categories of a read (plan 0298)', () => {
 
     expect(categories).toEqual([]);
     expect(rows[2].categoryId).toBe(GONE);
+  });
+
+  // What plan 0297 D6 leaves until the lines are remapped.
+  it('keeps the row of a category the tree lost apart, with its id and no name, and no write can state it', async () => {
+    const { categories, rows } = await read({
+      reader: 'owner',
+      soups: [GONE, 'c-soups', null],
+    });
+    const { nats } = build({ reader: 'owner' });
+    const check = new LineCategoryCheck(nats);
+
+    expect(
+      rows
+        .filter((row) => row.content === 'Soup')
+        .map((row) => [row.rowKey, row.categoryId])
+    ).toEqual([
+      ['l-soup-0', GONE],
+      ['l-soup-1', 'c-soups'],
+      ['l-soup-2', null],
+    ]);
+    expect(categories.map((one) => one.id)).toEqual(['c-ready', 'c-soups']);
+    await expect(check.assertRoots('user-1', ['c-soups'])).resolves.toBe(
+      undefined
+    );
+    await expect(check.assertRoots('user-1', [GONE])).rejects.toMatchObject({
+      code: 'validation_failed',
+      messageArgs: { field: 'categoryId' },
+    });
   });
 
   it('is empty with the catalog down, and the read still answers', async () => {

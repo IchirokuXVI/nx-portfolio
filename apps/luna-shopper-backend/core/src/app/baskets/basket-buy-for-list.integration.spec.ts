@@ -1037,146 +1037,138 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
         return saved;
       };
 
-      it('buys on a line of the name with no category, which joins the row and keeps none', async () => {
+      /** The rows of the name, as the basket draws them now. */
+      const drawn = async (w: World) =>
+        (
+          await readService.read({
+            basketId: w.basket.id,
+            participantId: w.participantId,
+          })
+        ).rows
+          .filter((one) => one.content === 'Bananas')
+          .map((one) => ({
+            categoryId: one.categoryId,
+            bought: one.bought,
+            lines: one.entries.map((entry) => entry.lineId),
+          }));
+      const listsOf = async (w: World, row: ListLine) =>
+        (
+          await productService.rowLists({
+            basketId: w.basket.id,
+            participantId: w.participantId,
+            rowKey: row.id,
+          })
+        ).lists.map((one) => [one.listId, one.lineId]);
+
+      it('buys on the line of the row’s own category, and leaves the others of the name alone', async () => {
         const w = await world();
         const row = await store(await typed(w), FRUIT);
-        const none = await onOther(w, 'bananas');
-
-        await buyTyped(w, row.id);
-
-        expect(await linesOf(w.other)).toHaveLength(1);
-        expect(await standingOf(none.id)).toHaveLength(1);
-        expect((await linesOf(w.other))[0].categoryId).toBeNull();
-        const view = await readService.read({
-          basketId: w.basket.id,
-          participantId: w.participantId,
-        });
-        const drawn = view.rows.find((one) => one.rowKey === row.id);
-        expect(drawn?.categoryId).toBe(FRUIT);
-        expect(drawn?.entries.map((entry) => entry.lineId).sort()).toEqual(
-          [row.id, none.id].sort()
-        );
-      });
-
-      it('answers conflict and writes nothing when the list has the name under another category', async () => {
-        const w = await world();
-        const row = await store(await typed(w), FRUIT);
-        const sweets = await store(await onOther(w, 'Bananas'), SWEETS);
-
-        await expect(buyTyped(w, row.id)).rejects.toBeInstanceOf(
-          ConflictException
-        );
-        await expect(
-          buyTyped(w, row.id, { lineId: sweets.id })
-        ).rejects.toBeInstanceOf(NotFoundException);
-        expect(await linesOf(w.other)).toHaveLength(1);
-        expect(await settlementsOnList(w.other)).toBe(0);
-      });
-
-      it('stores the category the row counts as on the line it makes', async () => {
-        const w = await world();
-        // The anchor stores none, and joins the only category of its name.
-        const row = await typed(w);
-        await store(
-          await line(w.asking, w.userId, 1, [], 'Bananas', true),
-          FRUIT
-        );
-
-        await buyTyped(w, row.id);
-
-        const made = await linesOf(w.other);
-        expect(made).toHaveLength(1);
-        expect(made[0].categoryId).toBe(FRUIT);
-      });
-
-      it('sets the category on a line with none that the row could not keep beside a second category', async () => {
-        const w = await world();
-        const row = await store(await typed(w), FRUIT);
-        const sweets = await store(
-          await line(w.asking, w.userId, 1, [], 'Bananas', true),
-          SWEETS
-        );
         const none = await onOther(w, 'Bananas');
-        const offered = await productService.rowLists({
-          basketId: w.basket.id,
-          participantId: w.participantId,
-          rowKey: row.id,
-        });
-        expect(offered.lists).toEqual([
-          expect.objectContaining({ listId: w.other, lineId: none.id }),
-        ]);
+        const sweets = await store(await onOther(w, 'Bananas'), SWEETS);
+        const fruit = await store(await onOther(w, 'bananas'), FRUIT);
+        expect(await listsOf(w, row)).toEqual([[w.other, fruit.id]]);
 
-        const answer = await buyTyped(w, row.id, { lineId: none.id });
+        await buyTyped(w, row.id);
 
-        expect(await linesOf(w.other)).toMatchObject([
-          { id: none.id, categoryId: FRUIT, quantity: 0, version: 2 },
+        expect(await linesOf(w.other)).toHaveLength(3);
+        expect(await standingOf(fruit.id)).toHaveLength(1);
+        expect(await standingOf(none.id)).toHaveLength(0);
+        expect(await standingOf(sweets.id)).toHaveLength(0);
+        expect(await drawn(w)).toEqual([
+          { categoryId: FRUIT, bought: 2, lines: [row.id, fruit.id] },
         ]);
-        expect(
-          answer.entries.find((entry) => entry.lineId === none.id)
-        ).toMatchObject({ categoryId: FRUIT, bought: 2 });
-        // A patch carries no category, so every basket is told to read again.
-        expect(announcer.calls.linesChanged).toEqual([
-          { listId: w.other, lineIds: [none.id] },
-        ]);
-        expect(announcer.calls.linesMoved).toEqual([]);
-        const drawn = async () =>
-          (
-            await readService.read({
-              basketId: w.basket.id,
-              participantId: w.participantId,
-            })
-          ).rows
-            .filter((one) => one.content === 'Bananas')
-            .map((one) => ({
-              categoryId: one.categoryId,
-              bought: one.bought,
-              lines: one.entries.map((entry) => entry.lineId),
-            }));
-        expect(await drawn()).toEqual([
-          { categoryId: FRUIT, bought: 2, lines: [row.id, none.id] },
-          { categoryId: SWEETS, bought: 0, lines: [sweets.id] },
-        ]);
-
-        // The line is an entry of the row now, so the next buy for that list
-        // is told to settle, and the settle is taken.
-        await expect(
-          buyTyped(w, row.id, { lineId: none.id })
-        ).rejects.toBeInstanceOf(BasketLineAlreadyInRowException);
-        await settleService.settle({
-          basketId: w.basket.id,
-          participantId: w.participantId,
-          rowKey: none.id,
-          lineIds: [none.id],
-          outcome: SettlementOutcome.BOUGHT,
-          unit: 'UNIT',
-          quantity: 1,
-          from: 0,
-        });
-        expect((await drawn())[0]).toEqual({
-          categoryId: FRUIT,
-          bought: 3,
-          lines: [row.id, none.id],
-        });
+        expect(announcer.calls.linesChanged).toEqual([]);
       });
 
-      it('answers conflict, and not "already in the row", for a line that is another row of the name', async () => {
-        const w = await world();
-        const row = await store(await typed(w), FRUIT);
-        await store(
-          await line(w.asking, w.userId, 1, [], 'Bananas', true),
-          SWEETS
-        );
-        const none = await onOther(w, 'Bananas', { quantity: 1 });
+      it.each<[string, string | null, string | null]>([
+        [
+          'with none, for a list that has the name under a category',
+          null,
+          FRUIT,
+        ],
+        [
+          'with a category, for a list that has the name with none',
+          FRUIT,
+          null,
+        ],
+        [
+          'with a category, for a list that has the name under another',
+          FRUIT,
+          SWEETS,
+        ],
+      ])(
+        'buys a row %s, by adding a line of the row’s own category',
+        async (_, rows, held) => {
+          const w = await world();
+          const plain = await typed(w);
+          const row = rows ? await store(plain, rows) : plain;
+          const saved = await onOther(w, 'Bananas', { quantity: 1 });
+          const other = held ? await store(saved, held) : saved;
+          // The list is offered as one with no line of the row.
+          expect(await listsOf(w, row)).toEqual([[w.other, null]]);
 
-        await expect(
-          buyTyped(w, row.id, { lineId: none.id })
-        ).rejects.toBeInstanceOf(ConflictException);
-        expect(await settlementsOnList(w.other)).toBe(0);
-        // Asked of its own row, it is the entry that is bought by a settle.
-        await expect(
-          buyTyped(w, none.id, { lineId: none.id })
-        ).rejects.toBeInstanceOf(BasketLineAlreadyInRowException);
-      });
+          const answer = await buyTyped(w, row.id);
+
+          const lines = await linesOf(w.other);
+          expect(lines).toHaveLength(2);
+          const made = lines.find((one) => one.id !== other.id) as ListLine;
+          expect(made).toMatchObject({
+            content: 'Bananas',
+            categoryId: rows,
+            quantity: 0,
+          });
+          expect(await standingOf(made.id)).toHaveLength(1);
+          expect(
+            answer.entries.find((entry) => entry.lineId === made.id)
+          ).toMatchObject({ categoryId: rows, bought: 2 });
+          // The line of the other thing is as it was.
+          expect(lines.find((one) => one.id === other.id)).toMatchObject({
+            categoryId: held,
+            quantity: 1,
+            version: other.version,
+          });
+          expect(await standingOf(other.id)).toHaveLength(0);
+          expect(await drawn(w)).toEqual([
+            { categoryId: rows, bought: 2, lines: [row.id, made.id] },
+            { categoryId: held, bought: 0, lines: [other.id] },
+          ]);
+
+          // The made line is an entry now, so the next buy is a settle.
+          await expect(
+            buyTyped(w, row.id, { lineId: made.id })
+          ).rejects.toBeInstanceOf(BasketLineAlreadyInRowException);
+        }
+      );
+
+      it.each<[string, string | null, string | null]>([
+        ['another category', FRUIT, SWEETS],
+        ['none where the row has one', FRUIT, null],
+        ['one where the row has none', null, FRUIT],
+      ])(
+        'answers 409 conflict for a lineId of a line of the name that stores %s, drawn or not',
+        async (_, rows, held) => {
+          const w = await world();
+          const plain = await typed(w);
+          const row = rows ? await store(plain, rows) : plain;
+
+          for (const quantity of [0, 1]) {
+            const saved = await onOther(w, 'Bananas', { quantity });
+            const other = held ? await store(saved, held) : saved;
+
+            const refused = await buyTyped(w, row.id, {
+              lineId: other.id,
+            }).catch((error: unknown) => error);
+
+            expect(refused).toBeInstanceOf(ConflictException);
+            expect(refused).toMatchObject({ code: 'conflict' });
+          }
+          expect(await linesOf(w.other)).toHaveLength(2);
+          expect(await settlementsOnList(w.other)).toBe(0);
+          expect((await linesOf(w.other)).map((one) => one.categoryId)).toEqual(
+            [held, held]
+          );
+        }
+      );
     });
 
     it('leaves no line and no settlement when the settlement insert fails (spec 10)', async () => {

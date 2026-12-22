@@ -2246,7 +2246,7 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
     const DISH = randomUUID();
     const INGREDIENT = randomUUID();
 
-    /** What a test needs of a row: what it counts as, and what each line stores. */
+    /** What a test needs of a row: its category, and what each line stores. */
     const categoriesOf = (view: BasketView) =>
       view.rows.map((row) => ({
         categoryId: row.categoryId,
@@ -2315,25 +2315,24 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
       ]);
     });
 
-    it('joins a line with none to the only category of its name', async () => {
-      const t = await twoZones('joined');
+    it('keeps a line with none apart from the only category of its name', async () => {
+      const t = await twoZones('apart');
       const none = await line(t.first, t.flat, 'Sopa');
       const dish = await line(t.second, t.parents, 'Sopa', {
         categoryId: DISH,
       });
-      // Neither gives the name a category: it is a product.
-      await line(t.first, t.flat, 'Sopa', {
-        categoryId: INGREDIENT,
-        itemIds: [randomUUID()],
-      });
+      const plain = await line(t.second, t.parents, 'sopa');
 
-      expect(categoriesOf(await viewOf(t.held))[0]).toEqual({
-        categoryId: DISH,
-        lines: [
-          [none.id, null],
-          [dish.id, DISH],
-        ],
-      });
+      expect(categoriesOf(await viewOf(t.held))).toEqual([
+        {
+          categoryId: null,
+          lines: [
+            [none.id, null],
+            [plain.id, null],
+          ],
+        },
+        { categoryId: DISH, lines: [[dish.id, DISH]] },
+      ]);
     });
 
     it('splits and joins the rows on the read after an edit of a category', async () => {
@@ -2342,24 +2341,30 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
       const dish = await line(t.second, t.parents, 'Sopa', {
         categoryId: DISH,
       });
-      expect((await viewOf(t.held)).rows).toHaveLength(1);
+      expect((await viewOf(t.held)).rows).toHaveLength(2);
+      const store = (categoryId: string | null) =>
+        lineService.update({
+          userId: t.first.owner,
+          lineId: none.id,
+          categoryId,
+        });
 
-      await lineService.update({
-        userId: t.first.owner,
-        lineId: none.id,
-        categoryId: INGREDIENT,
-      });
+      await store(DISH);
+      expect(categoriesOf(await viewOf(t.held))).toEqual([
+        {
+          categoryId: DISH,
+          lines: [
+            [none.id, DISH],
+            [dish.id, DISH],
+          ],
+        },
+      ]);
+
+      await store(INGREDIENT);
       expect(categoriesOf(await viewOf(t.held))).toEqual([
         { categoryId: INGREDIENT, lines: [[none.id, INGREDIENT]] },
         { categoryId: DISH, lines: [[dish.id, DISH]] },
       ]);
-
-      await lineService.update({
-        userId: t.first.owner,
-        lineId: none.id,
-        categoryId: null,
-      });
-      expect((await viewOf(t.held)).rows).toHaveLength(1);
     });
 
     it('marks and points at the changed row of the two, and at no other', async () => {
@@ -2391,36 +2396,75 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
       expect(page.items.map((item) => item.rowKey)).toEqual([raw.id]);
     });
 
-    it('draws what left as its own removed row, with its category, and splits no row that stays', async () => {
+    it('draws a deleted line of a category as its own removed row, and marks no row of the name that stays', async () => {
       const t = await twoZones('removed');
-      const dish = await line(t.first, t.flat, 'Sopa', { categoryId: DISH });
-      const none = await line(t.first, t.flat, 'Sopa');
-      const gone = await line(t.second, t.parents, 'Sopa', {
-        categoryId: INGREDIENT,
+      // Of the other household, because a reader is not told what they did.
+      const dish = await line(t.second, t.parents, 'Sopa', {
+        categoryId: DISH,
       });
-      expect((await viewOf(t.held)).rows).toHaveLength(3);
+      const plain = await line(t.first, t.flat, 'Sopa');
+      const rows = async () =>
+        (await viewOf(t.held)).rows.map((row) => ({
+          rowKey: row.rowKey,
+          categoryId: row.categoryId,
+          state: row.state,
+          mark: row.mark,
+          lines: row.entries.map((entry) => entry.lineId),
+        }));
+      const live = {
+        rowKey: plain.id,
+        categoryId: null,
+        state: BasketRowState.WANTED,
+        mark: null,
+        lines: [plain.id],
+      };
+      expect(await rows()).toEqual([
+        { ...live, rowKey: dish.id, categoryId: DISH, lines: [dish.id] },
+        live,
+      ]);
+
+      await lineService.delete({ userId: t.second.owner, lineId: dish.id });
+
+      // Two things before and two after: what is crossed out was a row of its
+      // own, so the row that stays lost nothing and says nothing.
+      const after = await rows();
+      expect(after).toHaveLength(2);
+      expect(after).toEqual(
+        expect.arrayContaining([
+          live,
+          {
+            rowKey: dish.id,
+            categoryId: DISH,
+            state: BasketRowState.REMOVED,
+            mark: BasketRowMark.REMOVED,
+            lines: [],
+          },
+        ])
+      );
+      const who = {
+        basketId: t.held.basket.id,
+        participantId: t.held.participantId,
+      };
+      expect((await changes.marksOf(who)).lines).toEqual([]);
+      // It left no row behind it: "Sopa" with no category is another thing.
+      expect((await changes.list(who)).items[0]).toMatchObject({
+        kind: LineChangeKind.DELETED,
+        rowKey: null,
+      });
+    });
+
+    it('marks the row that stays when a line of its own category left it', async () => {
+      const t = await twoZones('half removed');
+      const kept = await line(t.first, t.flat, 'Sopa', { categoryId: DISH });
+      const gone = await line(t.second, t.parents, 'Sopa', {
+        categoryId: DISH,
+      });
 
       await lineService.delete({ userId: t.second.owner, lineId: gone.id });
 
-      const view = await viewOf(t.held);
       expect(
-        view.rows.map((row) => [
-          row.rowKey,
-          row.categoryId,
-          row.state,
-          row.entries.length,
-        ])
-      ).toEqual([
-        [dish.id, DISH, BasketRowState.WANTED, 2],
-        [gone.id, INGREDIENT, BasketRowState.REMOVED, 0],
-      ]);
-      expect(view.rows[0].entries[1].lineId).toBe(none.id);
-      const page = await changes.list({
-        basketId: t.held.basket.id,
-        participantId: t.held.participantId,
-      });
-      // It left no row behind it: "Sopa" the dish is another thing.
-      expect(page.items[0].rowKey).toBeNull();
+        (await viewOf(t.held)).rows.map((row) => [row.rowKey, row.mark])
+      ).toEqual([[kept.id, BasketRowMark.CHANGED]]);
     });
 
     it('keeps the rows and the counts of a finished trip when one of its lines is deleted', async () => {
@@ -2450,7 +2494,7 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
       ]);
       expect(counts?.total).toBe(3);
 
-      // Deleted after the trip: still drawn, and still a category of its name.
+      // Deleted after the trip: still drawn, in its own row.
       await dataSource
         .getRepository(ListLine)
         .update(raw.id, { deletedAt: new Date() });
@@ -2459,32 +2503,6 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
       expect(categoriesOf(after)).toEqual(categoriesOf(before));
       expect(after.progress).toEqual(before.progress);
       expect(await countsOf()).toEqual(counts);
-    });
-
-    it('keeps a joined row of a finished trip when the line that names its category is deleted', async () => {
-      const t = await twoZones('finished joined');
-      const dish = await line(t.first, t.flat, 'Sopa', { categoryId: DISH });
-      const none = await line(t.second, t.parents, 'Sopa');
-      await dataSource.transaction(async (manager) => {
-        await manager
-          .getRepository(Basket)
-          .update(t.held.basket.id, { status: BasketStatus.FINISHED });
-        await manager.query(BASKET_TRIP_ROWS_FREEZE_SQL, [t.held.basket.id]);
-      });
-
-      await dataSource
-        .getRepository(ListLine)
-        .update(dish.id, { deletedAt: new Date() });
-
-      expect(categoriesOf(await viewOf(t.held))).toEqual([
-        {
-          categoryId: DISH,
-          lines: [
-            [dish.id, DISH],
-            [none.id, null],
-          ],
-        },
-      ]);
     });
 
     it('lets a guest change a line that shares only its name', async () => {
@@ -2533,40 +2551,45 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
       const same = await list(w, 'B same');
       const other = await list(w, 'C other');
       const nothing = await list(w, 'D nothing');
-      const held = await basket(w, own, empty, same, other, nothing);
+      const grams = await list(w, 'E grams');
+      const held = await basket(w, own, empty, same, other, nothing, grams);
       const dish = await line(w, own, 'Sopa', { categoryId: DISH });
+      const plain = await line(w, own, 'Sopa');
       const none = await line(w, empty, 'Sopa', { quantity: 0 });
-      // The list has one with none as well: the row's own category is taken.
-      await line(w, same, 'Sopa', { quantity: 0 });
       const exact = await line(w, same, 'Sopa', {
         quantity: 0,
         categoryId: DISH,
       });
-      await line(w, other, 'Sopa', { quantity: 0, categoryId: INGREDIENT });
-      const ask = () =>
-        productService.rowLists({
-          basketId: held.basket.id,
-          participantId: held.participantId,
-          rowKey: dish.id,
-        });
-      const taken = async () =>
-        new Map((await ask()).lists.map((one) => [one.listId, one.lineId]));
+      await line(w, other, 'Sopa', { categoryId: INGREDIENT });
+      // One unit of the same thing blocks its own row and no other.
+      await line(w, grams, 'Sopa', { categoryId: DISH, unit: 'GRAM' });
+      const taken = async (rowKey: string) =>
+        new Map(
+          (
+            await productService.rowLists({
+              basketId: held.basket.id,
+              participantId: held.participantId,
+              rowKey,
+            })
+          ).lists.map((one) => [one.listId, one.lineId])
+        );
 
-      expect(await taken()).toEqual(
+      expect(await taken(dish.id)).toEqual(
         new Map([
-          [empty, none.id],
+          [empty, null],
           [same, exact.id],
+          [other, null],
           [nothing, null],
         ])
       );
-
-      // Wanted beside a second category, the line with none is a row of its
-      // own, and a buy there is that row's.
-      const repo = dataSource.getRepository(ListLine);
-      await repo.update(none.id, { quantity: 1 });
-      await line(w, other, 'Sopa', { categoryId: INGREDIENT });
-      expect([...(await taken()).keys()].sort()).toEqual(
-        [same, nothing].sort()
+      expect(await taken(plain.id)).toEqual(
+        new Map([
+          [empty, none.id],
+          [same, null],
+          [other, null],
+          [nothing, null],
+          [grams, null],
+        ])
       );
     });
   });
