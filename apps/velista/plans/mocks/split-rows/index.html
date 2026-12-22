@@ -1,0 +1,260 @@
+<title>Velista: split rows with a note</title>
+
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 0 56px;
+    background: #11141f;
+    color: #f7f8fc;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+  header { padding: 0 28px; max-width: 860px; }
+  h1 {
+    margin: 0 0 8px;
+    font-family: 'Marcellus', Georgia, serif;
+    font-weight: 400;
+    font-size: 32px;
+    letter-spacing: 0.03em;
+  }
+  .lede { margin: 0; font-size: 14px; line-height: 1.6; color: #98a0bb; }
+  .lede code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #c2c8db; }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 22px 28px 14px;
+    font-size: 13px;
+    color: #98a0bb;
+  }
+  .controls button {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: transparent;
+    color: #c2c8db;
+    font: inherit;
+    cursor: pointer;
+  }
+  .controls button[aria-pressed='true'] { border-color: #ffb454; color: #ffb454; }
+
+  /* The canvas scrolls inside itself so the page body never scrolls sideways. */
+  .viewport { overflow-x: auto; overflow-y: hidden; padding: 0 28px 28px; }
+  .canvas { position: relative; transform-origin: top left; }
+  .board { position: absolute; margin: 0; }
+  figcaption {
+    margin-bottom: 9px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #98a0bb;
+  }
+  .frame {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    background: #0a0c14;
+    overflow: hidden;
+    position: relative;
+  }
+  .note {
+    position: absolute;
+    padding: 14px 16px;
+    border: 1px solid rgba(255, 180, 84, 0.28);
+    border-radius: 10px;
+    background: rgba(255, 180, 84, 0.07);
+    color: #e4e7f1;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .note p { margin: 0 0 7px; }
+  .note p:last-child { margin-bottom: 0; }
+#ab-Today .shot { display: block; width: 390px; height: 826px; }
+#ab-TodayFlat .shot { display: block; width: 390px; height: 814px; }
+#ab-Grouped .shot { display: block; width: 390px; height: 1140px; }
+#ab-Flat .shot { display: block; width: 390px; height: 823px; }
+#ab-Warn1 .shot { display: block; width: 390px; height: 151px; }
+#ab-Warn2 .shot { display: block; width: 390px; height: 151px; }
+#ab-Warn3 .shot { display: block; width: 390px; height: 151px; }
+#ab-Warn4 .shot { display: block; width: 390px; height: 151px; }
+#ab-CompactA .shot { display: block; width: 390px; height: 710px; }
+#ab-CompactB .shot { display: block; width: 390px; height: 710px; }
+#ab-CompactC .shot { display: block; width: 390px; height: 734px; }
+#ab-Open .shot { display: block; width: 390px; height: 823px; }
+#ab-Many .shot { display: block; width: 390px; height: 974px; }
+#ab-OpenCompact .shot { display: block; width: 390px; height: 734px; }
+#ab-OpenCompactA .shot { display: block; width: 390px; height: 710px; }
+#ab-Arrived .shot { display: block; width: 390px; height: 734px; }
+#ab-Sheet .shot { display: block; width: 390px; height: 990px; }
+#ab-Merged .shot { display: block; width: 390px; height: 808px; }
+#ab-OneBought .shot { display: block; width: 390px; height: 1140px; }
+#ab-Narrow .shot { display: block; width: 360px; height: 735px; }
+</style>
+
+<header>
+  <h1>Velista: split rows with a note</h1>
+  <p class="lede">A free text row shows its own category on the third line with an amber warning after it, only while another row of the same name is on the shopping list. A press on either opens a popover, held on the warning itself, that lists the other rows of that name.</p>
+</header>
+
+<div class="controls">
+  <span>Scale</span>
+  <button type="button" data-scale="1" aria-pressed="true">100%</button>
+  <button type="button" data-scale="0.66" aria-pressed="false">66%</button>
+  <button type="button" data-scale="0.4" aria-pressed="false">40%</button>
+</div>
+
+<div class="viewport">
+  <div class="canvas" id="canvas" style="width: 1800px; height: 8349px;">
+      <figure class="board" style="left: 0px; top: 250px; width: 390px;">
+        <figcaption>Today: both Soup lines merge under No category</figcaption>
+        <div class="frame" id="ab-Today" style="width: 390px; height: 826px;">
+          <img class="shot" src="shots/Today.png" width="390" height="826" alt="Today: both Soup lines merge under No category. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 250px; width: 390px;">
+        <figcaption>Today, not grouped</figcaption>
+        <div class="frame" id="ab-TodayFlat" style="width: 390px; height: 814px;">
+          <img class="shot" src="shots/TodayFlat.png" width="390" height="814" alt="Today, not grouped. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 1476px; width: 390px;">
+        <figcaption>The chosen row, grouped by category</figcaption>
+        <div class="frame" id="ab-Grouped" style="width: 390px; height: 1140px;">
+          <img class="shot" src="shots/Grouped.png" width="390" height="1140" alt="The chosen row, grouped by category. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 1476px; width: 390px;">
+        <figcaption>The chosen row, not grouped</figcaption>
+        <div class="frame" id="ab-Flat" style="width: 390px; height: 823px;">
+          <img class="shot" src="shots/Flat.png" width="390" height="823" alt="The chosen row, not grouped. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 3016px; width: 390px;">
+        <figcaption>Warning W1: secondary colour, after the category</figcaption>
+        <div class="frame" id="ab-Warn1" style="width: 390px; height: 151px;">
+          <img class="shot" src="shots/Warn1.png" width="390" height="151" alt="Warning W1: secondary colour, after the category. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 3016px; width: 390px;">
+        <figcaption>Warning W2: amber, after the category</figcaption>
+        <div class="frame" id="ab-Warn2" style="width: 390px; height: 151px;">
+          <img class="shot" src="shots/Warn2.png" width="390" height="151" alt="Warning W2: amber, after the category. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 3016px; width: 390px;">
+        <figcaption>Warning W3: the info circle, amber</figcaption>
+        <div class="frame" id="ab-Warn3" style="width: 390px; height: 151px;">
+          <img class="shot" src="shots/Warn3.png" width="390" height="151" alt="Warning W3: the info circle, amber. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 3016px; width: 390px;">
+        <figcaption>Warning W4: amber, before the category</figcaption>
+        <div class="frame" id="ab-Warn4" style="width: 390px; height: 151px;">
+          <img class="shot" src="shots/Warn4.png" width="390" height="151" alt="Warning W4: amber, before the category. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 3567px; width: 390px;">
+        <figcaption>Compact A: one caption line, the category cut</figcaption>
+        <div class="frame" id="ab-CompactA" style="width: 390px; height: 710px;">
+          <img class="shot" src="shots/CompactA.png" width="390" height="710" alt="Compact A: one caption line, the category cut. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 3567px; width: 390px;">
+        <figcaption>Compact B: only the warning</figcaption>
+        <div class="frame" id="ab-CompactB" style="width: 390px; height: 710px;">
+          <img class="shot" src="shots/CompactB.png" width="390" height="710" alt="Compact B: only the warning. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 3567px; width: 390px;">
+        <figcaption>Compact C: a second caption line</figcaption>
+        <div class="frame" id="ab-CompactC" style="width: 390px; height: 734px;">
+          <img class="shot" src="shots/CompactC.png" width="390" height="734" alt="Compact C: a second caption line. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 4701px; width: 390px;">
+        <figcaption>Popover open, default view</figcaption>
+        <div class="frame" id="ab-Open" style="width: 390px; height: 823px;">
+          <img class="shot" src="shots/Open.png" width="390" height="823" alt="Popover open, default view. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 4701px; width: 390px;">
+        <figcaption>Three Soup rows: the popover lists two</figcaption>
+        <div class="frame" id="ab-Many" style="width: 390px; height: 974px;">
+          <img class="shot" src="shots/Many.png" width="390" height="974" alt="Three Soup rows: the popover lists two. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 6075px; width: 390px;">
+        <figcaption>Popover open, compact C</figcaption>
+        <div class="frame" id="ab-OpenCompact" style="width: 390px; height: 734px;">
+          <img class="shot" src="shots/OpenCompact.png" width="390" height="734" alt="Popover open, compact C. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 6075px; width: 390px;">
+        <figcaption>Popover open, compact A</figcaption>
+        <div class="frame" id="ab-OpenCompactA" style="width: 390px; height: 710px;">
+          <img class="shot" src="shots/OpenCompactA.png" width="390" height="710" alt="Popover open, compact A. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 6075px; width: 390px;">
+        <figcaption>A press on the popover's entry: arrived</figcaption>
+        <div class="frame" id="ab-Arrived" style="width: 390px; height: 734px;">
+          <img class="shot" src="shots/Arrived.png" width="390" height="734" alt="A press on the popover's entry: arrived. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 7209px; width: 390px;">
+        <figcaption>The row sheet of one Soup</figcaption>
+        <div class="frame" id="ab-Sheet" style="width: 390px; height: 990px;">
+          <img class="shot" src="shots/Sheet.png" width="390" height="990" alt="The row sheet of one Soup. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 7209px; width: 390px;">
+        <figcaption>One category: merged stays merged</figcaption>
+        <div class="frame" id="ab-Merged" style="width: 390px; height: 808px;">
+          <img class="shot" src="shots/Merged.png" width="390" height="808" alt="One category: merged stays merged. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 7209px; width: 390px;">
+        <figcaption>One Soup bought, the other still to buy</figcaption>
+        <div class="frame" id="ab-OneBought" style="width: 390px; height: 1140px;">
+          <img class="shot" src="shots/OneBought.png" width="390" height="1140" alt="One Soup bought, the other still to buy. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 7209px; width: 360px;">
+        <figcaption>360 wide, the longest category</figcaption>
+        <div class="frame" id="ab-Narrow" style="width: 360px; height: 735px;">
+          <img class="shot" src="shots/Narrow.png" width="360" height="735" alt="360 wide, the longest category. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <aside class="note" style="left: 0px; top: 0px; width: 860px;"><p>TODAY. A line with no product has no category. Both Soup lines sink to No category and merge into one row of 3, whatever each list meant by it. Every frame on this canvas is a screenshot of the app on a local slot on 2026-12-22 with test data; the design is a stylesheet and a few cloned elements on the live page. That catalog copy holds no product photos, so every product shows the app's icon for a product with no photo.</p></aside>
+      <aside class="note" style="left: 0px; top: 1226px; width: 860px;"><p>THE ROW. The row's own category on the third line, in the secondary colour, with an amber warning right after it, both drawn only while another row of the same name is on the shopping list. The category and the warning are one control with a 44 px target, as the price line of a product row is, and a press opens the popover. There is no chevron and nothing turns over. Grouped, the category repeats the heading above it; that is the cost of one rule for both orders.</p></aside>
+      <aside class="note" style="left: 0px; top: 2766px; width: 1330px;"><p>THE WARNING, an open choice, W1 to W4. W2, recommended: the triangle reads as "careful" at a glance and its amber, the one of the Skip clock, lifts it off the grey line with no ground behind it. W1 fades into the words beside it, W3 says "more information" and not "check this", and W4 pushes the category out of line with the name and the list above it. Contrast on the drawn pixels: amber 5.57 to 1 on the row and 5.24 to 1 on the bought tint, the category 6.4 and 6.02 to 1. Every other frame uses W2.</p></aside>
+      <aside class="note" style="left: 0px; top: 3317px; width: 1330px;"><p>COMPACT, an open choice, A to C. C, recommended now that the icon warns: the category is the thing to check, so it stays whole, and only a row with a namesake grows, by 12 px. A: one caption line; the lists and the warning stay whole and the category is cut with an ellipsis. B: only the warning after the lists; the row never says its category. In compact the caption sits inside the row's own button, so the category and the warning would be a button laid beside it, never a button inside a button.</p></aside>
+      <aside class="note" style="left: 0px; top: 4451px; width: 860px;"><p>THE POPOVER hangs from the warning. Its pointer (plan 0206) ends 3.5 px under the icon and on the icon's centre, and it opens below, as the prices popover does. Below, it covers this row's own buttons for a moment; above, it would cover the name and the list of the very row it is about, so above is only for a row with no room under it. Each entry: category, list and group, amount. A press outside closes it.</p></aside>
+      <aside class="note" style="left: 0px; top: 5825px; width: 1330px;"><p>THE POPOVER IN COMPACT follows the warning wherever A or C puts it. A press on an entry closes the popover, scrolls to that row and gives its amount the amber edge of plan 0170 for 2.5 s; Arrived shows the edge the app already has.</p></aside>
+      <aside class="note" style="left: 0px; top: 6959px; width: 1330px;"><p>Sheet: the chosen row behind the scrim, and a section under the steppers with the popover's title and entries. Merged: Bin bags is one row for two lists, with no category line and no warning. Bought: each Soup row keeps its own state, category and warning. 360 wide: "Canned food, broths and creams", the longest root category, is cut with an ellipsis and the warning stays whole.</p></aside>
+  </div>
+</div>
+
+<script>
+  // The only script on the page. It scales the canvas for reading on a laptop and
+  // does nothing else: these are artboards, not an editor.
+  (function () {
+    var canvas = document.getElementById('canvas');
+    var w = 1800;
+    var h = 8349;
+    var buttons = document.querySelectorAll('.controls button');
+    buttons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        var scale = parseFloat(button.dataset.scale);
+        canvas.style.transform = 'scale(' + scale + ')';
+        canvas.style.width = w * scale + 'px';
+        canvas.style.height = h * scale + 'px';
+        buttons.forEach(function (other) {
+          other.setAttribute('aria-pressed', String(other === button));
+        });
+      });
+    });
+  })();
+</script>
