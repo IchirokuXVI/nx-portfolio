@@ -30,8 +30,13 @@ import {
 import { formatAmount } from '@portfolio/velista/platform';
 import { FailureMessage } from '../failure/failure-message';
 import {
+  CheckIcon,
+  ClockIcon,
+  CloseIcon,
   CommentIcon,
+  PersonIcon,
   PlusIcon,
+  SlashCircleIcon,
   SpinnerIcon,
   StarFilledIcon,
 } from '../icons/icons';
@@ -47,6 +52,17 @@ const STATUS_KEYS: Record<LineStatus, string> = {
   notAvailable: 'line.indicator.notAvailable',
   bought: 'line.indicator.bought',
 };
+
+/**
+ * The initial a disc draws for a person, or an empty string for no name.
+ *
+ * Code points rather than a slice, for the reason every other initial in this app is:
+ * slicing a string cuts a surrogate pair in half, and a name that starts with an emoji
+ * would render the replacement character.
+ */
+function initialOf(name: string | null): string {
+  return (Array.from(name?.trim() ?? '')[0] ?? '').toLocaleUpperCase();
+}
 
 /** The presses a row being cleared swallows (velista `0199`). */
 const LOCKED_EVENTS = ['click', 'pointerdown', 'keydown'] as const;
@@ -125,22 +141,27 @@ export type LineRowAction = 'approve' | 'reject' | 'restore';
  *
  * ## Somebody else editing is drawn, and decides nothing
  *
- * Their initial and a subdued word, from `PresenceStore.editorOfLine` by way of the
- * container. It is advisory (plan 0022, section 3): no lock, no warning, no disabled
- * control, and no change to what a tap does. The one thing it must not become is a
- * guard, because presence under reports and a guard built on it would refuse an edit
- * nobody is making.
+ * Their initial, and in the compact view a subdued word, from
+ * `PresenceStore.editorOfLine` by way of the container. It is advisory (plan 0022,
+ * section 3): no lock, no warning, no disabled control, and no change to what a tap
+ * does. The one thing it must not become is a guard, because presence under reports
+ * and a guard built on it would refuse an edit nobody is making.
  */
 @Component({
   selector: 'lib-line-row',
   imports: [
     FailureMessage,
     RokuTranslatorPipe,
+    CheckIcon,
+    ClockIcon,
+    CloseIcon,
     CommentIcon,
+    PersonIcon,
     PlusIcon,
     ProductPicture,
     QuantityReel,
     QuantityStepper,
+    SlashCircleIcon,
     SpinnerIcon,
     StarFilledIcon,
   ],
@@ -311,7 +332,10 @@ export class LineRow {
   /** Every status word that applies, in the order of section 4. */
   protected readonly statuses = computed(() => lineStatuses(this.line()));
 
-  /** The one word the row draws: the first that applies. */
+  /**
+   * The one status the row draws, the first that applies: a word in the compact view,
+   * a disc on the picture in the default one (velista `0229`).
+   */
   protected readonly status = computed(() => this.statuses()[0] ?? null);
 
   protected statusKey(status: LineStatus): string {
@@ -583,15 +607,11 @@ export class LineRow {
     this.act.emit({ action, lineId: this.line().id });
   }
 
-  /**
-   * The editor's initial, or an empty string when nobody is editing.
-   *
-   * Code points rather than a slice, for the reason every other initial in this app is:
-   * slicing a string cuts a surrogate pair in half, and a name that starts with an emoji
-   * would render the replacement character.
-   */
-  readonly editorInitial = computed(() => {
-    const name = this.line().editor?.trim() ?? '';
-    return name === '' ? '' : (Array.from(name)[0] ?? '').toLocaleUpperCase();
-  });
+  /** The editor's initial, or an empty string when nobody is editing. */
+  readonly editorInitial = computed(() => initialOf(this.line().editor));
+
+  /** The initial of whoever is buying it, or an empty string when no name is known. */
+  protected readonly claimedInitial = computed(() =>
+    initialOf(this.line().claimedBy)
+  );
 }

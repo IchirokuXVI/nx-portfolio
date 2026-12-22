@@ -199,7 +199,7 @@ test.describe('the default and the compact view (velista 0191, 0202)', () => {
       const row = lineRow(page);
       await expectDefaultRow(row);
 
-      const picture = await size(row.locator(':scope > .picture'));
+      const picture = await size(row.locator('.picture-slot > .picture'));
       expect(Math.round(picture.width)).toBe(74);
       expect(Math.round(picture.height)).toBe(74);
 

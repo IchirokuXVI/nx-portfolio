@@ -37,45 +37,88 @@
     and everything under the row are shared with the two line row of the compact view.
   -->
   @if (!compact()) {
-    @switch (line().product?.kind) {
-      @case ('shown') {
-        @if (shown(); as product) {
-          <lib-product-picture
-            [imageUrl]="product.imageUrl"
-            [zoom]="product.name ?? line().content"
-            class="picture"
-          />
+    <!--
+      The picture and the discs on its corners (velista 0229): the status at the
+      bottom end, the comments at the bottom start and the person editing at the top
+      end. They are decoration over a control: the words of the status are in the
+      hidden span below, and a press on a disc reaches the picture under it.
+    -->
+    <span class="picture-slot">
+      @switch (line().product?.kind) {
+        @case ('shown') {
+          @if (shown(); as product) {
+            <lib-product-picture
+              [imageUrl]="product.imageUrl"
+              [zoom]="product.name ?? line().content"
+              class="picture"
+            />
+          }
         }
-      }
-      @case ('loading') {
-        <span aria-hidden="true" class="picture bone"></span>
-      }
-      @case ('none') {
-        @if (mayChoose()) {
-          <button
-            (click)="onChoose($event)"
-            (keydown)="$event.stopPropagation()"
-            (pointerdown)="$event.stopPropagation()"
-            [attr.aria-label]="
-              'list.row.chooseFor' | rokuT: { name: line().content }
-            "
-            class="picture choose"
-            type="button"
-          >
-            <lib-plus-icon class="choose-glyph" />
-          </button>
-        } @else {
+        @case ('loading') {
+          <span aria-hidden="true" class="picture bone"></span>
+        }
+        @case ('none') {
+          @if (mayChoose()) {
+            <button
+              (click)="onChoose($event)"
+              (keydown)="$event.stopPropagation()"
+              (pointerdown)="$event.stopPropagation()"
+              [attr.aria-label]="
+                'list.row.chooseFor' | rokuT: { name: line().content }
+              "
+              class="picture choose"
+              type="button"
+            >
+              <lib-plus-icon class="choose-glyph" />
+            </button>
+          } @else {
+            <lib-product-picture class="picture" />
+          }
+        }
+        @default {
           <lib-product-picture class="picture" />
         }
       }
-      @default {
-        <lib-product-picture class="picture" />
+
+      @if (status(); as mark) {
+        <span [class]="'disc status-' + mark" aria-hidden="true" data-status>
+          @switch (mark) {
+            @case ('awaiting') {
+              <lib-clock-icon class="disc-glyph" />
+            }
+            @case ('rejected') {
+              <lib-close-icon class="disc-glyph" />
+            }
+            @case ('claimed') {
+              @if (claimedInitial(); as initial) {
+                {{ initial }}
+              } @else {
+                <lib-person-icon class="disc-glyph" />
+              }
+            }
+            @case ('notAvailable') {
+              <lib-slash-circle-icon class="disc-glyph" />
+            }
+            @case ('bought') {
+              <lib-check-icon class="disc-glyph" />
+            }
+          }
+        </span>
       }
-    }
+      @if ((line().commentCount ?? 0) > 0) {
+        <span aria-hidden="true" class="disc comment-count">
+          <lib-comment-icon class="disc-glyph" />
+          {{ line().commentCount }}
+        </span>
+      }
+      @if (editorInitial(); as initial) {
+        <span aria-hidden="true" class="disc editor-avatar">{{ initial }}</span>
+      }
+    </span>
 
     <!--
-      Line 1: the label, then the brand, then the marks of decision F. The label
-      gives way first, then the brand; the marks never do.
+      Line 1: the label and the brand, and nothing else (velista 0229). The label
+      gives way first, and only to the brand.
     -->
     <span class="facts-line-1">
       <span class="content label">
@@ -120,29 +163,6 @@
         }
       } @else if (line().product?.kind === 'loading') {
         <span aria-hidden="true" class="bone brand-bone"></span>
-      }
-
-      @if (
-        line().editor !== null ||
-        (line().commentCount ?? 0) > 0 ||
-        status() !== null
-      ) {
-        <span aria-hidden="true" class="marks">
-          @if (line().editor !== null) {
-            <span class="editor-avatar">{{ editorInitial() }}</span>
-          }
-          @if ((line().commentCount ?? 0) > 0) {
-            <span class="comment-count">
-              <lib-comment-icon class="comment-glyph" />
-              {{ line().commentCount }}
-            </span>
-          }
-          @if (status(); as word) {
-            <span [class]="'status status-' + word" data-status>{{
-              statusKey(word) | rokuT: statusArgs()
-            }}</span>
-          }
-        </span>
       }
     </span>
 

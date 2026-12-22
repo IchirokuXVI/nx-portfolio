@@ -1238,15 +1238,15 @@ describe('LineRow', () => {
       expect(query(twoLines, '.facts')).toBeNull();
     });
 
-    it('draws line 1 as the label, then the brand, then the marks', async () => {
+    it('draws line 1 as the label and the brand, and nothing else (velista 0229)', async () => {
       const fixture = await defaultView(
         vm({
           content: 'Leche',
           named: true,
           product: pack(),
           editor: 'Ana',
-          commentCount: 2,
-          indicators: ['bought'],
+          commentCount: 3,
+          indicators: ['notAvailable'],
         })
       );
       const line1 = query(fixture, '.facts-line-1') as HTMLElement;
@@ -1256,18 +1256,209 @@ describe('LineRow', () => {
 
       expect(children[0]).toEqual(expect.arrayContaining(['content', 'label']));
       expect(children[1]).toEqual(['brand']);
-      expect(children[2]).toEqual(['marks']);
+      expect(children).toHaveLength(2);
+      expect(query(fixture, '.marks')).toBeNull();
+      expect(line1.textContent?.replace(/\s+/g, ' ').trim()).toMatch(
+        /^Leche ?Hacendado$/
+      );
       expect(text(fixture, '.facts-line-1 .label')).toBe('Leche');
       expect(text(fixture, '.facts-line-1 .brand')).toBe('Hacendado');
-      // The editor's initial with no word, the comment count, then the status word.
-      expect(text(fixture, '.marks .editor-avatar')).toBe('A');
       expect(query(fixture, '.editor-label')).toBeNull();
-      expect(text(fixture, '.marks .comment-count')).toBe('2');
-      expect(statusWords(fixture)).toEqual(['line.indicator.bought']);
       // A named line draws no product name (decision E).
       expect(fixture.nativeElement.textContent).not.toContain(
         'Leche semidesnatada'
       );
+    });
+
+    /** Velista `0229`: the marks of the row, on the corners of its picture. */
+    describe('the discs on the picture (velista 0229)', () => {
+      const PHOTO = 'https://photos.test/milk.jpg';
+
+      /** Every disc the row draws, wherever it is. */
+      function discs(fixture: ComponentFixture<LineRow>): HTMLElement[] {
+        return Array.from(
+          (fixture.nativeElement as HTMLElement).querySelectorAll('.disc')
+        );
+      }
+
+      it.each<[string, Partial<LineRowVm>, string]>([
+        ['awaiting', { approvalStatus: 'PENDING' }, 'lib-clock-icon'],
+        ['rejected', { approvalStatus: 'REJECTED' }, 'lib-close-icon'],
+        ['claimed', { indicators: ['claimed'] }, 'lib-person-icon'],
+        [
+          'notAvailable',
+          { indicators: ['notAvailable'] },
+          'lib-slash-circle-icon',
+        ],
+        ['bought', { indicators: ['bought'] }, 'lib-check-icon'],
+      ])('draws %s as one disc with its glyph', async (status, line, glyph) => {
+        const fixture = await defaultView(vm({ ...line, product: pack() }));
+        const marks = fixture.nativeElement.querySelectorAll('[data-status]');
+
+        expect(marks).toHaveLength(1);
+        expect(marks[0].classList).toContain('disc');
+        expect(marks[0].classList).toContain(`status-${status}`);
+        expect(marks[0].querySelector(glyph)).not.toBeNull();
+      });
+
+      it('draws the first of two statuses, and only that one', async () => {
+        const fixture = await defaultView(
+          vm({ indicators: ['bought', 'notAvailable'], product: pack() })
+        );
+        const marks = fixture.nativeElement.querySelectorAll('[data-status]');
+
+        expect(marks).toHaveLength(1);
+        expect(marks[0].classList).toContain('status-notAvailable');
+      });
+
+      it('draws the initial of who is buying it, and the person with no name', async () => {
+        const named = await defaultView(
+          vm({ indicators: ['claimed'], claimedBy: 'ana', product: pack() })
+        );
+        expect(text(named, '.status-claimed')).toBe('A');
+        expect(query(named, '.status-claimed lib-person-icon')).toBeNull();
+
+        const emoji = await defaultView(
+          vm({ indicators: ['claimed'], claimedBy: '🌞 Ana', product: pack() })
+        );
+        expect(text(emoji, '.status-claimed')).toBe('🌞');
+
+        const unknown = await defaultView(
+          vm({ indicators: ['claimed'], claimedBy: null, product: pack() })
+        );
+        expect(
+          query(unknown, '.status-claimed lib-person-icon')
+        ).not.toBeNull();
+      });
+
+      it('draws the comment count, and nothing at 0 or with none known', async () => {
+        const three = await defaultView(
+          vm({ commentCount: 3, product: pack() })
+        );
+        expect(discs(three)).toHaveLength(1);
+        expect(text(three, '.disc.comment-count')).toMatch(/(^|\s)3$/);
+
+        for (const commentCount of [0, undefined]) {
+          const none = await defaultView(vm({ commentCount, product: pack() }));
+          expect(discs(none)).toEqual([]);
+        }
+      });
+
+      it('draws the initial of who is editing, and nothing with nobody', async () => {
+        const editing = await defaultView(
+          vm({ editor: 'Ana', product: pack() })
+        );
+        expect(discs(editing)).toHaveLength(1);
+        expect(text(editing, '.disc.editor-avatar')).toBe('A');
+
+        const alone = await defaultView(vm({ product: pack() }));
+        expect(discs(alone)).toEqual([]);
+      });
+
+      it.each<[string, LineRowVm['product'], string]>([
+        [
+          'a photo',
+          shown({ imageUrl: PHOTO }),
+          'lib-product-picture.has-photo',
+        ],
+        ['the product icon', shown(), 'lib-product-picture lib-product-icon'],
+        ['a loading product', { kind: 'loading' }, '.picture.bone'],
+        [
+          'the dashed square',
+          { kind: 'none', canChoose: true },
+          'button.picture.choose',
+        ],
+        [
+          'no product, for a reader',
+          { kind: 'none', canChoose: false },
+          'lib-product-picture',
+        ],
+        ['a product that failed', { kind: 'unread' }, 'lib-product-picture'],
+      ])('carries them over %s', async (_name, product, picture) => {
+        const fixture = await defaultView(
+          vm({
+            product,
+            indicators: ['bought'],
+            commentCount: 2,
+            editor: 'Ana',
+          })
+        );
+        const slot = query(fixture, '.picture-slot') as HTMLElement;
+
+        expect(slot.querySelector(picture)).not.toBeNull();
+        expect(slot.querySelectorAll(':scope > .disc')).toHaveLength(3);
+      });
+
+      it('hides them from a screen reader, which keeps every status word', async () => {
+        const fixture = await defaultView(
+          vm({
+            indicators: ['bought', 'notAvailable'],
+            commentCount: 2,
+            editor: 'Ana',
+            product: pack(),
+          })
+        );
+
+        expect(discs(fixture)).toHaveLength(3);
+        for (const disc of discs(fixture)) {
+          expect(disc.getAttribute('aria-hidden')).toBe('true');
+        }
+        const described = row(fixture).getAttribute('aria-describedby');
+        const words = text(fixture, `#${described}`);
+        expect(words).toContain('line.indicator.notAvailable');
+        expect(words).toContain('line.indicator.bought');
+      });
+
+      it('lets a press on a disc reach the photo, which opens large and not the line', async () => {
+        // jsdom has no layout and ignores `pointer-events`, so the two halves are
+        // checked apart: the stylesheet takes the disc out of the hit test, and what
+        // lies under it in the slot is the zoom button, which stops the press.
+        const rules = compiledRules('line-row.scss');
+        expect(rules.find((rule) => rule.selector === '.disc')?.body).toMatch(
+          /pointer-events:\s*none;/
+        );
+        expect(
+          rules.filter(
+            (rule) =>
+              rule.selector.includes('.disc') &&
+              /pointer-events:(?!\s*none)/.test(rule.body)
+          )
+        ).toEqual([]);
+
+        const fixture = await defaultView(
+          vm({ indicators: ['bought'], product: shown({ imageUrl: PHOTO }) })
+        );
+        const opened: string[] = [];
+        fixture.componentInstance.opened.subscribe((id) => opened.push(id));
+        const disc = query(fixture, '[data-status]') as HTMLElement;
+        const under = disc.parentElement?.querySelector(
+          ':scope > .picture button.zoom'
+        ) as HTMLElement;
+
+        tap(under);
+        fixture.detectChanges();
+
+        expect(opened).toEqual([]);
+        expect(query(fixture, 'lib-photo-viewer')).not.toBeNull();
+      });
+
+      it('draws no disc in the compact view, which keeps its word on line 2', async () => {
+        const fixture = await render(
+          vm({
+            indicators: ['bought'],
+            commentCount: 2,
+            editor: 'Ana',
+            product: pack(),
+          })
+        );
+
+        expect(discs(fixture)).toEqual([]);
+        expect(query(fixture, '.picture-slot')).toBeNull();
+        expect(text(fixture, '.line-2 .status-bought')).toBe(
+          'line.indicator.bought'
+        );
+        expect(text(fixture, '.editor .editor-avatar')).toBe('A');
+      });
     });
 
     it('draws a pack of two as its size, its price, and the total of two with no mark', async () => {

@@ -572,8 +572,11 @@
   min-height: 0;
   padding-block: var(--app-space-4);
 
-  > .picture {
+  // The picture and the discs on its corners (velista 0229).
+  > .picture-slot {
+    position: relative;
     grid-area: picture;
+    display: flex;
     align-self: start;
   }
 
@@ -597,11 +600,10 @@
 }
 
 // Every label is in the heavier weight (decision E). It gives way first: it starts
-// from nothing and grows into the room the brand and the marks leave, up to its own
-// width, so the brand gives way only once the label is gone and the marks still need
-// room (section 3.3). A shrink weight cannot do this: flex shrinks every item in
-// proportion to its width too, and the brand's share, however small, fires its
-// ellipsis while the label still has room.
+// from nothing and grows into the room the brand leaves, up to its own width, so the
+// brand never gives way while the label has room (section 3.3). A shrink weight
+// cannot do this: flex shrinks every item in proportion to its width too, and the
+// brand's share, however small, fires its ellipsis while the label still has room.
 .facts-line-1 > .label {
   flex: 1 1 0;
   min-inline-size: 0;
@@ -646,20 +648,47 @@
   border-radius: var(--app-radius-sm);
 }
 
-// The editor's initial, the comment count and the status word end line 1 (decision
-// F), and none of them crops.
-.marks {
-  display: inline-flex;
-  flex: none;
+// A mark on a corner of the picture (velista 0229): the first status that applies, the
+// comment count, and the person editing. It hangs over the corner by less than the
+// row's own padding, so neither the page's edge nor the hairline above cuts it. It
+// takes no press, so the picture under it still opens large and the dashed square
+// still chooses. The status takes its colour from the rules the compact view's word
+// reads.
+.disc {
+  position: absolute;
+  inset-block-end: calc(var(--app-space-2) * -1);
+  inset-inline-end: calc(var(--app-space-2) * -1);
+  box-sizing: border-box;
+  display: flex;
   align-items: center;
-  align-self: center;
-  gap: var(--app-space-3);
-  margin-inline-start: auto;
-  font-size: var(--app-text-xs);
+  justify-content: center;
+  min-inline-size: var(--app-avatar-sm);
+  block-size: var(--app-avatar-sm);
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--app-radius-full);
+  background: var(--app-surface-raised);
+  font-size: var(--app-text-2xs);
+  font-weight: 600;
+  pointer-events: none;
 }
 
-.marks > .status {
-  margin-inline-start: 0;
+.disc-glyph {
+  font-size: var(--app-text-sm);
+}
+
+// As wide as its count needs, and never narrower than a disc.
+.disc.comment-count {
+  inset-inline: calc(var(--app-space-2) * -1) auto;
+  padding-inline: var(--app-space-hair);
+}
+
+// The ring of the page's ground stands in for the hairline, so the fill reads over a
+// photo of any colour.
+.disc.editor-avatar {
+  inset-block: calc(var(--app-space-2) * -1) auto;
+  border: 0;
+  background: var(--app-status-attention-fg);
+  box-shadow: 0 0 0 var(--app-avatar-ring) var(--app-surface-ground);
 }
 
 // The facts: three fixed lines. An empty line keeps its height, so the slots line up
