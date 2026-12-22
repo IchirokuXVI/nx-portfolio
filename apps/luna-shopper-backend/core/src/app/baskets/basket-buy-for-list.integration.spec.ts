@@ -1141,6 +1141,64 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
       );
 
       it.each<[string, string | null, string | null]>([
+        ['with a category, beside a line of another', FRUIT, SWEETS],
+        ['with a category, beside a line with none', FRUIT, null],
+        ['with none, beside a line of a category', null, FRUIT],
+      ])(
+        'takes back the buy of a row %s: the made line stays at 0 and is not drawn, and the other line is as it was',
+        async (_, rows, held) => {
+          const w = await world();
+          const plain = await typed(w);
+          const row = rows ? await store(plain, rows) : plain;
+          const saved = await onOther(w, 'Bananas', { quantity: 1 });
+          if (held) {
+            await store(saved, held);
+          }
+          const other = (await linesOf(w.other))[0];
+          await buyTyped(w, row.id);
+          const made = (await linesOf(w.other)).find(
+            (one) => one.id !== other.id
+          ) as ListLine;
+
+          const answer = await revertService.revert({
+            basketId: w.basket.id,
+            participantId: w.participantId,
+            rowKey: row.id,
+            lineIds: [row.id, made.id],
+            target: 'UNITS',
+            units: 2,
+            from: 2,
+          });
+
+          // The line asked for nothing, so nothing goes back onto it: it is on
+          // its list at zero, as any line made by a buy that was taken back.
+          const after = await linesOf(w.other);
+          expect(after).toHaveLength(2);
+          expect(after.find((one) => one.id === made.id)).toMatchObject({
+            content: 'Bananas',
+            categoryId: rows,
+            quantity: 0,
+            approvalStatus: LineApprovalStatus.APPROVED,
+          });
+          expect(await standingOf(made.id)).toHaveLength(0);
+          expect(after.find((one) => one.id === other.id)).toEqual(other);
+          expect(await settlementsOnList(w.other)).toBe(1);
+
+          // The basket draws what it drew before the buy.
+          expect(answer.entries.map((entry) => entry.lineId)).toEqual([row.id]);
+          expect(await drawn(w)).toEqual([
+            { categoryId: rows, bought: 0, lines: [row.id] },
+            { categoryId: held, bought: 0, lines: [other.id] },
+          ]);
+
+          // A buy after the undo uses the line again and makes no third one.
+          await buyTyped(w, row.id);
+          expect(await linesOf(w.other)).toHaveLength(2);
+          expect(await standingOf(made.id)).toHaveLength(1);
+        }
+      );
+
+      it.each<[string, string | null, string | null]>([
         ['another category', FRUIT, SWEETS],
         ['none where the row has one', FRUIT, null],
         ['one where the row has none', null, FRUIT],

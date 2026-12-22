@@ -39,8 +39,14 @@ import {
  * basket. There are no basket lines any more, so that half is gone: two rows
  * that end up sharing a name are one row on the next read, by the key of the
  * row, with nothing to fold. Two that store different categories stay two rows
- * of one name (plan 0298): a rename moves no category, and it names the lines
- * of its row, so the other row of the name is not touched.
+ * of one name (plan 0298) where their lines are on different lists.
+ *
+ * On **one** list they do not. `planListRename` finds the line that holds the
+ * new name by that name alone and never looks at its category, so it asks to
+ * merge the two (`line_merge_required`), and a confirmed rename folds the line
+ * of the other row and this one into one line. That line keeps the category of
+ * the line above, or takes the one of the line below when it stores none, so
+ * its units can move to the row of another category.
  *
  * ## Only a row with no product has a name to change (plan 0201, section 4)
  *
