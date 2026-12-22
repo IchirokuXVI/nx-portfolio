@@ -793,7 +793,64 @@ describeIntegration(
         expect((await add({ newLine: true })).outcome).toBe('CREATED');
       });
 
-      it('takes the line chosen, and a batch item meets the first of the name and leaves its category', async () => {
+      it('meets the one line of the name when no category is stated, whatever it stores', async () => {
+        const dish = await textLine(DISH);
+
+        expect(await add({ askIfAmbiguous: true })).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          line: { id: dish, categoryId: DISH, version: 1 },
+        });
+        expect(await add({ categoryId: DISH })).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          line: { id: dish },
+        });
+        expect(await stored()).toHaveLength(1);
+      });
+
+      it('follows the same rule for each item of a batch', async () => {
+        const none = await textLine(null);
+        const raw = await textLine(INGREDIENT, 0);
+        await readInOrder(none, raw);
+        const item = (categoryId?: string) => ({ content: 'Sopa', categoryId });
+
+        const results = await lines.addMany({
+          userId: ids.owner,
+          listId: ids.list,
+          items: [item(DISH), item(DISH), item(INGREDIENT), item(THIRD)],
+        });
+
+        expect(
+          results.map((one) => [one.outcome, one.line.categoryId])
+        ).toEqual([
+          ['CREATED', DISH],
+          ['ALREADY_ON_LIST', DISH],
+          ['RAISED', INGREDIENT],
+          ['CREATED', THIRD],
+        ]);
+        expect(results[1].line.id).toBe(results[0].line.id);
+        expect(results[2].line.id).toBe(raw);
+        expect(await rowOf(none)).toMatchObject({
+          categoryId: null,
+          version: 1,
+        });
+        expect(await stored()).toHaveLength(4);
+      });
+
+      it('makes one line of two batch items when the second states no category', async () => {
+        const results = await lines.addMany({
+          userId: ids.owner,
+          listId: ids.list,
+          items: [{ content: 'Sopa', categoryId: DISH }, { content: 'sopa' }],
+        });
+
+        expect(results.map((one) => one.outcome)).toEqual([
+          'CREATED',
+          'ALREADY_ON_LIST',
+        ]);
+        expect(await stored()).toHaveLength(1);
+      });
+
+      it('takes the line chosen, and a batch item with no category meets the first of the name and leaves its category', async () => {
         const none = await textLine(null);
         const raw = await textLine(INGREDIENT, 0);
         await readInOrder(none, raw);
@@ -808,7 +865,7 @@ describeIntegration(
         const [batch] = await lines.addMany({
           userId: ids.owner,
           listId: ids.list,
-          items: [{ content: 'Sopa', categoryId: DISH }],
+          items: [{ content: 'Sopa' }],
         });
         expect(batch).toMatchObject({
           outcome: 'ALREADY_ON_LIST',

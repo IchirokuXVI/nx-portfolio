@@ -305,7 +305,7 @@ describeIntegration('the category of a line (real Postgres)', () => {
     });
   });
 
-  it('addMany stores the category of a created item and leaves a met line alone', async () => {
+  it('addMany stores the category of a created item and leaves the lines of the name alone (plan 0298)', async () => {
     const met = await approvedLine(BAKERY);
 
     const results = await lines.addMany({
@@ -314,6 +314,7 @@ describeIntegration('the category of a line (real Postgres)', () => {
       items: [
         { content: 'Milk', categoryId: DAIRY },
         { content: 'Bread', categoryId: DAIRY },
+        { content: 'Bread' },
         { content: 'Eggs' },
       ],
     });
@@ -322,7 +323,9 @@ describeIntegration('the category of a line (real Postgres)', () => {
       results.map(({ outcome, line }) => [outcome, line.categoryId])
     ).toEqual([
       ['CREATED', DAIRY],
-      ['ALREADY_ON_LIST', BAKERY],
+      ['CREATED', DAIRY],
+      // No category stated: it meets both lines, the new one first.
+      ['ALREADY_ON_LIST', DAIRY],
       ['CREATED', null],
     ]);
     expect((await row(results[0].line.id)).categoryId).toBe(DAIRY);

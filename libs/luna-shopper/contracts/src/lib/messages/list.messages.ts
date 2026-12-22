@@ -987,8 +987,10 @@ export interface AddLinesItem {
   named?: boolean;
   /**
    * The root category of the line this add creates (backend plan 0297). Absent
-   * and null both mean none. An add that meets a line that is already there
-   * leaves the category of that line as it is.
+   * and null both mean none. A typed name that states one meets only the line
+   * with no product that stores it, as {@link AddLineRequest.categoryId} does
+   * (plan 0298). An add that meets a line leaves the category of that line as
+   * it is.
    *
    * Core checks its shape and nothing else. The gateway checks that it is a
    * root.

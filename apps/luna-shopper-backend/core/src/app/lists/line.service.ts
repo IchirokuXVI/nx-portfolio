@@ -2073,10 +2073,11 @@ export class LineService {
    * an earlier item of this batch created or raised is wanted by then, so a
    * later item that meets it adds nothing either: two items naming one thing
    * make one line at the first item's amount, and both slots of the answer
-   * name it. Two items of one name
-   * and different products are two things, as they are for a single add
-   * ({@link lineIdentities}). A batch item has no `intoLineId`, no question and
-   * no group.
+   * name it. Two items of one name and different products are two things, as
+   * they are for a single add ({@link lineIdentities}), and so are two typed
+   * names that state two categories: a typed name that states one meets only
+   * the lines that store it, on the list and in the batch (plan 0298). A batch
+   * item has no `intoLineId`, no question and no group.
    *
    * **The permission set is resolved once** and applies to every item, which is
    * right because it is one adder and one list, and it is most of the point:
@@ -2152,13 +2153,28 @@ export class LineService {
       let productLines: ProductLines | undefined;
       const readProductLines = async () =>
         (productLines ??= await this.readProductLines(manager, req.listId));
+      // Every line of the list, read once for the typed names that state a
+      // category (plan 0298).
+      let lineRows: ListLine[] | undefined;
+      const readLineRows = async () =>
+        (lineRows ??= await this.readLineRows(manager, req.listId));
+      /** The category a typed name states, or null. */
+      const statedBy = (index: number): string | null =>
+        itemSets[index].length > 0 ? null : (items[index].categoryId ?? null);
+      /** A match edited since into another thing of its name. */
+      const isAnother = (
+        line: { categoryId?: string | null },
+        index: number
+      ): boolean => {
+        const stated = statedBy(index);
+        return stated !== null && !storesCategory(line, stated);
+      };
 
       // Planned before anything is written, because a line this batch creates
       // or raises is met by a later item of the same batch, which then adds
       // nothing (R6).
-      const creations: { key: string; index: number }[] = [];
+      const creations: { index: number }[] = [];
       const raises = new Map<string, { line: ListLine; delta: number }>();
-      const byKey = new Map<string, number>();
       const slots: BatchSlot[] = [];
       // A whole, locked line: one this batch raises already is met, a wanted
       // one is met, and a kept one is raised by the item's amount.
@@ -2204,7 +2220,9 @@ export class LineService {
             req.listId,
             lines[0].id
           );
-          return line === null ? null : meet(line, index);
+          return line === null || isAnother(line, index)
+            ? null
+            : meet(line, index);
         }
         // A line this batch raised or creates is always named, because it is
         // the one the caller just made; the lines already on the list fill
@@ -2219,7 +2237,7 @@ export class LineService {
             met.push({ raised: line.id });
           } else if (viewed < room) {
             const [view] = await this.viewsOfMet(manager, [line]);
-            if (view !== undefined) {
+            if (view !== undefined && !isAnother(view, index)) {
               met.push({ view });
               viewed += 1;
             }
@@ -2236,15 +2254,19 @@ export class LineService {
             req.listId,
             only.view.id
           );
-          return line === null ? null : meet(line, index);
+          return line === null || isAnother(line, index)
+            ? null
+            : meet(line, index);
         }
         return met.length > 0
           ? { met: met.slice(0, LINE_ADD_CHOICE_MAX) }
           : null;
       };
       // The creations this batch planned that a single add of this item
-      // would meet once they were saved: a product line of the typed name
-      // for a free text item (plan 0228), a product line of the item's unit
+      // would meet once they were saved: for a free text item, a line of the
+      // typed name, one with a product included (plan 0228), and only one with
+      // no product and its category when it states one (plan 0298); for a
+      // product item, a product line of the item's unit
       // that holds every product of a product item (R5). A planned line of
       // another unit is left alone here, because it has no row the refusal
       // could name: {@link clashOf} refuses an item that would create beside
@@ -2252,14 +2274,16 @@ export class LineService {
       const plannedFor = (index: number): number[] =>
         creations.flatMap((creation, planned) => {
           const set = itemSets[creation.index];
-          if (set.length === 0) {
-            return [];
-          }
+          const stated = statedBy(index);
           const meets =
             itemSets[index].length === 0
               ? normalizeContent(items[creation.index].content) ===
-                normalizeContent(items[index].content)
-              : units[creation.index] === units[index] &&
+                  normalizeContent(items[index].content) &&
+                (stated === null ||
+                  (set.length === 0 &&
+                    storesCategory(items[creation.index], stated)))
+              : set.length > 0 &&
+                units[creation.index] === units[index] &&
                 itemSets[index].every((id) => set.includes(id));
           return meets ? [planned] : [];
         });
@@ -2282,18 +2306,22 @@ export class LineService {
         const lines = await readProductLines();
         if (!product) {
           // The free text line of the name, of any unit (R4), and the lines
-          // that hold a product under the name; then the free text line this
-          // batch creates under the name and the product lines it creates
-          // under it.
+          // that hold a product under the name; then the lines this batch
+          // creates under it. With a category stated, only the lines with no
+          // product that store it, as for a single add (plan 0298).
           const target = targets.get(key);
-          const created = byKey.get(key);
+          const stated = statedBy(index);
           slot = await resolve(
-            inListOrder([
-              ...(target === undefined ? [] : [target]),
-              ...namedIn(lines.rows, items[index].content),
-            ]),
+            stated === null
+              ? inListOrder([
+                  ...(target === undefined ? [] : [target]),
+                  ...namedIn(lines.rows, items[index].content),
+                ])
+              : namedIn(await readLineRows(), items[index].content).filter(
+                  (line) => !holdsProduct(line) && storesCategory(line, stated)
+                ),
             index,
-            [...(created === undefined ? [] : [created]), ...plannedFor(index)]
+            plannedFor(index)
           );
         } else {
           // The identity line of the item's unit (plan 0246 M5) and every
@@ -2331,9 +2359,8 @@ export class LineService {
           }
         }
         if (slot === null) {
-          byKey.set(key, creations.length);
           slot = { created: creations.length };
-          creations.push({ key, index });
+          creations.push({ index });
         }
         slots.push(slot);
       }

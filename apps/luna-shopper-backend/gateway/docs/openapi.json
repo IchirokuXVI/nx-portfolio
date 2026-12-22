@@ -32946,7 +32946,7 @@
             "type": "string",
             "format": "uuid",
             "nullable": true,
-            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add of one line with no product that states a category meets the line with no product of that name that stores this category, else it creates a line, also when other lines of the name exist, one with no category included (backend plan 0298). No add changes the category of a line it meets, one of a batch included."
+            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add with no product that states a category, one of a batch included, meets the line with no product of that name that stores this category, else it creates a line, also when other lines of the name exist, one with no category included (backend plan 0298). An add that states none meets a line of the name whatever category it stores. No add changes the category of a line it meets."
           },
           "productGroupId": {
             "type": "string",
@@ -33015,7 +33015,7 @@
             "type": "string",
             "format": "uuid",
             "nullable": true,
-            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add of one line with no product that states a category meets the line with no product of that name that stores this category, else it creates a line, also when other lines of the name exist, one with no category included (backend plan 0298). No add changes the category of a line it meets, one of a batch included."
+            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add with no product that states a category, one of a batch included, meets the line with no product of that name that stores this category, else it creates a line, also when other lines of the name exist, one with no category included (backend plan 0298). An add that states none meets a line of the name whatever category it stores. No add changes the category of a line it meets."
           }
         },
         "required": [
@@ -33773,7 +33773,7 @@
             "type": "string",
             "format": "uuid",
             "nullable": true,
-            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add of one line with no product that states a category meets the line with no product of that name that stores this category, else it creates a line, also when other lines of the name exist, one with no category included (backend plan 0298). No add changes the category of a line it meets, one of a batch included."
+            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add with no product that states a category, one of a batch included, meets the line with no product of that name that stores this category, else it creates a line, also when other lines of the name exist, one with no category included (backend plan 0298). An add that states none meets a line of the name whatever category it stores. No add changes the category of a line it meets."
           },
           "askIfAmbiguous": {
             "type": "boolean",
