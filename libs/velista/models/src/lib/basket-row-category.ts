@@ -1,7 +1,7 @@
 import type { Basket, BasketRow } from './basket-view';
 import { isCrossedOutRow } from './basket-view';
-import { catalogName } from './catalog-browse';
 import { serverFold } from './line-same-name';
+import { lineCategoryLabel } from './product-category';
 import type { LocalizedName } from './shopping-profile';
 
 /**
@@ -82,11 +82,6 @@ export function basketCategoryName(
     readonly locale: string;
   }
 ): string | null {
-  if (categoryId === null) {
-    return null;
-  }
-  const root = named.parents?.get(categoryId);
-  return root === undefined
-    ? (named.categories.get(categoryId) ?? null)
-    : catalogName(root, named.locale);
+  const label = lineCategoryLabel(categoryId, named);
+  return label.kind === 'named' ? label.name : null;
 }

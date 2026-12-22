@@ -2680,7 +2680,7 @@ describe('ListPage', () => {
       }
     );
 
-    it('tells two lines of one name apart by their category, with a new line on offer (velista 0226)', async () => {
+    it('tells lines of one name apart by their category, with no new line on offer (velista 0226)', async () => {
       const soups = [
         line('ln-dish', { content: 'Soup', categoryId: 'c-dish' }),
         line('ln-rice', { content: 'Soup', categoryId: 'c-rice' }),
@@ -2701,7 +2701,7 @@ describe('ListPage', () => {
           status: 409,
           correlationId: 'ref',
           details: {
-            newLineOffered: true,
+            newLineOffered: false,
             lines: soups.map((held) => ({
               lineId: held.id,
               content: held.content,
@@ -2727,20 +2727,48 @@ describe('ListPage', () => {
       ).toEqual([
         'Prepared meals',
         'Rice and pasta',
-        // A category nothing can name says no words, and never "No category".
-        null,
+        // It left the tree, which is not the same as a line with none.
+        'list.page.categoryUnknown',
         'list.page.categoryNone',
-        // "A new line".
-        null,
       ]);
-      choiceRows()[4].click();
-      fixture.detectChanges();
-      expect(lines.calls).toContainEqual(
-        expect.objectContaining({
-          kind: 'add',
-          options: { newLine: true },
-        })
-      );
+    });
+
+    it('says nothing of a category while the tree is not read (velista 0226)', async () => {
+      const { fixture, lines } = await render({
+        lines: [
+          line('ln-dish', { content: 'Soup', categoryId: 'c-dish' }),
+          line('ln-none', { content: 'Soup', categoryId: null }),
+        ],
+        categories: fakeCategoryStore(),
+      });
+      const asked = refusal();
+      lines.answerAddWith({
+        state: 'failed',
+        error: new GatewayError({
+          code: 'line_add_needs_choice',
+          status: 409,
+          correlationId: 'ref',
+          details: {
+            newLineOffered: false,
+            lines: ['c-dish', null].map((categoryId, at) => ({
+              ...(asked.details as { lines: object[] }).lines[0],
+              lineId: `ln-${at}`,
+              content: 'Soup',
+              named: true,
+              itemIds: [],
+              categoryId,
+            })),
+          },
+        }),
+      });
+
+      await typeAndAdd(fixture, 'Soup');
+
+      expect(
+        choiceRows().map(
+          (each) => each.querySelector('.product')?.textContent?.trim() ?? null
+        )
+      ).toEqual([null, 'list.page.categoryNone']);
     });
 
     it('says a raised weight line in its unit: 1.25 kg, not 1250 (velista 0182)', async () => {

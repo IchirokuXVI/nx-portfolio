@@ -14,6 +14,7 @@ import {
   type BasketRow,
   type BasketRowEntry,
   type BasketRowState,
+  type LineCategoryLabel,
   type LineUnit,
 } from '@portfolio/velista/models';
 import { formatAmount, formatQuantity } from '@portfolio/velista/platform';
@@ -622,7 +623,7 @@ export interface DrawnRowRef {
 
 /** One row of the same name in another category, as the popover and the sheet say it. */
 export interface RowNamesake extends DrawnRowRef {
-  /** The category's name, or "No category". */
+  /** The category's name, "No category" or "Unknown category". */
   readonly category: string;
   /** "Mum's list · Mum's flat", or null when no list can be said. */
   readonly where: string | null;
@@ -633,22 +634,32 @@ export interface RowNamesake extends DrawnRowRef {
 /** What {@link rowNamesakes} reads of the page. */
 export interface RowNamesakeFacts {
   readonly lists: ReadonlyMap<string, BasketListRef>;
-  readonly categoryNameOf: (categoryId: string | null) => string | null;
+  readonly categoryLabelOf: (categoryId: string | null) => LineCategoryLabel;
   /** Whether the page is grouped by list, so each line of a row is drawn alone. */
   readonly byList: boolean;
   readonly translator: RokuTranslatorService;
   readonly locale: string;
 }
 
-/** The category of a row in words, "No category" when it has none (velista `0226`). */
+/**
+ * The category of a row in words (velista `0226`): its name, "No category" when it
+ * has none, and "Unknown category" when it stores one that left the tree (the owner,
+ * 2026-12-22). One that nobody can name yet reads "No category" until the tree lands.
+ */
 export function rowCategoryText(
   categoryId: string | null,
-  facts: Pick<RowNamesakeFacts, 'categoryNameOf' | 'translator' | 'locale'>
+  facts: Pick<RowNamesakeFacts, 'categoryLabelOf' | 'translator' | 'locale'>
 ): string {
-  return (
-    facts.categoryNameOf(categoryId) ??
-    facts.translator.t('basket.category.none', undefined, facts.locale)
-  );
+  const label = facts.categoryLabelOf(categoryId);
+  return label.kind === 'named'
+    ? label.name
+    : facts.translator.t(
+        label.kind === 'unknown'
+          ? 'basket.category.unknown'
+          : 'basket.category.none',
+        undefined,
+        facts.locale
+      );
 }
 
 /**

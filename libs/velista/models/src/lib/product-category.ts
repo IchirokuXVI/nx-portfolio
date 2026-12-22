@@ -144,7 +144,8 @@ export function categoryParents(
  * What can be said about the category a line stores (velista `0225`).
  *
  * - `none`: the line stores none.
- * - `named`: a root of the tree, by its name.
+ * - `named`: by the tree, or by the basket's read when the tree cannot (velista
+ *   `0226`).
  * - `unknown`: the line stores one, and the tree was read and does not hold it. The
  *   catalog can delete a category a line still names.
  * - `unread`: the line stores one, and the tree is not read or could not be. Nobody
@@ -161,11 +162,13 @@ export type LineCategoryLabel =
  * line with no category from a line whose category is gone (the owner, 2026-12-22).
  *
  * `parents` is {@link categoryParents} of the tree, and null while it is not read.
+ * `categories` are the names a basket's read brings with it, in the reader's language.
  */
 export function lineCategoryLabel(
   categoryId: string | null,
   from: {
     readonly parents: ReadonlyMap<string, LocalizedName> | null;
+    readonly categories?: ReadonlyMap<string, string>;
     readonly locale: string;
   }
 ): LineCategoryLabel {
@@ -175,6 +178,10 @@ export function lineCategoryLabel(
   const root = from.parents?.get(categoryId);
   if (root !== undefined) {
     return { kind: 'named', name: catalogName(root, from.locale) };
+  }
+  const read = from.categories?.get(categoryId);
+  if (read !== undefined) {
+    return { kind: 'named', name: read };
   }
   return { kind: from.parents === null ? 'unread' : 'unknown' };
 }

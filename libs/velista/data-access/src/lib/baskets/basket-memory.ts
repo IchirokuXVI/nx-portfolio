@@ -543,11 +543,6 @@ function isTypedIn(line: StoredLine, unit: LineUnit): boolean {
   return line.itemIds.length === 0 && (line.unit ?? 'UNIT') === unit;
 }
 
-/** Whether a line is what "A new line" would make: no product and no category. */
-function isTypedAndUncategorised(line: StoredLine): boolean {
-  return line.itemIds.length === 0 && (line.categoryId ?? null) === null;
-}
-
 /**
  * One standing act of this basket on one line.
  *
@@ -2135,10 +2130,11 @@ export class BasketMemory implements BasketServiceI {
               resultingQuantity:
                 held.quantity > 0 ? held.quantity : raiseOf(held),
             })),
-            // Backend `0298`: a new line has no product and no category, and with
-            // two of those on the list it would only be asked about again.
+            // Backend `0298`: a new line leaves out the product lines, and with two
+            // others of the name it would only be asked about again.
             newLineOffered:
-              !products && matches.filter(isTypedAndUncategorised).length < 2,
+              !products &&
+              matches.filter((held) => held.itemIds.length === 0).length < 2,
           },
         });
       }
@@ -2419,7 +2415,7 @@ export class BasketMemory implements BasketServiceI {
           !line.deleted &&
           line.listId === body.targetListId &&
           normalizeContent(line.content) === key &&
-          (isTypedAndUncategorised(line) || body.newLine !== true)
+          (line.itemIds.length === 0 || body.newLine !== true)
       )
     );
   }

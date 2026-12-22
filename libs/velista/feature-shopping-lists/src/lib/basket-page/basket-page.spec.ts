@@ -3795,6 +3795,16 @@ describe('the composer and the list it adds to', () => {
         expect(said()[0]).toContain('Groceries');
       });
 
+      it('says "Unknown category" for one the tree was read without (velista 0226)', async () => {
+        const { fixture, categories } = await askedAboutSoups();
+        categories.land([]);
+        fixture.detectChanges();
+        expect(said()[0]).toContain('basket.category.unknown');
+        // The read of the basket names this one.
+        expect(said()[1]).toContain('Other');
+        expect(said()[2]).toContain('basket.category.none');
+      });
+
       it('sends the chosen line, then closes and clears the field', async () => {
         const { fixture, store } = await asked();
 
@@ -7318,19 +7328,74 @@ describe('BasketPage: rows of one name in other categories (velista 0226)', () =
     ).toBe('zl-two');
   });
 
-  it('keeps a row whose category left the tree apart, and calls it "No category"', async () => {
-    const { fixture } = await render({
-      lines: [
-        soup('gone', 'c-gone', 'l-groceries'),
-        soup('none', null, 'l-weekly'),
-      ],
-      served: SERVED,
-    });
-    expect(
+  describe('a row whose category left the tree', () => {
+    const ORPHAN = [
+      soup('gone', 'c-gone', 'l-groceries'),
+      soup('none', null, 'l-weekly'),
+    ];
+    const named = (fixture: ComponentFixture<BasketPage>) =>
       buttons(fixture).map((each) =>
         each.querySelector('.category-name')?.textContent?.trim()
-      )
-    ).toEqual(['basket.category.none', 'basket.category.none']);
+      );
+
+    it('asks for the tree in any grouping, and says "Unknown category" once it is read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: ORPHAN,
+        served: SERVED,
+        categories,
+      });
+      expect(categories.ensured()).toBe(1);
+      expect(named(fixture)).toEqual([
+        'basket.category.none',
+        'basket.category.none',
+      ]);
+
+      categories.land(PAGE_TREE);
+      fixture.detectChanges();
+      expect(named(fixture)).toEqual([
+        'basket.category.unknown',
+        'basket.category.none',
+      ]);
+
+      // The popover of the other row says it too.
+      buttons(fixture)[1].click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(
+        document.querySelector('[data-row-namesakes] button .category')
+          ?.textContent
+      ).toContain('basket.category.unknown');
+    });
+
+    it('claims nothing when the tree could not be read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: ORPHAN,
+        served: SERVED,
+        categories,
+      });
+      categories.fail();
+      fixture.detectChanges();
+      expect(named(fixture)).toEqual([
+        'basket.category.none',
+        'basket.category.none',
+      ]);
+      expect(categories.ensured()).toBe(1);
+    });
+
+    it('asks for no tree when the read named every category', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture, store } = await render({ served: SERVED, categories });
+      store.categoryNames.set(new Map([['c-dish', 'Prepared meals']]));
+      store.rows.set(SOUPS);
+      fixture.detectChanges();
+      expect(named(fixture)).toEqual([
+        'Prepared meals',
+        'basket.category.none',
+      ]);
+      expect(categories.ensured()).toBe(0);
+    });
   });
 
   it('goes to the row its sheet asked for, once the sheet has gone', async () => {

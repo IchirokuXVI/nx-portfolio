@@ -1,15 +1,16 @@
 import { computed, signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { RokuLocaleStore } from '@portfolio/localization/rokutranslator-angular';
-import type {
-  BasketListRef,
-  BasketParticipant,
-  BasketPriceScope,
-  BasketProduct,
-  BasketRow,
-  BasketRowEntry,
-  BasketShop,
-  CategoryNode,
+import {
+  basketRowNamesakes,
+  type BasketListRef,
+  type BasketParticipant,
+  type BasketPriceScope,
+  type BasketProduct,
+  type BasketRow,
+  type BasketRowEntry,
+  type BasketShop,
+  type CategoryNode,
 } from '@portfolio/velista/models';
 import {
   provideFakeBrowserFacade,
@@ -212,6 +213,7 @@ function harness(
         useValue: {
           rows: held,
           categoryNames: signal<ReadonlyMap<string, string>>(new Map()),
+          namesakes: computed(() => basketRowNamesakes(held())),
           products: signal(products),
           me: signal<BasketParticipant | null>(ME),
           // The scopes travel on the basket rather than on its rows, so the double

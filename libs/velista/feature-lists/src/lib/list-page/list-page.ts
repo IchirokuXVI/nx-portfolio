@@ -64,12 +64,13 @@ import {
   addUnitRefusalKey,
   APP_BASE_PATH,
   type CatalogSuggestion,
-  categoryName,
+  categoryParents,
   DUE_LINE_ADDS_ON_STEP,
   type DueLineRowVm,
   type Line,
   LINE_UNITS,
   LINE_VOICE_MAX_SECONDS,
+  lineCategoryLabel,
   lineName,
   type LineName,
   type LineRowVm,
@@ -157,6 +158,7 @@ import {
   type CloseWriteOutcome,
   LineSheetEvents,
 } from '../line-detail-sheet/line-sheet-events';
+import { lineCategoryText } from '../line-page/line-category';
 import {
   correlationIdOf,
   listErrorEffect,
@@ -2823,20 +2825,21 @@ export class ListPage {
   });
 
   /**
-   * The category of a line of the question, in words (velista `0226`), or null for
-   * one the tree cannot name: "No category" there would be false, and a person picks
-   * a line by it.
+   * The category of a line of the question, in words (velista `0226`), or null while
+   * the tree is not read: "No category" there would be false, and a person picks a
+   * line by it.
    */
   private _choiceCategory(categoryId: string | null): string | null {
-    if (categoryId === null) {
-      return this._translator.t(
-        'list.page.categoryNone',
-        undefined,
-        this._locale()
-      );
-    }
-    const root = this._categories.tree().byId.get(categoryId);
-    return root === undefined ? null : categoryName(root, this._locale());
+    const locale = this._locale();
+    return lineCategoryText(
+      lineCategoryLabel(categoryId, {
+        parents: this._categories.loaded()
+          ? categoryParents(this._categories.tree())
+          : null,
+        locale,
+      }),
+      (key) => this._translator.t(key, undefined, locale)
+    );
   }
 
   /** A line of the question was chosen: the same add, into that line. */

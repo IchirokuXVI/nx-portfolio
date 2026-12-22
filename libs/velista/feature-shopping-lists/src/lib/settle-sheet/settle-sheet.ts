@@ -686,7 +686,7 @@ export class SettleSheet {
 
   private readonly _namesakeFacts = computed(() => ({
     lists: this._store.lists(),
-    categoryNameOf: this._view.categoryNameOf(),
+    categoryLabelOf: this._view.categoryLabelOf(),
     byList: this._view.grouping() === 'list',
     translator: this._translator,
     locale: this._locale(),

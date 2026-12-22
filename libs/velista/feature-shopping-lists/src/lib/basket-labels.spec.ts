@@ -1480,7 +1480,7 @@ describe('rowNamesakes', () => {
   const namesakes = (rows: readonly BasketRow[], byList = false) =>
     rowNamesakes(rows, {
       lists: new Map(),
-      categoryNameOf: () => null,
+      categoryLabelOf: () => ({ kind: 'none' }),
       byList,
       translator,
       locale: 'en',

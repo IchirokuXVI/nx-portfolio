@@ -15,6 +15,7 @@ import {
 import {
   BasketStore,
   BasketViewStore,
+  fakeCategoryStore,
   fakeGroupMembers,
   GatewayError,
   ItemNames,
@@ -24,6 +25,7 @@ import {
   provideFakeGroupMembers,
   provideFakeShopSectionsStore,
   SessionStore,
+  type FakeCategoryStore,
   type FakeGroupMembers,
 } from '@portfolio/velista/data-access';
 import {
@@ -248,6 +250,8 @@ interface World {
   readonly search?: boolean;
   /** The category names the basket read carried (velista `0226`). */
   readonly categoryNames?: ReadonlyMap<string, string>;
+  /** The category tree, not read by default. */
+  readonly categories?: FakeCategoryStore;
 }
 
 /** A read of the lists that could take a row, as the store answers it. */
@@ -490,7 +494,7 @@ async function render(world: World = {}) {
       // The buy the shop question holds, which the basket page provides.
       HeldBuy,
       RowJump,
-      provideFakeCategoryStore(),
+      provideFakeCategoryStore(world.categories),
       provideFakeShopSectionsStore(),
       provideFakeGroupMembers(world.groupMembers ?? fakeGroupMembers()),
       {
@@ -4472,6 +4476,30 @@ describe('SettleSheet: rows of one name in other categories (velista 0226)', () 
       rowKey: 'row-rice',
       lineId: null,
     });
+  });
+
+  it('says "Unknown category" for one that left the tree, on the row and on its namesake', async () => {
+    const orphan = { ...NAMESAKE, categoryId: 'c-gone' };
+    const none = line({ productId: null, categoryId: null });
+    const other = await render({
+      lines: [none, orphan],
+      categories: fakeCategoryStore([]),
+    });
+    expect(
+      section(other.fixture)?.querySelector('.namesake-category')?.textContent
+    ).toBe('basket.category.unknown');
+
+    const own = await render({
+      lines: [
+        { ...none, categoryId: 'c-gone' },
+        { ...NAMESAKE, categoryId: null },
+      ],
+      categories: fakeCategoryStore([]),
+    });
+    expect(
+      section(own.fixture)?.querySelector('.namesake-category')?.textContent
+    ).toBe('basket.category.none');
+    expect(text(own.fixture)).toContain('basket.category.unknown');
   });
 
   it('has no section on a row with no namesake', async () => {

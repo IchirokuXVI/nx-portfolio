@@ -8,7 +8,6 @@ import {
 } from '@angular/core';
 import { RokuLocaleStore } from '@portfolio/localization/rokutranslator-angular';
 import {
-  basketCategoryName,
   basketGroupsByAisle,
   basketPricedAtShop,
   basketReadAtShop,
@@ -23,6 +22,7 @@ import {
   DEFAULT_BASKET_VIEW_STATE,
   foldForSearch,
   inLocale,
+  lineCategoryLabel,
   resetBasketViewProperty,
   type BasketGrouping,
   type BasketOrder,
@@ -335,16 +335,29 @@ export class BasketViewStore {
   );
 
   /**
-   * The name of a category of this basket, or null for none and for one nothing can
-   * name (velista `0226`). The name its heading has.
+   * What is said about the category a row stores (velista `0226`). A name is the one
+   * its heading has.
    */
-  readonly categoryNameOf = computed(() => {
+  readonly categoryLabelOf = computed(() => {
     const named = {
       parents: this._parents(),
       categories: this._basket.categoryNames(),
       locale: this._locale(),
     };
-    return (categoryId: string | null) => basketCategoryName(categoryId, named);
+    return (categoryId: string | null) => lineCategoryLabel(categoryId, named);
+  });
+
+  /**
+   * Whether a row says its category beside another of its name, and the read did not
+   * name it. Only the tree tells a category that is gone from one that the gateway
+   * could not name, so the tree is asked for in any grouping.
+   */
+  private readonly _asksTheTree = computed(() => {
+    const names = this._basket.categoryNames();
+    // Each row that has a namesake is a namesake itself.
+    return [...this._basket.namesakes().values()].some((rows) =>
+      rows.some((row) => row.categoryId !== null && !names.has(row.categoryId))
+    );
   });
 
   /**
@@ -387,11 +400,11 @@ export class BasketViewStore {
       }
     });
     // The tree names the parent headings (velista `0138`). Read once per session,
-    // and asked for only when somebody groups by category, which is the one view
-    // that needs it. A failed read is asked again the next time they do, and the
-    // next time a basket opens (see `restore`).
+    // and asked for only when somebody groups by category, or when a row has a
+    // category the read did not name. A failed read is asked again the next time
+    // one of them comes to be, and the next time a basket opens (see `restore`).
     effect(() => {
-      if (this.grouping() === 'category') {
+      if (this.grouping() === 'category' || this._asksTheTree()) {
         untracked(() => void this._categories.ensure());
       }
     });
@@ -794,8 +807,8 @@ export class BasketViewStore {
   }
 
   /**
-   * Ask again for a tree whose last read failed, when grouping by category
-   * (velista `0138`).
+   * Ask again for a tree whose last read failed, when this basket needs one
+   * (velista `0138`, `0226`).
    *
    * Called once per basket opened, so a session that lost the read is not
    * ungrouped until it ends. Not in the effect, which would then ask again on
@@ -803,7 +816,7 @@ export class BasketViewStore {
    */
   private _askAgainForFailedTree(): void {
     if (
-      this.grouping() === 'category' &&
+      (this.grouping() === 'category' || this._asksTheTree()) &&
       this._categories.state() === 'failed'
     ) {
       void this._categories.ensure();

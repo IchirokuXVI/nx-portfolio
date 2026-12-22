@@ -2531,15 +2531,14 @@ export class BasketPage {
   /**
    * The category of a line of the question, in words. The question also names lines
    * kept at 0, which the basket does not hold, so the read may not name theirs and
-   * the tree does. Null while neither can: "No category" there would be false, and
-   * the shopper picks a line by it.
+   * the tree does. Null while the tree is not read: "No category" there would be
+   * false, and the shopper picks a line by it.
    */
   private _choiceCategory(categoryId: string | null): string | null {
     const facts = this._namesakeFacts();
-    return categoryId === null
-      ? rowCategoryText(null, facts)
-      : (this._store.categoryNames().get(categoryId) ??
-          facts.categoryNameOf(categoryId));
+    return facts.categoryLabelOf(categoryId).kind === 'unread'
+      ? null
+      : rowCategoryText(categoryId, facts);
   }
 
   // --- The rows of one name (velista `0226`) ---------------------------------
@@ -2549,7 +2548,7 @@ export class BasketPage {
     this._translator.loaded();
     return {
       lists: this._store.lists(),
-      categoryNameOf: this._view.categoryNameOf(),
+      categoryLabelOf: this._view.categoryLabelOf(),
       byList: this._view.grouping() === 'list',
       translator: this._translator,
       locale: this._locale(),

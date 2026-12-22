@@ -2368,6 +2368,7 @@
     "category": {
       "also": "Also under other categories",
       "none": "No category",
+      "unknown": "Unknown category",
       "label": "{{- category}}. Another line called {{- name}} is under another category"
     },
     "defaultRow": {

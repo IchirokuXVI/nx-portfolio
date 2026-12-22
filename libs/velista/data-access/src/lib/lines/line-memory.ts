@@ -239,7 +239,7 @@ export class LineMemory implements LineServiceI {
                 line.quantity > 0 ? line.quantity : raiseOf(line),
             })),
             newLineOffered:
-              !products && matches.filter(isTypedAndUncategorised).length < 2,
+              !products && matches.filter(holdsNoProduct).length < 2,
           },
         });
       }
@@ -343,9 +343,9 @@ export class LineMemory implements LineServiceI {
   /**
    * The lines a typed add meets, first on the list first (backend `0260`): the free
    * text line of the name, then the lines that hold a product under that name, in
-   * any unit and any category. `newLine` asks for the thing with no product and no
-   * category, so it still lands on a line that is that already and leaves out every
-   * other one (backend `0228`, 1.2; backend `0298`).
+   * any unit and any category. `newLine` leaves out the product lines only, so a new
+   * line asked for beside a free text line of that name still lands on it, whatever
+   * category it stores (backend `0228`, 1.2; backend `0298`).
    */
   private _typedAddTargets(
     listId: string,
@@ -358,7 +358,7 @@ export class LineMemory implements LineServiceI {
         (held) =>
           held.approvalStatus !== 'REJECTED' &&
           foldName(held.content) === typed &&
-          (isTypedAndUncategorised(held) || options?.newLine !== true)
+          (holdsNoProduct(held) || options?.newLine !== true)
       )
       .sort(compareLineOrder);
   }
@@ -1330,13 +1330,9 @@ function adopted(
   );
 }
 
-/** Whether a line is what "A new line" would make: no product and no category. */
-function isTypedAndUncategorised(line: Line): boolean {
-  return (
-    line.itemIds.length === 0 &&
-    line.productGroupId === null &&
-    line.categoryId === null
-  );
+/** Whether a line is its words alone: no product and no group. */
+function holdsNoProduct(line: Line): boolean {
+  return line.itemIds.length === 0 && line.productGroupId === null;
 }
 
 function newId(): string {

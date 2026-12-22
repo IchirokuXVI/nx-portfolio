@@ -126,8 +126,10 @@ a warning mark, and a press on that line lists the other rows.
    different category from a row with one. Rows that differ only by unit are not in the answer.
 9. **A row with at least one such namesake shows its own category on its third line**, in the
    secondary text colour and at the size of the price line, followed by `lib-warning-icon` in
-   `--app-row-namesake-mark-fg`, an alias of `--app-action-quiet-fg`. A row with no category says "No category". A row with no namesake
-   shows nothing there, as today (board `Merged`).
+   `--app-row-namesake-mark-fg`, an alias of `--app-action-quiet-fg`. A row with no category says
+   "No category", and a row that stores a category that left the tree says "Unknown category" (the
+   owner ruled this on 2026-12-22). A row with no namesake shows nothing there, as today (board
+   `Merged`).
 10. **The category and the icon are one button**, in the place of the price button, with the
     44 px target and the focus ring the price button has. `aria-haspopup="dialog"` and
     `aria-expanded` as on the price button. Its accessible name says that another line has
@@ -145,7 +147,8 @@ a warning mark, and a press on that line lists the other rows.
     never opens from the row.
 15. Its title is "Also under other categories" (a real title, read by a screen reader as the
     dialog's name). Under it, one row for each namesake: the category's name (or "No
-    category"), then the list and the group ("Mum's list · Mum's flat") from `BasketListRef`,
+    category", or "Unknown category" as in target 9), then the list and the group ("Mum's
+    list · Mum's flat") from `BasketListRef`,
     and the amount at the end, which is the amount the page draws on that row. A namesake with
     several lists names them as the row names its lists. When the page is grouped by list, a
     row is drawn once for each of its lines, and the popover has one row for each of those,
@@ -176,18 +179,20 @@ a warning mark, and a press on that line lists the other rows.
 **The question of `0170`**
 
 21. `toAddChoiceLine` reads `categoryId`, and a candidate with no product shows its category's
-    name (or "No category") as its second line when two candidates share a name. The names
-    come from the category names the page holds.
+    name (or "No category", or "Unknown category" as in target 9) as its second line when two
+    candidates share a name. The names come from the category names the page holds.
 22. When the answer says a new line is not on offer (backend `0298`, target 16), the question
-    shows no "A new line" row. That is so when two or more lines of the name have no product
-    and no category. Over lines of two categories "A new line" is on offer and makes a line
-    with none (the owner changed this on 2026-12-22). The question of the list page follows targets
-    21 and 22 too.
+    shows no "A new line" row. That is so when two or more lines of the name have no product,
+    also when they are in two categories. The question of the list page follows targets 21 and 22
+    too. (On 2026-12-22 this target said for some hours that "A new line" is on offer over lines
+    of two categories. The owner withdrew that change of the add the same day: "Do NOT create a
+    new line if there is already one in the list, even if it has a category assigned." The add
+    question is being redesigned in a mock.)
 
 **Strings**
 
-23. Keys in `en.json` and `es.json`: the popover and section title, "No category" for a row,
-    the button's accessible name, and the reworded hint. Spanish for the title: "También en
+23. Keys in `en.json` and `es.json`: the popover and section title, "No category" and "Unknown
+    category" for a row, the button's accessible name, and the reworded hint. Spanish for the title: "También en
     otras categorías".
 
 ### Scope
@@ -255,7 +260,7 @@ Unit tests, each of which fails on today's code or guards a trap above:
    and a category id that left the tree.
 6. Row, default: with a namesake the third line is a button with the category and the warning
    icon. With none it is empty. A product row keeps its price button. The label says the
-   category.
+   category. A category that left the tree reads "Unknown category" once the tree is read.
 7. Row, compact: the control is a sibling of `button.body`, on a second caption line.
 8. Popover: its origin is the button, it has the pointer, it lists the namesakes with list,
    group and amount, and a press on one emits the row to go to. Escape returns focus.
@@ -348,14 +353,29 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
   and by the names of the read otherwise, so the heading and the row never disagree.
 - **The question of the list page is the same question.** It shows "A new line" when the answer
   offers one, and it names the category of each line with no product from the category tree,
-  which it asks for when the question opens.
+  which it asks for when the question opens. Over two lines with no product the answer offers
+  none, so the rows are the lines and their categories.
+- **The memory lines and the memory basket answer a typed add as backend `0298` does since the
+  owner withdrew the change of the add on 2026-12-22.** One line of the name is met, whatever it
+  stores. Two or more are the question, with no new line on offer. No add of velista sends a
+  category today, so the fakes take none, and no spec states what an add with a category does.
 - **A buy for another list never writes a category** (the owner changed this on 2026-12-22). A list that
   has the name only under another category, or with none, takes the row on a new line with the
   row's category. The memory basket follows it, with the 409 for a line that no longer matches.
-- **A category that left the tree keeps its row apart.** The row keeps the id and no name is
-  known for it, so its label reads "No category", and the category sheet opens with nothing
-  selected. Beside a row that stores none, the two rows then read the same. The question of
-  `0170` shows no second line for it instead. A wording that tells them apart is open.
+- **A category that left the tree keeps its row apart and reads "Unknown category"** (the owner
+  ruled this on 2026-12-22: "The orphan suggestion is fine, build it"). The row keeps the id. The
+  row, the popover, the row sheet and both add questions say it, and "No category" is for a line
+  that stores none. The category sheet opens with nothing selected. The heading of the group stays
+  "No category", because it is a place for every row that no category heads.
+- **"Unknown category" needs a tree that was read.** `lineCategoryLabel` in `product-category.ts`
+  decides it for every screen: the tree or the read names the category, or the tree was read and
+  neither does, or the tree is not read. In the last case the row of the shopping list says "No
+  category" until the tree lands, as before, and the question says nothing. The gateway leaves an
+  id out of the names of the read both when it is gone and when the catalog is down, so the names
+  of the read alone prove nothing.
+- **The shopping list asks for the tree in every grouping when a row beside a namesake has a
+  category that the read did not name.** Before, it asked only when grouped by category. The tree
+  is read once for each session, and a basket with no such row asks for nothing.
 - **The memory basket has two knobs for specs**, `categorize` and `holdTyped`, because no
   basket write sets a category.
 - **A row that is reached stops below the pinned field.** The page measures the field and hands
@@ -365,8 +385,8 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
   keeps nothing clear.
 - **The question never says "No category" for a line that has one.** It also names lines kept at
   0, which the shopping list does not hold, so the read may not name their category. The page
-  asks for the category tree when the question opens. Until a name is known the line has no
-  second line.
+  asks for the category tree when the question opens. Until the tree is read, a line that nothing
+  names has no second line.
 - **A namesake shows the amount its own row shows**: what was asked, when it is bought or the
   shop had none. The row, the popover and the row sheet call one function, `drawnAmount`.
   Grouped by list the page draws a row once for each line, so the popover and the row sheet

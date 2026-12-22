@@ -1,5 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import type { AddLineOptions } from '@portfolio/velista/models';
 import { provideVelistaTesting } from '@portfolio/velista/platform';
 import { ApiUrl } from '../api-url';
 import { TokenStore } from '../auth/token-store';
@@ -53,47 +54,84 @@ describe('LineMemory: the category as the server keeps it (backend 0297)', () =>
     expect(kept.line).toMatchObject({ id: third.id, categoryId: 'cat-new' });
   });
 
-  it.each([
-    [['cat-1', 'cat-2'], true],
-    [['cat-1', null], true],
-    [[null, null], false],
-  ])(
-    'asks over lines of a name in %j, with a new line on offer: %s (backend 0298)',
-    async (categories, offered) => {
+  describe('a typed add of a name the list holds (backend 0298)', () => {
+    /** A list with a "Soup" for each category, and the add of one more. */
+    async function soups(...categories: readonly (string | null)[]) {
       const { service, listId } = await harness();
+      const held: string[] = [];
       for (const categoryId of categories) {
-        const made = await service.addLine(listId, 'Soup');
+        // The bare create, which meets no line of the name.
+        const made = await service.addLine(listId, 'Soup', 1);
         await service.updateLine(made.id, { categoryId });
+        held.push(made.id);
       }
-      await expect(
-        service.addLineResult(listId, 'Soup', undefined, undefined, undefined, {
-          askIfAmbiguous: true,
-        })
-      ).rejects.toMatchObject({
-        code: 'line_add_needs_choice',
-        details: { newLineOffered: offered },
-      });
+      const add = (options: AddLineOptions) =>
+        service.addLineResult(
+          listId,
+          'Soup',
+          undefined,
+          undefined,
+          undefined,
+          options
+        );
+      const stored = async () =>
+        (await service.listLines(listId)).items
+          .filter((line) => line.content === 'Soup')
+          .map((line) => [line.id, line.categoryId, line.quantity])
+          .sort();
+      return { held, add, stored };
     }
-  );
 
-  it('makes a line with no category for "A new line" beside two that have one', async () => {
-    const { service, listId } = await harness();
-    for (const categoryId of ['cat-1', 'cat-2']) {
-      const made = await service.addLine(listId, 'Soup');
-      await service.updateLine(made.id, { categoryId });
-    }
-    const add = () =>
-      service.addLineResult(listId, 'Soup', undefined, undefined, undefined, {
-        newLine: true,
+    it.each([[[null]], [['cat-dairy']], [['cat-other']]])(
+      'meets the one line of the name, stored in %j, and writes nothing',
+      async (categories) => {
+        const { held, add, stored } = await soups(...categories);
+        const before = await stored();
+
+        expect(await add({ askIfAmbiguous: true })).toMatchObject({
+          outcome: 'alreadyOnList',
+          line: { id: held[0], categoryId: categories[0] },
+        });
+        expect(await stored()).toEqual(before);
+      }
+    );
+
+    it.each([
+      [['cat-dairy', 'cat-other']],
+      [['cat-other', 'cat-third']],
+      [[null, null]],
+      [['cat-dairy', 'cat-dairy']],
+      [[null, 'cat-dairy']],
+      [[null, 'cat-other']],
+    ])(
+      'asks over lines in %j, with no new line on offer',
+      async (categories) => {
+        const { add, stored } = await soups(...categories);
+        const before = await stored();
+
+        await expect(add({ askIfAmbiguous: true })).rejects.toMatchObject({
+          code: 'line_add_needs_choice',
+          details: {
+            newLineOffered: false,
+            lines: expect.arrayContaining(
+              categories.map((categoryId) =>
+                expect.objectContaining({ categoryId })
+              )
+            ),
+          },
+        });
+        expect(await stored()).toEqual(before);
+      }
+    );
+
+    it('makes no second line for "A new line" beside one with a category', async () => {
+      const { held, add, stored } = await soups('cat-dairy');
+
+      expect(await add({ newLine: true })).toMatchObject({
+        outcome: 'alreadyOnList',
+        line: { id: held[0] },
       });
-    const made = await add();
-    expect(made).toMatchObject({
-      outcome: 'created',
-      line: { categoryId: null },
-    });
-    expect(await add()).toMatchObject({
-      outcome: 'alreadyOnList',
-      line: { id: made.line.id },
+      expect(await stored()).toHaveLength(1);
     });
   });
 

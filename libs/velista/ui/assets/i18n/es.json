@@ -2368,6 +2368,7 @@
     "category": {
       "also": "También en otras categorías",
       "none": "Sin categoría",
+      "unknown": "Categoría desconocida",
       "label": "{{- category}}. Otra línea llamada {{- name}} está en otra categoría"
     },
     "defaultRow": {

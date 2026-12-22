@@ -165,6 +165,26 @@ describe('lineCategoryLabel', () => {
     expect(label('cat-gone', new Map())).toEqual({ kind: 'unknown' });
     expect(label('cat-gone', null)).toEqual({ kind: 'unread' });
   });
+
+  it('takes the name the basket read brought when the tree has none (velista 0226)', () => {
+    const categories = new Map([
+      ['cat-dairy', 'Lácteos leídos'],
+      ['cat-gone', 'Platos'],
+    ]);
+    const from = { parents, categories, locale: 'es' };
+    expect(lineCategoryLabel('cat-dairy', from)).toEqual({
+      kind: 'named',
+      name: 'Lácteos',
+    });
+    expect(lineCategoryLabel('cat-gone', from)).toEqual({
+      kind: 'named',
+      name: 'Platos',
+    });
+    expect(lineCategoryLabel('cat-dairy', { ...from, parents: null })).toEqual({
+      kind: 'named',
+      name: 'Lácteos leídos',
+    });
+  });
 });
 
 describe('inCategoryOrder', () => {

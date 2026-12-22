@@ -78,9 +78,9 @@ export interface AddChoiceLine {
 export interface AddChoice {
   readonly lines: readonly AddChoiceLine[];
   /**
-   * Whether a new line can be the answer (backend `0298`). A new line has no product
-   * and no category, so this is false when two or more of the lines are that already.
-   * Over lines of two categories it is true. True from a server that does not say.
+   * Whether a new line can be the answer (backend `0298`). False when two or more of
+   * the lines hold no product, whatever categories they store, because the same
+   * question would come back. True from a server that does not say.
    */
   readonly newLineOffered: boolean;
 }
@@ -119,8 +119,9 @@ export interface AddChoiceFacts {
   readonly brandSizeOf: (item: CatalogItem) => string | null;
   /**
    * What tells two lines of one name and no product apart: the name of the category,
-   * or "No category" (velista `0226`). Null for a category that nothing can name yet,
-   * which draws no words. Absent where the screen names none.
+   * "No category", or "Unknown category" for one that left the tree (velista
+   * `0226`). Null while nothing can say which, which draws no words. Absent where the
+   * screen names none.
    */
   readonly categoryNameOf?: (categoryId: string | null) => string | null;
 }
