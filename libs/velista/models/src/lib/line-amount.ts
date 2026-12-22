@@ -150,6 +150,32 @@ export function estimateUnitFor(
   return kind === 'PACK' && packBridgeOf(product)?.unit !== unit ? unit : null;
 }
 
+/**
+ * What one whole piece or pack serves of a line in `unit`, or null when the
+ * amount is not served by whole pieces: a count, a loose product, or a pack
+ * nothing sizes in that unit. The catalog's figure first, then the line's
+ * estimate, as {@link lineAmount} reads them.
+ */
+export function wholePieceIn(
+  unit: LineUnit,
+  product: LineAmountProduct,
+  pieceEstimate: PieceEstimate | null | undefined
+): number | null {
+  if (!isMeasured(unit)) {
+    return null;
+  }
+  if (product.kind === 'KILO_PIECE') {
+    return unit === 'GRAM' ? product.approxWeight : null;
+  }
+  if (product.kind !== 'PACK') {
+    return null;
+  }
+  const bridge = packBridgeOf(product);
+  return bridge !== null && bridge.unit === unit
+    ? bridge.amount
+    : estimateIn(pieceEstimate, unit);
+}
+
 /** The estimate's amount when it is in this unit, or null. */
 export function estimateIn(
   pieceEstimate: PieceEstimate | null | undefined,

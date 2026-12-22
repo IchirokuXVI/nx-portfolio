@@ -2670,6 +2670,28 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       });
     }
 
+    it('counts the packs of the row, not of each of its lines', async () => {
+      const { fixture } = await render({
+        lines: [
+          weighed(PACK, {
+            left: 1500,
+            asked: 1500,
+            entries: [
+              entry('l1', 'zl1', 700, { unit: 'GRAM', asked: 700 }),
+              entry('l2', 'zl2', 800, { unit: 'GRAM', asked: 800 }),
+            ],
+          }),
+        ],
+        products: new Map([[PACK.id, PACK]]),
+        echoValues: true,
+        locale: 'en',
+      });
+
+      const said = words(fixture);
+      expect(said).toContain('"price":"€2.78"');
+      expect(said).toContain('line.unit.pieces:{\\"count\\":\\"2\\"');
+    });
+
     for (const [locale, amount, money] of [
       ['en', '1 kg', '€1.99'],
       ['es', '1 kg', '1,99 €'],

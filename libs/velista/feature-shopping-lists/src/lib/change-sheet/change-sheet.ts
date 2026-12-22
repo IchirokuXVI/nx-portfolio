@@ -22,16 +22,16 @@ import {
   type ChangeLanding,
 } from '@portfolio/velista/data-access';
 import {
-  basketRowAsk,
-  sameLineAsk,
   APP_BASE_PATH,
+  basketRowAsk,
   basketRowProduct,
   priceWordsText,
   productChoices,
+  sameLineAsk,
   type BasketRow,
   type BasketRowEntry,
-  type ProductChoice,
   type LineAsk,
+  type ProductChoice,
 } from '@portfolio/velista/models';
 import {
   AppHistory,

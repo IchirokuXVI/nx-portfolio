@@ -236,6 +236,12 @@ export class LineStore {
    * note above: one answer clears the note while a second write of the row is out.
    */
   private readonly _out = new Map<string, number>();
+  /**
+   * The estimate writes each line has out, and what the server last said its
+   * estimate is (velista `0227`). An overlay holds one value for each key, so the
+   * end of one write drops the claim of the next one; this counts them all.
+   */
+  private readonly _estimates = new Map<string, EstimateWrites>();
   /** Who waits for a line to have no write out, by line id. */
   private readonly _outWaiters = new Map<string, (() => void)[]>();
 
@@ -930,9 +936,11 @@ export class LineStore {
     changes = reporting ? { ...edits, reportExtra: true } : edits;
     // The estimate is sent only when it changes (velista `0227`): any edit an
     // approver did not make asks the group again, and one that says nothing new
-    // must not.
+    // must not. While a write of it is out the line shows a guess that can still
+    // fail, so equal to the guess is not equal to what the server holds.
     if (
       changes.pieceEstimate !== undefined &&
+      !this._estimates.has(lineId) &&
       sameEstimate(changes.pieceEstimate, before.pieceEstimate)
     ) {
       const { pieceEstimate: _same, ...rest } = changes;
@@ -974,6 +982,7 @@ export class LineStore {
 
     this._patch(listId, lineId, apply);
     this._note(lineId, { outcome: 'pending', error: null, byUserId: null });
+    const estimateAnswered = this._estimateSent(before, sent.pieceEstimate);
 
     this._sent(lineId);
     const outcome = await this._mutations.run(
@@ -986,9 +995,12 @@ export class LineStore {
       before.version
     );
     this._answered(lineId);
+    const estimate = estimateAnswered(
+      outcome.state === 'failed' ? null : outcome.value.line
+    );
 
     if (outcome.state === 'failed') {
-      this._patch(listId, lineId, () => before);
+      this._rollBack(before, estimate);
       this._note(lineId, {
         outcome: 'failed',
         error: outcome.error,
@@ -1011,7 +1023,11 @@ export class LineStore {
       // when the answer said so, and this covers an answer that did not.
       this._removeLine(lineId);
     }
-    this._patch(listId, line.id, () => line);
+    this._patch(listId, line.id, () =>
+      estimate === undefined || line.id !== lineId
+        ? this._underEstimate(line)
+        : { ...line, pieceEstimate: estimate }
+    );
 
     if (outcome.state === 'overwritten') {
       this._note(line.id, {
@@ -1185,7 +1201,7 @@ export class LineStore {
     if (before.quantity !== expect) {
       try {
         const line = await send();
-        this._patch(listId, lineId, () => line);
+        this._patch(listId, lineId, () => this._underEstimate(line));
         return { state: 'counted' };
       } catch (error) {
         if (isStaleQuantity(error) || isUnitMismatch(error)) {
@@ -1206,7 +1222,7 @@ export class LineStore {
     const outcome = await this._mutations.run(overlay, send);
 
     if (outcome.state === 'failed') {
-      this._patch(listId, lineId, () => before);
+      this._rollBack(before);
       if (isStaleQuantity(outcome.error) || isUnitMismatch(outcome.error)) {
         // The line moved while the question was open: the server's line replaces
         // the one put back, as for a unit that changed.
@@ -1215,7 +1231,7 @@ export class LineStore {
       }
       return { state: 'failed', error: outcome.error };
     }
-    this._patch(listId, lineId, () => outcome.value);
+    this._patch(listId, lineId, () => this._underEstimate(outcome.value));
     return { state: 'counted' };
   }
 
@@ -1346,7 +1362,9 @@ export class LineStore {
 
     this._clearNote(lineId);
     this.recordSettlement(result.value.settlement);
-    this._patch(before.listId, lineId, () => result.value.line);
+    this._patch(before.listId, lineId, () =>
+      this._underEstimate(result.value.line)
+    );
     return { state: 'settled', line: result.value.line };
   }
 
@@ -1786,7 +1804,7 @@ export class LineStore {
     this._answered(lineId);
 
     if (outcome.state === 'failed') {
-      this._patch(listId, lineId, () => before);
+      this._rollBack(before);
       if (isUnitMismatch(outcome.error)) {
         // The line counts in another unit now (velista `0182`), which the event
         // that changed it is already bringing. Recovered as `stale_quantity` is:
@@ -1805,7 +1823,7 @@ export class LineStore {
       return { state: 'failed', error: outcome.error };
     }
 
-    this._patch(listId, lineId, () => outcome.value);
+    this._patch(listId, lineId, () => this._underEstimate(outcome.value));
 
     if (outcome.state === 'overwritten') {
       this._note(lineId, {
@@ -2051,9 +2069,7 @@ export class LineStore {
       // Claimed with the quantity: a raise from 0 predicts it (velista `0223`), and an
       // echo of the old amount must not put the row back where it was.
       joinedAt: claims('quantity') ? local.joinedAt : incoming.joinedAt,
-      pieceEstimate: claims('pieceEstimate')
-        ? local.pieceEstimate
-        : incoming.pieceEstimate,
+      pieceEstimate: this._underEstimate(incoming).pieceEstimate,
       approvalStatus: claims('approvalStatus')
         ? local.approvalStatus
         : incoming.approvalStatus,
@@ -2082,7 +2098,8 @@ export class LineStore {
   ): readonly Line[] {
     return incoming.map((line) => {
       const mine = local.get(line.id);
-      return mine !== undefined && this._keepsLocal(mine, line) ? mine : line;
+      const read = this._underEstimate(line);
+      return mine !== undefined && this._keepsLocal(mine, line) ? mine : read;
     });
   }
 
@@ -2316,6 +2333,72 @@ export class LineStore {
     }
   }
 
+  /**
+   * An estimate write of the line left. Call what comes back once with the line
+   * the server answered, or null when the write failed: it answers what the line
+   * shows now, which is the newest estimate still out, or what the server last
+   * said with none. For a write that carries no estimate it answers undefined.
+   */
+  private _estimateSent(
+    before: Line,
+    value: PieceEstimate | null | undefined
+  ): (answer: Line | null) => PieceEstimate | null | undefined {
+    if (value === undefined) {
+      return () => undefined;
+    }
+    const writes = this._estimates.get(before.id) ?? {
+      confirmed: before.pieceEstimate ?? null,
+      version: before.version,
+      out: [],
+    };
+    this._estimates.set(before.id, writes);
+    const sent = { value };
+    writes.out.push(sent);
+
+    return (answer) => {
+      if (answer !== null && answer.id === before.id) {
+        this._underEstimate(answer);
+      }
+      writes.out.splice(writes.out.indexOf(sent), 1);
+      const newest = newestOf(writes);
+      if (newest === undefined) {
+        this._estimates.delete(before.id);
+        return writes.confirmed;
+      }
+      return newest.value;
+    };
+  }
+
+  /**
+   * A line the server answered, under the estimate still being written to it. The
+   * server's own estimate is kept as what a failure goes back to, unless a newer
+   * version of the line already said one.
+   */
+  private _underEstimate(line: Line): Line {
+    const writes = this._estimates.get(line.id);
+    const newest = writes && newestOf(writes);
+    if (writes === undefined || newest === undefined) {
+      return line;
+    }
+    if (line.version >= writes.version) {
+      writes.confirmed = line.pieceEstimate ?? null;
+      writes.version = line.version;
+    }
+    return { ...line, pieceEstimate: newest.value };
+  }
+
+  /**
+   * Put a line back after a failed write. `before` may hold an estimate that was
+   * itself a guess, so the estimate comes from the write that failed, or stays as
+   * the line has it when that write carried none.
+   */
+  private _rollBack(before: Line, estimate?: PieceEstimate | null): void {
+    this._patch(before.listId, before.id, (current) => ({
+      ...before,
+      pieceEstimate: estimate === undefined ? current.pieceEstimate : estimate,
+    }));
+  }
+
   private _note(lineId: string, note: LineWriteNote): void {
     this._writes.update((current) => new Map(current).set(lineId, note));
   }
@@ -2374,6 +2457,22 @@ export class LineStore {
   private _setCursor(listId: string, cursor: string | null): void {
     this._cursor.update((current) => new Map(current).set(listId, cursor));
   }
+}
+
+/** The estimate writes one line has out. */
+interface EstimateWrites {
+  /** The estimate the server last said the line holds, and at which version. */
+  confirmed: PieceEstimate | null;
+  version: number;
+  /** What each write still out sent, oldest first. */
+  readonly out: { readonly value: PieceEstimate | null }[];
+}
+
+/** The last estimate write sent of those still out, or undefined with none. */
+function newestOf(
+  writes: EstimateWrites
+): { readonly value: PieceEstimate | null } | undefined {
+  return writes.out[writes.out.length - 1];
 }
 
 /** What one edit may carry, which is not the same as what it changes. */

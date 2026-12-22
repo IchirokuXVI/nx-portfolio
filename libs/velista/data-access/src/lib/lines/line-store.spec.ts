@@ -1515,11 +1515,6 @@ describe('LineStore', () => {
       });
     });
 
-    /**
-     * The rows backend `0246` M2 left: a one product line for a loose product,
-     * stored in `UNIT`. velista draws it in grams and its first write states the
-     * unit, which corrects the row (section 3.2).
-     */
     /** The shopper picks the unit, and no code picks it for them (velista `0227`). */
     describe('a line that counts pieces of a product sold by the kilo', () => {
       const loose = (quantity: number) =>
@@ -1568,6 +1563,153 @@ describe('LineStore', () => {
         expect(store.linesIn(LIST)[0].pieceEstimate).toBeNull();
         await writing;
         expect(lines.updates).toEqual([{ pieceEstimate: null }]);
+      });
+    });
+
+    describe('what one piece weighs, with writes that overlap (velista 0227)', () => {
+      const grams = (amount: number) => ({ amount, unit: 'GRAM' }) as const;
+      const ham = (amount: number, version = 1) =>
+        line('a', { quantity: 2, pieceEstimate: grams(amount), version });
+
+      /** The store with 125 held, and each write answered by the spec. */
+      const opened = async () => {
+        const built = await build([ham(125)]);
+        const { store, lines } = built;
+        await store.load(LIST);
+        const out: { land: (answer: Line) => void; fail: () => void }[] = [];
+        lines.updateLine = (_lineId, changes) => {
+          lines.updates.push({ ...changes });
+          return new Promise((resolve, reject) =>
+            out.push({
+              land: (answer) => resolve({ line: answer, absorbedLineId: null }),
+              fail: () => reject(new Error('offline')),
+            })
+          );
+        };
+        return {
+          ...built,
+          out,
+          write: (amount: number) =>
+            store.updateLine('a', { pieceEstimate: grams(amount) }),
+          shown: () => store.linesIn(LIST)[0].pieceEstimate,
+        };
+      };
+
+      it('puts the old value back when the write fails', async () => {
+        const { out, write, shown } = await opened();
+        const writing = write(200);
+        expect(shown()).toEqual(grams(200));
+        out[0].fail();
+
+        expect((await writing).state).toBe('failed');
+        expect(shown()).toEqual(grams(125));
+      });
+
+      it('sends a change back while the first write is out', async () => {
+        const { lines, out, write, shown } = await opened();
+        const first = write(200);
+        const back = write(125);
+        expect(lines.updates).toEqual([
+          { pieceEstimate: grams(200) },
+          { pieceEstimate: grams(125) },
+        ]);
+
+        out[0].land(ham(200, 2));
+        await first;
+        // The first answer does not draw over the newer write.
+        expect(shown()).toEqual(grams(125));
+        out[1].land(ham(125, 3));
+        await back;
+        expect(shown()).toEqual(grams(125));
+      });
+
+      it('sends the same value again while the first write can still fail', async () => {
+        const { lines, out, write, shown } = await opened();
+        const first = write(200);
+        const again = write(200);
+        expect(lines.updates).toHaveLength(2);
+
+        out[0].fail();
+        await first;
+        expect(shown()).toEqual(grams(200));
+        out[1].land(ham(200, 2));
+        expect((await again).state).toBe('succeeded');
+        expect(shown()).toEqual(grams(200));
+      });
+
+      it.each([
+        ['in order', [0, 1]],
+        ['the newest first', [1, 0]],
+      ])(
+        'ends on what the server holds when both fail, %s',
+        async (_, order) => {
+          const { lines, out, write, shown } = await opened();
+          const both = [write(200), write(250)];
+          for (const at of order) {
+            out[at].fail();
+            await both[at];
+          }
+          expect(shown()).toEqual(grams(125));
+
+          // And 200 is a change again, so it is sent.
+          const retry = write(200);
+          expect(lines.updates).toHaveLength(3);
+          out[2].land(ham(200, 2));
+          await retry;
+          expect(shown()).toEqual(grams(200));
+        }
+      );
+
+      it('goes back to the first write when only the second fails', async () => {
+        const { out, write, shown } = await opened();
+        const both = [write(200), write(250)];
+        out[0].land(ham(200, 2));
+        await both[0];
+        expect(shown()).toEqual(grams(250));
+        out[1].fail();
+        await both[1];
+        expect(shown()).toEqual(grams(200));
+      });
+
+      it('keeps a pending value over an echo, and goes back to the echo', async () => {
+        const { realtime, out, write, shown } = await opened();
+        const both = [write(200), write(250)];
+        out[0].fail();
+        await both[0];
+        // The first write is over and the second still claims the estimate.
+        realtime.emit('line.updated', ham(140, 2));
+        expect(shown()).toEqual(grams(250));
+        out[1].fail();
+        await both[1];
+        expect(shown()).toEqual(grams(140));
+      });
+
+      it('keeps it over an echo when the write carries another field too', async () => {
+        const { store, realtime, out, shown } = await opened();
+        const writing = store.updateLine('a', {
+          pieceEstimate: grams(200),
+          favoriteItemId: null,
+        });
+        realtime.emit('line.updated', ham(125, 2));
+        expect(shown()).toEqual(grams(200));
+        out[0].land(ham(200, 3));
+        await writing;
+        expect(shown()).toEqual(grams(200));
+      });
+
+      it('is not put back to a guess by another write that fails', async () => {
+        const { store, lines, out, write, shown } = await opened();
+        const estimate = write(200);
+        lines.holdWrites();
+        lines.failNext(new Error('offline'));
+        const step = store.addQuantity('a', 1);
+        out[0].fail();
+        await estimate;
+        lines.releaseWrites();
+        await step;
+
+        expect(store.linesIn(LIST)[0]).toMatchObject({ quantity: 2 });
+        expect(shown()).toEqual(grams(125));
       });
     });
 

@@ -19,8 +19,8 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   askAmount,
-  basketRowAsk,
   basketMatchRange,
+  basketRowAsk,
   basketRowProduct,
   inLocale,
   isCrossedOutRow,
@@ -39,9 +39,9 @@ import {
   type BasketRow as BasketRowModel,
   type BasketRowState,
   type BasketShelfMark,
+  type LineAsk,
   type ListRowLayout,
   type PriceWords,
-  type LineAsk,
 } from '@portfolio/velista/models';
 import {
   exactAmount,

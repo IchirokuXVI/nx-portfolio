@@ -105,8 +105,9 @@ export const EMPTY_BASKET_TOTAL: BasketTotal = {
  * The amount of a row is the sum of `lineAmount` over its lines (velista `0227`,
  * target state 8; backend `0299` F7): a count at the price of one, a weight at
  * the price per kilo times its grams, a kilo piece at its piece price, and
- * pieces of a loose product at the line's own estimate. Each line is rounded
- * once by that table, and a row with one line it cannot price adds none.
+ * pieces of a loose product at the line's own estimate. Whole packs are rounded
+ * for the row when its lines mean one pack (`askAmount`), and a row with one line
+ * it cannot price adds none.
  *
  * ## The quantity
  *

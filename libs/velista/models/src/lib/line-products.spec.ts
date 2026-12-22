@@ -1010,10 +1010,72 @@ describe('askAmount, an ask of several lines (velista 0227, target state 8; back
     ).toBe(0);
   });
 
-  it('rounds the packs of each line up on its own', () => {
+  it('rounds the packs of the row, not of each line, when the lines mean one pack', () => {
     expect(
       askAmount(row('GRAM', [300, null], [600, null]), RICE, at(1.2))
-    ).toEqual({ cents: 360, estimated: false, pieces: 3 });
+    ).toEqual({ cents: 240, estimated: false, pieces: 2 });
+    // The size of the pack answers first, so what the lines say changes nothing.
+    expect(
+      askAmount(row('GRAM', [300, grams(400)], [600, null]), RICE, at(1.2))
+    ).toEqual({ cents: 240, estimated: false, pieces: 2 });
+  });
+
+  it('rounds each line on its own when their estimates make the pack differ', () => {
+    const tray: LineAmountProduct = {
+      kind: 'PACK',
+      unit: 'UNIT',
+      size: null,
+      approxWeight: null,
+    };
+    // One of 500 g for 300 g, two of 400 g for 600 g.
+    expect(
+      askAmount(
+        row('GRAM', [300, grams(500)], [600, grams(400)]),
+        tray,
+        at(1.2)
+      )
+    ).toEqual({ cents: 360, estimated: true, pieces: 3 });
+    // Equal estimates are one pack again.
+    expect(
+      askAmount(
+        row('GRAM', [300, grams(500)], [600, grams(500)]),
+        tray,
+        at(1.2)
+      )
+    ).toEqual({ cents: 240, estimated: true, pieces: 2 });
+  });
+
+  it('rounds the kilo pieces of the row by the weight the catalog gives', () => {
+    const cheese: LineAmountProduct = {
+      kind: 'KILO_PIECE',
+      unit: 'KILOGRAM',
+      size: null,
+      approxWeight: 500,
+    };
+    expect(
+      askAmount(row('GRAM', [300, null], [600, null]), cheese, {
+        price: 10,
+        piecePrice: 5,
+      })
+    ).toEqual({ cents: 1000, estimated: true, pieces: 2 });
+  });
+
+  it('orders and marks by the packs of the row', () => {
+    const line = row('GRAM', [300, null], [600, null]);
+    const pack: LineMember = {
+      product: { unit: 'GRAM', size: 500, approxWeight: null },
+      offer: at(1.2),
+    };
+    const loose: LineMember = {
+      product: { unit: 'KILOGRAM', size: null, approxWeight: null },
+      offer: at(3),
+    };
+    // 2,40 against 2,70. Three packs would be 3,60 and turn both around.
+    expect(lineMemberCost(line, pack)).toBe(240);
+    expect(cheaperForLine(line)(pack, loose)).toBeLessThan(0);
+    expect(
+      cheaperForLineInGroup(line, 'loose', loose, [{ id: 'pack', ...pack }])
+    ).toBe(true);
   });
 
   it('serves a product when every line that asks can say one piece', () => {

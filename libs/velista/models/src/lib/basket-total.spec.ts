@@ -510,6 +510,31 @@ describe('basketTotal', () => {
       });
     });
 
+    it('counts the whole packs of the row, not of each line', () => {
+      const rice: BasketProduct = {
+        ...product('p-ham', offer(1.2)),
+        unit: 'GRAM',
+        size: 500,
+      };
+      const total = basketTotal(
+        [
+          {
+            ...lined(
+              { left: 300, pieceEstimate: null },
+              { left: 600, pieceEstimate: null }
+            ),
+            unit: 'GRAM',
+          },
+        ],
+        context([rice])
+      );
+      expect(total).toMatchObject({
+        leftCents: 240,
+        totalCents: 240,
+        estimated: false,
+      });
+    });
+
     it('has no amount for a row one line of which says nothing', () => {
       expect(
         basketTotal(

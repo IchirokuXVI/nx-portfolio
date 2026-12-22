@@ -5,6 +5,7 @@ import {
   estimateUnitFor,
   lineAmount,
   lineAmountProductOf,
+  wholePieceIn,
   type LineAmount,
   type LineAmountOffer,
   type LineAmountProduct,
@@ -24,8 +25,9 @@ import { amountOfOne } from './sold-as';
 export type LineAsk = Pick<Line, 'quantity' | 'unit' | 'pieceEstimate'> & {
   /**
    * The lines a basket row stands for (velista `0227`, target state 8), each
-   * with its own estimate. Set, the ask is priced line by line and
-   * {@link quantity} is only their sum. Absent for one line.
+   * with its own estimate. Set, the ask is priced from them as
+   * {@link askAmount} says and {@link quantity} is only their sum. Absent for
+   * one line.
    */
   readonly lines?: readonly LineAskPart[];
 };
@@ -38,8 +40,14 @@ export interface LineAskPart {
 
 /**
  * What an ask costs with one product: {@link lineAmount} of the line, or the sum
- * over the lines of a basket row (backend `0299` F7), each at its own estimate
- * and rounded on its own.
+ * over the lines of a basket row (backend `0299` F7), each at its own estimate.
+ *
+ * **Whole packs are rounded for the row, not for each line**, when every line
+ * that asks means the same pack: 300 g and 600 g of a 500 g pack are 900 g, which
+ * is two packs. It is the server's rule (`paidOnLines` and `settleQuantityOf` in
+ * the gateway), so the screen shows the packs the settle records. Lines whose
+ * estimates make the pack a different size have no common pack to round to, and
+ * each is rounded on its own.
  *
  * One line with no amount leaves the whole ask with none, because a partial sum
  * would read as the price of the row. A line at nothing asks for nothing and is
@@ -57,6 +65,15 @@ export function askAmount(
   const asking = parts.filter((line) => line.quantity > 0);
   if (asking.length === 0) {
     return parts.map(amountOf).find((amount) => amount !== null) ?? null;
+  }
+  const pieceOf = (line: LineAskPart) =>
+    wholePieceIn(ask.unit, product, line.pieceEstimate);
+  const piece = pieceOf(asking[0]);
+  if (piece !== null && asking.every((line) => pieceOf(line) === piece)) {
+    return amountOf({
+      quantity: asking.reduce((sum, line) => sum + line.quantity, 0),
+      pieceEstimate: asking[0].pieceEstimate,
+    });
   }
   let cents = 0;
   let estimated = false;
