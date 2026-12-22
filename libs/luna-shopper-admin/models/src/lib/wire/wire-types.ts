@@ -732,6 +732,14 @@ export type NewChainDto = {
 };
 
 /**
+ * `PieceEstimateDto` in the gateway's OpenAPI document.
+ */
+export type PieceEstimateDto = {
+  amount: number;
+  unit: 'GRAM' | 'MILLILITER';
+};
+
+/**
  * `ProblemDetails` in the gateway's OpenAPI document.
  *
  * The RFC 7807 error envelope, served as `application/problem+json`. `message` is already translated to the request locale, so a client can show it without knowing any backend error code; `code` is the stable value to branch on.
@@ -768,7 +776,6 @@ export type ProblemDetails = {
     | 'line_add_needs_choice'
     | 'line_unit_mismatch'
     | 'line_unit_differs'
-    | 'line_unit_not_offered'
     | 'brand_label_empty'
     | 'brand_key_taken'
     | 'brand_link_to_self'
@@ -1427,6 +1434,7 @@ export type UpdateLineDto = {
   content?: string;
   quantity?: number;
   unit?: 'UNIT' | 'GRAM' | 'MILLILITER';
+  pieceEstimate?: PieceEstimateDto;
   from?: number;
   itemIds?: string[];
   adoptItemIds?: string[];
@@ -2627,6 +2635,7 @@ export type BasketBasketRowEntryView = {
   closed: boolean;
   act: BasketBasketEntryAct | null;
   tripItemId: string | null;
+  pieceEstimate: ListPieceEstimate | null;
   listId?: string;
   content: string;
   itemIds: string[];
@@ -5706,6 +5715,7 @@ export type ListAddLineQuantityResult = {
   content: string;
   quantity: number;
   unit: EnumsLineUnit;
+  pieceEstimate: ListPieceEstimate | null;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;
@@ -5786,6 +5796,7 @@ export type ListCountLineExtraResult = {
   content: string;
   quantity: number;
   unit: EnumsLineUnit;
+  pieceEstimate: ListPieceEstimate | null;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;
@@ -5933,6 +5944,7 @@ export type ListLineView = {
   content: string;
   quantity: number;
   unit: EnumsLineUnit;
+  pieceEstimate: ListPieceEstimate | null;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;
@@ -6027,6 +6039,14 @@ export type ListListWithItemLinesView = {
   autoApproveLines: boolean;
   myPermissions: EnumsListPermission[];
   lines: ListItemLineView[];
+};
+
+/**
+ * `list.PieceEstimate` in the gateway's OpenAPI document.
+ */
+export type ListPieceEstimate = {
+  amount: number;
+  unit: 'GRAM' | 'MILLILITER';
 };
 
 /**
@@ -6144,6 +6164,7 @@ export type ListUpdateLineResult = {
   content: string;
   quantity: number;
   unit: EnumsLineUnit;
+  pieceEstimate: ListPieceEstimate | null;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;

@@ -4,7 +4,7 @@ import {
   LINE_PATTERNS,
   UnitOfMeasure,
   type GetItemsRequest,
-  type LineUnitBasis,
+  type LineUnit,
 } from '@portfolio/luna-shopper/contracts';
 import {
   createValidationPipe,
@@ -25,13 +25,13 @@ import { LinesController, ListsController } from './list.controller';
 import { VoiceRecordingInterceptor } from './voice-recording.interceptor';
 
 /**
- * The unit of a line over real HTTP (plan 0246, sections 3.2, 4.1 and 4.2).
+ * The unit of a line over real HTTP (plan 0246, sections 3.2 and 4.1; plan
+ * 0299, sections 1, 5.2 and 6).
  *
- * Over HTTP because two of the three refusals are the gateway's own: the
- * validation pipe refuses a delta with no unit before core hears of it, and
- * the unit check refuses a unit the products of the line do not offer, with
- * the units they do offer in `details`. The third, a delta in another unit, is
- * core's, and this proves it reaches the client as a 409 with its code.
+ * Over HTTP because the validation pipe refuses a delta with no unit and an
+ * estimate that is not one before core hears of it. A delta in another unit is
+ * core's refusal, and this proves it reaches the client as a 409 with its
+ * code. No unit is refused for the products of a line.
  */
 
 const LIST = 'cf000000-0000-4000-a000-0000000000c1';
@@ -84,8 +84,10 @@ const SIZES: Record<
 
 async function boot() {
   const sent: { subject: unknown; payload: Record<string, unknown> }[] = [];
-  /** What core says the line counts in and holds. */
-  let basis: LineUnitBasis = { unit: 'GRAM', itemIds: [LOOSE] };
+  /** What core says the line counts in. */
+  const own: LineUnit = 'GRAM';
+  /** Whether catalog answers a read of products. */
+  let catalogUp = true;
 
   const nest = (
     await Test.createTestingModule({
@@ -101,15 +103,15 @@ async function boot() {
               >;
               sent.push({ subject, payload: body });
               if (subject === ITEM_PATTERNS.getMany) {
+                if (!catalogUp) {
+                  throw new Error('catalog is down');
+                }
                 const { ids } = body as unknown as GetItemsRequest;
                 return {
                   items: ids
                     .filter((id) => SIZES[id])
                     .map((id) => ({ id, ...SIZES[id] })),
                 };
-              }
-              if (subject === LINE_PATTERNS.unitBasis) {
-                return basis;
               }
               // What core answers an add that meets a line (plan 0260): the
               // typed name of a wanted line, and a loose product that only a
@@ -152,7 +154,7 @@ async function boot() {
               }
               if (
                 subject === LINE_PATTERNS.addQuantity &&
-                body['unit'] !== basis.unit
+                body['unit'] !== own
               ) {
                 // Core's own refusal, as the broker hands it back.
                 throw new LineUnitMismatchException(
@@ -201,8 +203,8 @@ async function boot() {
     nest,
     sent,
     origin: `http://127.0.0.1:${port}`,
-    setBasis: (next: LineUnitBasis) => {
-      basis = next;
+    setCatalogUp: (up: boolean) => {
+      catalogUp = up;
     },
   };
 }
@@ -217,11 +219,7 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
       body: JSON.stringify(body),
     });
   const coreWrites = () =>
-    app.sent.filter(
-      (entry) =>
-        entry.subject !== ITEM_PATTERNS.getMany &&
-        entry.subject !== LINE_PATTERNS.unitBasis
-    );
+    app.sent.filter((entry) => entry.subject !== ITEM_PATTERNS.getMany);
 
   beforeAll(async () => {
     app = await boot();
@@ -233,7 +231,7 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
 
   beforeEach(() => {
     app.sent.length = 0;
-    app.setBasis({ unit: 'GRAM', itemIds: [LOOSE] });
+    app.setCatalogUp(true);
   });
 
   describe('POST /v1/lines/:id/quantity', () => {
@@ -414,29 +412,55 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
   });
 
   describe('POST /v1/lists/:id/lines', () => {
-    it('answers 422 naming the offered units for a unit the products do not offer', async () => {
+    it.each(['UNIT', 'GRAM', 'MILLILITER', undefined])(
+      'adds a product sold by the kilo in %s, with its size fields for core (plan 0299 E1)',
+      async (unit) => {
+        const response = await send('POST', `lists/${LIST}/lines`, {
+          content: 'Bananas',
+          itemIds: [LOOSE],
+          unit,
+        });
+
+        expect(response.status).toBe(201);
+        expect(coreWrites()).toEqual([
+          {
+            subject: LINE_PATTERNS.add,
+            payload: {
+              userId: 'user-1',
+              listId: LIST,
+              content: 'Bananas',
+              ...(unit === undefined ? {} : { unit }),
+              itemIds: [LOOSE],
+              sizing: { [LOOSE]: SIZES[LOOSE] },
+            },
+          },
+        ]);
+      }
+    );
+
+    it('adds with no size fields when catalog fails (plan 0299, section 5.2)', async () => {
+      app.setCatalogUp(false);
+
       const response = await send('POST', `lists/${LIST}/lines`, {
         content: 'Bananas',
         itemIds: [LOOSE],
         unit: 'UNIT',
       });
 
-      expect(response.status).toBe(422);
-      expect(await response.json()).toMatchObject({
-        code: ERROR_CODES.LINE_UNIT_NOT_OFFERED,
-        details: { offered: ['GRAM'] },
-      });
-      // Nothing was written.
-      expect(coreWrites()).toEqual([]);
+      expect(response.status).toBe(201);
+      expect(coreWrites()).toHaveLength(1);
+      expect(coreWrites()[0].payload).not.toHaveProperty('sizing');
     });
 
-    it('treats an absent unit as UNIT, which a loose product does not offer', async () => {
+    it('answers 400 for a body that says the size fields itself, and core hears nothing', async () => {
       const response = await send('POST', `lists/${LIST}/lines`, {
         content: 'Bananas',
         itemIds: [LOOSE],
+        sizing: { [LOOSE]: SIZES[BAG] },
       });
 
-      expect(response.status).toBe(422);
+      expect(response.status).toBe(400);
+      expect(app.sent).toEqual([]);
     });
 
     it('adds a loose product in grams and sends the unit to core', async () => {
@@ -458,6 +482,7 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
             quantity: 1000,
             unit: 'GRAM',
             itemIds: [LOOSE],
+            sizing: { [LOOSE]: SIZES[LOOSE] },
           },
         },
       ]);
@@ -499,14 +524,15 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
       ]);
     });
 
-    it('lets a product the catalog no longer names widen nothing', async () => {
+    it('adds a product the catalog no longer names, with nothing known about it', async () => {
       const response = await send('POST', `lists/${LIST}/lines`, {
         content: 'Gone',
         itemIds: ['cf000000-0000-4000-a000-0000000000cf'],
         unit: 'GRAM',
       });
 
-      expect(response.status).toBe(422);
+      expect(response.status).toBe(201);
+      expect(coreWrites()[0].payload).not.toHaveProperty('sizing');
     });
   });
 
@@ -602,59 +628,112 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
       ]);
     });
 
-    it('refuses the batch when one item asks for a unit its products do not offer', async () => {
+    it('passes every item in the unit it says, each with the size fields of its own products (plan 0299)', async () => {
       const response = await send('POST', `lists/${LIST}/lines/batch`, {
         items: [
           { content: 'Rice', itemIds: [BAG], unit: 'GRAM', quantity: 750 },
           { content: 'Bananas', itemIds: [LOOSE], unit: 'MILLILITER' },
+          { content: 'Ham' },
         ],
       });
 
-      expect(response.status).toBe(422);
-      expect(await response.json()).toMatchObject({
-        details: { offered: ['GRAM'] },
-      });
-      // One catalog read for the whole batch, and no write.
+      expect(response.status).toBe(201);
+      // One catalog read for the whole batch.
       expect(app.sent.map((entry) => entry.subject)).toEqual([
         ITEM_PATTERNS.getMany,
+        LINE_PATTERNS.addMany,
+      ]);
+      expect(coreWrites()[0].payload['items']).toEqual([
+        {
+          content: 'Rice',
+          itemIds: [BAG],
+          unit: 'GRAM',
+          quantity: 750,
+          sizing: { [BAG]: SIZES[BAG] },
+        },
+        {
+          content: 'Bananas',
+          itemIds: [LOOSE],
+          unit: 'MILLILITER',
+          sizing: { [LOOSE]: SIZES[LOOSE] },
+        },
+        { content: 'Ham' },
       ]);
     });
   });
 
   describe('PATCH /v1/lines/:id', () => {
-    it('checks a new unit against the products the line holds', async () => {
+    // The two halves of plan 0299 E1: any products beside any unit the line
+    // counts in, and any unit beside any products it holds.
+    it.each([
+      ['products alone', { itemIds: [EGGS] }],
+      ['a unit alone', { unit: 'UNIT', quantity: 1 }],
+      ['adopted products', { adoptItemIds: [LOOSE] }],
+      ['both', { itemIds: [LOOSE], unit: 'MILLILITER', quantity: 1 }],
+    ])(
+      'passes an edit of %s to core and asks nothing else',
+      async (_, body) => {
+        const response = await send('PATCH', `lines/${LINE}`, body);
+
+        expect(response.status).toBe(200);
+        expect(app.sent).toEqual([
+          {
+            subject: LINE_PATTERNS.update,
+            payload: { userId: 'user-1', lineId: LINE, ...body },
+          },
+        ]);
+      }
+    );
+
+    it.each([
+      { amount: 125, unit: 'GRAM' },
+      { amount: 1, unit: 'MILLILITER' },
+      { amount: 99999, unit: 'GRAM' },
+      null,
+    ])('passes the estimate %j to core (plan 0299 E4)', async (estimate) => {
       const response = await send('PATCH', `lines/${LINE}`, {
-        unit: 'UNIT',
-        quantity: 1,
+        pieceEstimate: estimate,
       });
 
-      expect(response.status).toBe(422);
-      expect(await response.json()).toMatchObject({
-        details: { offered: ['GRAM'] },
-      });
-      expect(app.sent.map((entry) => entry.subject)).toEqual([
-        LINE_PATTERNS.unitBasis,
-        ITEM_PATTERNS.getMany,
+      expect(response.status).toBe(200);
+      expect(app.sent).toEqual([
+        {
+          subject: LINE_PATTERNS.update,
+          payload: {
+            userId: 'user-1',
+            lineId: LINE,
+            pieceEstimate: estimate,
+          },
+        },
       ]);
     });
 
-    it('checks new products against the unit the line counts in', async () => {
-      // A line counted in grams, given a box of six eggs only.
-      app.setBasis({ unit: 'GRAM', itemIds: [LOOSE] });
+    it.each([
+      ['an amount of 0', { amount: 0, unit: 'GRAM' }],
+      ['a fraction', { amount: 1.5, unit: 'GRAM' }],
+      ['an amount past the ceiling', { amount: 100000, unit: 'GRAM' }],
+      ['pieces of a piece', { amount: 2, unit: 'UNIT' }],
+      ['no amount', { unit: 'GRAM' }],
+      ['no unit', { amount: 125 }],
+      ['a field more', { amount: 125, unit: 'GRAM', itemId: LOOSE }],
+      ['a number alone', 125],
+      ['a list', [{ amount: 125, unit: 'GRAM' }]],
+    ])(
+      'answers 400 validation_failed for an estimate with %s',
+      async (_, pieceEstimate) => {
+        const response = await send('PATCH', `lines/${LINE}`, {
+          pieceEstimate,
+        });
 
-      const response = await send('PATCH', `lines/${LINE}`, {
-        itemIds: [EGGS],
-      });
+        expect(response.status).toBe(400);
+        const body = await response.json();
+        expect(body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED });
+        expect(JSON.stringify(body)).toContain('pieceEstimate');
+        expect(app.sent).toEqual([]);
+      }
+    );
 
-      expect(response.status).toBe(422);
-      expect(await response.json()).toMatchObject({
-        details: { offered: ['UNIT'] },
-      });
-    });
-
-    it('passes a unit the products offer to core with its quantity', async () => {
-      app.setBasis({ unit: 'UNIT', itemIds: [BAG] });
-
+    it('passes a unit to core with its quantity', async () => {
       const response = await send('PATCH', `lines/${LINE}`, {
         unit: 'GRAM',
         quantity: 1000,
@@ -674,24 +753,7 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
       ]);
     });
 
-    it('changes the unit of a free text line, without asking catalog (the owner, 2026-11-17)', async () => {
-      app.setBasis({ unit: 'UNIT', itemIds: [] });
-
-      const response = await send('PATCH', `lines/${LINE}`, {
-        unit: 'MILLILITER',
-        quantity: 25,
-      });
-
-      expect(response.status).toBe(200);
-      expect(app.sent.map((entry) => entry.subject)).toEqual([
-        LINE_PATTERNS.unitBasis,
-        LINE_PATTERNS.update,
-      ]);
-    });
-
     it('clears the products of a weighed line, which leaves a free text line in grams', async () => {
-      app.setBasis({ unit: 'GRAM', itemIds: [LOOSE] });
-
       const response = await send('PATCH', `lines/${LINE}`, { itemIds: [] });
 
       expect(response.status).toBe(200);
@@ -701,21 +763,6 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
           payload: { userId: 'user-1', lineId: LINE, itemIds: [] },
         },
       ]);
-    });
-
-    it('still refuses a product that does not offer the unit of a free text line in grams', async () => {
-      app.setBasis({ unit: 'GRAM', itemIds: [] });
-
-      const response = await send('PATCH', `lines/${LINE}`, {
-        itemIds: [EGGS],
-      });
-
-      expect(response.status).toBe(422);
-      expect(await response.json()).toMatchObject({
-        code: ERROR_CODES.LINE_UNIT_NOT_OFFERED,
-        details: { offered: ['UNIT'] },
-      });
-      expect(coreWrites()).toEqual([]);
     });
 
     it('asks nothing of core or catalog for an edit that names no unit and no product', async () => {
@@ -810,7 +857,7 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
   });
 });
 
-describe('the basket add checks the unit too (plan 0246, sections 3.2 and 4.2)', () => {
+describe('the basket add takes any unit too (plan 0246, section 3.2; plan 0299)', () => {
   /** A basket controller over a broker that answers catalog and records core. */
   function controller() {
     const sent: { subject: unknown; payload: Record<string, unknown> }[] = [];
@@ -840,21 +887,22 @@ describe('the basket add checks the unit too (plan 0246, sections 3.2 and 4.2)',
   const OWNER = { participantId: 'p-1', userId: 'user-1' } as never;
   const BASKET = 'cf000000-0000-4000-a000-0000000000d1';
 
-  it('refuses a unit the products do not offer, naming the offered units', async () => {
+  it('adds a product sold by the kilo in pieces, with its size fields for core', async () => {
     const w = controller();
 
-    await expect(
-      w.basket.addLine(OWNER, BASKET, {
-        targetListId: LIST,
-        content: 'Bananas',
-        itemIds: [LOOSE],
-        unit: 'UNIT',
-      } as AddBasketLineDto)
-    ).rejects.toMatchObject({
-      code: ERROR_CODES.LINE_UNIT_NOT_OFFERED,
-      details: { offered: ['GRAM'] },
+    await w.basket.addLine(OWNER, BASKET, {
+      targetListId: LIST,
+      content: 'Bananas',
+      itemIds: [LOOSE],
+      unit: 'UNIT',
+    } as AddBasketLineDto);
+
+    expect(w.sent).toHaveLength(1);
+    expect(w.sent[0].payload).toMatchObject({
+      unit: 'UNIT',
+      itemIds: [LOOSE],
+      sizing: { [LOOSE]: SIZES[LOOSE] },
     });
-    expect(w.sent).toEqual([]);
   });
 
   it('passes a free text add in grams to core, without asking catalog (the owner, 2026-11-17)', async () => {

@@ -389,6 +389,8 @@ describe('the list page settle route', () => {
           itemId: ITEM,
           supermarketLocationId: SHOP,
           servedLocations: true,
+          // Core says nothing about this line, so no estimate (plan 0299).
+          lineEstimates: [{ lineId: 'line-1', pieceEstimate: null }],
         },
       ],
     ]);
@@ -411,6 +413,7 @@ describe('the list page settle route', () => {
       itemId: ITEM,
       supermarketLocationId: undefined,
       servedLocations: true,
+      lineEstimates: [{ lineId: 'line-1', pieceEstimate: null }],
     });
     expect(w.settle().paid).toEqual(PAID);
   });
@@ -440,7 +443,10 @@ describe('the list page settle route', () => {
       supermarketLocationId: SHOP,
     } as SettleLineDto);
 
-    expect(w.sent.map((call) => call.subject)).toEqual([LINE_PATTERNS.settle]);
+    expect(w.sent.map((call) => call.subject)).toEqual([
+      LINE_PATTERNS.settlePick,
+      LINE_PATTERNS.settle,
+    ]);
     expect(w.settle().paid).toBeUndefined();
     expect(w.settle()).not.toHaveProperty('itemSnapshot');
   });
@@ -453,7 +459,10 @@ describe('the list page settle route', () => {
       itemId: ITEM,
     } as SettleLineDto);
 
-    expect(w.sent.map((call) => call.subject)).toEqual([LINE_PATTERNS.settle]);
+    expect(w.sent.map((call) => call.subject)).toEqual([
+      LINE_PATTERNS.settlePick,
+      LINE_PATTERNS.settle,
+    ]);
     expect(w.settle()).toMatchObject({
       userId: ACTOR,
       lineId: 'line-1',
@@ -610,7 +619,7 @@ describe('a settle with no itemId (plan 0151)', () => {
       expect(w.describeScopes).not.toHaveBeenCalled();
     });
 
-    it('does not send the lines when the caller named the product', async () => {
+    it('sends the lines also when the caller named the product, and prices the one named (plan 0299)', async () => {
       const w = wire(TWO_OPTIONS);
 
       await w.basket.settle(
@@ -622,7 +631,8 @@ describe('a settle with no itemId (plan 0151)', () => {
 
       expect(
         w.payloadOf<BasketSearchScopeRequest>(BASKET_PATTERNS.searchScope)
-      ).not.toHaveProperty('lineIds');
+          .lineIds
+      ).toEqual([LINE]);
       expect(
         w.payloadOf<SettleBasketRowRequest>(BASKET_PATTERNS.rowSettle).paid
       ).toEqual(PAID);
@@ -686,7 +696,7 @@ describe('a settle with no itemId (plan 0151)', () => {
       }
     );
 
-    it('asks core nothing when the caller named the product', async () => {
+    it('asks core about the line also when the caller named the product, and prices the one named (plan 0299)', async () => {
       const w = wire(TWO_OPTIONS);
 
       await w.lines.settle(
@@ -695,11 +705,169 @@ describe('a settle with no itemId (plan 0151)', () => {
         settleBody({ itemId: ITEM })
       );
 
-      expect(w.subjects()).not.toContain(LINE_PATTERNS.settlePick);
+      expect(w.subjects()).toContain(LINE_PATTERNS.settlePick);
       expect(w.payloadOf<SettleLineRequest>(LINE_PATTERNS.settle).paid).toEqual(
         PAID
       );
     });
+  });
+});
+
+/**
+ * The estimate of one piece, from the line core holds to the price core writes
+ * (plan 0299, section 4). The real {@link SettlePriceService} runs over a
+ * catalog that sells ITEM by the kilo at 9.95.
+ */
+describe('a settle of pieces of a product sold by the kilo (plan 0299)', () => {
+  const GRAMS = (amount: number) => ({ amount, unit: 'GRAM' as const });
+
+  function wire(estimates: Record<string, ReturnType<typeof GRAMS> | null>) {
+    const sent: { subject: string; payload: unknown }[] = [];
+    const lineEstimates = Object.entries(estimates).map(
+      ([lineId, pieceEstimate]) => ({ lineId, pieceEstimate })
+    );
+    const send = jest.fn(async (subject: string, payload: unknown) => {
+      sent.push({ subject, payload });
+      switch (subject) {
+        case BASKET_PATTERNS.searchScope:
+          return {
+            ownerUserId: OWNER,
+            profileId: OWNER_PROFILE,
+            servesLocations: false,
+            supermarketLocationId: null,
+            pick: { pickedItemId: ITEM, optionCount: 1 },
+            lineEstimates,
+            tripBuys: {
+              priceScopeIds: [SCOPE],
+              unscoped: true,
+              unit: 'UNIT',
+            } satisfies BasketTripBuys,
+          };
+        case LINE_PATTERNS.settlePick:
+          return {
+            pickedItemId: ITEM,
+            optionCount: 1,
+            pieceEstimate: lineEstimates[0].pieceEstimate,
+          } satisfies SettlePick;
+        case ITEM_PATTERNS.getMany:
+          return {
+            items: [
+              {
+                ...catalogItem(quote(SCOPE, 9.95)),
+                defaultUnit: UnitOfMeasure.KILOGRAM,
+                unitSize: null,
+              },
+            ],
+          };
+        default:
+          return { entries: [], progress: {} };
+      }
+    });
+    const nats = { send } as never;
+    const prices = new SettlePriceService(nats, {
+      describe: async () => ({ priceScopeIds: [SCOPE] }),
+    } as never);
+    return {
+      basket: new BasketController(nats, {} as never, prices),
+      lines: new LinesController(nats, {} as never, prices),
+      payloadOf: <T>(subject: string) =>
+        sent.find((call) => call.subject === subject)?.payload as T,
+    };
+  }
+
+  const PIECE = {
+    priceScopeId: SCOPE,
+    supermarketLocationId: null,
+    supermarketId: null,
+    pricePaidCents: 124,
+    paidFor: 1,
+    pricePaidCurrency: 'EUR',
+    estimated: true,
+  };
+
+  it.each([
+    ['named', ITEM],
+    ['not named', undefined],
+  ])(
+    'records about 1,24 € a piece on a list line of 125 g pieces, the product %s',
+    async (_name, itemId) => {
+      const w = wire({ 'line-1': GRAMS(125) });
+
+      await w.lines.settle({ userId: ACTOR } as never, 'line-1', {
+        outcome: SettlementOutcome.BOUGHT,
+        quantity: 2,
+        unit: 'UNIT',
+        itemId,
+      } as SettleLineDto);
+
+      const settle = w.payloadOf<SettleLineRequest>(LINE_PATTERNS.settle);
+      expect(settle.paid).toEqual(PIECE);
+      expect(settle.quantity).toBe(2);
+    }
+  );
+
+  it('records one price for a row whose lines say the same', async () => {
+    const w = wire({ [LINE]: GRAMS(125), [OTHER_LINE]: GRAMS(125) });
+
+    await w.basket.settle(
+      actor(ParticipantKind.OWNER, OWNER),
+      BASKET,
+      LINE,
+      body({ lineIds: [LINE, OTHER_LINE] })
+    );
+
+    const settle = w.payloadOf<SettleBasketRowRequest>(
+      BASKET_PATTERNS.rowSettle
+    );
+    expect(settle.paid).toEqual(PIECE);
+    expect(settle).not.toHaveProperty('paidByLine');
+  });
+
+  it('records a price per line for a row whose lines say different things (F7)', async () => {
+    const w = wire({ [LINE]: GRAMS(125), [OTHER_LINE]: null });
+
+    await w.basket.settle(
+      actor(ParticipantKind.OWNER, OWNER),
+      BASKET,
+      LINE,
+      body({ lineIds: [LINE, OTHER_LINE] })
+    );
+
+    const settle = w.payloadOf<SettleBasketRowRequest>(
+      BASKET_PATTERNS.rowSettle
+    );
+    expect(settle.paid).toBeUndefined();
+    expect(settle.paidByLine).toEqual([
+      { lineId: LINE, paid: PIECE },
+      { lineId: OTHER_LINE, paid: null },
+    ]);
+  });
+
+  it('prices a change of product per line too, at a scope and with none', async () => {
+    const w = wire({ [LINE]: GRAMS(125), [OTHER_LINE]: GRAMS(200) });
+
+    await w.basket.changeProduct(actor(ParticipantKind.OWNER, OWNER), BASKET, {
+      lineIds: [LINE, OTHER_LINE],
+      itemId: ITEM,
+      keep: false,
+    } as ChangeBasketLinesProductDto);
+
+    const change = w.payloadOf<ChangeBasketLinesProductRequest>(
+      BASKET_PATTERNS.linesProduct
+    );
+    expect(
+      change.prices?.map((price) => [price.lineId, price.pricePaidCents])
+    ).toEqual([
+      [LINE, 124],
+      [OTHER_LINE, 199],
+    ]);
+    expect(change).not.toHaveProperty('paid');
+    expect(
+      change.paidByLine?.map((line) => [line.lineId, line.paid?.pricePaidCents])
+    ).toEqual([
+      [LINE, 124],
+      [OTHER_LINE, 199],
+    ]);
   });
 });
 

@@ -903,13 +903,6 @@ describe('paidOf (plan 0259, section 2.1)', () => {
       { price: 1.39, paidFor: 1, whole: false, estimated: true },
     ],
     [
-      'UNIT, a loose product from before plan 0246',
-      item({ defaultUnit: UnitOfMeasure.KILOGRAM }),
-      at(1.99),
-      'UNIT' as const,
-      { price: 1.99, paidFor: 1, whole: false, estimated: true },
-    ],
-    [
       'GRAM, a loose product',
       item({ defaultUnit: UnitOfMeasure.KILOGRAM }),
       at(1.99),
@@ -975,6 +968,13 @@ describe('paidOf (plan 0259, section 2.1)', () => {
       at(1.39),
       'MILLILITER' as const,
     ],
+    // Never the price of a kilo for a piece (plan 0299, section 4).
+    [
+      'UNIT, a loose product on a line that says nothing of a piece',
+      item({ defaultUnit: UnitOfMeasure.KILOGRAM }),
+      at(1.99),
+      'UNIT' as const,
+    ],
     [
       'UNIT, a kilo piece with no piece price',
       item({ defaultUnit: UnitOfMeasure.KILOGRAM, approxWeight: 700 }),
@@ -990,6 +990,91 @@ describe('paidOf (plan 0259, section 2.1)', () => {
   ])('null for %s', (_name, sizedItem, offered, unit) => {
     expect(paidOf(sizedItem, offered, unit)).toBeNull();
   });
+
+  // The line's estimate of one piece (plan 0299, section 4).
+  const grams = (amount: number) => ({ amount, unit: 'GRAM' as const });
+  const millis = (amount: number) => ({ amount, unit: 'MILLILITER' as const });
+
+  it.each([
+    [
+      'UNIT by the kilo, 125 g at 9,95',
+      item({ defaultUnit: UnitOfMeasure.KILOGRAM }),
+      at(9.95),
+      'UNIT' as const,
+      grams(125),
+      { price: 1.24, paidFor: 1, whole: false, estimated: true },
+    ],
+    [
+      'UNIT by the litre, 250 ml at 2,40',
+      item({ defaultUnit: UnitOfMeasure.LITER }),
+      at(2.4),
+      'UNIT' as const,
+      millis(250),
+      { price: 0.6, paidFor: 1, whole: false, estimated: true },
+    ],
+    [
+      'GRAM, a pack with no size',
+      item({ defaultUnit: UnitOfMeasure.UNIT }),
+      at(0.95),
+      'GRAM' as const,
+      grams(300),
+      { price: 0.95, paidFor: 300, whole: true, estimated: true },
+    ],
+    [
+      'MILLILITER, a pack with no size',
+      item({ defaultUnit: UnitOfMeasure.UNIT }),
+      at(0.95),
+      'MILLILITER' as const,
+      millis(330),
+      { price: 0.95, paidFor: 330, whole: true, estimated: true },
+    ],
+    // The catalog says it, so the line is not read (F4).
+    [
+      'GRAM, a pack of 750 g',
+      item({ defaultUnit: UnitOfMeasure.GRAM, unitSize: 750 }),
+      at(1.39),
+      'GRAM' as const,
+      grams(300),
+      { price: 1.39, paidFor: 750, whole: true, estimated: false },
+    ],
+    [
+      'UNIT, a pack',
+      item({ defaultUnit: UnitOfMeasure.UNIT }),
+      at(0.95),
+      'UNIT' as const,
+      grams(300),
+      { price: 0.95, paidFor: 1, whole: false, estimated: false },
+    ],
+    [
+      'UNIT, a kilo piece',
+      item({ defaultUnit: UnitOfMeasure.KILOGRAM, approxWeight: 700 }),
+      at(1.99, 1.39),
+      'UNIT' as const,
+      grams(125),
+      { price: 1.39, paidFor: 1, whole: false, estimated: true },
+    ],
+    [
+      'UNIT by the kilo, said in millilitres',
+      item({ defaultUnit: UnitOfMeasure.KILOGRAM }),
+      at(9.95),
+      'UNIT' as const,
+      millis(125),
+      null,
+    ],
+    [
+      'GRAM, a pack with no size, said in millilitres',
+      item({ defaultUnit: UnitOfMeasure.UNIT }),
+      at(0.95),
+      'GRAM' as const,
+      millis(330),
+      null,
+    ],
+  ])(
+    'with an estimate on the line: %s',
+    (_name, sizedItem, offered, unit, estimate, expected) => {
+      expect(paidOf(sizedItem, offered, unit, estimate)).toEqual(expected);
+    }
+  );
 
   it('null with no offer', () => {
     expect(paidOf(item({}), null, 'UNIT')).toBeNull();

@@ -1,6 +1,7 @@
 import {
   BASKET_PATTERNS,
   ITEM_PATTERNS,
+  LINE_PATTERNS,
   ParticipantKind,
   UnitOfMeasure,
   type BasketParticipantContext,
@@ -69,8 +70,15 @@ function build(
       };
     }
     if (subject === ITEM_PATTERNS.getMany) {
-      // The sizing the unit check reads: a pack, counted in units.
+      // The size fields core converts with: a pack, counted in units.
       return { items: [{ id: ITEM, ...SNAPSHOT }] };
+    }
+    if (subject === LINE_PATTERNS.settlePick) {
+      return {
+        pickedItemId: ITEM,
+        optionCount: 1,
+        pieceEstimate: { amount: 125, unit: 'GRAM' },
+      };
     }
     return { entries: [], progress: {} };
   });
@@ -153,6 +161,14 @@ describe('the buy for a list route (plan 0273)', () => {
       quantity: 2,
       unit: 'UNIT',
       content: 'Leche',
+      // For the list's line of the product in another unit (plan 0299).
+      sizing: {
+        [ITEM]: {
+          defaultUnit: SNAPSHOT.defaultUnit,
+          unitSize: SNAPSHOT.unitSize,
+          approxWeight: null,
+        },
+      },
       paid: PAID,
       itemSnapshot: SNAPSHOT,
     });
@@ -272,6 +288,16 @@ describe('the buy for a list route (plan 0273)', () => {
     // Core buys on the named line, which needs no name, so the flag refuses
     // nothing there.
     expect(w.message()).toMatchObject({ lineId, catalogUnanswered: true });
+    // A named line keeps its own unit, so nothing converts, and the price of
+    // a piece is read with what that line says of one (plan 0299).
+    expect(w.message()).not.toHaveProperty('sizing');
+    expect(w.prices.choose).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lineEstimates: [
+          { lineId, pieceEstimate: { amount: 125, unit: 'GRAM' } },
+        ],
+      })
+    );
     expect(w.message()).not.toHaveProperty('content');
     expect(w.message()).not.toHaveProperty('itemSnapshot');
   });

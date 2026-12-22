@@ -10,8 +10,10 @@ import {
   LINE_UNITS,
   LineApprovalStatus,
   ListPermission,
+  PIECE_ESTIMATE_UNITS,
   SettlementOutcome,
   type LineUnit,
+  type PieceEstimate,
 } from '@portfolio/luna-shopper/contracts';
 import { PageQueryDto } from '@portfolio/luna-shopper/platform';
 import { Transform, Type } from 'class-transformer';
@@ -26,6 +28,7 @@ import {
   IsIn,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -46,9 +49,9 @@ import {
  */
 export const LINE_UNIT_DOCS = {
   optional:
-    'What `quantity` counts: UNIT for pieces or packs, GRAM for a weight in grams, MILLILITER for a volume in millilitres (plan 0246). Base units only, so 750 g is 750 and 1.5 l is 1500. Absent is UNIT. A unit none of the line’s products can be counted in answers 422 `line_unit_not_offered`, with the units it does offer in `details.offered`. A line with one product counts in that product’s unit. A free text line, with no product, counts in whichever of the three it is given and is never refused for its unit.',
+    'What `quantity` counts: UNIT for pieces or packs, GRAM for a weight in grams, MILLILITER for a volume in millilitres (plan 0246). Base units only, so 750 g is 750 and 1.5 l is 1500. Absent is UNIT. Any line counts in any of the three, whatever products it holds, and no unit is refused for them (plan 0299). A product the unit does not convert to has no price on the line. An add of a product that meets only a line of another unit joins that line when its amount converts, and answers 409 `line_unit_differs` when it does not.',
   update:
-    'Change what `quantity` counts (plan 0246). It must come with `quantity`, the amount the line starts from in the new unit, or the edit answers 400. Absent leaves the unit alone. A unit none of the line’s products can be counted in answers 422 `line_unit_not_offered`, and so does an edit of the products that leaves the line with products that do not offer its unit: name the new unit and quantity in the same request. A free text line, with no product, takes any of the three.',
+    'Change what `quantity` counts (plan 0246). It must come with `quantity`, the amount the line starts from in the new unit, or the edit answers 400. Absent leaves the unit alone. Any line takes any of the three, whatever products it holds, and an edit of the products leaves the unit alone (plan 0299).',
   required:
     'The unit the number was made in, which must be the line’s (plan 0246). Required: a unit that is not the line’s answers 409 `line_unit_mismatch` and changes nothing, and the client reads the line again.',
 } as const;
@@ -497,6 +500,25 @@ export function AtMostExpect(): PropertyDecorator {
   };
 }
 
+/** What one piece weighs or holds, as a shopper estimates it (plan 0299). */
+export class PieceEstimateDto {
+  @ApiProperty({
+    type: 'integer',
+    minimum: 1,
+    maximum: LINE_QUANTITY_MAX,
+    description:
+      'What one piece weighs or holds, a whole number of `unit`: 125 for a piece of about 125 g.',
+  })
+  @IsInt()
+  @Min(1)
+  @Max(LINE_QUANTITY_MAX)
+  amount!: number;
+
+  @ApiProperty({ enum: [...PIECE_ESTIMATE_UNITS] })
+  @IsIn([...PIECE_ESTIMATE_UNITS])
+  unit!: PieceEstimate['unit'];
+}
+
 export class UpdateLineDto {
   @ApiPropertyOptional({ maxLength: 400 })
   @IsOptional()
@@ -517,6 +539,19 @@ export class UpdateLineDto {
 
   @OptionalLineUnit(LINE_UNIT_DOCS.update)
   unit?: LineUnit;
+
+  /** Null reaches core as "clear", as {@link favoriteItemId} does. */
+  @ApiPropertyOptional({
+    type: () => PieceEstimateDto,
+    nullable: true,
+    description:
+      'What one piece of the line weighs or holds, as the shopper estimates it (plan 0299). Null clears it, and an absent field leaves it alone. It is read only where the catalog has no conversion between the unit of the line and the product: a count of pieces of a product sold by the kilo or the litre, and a weight or a volume of a pack with no size. Every price made with it is an estimate. Who may change the quantity of the line may change it.',
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PieceEstimateDto)
+  pieceEstimate?: PieceEstimateDto | null;
 
   @ApiPropertyOptional({
     minimum: LINE_QUANTITY_MIN,

@@ -2,8 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   ITEM_PATTERNS,
   SUPERMARKET_LOCATION_PATTERNS,
+  estimateIn,
+  lineAmountOf,
   packBridgeOf,
   productKindOf,
+  type BasketLineEstimate,
+  type BasketLinePaid,
   type BasketScopePrice,
   type CatalogScopeView,
   type GetItemsRequest,
@@ -12,6 +16,7 @@ import {
   type ItemSnapshot,
   type ItemView,
   type LineUnit,
+  type PieceEstimate,
   type SettlePick,
   type SettlementPaid,
   type ShopAvailabilityRequest,
@@ -93,12 +98,24 @@ export interface SettlePriceInput {
    * `UNIT`.
    */
   unit?: LineUnit;
+  /**
+   * What each line being settled says one piece weighs or holds, as core
+   * answered it (plan 0299, section 4). The price of one piece of a product
+   * sold by the kilo is read with it, so lines that state different numbers
+   * record different prices (F7). Absent or empty is no estimate.
+   */
+  lineEstimates?: readonly BasketLineEstimate[];
 }
 
 /** What one settle records beyond what the client said (plan 0202). */
 export interface SettleChoice {
   /** The price and where it was read, or null when nothing was chosen. */
   paid: SettlementPaid | null;
+  /**
+   * The price each line records, when their estimates of one piece make them
+   * differ (plan 0299 F7). {@link paid} is null beside it.
+   */
+  paidByLine?: BasketLinePaid[];
   /** What the product is called, or null when catalog did not say. */
   itemSnapshot: ItemSnapshot | null;
   /**
@@ -352,42 +369,27 @@ export class SettlePriceService {
     // What one of the settle's unit cost at that scope (plan 0244, section
     // 4; plan 0246 M7): the piece price of a kilo piece counted, the price of
     // a kilo of anything weighed, and the price of anything else.
-    const paidAt =
-      at === null || at.priceScopeId === null
-        ? null
-        : paidOf(
-            product,
-            offerAtScope(product, at.priceScopeId),
-            input.unit ?? 'UNIT'
-          );
-    if (
+    const choice =
       shop === null ||
       at === null ||
       at.priceScopeId === null ||
-      paidAt === null ||
       at.currency === null
-    ) {
+        ? { paid: null }
+        : recorded(
+            paidOnLines(product, offerAtScope(product, at.priceScopeId), input),
+            {
+              priceScopeId: at.priceScopeId,
+              supermarketLocationId: shop.location.id,
+              supermarketId: shop.supermarket.id,
+              pricePaidCurrency: at.currency,
+            }
+          );
+    if (choice.paid === null && choice.paidByLine === undefined) {
       this.log.debug(
         'Settle shop not recorded: no price for the product there'
       );
-      return { paid: null, itemSnapshot };
     }
-    return {
-      paid: {
-        priceScopeId: at.priceScopeId,
-        supermarketLocationId: shop.location.id,
-        supermarketId: shop.supermarket.id,
-        // Catalog holds the price in currency units with two decimals
-        // (`numeric(12,2)`), and this column is the minor unit.
-        pricePaidCents: Math.round(paidAt.price * 100),
-        // What one price buys (plan 0259).
-        paidFor: paidAt.paidFor,
-        pricePaidCurrency: at.currency,
-        estimated: paidAt.estimated,
-      },
-      itemSnapshot,
-      ...(paidAt.whole ? { whole: true as const } : {}),
-    };
+    return { ...choice, itemSnapshot };
   }
 
   /**
@@ -421,24 +423,16 @@ export class SettlePriceService {
     // The price of one of the unit, as at a shop (plan 0244, section 4; plan
     // 0246 M7). The cheapest offer is still catalog's, chosen by the price of
     // a kilo.
-    const paid = paidOf(product, best, input.unit ?? 'UNIT');
     return {
-      paid:
-        best && paid !== null && best.currency !== null
-          ? {
-              priceScopeId: best.priceScopeId,
-              supermarketLocationId: null,
-              supermarketId: null,
-              pricePaidCents: Math.round(paid.price * 100),
-              paidFor: paid.paidFor,
-              pricePaidCurrency: best.currency,
-              estimated: paid.estimated,
-            }
-          : null,
+      ...(best && best.currency !== null
+        ? recorded(paidOnLines(product, best, input), {
+            priceScopeId: best.priceScopeId,
+            supermarketLocationId: null,
+            supermarketId: null,
+            pricePaidCurrency: best.currency,
+          })
+        : { paid: null }),
       itemSnapshot: snapshotOf(product),
-      ...(best && paid?.whole && best.currency !== null
-        ? { whole: true as const }
-        : {}),
     };
   }
 
@@ -457,28 +451,32 @@ export class SettlePriceService {
     const asked = new Set(scopes);
     const prices: BasketScopePrice[] = [];
     for (const offer of product?.offers ?? []) {
+      if (!product || !asked.has(offer.priceScopeId) || !offer.currency) {
+        continue;
+      }
       // A rewritten buy records the price of one of its unit too (plan 0244;
-      // plan 0246 M7).
-      const paid = product
-        ? paidOf(product, offer, input.unit ?? 'UNIT')
-        : null;
-      if (
-        asked.has(offer.priceScopeId) &&
-        paid !== null &&
-        offer.currency !== null
-      ) {
-        prices.push({
-          priceScopeId: offer.priceScopeId,
-          pricePaidCents: Math.round(paid.price * 100),
-          paidFor: paid.paidFor,
-          pricePaidCurrency: offer.currency,
-          estimated: paid.estimated,
-        });
+      // plan 0246 M7), and the one of its own line when the lines differ
+      // (plan 0299 F7).
+      const on = paidOnLines(product, offer, input);
+      const lines =
+        'one' in on ? [{ lineId: undefined, one: on.one }] : on.lines;
+      for (const { lineId, one } of lines) {
+        if (one !== null) {
+          prices.push({
+            priceScopeId: offer.priceScopeId,
+            ...(lineId === undefined ? {} : { lineId }),
+            pricePaidCents: Math.round(one.price * 100),
+            paidFor: one.paidFor,
+            pricePaidCurrency: offer.currency,
+            estimated: one.estimated,
+          });
+        }
       }
     }
     return {
       prices,
       paid: unscoped?.paid ?? null,
+      ...(unscoped?.paidByLine ? { paidByLine: unscoped.paidByLine } : {}),
       itemSnapshot: product
         ? snapshotOf(product)
         : (unscoped?.itemSnapshot ?? null),
@@ -596,10 +594,11 @@ export function snapshotOf(product: ItemView): ItemSnapshot {
  *
  * - `UNIT`: one piece or pack, `paidFor` 1, never whole. A kilo piece records
  *   its `piecePrice` and is estimated; a pack records its `price` and is
- *   exact; a product sold by the kilo on a count line is a line written before
- *   plan 0246 (plan 0244 D4) and keeps its `price`, estimated. **The price of
- *   a kilo is never written as the price of a piece**, so a kilo piece with no
- *   piece price records nothing.
+ *   exact. A product sold by the kilo or the litre records what the line says
+ *   one piece weighs or holds of it, rounded to the cent and estimated, and
+ *   nothing when the line says nothing or says it in the other unit (plan 0299,
+ *   section 4). **The price of a kilo is never written as the price of a
+ *   piece**, so a kilo piece with no piece price records nothing either.
  * - A loose product on its own unit (`GRAM` by the kilo, `MILLILITER` by the
  *   litre): the price of a kilo or a litre, `paidFor` 1000, not whole,
  *   estimated, because the scale decides.
@@ -610,6 +609,8 @@ export function snapshotOf(product: ItemView): ItemSnapshot {
  *   whole and exact, because the till charged whole packs (O3). A piece priced
  *   as one with a weight is whole too, and estimated, because the weight is
  *   approximate.
+ * - A pack that says nothing in the unit, on a line that says what one holds:
+ *   its `price`, `paidFor` that estimate, whole and estimated (plan 0299).
  * - Anything else: null.
  *
  * Spent is then `price × quantity / paidFor` for every row, so 1 kg of 750 g
@@ -618,7 +619,8 @@ export function snapshotOf(product: ItemView): ItemSnapshot {
 export function paidOf(
   product: ItemView,
   offer: ItemOfferView | null | undefined,
-  unit: LineUnit
+  unit: LineUnit,
+  estimate: PieceEstimate | null = null
 ): PaidOne | null {
   if (!offer) {
     return null;
@@ -633,7 +635,19 @@ export function paidOf(
     if (kind === 'KILO_PIECE') {
       return paidOne(offer.piecePrice ?? null, 1, false, true);
     }
-    return paidOne(offer.price, 1, false, kind !== 'PACK');
+    if (kind === 'PACK') {
+      return paidOne(offer.price, 1, false, false);
+    }
+    // The amount of one piece, by the one rule the page draws with, so the
+    // price recorded is the price shown to the cent.
+    const piece = lineAmountOf(
+      1,
+      'UNIT',
+      { kind, ...sizing },
+      { price: offer.price, piecePrice: offer.piecePrice ?? null },
+      estimate
+    );
+    return piece === null ? null : paidOne(piece.cents / 100, 1, false, true);
   }
   if (unit === 'GRAM' && kind === 'KILO_PIECE') {
     const weight = wholeAmountOf(sizing.approxWeight);
@@ -657,6 +671,10 @@ export function paidOf(
       // which is approximate.
       return paidOne(offer.price, size, true, sizing.unitSize === null);
     }
+    const each = estimateIn(estimate, unit);
+    if (each !== null) {
+      return paidOne(offer.price, each, true, true);
+    }
   }
   return null;
 }
@@ -671,6 +689,81 @@ export interface PaidOne {
   whole: boolean;
   /** Whether the price of one is itself an estimate (M3). */
   estimated: boolean;
+}
+
+/**
+ * What one costs on the lines of a settle: `one` for all of them, or one each
+ * when their estimates of a piece make them differ (plan 0299 F7).
+ */
+type PaidOnLines =
+  | { one: PaidOne | null }
+  | { lines: { lineId: string; one: PaidOne | null }[] };
+
+/** {@link paidOf} for every line of a settle, said once when they agree. */
+function paidOnLines(
+  product: ItemView,
+  offer: ItemOfferView | null,
+  input: Pick<SettlePriceInput, 'unit' | 'lineEstimates'>
+): PaidOnLines {
+  const unit = input.unit ?? 'UNIT';
+  const lines = (input.lineEstimates ?? []).map((line) => ({
+    lineId: line.lineId,
+    one: paidOf(product, offer, unit, line.pieceEstimate),
+  }));
+  if (lines.length === 0) {
+    return { one: paidOf(product, offer, unit) };
+  }
+  const [{ one: first }] = lines;
+  return lines.every(({ one }) => samePaid(one, first))
+    ? { one: first }
+    : { lines };
+}
+
+function samePaid(a: PaidOne | null, b: PaidOne | null): boolean {
+  return a === null || b === null
+    ? a === b
+    : a.price === b.price && a.paidFor === b.paidFor;
+}
+
+/**
+ * The price half of a {@link SettleChoice}. Lines that differ record a price
+ * each, and nothing is rounded to whole packs for them: they do not agree on
+ * what one pack is.
+ */
+function recorded(
+  on: PaidOnLines,
+  place: Pick<
+    SettlementPaid,
+    | 'priceScopeId'
+    | 'supermarketLocationId'
+    | 'supermarketId'
+    | 'pricePaidCurrency'
+  >
+): Pick<SettleChoice, 'paid' | 'paidByLine' | 'whole'> {
+  const paid = (one: PaidOne | null): SettlementPaid | null =>
+    one === null
+      ? null
+      : {
+          ...place,
+          // Catalog holds the price in currency units with two decimals
+          // (`numeric(12,2)`), and this column is the minor unit.
+          pricePaidCents: Math.round(one.price * 100),
+          // What one price buys (plan 0259).
+          paidFor: one.paidFor,
+          estimated: one.estimated,
+        };
+  return 'one' in on
+    ? {
+        paid: paid(on.one),
+        ...(on.one?.whole ? { whole: true as const } : {}),
+      }
+    : {
+        paid: null,
+        paidByLine: on.lines.map(({ lineId, one }) => ({
+          lineId,
+          paid: paid(one),
+        })),
+      };
 }
 
 /**
