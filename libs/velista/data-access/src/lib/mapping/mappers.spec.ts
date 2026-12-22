@@ -397,6 +397,7 @@ describe('toLine', () => {
       // What the quantity counts, which the schema requires since backend
       // plan 0246.
       unit: 'UNIT',
+      pieceEstimate: null,
       itemSetHash: null,
       approvedByUserId: null,
       createdAt: '2026-01-01T00:00:00.000Z',
