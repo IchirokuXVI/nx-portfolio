@@ -270,18 +270,23 @@ describeIntegration('the category of a line (real Postgres)', () => {
       expect((await row(lineId)).categoryId).toBe(BAKERY);
     });
 
-    it('creates a line beside one that stores none, and leaves that one as it was (plan 0298)', async () => {
+    it('sets the category it states on a line that stores none (plan 0298)', async () => {
       const lineId = await approvedLine();
-      const before = await row(lineId);
 
-      const made = await add({ content: 'Bread', categoryId: DAIRY });
+      const met = await add({ content: 'Bread', categoryId: DAIRY });
 
-      expect(made).toMatchObject({
-        outcome: 'CREATED',
-        line: { categoryId: DAIRY },
+      expect(met).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        line: { id: lineId, categoryId: DAIRY },
       });
-      expect(made.line.id).not.toBe(lineId);
-      expect(await row(lineId)).toEqual(before);
+      expect(await row(lineId)).toMatchObject({
+        categoryId: DAIRY,
+        approvalStatus: LineApprovalStatus.APPROVED,
+        version: 2,
+      });
+      expect(emit.mock.calls).toHaveLength(1);
+      expect(emit.mock.calls[0][0]).toBe(RealtimeEvent.LineUpdated);
+      expect(emit.mock.calls[0][2]).toEqual(met.line);
     });
 
     it('refuses a value that is not a uuid and writes nothing', async () => {
@@ -305,7 +310,7 @@ describeIntegration('the category of a line (real Postgres)', () => {
     });
   });
 
-  it('addMany stores the category of a created item and leaves the lines of the name alone (plan 0298)', async () => {
+  it('addMany stores the category of a created item and leaves a met line alone', async () => {
     const met = await approvedLine(BAKERY);
 
     const results = await lines.addMany({
@@ -314,7 +319,6 @@ describeIntegration('the category of a line (real Postgres)', () => {
       items: [
         { content: 'Milk', categoryId: DAIRY },
         { content: 'Bread', categoryId: DAIRY },
-        { content: 'Bread' },
         { content: 'Eggs' },
       ],
     });
@@ -323,9 +327,7 @@ describeIntegration('the category of a line (real Postgres)', () => {
       results.map(({ outcome, line }) => [outcome, line.categoryId])
     ).toEqual([
       ['CREATED', DAIRY],
-      ['CREATED', DAIRY],
-      // No category stated: it meets both lines, the new one first.
-      ['ALREADY_ON_LIST', DAIRY],
+      ['ALREADY_ON_LIST', BAKERY],
       ['CREATED', null],
     ]);
     expect((await row(results[0].line.id)).categoryId).toBe(DAIRY);

@@ -452,7 +452,12 @@ function inUnit(identity: string, unit: LineUnit): string {
 type AddOutcome =
   | { kind: 'CREATED'; line: ListLine }
   | { kind: 'RAISED'; written: WrittenLine; extra?: AbsorbedExtra }
-  | { kind: 'ALREADY_ON_LIST'; views: LineView[] };
+  | {
+      kind: 'ALREADY_ON_LIST';
+      views: LineView[];
+      /** The line whose empty category the add filled (plan 0298), if any. */
+      categorized?: WrittenLine;
+    };
 
 /**
  * A line one item of {@link LineService.addMany} met and left as it was: the
@@ -493,19 +498,46 @@ function holdsProduct(
 }
 
 /**
- * Whether a line stores this category, or none when it is null (plan 0298).
- * Two lines of one name with no product are one thing only when they do, so
- * none is never read as "the same as the other one" (the owner, 2026-12-22).
+ * Whether a free text add that states this category sets it on a line it meets
+ * (plan 0298): the line has no product and no category of its own.
+ */
+function fillsCategory(
+  line: ListLine,
+  categoryId: string | null | undefined
+): boolean {
+  return Boolean(categoryId) && !line.categoryId && !holdsProduct(line);
+}
+
+/**
+ * Whether a line stores a category other than the one stated (plan 0298).
  *
  * Asked again of a line once it is locked. An edit of a category takes the
  * lock of the line and not of the list, so a line that matched can be another
- * thing of its name by then.
+ * thing of its name by then, and is no match.
  */
-function storesCategory(
+function storesAnotherCategory(
   line: { categoryId?: string | null },
   categoryId: string | null | undefined
 ): boolean {
-  return (line.categoryId ?? null) === (categoryId ?? null);
+  return (
+    Boolean(categoryId) &&
+    Boolean(line.categoryId) &&
+    line.categoryId !== categoryId
+  );
+}
+
+/**
+ * Whether a line stores this category, or none when it is null (plan 0298).
+ *
+ * What a buy for another list asks. Two lines of one name with no product are
+ * one row of a basket only when they do, so none is never read as "the same as
+ * the other one" (the owner, 2026-12-22).
+ */
+function storesCategory(
+  line: { categoryId?: string | null },
+  categoryId: string | null
+): boolean {
+  return (line.categoryId ?? null) === categoryId;
 }
 
 /** What a line counts, `UNIT` for a row of before plan 0246. */
@@ -1291,18 +1323,17 @@ export class LineService {
    *
    * A free text add, with no product and no group, meets the free text line of
    * the name and the lines that hold a product or a group under the typed name
-   * ({@link matchesOfName}). A `newLine` answer leaves out the second kind and
-   * the lines that store a category, and never a line with neither.
+   * ({@link matchesOfName}). A `newLine` answer leaves out the second
+   * kind, and never the first.
    *
    * ## A typed name with a category meets by both (plan 0298)
    *
    * Every line of the name with no product is met, not the first alone: two of
    * them can be two things, "Sopa" the dish and "Sopa" the ingredient. An add
-   * that states a category meets the one that stores it, else none, and then
-   * it creates a line beside the others of the name. A line that stores no
-   * category is one of those others: an add never writes a category on a line
-   * it meets. An add that states none meets them all, and the rule below
-   * decides.
+   * that states a category meets the one of that category, else one with no
+   * category, which takes the category of the add, else none, and then it
+   * creates a line beside the others of the name. An add that states none
+   * meets them all, and the rule below decides.
    *
    * ## Two or more matches are never guessed between (the owner, 2026-11-16)
    *
@@ -1419,8 +1450,28 @@ export class LineService {
           return views.length > 0 ? { kind: 'ALREADY_ON_LIST', views } : null;
         };
         // A whole, locked line: wanted is met, kept is raised (R2).
-        const meet = async (line: ListLine): Promise<AddOutcome> =>
-          isWanted(line) ? ((await met([line])) as AddOutcome) : raise(line);
+        const meet = async (line: ListLine): Promise<AddOutcome> => {
+          // The add says what a line with no category is (plan 0298). As an
+          // edit of the category alone, it is no new question for whoever
+          // approves the line and no change of what is asked.
+          const fills = freeText && fillsCategory(line, req.categoryId);
+          if (fills) {
+            line.categoryId = req.categoryId as string;
+          }
+          if (!isWanted(line)) {
+            return raise(line);
+          }
+          if (!fills) {
+            return (await met([line])) as AddOutcome;
+          }
+          line.version += 1;
+          const written = await this.writeEdit(manager, line);
+          return {
+            kind: 'ALREADY_ON_LIST',
+            views: [written.view],
+            categorized: written,
+          };
+        };
 
         // The flag the new line would carry, so an add that is not named meets
         // a line that is not named by its products alone (plan 0214, section 1).
@@ -1438,9 +1489,7 @@ export class LineService {
 
         /** A match edited since into another thing of its name (plan 0298). */
         const isAnother = (line: { categoryId?: string | null }): boolean =>
-          freeText &&
-          (Boolean(req.categoryId) || choice.newLine) &&
-          !storesCategory(line, req.categoryId);
+          freeText && storesAnotherCategory(line, req.categoryId);
 
         // The person chose a line (plan 0228, target 1.1): one of the add's
         // matches, a product add's included (the owner, 2026-11-16). It is
@@ -1471,7 +1520,6 @@ export class LineService {
               unit,
               quantity,
               freeText,
-              categoryId: req.categoryId ?? null,
             });
           }
           const views = (await this.viewsOfMet(manager, matches)).filter(
@@ -1511,7 +1559,11 @@ export class LineService {
 
     if (outcome.kind === 'ALREADY_ON_LIST') {
       // Nothing was written, so nothing is announced: no list event and no
-      // basket nudge.
+      // basket nudge. A category the add filled is the one write there is, and
+      // it can move the line to another row of a basket (plan 0298).
+      if (outcome.categorized) {
+        this.announce(list, outcome.categorized);
+      }
       return {
         line: outcome.views[0],
         merged: true,
@@ -1627,14 +1679,12 @@ export class LineService {
    * order.
    *
    * With no category stated: every line of the name with no product, of any
-   * unit (plan 0260 R4), whatever category it stores, and every line that holds
-   * a product or a group under the name.
+   * unit (plan 0260 R4), and every line that holds a product or a group under
+   * the name, unless the person already chose a new line.
    *
-   * With one stated: the lines with no product of the name that store it, and
-   * no other line, because the person said which thing of the name they mean.
-   * A person who chose a new line over the matches of an add with no category
-   * said it too: the thing with no product and no category. A list holds one
-   * line of it, so one that is there is met.
+   * With one stated: the lines with no product of the name and that category,
+   * else those with no category, and never a product line, because the person
+   * said which thing of the name they mean.
    *
    * The name is compared as {@link normalizeContent} folds it, against
    * `content` as the row holds it, whatever `named` says: for a line that is
@@ -1661,12 +1711,12 @@ export class LineService {
       await this.readLineRows(manager, add.listId),
       add.content
     );
-    if (add.categoryId === null && !add.newLine) {
-      return lines;
+    const own = lines.filter((line) => !holdsProduct(line));
+    if (add.categoryId === null) {
+      return add.newLine ? own : lines;
     }
-    return lines.filter(
-      (line) => !holdsProduct(line) && storesCategory(line, add.categoryId)
-    );
+    const same = own.filter((line) => line.categoryId === add.categoryId);
+    return same.length > 0 ? same : own.filter((line) => !line.categoryId);
   }
 
   /**
@@ -2073,11 +2123,10 @@ export class LineService {
    * an earlier item of this batch created or raised is wanted by then, so a
    * later item that meets it adds nothing either: two items naming one thing
    * make one line at the first item's amount, and both slots of the answer
-   * name it. Two items of one name and different products are two things, as
-   * they are for a single add ({@link lineIdentities}), and so are two typed
-   * names that state two categories: a typed name that states one meets only
-   * the lines that store it, on the list and in the batch (plan 0298). A batch
-   * item has no `intoLineId`, no question and no group.
+   * name it. Two items of one name
+   * and different products are two things, as they are for a single add
+   * ({@link lineIdentities}). A batch item has no `intoLineId`, no question and
+   * no group.
    *
    * **The permission set is resolved once** and applies to every item, which is
    * right because it is one adder and one list, and it is most of the point:
@@ -2153,28 +2202,13 @@ export class LineService {
       let productLines: ProductLines | undefined;
       const readProductLines = async () =>
         (productLines ??= await this.readProductLines(manager, req.listId));
-      // Every line of the list, read once for the typed names that state a
-      // category (plan 0298).
-      let lineRows: ListLine[] | undefined;
-      const readLineRows = async () =>
-        (lineRows ??= await this.readLineRows(manager, req.listId));
-      /** The category a typed name states, or null. */
-      const statedBy = (index: number): string | null =>
-        itemSets[index].length > 0 ? null : (items[index].categoryId ?? null);
-      /** A match edited since into another thing of its name. */
-      const isAnother = (
-        line: { categoryId?: string | null },
-        index: number
-      ): boolean => {
-        const stated = statedBy(index);
-        return stated !== null && !storesCategory(line, stated);
-      };
 
       // Planned before anything is written, because a line this batch creates
       // or raises is met by a later item of the same batch, which then adds
       // nothing (R6).
-      const creations: { index: number }[] = [];
+      const creations: { key: string; index: number }[] = [];
       const raises = new Map<string, { line: ListLine; delta: number }>();
+      const byKey = new Map<string, number>();
       const slots: BatchSlot[] = [];
       // A whole, locked line: one this batch raises already is met, a wanted
       // one is met, and a kept one is raised by the item's amount.
@@ -2220,9 +2254,7 @@ export class LineService {
             req.listId,
             lines[0].id
           );
-          return line === null || isAnother(line, index)
-            ? null
-            : meet(line, index);
+          return line === null ? null : meet(line, index);
         }
         // A line this batch raised or creates is always named, because it is
         // the one the caller just made; the lines already on the list fill
@@ -2237,7 +2269,7 @@ export class LineService {
             met.push({ raised: line.id });
           } else if (viewed < room) {
             const [view] = await this.viewsOfMet(manager, [line]);
-            if (view !== undefined && !isAnother(view, index)) {
+            if (view !== undefined) {
               met.push({ view });
               viewed += 1;
             }
@@ -2254,19 +2286,15 @@ export class LineService {
             req.listId,
             only.view.id
           );
-          return line === null || isAnother(line, index)
-            ? null
-            : meet(line, index);
+          return line === null ? null : meet(line, index);
         }
         return met.length > 0
           ? { met: met.slice(0, LINE_ADD_CHOICE_MAX) }
           : null;
       };
       // The creations this batch planned that a single add of this item
-      // would meet once they were saved: for a free text item, a line of the
-      // typed name, one with a product included (plan 0228), and only one with
-      // no product and its category when it states one (plan 0298); for a
-      // product item, a product line of the item's unit
+      // would meet once they were saved: a product line of the typed name
+      // for a free text item (plan 0228), a product line of the item's unit
       // that holds every product of a product item (R5). A planned line of
       // another unit is left alone here, because it has no row the refusal
       // could name: {@link clashOf} refuses an item that would create beside
@@ -2274,16 +2302,14 @@ export class LineService {
       const plannedFor = (index: number): number[] =>
         creations.flatMap((creation, planned) => {
           const set = itemSets[creation.index];
-          const stated = statedBy(index);
+          if (set.length === 0) {
+            return [];
+          }
           const meets =
             itemSets[index].length === 0
               ? normalizeContent(items[creation.index].content) ===
-                  normalizeContent(items[index].content) &&
-                (stated === null ||
-                  (set.length === 0 &&
-                    storesCategory(items[creation.index], stated)))
-              : set.length > 0 &&
-                units[creation.index] === units[index] &&
+                normalizeContent(items[index].content)
+              : units[creation.index] === units[index] &&
                 itemSets[index].every((id) => set.includes(id));
           return meets ? [planned] : [];
         });
@@ -2306,22 +2332,18 @@ export class LineService {
         const lines = await readProductLines();
         if (!product) {
           // The free text line of the name, of any unit (R4), and the lines
-          // that hold a product under the name; then the lines this batch
-          // creates under it. With a category stated, only the lines with no
-          // product that store it, as for a single add (plan 0298).
+          // that hold a product under the name; then the free text line this
+          // batch creates under the name and the product lines it creates
+          // under it.
           const target = targets.get(key);
-          const stated = statedBy(index);
+          const created = byKey.get(key);
           slot = await resolve(
-            stated === null
-              ? inListOrder([
-                  ...(target === undefined ? [] : [target]),
-                  ...namedIn(lines.rows, items[index].content),
-                ])
-              : namedIn(await readLineRows(), items[index].content).filter(
-                  (line) => !holdsProduct(line) && storesCategory(line, stated)
-                ),
+            inListOrder([
+              ...(target === undefined ? [] : [target]),
+              ...namedIn(lines.rows, items[index].content),
+            ]),
             index,
-            plannedFor(index)
+            [...(created === undefined ? [] : [created]), ...plannedFor(index)]
           );
         } else {
           // The identity line of the item's unit (plan 0246 M5) and every
@@ -2359,8 +2381,9 @@ export class LineService {
           }
         }
         if (slot === null) {
+          byKey.set(key, creations.length);
           slot = { created: creations.length };
-          creations.push({ index });
+          creations.push({ key, index });
         }
         slots.push(slot);
       }
@@ -2834,21 +2857,15 @@ export class LineService {
    * are read in one query. Nothing has been written when this is thrown, so
    * the transaction rolls back an add that changed nothing.
    *
-   * It says whether a new line is an answer too (plan 0298). `newLine` meets
-   * only the lines with no product that store the category of the add, none
-   * when it states none, so with two or more of those the same question would
-   * come back.
+   * It says whether a new line is an answer too (plan 0298): `newLine` leaves
+   * out the lines that hold a product, so with two or more left the same
+   * question would come back.
    */
   private async needsChoice(
     manager: EntityManager,
     content: string,
     candidates: readonly ListLine[],
-    add: {
-      unit: LineUnit;
-      quantity: number;
-      freeText: boolean;
-      categoryId: string | null;
-    }
+    add: { unit: LineUnit; quantity: number; freeText: boolean }
   ): Promise<LineAddNeedsChoiceException> {
     const shown = candidates.slice(0, LINE_ADD_CHOICE_MAX);
     const rows = await manager.getRepository(ListLineItem).find({
@@ -2877,9 +2894,7 @@ export class LineService {
       // Over every match and not the ones shown.
       newLineOffered:
         add.freeText &&
-        candidates.filter(
-          (line) => !holdsProduct(line) && storesCategory(line, add.categoryId)
-        ).length < 2,
+        candidates.filter((line) => !holdsProduct(line)).length < 2,
     };
     return new LineAddNeedsChoiceException(
       `${candidates.length} lines of this list match "${content}"`,
