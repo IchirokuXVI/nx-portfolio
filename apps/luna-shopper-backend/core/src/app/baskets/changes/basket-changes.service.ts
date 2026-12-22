@@ -203,7 +203,7 @@ export class BasketChangesService {
   /**
    * Say which changes this viewer has drawn (section 6).
    *
-   * Three statements and no transaction: the existence check, the viewer's own
+   * No transaction around the writes: the existence check, the viewer's own
    * start, and one upsert that copies the change's `createdAt` across inside the
    * database. There is nothing to serialize, because the upsert's own `WHERE` is
    * what makes two racing acknowledgements end with the newer one.
@@ -245,7 +245,11 @@ export class BasketChangesService {
       // Zero for a finished trip, which the full read counts nothing on.
       unseenChangeCount: isFrozenBasket(opened.basket)
         ? 0
-        : await this.marks.countFor(opened.participant.id, covered),
+        : await this.marks.countFor(
+            opened.participant.id,
+            covered,
+            await this.read.coveredLinesOf(opened.basket, covered)
+          ),
       // A duration, never a moment (section 6). The client may run a timer for it;
       // it never compares its own clock to a time the server sent.
       marksLapseInMs: this.marks.markWindow,
