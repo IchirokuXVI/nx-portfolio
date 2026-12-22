@@ -212,7 +212,13 @@ All taken when this plan was written, on the owner's "take sensible defaults".
   a merged line the survivor's category or else the other line's, as backend `0297` does.
 - **The styles of the choice rows moved to `_choice-rows.scss`**, which both sheets use. The
   rules of the supermarket sheet did not change.
-
-One thing was found and left: after a refused save, Escape does nothing until something in the
-sheet has the focus, because the pressed radio was disabled while it saved. The supermarket
-sheet has the same code. It wants one fix for both.
+- **The category and supermarket sheets keep the focus.** A save disables every row, and "Try
+  again" removes its own button, so the focus fell to the page and the sheet heard no Escape and
+  no Tab. Both sheets put it on the panel first, with `SheetShell.focusPanel()`.
+- **An arrow key only moves the focus in both sheets.** The browser checks a radio as an arrow
+  reaches it, and a checked row saves and closes. `ChoiceKeys` (`choice-keys.ts`) moves the focus
+  on the arrows, Home and End, and Space or Enter picks. The group is one tab stop: the checked
+  row, else the first. `SheetShell` leaves a control with a negative tabindex out of its trap, so
+  Tab from the open sheet goes to that row.
+- **A spec states the approval rule of `LineMemory`**: a writer who does not decide changes the
+  category of an approved line and it stays approved, and a new name makes it pending.

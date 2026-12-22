@@ -6,6 +6,7 @@ import {
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import {
   RokuLocaleStore,
@@ -27,6 +28,7 @@ import {
   SheetShell,
   type ChainLogoView,
 } from '@portfolio/velista/ui';
+import { ChoiceKeys } from '../choice-keys';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
 import { watchLineName } from '../line-page/line-name';
 import { LineProductPrices } from '../line-page/line-product-prices';
@@ -66,7 +68,13 @@ export interface SupermarketChoiceVm {
  */
 @Component({
   selector: 'lib-line-supermarket-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, ChainLogo, LineGoneNotice],
+  imports: [
+    RokuTranslatorPipe,
+    SheetShell,
+    ChainLogo,
+    ChoiceKeys,
+    LineGoneNotice,
+  ],
   templateUrl: './line-supermarket-sheet.html',
   styleUrl: './line-supermarket-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -79,6 +87,7 @@ export class LineSupermarketSheet {
   private readonly _locale = inject(RokuLocaleStore).locale;
   private readonly _translator = inject(RokuTranslatorService);
   private readonly _urls = lineUrls();
+  private readonly _shell = viewChild.required(SheetShell);
 
   /** The row being written, so it can say so and the others can wait. */
   readonly saving = signal<string | null | undefined>(undefined);
@@ -234,6 +243,8 @@ export class LineSupermarketSheet {
       return;
     }
 
+    // Every row is disabled while it saves, and a disabled control loses the focus.
+    this._shell().focusPanel();
     this.saving.set(supermarketId);
     this.errorKey.set(null);
 

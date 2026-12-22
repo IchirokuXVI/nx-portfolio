@@ -24,11 +24,15 @@
         </button>
       </div>
     } @else {
-      <!-- Real radios in one group, so the arrow keys move between the rows. -->
+      <!--
+        Real radios in one group, for a screen reader. `libChoiceKeys` keeps an arrow
+        key from checking a row, which would save it.
+      -->
       <div
         [attr.aria-busy]="loading()"
         aria-labelledby="line-category-title"
         class="choices"
+        libChoiceKeys
         role="radiogroup"
       >
         @for (choice of choices(); track choice.categoryId) {

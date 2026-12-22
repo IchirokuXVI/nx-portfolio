@@ -4,6 +4,7 @@ import {
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import {
   RokuLocaleStore,
@@ -14,6 +15,7 @@ import { CategoryStore, LineStore } from '@portfolio/velista/data-access';
 import { categoryName } from '@portfolio/velista/models';
 import { SheetNavigation } from '@portfolio/velista/platform';
 import { SheetShell } from '@portfolio/velista/ui';
+import { ChoiceKeys } from '../choice-keys';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
 import { watchLineName } from '../line-page/line-name';
 import { lineUrls } from '../line-page/line-urls';
@@ -43,7 +45,7 @@ export interface CategoryChoiceVm {
  */
 @Component({
   selector: 'lib-line-category-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, LineGoneNotice],
+  imports: [RokuTranslatorPipe, SheetShell, ChoiceKeys, LineGoneNotice],
   templateUrl: './line-category-sheet.html',
   styleUrl: './line-category-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,6 +57,7 @@ export class LineCategorySheet {
   private readonly _locale = inject(RokuLocaleStore).locale;
   private readonly _translator = inject(RokuTranslatorService);
   private readonly _urls = lineUrls();
+  private readonly _shell = viewChild.required(SheetShell);
 
   /** The row being written, `undefined` for none, so every row can wait. */
   readonly saving = signal<string | null | undefined>(undefined);
@@ -111,6 +114,8 @@ export class LineCategorySheet {
   }
 
   retry(): void {
+    // The button that was pressed goes away while the tree is read again.
+    this._shell().focusPanel();
     void this._categories.ensure();
   }
 
@@ -138,6 +143,8 @@ export class LineCategorySheet {
       return;
     }
 
+    // Every row is disabled while it saves, and a disabled control loses the focus.
+    this._shell().focusPanel();
     this.saving.set(categoryId);
     this.errorKey.set(null);
 

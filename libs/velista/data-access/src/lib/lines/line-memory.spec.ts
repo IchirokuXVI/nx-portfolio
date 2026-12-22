@@ -52,4 +52,24 @@ describe('LineMemory: the category as the server keeps it (backend 0297)', () =>
     const kept = await service.mergeLines(newer.id, third.id);
     expect(kept.line).toMatchObject({ id: third.id, categoryId: 'cat-new' });
   });
+
+  it('keeps the approval on an edit of the category alone, and not on a new name', async () => {
+    const { service, listId } = await harness();
+    const { id } = await service.addLine(listId, 'Contract saffron', 1);
+
+    // From here the caller writes and does not decide. No seeded list has that and
+    // asks for approval, so the permissions are stated.
+    const lists = TestBed.inject(ListMemory);
+    expect(lists.listById(listId)?.autoApproveLines).toBe(false);
+    jest.spyOn(lists, 'permissionsFor').mockReturnValue(['READ', 'WRITE']);
+
+    const placed = await service.updateLine(id, { categoryId: 'cat-1' });
+    expect(placed.line).toMatchObject({
+      categoryId: 'cat-1',
+      approvalStatus: 'APPROVED',
+    });
+
+    const renamed = await service.updateLine(id, { content: 'Contract cumin' });
+    expect(renamed.line.approvalStatus).toBe('PENDING');
+  });
 });

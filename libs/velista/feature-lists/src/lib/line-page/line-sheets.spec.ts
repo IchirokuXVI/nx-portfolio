@@ -274,6 +274,23 @@ const textOf = <T>(fixture: ComponentFixture<T>): string =>
 const updates = (lines: FakeLineStore) =>
   lines.calls.filter((call) => call.kind === 'update');
 
+/** The dialog, on the page: an element that is not on it cannot take the focus. */
+function panelOnPage<T>(fixture: ComponentFixture<T>): HTMLElement {
+  document.body.appendChild(fixture.nativeElement);
+  return fixture.nativeElement.querySelector('.panel') as HTMLElement;
+}
+
+/** A key pressed on whatever has the focus. False when the browser may not act on it. */
+const press = (key: string, init: KeyboardEventInit = {}): boolean =>
+  (document.activeElement as HTMLElement).dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    })
+  );
+
 describe('LineMenuSheet', () => {
   it('is titled with the line and offers the name and the delete', async () => {
     const { fixture } = await render(LineMenuSheet);
@@ -674,6 +691,33 @@ describe('LineSupermarketSheet', () => {
     expect(radios(fixture).every((radio) => !radio.disabled)).toBe(true);
   });
 
+  it('puts the focus on the panel for a save, so a refused one leaves Escape working', async () => {
+    const { fixture, lines } = await render(LineSupermarketSheet);
+    const panel = panelOnPage(fixture);
+    lines.setWriteOutcome('failed');
+
+    radios(fixture)[1].focus();
+    radios(fixture)[1].click();
+    await drain(fixture);
+
+    expect(updates(lines)).toHaveLength(1);
+    expect(document.activeElement).toBe(panel);
+  });
+
+  it('moves the focus with an arrow key and writes nothing', async () => {
+    const { fixture, lines, sheets } = await render(LineSupermarketSheet);
+    panelOnPage(fixture);
+
+    radios(fixture)[0].focus();
+    expect(press('ArrowDown')).toBe(false);
+    await drain(fixture);
+
+    expect(document.activeElement).toBe(radios(fixture)[1]);
+    expect(radios(fixture)[0].checked).toBe(true);
+    expect(updates(lines)).toEqual([]);
+    expect(sheets.dismiss).not.toHaveBeenCalled();
+  });
+
   it('keeps a supermarket that is not near the reader, and says so', async () => {
     const { fixture } = await render(LineSupermarketSheet, {
       lines: [line({ preferredSupermarketId: 'chain-far' })],
@@ -842,5 +886,121 @@ describe('LineCategorySheet (velista 0225)', () => {
     ).not.toBeNull();
     expect(sheets.dismiss).not.toHaveBeenCalled();
     expect(radios(fixture).every((radio) => !radio.disabled)).toBe(true);
+  });
+
+  describe('the keyboard', () => {
+    it('puts the focus on the panel for a save, so a refused one leaves Escape working', async () => {
+      const { fixture, lines } = await open();
+      const panel = panelOnPage(fixture);
+      lines.setWriteOutcome('failed');
+
+      radios(fixture)[1].focus();
+      radios(fixture)[1].click();
+      await drain(fixture);
+
+      expect(updates(lines)).toHaveLength(1);
+      expect(document.activeElement).toBe(panel);
+    });
+
+    it('puts the focus on the panel for a retry, whose button goes away', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await open({}, categories);
+      const panel = panelOnPage(fixture);
+      categories.fail();
+      await drain(fixture);
+
+      const retry = buttonWith(fixture, 'list.category.retry');
+      retry?.focus();
+      expect(document.activeElement).toBe(retry);
+      retry?.click();
+      await drain(fixture);
+
+      expect(buttonWith(fixture, 'list.category.retry')).toBeNull();
+      expect(document.activeElement).toBe(panel);
+    });
+
+    it('moves the focus with the arrows, Home and End, round the ends, and writes nothing', async () => {
+      const { fixture, lines, sheets } = await open();
+      panelOnPage(fixture);
+      const rows = radios(fixture);
+      rows[0].focus();
+
+      for (const [key, row] of [
+        ['ArrowDown', 1],
+        ['ArrowRight', 2],
+        ['ArrowDown', 0],
+        ['ArrowUp', 2],
+        ['ArrowLeft', 1],
+        ['Home', 0],
+        ['End', 2],
+      ] as const) {
+        // Refused to the browser, which would check the next radio.
+        expect(press(key)).toBe(false);
+        expect(document.activeElement).toBe(rows[row]);
+      }
+      await drain(fixture);
+
+      expect(rows.map((radio) => radio.checked)).toEqual([true, false, false]);
+      expect(updates(lines)).toEqual([]);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('writes the focused row once on Space', async () => {
+      const { fixture, lines, sheets } = await open();
+      panelOnPage(fixture);
+      radios(fixture)[0].focus();
+      press('ArrowDown');
+
+      // The key is left to the browser, whose answer to it is a click. jsdom has none.
+      expect(press(' ')).toBe(true);
+      (document.activeElement as HTMLElement).click();
+      await drain(fixture);
+
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, categoryId: 'dairy' },
+      ]);
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it('writes the focused row once on Enter, held or not', async () => {
+      const { fixture, lines, sheets } = await open();
+      panelOnPage(fixture);
+      radios(fixture)[0].focus();
+      press('ArrowDown');
+
+      press('Enter');
+      press('Enter', { repeat: true });
+      await drain(fixture);
+
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, categoryId: 'dairy' },
+      ]);
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it('is one tab stop: the checked row, else the first, and the focused one while it has the focus', async () => {
+      const stops = (fixture: ComponentFixture<LineCategorySheet>) =>
+        radios(fixture).map((radio) => radio.tabIndex);
+
+      const deleted = await open({ categoryId: 'deleted' });
+      expect(stops(deleted.fixture)).toEqual([0, -1, -1]);
+
+      const { fixture } = await open({ categoryId: 'cleaning' });
+      const panel = panelOnPage(fixture);
+      expect(stops(fixture)).toEqual([-1, -1, 0]);
+
+      // Tab from the panel, where the sheet opens, goes to the marked row.
+      panel.focus();
+      press('Tab');
+      expect(document.activeElement).toBe(radios(fixture)[2]);
+
+      press('ArrowUp');
+      expect(stops(fixture)).toEqual([-1, 0, -1]);
+
+      // It is the first control of the sheet, so Shift and Tab wraps to the last.
+      press('Tab', { shiftKey: true });
+      expect(document.activeElement).toBe(buttonWith(fixture, 'entry.cancel'));
+      expect(stops(fixture)).toEqual([-1, -1, 0]);
+    });
   });
 });

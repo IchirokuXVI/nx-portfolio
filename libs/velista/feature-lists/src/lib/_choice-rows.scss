@@ -31,8 +31,8 @@
     }
   }
 
-  // The native radio, kept: it is what makes this a group to a screen reader and to
-  // the arrow keys. The checked dot is the one mark of the choice.
+  // The native radio, kept: it is what makes this a group to a screen reader. The
+  // arrow keys are `ChoiceKeys`. The checked dot is the one mark of the choice.
   .control {
     flex: none;
     inline-size: var(--app-pick-radio);
