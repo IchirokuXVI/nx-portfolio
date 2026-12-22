@@ -1133,10 +1133,11 @@ export class AdminCatalogCategoriesController {
   /**
    * How many lines of shopping lists draw this category (plan 0297, D8).
    *
-   * Core answers it. The back office asks before it deletes a root or moves
-   * one under another, and says the number to the operator, who may go on:
-   * neither of those routes reads it and neither refuses for it. An id no
-   * line stores answers 0, whether or not the category exists.
+   * Core answers it. The back office asks before it deletes any category or
+   * moves a root under another, and says the number to the operator, who may go
+   * on: neither of those routes reads it and neither refuses for it. A category
+   * inside another can have lines too, because a root that was moved keeps its
+   * id. An id no line stores answers 0, whether or not the category exists.
    */
   @Get(':id/usage')
   @ApiContractResponse(ADMIN_CATEGORY_PATTERNS.usage)

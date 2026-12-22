@@ -16,6 +16,9 @@ import { CorePlatformAdminService } from './platform-admin.service';
  * category is in another database. When the root goes, or stops being a root,
  * each line this counts reads "Unknown category". The operator is told first
  * and may go on.
+ *
+ * Any category can be asked about, a root or not. A root that was moved inside
+ * another category keeps its id, so the lines that stored it still do.
  */
 @Injectable()
 export class AdminCategoryUsageService {
