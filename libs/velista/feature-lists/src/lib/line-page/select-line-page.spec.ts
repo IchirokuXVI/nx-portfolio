@@ -189,7 +189,7 @@ function input(overrides: Partial<LinePageInput> = {}): LinePageInput {
     locale: 'en',
     priceOf: (itemId) => PRICES[itemId],
     supermarketNameOf: (id) => (id === CARREFOUR ? 'Carrefour' : null),
-    categoryNameOf: () => null,
+    categoryLabelOf: () => ({ kind: 'none' }),
     alsoOn: null,
     commentCount: null,
     canEdit: true,

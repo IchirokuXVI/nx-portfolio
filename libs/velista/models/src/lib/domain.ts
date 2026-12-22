@@ -378,7 +378,7 @@ export interface Line {
   /**
    * The root category of the catalog somebody put the line in, or null (velista
    * `0225`, backend `0297`). An id and never a name: `CategoryStore` holds the
-   * names, and {@link lineCategoryName} reads one out of them.
+   * names, and {@link lineCategoryLabel} reads one out of them.
    *
    * It says something only on a line with no product, since a product brings its
    * own category. The server keeps it through a product add, and it can name a

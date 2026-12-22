@@ -7,13 +7,12 @@ import {
 } from '@angular/core';
 import { CategoryStore } from '@portfolio/velista/data-access';
 import {
-  catalogName,
   categoryParents,
-  lineCategoryName,
+  lineCategoryLabel,
   type Line,
+  type LineCategoryLabel,
   type LineCategoryVm,
   type ListAbilitiesVm,
-  type LocalizedName,
 } from '@portfolio/velista/models';
 
 /**
@@ -33,10 +32,11 @@ export function canSetLineCategory(
   );
 }
 
-/** Names a category: null for none, `undefined` while nobody can say. */
-export type CategoryNameOf = (
-  categoryId: string | null
-) => LocalizedName | null | undefined;
+/** What the category a line stores is called, in this language. */
+export type CategoryLabelOf = (
+  categoryId: string | null,
+  locale: string
+) => LineCategoryLabel;
 
 /**
  * The names of the root categories, for a screen that draws the category of a line.
@@ -44,11 +44,11 @@ export type CategoryNameOf = (
  * The tree is read only for a line that needs it: one with no product, and with a
  * category to name. Call from a constructor or a field initializer.
  */
-export function watchCategoryNames(
+export function watchCategoryLabels(
   line: Signal<Line | undefined>
-): CategoryNameOf {
+): CategoryLabelOf {
   const categories = inject(CategoryStore);
-  const roots = computed(() =>
+  const parents = computed(() =>
     categories.loaded() ? categoryParents(categories.tree()) : null
   );
 
@@ -63,27 +63,44 @@ export function watchCategoryNames(
     }
   });
 
-  return (categoryId) => lineCategoryName(categoryId, roots());
+  return (categoryId, locale) =>
+    lineCategoryLabel(categoryId, { parents: parents(), locale });
 }
 
-/** The category row of a line with no product (velista `0225`, targets 4, 5 and 9). */
+/**
+ * The category row of a line with no product (velista `0225`, targets 4, 5 and 9). It
+ * has no value while nobody can name the category the line stores.
+ */
 export function lineCategoryRow(
   line: Pick<Line, 'categoryId'>,
   input: {
-    readonly categoryNameOf: CategoryNameOf;
+    readonly categoryLabelOf: CategoryLabelOf;
     readonly canSetCategory: boolean;
     readonly locale: string;
     readonly translate: (key: string) => string;
   }
 ): LineCategoryVm {
-  const name = input.categoryNameOf(line.categoryId);
   return {
-    name:
-      name === undefined
-        ? null
-        : name === null
-          ? input.translate('list.page.categoryNone')
-          : catalogName(name, input.locale),
+    name: categoryValue(
+      input.categoryLabelOf(line.categoryId, input.locale),
+      input.translate
+    ),
     canChange: input.canSetCategory,
   };
+}
+
+function categoryValue(
+  label: LineCategoryLabel,
+  translate: (key: string) => string
+): string | null {
+  switch (label.kind) {
+    case 'none':
+      return translate('list.page.categoryNone');
+    case 'unknown':
+      return translate('list.page.categoryUnknown');
+    case 'named':
+      return label.name;
+    case 'unread':
+      return null;
+  }
 }
