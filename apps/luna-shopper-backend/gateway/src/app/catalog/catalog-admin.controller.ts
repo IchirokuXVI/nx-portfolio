@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
+  ADMIN_CATEGORY_PATTERNS,
   BRAND_PATTERNS,
   CATEGORY_PATTERNS,
   HARVEST_SCHEMA_IDS,
@@ -30,6 +31,7 @@ import {
   SUPERMARKET_LOCATION_ITEM_PATTERNS,
   SUPERMARKET_LOCATION_PATTERNS,
   SUPERMARKET_PATTERNS,
+  type AdminCategoryUsageView,
   type AdminSupermarketItemPage,
   type ApplyProductGroupAssignmentsResult,
   type BrandHomonymsView,
@@ -1126,6 +1128,26 @@ export class AdminCatalogCategoriesController {
       userId: admin.adminId,
       categoryId: id,
     });
+  }
+
+  /**
+   * How many lines of shopping lists draw this category (plan 0297, D8).
+   *
+   * Core answers it. The back office asks before it deletes a root or moves
+   * one under another, and says the number to the operator, who may go on:
+   * neither of those routes reads it and neither refuses for it. An id no
+   * line stores answers 0, whether or not the category exists.
+   */
+  @Get(':id/usage')
+  @ApiContractResponse(ADMIN_CATEGORY_PATTERNS.usage)
+  usage(
+    @ActingAdmin() admin: CurrentAdmin,
+    @UuidParam('id') id: string
+  ): Promise<AdminCategoryUsageView> {
+    return this.nats.send<AdminCategoryUsageView>(
+      ADMIN_CATEGORY_PATTERNS.usage,
+      { ...adminCredential(admin), categoryId: id }
+    );
   }
 
   /** Rename, reorder or move a category. The slug is not editable. */

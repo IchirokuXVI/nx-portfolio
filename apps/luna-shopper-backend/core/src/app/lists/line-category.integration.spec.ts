@@ -660,6 +660,232 @@ describeIntegration('the category of a line (real Postgres)', () => {
     });
   });
 
+  describe('a rename onto a name the list holds (D7)', () => {
+    /** What is on the list, by name, then category. */
+    const onList = async () =>
+      (
+        await dataSource.getRepository(ListLine).findBy({ listId: ids.list })
+      ).map((line) => [line.id, line.content, line.categoryId]);
+
+    const asksToMerge = (otherLineId: string) => ({
+      code: 'line_merge_required',
+      details: { otherLineId, otherContent: 'Sopa' },
+    });
+
+    it.each([
+      ['none', null, 'Dairy', DAIRY],
+      ['Dairy', DAIRY, 'none', null],
+      ['Dairy', DAIRY, 'Bakery', BAKERY],
+    ])(
+      'leaves two lines and asks nothing: %s, onto a name held under another',
+      async (_renamed, mine, _held, theirs) => {
+        const held = (await add({ content: 'Sopa', categoryId: theirs })).line;
+        const renamed = (await add({ content: 'Sopas', categoryId: mine }))
+          .line;
+
+        const answer = await update(renamed.id, { content: 'Sopa' });
+
+        expect(answer.absorbedLineId).toBeUndefined();
+        expect(answer).toMatchObject({ id: renamed.id, categoryId: mine });
+        expect(await onList()).toEqual(
+          expect.arrayContaining([
+            [held.id, 'Sopa', theirs],
+            [renamed.id, 'Sopa', mine],
+          ])
+        );
+        expect(await onList()).toHaveLength(2);
+      }
+    );
+
+    it('leaves two lines when the caller confirmed a merge, since none is on offer', async () => {
+      await add({ content: 'Sopa', categoryId: DAIRY });
+      const renamed = (await add({ content: 'Sopas' })).line;
+
+      await update(renamed.id, { content: 'Sopa', confirmMerge: true });
+
+      expect(await onList()).toHaveLength(2);
+    });
+
+    it.each([
+      ['none', null],
+      ['Dairy', DAIRY],
+    ])(
+      'asks and then merges when both store %s, and the line above survives',
+      async (_name, categoryId) => {
+        const held = (await add({ content: 'Sopa', categoryId, quantity: 2 }))
+          .line;
+        const renamed = (
+          await add({ content: 'Sopas', categoryId, quantity: 3 })
+        ).line;
+
+        await expect(
+          update(renamed.id, { content: 'Sopa' })
+        ).rejects.toMatchObject(asksToMerge(held.id));
+        expect(await onList()).toHaveLength(2);
+
+        const merged = await update(renamed.id, {
+          content: 'Sopa',
+          confirmMerge: true,
+        });
+        // The newer line is first on the list, so it survives.
+        expect(merged).toMatchObject({
+          id: renamed.id,
+          absorbedLineId: held.id,
+          quantity: 5,
+          categoryId,
+        });
+        expect(await onList()).toEqual([[renamed.id, 'Sopa', categoryId]]);
+      }
+    );
+
+    it('keeps both lines of one category with allowSameName, as before', async () => {
+      await add({ content: 'Sopa', categoryId: DAIRY });
+      const renamed = (await add({ content: 'Sopas', categoryId: DAIRY })).line;
+
+      await update(renamed.id, { content: 'Sopa', allowSameName: true });
+
+      expect(await onList()).toHaveLength(2);
+    });
+
+    it('passes over the line of another category and meets the one of its own', async () => {
+      const own = (await add({ content: 'Sopa', categoryId: BAKERY })).line;
+      const between = (await add({ content: 'Caldo', categoryId: DAIRY })).line;
+      await update(between.id, { content: 'Sopa' });
+      const renamed = (await add({ content: 'Sopas', categoryId: BAKERY }))
+        .line;
+
+      await expect(
+        update(renamed.id, { content: 'Sopa' })
+      ).rejects.toMatchObject(asksToMerge(own.id));
+    });
+
+    it('goes by the category the same request states', async () => {
+      const held = (await add({ content: 'Sopa', categoryId: DAIRY })).line;
+      const renamed = (await add({ content: 'Sopas' })).line;
+
+      // None becomes Dairy, so the two are the same thing.
+      await expect(
+        update(renamed.id, { content: 'Sopa', categoryId: DAIRY })
+      ).rejects.toMatchObject(asksToMerge(held.id));
+      expect((await row(renamed.id)).categoryId).toBeNull();
+
+      // Dairy becomes none, so they are not.
+      await update(renamed.id, { categoryId: DAIRY });
+      const answer = await update(renamed.id, {
+        content: 'Sopa',
+        categoryId: null,
+      });
+      expect(answer.absorbedLineId).toBeUndefined();
+      expect(await onList()).toHaveLength(2);
+    });
+
+    it('counts in another unit only when the category is the same', async () => {
+      await add({
+        content: 'Sopa',
+        categoryId: DAIRY,
+        unit: 'GRAM',
+        quantity: 500,
+      });
+      const other = (await add({ content: 'Sopas' })).line;
+      const same = (await add({ content: 'Sopitas', categoryId: DAIRY })).line;
+
+      await update(other.id, { content: 'Sopa' });
+      await expect(update(same.id, { content: 'Sopa' })).rejects.toMatchObject({
+        code: 'line_unit_differs',
+      });
+    });
+
+    describe('with a product on either side, whose stored category is hidden', () => {
+      it('asks when the line that holds the name has one', async () => {
+        const held = (
+          await add({ content: 'Sopa', categoryId: DAIRY, itemIds: [OAT] })
+        ).line;
+        const renamed = (await add({ content: 'Sopas', categoryId: BAKERY }))
+          .line;
+
+        await expect(
+          update(renamed.id, { content: 'Sopa' })
+        ).rejects.toMatchObject(asksToMerge(held.id));
+      });
+
+      it('asks when the renamed line has one, or takes one in the same edit', async () => {
+        const held = (await add({ content: 'Sopa', categoryId: DAIRY })).line;
+        const product = (await add({ content: 'Sopas', itemIds: [OAT] })).line;
+        const plain = (await add({ content: 'Sopitas' })).line;
+
+        await expect(
+          update(product.id, { content: 'Sopa' })
+        ).rejects.toMatchObject(asksToMerge(held.id));
+        await expect(
+          update(plain.id, { content: 'Sopa', itemIds: [OAT] })
+        ).rejects.toMatchObject(asksToMerge(held.id));
+
+        const merged = await update(product.id, {
+          content: 'Sopa',
+          confirmMerge: true,
+        });
+        expect(merged).toMatchObject({
+          absorbedLineId: held.id,
+          itemIds: [OAT],
+          categoryId: DAIRY,
+        });
+      });
+
+      it('goes by the category when the same edit takes the product away', async () => {
+        await add({ content: 'Sopa', categoryId: DAIRY });
+        const renamed = (await add({ content: 'Sopas', itemIds: [OAT] })).line;
+
+        const answer = await update(renamed.id, {
+          content: 'Sopa',
+          itemIds: [],
+        });
+
+        expect(answer.absorbedLineId).toBeUndefined();
+        expect(await onList()).toHaveLength(2);
+      });
+    });
+
+    it('a rename of several lines of one list folds each category by itself', async () => {
+      const held = (await add({ content: 'Sopa', categoryId: DAIRY })).line;
+      const plain = (await add({ content: 'Sopas' })).line;
+      const dairy = (await add({ content: 'Sopitas', categoryId: DAIRY })).line;
+      const bakery = (await add({ content: 'Caldo', categoryId: BAKERY })).line;
+
+      const outcome = await dataSource.transaction(async (manager) => {
+        const locked = await lines.lockListsForRename(manager, [ids.list]);
+        const plan = await lines.planListRename(
+          manager,
+          locked.get(ids.list) as ShoppingList,
+          [plain.id, dairy.id, bakery.id],
+          'Sopa',
+          new Set([ListPermission.MANAGE]),
+          { userId: ids.owner, participantId: null, basketId: null }
+        );
+        expect(plan.collision).toMatchObject({ otherContent: 'Sopa' });
+        expect(plan.steps.filter((step) => step.kind === 'merge')).toEqual([
+          {
+            kind: 'merge',
+            renamedId: dairy.id,
+            survivorId: dairy.id,
+            absorbedId: held.id,
+          },
+        ]);
+        return lines.writeListRename(manager, plan);
+      });
+
+      expect(outcome.absorbedLineIds).toEqual([held.id]);
+      const left = await onList();
+      expect(left).toHaveLength(3);
+      expect(left).toEqual(
+        expect.arrayContaining([
+          [plain.id, 'Sopa', null],
+          [dairy.id, 'Sopa', DAIRY],
+          [bakery.id, 'Sopa', BAKERY],
+        ])
+      );
+    });
+  });
+
   it('a merge keeps the category of the survivor, else takes the other one', async () => {
     const older = (await add({ content: 'Bread', categoryId: BAKERY })).line;
     // The newer line is first on the list, so it survives.

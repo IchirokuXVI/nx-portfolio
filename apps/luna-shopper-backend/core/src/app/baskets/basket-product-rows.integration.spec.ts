@@ -2544,6 +2544,96 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
       expect(await contentOf(raw.id)).toBe('Sopa');
     });
 
+    describe('a rename onto a name the same list holds (plan 0297, D7)', () => {
+      const DAIRY = randomUUID();
+      const BAKERY = randomUUID();
+
+      /** "Sopas" and "Sopa" on one list, and the rename of the first. */
+      async function soups(
+        name: string,
+        renamed: string | null,
+        met: string | null,
+        itemIds: string[] = []
+      ) {
+        const w = await world(`soups ${name}`);
+        const flat = await list(w, 'Flat');
+        const held = await basket(w, flat);
+        const sopa = await line(w, flat, 'Sopa', {
+          categoryId: met,
+          quantity: 1,
+          itemIds,
+        });
+        const sopas = await line(w, flat, 'Sopas', { categoryId: renamed });
+        const rename = (confirmMerge?: boolean) =>
+          renameService.rename({
+            basketId: held.basket.id,
+            participantId: held.participantId,
+            userId: w.owner,
+            rowKey: sopas.id,
+            lineIds: [sopas.id],
+            content: 'Sopa',
+            ...(confirmMerge === undefined ? {} : { confirmMerge }),
+          });
+        return { held, sopa, sopas, rename };
+      }
+
+      it.each([
+        ['none onto dairy', null, DAIRY],
+        ['dairy onto none', DAIRY, null],
+        ['dairy onto bakery', DAIRY, BAKERY],
+      ])('asks nothing and leaves two rows: %s', async (name, from, onto) => {
+        const { held, sopa, sopas, rename } = await soups(name, from, onto);
+
+        await rename();
+
+        expect(await contentOf(sopas.id)).toBe('Sopa');
+        expect(await quantityOf(sopa.id)).toBe(1);
+        expect(await quantityOf(sopas.id)).toBe(2);
+        expect(categoriesOf(await viewOf(held))).toEqual([
+          { categoryId: onto, lines: [[sopa.id, onto]] },
+          { categoryId: from, lines: [[sopas.id, from]] },
+        ]);
+      });
+
+      it('merges nothing either when the merge was confirmed ahead', async () => {
+        const { held, rename } = await soups('confirmed', null, DAIRY);
+
+        await rename(true);
+
+        expect((await viewOf(held)).rows).toHaveLength(2);
+      });
+
+      it.each([
+        ['none onto none', null],
+        ['dairy onto dairy', DAIRY],
+      ])('asks, and merges on a yes: %s', async (name, category) => {
+        const { held, sopas, rename } = await soups(name, category, category);
+
+        await expect(rename()).rejects.toMatchObject({
+          code: 'line_merge_required',
+        });
+        expect(await contentOf(sopas.id)).toBe('Sopas');
+
+        await rename(true);
+
+        // "Sopas" joined the list last, so it is the line above and it stays.
+        const view = await viewOf(held);
+        expect(categoriesOf(view)).toEqual([
+          { categoryId: category, lines: [[sopas.id, category]] },
+        ]);
+        expect(await contentOf(sopas.id)).toBe('Sopa');
+        expect(await quantityOf(sopas.id)).toBe(3);
+      });
+
+      it('asks for a line with a product, whatever category it stores', async () => {
+        const { rename } = await soups('product', null, DAIRY, [randomUUID()]);
+
+        await expect(rename()).rejects.toMatchObject({
+          code: 'line_merge_required',
+        });
+      });
+    });
+
     it('names the lists that can take the row by its category', async () => {
       const w = await world('lists by category');
       const own = await list(w, 'Own');

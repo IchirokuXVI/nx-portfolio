@@ -1,5 +1,6 @@
 import {
   ADMIN_BASKET_PATTERNS,
+  ADMIN_CATEGORY_PATTERNS,
   ADMIN_ITEM_PATTERNS,
   ADMIN_LIST_PATTERNS,
   ADMIN_MEMBERSHIP_PATTERNS,
@@ -87,6 +88,8 @@ export const ADMIN_CORE_SCHEMA_IDS = {
   // Plan 0239: what names a catalog product, before a delete.
   itemUsageRequest: schemaId('msg/adminItem.usage/request'),
   itemUsageResult: schemaId('admin-core/AdminItemUsageResult'),
+  categoryUsageRequest: schemaId('msg/adminCategory.usage/request'),
+  categoryUsageView: schemaId('admin-core/CategoryUsageView'),
 } as const;
 
 const timestamps = {
@@ -638,7 +641,29 @@ const itemUsageResult = object(
   ['usage']
 );
 
+/** How many lines draw this category (plan 0297, D8). */
+const categoryUsageRequest = object(
+  ADMIN_CORE_SCHEMA_IDS.categoryUsageRequest,
+  { ...adminCredentialProperties, categoryId: nonEmptyString() },
+  ['userId', 'categoryId']
+);
+
+const categoryUsageView = object(
+  ADMIN_CORE_SCHEMA_IDS.categoryUsageView,
+  {
+    categoryId: nonEmptyString(),
+    listLineCount: integer({
+      minimum: 0,
+      description:
+        'Lines of shopping lists with no product that store this category, in every household. A line with a product hides the category it stores, and a deleted line is drawn nowhere, so neither is counted.',
+    }),
+  },
+  ['categoryId', 'listLineCount']
+);
+
 export const adminCoreSchemas: JsonSchema[] = [
+  categoryUsageRequest,
+  categoryUsageView,
   itemUsageRequest,
   itemUsageResult,
   zoneView,
@@ -802,5 +827,9 @@ export const adminCoreMessageContracts: Record<
   [ADMIN_ITEM_PATTERNS.usage]: {
     request: ADMIN_CORE_SCHEMA_IDS.itemUsageRequest,
     response: ADMIN_CORE_SCHEMA_IDS.itemUsageResult,
+  },
+  [ADMIN_CATEGORY_PATTERNS.usage]: {
+    request: ADMIN_CORE_SCHEMA_IDS.categoryUsageRequest,
+    response: ADMIN_CORE_SCHEMA_IDS.categoryUsageView,
   },
 };
