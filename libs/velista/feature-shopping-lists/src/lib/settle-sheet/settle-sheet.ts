@@ -39,7 +39,8 @@ import {
   cheaperForLineInGroup,
   isMeasured,
   LINE_CONTENT_MAX_LENGTH,
-  lineAmount,
+  askAmount,
+  basketRowAsk,
   lineAmountProductOf,
   lineMemberOf,
   lineStepOf,
@@ -725,14 +726,10 @@ export class SettleSheet {
     if (offer === null) {
       return null;
     }
-    const amount = lineAmount(
-      row.left,
-      row.unit,
+    const amount = askAmount(
+      basketRowAsk(row, (one) => one.left),
       lineAmountProductOf(product),
-      {
-        price: offer.price,
-        piecePrice: offer.piecePrice,
-      }
+      { price: offer.price, piecePrice: offer.piecePrice }
     );
     if (amount === null) {
       return null;
@@ -1792,7 +1789,7 @@ export class SettleSheet {
     return (
       members !== null &&
       cheaperForLineInGroup(
-        { quantity: row.asked, unit: row.unit },
+        basketRowAsk(row, (one) => one.asked),
         product.id,
         lineMemberOf(product),
         members.map((member) => ({ id: member.id, ...lineMemberOf(member) }))

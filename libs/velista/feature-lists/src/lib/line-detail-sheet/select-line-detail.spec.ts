@@ -701,7 +701,7 @@ describe('selectLineDetail', () => {
         productOf: held,
       });
 
-      expect(detail?.units).toEqual(['UNIT', 'GRAM']);
+      expect(detail?.units).toEqual(['UNIT', 'GRAM', 'MILLILITER']);
     });
 
     it('names the product the line page names', () => {

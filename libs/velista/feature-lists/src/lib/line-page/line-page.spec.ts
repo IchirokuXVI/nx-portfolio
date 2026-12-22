@@ -682,8 +682,12 @@ describe('LinePage', () => {
       ).toBe('900');
     });
 
-    it('draws no chip on a line whose products offer one unit', async () => {
-      // Two counted packs: six eggs and a dozen, which serve a count alone.
+    it('draws no chip on a line of free text', async () => {
+      const { fixture } = await render({ lines: [line({ itemIds: [] })] });
+      expect(segments(fixture)).toEqual([]);
+    });
+
+    it('draws all three on a line of two counted packs (velista 0227)', async () => {
       const { fixture } = await render({
         items: [
           {
@@ -698,18 +702,19 @@ describe('LinePage', () => {
           } as CatalogItem,
         ],
       });
-      expect(segments(fixture)).toEqual([]);
+      expect(segments(fixture)).toHaveLength(3);
     });
 
-    it('draws pieces and volume for two bottles sized in millilitres', async () => {
+    it('draws all three for two bottles sized in millilitres (velista 0227)', async () => {
       const { fixture } = await render();
       expect(segments(fixture).map((s) => s.textContent?.trim())).toEqual([
         'line.unit.UNIT',
+        'line.unit.GRAM',
         'line.unit.MILLILITER',
       ]);
     });
 
-    it('draws pieces and weight on a line of a loose product and a kilo piece', async () => {
+    it('draws all three on a line of a loose product and a kilo piece', async () => {
       const { fixture } = await render({
         items: [LOOSE, PIECE],
         lines: [line({ unit: 'UNIT', quantity: 2 })],
@@ -717,10 +722,11 @@ describe('LinePage', () => {
       expect(segments(fixture).map((s) => s.textContent?.trim())).toEqual([
         'line.unit.UNIT',
         'line.unit.GRAM',
+        'line.unit.MILLILITER',
       ]);
       expect(
         segments(fixture).map((s) => s.getAttribute('aria-checked'))
-      ).toEqual(['true', 'false']);
+      ).toEqual(['true', 'false', 'false']);
       // The loose product cannot serve a count, so its card says so.
       expect(textOf(fixture)).toContain('line.unit.cannot.UNIT');
     });
@@ -740,7 +746,7 @@ describe('LinePage', () => {
       expect(segments(fixture)[1].getAttribute('aria-checked')).toBe('true');
     });
 
-    it('puts the segment back and says why on line_unit_not_offered', async () => {
+    it('puts the segment back and says why when the server refuses', async () => {
       const { fixture, lines } = await render({
         items: [LOOSE, PIECE],
         lines: [line({ unit: 'UNIT', quantity: 2 })],
@@ -748,9 +754,9 @@ describe('LinePage', () => {
       lines.answerNextUpdate({
         state: 'failed',
         error: new GatewayError({
-          code: 'line_unit_not_offered',
-          status: 422,
-          correlationId: 'cid-422',
+          code: 'forbidden',
+          status: 403,
+          correlationId: 'cid-403',
         }),
       });
 
@@ -759,10 +765,10 @@ describe('LinePage', () => {
 
       expect(
         segments(fixture).map((s) => s.getAttribute('aria-checked'))
-      ).toEqual(['true', 'false']);
+      ).toEqual(['true', 'false', 'false']);
       expect(
         fixture.nativeElement.querySelector('.unit-error')?.textContent
-      ).toContain('line.unit.notOffered');
+      ).toContain('list.error.readOnly');
     });
 
     it('takes the refusal away once a step lands', async () => {
@@ -773,9 +779,9 @@ describe('LinePage', () => {
       lines.answerNextUpdate({
         state: 'failed',
         error: new GatewayError({
-          code: 'line_unit_not_offered',
-          status: 422,
-          correlationId: 'cid-422',
+          code: 'forbidden',
+          status: 403,
+          correlationId: 'cid-403',
         }),
       });
       segments(fixture)[1].click();

@@ -53,6 +53,7 @@ import {
   type BasketPriceScope,
   type BasketProduct,
   type BasketProgressSentence,
+  basketRowAsk,
   type BasketRow as BasketRowModel,
   basketRowPick,
   basketRowProduct,
@@ -1381,7 +1382,7 @@ export class BasketPage {
     return (
       members !== null &&
       cheaperForLineInGroup(
-        { quantity: row.asked, unit: row.unit },
+        basketRowAsk(row, (one) => one.asked),
         product.id,
         lineMemberOf(product),
         members.map((member) => ({ id: member.id, ...lineMemberOf(member) }))

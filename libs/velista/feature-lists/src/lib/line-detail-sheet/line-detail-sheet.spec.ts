@@ -1757,12 +1757,18 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     });
   });
 
-  it('draws no chip on a line of one product of one unit', async () => {
-    const { fixture } = await render({
+  it('draws no chip on a line of free text, and all three units on a line of one product (velista 0227)', async () => {
+    const typed = await render({
+      lines: [line({ itemIds: [], unit: 'GRAM', quantity: 500 })],
+    });
+    expect(segments(typed.fixture)).toEqual([]);
+
+    TestBed.resetTestingModule();
+    const loose = await render({
       lines: [line({ itemIds: [LOOSE.id], unit: 'GRAM', quantity: 500 })],
       itemNames: fakeItemNames({ items: [LOOSE] }),
     });
-    expect(segments(fixture)).toEqual([]);
+    expect(segments(loose.fixture)).toHaveLength(3);
   });
 
   it('draws pieces and weight above the reel, the line unit chosen', async () => {
@@ -1770,6 +1776,7 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     expect(segments(fixture).map((s) => s.textContent?.trim())).toEqual([
       'line.unit.UNIT',
       'line.unit.GRAM',
+      'line.unit.MILLILITER',
     ]);
     expect(segments(fixture)[0].getAttribute('aria-checked')).toBe('true');
   });
@@ -1790,6 +1797,7 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     expect(segments(fixture).map((s) => s.textContent?.trim())).toEqual([
       'line.unit.UNIT',
       'line.unit.GRAM',
+      'line.unit.MILLILITER',
     ]);
   });
 
@@ -1839,15 +1847,14 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     ).toBe(false);
   });
 
-  it('puts the segment and the amount back on line_unit_not_offered, with the error line', async () => {
+  it('puts the segment and the amount back when the server refuses, with the error line', async () => {
     const { fixture, lines } = await bananas();
     lines.answerNextUpdate({
       state: 'failed',
       error: new GatewayError({
-        code: 'line_unit_not_offered',
-        status: 422,
-        correlationId: 'cid-422',
-        details: { offered: ['UNIT'] },
+        code: 'forbidden',
+        status: 403,
+        correlationId: 'cid-403',
       }),
     });
 
@@ -1856,12 +1863,12 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
 
     expect(
       segments(fixture).map((s) => s.getAttribute('aria-checked'))
-    ).toEqual(['true', 'false']);
+    ).toEqual(['true', 'false', 'false']);
     expect(fixture.componentInstance.amount()).toBe(2);
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('.error')
         ?.textContent
-    ).toContain('line.unit.notOffered');
+    ).toContain('list.error.readOnly');
   });
 });
 

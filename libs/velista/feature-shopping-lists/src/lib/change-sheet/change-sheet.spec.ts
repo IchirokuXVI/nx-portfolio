@@ -139,6 +139,8 @@ function entry(
     skipped: false,
     closed: false,
     act: null,
+    unit: 'UNIT',
+    pieceEstimate: null,
     left: 1,
     bought: 0,
     asked: 1,
@@ -155,6 +157,7 @@ function rowOf(entries: readonly BasketRowEntry[]): BasketRow {
   return {
     rowKey: 'zl-1',
     content: 'Milk',
+    unit: 'UNIT',
     left: entries.length,
     bought: 0,
     asked: entries.length,

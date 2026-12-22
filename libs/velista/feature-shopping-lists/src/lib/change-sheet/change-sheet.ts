@@ -23,6 +23,8 @@ import {
   type ChangeLanding,
 } from '@portfolio/velista/data-access';
 import {
+  basketRowAsk,
+  sameLineAsk,
   APP_BASE_PATH,
   basketRowProduct,
   priceWordsText,
@@ -30,6 +32,7 @@ import {
   type BasketRow,
   type BasketRowEntry,
   type ProductChoice,
+  type LineAsk,
 } from '@portfolio/velista/models';
 import {
   AppHistory,
@@ -284,14 +287,17 @@ export class ChangeSheet {
 
   /**
    * What the row asks for, which orders the products and marks the cheaper
-   * ones (velista `0183`): its amount and the unit it counts in.
+   * ones (velista `0183`): its amount, line by line with each line's estimate
+   * (velista `0227`), and the unit it counts in.
    */
-  private readonly _ask = computed(
+  private readonly _ask = computed<LineAsk>(
     () => {
       const row = this.row();
-      return { quantity: row?.asked ?? 0, unit: row?.unit ?? 'UNIT' } as const;
+      return row === null
+        ? { quantity: 0, unit: 'UNIT', pieceEstimate: null }
+        : basketRowAsk(row, (one) => one.asked);
     },
-    { equal: (a, b) => a.quantity === b.quantity && a.unit === b.unit }
+    { equal: sameLineAsk }
   );
 
   protected readonly choices = computed<readonly ChoiceRow[]>(() => {

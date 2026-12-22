@@ -458,7 +458,8 @@ function totalOf(
     line.quantity,
     line.unit,
     amountProductOf(offer, item),
-    offer
+    offer,
+    line.pieceEstimate
   );
   return cost === null
     ? null
@@ -522,6 +523,7 @@ function costOf(
       return {
         quantity: line.quantity,
         unit: line.unit,
+        pieceEstimate: line.pieceEstimate ?? null,
         offer,
         product: amountProductOf(offer, item),
       };

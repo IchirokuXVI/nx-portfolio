@@ -4,7 +4,6 @@ import {
   lineCardOrder,
   lineName,
   lineStepOf,
-  lineUnits,
   type AlsoOnVm,
   type CatalogItem,
   type Line,
@@ -13,7 +12,6 @@ import {
   type LineProductPrice,
   type LineProductPriceRead,
   type LineUnit,
-  type LineUnitProduct,
   type LineUnitProductRead,
   type PriceWords,
   type ShoppingListSummary,
@@ -179,41 +177,22 @@ function cardOf(
 }
 
 /**
- * The units the chip offers (velista `0183`, target state 1): `lineUnits` over
- * the products whose records are read. While one is still being read the line's
- * own unit alone, so the chip does not appear and then grow a segment.
+ * The units the chip offers (velista `0227`, target state 3; backend `0299` E2):
+ * all three on a line with a product, whatever its kind, because the shopper
+ * picks what the line counts in. A line of free text keeps its own unit and
+ * draws no chip.
  *
- * The line's stored unit is always one of them, so a line whose products
- * serve none of its unit still draws the chip and has a way out.
- *
- * Only a line with several products chooses (backend `0246` W1 and W2): a line
- * with one product counts in that product's unit (a legacy row is corrected by
- * `legacyLineUnit`, not here) and draws no chip, even for a kilo piece that
- * could also serve grams.
+ * While a product is still being read the line's own unit alone, so the chip
+ * does not come and go with a read that finds no product.
  */
 export function offeredUnits(
   line: Pick<Line, 'itemIds' | 'unit'>,
   productOf: (itemId: string) => LineUnitProductRead
 ): readonly LineUnit[] {
-  if (line.itemIds.length < 2) {
-    return [line.unit];
-  }
-  const reads = line.itemIds.map((itemId) => productOf(itemId));
-  if (reads.some((read) => read === undefined)) {
-    return [line.unit];
-  }
-  const known = reads.filter(
-    (read): read is LineUnitProduct => read !== null && read !== undefined
-  );
-  if (known.length === 0) {
-    return [line.unit];
-  }
-  // The line's own unit is always on offer, also when no product serves it (a
-  // legacy line stored in pieces whose products are all loose): the chip is then
-  // drawn and the shopper can move to a unit the products serve. Choosing the
-  // stored unit again is refused by the gateway and put back as any refusal is.
-  const offered = new Set<LineUnit>([...lineUnits(known), line.unit]);
-  return LINE_UNITS.filter((unit) => offered.has(unit));
+  return line.itemIds.length === 0 ||
+    line.itemIds.some((itemId) => productOf(itemId) === undefined)
+    ? [line.unit]
+    : LINE_UNITS;
 }
 
 /**

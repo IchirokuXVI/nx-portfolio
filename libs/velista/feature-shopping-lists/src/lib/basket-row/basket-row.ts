@@ -18,11 +18,12 @@ import {
   RokuTranslatorService,
 } from '@portfolio/localization/rokutranslator-angular';
 import {
+  askAmount,
+  basketRowAsk,
   basketMatchRange,
   basketRowProduct,
   inLocale,
   isCrossedOutRow,
-  lineAmount,
   lineAmountProductOf,
   priceWordsText,
   rowPreferredChain,
@@ -40,6 +41,7 @@ import {
   type BasketShelfMark,
   type ListRowLayout,
   type PriceWords,
+  type LineAsk,
 } from '@portfolio/velista/models';
 import {
   exactAmount,
@@ -525,11 +527,27 @@ export class BasketRow {
    * and what was asked on a row that is bought or that the shop had none of. The
    * entry's under a list heading, the row's everywhere else.
    */
-  protected readonly shownAmount = computed(() => {
+  protected readonly shownAmount = computed(() => this._shownAsk().quantity);
+
+  /**
+   * {@link shownAmount} as the amount rule prices it (velista `0227`, target state
+   * 8): the entry's line under a list heading, and every line of the row, each at
+   * its own estimate, everywhere else.
+   */
+  private readonly _shownAsk = computed<LineAsk>(() => {
     const state = this.state();
-    return state === 'DONE' || state === 'NOT_AVAILABLE'
-      ? (this.entry()?.asked ?? this.row().asked)
-      : this.stillToGet();
+    const done = state === 'DONE' || state === 'NOT_AVAILABLE';
+    const amountOf = (counts: { left: number; asked: number }) =>
+      done ? counts.asked : counts.left;
+    const row = this.row();
+    const entry = this.entry();
+    return entry
+      ? {
+          quantity: amountOf(entry),
+          unit: row.unit,
+          pieceEstimate: entry.pieceEstimate ?? null,
+        }
+      : basketRowAsk(row, amountOf);
   });
 
   /**
@@ -1551,7 +1569,8 @@ export class BasketRow {
     const lowest = prices.length === 0 ? null : Math.min(...prices);
     const differ = new Set(prices).size > 1;
     const selected = rowPreferredChain(this.row().entries ?? []);
-    const count = this.shownAmount();
+    const ask = this._shownAsk();
+    const count = ask.quantity;
     const sized = lineAmountProductOf(product);
 
     return [...byChain.entries()]
@@ -1562,9 +1581,9 @@ export class BasketRow {
           store: false,
         };
         const total =
-          offer.price === null || this.unit() !== 'UNIT' || count <= 1
+          offer.price === null || ask.unit !== 'UNIT' || count <= 1
             ? null
-            : lineAmount(count, 'UNIT', sized, {
+            : askAmount(ask, sized, {
                 price: offer.price,
                 piecePrice: offer.piecePrice,
               });
