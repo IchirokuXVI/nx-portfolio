@@ -100,6 +100,9 @@ export class BasketLineAddService {
       // What the quantity counts, as the list's own add takes it (plan 0246).
       unit: req.unit,
       itemIds: req.itemIds,
+      // What an add converts with when it meets a line of another unit (plan
+      // 0299 E5), as the gateway read it.
+      sizing: req.sizing,
       // Whether a person typed the name, as it arrived (plan 0207, section
       // 1.3). `LineService.add` keeps the two rules about it.
       named: req.named,
@@ -196,6 +199,13 @@ export class BasketLineAddService {
               pickedItemId: picked,
               optionCount: picked === null ? 0 : 1,
             },
+            // What each line says one piece weighs or holds, which the price
+            // of one piece is read with (plan 0299, section 4). By line,
+            // because the lines of a row can state different ones (F7).
+            lineEstimates: row.entries.map((entry) => ({
+              lineId: entry.lineId,
+              pieceEstimate: entry.pieceEstimate ?? null,
+            })),
           }),
       // Where the buys a change of product will rewrite were priced (plan
       // 0202, section 3). The gateway reads a price at each of those scopes

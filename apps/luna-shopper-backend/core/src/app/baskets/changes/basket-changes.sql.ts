@@ -353,6 +353,8 @@ export const CHANGE_LINES_SQL = `
          ll.content AS "content",
          ll.quantity AS "quantity",
          ll."unit"::text AS "unit",
+         ll."pieceEstimate" AS "pieceEstimate",
+         ll."pieceEstimateUnit"::text AS "pieceEstimateUnit",
          ll.version AS "version",
          ll."itemSetHash" AS "itemSetHash",
          ll."favoriteItemId" AS "favoriteItemId",

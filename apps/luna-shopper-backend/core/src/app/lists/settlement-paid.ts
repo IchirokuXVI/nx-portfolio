@@ -1,7 +1,11 @@
 import {
+  convertLineQuantity,
   SettlementOutcome,
+  type BasketLinePaid,
   type ItemSnapshot,
   type LineUnit,
+  type PieceEstimate,
+  type ProductSizing,
   type SettlementPaid,
 } from '@portfolio/luna-shopper/contracts';
 import { isUuid, ValidationException } from '@portfolio/luna-shopper/platform';
@@ -211,6 +215,82 @@ export function paidColumns(
     // The price's own half of M3 (plan 0259), kept only beside a price:
     // absent reads as exact. The row's half is `estimatedFor`.
     estimated: priced && paid.estimated === true,
+  };
+}
+
+/**
+ * The price columns of one line of a row (plan 0299 F7).
+ *
+ * The lines of a row can state different estimates of one piece, and one piece
+ * then costs something else on each. The gateway sends `paidByLine` in that
+ * case and names every line, and a line it does not name records no price: the
+ * row's `paid` is never a guess for it. Without `paidByLine`, every line gets
+ * the row's `paid`.
+ */
+export function paidColumnsByLine(
+  sent: { paid?: SettlementPaid; paidByLine?: readonly BasketLinePaid[] },
+  outcome: SettlementOutcome,
+  unit: LineUnit
+): (lineId: string) => SettlementPaidColumns {
+  if (sent.paidByLine === undefined) {
+    const paid = paidColumns(sent.paid, outcome, unit);
+    return () => paid;
+  }
+  const byLine = new Map(
+    sent.paidByLine.map((line) => [
+      line.lineId,
+      paidColumns(line.paid ?? undefined, outcome, unit),
+    ])
+  );
+  return (lineId) => byLine.get(lineId) ?? nothingPaid(unit);
+}
+
+/**
+ * A buy said in one unit, recorded on a line that counts in another (plan
+ * 0299, section 5.2), or null when nothing converts it.
+ *
+ * The quantity converts as an add's does. The price keeps what it is the price
+ * of: the price of a piece becomes the price of what a piece weighs or holds,
+ * and the price of a weight becomes the price of a piece of it.
+ */
+export function buyInUnit(
+  buy: { quantity: number; unit: LineUnit; paid: SettlementPaidColumns },
+  to: LineUnit,
+  product: ProductSizing,
+  estimate: PieceEstimate | null
+): { quantity: number; paid: SettlementPaidColumns } | null {
+  const quantity = convertLineQuantity(
+    buy.quantity,
+    buy.unit,
+    to,
+    product,
+    estimate
+  );
+  const weighed = to === 'UNIT' ? buy.unit : to;
+  const piece = convertLineQuantity(1, 'UNIT', weighed, product, estimate);
+  if (quantity === null || piece === null) {
+    return null;
+  }
+  const each = Math.max(1, piece.quantity);
+  const { pricePaidCents, paidFor } = buy.paid;
+  const priced =
+    pricePaidCents === null
+      ? { pricePaidCents, paidFor: defaultPaidFor(to) }
+      : to === 'UNIT'
+        ? {
+            pricePaidCents: Math.round((pricePaidCents * each) / paidFor),
+            paidFor: 1,
+          }
+        : { pricePaidCents, paidFor: each };
+  return {
+    quantity: Math.max(1, quantity.quantity),
+    paid: {
+      ...buy.paid,
+      ...priced,
+      estimated:
+        pricePaidCents !== null &&
+        (buy.paid.estimated || quantity.estimated || piece.estimated),
+    },
   };
 }
 

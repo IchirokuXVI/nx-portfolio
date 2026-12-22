@@ -34,7 +34,9 @@ import {
   type PreparedTextLineAtZero,
 } from '../lists/line.service';
 import { toLineSettlementView, toLineView } from '../lists/list.mappers';
+import { pieceEstimateOf } from '../lists/piece-estimate';
 import {
+  buyInUnit,
   itemSnapshotColumn,
   paidColumns,
   paidColumnsFor,
@@ -194,6 +196,7 @@ export class BasketBuyForListService {
               itemId,
               unit,
               content: nameOf(req),
+              sizing: req.sizing,
               catalogUnanswered: req.catalogUnanswered === true,
               via: opened.via(),
             });
@@ -233,7 +236,24 @@ export class BasketBuyForListService {
           'That line is already on the row, so the buy is a settle'
         );
       }
-      assertLineUnit(line, unit);
+      // The list's line of the product can count in another unit when a piece
+      // of the product converts to it (plan 0299, section 5.2). The buy is then
+      // recorded in the line's own unit, with the price of the same thing.
+      const sizing =
+        prepared !== null && itemId !== null ? req.sizing?.[itemId] : undefined;
+      const converted =
+        sizing !== undefined && (line.unit ?? 'UNIT') !== unit
+          ? buyInUnit(
+              { quantity, unit, paid },
+              line.unit,
+              sizing,
+              pieceEstimateOf(line)
+            )
+          : null;
+      if (converted === null) {
+        assertLineUnit(line, unit);
+      }
+      const bought = converted ?? { quantity, paid };
 
       // A buy is a change of the line, as a settle's is even on a line at
       // zero (`basket-settle.service.ts`), so every event after it carries a
@@ -261,7 +281,7 @@ export class BasketBuyForListService {
           listId: line.listId,
           itemId,
           outcome: SettlementOutcome.BOUGHT,
-          quantity,
+          quantity: bought.quantity,
           // The line asked for nothing, so none of the units met an ask
           // (backend 0274, section 2): the read keeps the ask at 0.
           applied: 0,
@@ -273,7 +293,7 @@ export class BasketBuyForListService {
           revertedByParticipantId: null,
           basketId: opened.basket.id,
           // `estimated` takes M3's second half for this row (plan 0259).
-          ...paidColumnsFor(paid, quantity),
+          ...paidColumnsFor(bought.paid, bought.quantity),
           itemSnapshot,
           replacesSettlementId: null,
         })

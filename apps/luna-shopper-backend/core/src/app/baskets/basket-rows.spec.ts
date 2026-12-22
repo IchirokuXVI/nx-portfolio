@@ -1217,7 +1217,17 @@ describe('what a patch and an entry both state (plan 0204)', () => {
       closed: false,
       act: null,
       tripItemId: null,
+      // What the line says one piece is (plan 0299).
+      pieceEstimate: null,
     });
+  });
+
+  it('carries what the line says one piece is (plan 0299)', () => {
+    const estimate = { amount: 125, unit: 'GRAM' } as const;
+    const only = entry({ pieceEstimate: estimate });
+
+    expect(toEntryPatch(only, NO_FACTS).pieceEstimate).toEqual(estimate);
+    expect(toEntryView(only, OPEN_CONTEXT).pieceEstimate).toEqual(estimate);
   });
 
   it('carries the ask of the entry, not bought + left, after a buy above it (plan 0274)', () => {

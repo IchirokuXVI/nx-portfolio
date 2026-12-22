@@ -25,7 +25,7 @@ import {
 import { assertLineUnit, requireLineUnit } from '../lists/line-unit-rules';
 import {
   itemSnapshotColumn,
-  paidColumns,
+  paidColumnsByLine,
   paidColumnsFor,
 } from '../lists/settlement-paid';
 import {
@@ -103,8 +103,10 @@ export class BasketSettleService {
     const units = this.resolveUnits(req, row);
     // The same four values on every row this settle writes, one per entry
     // (plan 0143, section 4.3). Checked here, before the transaction opens,
-    // because a malformed message must be refused with nothing locked.
-    const paid = paidColumns(req.paid, req.outcome, req.unit);
+    // because a malformed message must be refused with nothing locked. The
+    // price alone can differ by line, with the line's estimate of one piece
+    // (plan 0299 F7).
+    const paidOn = paidColumnsByLine(req, req.outcome, req.unit);
     // What the product was called, as the gateway read it (plan 0202). Stored
     // only beside a product, and the same copy on every row of this settle.
     const snapshot = itemSnapshotColumn(req.itemSnapshot);
@@ -279,7 +281,7 @@ export class BasketSettleService {
             // makes it linear in the units (plan 0259 M1), and `estimated`
             // takes M3's second half for this entry's own units.
             ...paidColumnsFor(
-              paid,
+              paidOn(entry.lineId),
               req.outcome === SettlementOutcome.BOUGHT ? allocated : 0
             ),
             itemSnapshot,

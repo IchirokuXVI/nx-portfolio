@@ -984,19 +984,31 @@ describe('line.settlePick (plan 0151)', () => {
   it('answers the only product of a line that carries one', async () => {
     const w = build({ itemIds: [MILK_ITEM] });
 
-    expect(await ask(w)).toEqual({ pickedItemId: MILK_ITEM, optionCount: 1 });
+    expect(await ask(w)).toEqual({
+      pickedItemId: MILK_ITEM,
+      optionCount: 1,
+      pieceEstimate: null,
+    });
   });
 
   it('answers no product, and how many there are, for a line with several', async () => {
     const w = build({ itemIds: [MILK_ITEM, BREAD_ITEM] });
 
-    expect(await ask(w)).toEqual({ pickedItemId: null, optionCount: 2 });
+    expect(await ask(w)).toEqual({
+      pickedItemId: null,
+      optionCount: 2,
+      pieceEstimate: null,
+    });
   });
 
   it('answers no product for a free text line', async () => {
     const w = build({});
 
-    expect(await ask(w)).toEqual({ pickedItemId: null, optionCount: 0 });
+    expect(await ask(w)).toEqual({
+      pickedItemId: null,
+      optionCount: 0,
+      pieceEstimate: null,
+    });
   });
 
   it('is refused for a caller who could not settle the line', async () => {

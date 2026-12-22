@@ -44,6 +44,7 @@ import { ZoneInviteLinks1756004500000 } from './1756004500000-ZoneInviteLinks';
 import { JoinCodeGoes1756004600000 } from './1756004600000-JoinCodeGoes';
 import { LineChangesKept1756004700000 } from './1756004700000-LineChangesKept';
 import { LineJoinedAt1756004800000 } from './1756004800000-LineJoinedAt';
+import { LinePieceEstimate1756005000000 } from './1756005000000-LinePieceEstimate';
 
 /**
  * Every core migration, in the order TypeORM must apply them (plan 0027,
@@ -239,4 +240,8 @@ export const CORE_MIGRATIONS = [
   // one index. It reads no other table and names no enum value (backend plan
   // 0296, targets 1 and 10).
   LineJoinedAt1756004800000,
+  // Two nullable columns on `list_lines` and one check over them. It rewrites
+  // no row, and it uses the values of `line_unit` that plan 0246 created with
+  // the type, so it may share the one transaction (backend plan 0299).
+  LinePieceEstimate1756005000000,
 ];

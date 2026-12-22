@@ -7,10 +7,13 @@ import {
   MembershipStatus,
   RealtimeEvent,
   SettlementOutcome,
+  UnitOfMeasure,
   ZoneRole,
   type LineAddNeedsChoiceDetails,
   type LineUnit,
   type LineView,
+  type PieceEstimate,
+  type ProductSizing,
 } from '@portfolio/luna-shopper/contracts';
 import {
   ERROR_CODES,
@@ -112,6 +115,8 @@ interface Seed {
   listId?: string;
   /** What its quantity counts (plan 0246). `UNIT` when absent. */
   unit?: LineUnit;
+  /** What one piece of it is (plan 0299). Nothing when absent. */
+  pieceEstimate?: PieceEstimate;
 }
 
 /** The `joinedAt` of a seed at this place on the list, 1 at the top. */
@@ -168,6 +173,8 @@ function build(options: {
         named: seed.named ?? true,
         quantity: seed.quantity ?? 1,
         unit: seed.unit ?? 'UNIT',
+        pieceEstimate: seed.pieceEstimate?.amount ?? null,
+        pieceEstimateUnit: seed.pieceEstimate?.unit ?? null,
         // The digest of the products seeded onto the line, as the service
         // stamps it, since it is half of what an add compares.
         itemSetHash: itemSetHash(
@@ -362,6 +369,7 @@ function add(
     askIfAmbiguous?: boolean;
     intoLineId?: string;
     newLine?: boolean;
+    sizing?: Record<string, ProductSizing>;
   } = {}
 ) {
   return harness.service.add({
@@ -785,6 +793,267 @@ describe('an add states the unit of the line (plan 0246, sections 3.2 and 3.3)',
       line: { id: 'li1', quantity: 25 },
     });
     expect(w.saved.map((row) => row.id)).toEqual(['li1']);
+  });
+});
+
+describe('an add into a line of another unit converts when it can (plan 0299, section 5)', () => {
+  const sized = (
+    defaultUnit: UnitOfMeasure,
+    unitSize: number | null = null
+  ): ProductSizing => ({ defaultUnit, unitSize, approxWeight: null });
+  /** Onions by the kilo, and a pack of 500 g of rice. */
+  const ONIONS = { [WHOLE]: sized(UnitOfMeasure.KILOGRAM) };
+  const RICE = { [WHOLE]: sized(UnitOfMeasure.GRAM, 500) };
+  const PIECE: PieceEstimate = { amount: 125, unit: 'GRAM' };
+
+  const holding = (...holds: Seed[]) =>
+    build({
+      holds,
+      products: holds.map((seed) => ({
+        lineId: seed.id,
+        itemId: WHOLE,
+        position: 0,
+      })),
+    });
+  const inGrams = (
+    w: Harness,
+    quantity: number | undefined,
+    sizing: Record<string, ProductSizing> | undefined = ONIONS
+  ) => add(w, 'Onions', { itemIds: [WHOLE], unit: 'GRAM', quantity, sizing });
+
+  it('raises a kept line of pieces by the pieces the grams are', async () => {
+    const w = holding({
+      id: 'li1',
+      content: 'Onions',
+      quantity: 0,
+      pieceEstimate: PIECE,
+    });
+
+    expect(await inGrams(w, 500)).toMatchObject({
+      outcome: 'RAISED',
+      line: { id: 'li1', unit: 'UNIT', quantity: 4, pieceEstimate: PIECE },
+    });
+    expect(w.saved.map((row) => row.quantity)).toEqual([4]);
+  });
+
+  it('raises by one step when the add states no amount', async () => {
+    const w = holding({
+      id: 'li1',
+      content: 'Onions',
+      quantity: 0,
+      pieceEstimate: { amount: 5, unit: 'GRAM' },
+    });
+
+    expect((await inGrams(w, undefined)).line?.quantity).toBe(1);
+  });
+
+  it('meets a wanted line and writes nothing', async () => {
+    const w = holding({
+      id: 'li1',
+      content: 'Onions',
+      quantity: 2,
+      pieceEstimate: PIECE,
+    });
+
+    expect(await inGrams(w, 500)).toMatchObject({
+      outcome: 'ALREADY_ON_LIST',
+      line: { id: 'li1', quantity: 2 },
+    });
+    expect(w.saved).toEqual([]);
+    expect(w.events).toEqual([]);
+    expect(w.recorded).toEqual([]);
+  });
+
+  it.each([
+    ['no estimate', undefined, ONIONS],
+    ['no sizing', PIECE, undefined],
+    ['an estimate in millilitres', { amount: 125, unit: 'MILLILITER' }, ONIONS],
+    ['the sizing of another product', PIECE, { [OAT]: ONIONS[WHOLE] }],
+  ] as [
+    string,
+    PieceEstimate | undefined,
+    Record<string, ProductSizing> | undefined,
+  ][])('refuses with %s', async (_name, pieceEstimate, sizing) => {
+    const w = holding({
+      id: 'li1',
+      content: 'Onions',
+      quantity: 0,
+      pieceEstimate,
+    });
+
+    await expect(
+      add(w, 'Onions', {
+        itemIds: [WHOLE],
+        unit: 'GRAM',
+        quantity: 500,
+        sizing,
+      })
+    ).rejects.toBeInstanceOf(LineUnitDiffersException);
+    expect(w.saved).toEqual([]);
+  });
+
+  it('raises a line of grams by 500 for one pack of 500 g, with no estimate', async () => {
+    const w = holding({
+      id: 'li1',
+      content: 'Rice',
+      quantity: 0,
+      unit: 'GRAM',
+    });
+
+    const answer = await add(w, 'Rice', {
+      itemIds: [WHOLE],
+      unit: 'UNIT',
+      quantity: 1,
+      sizing: RICE,
+    });
+
+    expect(answer).toMatchObject({
+      outcome: 'RAISED',
+      line: { unit: 'GRAM', quantity: 500 },
+    });
+  });
+
+  it('prefers a line of its own unit, whatever comes first on the list', async () => {
+    const w = holding(
+      { id: 'li1', content: 'Onions', quantity: 0, pieceEstimate: PIECE },
+      { id: 'li2', content: 'Onions', quantity: 0, unit: 'GRAM' }
+    );
+
+    expect(await inGrams(w, 500)).toMatchObject({
+      outcome: 'RAISED',
+      line: { id: 'li2', quantity: 500 },
+      alreadyOnList: [],
+    });
+  });
+
+  it('asks between two lines that convert, with what each would read', async () => {
+    const w = holding(
+      { id: WHOLE_LINE, content: 'Onions', quantity: 0, pieceEstimate: PIECE },
+      {
+        id: OAT_LINE,
+        content: 'Onions',
+        quantity: 0,
+        pieceEstimate: { amount: 250, unit: 'GRAM' },
+      }
+    );
+
+    const asked = await add(w, 'Onions', {
+      itemIds: [WHOLE],
+      unit: 'GRAM',
+      quantity: 500,
+      sizing: ONIONS,
+      askIfAmbiguous: true,
+    }).catch((error: unknown) => error);
+
+    expect(asked).toBeInstanceOf(LineAddNeedsChoiceException);
+    expect(
+      (
+        (asked as LineAddNeedsChoiceException)
+          .details as LineAddNeedsChoiceDetails
+      ).lines.map((line) => [line.lineId, line.resultingQuantity])
+    ).toEqual([
+      [WHOLE_LINE, 4],
+      [OAT_LINE, 2],
+    ]);
+  });
+
+  it('raises the line the person chose by the converted amount', async () => {
+    const w = holding({
+      id: WHOLE_LINE,
+      content: 'Onions',
+      quantity: 0,
+      pieceEstimate: PIECE,
+    });
+
+    expect(
+      await add(w, 'Onions', {
+        itemIds: [WHOLE],
+        unit: 'GRAM',
+        quantity: 250,
+        sizing: ONIONS,
+        intoLineId: WHOLE_LINE,
+      })
+    ).toMatchObject({ outcome: 'RAISED', line: { quantity: 2 } });
+  });
+
+  describe('in a batch', () => {
+    const batch = (
+      w: Harness,
+      items: Parameters<LineService['addMany']>[0]['items']
+    ) => w.service.addMany({ userId: ADDER, listId: LIST_ID, items });
+    const sizing = {
+      [WHOLE]: sized(UnitOfMeasure.KILOGRAM),
+      [OAT]: sized(UnitOfMeasure.KILOGRAM),
+    };
+    const two = (oatEstimate?: PieceEstimate) =>
+      build({
+        holds: [
+          { id: 'li1', content: 'Onions', quantity: 0, pieceEstimate: PIECE },
+          {
+            id: 'li2',
+            content: 'Garlic',
+            quantity: 0,
+            pieceEstimate: oatEstimate,
+          },
+        ],
+        products: [
+          { lineId: 'li1', itemId: WHOLE, position: 0 },
+          { lineId: 'li2', itemId: OAT, position: 0 },
+        ],
+      });
+    const items = [
+      {
+        content: 'Onions',
+        itemIds: [WHOLE],
+        unit: 'GRAM' as const,
+        quantity: 500,
+        sizing,
+      },
+      {
+        content: 'Garlic',
+        itemIds: [OAT],
+        unit: 'GRAM' as const,
+        quantity: 100,
+        sizing,
+      },
+    ];
+
+    it('takes two items that convert', async () => {
+      const w = two({ amount: 50, unit: 'GRAM' });
+
+      await batch(w, items);
+
+      expect(w.saved.map((row) => [row.id, row.quantity]).sort()).toEqual([
+        ['li1', 4],
+        ['li2', 2],
+      ]);
+    });
+
+    it('refuses all of it when one item converts and one does not', async () => {
+      const w = two();
+
+      const refused = await batch(w, items).catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(LineUnitDiffersException);
+      expect((refused as LineUnitDiffersException).details).toMatchObject({
+        index: 1,
+      });
+      expect(w.saved).toEqual([]);
+    });
+
+    it('meets a line the batch itself creates when the catalog converts', async () => {
+      const w = build({});
+      const rice = { content: 'Rice', itemIds: [WHOLE], sizing: RICE };
+
+      await batch(w, [
+        { ...rice, unit: 'UNIT', quantity: 1 },
+        { ...rice, unit: 'GRAM', quantity: 500 },
+      ]);
+
+      expect(w.saved.map((row) => [row.unit, row.quantity])).toEqual([
+        ['UNIT', 1],
+      ]);
+    });
   });
 });
 

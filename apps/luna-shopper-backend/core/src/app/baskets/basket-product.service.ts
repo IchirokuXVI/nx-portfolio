@@ -271,6 +271,8 @@ export class BasketProductService {
         // cost of this amount in this unit with each product.
         unit: entry.unit,
         quantity: entry.quantity,
+        // And what the line says one piece weighs or holds (plan 0299).
+        pieceEstimate: entry.pieceEstimate ?? null,
       }));
   }
 }

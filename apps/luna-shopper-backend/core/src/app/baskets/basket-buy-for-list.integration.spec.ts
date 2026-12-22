@@ -604,6 +604,37 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
     expect((await standingOf(kept.id)).map((row) => row.quantity)).toEqual([2]);
   });
 
+  it('buys on the list’s line of the product in another unit, in that unit, when it converts (plan 0299, section 5.2)', async () => {
+    const w = await world();
+    const kept = await line(w.other, w.userId, 0);
+    await dataSource
+      .getRepository(ListLine)
+      .update(kept.id, { unit: 'MILLILITER' });
+
+    // With no size fields nothing converts, as before.
+    await expect(buy(w)).rejects.toMatchObject({ code: 'line_unit_differs' });
+    expect(await settlementsOnList(w.other)).toBe(0);
+
+    await buy(w, {
+      sizing: {
+        [MILK]: {
+          defaultUnit: 'LITER' as ItemSnapshot['defaultUnit'],
+          unitSize: 1,
+          approxWeight: null,
+        },
+      },
+    });
+
+    expect((await linesOf(w.other)).map((row) => row.id)).toEqual([kept.id]);
+    expect((await standingOf(kept.id))[0]).toMatchObject({
+      quantity: 2000,
+      unit: 'MILLILITER',
+      pricePaidCents: 95,
+      paidFor: 1000,
+      estimated: false,
+    });
+  });
+
   it('answers basket_line_already_in_row for a line that is an entry (spec 3)', async () => {
     const w = await world();
 
