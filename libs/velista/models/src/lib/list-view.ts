@@ -4,6 +4,7 @@ import type {
   ListPermission,
   ZoneRole,
 } from './enums';
+import type { FailureCopy } from './failure-copy';
 import type { LineUnit } from './line-unit';
 import type { PriceWords } from './sold-as';
 
@@ -325,6 +326,11 @@ export interface LineRowVm {
   readonly captionKey: string | null;
   /** How a write in flight on this row is going. Drives the 70% and the notices. */
   readonly write: LineWriteState;
+  /**
+   * The words of the write that failed (plan 0228). Null unless `write` is `failed`.
+   * The row draws no retry: a tap opens the line.
+   */
+  readonly failure: FailureCopy | null;
   /**
    * Who overwrote this row, for the notice. Null unless `write` is `overwritten`,
    * and null even then when the name cannot be resolved (section 5.4).

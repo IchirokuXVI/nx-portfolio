@@ -106,7 +106,11 @@ export interface CatalogRaiseOptions {
 }
 
 /** What "Count the extra" on a card came to (velista `0208`, target state 4). */
-export type CatalogCountOutcome = 'counted' | 'stale' | 'failed';
+export interface CatalogCountOutcome {
+  readonly state: 'counted' | 'stale' | 'failed';
+  /** What the count failed with (plan 0228). Set only on a failure. */
+  readonly error?: unknown;
+}
 
 /** What one add asks for: its own amount, or one step of the product. */
 function addedAmount(product: CatalogAddProduct): number {
@@ -198,6 +202,7 @@ export class CatalogAddStore {
   private readonly _failures = signal(0);
   private readonly _refusal = signal<AddUnitRefusal | null>(null);
   private readonly _met = signal<CatalogAddMet | null>(null);
+  private readonly _error = signal<unknown>(null);
   private readonly _held = signal<readonly HeldLine[]>([]);
   private readonly _lineReads = signal<ReadonlyMap<string, CatalogAddStatus>>(
     new Map()
@@ -375,6 +380,13 @@ export class CatalogAddStore {
    * in place of the generic one. Null after any other failure.
    */
   readonly refusal = this._refusal.asReadonly();
+
+  /**
+   * What the last failed write failed with, whatever it was (plan 0228): an add, a
+   * step, or a take back. Null when it was no failure of a request but a plus that
+   * did nothing, which {@link met} explains.
+   */
+  readonly error = this._error.asReadonly();
 
   /**
    * Why the last plus that counted in {@link failures} did nothing, when the
@@ -633,9 +645,9 @@ export class CatalogAddStore {
       amount < 1 ||
       amount > expect
     ) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
-    let outcome: CatalogCountOutcome = 'failed';
+    let outcome: CatalogCountOutcome = { state: 'failed', error: null };
     await this._queued(keyOf(product.listId, product.itemId), (generation) =>
       this._count(product, lineId, amount, expect, generation).then(
         (answered) => {
@@ -797,6 +809,7 @@ export class CatalogAddStore {
         // is held now, which redraws the card, and the reason is said once, or the
         // press would visibly do nothing.
         this._refusal.set(null);
+        this._error.set(null);
         this._met.set({
           kind: result.alreadyOnList.some((line) => line.quantity > 0)
             ? 'onList'
@@ -866,6 +879,7 @@ export class CatalogAddStore {
         );
       }
       this._refusal.set(toAddUnitRefusal(error, product.name));
+      this._error.set(error);
       this._met.set(null);
       this._failures.update((count) => count + 1);
     }
@@ -937,8 +951,9 @@ export class CatalogAddStore {
       if (reporting && (this._adding.get(key) ?? 0) === 0) {
         this._heard(key, answer, extra, options);
       }
-    } catch {
+    } catch (error) {
       if (generation === this._generation) {
+        this._error.set(error);
         this._move(lineId, -delta);
         this._refusal.set(null);
         this._met.set(null);
@@ -996,7 +1011,7 @@ export class CatalogAddStore {
   ): Promise<CatalogCountOutcome> {
     const line = this._held().find((held) => held.lineId === lineId);
     if (line === undefined) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
     const key = keyOf(product.listId, product.itemId);
     const patched = line.quantity === expect;
@@ -1011,7 +1026,7 @@ export class CatalogAddStore {
         line.unit
       );
       if (generation !== this._generation) {
-        return 'counted';
+        return { state: 'counted' };
       }
       const held = heldOf(
         answer.line,
@@ -1029,10 +1044,10 @@ export class CatalogAddStore {
       this._visit.update((visit) =>
         visitAfterStep(visit, product, stateOf(answer.line), expect)
       );
-      return 'counted';
+      return { state: 'counted' };
     } catch (error) {
       if (generation !== this._generation) {
-        return 'failed';
+        return { state: 'failed', error };
       }
       if (patched) {
         this._move(lineId, amount);
@@ -1042,9 +1057,9 @@ export class CatalogAddStore {
         (error.code === 'stale_quantity' || error.code === 'line_unit_mismatch')
       ) {
         await this._reread(product.itemId, lineId, generation);
-        return 'stale';
+        return { state: 'stale' };
       }
-      return 'failed';
+      return { state: 'failed', error };
     }
   }
 
@@ -1161,8 +1176,9 @@ export class CatalogAddStore {
           line.quantity === 0 ? 0 : answer.line.quantity
         )
       );
-    } catch {
+    } catch (error) {
       if (generation === this._generation) {
+        this._error.set(error);
         replace(line);
         this._refusal.set(null);
         this._met.set(null);
@@ -1231,8 +1247,9 @@ export class CatalogAddStore {
           this._held.update((held) => upsert(held, heldOf(answer, 0)));
         }
       }
-    } catch {
+    } catch (error) {
       if (generation === this._generation) {
+        this._error.set(error);
         // Back where it was in the record, so the sheet still offers the undo.
         this._visit.update((visit) => [
           ...visit.slice(0, at),

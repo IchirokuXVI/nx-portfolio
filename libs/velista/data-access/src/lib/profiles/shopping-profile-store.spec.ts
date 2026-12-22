@@ -14,6 +14,7 @@ import { GatewayError } from '../errors';
 import { Mutations } from '../mutations';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
+import { profileErrorKey } from './profile-error-copy';
 import {
   SHOPPING_PROFILE_SERVICE,
   type ShoppingProfileServiceI,
@@ -424,6 +425,30 @@ describe('ShoppingProfileStore', () => {
       // by here the field is back to what the server still holds.
       expect(store.selected()?.name).toBeNull();
       expect(store.saveState('p1', 'name')).toBe('failed');
+    });
+
+    it('keeps why a save was refused, and drops it on the next one (plan 0228)', async () => {
+      const refused = new GatewayError({
+        code: 'validation_failed',
+        status: 422,
+        correlationId: 'c1',
+        serverMessage: 'Ese código postal no existe.',
+      });
+      const { store } = setUp(fakeService({ updateRejectsWith: refused }));
+      await store.load();
+      expect(store.saveError('p1', 'postalCodes')).toBeNull();
+
+      await store.addPostalCode('p1', { postalCode: '99999' });
+
+      expect(store.saveState('p1', 'postalCodes')).toBe('failed');
+      expect(store.saveError('p1', 'postalCodes')).toBe(refused);
+      expect(profileErrorKey(store.saveError('p1', 'postalCodes'))).toEqual({
+        key: null,
+        text: 'Ese código postal no existe.',
+        kind: 'refused',
+      });
+      // One control of one profile, and no other.
+      expect(store.saveError('p1', 'name')).toBeNull();
     });
 
     it('re-asks for coverage after a postal code write', async () => {
