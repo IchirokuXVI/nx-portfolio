@@ -818,6 +818,65 @@ describeIntegration(
         expect(row.mark).toBe(BasketRowMark.CHANGED);
       });
 
+      it.each([
+        ['stands at quantity 0', { quantity: 0 }],
+        ['is rejected', { approvalStatus: LineApprovalStatus.REJECTED }],
+      ])(
+        'marks no row and counts nothing for the category of a line that %s (backend plan 0297)',
+        async (_label, uncovered) => {
+          const repo = dataSource.getRepository(ListLine);
+          const dairy = randomUUID();
+          const flat = await list('Flat');
+          const parents = await list('Parents');
+          const ours = await line(flat, 'Milk');
+          const theirs = await line(parents, 'Milk');
+          await repo.update({ id: ours.id }, { categoryId: dairy });
+          await repo.update({ id: theirs.id }, uncovered);
+          const { basket: held, participantId } = await basket([flat, parents]);
+          const viewer = { basketId: held.id, participantId };
+          const recategorize = async (lineId: string, ago: string) => {
+            await repo.update({ id: lineId }, { categoryId: dairy });
+            return change(lineId === ours.id ? flat : parents, lineId, {
+              kind: LineChangeKind.CATEGORY_CHANGED,
+              categoryIdAfter: dairy,
+              actorUserId: ids.other,
+              ago,
+            });
+          };
+
+          await recategorize(theirs.id, '1 minute');
+
+          const drawn = await view(held, participantId);
+          expect(drawn.rows.map((row) => [row.rowKey, row.mark])).toEqual([
+            [ours.id, null],
+          ]);
+          expect(drawn).toMatchObject({
+            unseenChangeCount: 0,
+            newestUnseenChangeId: null,
+          });
+          expect(await changes.marksOf(viewer)).toEqual({
+            unseenChangeCount: 0,
+            newestUnseenChangeId: null,
+            lines: [],
+          });
+
+          // The same edit on the line the row is made of marks the row, and it
+          // is the one change that counts.
+          const seen = await recategorize(ours.id, '2 minutes');
+          const again = await view(held, participantId);
+          expect(again.rows[0].mark).toBe(BasketRowMark.CHANGED);
+          expect(again).toMatchObject({
+            unseenChangeCount: 1,
+            newestUnseenChangeId: seen,
+          });
+          // The uncovered edit is newer than the one acknowledged, and the
+          // answer does not count it either.
+          expect(
+            await changes.acknowledge({ ...viewer, through: seen })
+          ).toMatchObject({ unseenChangeCount: 0 });
+        }
+      );
+
       it('names a participant of this basket to a guest', async () => {
         const listId = await list('Participants are public');
         const milk = await line(listId, 'Milk');

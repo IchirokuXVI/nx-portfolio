@@ -32,11 +32,16 @@ import {
   Zone,
   ZoneMembership,
 } from '../entities';
+import { MembershipService } from '../zones/membership.service';
 import { ZoneAuthzService } from '../zones/zone-authz.service';
+import { ZoneCountsService } from '../zones/zone-counts.service';
+import { ZoneInviteLinkJoinService } from '../zones/zone-invite-link-join.service';
+import { ZoneInviteLinkService } from '../zones/zone-invite-link.service';
 import { LineChangeRecorder } from './changes/line-change.recorder';
 import { LineMergeService } from './line-merge.service';
 import { LineService } from './line.service';
 import { ListAccessService } from './list-access.service';
+import { SharedListGrantService } from './shared-list-grant.service';
 
 /**
  * A line has a category (backend plan 0297, section 1), against Postgres.
@@ -554,6 +559,104 @@ describeIntegration('the category of a line (real Postgres)', () => {
           categoryIdAfter: null,
         }),
       ]);
+    });
+  });
+
+  /**
+   * A guest is an account of the kind `TEMPORARY`. Core is never told the kind:
+   * it reads the account id and the membership, which are all a guest is here.
+   * So the membership is made as a guest gets one, by a join with an invite
+   * link. The kind itself is the gateway's, in `line-category-guest.http.spec.ts`.
+   */
+  describe('a guest of the zone', () => {
+    const guest = randomUUID();
+
+    async function setPermissions(permissions: ListPermission[]) {
+      const member = await dataSource
+        .getRepository(ZoneMembership)
+        .findOneByOrFail({ zoneId: ids.zone, userId: guest });
+      await dataSource
+        .getRepository(ListAccess)
+        .update({ listId: ids.list, membershipId: member.id }, { permissions });
+    }
+
+    beforeAll(async () => {
+      const memberships = dataSource.getRepository(ZoneMembership);
+      const authz = new ZoneAuthzService(memberships);
+      const events = {
+        emit: () => undefined,
+        emitTo: () => undefined,
+        emitToUsers: () => undefined,
+      } as never;
+      const audit = new CoreAuditService(dataSource);
+      const counts = new ZoneCountsService(memberships, events);
+      const link = await new ZoneInviteLinkService(
+        dataSource,
+        dataSource.getRepository(Zone),
+        authz,
+        events,
+        audit
+      ).create({ userId: ids.owner, zoneId: ids.zone });
+
+      // The join grants the lists that are shared with the zone.
+      const lists = dataSource.getRepository(ShoppingList);
+      await lists.update({ id: ids.list }, { sharedWithZone: true });
+      await new ZoneInviteLinkJoinService(
+        dataSource,
+        new MembershipService(
+          dataSource,
+          memberships,
+          authz,
+          new SharedListGrantService(),
+          counts,
+          events,
+          audit,
+          announcer
+        ),
+        counts,
+        events
+      ).join({
+        userId: guest,
+        inviteToken: link.token as string,
+        username: 'Gus',
+      });
+      await lists.update({ id: ids.list }, { sharedWithZone: false });
+    });
+
+    it('changes the category with WRITE, and the history names the guest', async () => {
+      await setPermissions([ListPermission.READ, ListPermission.WRITE]);
+      const lineId = await approvedLine(BAKERY);
+
+      const view = await update(lineId, { categoryId: DAIRY }, guest);
+
+      expect(view).toMatchObject({
+        categoryId: DAIRY,
+        approvalStatus: LineApprovalStatus.APPROVED,
+      });
+      expect((await row(lineId)).categoryId).toBe(DAIRY);
+      expect(await historyOf(lineId)).toEqual([
+        expect.objectContaining({
+          kind: LineChangeKind.CATEGORY_CHANGED,
+          categoryIdBefore: BAKERY,
+          categoryIdAfter: DAIRY,
+          actorUserId: guest,
+        }),
+      ]);
+    });
+
+    it('is refused with READ alone, and nothing is written', async () => {
+      await setPermissions([ListPermission.READ]);
+      const lineId = await approvedLine(BAKERY);
+
+      await expect(
+        update(lineId, { categoryId: DAIRY }, guest)
+      ).rejects.toMatchObject({ code: 'forbidden' });
+
+      expect(await row(lineId)).toMatchObject({
+        categoryId: BAKERY,
+        version: 1,
+      });
+      expect(await historyOf(lineId)).toEqual([]);
     });
   });
 

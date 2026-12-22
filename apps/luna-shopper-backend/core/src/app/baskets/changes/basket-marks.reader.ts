@@ -92,6 +92,7 @@ export class BasketMarksReader {
     if (coveredListIds.length === 0) {
       return NO_BASKET_CHANGES;
     }
+    const coveredLineIds = covered.map((line) => line.id);
 
     const [marked, counted, removing] = await Promise.all([
       this.changes.query<ChangeRow[]>(MARKED_CHANGES_SQL, [
@@ -100,12 +101,14 @@ export class BasketMarksReader {
         this.retentionMs,
         this.markWindowMs,
         BASKET_CHANGE_LIMITS.marksCap,
+        coveredLineIds,
       ]),
       this.changes.query<UnseenCountRow[]>(UNSEEN_CHANGE_COUNT_SQL, [
         participantId,
         [...coveredListIds],
         this.retentionMs,
         BASKET_CHANGE_LIMITS.countCap + 1,
+        coveredLineIds,
       ]),
       removedWindowMs === null
         ? Promise.resolve<RemovingChangeRow[]>([])
@@ -143,11 +146,13 @@ export class BasketMarksReader {
    * How many changes this viewer has not seen, on its own.
    *
    * The acknowledgement answers the count as it now stands, and it has no rows to
-   * fold: one statement rather than the three above.
+   * fold: one statement rather than the three above. `covered` is the covered
+   * lines, as in {@link changesFor}.
    */
   async countFor(
     participantId: string,
-    coveredListIds: readonly string[]
+    coveredListIds: readonly string[],
+    covered: readonly Pick<ChangeLineRow, 'id'>[]
   ): Promise<number> {
     if (coveredListIds.length === 0) {
       return 0;
@@ -159,6 +164,7 @@ export class BasketMarksReader {
         [...coveredListIds],
         this.retentionMs,
         BASKET_CHANGE_LIMITS.countCap + 1,
+        covered.map((line) => line.id),
       ]
     );
     return Math.min(Number(counted?.count ?? 0), BASKET_CHANGE_LIMITS.countCap);
@@ -323,6 +329,9 @@ export const NO_BASKET_MARKS: BasketMarks = {
  *   line is gone from the database, or it left the coverage with its name. The
  *   second is a removed row, and {@link foldRemoved} builds those from a read
  *   of their own since plan 0203.
+ *
+ * A category edit on a line that is not covered never arrives here:
+ * `MARKED_CHANGES_SQL` leaves it out (plan 0297).
  */
 export function foldMarks(
   marked: readonly ChangeRow[],
