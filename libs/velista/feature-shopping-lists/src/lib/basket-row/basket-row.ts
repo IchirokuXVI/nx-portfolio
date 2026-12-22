@@ -949,12 +949,15 @@ export class BasketRow {
    * The question under the row, or null for none (velista `0227`, Row C): a line of
    * the row needs an estimate, and this reader may write that line. The server says
    * so with `canChooseSupermarket`: they write its list, the edit would not send it
-   * back for approval, and the basket is open. A row that is done asks nothing.
+   * back for approval, and the basket is open. A row that is done asks nothing, and
+   * neither does a row that draws a price: only the lines that price is made of are
+   * asked about, so a line with nothing left is not, while another still has some.
    */
   protected readonly question = computed<PieceQuestion | null>(() => {
     const member = this._member();
     if (
       member === null ||
+      !this.unpriced() ||
       this.guest() ||
       this.finished() ||
       this.drawnDone()
@@ -963,7 +966,9 @@ export class BasketRow {
     }
     const unit = this.row().unit;
     const under = this.entry();
-    for (const entry of under ? [under] : (this.row().entries ?? [])) {
+    const entries = under ? [under] : (this.row().entries ?? []);
+    const open = entries.filter((entry) => entry.left > 0);
+    for (const entry of open.length > 0 ? open : entries) {
       const asked =
         entry.canChooseSupermarket === true
           ? pieceQuestionOf(

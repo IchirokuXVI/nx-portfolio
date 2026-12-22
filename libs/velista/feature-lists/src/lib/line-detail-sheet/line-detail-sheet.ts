@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -93,6 +94,7 @@ import { type MergeQuestion } from '../line-merge-question';
 import { selectPieceField } from '../line-page/select-line-page';
 import {
   actionsFor,
+  canSetPieceEstimate,
   editScopeFor,
   indicatorsFor,
   selectAbilities,
@@ -214,6 +216,7 @@ interface MergeAsk {
 @Component({
   selector: 'lib-line-detail-sheet',
   imports: [
+    NgTemplateOutlet,
     FailureMessage,
     RokuTranslatorPipe,
     SheetShell,
@@ -709,12 +712,12 @@ export class LineDetailSheet {
 
   /**
    * The field that says what one piece weighs (velista `0227`, section 4), or null for
-   * no field. Only in `full` scope: the server guards the estimate as it guards the
-   * amount (backend `0299` F6). Its price follows both steppers as they move.
+   * no field. For whoever may change the amount (`canSetPieceEstimate`), which is also
+   * a reader with no other field here. Its price follows both steppers as they move.
    */
   readonly pieceField = computed(() => {
     const line = this._line();
-    if (line === undefined || this.scope() !== 'full') {
+    if (line === undefined || !canSetPieceEstimate(line, this._abilities())) {
       return null;
     }
     const locale = this._localeStore.locale();

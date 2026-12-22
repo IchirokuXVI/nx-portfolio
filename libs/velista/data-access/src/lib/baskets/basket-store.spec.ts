@@ -4369,6 +4369,42 @@ describe('BasketStore: the estimate of a line (velista 0227)', () => {
     expect(held()).toMatchObject({ pieceEstimate: GRAMS, version });
   });
 
+  it('waits for a read where the server picks the product by its cost', async () => {
+    // Three products and no favourite: the pick can move with the estimate.
+    const { store, memory } = build();
+    await store.open('basket-saturday');
+    const read = jest.spyOn(memory, 'getBasket');
+    const held = () =>
+      store
+        .rows()
+        .flatMap((r) => r.entries)
+        .find((one) => one.lineId === 'zl-1');
+    const before = held();
+    expect(before?.itemIds).toHaveLength(3);
+    let answer: () => void = () => undefined;
+
+    const saving = store.setPieceEstimate('zl-1', 'zl-1', GRAMS, {
+      updateLine: () =>
+        new Promise<LineUpdateResult>((resolve) => {
+          answer = () =>
+            resolve({
+              line: {
+                version: (before?.version ?? 0) + 1,
+                pieceEstimate: GRAMS,
+              } as Line,
+              absorbedLineId: null,
+            });
+        }),
+    });
+    await flush();
+    expect(held()).toEqual(before);
+    expect(read).not.toHaveBeenCalled();
+
+    answer();
+    expect(await saving).toEqual({ state: 'saved' });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('puts the old value back on a failure, and hands its error over', async () => {
     const { store, rowKey, lineId, held } = await singleProduct();
     const before = held()?.pieceEstimate ?? null;

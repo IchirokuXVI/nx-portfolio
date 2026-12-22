@@ -2009,6 +2009,8 @@ describe('LineRow: a line with no price until one is weighed (velista 0227, Row 
       })
     );
 
-    expect(text(fixture, '.price').replace(/\s+/g, ' ')).toBe('≈ 1,24 €/ u');
+    expect(text(fixture, '.price').replace(/\s+/g, ' ')).toBe(
+      'line.estimate.about/ u'
+    );
   });
 });

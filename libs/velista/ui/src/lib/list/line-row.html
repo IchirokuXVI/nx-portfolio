@@ -286,7 +286,11 @@
         @if (shown(); as product) {
           @if (compactPrice(); as price) {
             <span class="price"
-              ><span>{{ compactAbout() ? '≈ ' : '' }}{{ price.amount }}</span>
+              ><span>{{
+                compactAbout()
+                  ? ('line.estimate.about' | rokuT: { price: price.amount })
+                  : price.amount
+              }}</span>
               @if (price.per; as per) {
                 <span class="per">{{ per }}</span>
               }

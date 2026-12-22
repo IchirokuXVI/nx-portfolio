@@ -1800,6 +1800,38 @@ describe('LineDetailSheet: what one piece weighs (velista 0227)', () => {
     expect(field(pack.fixture)).toBeNull();
   });
 
+  it('lets a reader who only approves set it on an approved line, and nothing else', async () => {
+    const { fixture, lines } = await ham(
+      { approvalStatus: 'APPROVED' },
+      { permissions: ['READ', 'DECIDE'], state: 'loaded', pieceAsked: true }
+    );
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('#line-detail-name')).toBeNull();
+    expect(host.querySelector('.amount')).toBeNull();
+    lines.answerNextUpdate({ state: 'failed', error: new NetworkError() });
+
+    step(fixture, 0, 125, true);
+    await settle(fixture);
+    expect(host.textContent).toContain('line.estimate.notSaved');
+
+    fixture.componentInstance.retryWrite();
+    await settle(fixture);
+    expect(updates(lines.calls).at(-1)).toEqual({
+      kind: 'update',
+      lineId: LINE_ID,
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    expect(field(fixture).componentInstance.field().value).toBe(125);
+  });
+
+  it('is not drawn for that reader on a line that waits for approval', async () => {
+    const { fixture } = await ham(
+      { approvalStatus: 'PENDING' },
+      { permissions: ['READ', 'DECIDE'] }
+    );
+    expect(field(fixture)).toBeNull();
+  });
+
   it('takes the caret when the question of a row opened the sheet', async () => {
     const asked = await ham({}, { state: 'loaded', pieceAsked: true });
     document.body.appendChild(asked.fixture.nativeElement);

@@ -42,6 +42,7 @@ import {
   type LineUnit,
   type PieceEstimate,
   type QuantityStep,
+  sameEstimate,
   withRetryWords,
 } from '@portfolio/velista/models';
 import {
@@ -75,6 +76,7 @@ import {
 import { countOutcomeOf } from '../count-outcome';
 import {
   actionsFor,
+  canSetPieceEstimate,
   editScopeFor,
   selectAbilities,
 } from '../select-list-state';
@@ -83,14 +85,15 @@ import { LineProductPrices } from './line-product-prices';
 import { selectLinePage, selectPieceField } from './select-line-page';
 
 /**
- * A flag set as the context it is called in starts going away. Hooks run in the
- * order they were registered, so a caller registers it before any hook that must
- * read it.
+ * A flag set as the context it is called in starts going away, and what to do then.
+ * Hooks run in the order they were registered, so a caller registers it before any
+ * hook that must read it.
  */
-function destroyingFlag(): { readonly destroying: boolean } {
+function destroyingFlag(then: () => void): { readonly destroying: boolean } {
   const flag = { destroying: false };
   inject(DestroyRef).onDestroy(() => {
     flag.destroying = true;
+    then();
   });
   return flag;
 }
@@ -173,7 +176,15 @@ export class LinePage {
    * Set as the page starts going away. Registered before `quantityRuns`, whose own
    * hook writes the open runs, so the teardown's write reads it (velista `0208`).
    */
-  private readonly _teardown = destroyingFlag();
+  private readonly _teardown = destroyingFlag(() => this._commitTyped());
+
+  /**
+   * The two steppers, each kept from its first keystroke: a page that goes away on
+   * the phone's back button destroys a field that never blurred, so the text typed
+   * and not committed is read from here.
+   */
+  private _amountTyped: QuantityStepper | null = null;
+  private _weightTyped: QuantityStepper | null = null;
 
   readonly zoneId = zoneIdOf(this._route);
   readonly listId = listIdOf(this._route);
@@ -207,6 +218,28 @@ export class LinePage {
       return null;
     }
     return (this._line()?.version ?? null) === error.version
+      ? error.copy
+      : null;
+  });
+
+  /** The last refused estimate, with the line and the estimate it was refused over. */
+  private readonly _estimateError = signal<{
+    readonly copy: FailureCopy;
+    readonly lineId: string;
+    readonly held: PieceEstimate | null;
+  } | null>(null);
+
+  /**
+   * Why the last estimate was not saved, drawn under the fields until it is written
+   * again. Not by the line's version, as {@link unitFailure} is: an amount that saves
+   * moves the version and says nothing about the weight that was lost.
+   */
+  readonly estimateFailure = computed(() => {
+    const error = this._estimateError();
+    const line = this._line();
+    return error !== null &&
+      line?.id === error.lineId &&
+      sameEstimate(line.pieceEstimate ?? null, error.held)
       ? error.copy
       : null;
   });
@@ -310,15 +343,11 @@ export class LinePage {
 
   /**
    * The field that says what one piece weighs (velista `0227`, section 4), for a
-   * reader who may change the amount: the estimate only changes a price, and it is
-   * guarded as the amount is (backend `0299` F6). Null for no field.
+   * reader who may change the amount (`canSetPieceEstimate`). Null for no field.
    */
   readonly pieceField = computed(() => {
     const line = this._line();
-    if (
-      line === undefined ||
-      editScopeFor(line, this._abilities()) !== 'full'
-    ) {
+    if (line === undefined || !canSetPieceEstimate(line, this._abilities())) {
       return null;
     }
     const locale = this._localeStore.locale();
@@ -327,7 +356,10 @@ export class LinePage {
       line,
       {
         quantity: this.quantityRuns.shown(line.id, line.quantity),
-        estimate: this.estimateRuns.pending().get(line.id) ?? null,
+        estimate:
+          this.estimateRuns.pending().get(line.id) ??
+          this._queuedEstimates().get(line.id) ??
+          null,
       },
       {
         priceOf: this._prices.priceOf,
@@ -526,31 +558,43 @@ export class LinePage {
    * The steps of the weight field, gathered into one write per run as the amount's
    * are (velista `0227`, section 4). 0 clears the estimate. The store draws the new
    * value at once and puts the old one back on a refusal, which is said under the
-   * fields. It starts after the amount's own write, so the two never overlap.
+   * fields.
+   *
+   * It starts after the write of the line that is out, the amount's or an older
+   * estimate's. The amount does not wait the same way: its delta can go out while an
+   * estimate is, and the two name different fields of the line.
    */
   readonly estimateRuns = quantityRuns<string>((lineId, run) => {
     const unit = this._estimateUnits.get(lineId) ?? 'GRAM';
     const before = this._runWrites.get(lineId);
-    const send = () =>
-      this._lines.updateLine(lineId, {
+    const sent = ++this._sentEstimates;
+    this._queueEstimate(lineId, run.to);
+    this._estimateError.set(null);
+    const send = () => {
+      const writing = this._lines.updateLine(lineId, {
         pieceEstimate: run.to > 0 ? { amount: run.to, unit } : null,
       });
+      // The store draws it now. A newer run of the field still waits to be drawn.
+      if (this._sentEstimates === sent) {
+        this._queueEstimate(lineId, null);
+      }
+      return writing;
+    };
     // With nothing out the write starts in this task, so the store holds the new
     // value in the render that ends the run.
     const write = (before === undefined ? send() : before.then(send))
       .then((outcome) => {
-        this._unitError.set(
-          outcome.state === 'failed'
-            ? {
-                copy: withRetryWords(
-                  listErrorKey(outcome.error, 'lines.write'),
-                  'line.estimate.notSaved',
-                  { words: this._estimateWords(lineId) }
-                ),
-                version: this._line()?.version ?? null,
-              }
-            : null
-        );
+        if (outcome.state === 'failed' && this._sentEstimates === sent) {
+          this._estimateError.set({
+            copy: withRetryWords(
+              listErrorKey(outcome.error, 'lines.write'),
+              'line.estimate.notSaved',
+              { words: this._estimateWords(lineId) }
+            ),
+            lineId,
+            held: this._line()?.pieceEstimate ?? null,
+          });
+        }
       })
       .finally(() => {
         if (this._runWrites.get(lineId) === write) {
@@ -559,6 +603,30 @@ export class LinePage {
       });
     this._runWrites.set(lineId, write);
   });
+
+  /** The newest estimate write of this page, numbered. */
+  private _sentEstimates = 0;
+
+  /**
+   * The estimate of each line whose write waits for the one before it, so the field
+   * keeps what was typed until the store draws it. Without it the field goes back to
+   * the stored weight meanwhile, and the next press steps from there.
+   */
+  private readonly _queuedEstimates = signal<ReadonlyMap<string, number>>(
+    new Map()
+  );
+
+  private _queueEstimate(lineId: string, amount: number | null): void {
+    this._queuedEstimates.update((queued) => {
+      const next = new Map(queued);
+      if (amount === null) {
+        next.delete(lineId);
+      } else {
+        next.set(lineId, amount);
+      }
+      return next;
+    });
+  }
 
   /** The unit each line's field was stepped in. */
   private readonly _estimateUnits = new Map<string, PieceEstimate['unit']>();
@@ -575,6 +643,45 @@ export class LinePage {
     // A typed weight is one change and not the start of a run.
     if (step.typed === true) {
       this.estimateRuns.flush(this.lineId());
+    }
+  }
+
+  /** The amount was typed into, before it is committed. */
+  onAmountTyping(stepper: QuantityStepper): void {
+    this._amountTyped = stepper;
+  }
+
+  /** The weight was typed into, before it is committed. */
+  onEstimateTyping(stepper: QuantityStepper): void {
+    this._weightTyped = stepper;
+  }
+
+  /**
+   * The page goes away: text typed and not committed joins the open runs, which
+   * `quantityRuns` writes next.
+   */
+  private _commitTyped(): void {
+    const line = this._line();
+    if (line === undefined) {
+      return;
+    }
+    const amount = this._amountTyped?.draftAmount();
+    const shown = this.quantityRuns.shown(line.id, line.quantity);
+    if (
+      typeof amount === 'number' &&
+      amount !== shown &&
+      this._abilities().canDecide
+    ) {
+      this.quantityRuns.step(line.id, {
+        from: shown,
+        to: amount,
+        repeat: false,
+      });
+    }
+    const weight = this._weightTyped?.draftAmount();
+    const held = this.pieceField()?.value;
+    if (typeof weight === 'number' && held !== undefined && weight !== held) {
+      this.stepEstimate({ from: held, to: weight, repeat: false });
     }
   }
 
@@ -686,6 +793,7 @@ export class LinePage {
     this.estimateRuns.flush(line.id);
     this.unitPending.set(true);
     this._unitError.set(null);
+    this._estimateError.set(null);
     await this._runWrites.get(line.id);
     const outcome = await this._lines.updateLine(line.id, {
       unit,

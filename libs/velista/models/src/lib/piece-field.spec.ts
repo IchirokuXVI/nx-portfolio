@@ -1,5 +1,6 @@
 import type { LineAsk, LineMember } from './line-products';
 import {
+  drawnPieceField,
   estimatedPiecePrice,
   pieceFieldOf,
   pieceQuestionOf,
@@ -138,6 +139,43 @@ describe('what one piece weighs or holds', () => {
           productOf
         )
       ).toMatchObject({ unit: 'GRAM', value: 125 });
+    });
+
+    describe('as its stepper draws it (drawnPieceField)', () => {
+      const drawn = (
+        unit: LineAsk['unit'],
+        held: LineAsk['pieceEstimate'],
+        value: number | null
+      ) => {
+        const fieldOf = (estimate: LineAsk['pieceEstimate']) =>
+          pieceFieldOf(ask(unit, 3, estimate), [card('ham')], productOf);
+        return drawnPieceField(
+          fieldOf(held ?? null),
+          held ?? null,
+          value,
+          fieldOf
+        );
+      };
+
+      it('keeps an estimate no product reads at 0, with nothing to say', () => {
+        expect(drawn('GRAM', grams(125), 0)).toMatchObject({
+          unit: 'GRAM',
+          value: 0,
+          amount: null,
+          noPrice: false,
+        });
+        // The line holds none any more, so the field is gone.
+        expect(drawn('GRAM', null, 0)).toBeNull();
+      });
+
+      it('moves the number over the stored one, and draws the stored one without', () => {
+        expect(drawn('UNIT', null, 125)).toMatchObject({
+          unit: 'GRAM',
+          value: 125,
+          noPrice: false,
+        });
+        expect(drawn('UNIT', grams(125), null)).toMatchObject({ value: 125 });
+      });
     });
   });
 });

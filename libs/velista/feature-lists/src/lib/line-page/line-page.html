@@ -152,12 +152,14 @@
                     'list.detail.askedFor' | rokuT
                   }}</span>
                   <lib-quantity-stepper
+                    (input)="onAmountTyping(amountStepper)"
                     (stepped)="step($event)"
                     [disabled]="unitPending()"
                     [name]="line.content"
                     [step]="line.step"
                     [unit]="line.unit"
                     [value]="quantityRuns.shown(lineId(), line.quantity)"
+                    #amountStepper
                     variant="sheet"
                   />
                 </div>
@@ -165,6 +167,7 @@
               @if (pieceField(); as field) {
                 <lib-piece-field
                   (stepped)="stepEstimate($event)"
+                  (typing)="onEstimateTyping($event)"
                   [disabled]="unitPending()"
                   [field]="field"
                   [name]="line.content"
@@ -174,6 +177,11 @@
           }
 
           @if (unitFailure(); as copy) {
+            <p class="unit-error" role="alert">
+              <lib-failure-message [copy]="copy" />
+            </p>
+          }
+          @if (estimateFailure(); as copy) {
             <p class="unit-error" role="alert">
               <lib-failure-message [copy]="copy" />
             </p>

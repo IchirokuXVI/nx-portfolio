@@ -334,8 +334,8 @@ function toRow(
         : rowProduct(line, input.catalog, {
             choose: canChooseProduct(abilities),
             // The field that answers the question is the line sheet's, and it is
-            // drawn for whoever may change the amount (backend `0299` F6).
-            estimate: editScopeFor(line, abilities) === 'full',
+            // drawn for the same readers.
+            estimate: canSetPieceEstimate(line, abilities),
           }),
     // One product is the only case with one format and one brand to state. It is
     // what tells two lines of the same name apart.
@@ -723,6 +723,25 @@ export function editScopeFor(
   }
 
   return 'full';
+}
+
+/**
+ * Whether this caller may say what one piece of the line weighs or holds (velista
+ * `0227`): whoever may change its amount (backend `0299` F6), as `authorizeEdit`
+ * decides it for a request that names the estimate alone.
+ *
+ * Wider than a `full` {@link editScopeFor} by one case: **`DECIDE` alone on an
+ * approved line**, which moves the number and edits nothing else. On a line that is
+ * not approved the server asks that caller for `WRITE`.
+ */
+export function canSetPieceEstimate(
+  line: Line,
+  abilities: ListAbilitiesVm
+): boolean {
+  return (
+    editScopeFor(line, abilities) === 'full' ||
+    (abilities.canDecide && line.approvalStatus === 'APPROVED')
+  );
 }
 
 /**

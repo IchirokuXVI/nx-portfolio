@@ -73,6 +73,40 @@
         </button>
       </div>
     } @else if (step() === 'summary') {
+      <!-- What one piece weighs, while the price rests on it (velista 0227). -->
+      <ng-template #pieceOfLine>
+        @if (pieceField(); as field) {
+          <lib-piece-field
+            (stepped)="stepEstimate($event)"
+            (typing)="onEstimateTyping($event)"
+            [caps]="true"
+            [disabled]="unitPending()"
+            [field]="field"
+            [name]="line.content"
+            class="piece"
+          />
+        }
+      </ng-template>
+
+      <!--
+        A write of the fields that failed (target 12): which change was lost, and
+        "Try again", which sends it again. One that cannot pass says why, and has no
+        button (plan 0228).
+      -->
+      <ng-template #writeFailure>
+        @if (writeError(); as failed) {
+          <div class="write-error" role="alert">
+            <p class="write-error-text">
+              <lib-failure-message
+                (action)="retryWrite()"
+                [actionLabel]="'list.detail.retry' | rokuT"
+                [copy]="failed.copy"
+              />
+            </p>
+          </div>
+        }
+      </ng-template>
+
       @if (scope(); as editScope) {
         <!--
           A reader who may edit gets the name and the amount where the header was
@@ -215,36 +249,10 @@
             }
           </div>
 
-          <!-- What one piece weighs, while the price rests on it (velista 0227). -->
-          @if (pieceField(); as field) {
-            <lib-piece-field
-              (stepped)="stepEstimate($event)"
-              (typing)="onEstimateTyping($event)"
-              [caps]="true"
-              [disabled]="unitPending()"
-              [field]="field"
-              [name]="line.content"
-              class="piece"
-            />
-          }
+          <ng-container [ngTemplateOutlet]="pieceOfLine" />
         </div>
 
-        <!--
-          A write of the fields that failed (target 12): which change was lost, and
-          "Try again", which sends it again. One that cannot pass says why, and has no
-          button (plan 0228).
-        -->
-        @if (writeError(); as failed) {
-          <div class="write-error" role="alert">
-            <p class="write-error-text">
-              <lib-failure-message
-                (action)="retryWrite()"
-                [actionLabel]="'list.detail.retry' | rokuT"
-                [copy]="failed.copy"
-              />
-            </p>
-          </div>
-        }
+        <ng-container [ngTemplateOutlet]="writeFailure" />
 
         @if (saveFailure(); as copy) {
           <p class="error" role="alert">
@@ -346,6 +354,17 @@
             wordsOf(line.quantity)
           }}</span>
         </div>
+
+        <!--
+          A reader who only approves edits no field of the line, and may still say what
+          one piece weighs, as they may move its amount (velista 0227).
+        -->
+        @if (pieceField() !== null) {
+          <div (focusout)="onFieldsFocusOut($event)" class="fields">
+            <ng-container [ngTemplateOutlet]="pieceOfLine" />
+          </div>
+        }
+        <ng-container [ngTemplateOutlet]="writeFailure" />
       }
 
       <!--

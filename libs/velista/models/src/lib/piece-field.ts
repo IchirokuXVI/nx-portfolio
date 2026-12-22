@@ -185,6 +185,41 @@ export function pieceFieldOf(
   };
 }
 
+/**
+ * The field as the stepper draws it, which can be ahead of the stored line while a
+ * step waits for its write.
+ *
+ * **The stored line decides whether there is a field and in which unit**: a value on
+ * its way to 0 must not take the field from under a finger, and an estimate no
+ * product reads has its field only because the line holds it. The drawn value moves
+ * the number and the price alone.
+ *
+ * @param stored {@link pieceFieldOf} of the line as it is held.
+ * @param held The estimate the line holds.
+ * @param drawn What the stepper shows, or null for the stored value.
+ * @param liveOf {@link pieceFieldOf} of the line with this estimate in place of its own.
+ */
+export function drawnPieceField(
+  stored: PieceField | null,
+  held: PieceEstimate | null,
+  drawn: number | null,
+  liveOf: (estimate: PieceEstimate | null) => PieceField | null
+): PieceField | null {
+  if (stored === null) {
+    return null;
+  }
+  const value = drawn ?? stored.value;
+  const { unit } = stored;
+  const live = liveOf(
+    value === stored.value ? held : value > 0 ? { amount: value, unit } : null
+  );
+  return {
+    ...(live ?? { ...stored, amount: null, noPrice: false }),
+    unit,
+    value,
+  };
+}
+
 function countedBy(unit: LineUnit): PieceQuestion['of'] {
   return isMeasured(unit) ? 'pack' : 'piece';
 }

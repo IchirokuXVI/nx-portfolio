@@ -920,6 +920,101 @@ describe('LinePage', () => {
       expect(textOf(fixture)).toContain('line.estimate.notSaved');
     });
 
+    it('keeps a typed weight while the write of the amount is out, and steps on from it', async () => {
+      const { fixture, lines } = await ham();
+      const page = fixture.componentInstance;
+      let answer: () => void = () => undefined;
+      jest.spyOn(lines, 'raiseReportingExtra').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            answer = () =>
+              resolve({ state: 'succeeded', extra: null, quantity: 4 });
+          })
+      );
+
+      page.step({ from: 3, to: 4, repeat: false, typed: true });
+      page.stepEstimate({ from: 0, to: 125, repeat: false, typed: true });
+      await drain(fixture);
+      expect(estimates(lines)).toEqual([]);
+      expect(fieldValue(fixture)).toBe('125');
+
+      (
+        fixture.nativeElement.querySelectorAll(
+          'lib-piece-field button'
+        ) as NodeListOf<HTMLButtonElement>
+      )[1].click();
+      page.estimateRuns.flush(LINE_ID);
+      await drain(fixture);
+      const stepped = Number(fieldValue(fixture));
+      expect(stepped).toBeGreaterThan(125);
+
+      answer();
+      await drain(fixture);
+      expect(estimates(lines).map((call) => call.pieceEstimate)).toEqual([
+        { amount: 125, unit: 'GRAM' },
+        { amount: stepped, unit: 'GRAM' },
+      ]);
+      expect(fieldValue(fixture)).toBe(String(stepped));
+    });
+
+    it('keeps the refusal of a weight when an amount saves, until the weight is written again', async () => {
+      const { fixture, lines } = await ham();
+      const page = fixture.componentInstance;
+      lines.answerNextUpdate({ state: 'failed', error: new NetworkError() });
+      page.stepEstimate({ from: 0, to: 125, repeat: false, typed: true });
+      await drain(fixture);
+
+      page.step({ from: 3, to: 4, repeat: false, typed: true });
+      await drain(fixture);
+      expect(textOf(fixture)).toContain('line.estimate.notSaved');
+
+      page.stepEstimate({ from: 0, to: 125, repeat: false, typed: true });
+      await drain(fixture);
+      expect(textOf(fixture)).not.toContain('line.estimate.notSaved');
+    });
+
+    it('writes an amount and a weight typed and not committed when the page goes', async () => {
+      const { fixture, lines } = await ham();
+      const type = (selector: string, text: string) => {
+        const input = fixture.nativeElement.querySelector(
+          `${selector} input`
+        ) as HTMLInputElement;
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        fixture.detectChanges();
+      };
+
+      type('.amount', '5');
+      type('lib-piece-field', '125');
+      expect(lines.calls).toEqual([]);
+      fixture.destroy();
+      for (let turn = 0; turn < 10; turn += 1) {
+        await Promise.resolve();
+      }
+
+      expect(lines.calls).toEqual([
+        { kind: 'quantity', lineId: LINE_ID, delta: 2 },
+        {
+          kind: 'update',
+          lineId: LINE_ID,
+          pieceEstimate: { amount: 125, unit: 'GRAM' },
+        },
+      ]);
+    });
+
+    it('is offered to a reader who only approves, on an approved line alone', async () => {
+      const decider: readonly ListPermission[] = ['READ', 'DECIDE'];
+      const approved = await ham({}, { permissions: decider });
+      expect(fieldValue(approved.fixture)).toBe('0');
+      const pending = await ham(
+        { approvalStatus: 'PENDING' },
+        { permissions: decider }
+      );
+      expect(
+        pending.fixture.nativeElement.querySelector('lib-piece-field')
+      ).toBeNull();
+    });
+
     it('is not offered to a reader, or on a line that has its price', async () => {
       const reader = await ham({}, { permissions: READER });
       expect(

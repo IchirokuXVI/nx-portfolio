@@ -1511,6 +1511,68 @@ describe('BasketRow: a row with no price until one is weighed (velista 0227)', (
     ).toBeNull();
   });
 
+  /** Two lists that ask for the ham, each with its own answer. */
+  const twoLists = (a: Partial<BasketRowEntry>, b: Partial<BasketRowEntry>) => {
+    const entries = [
+      entry('l-1', 'list-a', { unit: 'UNIT', pieceEstimate: null, ...a }),
+      entry('l-2', 'list-b', { unit: 'UNIT', pieceEstimate: null, ...b }),
+    ];
+    const sum = (of: 'left' | 'bought' | 'asked') =>
+      entries.reduce((total, one) => total + one[of], 0);
+    return row({
+      unit: 'UNIT',
+      left: sum('left'),
+      bought: sum('bought'),
+      asked: sum('asked'),
+      entries,
+    });
+  };
+
+  it('asks nothing for a list that has all of it while the row draws the price of the rest', async () => {
+    const fixture = await render(
+      twoLists(
+        { left: 0, bought: 2, asked: 2, state: 'DONE' },
+        { left: 2, asked: 2, pieceEstimate: grams(100) }
+      ),
+      { layout: 'compact', product: ham(), echoValues: true }
+    );
+
+    expect(host(fixture).textContent).toContain(
+      'line.estimate.about(price=€0.30)'
+    );
+    expect(question(fixture)).toBeNull();
+  });
+
+  it('draws what one costs on average over lists that say different weights, and asks for the one that says none', async () => {
+    const options = {
+      layout: 'compact',
+      product: ham(),
+      echoValues: true,
+    } as const;
+    // 100 g is 30 cents and 200 g is 59, at 2.95 a kilo.
+    const both = await render(
+      twoLists(
+        { left: 1, asked: 1, pieceEstimate: grams(100) },
+        { left: 1, asked: 1, pieceEstimate: grams(200) }
+      ),
+      options
+    );
+    expect(host(both).textContent).toContain(
+      'line.estimate.about(price=€0.45)'
+    );
+    expect(question(both)).toBeNull();
+
+    const one = await render(
+      twoLists(
+        { left: 1, asked: 1, pieceEstimate: grams(100) },
+        { left: 1, asked: 1 }
+      ),
+      options
+    );
+    expect(host(one).textContent).toContain('list.row.noPrice');
+    expect(question(one)).not.toBeNull();
+  });
+
   it('asks nothing for a weight against a volume, and still says "No price"', async () => {
     const fixture = await render(asking({}, 'MILLILITER'), { product: ham() });
 

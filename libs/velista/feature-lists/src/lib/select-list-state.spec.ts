@@ -693,6 +693,36 @@ describe('selectListState', () => {
         );
       });
 
+      it.each([
+        ['DECIDE alone, approved', DECIDER, 'APPROVED', true],
+        ['DECIDE alone, pending', DECIDER, 'PENDING', false],
+        ['WRITE alone, approved', WRITER, 'APPROVED', false],
+        ['WRITE alone, pending', WRITER, 'PENDING', true],
+        ['WRITE and DECIDE, approved', BOTH, 'APPROVED', true],
+        ['MANAGE, approved', ADMIN, 'APPROVED', true],
+        ['READ alone', READ_ONLY, 'APPROVED', false],
+      ] as const)(
+        'asks whoever the server lets answer (backend 0299 F6): %s',
+        (_who, permissions, approvalStatus, asked) => {
+          const { product } = rowOf(
+            {
+              content: 'Manzanas',
+              itemIds: ['apples'],
+              quantity: 3,
+              unit: 'UNIT',
+              approvalStatus,
+            },
+            { caller: { permissions } }
+          );
+
+          expect(product).toEqual(
+            expect.objectContaining({
+              question: asked ? { unit: 'GRAM', of: 'piece' } : null,
+            })
+          );
+        }
+      );
+
       it('draws no price and asks nothing for a weight against a volume', () => {
         expect(apples({ unit: 'MILLILITER', quantity: 500 })).toEqual(
           expect.objectContaining({ price: null, total: null, question: null })

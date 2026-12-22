@@ -2955,6 +2955,41 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       );
     });
 
+    it('clears an estimate no product reads, and says so when that fails', async () => {
+      // The product is a pack now: the field is there only because the line holds one.
+      const pack: BasketProduct = { ...HAM, size: 6, unit: 'UNIT' };
+      const { fixture, store } = await ham(
+        [own({ pieceEstimate: { amount: 125, unit: 'GRAM' } })],
+        { products: new Map([[MILK.id, pack]]) }
+      );
+      const drawn = () =>
+        (fields(fixture)[0].componentInstance as PieceField).field();
+      expect(drawn()).toMatchObject({ value: 125, unit: 'GRAM' });
+
+      // A step waits for the quiet beat, and the field waits with it.
+      fields(fixture)[0].triggerEventHandler('stepped', {
+        from: 125,
+        to: 0,
+        repeat: false,
+      });
+      fixture.detectChanges();
+      expect(drawn()).toMatchObject({ value: 0, unit: 'GRAM' });
+
+      store.setPieceEstimate.mockResolvedValue({
+        state: 'failed',
+        error: new NetworkError(),
+      });
+      await type(fixture, 0, 0);
+      expect(store.setPieceEstimate).toHaveBeenLastCalledWith(
+        LINE_ID,
+        LINE_ID,
+        null,
+        expect.anything()
+      );
+      expect(text(fixture)).toContain('line.estimate.notSaved');
+      expect(drawn()).toMatchObject({ value: 125 });
+    });
+
     it('says a write that failed, with the old value drawn', async () => {
       const { fixture, store } = await ham();
       store.setPieceEstimate.mockResolvedValue({

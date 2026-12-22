@@ -1,5 +1,6 @@
 import {
   catalogName,
+  drawnPieceField,
   LINE_UNITS,
   lineCardOrder,
   lineName,
@@ -204,9 +205,8 @@ export function offeredUnits(
  * for the line page and the line sheet, or null for no field.
  *
  * `drawn` is what the two steppers show, which can be ahead of the stored line
- * while a run of presses is open, so the price under the label moves with them. The
- * stored line decides whether there is a field and in which unit: a value on its way
- * to 0 must not take the field from under a finger.
+ * while a run of presses is open, so the price under the label moves with them
+ * (`drawnPieceField`).
  */
 export function selectPieceField(
   line: Line,
@@ -224,29 +224,16 @@ export function selectPieceField(
       lineCardOrder(asked, input.priceOf, input.productOf),
       input.productOf
     );
-  const stored = fieldOf(line);
-  if (stored === null) {
-    return null;
-  }
-  const value = drawn.estimate ?? stored.value;
-  const live =
-    value === stored.value && drawn.quantity === line.quantity
-      ? stored
-      : fieldOf({
-          ...line,
-          quantity: drawn.quantity,
-          pieceEstimate:
-            value > 0 ? { amount: value, unit: stored.unit } : null,
-        });
-  return pieceFieldVm(
-    {
-      ...(live ?? { ...stored, amount: null, noPrice: false }),
-      unit: stored.unit,
-      value,
-    },
-    input.locale,
-    input.translate
+  const field = drawnPieceField(
+    fieldOf(line),
+    line.pieceEstimate ?? null,
+    drawn.estimate,
+    (pieceEstimate) =>
+      fieldOf({ ...line, quantity: drawn.quantity, pieceEstimate })
   );
+  return field === null
+    ? null
+    : pieceFieldVm(field, input.locale, input.translate);
 }
 
 /**

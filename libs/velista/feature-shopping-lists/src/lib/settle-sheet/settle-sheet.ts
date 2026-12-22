@@ -37,6 +37,7 @@ import {
   basketRowAsk,
   basketRowProduct,
   cheaperForLineInGroup,
+  drawnPieceField,
   estimatedPiecePrice,
   estimateUnitFor,
   isMeasured,
@@ -60,7 +61,9 @@ import {
   type BasketRowResult,
   type FailureCopy,
   type LineUnit,
+  type PieceEstimate,
   type PieceFieldVm,
+  type PieceQuestion,
   type QuantityStep,
   type RowChain,
   type SettlementOutcome,
@@ -392,10 +395,19 @@ export class SettleSheet {
    * section 4), gathered and written as its buys are.
    */
   protected readonly estimateRuns = quantityRuns<string>((lineId, run) => {
-    void this._write(`piece:${lineId}`, run.to, () =>
-      this._saveEstimate(lineId, run.to)
-    );
+    const field = this._steppedPieces.get(lineId);
+    if (field !== undefined) {
+      void this._write(`piece:${lineId}`, run.to, () =>
+        this._saveEstimate(lineId, run.to, field)
+      );
+    }
   });
+
+  /**
+   * What the field of each line asked as it was last stepped. The write takes its unit
+   * and its words from here, because the field can be gone by the time it starts.
+   */
+  private readonly _steppedPieces = new Map<string, PieceQuestion>();
 
   /** Whether the sheet was opened by the question under the row. */
   protected readonly pieceAsked = openedByPieceQuestion();
@@ -429,31 +441,37 @@ export class SettleSheet {
           continue;
         }
         const quantity = entry.left > 0 ? entry.left : entry.asked;
-        const typed = shown.get(entry.lineId);
-        const unit =
-          estimateUnitFor(row.unit, sized) ?? entry.pieceEstimate?.unit ?? null;
-        const pieceEstimate =
-          typed === undefined
-            ? (entry.pieceEstimate ?? null)
-            : typed > 0 && unit !== null
-              ? { amount: typed, unit }
-              : null;
-        const field = pieceFieldOf(
-          { quantity, unit: row.unit, pieceEstimate },
-          [
-            {
-              itemId: product.id,
-              offer,
-              amount:
-                offer === null
-                  ? null
-                  : lineAmount(quantity, row.unit, sized, offer, pieceEstimate),
-            },
-          ],
-          () => product
+        const held = entry.pieceEstimate ?? null;
+        const fieldOf = (pieceEstimate: PieceEstimate | null) =>
+          pieceFieldOf(
+            { quantity, unit: row.unit, pieceEstimate },
+            [
+              {
+                itemId: product.id,
+                offer,
+                amount:
+                  offer === null
+                    ? null
+                    : lineAmount(
+                        quantity,
+                        row.unit,
+                        sized,
+                        offer,
+                        pieceEstimate
+                      ),
+              },
+            ],
+            () => product
+          );
+        // The estimate the entry holds decides that there is a field, so one stepped
+        // to 0 stays while its run waits. It goes once the entry holds none and no
+        // product needs one, which is as the write starts, and a refusal brings it back.
+        const field = drawnPieceField(
+          fieldOf(held),
+          held,
+          shown.get(entry.lineId) ?? null,
+          fieldOf
         );
-        // A field stepped back to none stays until its write lands, as its stepper
-        // still has the run.
         if (field !== null) {
           fields.set(
             entry.lineId,
@@ -472,6 +490,11 @@ export class SettleSheet {
     readonly lineId: string;
     readonly step: QuantityStep;
   }): void {
+    const field = this.pieces().get(change.lineId);
+    if (field === undefined) {
+      return;
+    }
+    this._steppedPieces.set(change.lineId, field);
     this.estimateRuns.step(change.lineId, change.step);
     if (change.step.typed === true) {
       this.estimateRuns.flush(change.lineId);
@@ -481,12 +504,9 @@ export class SettleSheet {
   /** Write one line's estimate, null for 0, and say it when it is refused. */
   private async _saveEstimate(
     lineId: string,
-    amount: number
+    amount: number,
+    field: PieceQuestion
   ): Promise<boolean> {
-    const field = this.pieces().get(lineId);
-    if (field === undefined) {
-      return true;
-    }
     this._failedOp.set(null);
     const saved = await this._store.setPieceEstimate(
       this._rowKey,
