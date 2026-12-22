@@ -1,3 +1,5 @@
+> **PR:** [#1247](https://github.com/IchirokuXVI/nx-portfolio/pull/1247), built by Claude Opus
+
 # 0227: a line counts in the unit its shopper picks
 
 > Asked for by the owner on 2026-12-22: "We will change the rule. The product will be added
@@ -22,6 +24,21 @@
 > No part of them is built before the owner approves a mock in
 > `apps/velista/plans/mocks/piece-estimate/`. Sections 1 and 2 have no new look and can be
 > built at once.
+>
+> **Picked by the owner on 2026-12-22**, word for word: "Row C. Field A, but "por comprar"
+> will be the label of just the stepper, not the unit selector (for the sheet and the page).
+> On the line page, the stepper sizes must be the same". So:
+>
+> - Every row takes letter C: "Sin precio", and the whole question on a line of its own under
+>   the row ("¿Cuánto pesa una unidad?"). A row that no weight helps says only "Sin precio".
+> - The field is letter A: a second row like "Por comprar" with the same stepper, and under
+>   its label what the weight gives. "Por comprar" stands beside its stepper alone, and the
+>   choice of unit has a row of its own above both.
+> - On the line page the mock drew the amount at 155 px and the weight at 191 px. Both are
+>   191 px now, because the weight has to be typed and the smaller stepper takes no typing.
+>
+> These picks win over the words of sections 3 and 4 where the two differ. The frames of
+> field A in the mock are redrawn from the built app with both changes.
 >
 > Every code fact below was read on `dev` at `71ee50696`.
 >
@@ -135,9 +152,9 @@ piece weighs, and show the price that estimate gives, marked as an estimate.
 ### Action boundaries
 
 - Proceed with target states 1 to 4 and 8.
-- Stop and ask before target states 5 to 7 if no mock in
-  `apps/velista/plans/mocks/piece-estimate/` carries the owner's approval. Make the mock with
-  the recipe of the other folders, show alternatives first, and wait.
+- Target states 5 to 7 waited for the owner's approval of a mock in
+  `apps/velista/plans/mocks/piece-estimate/`. It came on 2026-12-22: row C and field A, with
+  the two changes stated at the top of this file.
 - Stop and ask if backend `0299` is not on the slot's gateway.
 - Stop and ask if `lineAmount` and the server's `lineAmountOf` disagree on a line of the
   slot's seed.

@@ -1956,3 +1956,59 @@ describe('LineRow: the question about the extra already bought (velista 0207)', 
     expect(peaks?.body).toMatch(/opacity:\s*1;/);
   });
 });
+
+describe('LineRow: a line with no price until one is weighed (velista 0227, Row C)', () => {
+  const waiting = (over: Partial<LineRowShownProduct> = {}) =>
+    vm({
+      content: 'Ham',
+      quantity: 3,
+      named: true,
+      product: shown({
+        price: null,
+        question: { unit: 'GRAM', of: 'piece' },
+        ...over,
+      }),
+    });
+
+  it.each(['default', 'compact'] as const)(
+    'says "No price" and asks, in the %s layout, and a press opens nothing else',
+    async (layout) => {
+      const fixture = await render(waiting(), { layout });
+      const asked: string[] = [];
+      const opened = jest.fn();
+      fixture.componentInstance.pieceAsked.subscribe((id) => asked.push(id));
+      fixture.componentInstance.opened.subscribe(opened);
+
+      expect(fixture.nativeElement.textContent).toContain('list.row.noPrice');
+      const button = query(
+        fixture,
+        'lib-piece-question button'
+      ) as HTMLButtonElement;
+      button.click();
+      expect(asked).toEqual(['ln-1']);
+      expect(opened).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['default', 'compact'] as const)(
+    'asks nothing where no weight would help, in the %s layout',
+    async (layout) => {
+      const fixture = await render(waiting({ question: null }), { layout });
+
+      expect(query(fixture, 'lib-piece-question')).toBeNull();
+      expect(fixture.nativeElement.textContent).toContain('list.row.noPrice');
+    }
+  );
+
+  it('draws the compact price of one at the estimate, marked', async () => {
+    const fixture = await render(
+      waiting({
+        question: null,
+        price: { amount: '9,95 €', per: '/ kg' },
+        pieceEstimatePrice: { amount: '1,24 €', per: '/ u' },
+      })
+    );
+
+    expect(text(fixture, '.price').replace(/\s+/g, ' ')).toBe('≈ 1,24 €/ u');
+  });
+});

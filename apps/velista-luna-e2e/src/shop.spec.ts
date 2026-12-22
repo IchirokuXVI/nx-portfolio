@@ -218,9 +218,16 @@ test.describe('one trip, by the owner', () => {
       await expect(row(page, 'Bread').locator('.price-line')).toContainText(
         '€0.95'
       );
+      // The seeded milk is sold by the litre and its line counts 2 pieces, so
+      // the row has no price and asks what one holds (velista `0227`).
       await expect(row(page, 'Milk').locator('.price-line')).toContainText(
-        '€1.15'
+        /No price\s*·\s*.*Mercadona/
       );
+      await expect(
+        row(page, 'Milk').getByRole('button', {
+          name: /^How much does one hold/,
+        })
+      ).toBeVisible();
       await expect(row(page, 'Milk').locator('.facts-lists')).toHaveText(
         'Groceries'
       );
@@ -237,10 +244,10 @@ test.describe('one trip, by the owner', () => {
 
     await test.step('6. the settle sheet names the product, its price and the list that asks, and the row shows its amount', async () => {
       const dialog = await openSettleSheet(page, 'Milk');
-      // Under the product: the price of one at the shop, and what is left
-      // (velista `0139`, section 3).
+      // Under the product: its price at the shop, with what it is per, and what
+      // is left (velista `0139`, section 3, and `0227`).
       await expect(dialog.locator('.subtitle')).toHaveText(
-        /€1\.15 each\s*·\s*2 to get/
+        /€1\.15 \/ L\s*·\s*2 to get/
       );
       // One list asks for 2, named beside it, and its stepper records what this
       // basket bought for it, nothing yet (velista 0201).

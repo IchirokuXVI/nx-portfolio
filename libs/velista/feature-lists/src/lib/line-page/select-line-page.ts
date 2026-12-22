@@ -4,6 +4,9 @@ import {
   lineCardOrder,
   lineName,
   lineStepOf,
+  pieceFieldOf,
+  pricedBy,
+  pricedByEstimate,
   type AlsoOnVm,
   type CatalogItem,
   type Line,
@@ -13,13 +16,14 @@ import {
   type LineProductPriceRead,
   type LineUnit,
   type LineUnitProductRead,
+  type PieceFieldVm,
   type PriceWords,
   type ShoppingListSummary,
 } from '@portfolio/velista/models';
 import { formatAmount } from '@portfolio/velista/platform';
 import {
   lineAmountWords,
-  lineUnitCannotWords,
+  pieceFieldVm,
   priceWords,
   productDetailText,
   unitPriceWords,
@@ -170,7 +174,7 @@ function cardOf(
     priceKind: unpriced ? 'noPrice' : price.kind,
     price: words,
     ...captionOf(price, item, line.preferredSupermarketId !== null, input),
-    ...lineCostOf(price, item, line, input),
+    ...lineCostOf(price, item, line, words !== null, input),
     cheapest: unpriced ? false : price.cheapest,
     favorite: line.favoriteItemId === itemId,
   };
@@ -196,28 +200,83 @@ export function offeredUnits(
 }
 
 /**
- * The member's caption of the line's amount (velista `0183`, target states 4
- * and 6): what the amount costs with it, or the words for a product that cannot
- * serve the unit at all. Null on a line with one product, where there is no
- * choice to inform, and while nothing is known.
+ * The field that says what one piece weighs or holds (velista `0227`, section 4),
+ * for the line page and the line sheet, or null for no field.
+ *
+ * `drawn` is what the two steppers show, which can be ahead of the stored line
+ * while a run of presses is open, so the price under the label moves with them. The
+ * stored line decides whether there is a field and in which unit: a value on its way
+ * to 0 must not take the field from under a finger.
+ */
+export function selectPieceField(
+  line: Line,
+  drawn: { readonly quantity: number; readonly estimate: number | null },
+  input: {
+    readonly priceOf: (itemId: string) => LineProductPriceRead;
+    readonly productOf: (itemId: string) => LineUnitProductRead;
+    readonly locale: string;
+    readonly translate: (key: string, args?: Record<string, unknown>) => string;
+  }
+): PieceFieldVm | null {
+  const fieldOf = (asked: Line) =>
+    pieceFieldOf(
+      asked,
+      lineCardOrder(asked, input.priceOf, input.productOf),
+      input.productOf
+    );
+  const stored = fieldOf(line);
+  if (stored === null) {
+    return null;
+  }
+  const value = drawn.estimate ?? stored.value;
+  const live =
+    value === stored.value && drawn.quantity === line.quantity
+      ? stored
+      : fieldOf({
+          ...line,
+          quantity: drawn.quantity,
+          pieceEstimate:
+            value > 0 ? { amount: value, unit: stored.unit } : null,
+        });
+  return pieceFieldVm(
+    {
+      ...(live ?? { ...stored, amount: null, noPrice: false }),
+      unit: stored.unit,
+      value,
+    },
+    input.locale,
+    input.translate
+  );
+}
+
+/**
+ * The member's caption of the line's amount (velista `0183`, target state 6;
+ * velista `0227`, target state 5): what the amount costs with it, or that the line
+ * has no price with it. Nothing on a card that already says it has no price, and
+ * nothing while the product is not known.
+ *
+ * A line with one product draws it only when it adds to the card: no price for the
+ * line, or a price that rests on the line's own estimate.
  */
 function lineCostOf(
   price: LineProductPrice,
   item: CatalogItem | null,
   line: Line,
+  hasPrice: boolean,
   input: Pick<LinePageInput, 'locale' | 'translate'>
 ): { readonly lineCost: string | null; readonly cannotServe: boolean } {
-  if (line.itemIds.length < 2) {
-    return { lineCost: null, cannotServe: false };
+  const none = { lineCost: null, cannotServe: price.serves === false };
+  if (item === null || price.offer === null || !hasPrice) {
+    return none;
   }
-  if (price.serves === false) {
+  if (pricedBy(line, { product: item, offer: price.offer }) !== 'amount') {
     return {
-      lineCost: lineUnitCannotWords(line.unit, input.translate),
+      lineCost: input.translate('line.unit.noPrice'),
       cannotServe: true,
     };
   }
-  if (item === null || price.offer === null) {
-    return { lineCost: null, cannotServe: false };
+  if (line.itemIds.length < 2 && pricedByEstimate(line, item) === null) {
+    return none;
   }
   return {
     lineCost: lineAmountWords(

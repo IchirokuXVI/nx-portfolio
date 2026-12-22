@@ -26,6 +26,14 @@ export interface PieceEstimate {
   readonly unit: (typeof PIECE_ESTIMATE_UNITS)[number];
 }
 
+/** Whether two estimates of one piece say the same. */
+export function sameEstimate(
+  a: PieceEstimate | null | undefined,
+  b: PieceEstimate | null | undefined
+): boolean {
+  return a?.amount === b?.amount && a?.unit === b?.unit;
+}
+
 /** What a line counts when nothing says otherwise: a free text line, an old row. */
 export const LINE_UNIT_FALLBACK: LineUnit = 'UNIT';
 

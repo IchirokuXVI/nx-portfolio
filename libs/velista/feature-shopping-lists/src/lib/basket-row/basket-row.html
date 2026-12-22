@@ -67,6 +67,7 @@
   <div
     [attr.aria-busy]="busy() ? 'true' : null"
     [class.is-done]="drawnDone()"
+    [class.is-questioned]="question() !== null"
     class="row"
   >
     <!--
@@ -193,6 +194,7 @@
         lost. The separator is drawn by the stylesheet between the pieces.
       -->
       @if (
+        noPriceWords() ||
         productPrice() ||
         unitPriceCaption() ||
         listsText() ||
@@ -200,6 +202,9 @@
         groupCaption()
       ) {
         <span class="caption">
+          @if (noPriceWords(); as none) {
+            <span class="caption-price">{{ none }}</span>
+          }
           @if (productPrice(); as price) {
             <span class="caption-price"
               ><span>{{ price.amount }}</span>
@@ -339,6 +344,8 @@
         form="short"
       />
     </button>
+
+    <ng-container [ngTemplateOutlet]="asks" />
 
     @if (busy()) {
       <span class="visually-hidden">{{ 'basket.line.busy' | rokuT }}</span>
@@ -550,6 +557,8 @@
       </div>
     </div>
 
+    <ng-container [ngTemplateOutlet]="asks" />
+
     <!--
       The bar. Every part is a button; an off part and a busy bar are
       aria-disabled rather than disabled, so focus stays where it was and a press
@@ -638,6 +647,21 @@
       [open]="pricesOpen()"
       [options]="priceOptions()"
       [origin]="origin"
+    />
+  }
+</ng-template>
+
+<!--
+  The row has no price until the shopper says what one piece weighs or holds
+  (velista 0227, Row C): the question, on its own line across the row.
+-->
+<ng-template #asks>
+  @if (question(); as asked) {
+    <lib-piece-question
+      (pressed)="pieceAsked.emit()"
+      [name]="name()"
+      [question]="asked"
+      class="question"
     />
   }
 </ng-template>

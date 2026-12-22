@@ -25,6 +25,8 @@ import {
   type LineRowVm,
   type LineStatus,
   type ListRowLayout,
+  type PieceQuestion,
+  type PriceWords,
   type QuantityStep,
 } from '@portfolio/velista/models';
 import { formatAmount } from '@portfolio/velista/platform';
@@ -35,6 +37,7 @@ import {
   SpinnerIcon,
   StarFilledIcon,
 } from '../icons/icons';
+import { PieceQuestionLine } from './piece-question';
 import { ProductPicture } from './product-picture';
 import { QuantityReel } from './quantity-reel';
 import { QuantityStepper } from './quantity-stepper';
@@ -137,6 +140,7 @@ export type LineRowAction = 'approve' | 'reject' | 'restore';
     FailureMessage,
     RokuTranslatorPipe,
     CommentIcon,
+    PieceQuestionLine,
     PlusIcon,
     ProductPicture,
     QuantityReel,
@@ -261,6 +265,30 @@ export class LineRow {
    * `0145`, section 5). The page opens the catalog to choose one.
    */
   readonly chooseProduct = output<string>();
+
+  /**
+   * "How much does one weigh?" was pressed on a line that has no price until
+   * somebody says it (velista `0227`). The page opens the line's sheet on that field.
+   */
+  readonly pieceAsked = output<string>();
+
+  /** The question under the row, or null for none (velista `0227`, Row C). */
+  protected readonly question = computed<PieceQuestion | null>(
+    () => this.shown()?.question ?? null
+  );
+
+  /**
+   * The compact row's one price: the piece at the line's own estimate when it has
+   * one, which is a guess and says so, else the price of the product.
+   */
+  protected readonly compactPrice = computed<PriceWords | null>(() => {
+    const shown = this.shown();
+    return shown?.pieceEstimatePrice ?? shown?.price ?? null;
+  });
+
+  protected readonly compactAbout = computed(
+    () => (this.shown()?.pieceEstimatePrice ?? null) !== null
+  );
 
   /** The product the row shows, or null while it draws none. */
   protected readonly shown = computed<LineRowShownProduct | null>(() => {
@@ -488,7 +516,15 @@ export class LineRow {
       if (line.named === true) {
         parts.push(shown.name, shown.brandSize);
       }
-      parts.push(shown.price === null ? null : priceWordsText(shown.price));
+      const price = this.compactPrice();
+      const words = price === null ? null : priceWordsText(price);
+      parts.push(
+        words !== null && this.compactAbout()
+          ? this._translator.t('list.row.about', undefined, undefined, {
+              price: words,
+            })
+          : (words ?? this._translator.t('list.row.noPrice'))
+      );
       if (shown.others > 0) {
         parts.push(
           this._translator.t('list.row.more', undefined, undefined, {
@@ -520,7 +556,9 @@ export class LineRow {
       shown.favorite ? this._translator.t('list.row.favorite') : null,
       shown.brand,
       facts.size,
-      facts.unitPrice === null ? null : priceWordsText(facts.unitPrice),
+      facts.unitPrice === null
+        ? this._translator.t('list.row.noPrice')
+        : priceWordsText(facts.unitPrice),
       total === null
         ? null
         : total.estimated

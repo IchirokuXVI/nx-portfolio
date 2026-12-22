@@ -23,6 +23,7 @@
   [class.flash]="flashing()"
   [class.in-flight]="line().write === 'pending'"
   [class.inert]="!line().interactive"
+  [class.questioned]="question() !== null"
   [class.settled]="line().settled"
   [class.turned-down]="line().approvalStatus === 'REJECTED'"
   class="row"
@@ -283,9 +284,9 @@
         </span>
 
         @if (shown(); as product) {
-          @if (product.price; as price) {
+          @if (compactPrice(); as price) {
             <span class="price"
-              ><span>{{ price.amount }}</span>
+              ><span>{{ compactAbout() ? '≈ ' : '' }}{{ price.amount }}</span>
               @if (price.per; as per) {
                 <span class="per">{{ per }}</span>
               }
@@ -436,6 +437,18 @@
       [value]="amount()"
       variant="row"
       data-amount-control
+    />
+  }
+
+  <!--
+    The row has no price until the shopper says what one piece weighs or holds
+    (velista 0227, Row C): the question, on its own line across the row.
+  -->
+  @if (question(); as asked) {
+    <lib-piece-question
+      (pressed)="pieceAsked.emit(line().id)"
+      [name]="line().content"
+      [question]="asked"
     />
   }
 

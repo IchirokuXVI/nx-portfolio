@@ -22,9 +22,12 @@ import {
   basketMatchRange,
   basketRowAsk,
   basketRowProduct,
+  estimatedPiecePrice,
   inLocale,
   isCrossedOutRow,
   lineAmountProductOf,
+  pieceQuestionOf,
+  pricedBy,
   priceWordsText,
   rowPreferredChain,
   rowPrice,
@@ -40,7 +43,9 @@ import {
   type BasketRowState,
   type BasketShelfMark,
   type LineAsk,
+  type LineMember,
   type ListRowLayout,
+  type PieceQuestion,
   type PriceWords,
 } from '@portfolio/velista/models';
 import {
@@ -59,6 +64,7 @@ import {
   CommentIcon,
   HalfCircleIcon,
   PencilIcon,
+  PieceQuestionLine,
   priceWords,
   ProductPicture,
   SlashCircleIcon,
@@ -208,6 +214,7 @@ const MAX_SHOWN_COMMENT_COUNT = 99;
     HalfCircleIcon,
     NgTemplateOutlet,
     PencilIcon,
+    PieceQuestionLine,
     ProductPicture,
     RokuTranslatorPipe,
     RowPrices,
@@ -433,6 +440,12 @@ export class BasketRow {
   });
 
   readonly open = output<void>();
+
+  /**
+   * "How much does one weigh?" was pressed on a row with no price until somebody says
+   * it (velista `0227`). The page opens the row's sheet on that field.
+   */
+  readonly pieceAsked = output<void>();
 
   /**
    * Whether the cheaper mark opens the change sheet (velista `0140`, section 1):
@@ -906,6 +919,69 @@ export class BasketRow {
     basketRowProduct(this.row(), this.products())
   );
 
+  /** The row's product at the price the row reads, or null while it draws none. */
+  private readonly _member = computed<LineMember | null>(() => {
+    const product = this._product();
+    const offer = this._price().shown;
+    return product === null || offer === null || offer.price === null
+      ? null
+      : { product, offer };
+  });
+
+  /**
+   * Whether the product has a price and the row's amount cannot be priced with it
+   * (velista `0227`, target state 5). The row says "No price": "9,95 € / kg" beside
+   * three pieces reads as the price of one.
+   */
+  protected readonly unpriced = computed(() => {
+    const member = this._member();
+    return member !== null && pricedBy(this._shownAsk(), member) !== 'amount';
+  });
+
+  /** "No price", for a row whose amount cannot be priced, or null. */
+  protected readonly noPriceWords = computed(() =>
+    this.unpriced()
+      ? this._translator.t('list.row.noPrice', undefined, this._locale())
+      : null
+  );
+
+  /**
+   * The question under the row, or null for none (velista `0227`, Row C): a line of
+   * the row needs an estimate, and this reader may write that line. The server says
+   * so with `canChooseSupermarket`: they write its list, the edit would not send it
+   * back for approval, and the basket is open. A row that is done asks nothing.
+   */
+  protected readonly question = computed<PieceQuestion | null>(() => {
+    const member = this._member();
+    if (
+      member === null ||
+      this.guest() ||
+      this.finished() ||
+      this.drawnDone()
+    ) {
+      return null;
+    }
+    const unit = this.row().unit;
+    const under = this.entry();
+    for (const entry of under ? [under] : (this.row().entries ?? [])) {
+      const asked =
+        entry.canChooseSupermarket === true
+          ? pieceQuestionOf(
+              {
+                quantity: entry.asked,
+                unit,
+                pieceEstimate: entry.pieceEstimate ?? null,
+              },
+              member
+            )
+          : null;
+      if (asked !== null) {
+        return asked;
+      }
+    }
+    return null;
+  });
+
   /**
    * The price first on the caption line, or null where there is none.
    *
@@ -922,10 +998,20 @@ export class BasketRow {
     // The same lookup a settle reads its scope from (velista `0095`, section 6).
     const product = this._product();
     const offer = this._price().shown;
-    if (product === null || offer === null) {
+    if (product === null || offer === null || this.unpriced()) {
       return null;
     }
     const locale = this._locale();
+    // The shopper's own estimate prices one: "≈ 1,24 € / u" (velista `0227`).
+    const one = estimatedPiecePrice(this._shownAsk(), { product, offer });
+    if (one !== null) {
+      return {
+        amount: this._translator.t('line.estimate.about', undefined, locale, {
+          price: formatMoney(one / 100, offer.currency, locale),
+        }),
+        per: this._translator.t('list.row.perUnit', undefined, locale),
+      };
+    }
     return priceWords(offer, product, locale, (key) =>
       this._translator.t(key, undefined, locale)
     );
@@ -942,6 +1028,7 @@ export class BasketRow {
     if (
       product === null ||
       offer === null ||
+      this.unpriced() ||
       offer.piecePrice === null ||
       soldAs(product.unit, product.size, product.approxWeight) !== 'KILO_PIECE'
     ) {
@@ -979,6 +1066,15 @@ export class BasketRow {
   }
 
   /**
+   * The mark the row draws. "Cheaper at" compares prices of one, so a row with no
+   * price of its own draws none (velista `0227`, target state 5).
+   */
+  private readonly _shownMark = computed(() => {
+    const mark = this.priceMark();
+    return mark?.kind === 'cheaper' && this.unpriced() ? null : mark;
+  });
+
+  /**
    * The price mark's own sentence, composed, or null when the row carries none.
    *
    * "Not sold here" for a product the shop of the read has no price for (velista
@@ -988,7 +1084,7 @@ export class BasketRow {
    * string, so a line break never falls between a price and its shop.
    */
   protected readonly markCaption = computed<string | null>(() => {
-    const mark = this.priceMark();
+    const mark = this._shownMark();
     if (mark === null) {
       return null;
     }
@@ -1142,7 +1238,7 @@ export class BasketRow {
       // sentence of its own, in the order the caption draws them: a mark is words
       // beside a number and a reader who hears the row hears it (velista `0078`,
       // section 7).
-      priceText(this.productPrice()),
+      this.noPriceWords() ?? priceText(this.productPrice()),
       priceText(this.unitPriceCaption()),
       this.listsText() ?? '',
       this.markCaption() ?? '',
@@ -1380,6 +1476,18 @@ export class BasketRow {
       this._chain(price.supermarketId) ??
       (price.source === 'shop' ? this.shopChain() : null);
     const words = this.productPrice();
+    const none = this.noPriceWords();
+    if (none !== null && chain !== null) {
+      // The chain has a price and the row has none, so it does not read "No price at
+      // El Jamón", which is about the chain.
+      return {
+        ...this._around('basket.defaultRow.noPriceLine', {}, chain),
+        named: true,
+        marks,
+        choosable,
+        opens,
+      };
+    }
     if (words === null) {
       if (price.source === 'preferred' && chain !== null) {
         return {
@@ -1460,7 +1568,7 @@ export class BasketRow {
    * at a shop that has none, the cheapest elsewhere.
    */
   private _marksAfterPrice(): string {
-    const mark = this.priceMark();
+    const mark = this._shownMark();
     if (mark === null) {
       return '';
     }
@@ -1580,13 +1688,27 @@ export class BasketRow {
           name: supermarketId,
           store: false,
         };
+        const member: LineMember = { product, offer };
+        // The price of a kilo stays, as on a card of the line page: it is the
+        // product's. What the row cannot have is a cost with it (velista `0227`).
+        const unpriced =
+          offer.price !== null && pricedBy(ask, member) !== 'amount';
+        // One piece at the shopper's own estimate is said too: the price above it is
+        // of a kilo.
+        const estimated = estimatedPiecePrice(ask, member) !== null;
         const total =
-          offer.price === null || ask.unit !== 'UNIT' || count <= 1
+          offer.price === null ||
+          ask.unit !== 'UNIT' ||
+          (count <= 1 && !(estimated && count === 1))
             ? null
             : askAmount(ask, sized, {
                 price: offer.price,
                 piecePrice: offer.piecePrice,
               });
+        const cost =
+          total === null
+            ? null
+            : formatMoney(total.cents / 100, offer.currency, locale);
         return {
           supermarketId,
           name: logo.name,
@@ -1598,19 +1720,24 @@ export class BasketRow {
             locale,
             translate
           ),
-          total:
-            total === null
+          total: unpriced
+            ? translate('line.unit.noPrice')
+            : cost === null
               ? null
               : this._translator.t(
                   'basket.defaultRow.forCount',
                   undefined,
                   locale,
                   {
-                    total: formatMoney(
-                      total.cents / 100,
-                      offer.currency,
-                      locale
-                    ),
+                    // An estimate says so here too, as on every other surface.
+                    total: estimated
+                      ? this._translator.t(
+                          'line.estimate.about',
+                          undefined,
+                          locale,
+                          { price: cost }
+                        )
+                      : cost,
                     count,
                   }
                 ),

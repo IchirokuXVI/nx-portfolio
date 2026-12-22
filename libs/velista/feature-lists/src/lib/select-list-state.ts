@@ -4,12 +4,16 @@ import {
 } from '@portfolio/velista/data-access';
 import {
   catalogName,
+  estimatedPiecePrice,
   inLineOrder,
   lineAmount,
   lineAmountProductOf,
   lineShownProduct,
   lineStepOf,
   listCost,
+  pieceQuestionOf,
+  pricedBy,
+  pricedByEstimate,
   soldAsOf,
   withRetryWords,
   type CatalogItem,
@@ -18,6 +22,7 @@ import {
   type LineAmountProduct,
   type LineEditScope,
   type LineIndicator,
+  type LineMember,
   type LineName,
   type LineProductPrice,
   type LineProductPriceRead,
@@ -34,7 +39,11 @@ import {
   type ProductOffer,
   type ShoppingListSummary,
 } from '@portfolio/velista/models';
-import { priceWords, type CatalogTranslate } from '@portfolio/velista/ui';
+import {
+  pieceEstimateText,
+  priceWords,
+  type CatalogTranslate,
+} from '@portfolio/velista/ui';
 
 /**
  * What the caller may do on this list, as the server answered it.
@@ -322,7 +331,12 @@ function toRow(
     product:
       input.catalog === undefined
         ? undefined
-        : rowProduct(line, input.catalog, canChooseProduct(abilities)),
+        : rowProduct(line, input.catalog, {
+            choose: canChooseProduct(abilities),
+            // The field that answers the question is the line sheet's, and it is
+            // drawn for whoever may change the amount (backend `0299` F6).
+            estimate: editScopeFor(line, abilities) === 'full',
+          }),
     // One product is the only case with one format and one brand to state. It is
     // what tells two lines of the same name apart.
     detail:
@@ -384,11 +398,11 @@ function toRow(
 function rowProduct(
   line: Line,
   catalog: ListStateCatalog,
-  canChoose: boolean
+  can: { readonly choose: boolean; readonly estimate: boolean }
 ): LineRowProduct {
   const shown = shownProductOf(line, catalog);
   if (shown === null) {
-    return { kind: 'none', canChoose };
+    return { kind: 'none', canChoose: can.choose };
   }
   if (!catalog.settled(shown.itemId)) {
     return { kind: 'loading' };
@@ -400,6 +414,13 @@ function rowProduct(
   }
 
   const offer = shown.kind === 'priced' ? shown.offer : null;
+  const member: LineMember = { product: item, offer };
+  // A product the line's amount cannot be priced with draws no price at all
+  // (velista `0227`, target state 5): "9,95 € / kg" beside three pieces reads as
+  // the price of one. A record nobody could read says nothing about it.
+  const priced = item === null || pricedBy(line, member) === 'amount';
+  const one = estimatedPiecePrice(line, member);
+  const estimate = item === null ? null : pricedByEstimate(line, item);
   return {
     kind: 'shown',
     itemId: shown.itemId,
@@ -412,14 +433,32 @@ function rowProduct(
     // Priced by the product's kind (velista `0179`): the piece price of a kilo
     // piece, and no price without one, a price per kilo with its "/ kg", or the
     // price. A product the catalog has not named is priced by its offer alone.
-    price: perUnitOf(
-      priceWords(offer, item, catalog.locale, catalog.translate),
-      catalog
-    ),
+    price: priced
+      ? perUnitOf(
+          priceWords(offer, item, catalog.locale, catalog.translate),
+          catalog
+        )
+      : null,
+    pieceEstimatePrice:
+      one === null
+        ? null
+        : {
+            amount: catalog.formatMoney(one / 100, offer?.currency ?? null),
+            per: catalog.translate('list.row.perUnit'),
+          },
+    question: can.estimate ? pieceQuestionOf(line, member) : null,
     // The compact row's facts (velista `0191`, section 2.1). Built here and
     // nowhere else, so both layouts read one product. Its unit price is `price`.
     brand: item === null ? null : nonEmpty(item.brand ?? ''),
-    size: item === null ? null : catalog.sizeOf(item),
+    // What one piece weighs, as the shopper said it, on a product with no size of
+    // its own. A pack keeps the size it prints.
+    size:
+      item === null
+        ? null
+        : (catalog.sizeOf(item) ??
+          (estimate === null
+            ? null
+            : pieceEstimateText(estimate, catalog.locale, catalog.translate))),
     total: totalOf(line, item, offer, catalog),
   };
 }

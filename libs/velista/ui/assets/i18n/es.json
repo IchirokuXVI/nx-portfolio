@@ -132,14 +132,35 @@
       "UNIT": "unidades",
       "GRAM": "peso",
       "MILLILITER": "volumen",
-      "cannot": {
-        "UNIT": "no se vende por unidades",
-        "GRAM": "no se vende a peso",
-        "MILLILITER": "no se vende por volumen"
-      },
+      "noPrice": "sin precio para esta línea",
       "pieces": "{{count}} × {{size}}",
       "cost": "{{amount}} · {{price}}",
       "costAbout": "{{amount}} · ≈ {{price}}"
+    },
+    "estimate": {
+      "question": {
+        "piece": {
+          "GRAM": "¿Cuánto pesa una unidad?",
+          "MILLILITER": "¿Cuánto contiene una unidad?"
+        },
+        "pack": {
+          "GRAM": "¿Cuánto pesa un paquete?",
+          "MILLILITER": "¿Cuánto contiene un paquete?"
+        }
+      },
+      "label": {
+        "piece": {
+          "GRAM": "Cada una pesa",
+          "MILLILITER": "Cada una contiene"
+        },
+        "pack": {
+          "GRAM": "Cada paquete pesa",
+          "MILLILITER": "Cada paquete contiene"
+        }
+      },
+      "of": "{{- words}}, {{- name}}",
+      "about": "≈ {{price}}",
+      "notSaved": "No se ha guardado el cambio en “{{- words}}”."
     }
   },
   "connection": {
@@ -2356,6 +2377,7 @@
     },
     "defaultRow": {
       "noPriceAt": "Sin precio en {{- chain}}",
+      "noPriceLine": "Sin precio · {{- chain}}",
       "selected": "Elegido",
       "cheapest": "Más barato",
       "forCount": "{{- total}} por {{count}}",

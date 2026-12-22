@@ -394,6 +394,31 @@ describe('ChangeSheet', () => {
       ]);
     });
 
+    it('says a product has no price for the row where nothing converts (velista 0227)', async () => {
+      // A row that counts litres: the packs with no size have no cost for it.
+      const { fixture } = await render({
+        lineId: 'zl-1',
+        row: {
+          ...rowOf([
+            entry('zl-1', 'l-home', { unit: 'MILLILITER', asked: 500 }),
+          ]),
+          unit: 'MILLILITER',
+          asked: 500,
+        },
+      });
+      const labels = radios(fixture).map(
+        (radio) => radio.getAttribute('aria-label') ?? ''
+      );
+
+      expect(labels.find((label) => label.startsWith('Pascual'))).toBe(
+        'Pascual milk, €1.15, line.unit.noPrice'
+      );
+      // One with no price at all already says so.
+      expect(labels.find((label) => label.startsWith('Puleva'))).toBe(
+        'Puleva milk, catalog.row.noPrice'
+      );
+    });
+
     it('names each radio by the whole card: name, brand, price and caption', async () => {
       const { fixture } = await render({ lineId: 'zl-1' });
 

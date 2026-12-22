@@ -25,6 +25,7 @@ import {
   APP_BASE_PATH,
   basketRowAsk,
   basketRowProduct,
+  pricedBy,
   priceWordsText,
   productChoices,
   sameLineAsk,
@@ -45,7 +46,6 @@ import {
   ChevronRightIcon,
   FailureMessage,
   lineAmountWords,
-  lineUnitCannotWords,
   ProductRow,
   ProductRowSkeleton,
   productRowView,
@@ -333,12 +333,13 @@ export class ChangeSheet {
           }
         );
         const captionText = caption === null ? null : translate(caption);
-        // The cost of the row's amount with it, or that it cannot serve the
-        // row's unit (velista `0183`, section 3).
+        // The cost of the row's amount with it, or that the row has no price with
+        // it (velista `0227`, section 3).
         const ask = this._ask();
         const lineCost =
-          choice.serves === false
-            ? lineUnitCannotWords(ask.unit, translate)
+          choice.offer !== null &&
+          pricedBy(ask, { product: source, offer: choice.offer }) !== 'amount'
+            ? translate('line.unit.noPrice')
             : choice.offer === null
               ? null
               : lineAmountWords(

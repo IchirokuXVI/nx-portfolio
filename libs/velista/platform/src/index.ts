@@ -34,6 +34,7 @@ export * from './lib/on-edge';
 export * from './lib/ota-manifest';
 export * from './lib/page-navigation';
 export * from './lib/page-return';
+export * from './lib/piece-asked';
 export * from './lib/platform-providers';
 export * from './lib/quantity';
 export * from './lib/quantity-runs';

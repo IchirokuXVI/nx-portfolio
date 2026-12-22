@@ -42,12 +42,29 @@
   min-inline-size: 0;
 }
 
-// The unit above the number (velista 0183), both held to the end of the row.
-.amount {
+// The unit, the number and what one piece weighs, one under the other (velista 0227):
+// a label at the start of each row and its control at the end.
+.fields {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: var(--app-space-3);
+  gap: var(--app-space-4);
+  margin-block-start: var(--app-space-5);
+}
+
+.fields > .unit {
+  align-self: flex-end;
+}
+
+.amount {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-4);
+}
+
+.amount-label {
+  font-size: var(--app-text-sm);
+  color: var(--app-text-secondary);
 }
 
 // A refused unit change, under the row it was made in.
@@ -286,9 +303,16 @@ button.row {
   block-size: var(--app-space-7);
 }
 
+.bone-label {
+  inline-size: calc(var(--app-touch-target) * 2);
+  block-size: var(--app-space-5);
+}
+
 .bone-step {
   flex: none;
-  inline-size: calc(var(--app-touch-target) * 3);
+  inline-size: calc(
+    var(--app-stepper-button) * 2 + var(--app-stepper-cell-sheet)
+  );
   block-size: var(--app-touch-target);
   border-radius: var(--app-radius-full);
 }

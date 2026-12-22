@@ -80,7 +80,7 @@
       "y": 1179,
       "w": 390,
       "h": 844,
-      "title": "Row C: a line under the row"
+      "title": "Row C: a line under the row (picked)"
     },
     {
       "file": "RowCompactA.dc.html",
@@ -104,7 +104,7 @@
       "y": 1179,
       "w": 390,
       "h": 844,
-      "title": "Row C, compact"
+      "title": "Row C, compact (picked)"
     },
     {
       "file": "BasketA.dc.html",
@@ -128,7 +128,7 @@
       "y": 2277,
       "w": 390,
       "h": 844,
-      "title": "Row C, shopping list"
+      "title": "Row C, shopping list (picked)"
     },
     {
       "file": "BasketCompactA.dc.html",
@@ -160,7 +160,7 @@
       "y": 3409,
       "w": 390,
       "h": 920,
-      "title": "Field A, empty"
+      "title": "Field A, empty (picked)"
     },
     {
       "file": "SheetATyped.dc.html",
@@ -168,7 +168,7 @@
       "y": 3409,
       "w": 390,
       "h": 920,
-      "title": "Field A, 125 g"
+      "title": "Field A, 125 g (picked)"
     },
     {
       "file": "SheetB.dc.html",
@@ -208,7 +208,7 @@
       "y": 4536,
       "w": 390,
       "h": 844,
-      "title": "Field A on the line page, empty"
+      "title": "Field A on the line page, empty (picked)"
     },
     {
       "file": "PageATyped.dc.html",
@@ -216,7 +216,7 @@
       "y": 4536,
       "w": 390,
       "h": 844,
-      "title": "Field A on the line page, 125 g"
+      "title": "Field A on the line page, 125 g (picked)"
     },
     {
       "file": "PageB.dc.html",
@@ -423,28 +423,28 @@
       "x": 0,
       "y": 934,
       "w": 1330,
-      "text": "1. HOW A ROW SAYS IT HAS NO PRICE. Pick a letter.\nA (recommended). \"Sin precio\", and under it \"Añadir peso\" in the words and the place of \"Elige un producto\". The row keeps its height. It costs the kilo price, which is then only on the line page and in the shopping list sheet.\nB. The sum with its missing number: 3 × ? g. The fewest words and it keeps 9,95 € / kg on the normal row. It costs clarity: a person has to work out what the question mark asks, and the plan says no price at all is drawn here.\nC, the loud one. \"Sin precio\" and a full question on its own line. The clearest. It costs 32 to 44 px of height on each such row.\nThe words of the plan, \"Añade el peso de una unidad\", do not fit beside the stepper: that column is 110 px wide."
+      "text": "PICKED BY THE OWNER ON 2026-12-22: C, in every layout.\n1. HOW A ROW SAYS IT HAS NO PRICE. Pick a letter.\nA (recommended). \"Sin precio\", and under it \"Añadir peso\" in the words and the place of \"Elige un producto\". The row keeps its height. It costs the kilo price, which is then only on the line page and in the shopping list sheet.\nB. The sum with its missing number: 3 × ? g. The fewest words and it keeps 9,95 € / kg on the normal row. It costs clarity: a person has to work out what the question mark asks, and the plan says no price at all is drawn here.\nC, the loud one. \"Sin precio\" and a full question on its own line. The clearest. It costs 32 to 44 px of height on each such row.\nThe words of the plan, \"Añade el peso de una unidad\", do not fit beside the stepper: that column is 110 px wide."
     },
     {
       "id": "n2",
       "x": 0,
       "y": 2113,
       "w": 1330,
-      "text": "THE SAME LETTERS ON THE SHOPPING LIST. In A the row only says \"Sin precio\" and the pencil opens the sheet with the field, as the plan asks. The chain stays after a dot, because \"Sin precio en El Jamón\" would say that the shop has no price.\nNO WEIGHT CAN HELP. \"Leche\" counts 1 kg and its product is sized in millilitres, so it says \"Sin precio\" and offers nothing. On the same list \"Huevos\" counts 1 kg of a box of 12, which a weight does help. These two rows are drawn with letter A."
+      "text": "PICKED: C HERE TOO. The compact shopping list row takes the same question under it. No frame drew that one.\nTHE SAME LETTERS ON THE SHOPPING LIST. In A the row only says \"Sin precio\" and the pencil opens the sheet with the field, as the plan asks. The chain stays after a dot, because \"Sin precio en El Jamón\" would say that the shop has no price.\nNO WEIGHT CAN HELP. \"Leche\" counts 1 kg and its product is sized in millilitres, so it says \"Sin precio\" and offers nothing. On the same list \"Huevos\" counts 1 kg of a box of 12, which a weight does help. These two rows are drawn with letter A."
     },
     {
       "id": "n3",
       "x": 0,
       "y": 3211,
       "w": 1330,
-      "text": "2. THE FIELD, ON THE LINE SHEET. Pick a letter.\nA (recommended). A second row like \"Por comprar\", with the same stepper and typed amount. Under its label stands what the weight gives: \"Sin precio\", then ≈ 3,73 €. It adds 64 px. It needs nothing new: 0 g means no estimate, and the minus goes back to it.\nB. The sum on one line, right under the amount: 3 × 125 g ≈ 3,73 €. It adds 45 px. The quietest, and it shows how the price is made. It costs a new kind of small field with no steps and no visible label.\nC, the loud one. A full field like \"Nombre\", with the whole question over it and the reason under it. It costs about 125 px, and it looks as important as the name."
+      "text": "PICKED BY THE OWNER ON 2026-12-22: A, with two changes. \"Por comprar\" is the label of the stepper alone, so the unit choice has a row of its own above it, here and on the line page. The A frames are redrawn from the built app, with test data that has no photos.\n2. THE FIELD, ON THE LINE SHEET. Pick a letter.\nA (recommended). A second row like \"Por comprar\", with the same stepper and typed amount. Under its label stands what the weight gives: \"Sin precio\", then ≈ 3,73 €. It adds 64 px. It needs nothing new: 0 g means no estimate, and the minus goes back to it.\nB. The sum on one line, right under the amount: 3 × 125 g ≈ 3,73 €. It adds 45 px. The quietest, and it shows how the price is made. It costs a new kind of small field with no steps and no visible label.\nC, the loud one. A full field like \"Nombre\", with the whole question over it and the reason under it. It costs about 125 px, and it looks as important as the name."
     },
     {
       "id": "n4",
       "x": 0,
       "y": 4419,
       "w": 1330,
-      "text": "THE SAME LETTERS ON THE LINE PAGE. The card keeps 9,95 € / kg, because that is the price of the product. Under it the cost of the line reads \"sin precio para esta línea\", and with 125 g it reads \"3 × ~125 g · ≈ 3,73 €\". Today a line with one product draws no such caption."
+      "text": "PICKED: A. The second change is here: both steppers have the same size, 191 px. The amount was 155 px and the weight 191 px.\nTHE SAME LETTERS ON THE LINE PAGE. The card keeps 9,95 € / kg, because that is the price of the product. Under it the cost of the line reads \"sin precio para esta línea\", and with 125 g it reads \"3 × ~125 g · ≈ 3,73 €\". Today a line with one product draws no such caption."
     },
     {
       "id": "n5",
@@ -465,7 +465,7 @@
       "x": 0,
       "y": 7599,
       "w": 1330,
-      "text": "THE UNIT CHOICE is the control that lines with several products have today. It now stands on every line with a product, with its three units. On the line page it takes the width of the place, so \"En Compra semanal, en Casa\" wraps, and the stepper stands centred under it, as it does today with several products. Moved to weight, the ham starts at 1 kg and its price needs no estimate.\nTHE OTHER WAY ROUND. A line in weight whose product is a box of 12. \"Cada una pesa\" would read as one egg, so the label says \"Cada paquete pesa\" for a pack. 1 kg at 750 g the box is 2 boxes, so ≈ 6,10 €."
+      "text": "THE UNIT CHOICE is the control that lines with several products have today. It now stands on every line with a product, with its three units. These first three frames came before the pick: the choice now stands on a row of its own. Moved to weight, the ham starts at 1 kg and its price needs no estimate.\nTHE OTHER WAY ROUND. A line in weight whose product is a box of 12. \"Cada una pesa\" would read as one egg, so the label says \"Cada paquete pesa\" for a pack. 1 kg at 750 g the box is 2 boxes, so ≈ 6,10 €."
     }
   ]
 }

@@ -1439,3 +1439,115 @@ describe('BasketRow: the supermarket notice (velista 0211, spec 7)', () => {
     }
   });
 });
+
+describe('BasketRow: a row with no price until one is weighed (velista 0227)', () => {
+  const ham = (): BasketProduct => ({
+    ...yogurt(),
+    unit: 'KILOGRAM',
+  });
+  const grams = (amount: number) => ({ amount, unit: 'GRAM' as const });
+  const asking = (over: Partial<BasketRowEntry> = {}, unit = 'UNIT') =>
+    row({
+      unit: unit as BasketRow['unit'],
+      entries: [
+        entry('l-1', 'list-a', {
+          unit: unit as BasketRow['unit'],
+          pieceEstimate: null,
+          ...over,
+        }),
+      ],
+    });
+  const question = (fixture: ComponentFixture<BasketRowComponent>) =>
+    host(fixture).querySelector<HTMLButtonElement>('lib-piece-question button');
+
+  it.each(['default', 'compact'] as const)(
+    'says "No price" and asks, in the %s layout, never the price of a kilo',
+    async (layout) => {
+      const fixture = await render(asking(), { layout, product: ham() });
+      const heard = listen(fixture);
+      fixture.componentInstance.pieceAsked.subscribe(() => heard.push('piece'));
+
+      expect(host(fixture).textContent).toContain(
+        layout === 'default'
+          ? 'basket.defaultRow.noPriceLine'
+          : 'list.row.noPrice'
+      );
+      expect(host(fixture).textContent).not.toContain('2.95');
+      question(fixture)?.click();
+      expect(heard).toEqual(['piece']);
+    }
+  );
+
+  it.each(['default', 'compact'] as const)(
+    'draws one at the estimate, marked, and asks nothing, in the %s layout',
+    async (layout) => {
+      const fixture = await render(asking({ pieceEstimate: grams(100) }), {
+        layout,
+        product: ham(),
+        echoValues: true,
+      });
+
+      // 100 g at 2.95 a kilo.
+      expect(host(fixture).textContent).toContain(
+        'line.estimate.about(price=€0.30)'
+      );
+      expect(question(fixture)).toBeNull();
+    }
+  );
+
+  it('asks nobody who may not write the line, and nothing on a finished or bought row', async () => {
+    const options = { product: ham() };
+    expect(
+      question(await render(asking({ canChooseSupermarket: false }), options))
+    ).toBeNull();
+    expect(
+      question(await render(asking(), { ...options, finished: true }))
+    ).toBeNull();
+    expect(
+      question(await render(asking(), { ...options, guest: true }))
+    ).toBeNull();
+    expect(
+      question(await render({ ...asking(), state: 'DONE', left: 0 }, options))
+    ).toBeNull();
+  });
+
+  it('asks nothing for a weight against a volume, and still says "No price"', async () => {
+    const fixture = await render(asking({}, 'MILLILITER'), { product: ham() });
+
+    expect(question(fixture)).toBeNull();
+    expect(host(fixture).textContent).toContain(
+      'basket.defaultRow.noPriceLine'
+    );
+  });
+
+  it('compares no price of one with a row that has none', async () => {
+    const fixture = await render(asking(), {
+      layout: 'compact',
+      product: ham(),
+      priceMark: { kind: 'cheaper', price: 2, currency: 'EUR', chain: 'Dia' },
+    });
+
+    expect(host(fixture).textContent).not.toContain('basket.price.cheaperAt');
+  });
+
+  it('keeps the price of a kilo in the popover and says the row has none with it, or marks the total', async () => {
+    const totals = async (model: BasketRow) => {
+      const fixture = await render(model, {
+        product: ham(),
+        echoValues: true,
+      });
+      host(fixture).querySelector<HTMLButtonElement>('.price-button')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return document.querySelector('[data-chain="chain-merca"]')?.textContent;
+    };
+
+    const none = await totals(asking());
+    expect(none).toContain('€2.95');
+    expect(none).toContain('line.unit.noPrice');
+    expect(await totals(asking({ pieceEstimate: grams(100) }))).toContain(
+      'total=line.estimate.about(price=€0.89)|count=3'
+    );
+  });
+});

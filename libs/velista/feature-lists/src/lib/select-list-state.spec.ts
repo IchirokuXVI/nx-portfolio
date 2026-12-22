@@ -450,6 +450,8 @@ describe('selectListState', () => {
         favorite: false,
         others: 0,
         price: { amount: money(0.92), per: PER_UNIT },
+        pieceEstimatePrice: null,
+        question: null,
         brand: 'Hacendado',
         size: '1 L',
         // Formatted by the catalog the spec hands in, which spaces with a plain space.
@@ -635,7 +637,12 @@ describe('selectListState', () => {
       });
 
       it('draws the price of a loose product with what it is per', () => {
-        const row = rowOf({ content: 'Manzanas', itemIds: ['apples'] });
+        const row = rowOf({
+          content: 'Manzanas',
+          itemIds: ['apples'],
+          quantity: 750,
+          unit: 'GRAM',
+        });
 
         expect(row.product).toEqual(
           expect.objectContaining({
@@ -656,6 +663,62 @@ describe('selectListState', () => {
             itemId: 'cheese',
             name: null,
             price: { amount: money(20.94), per: PER_UNIT },
+          })
+        );
+      });
+    });
+
+    describe('a line nothing converts (velista 0227, section 3)', () => {
+      const apples = (over: Partial<Line> = {}) =>
+        rowOf({
+          content: 'Manzanas',
+          itemIds: ['apples'],
+          quantity: 3,
+          unit: 'UNIT',
+          ...over,
+        }).product;
+
+      it('draws no price and no total, and asks what one weighs', () => {
+        expect(apples()).toEqual(
+          expect.objectContaining({
+            price: null,
+            total: null,
+            pieceEstimatePrice: null,
+            question: { unit: 'GRAM', of: 'piece' },
+          })
+        );
+        // At nothing too: the row still has no price of its own.
+        expect(apples({ quantity: 0 })).toEqual(
+          expect.objectContaining({ price: null })
+        );
+      });
+
+      it('draws no price and asks nothing for a weight against a volume', () => {
+        expect(apples({ unit: 'MILLILITER', quantity: 500 })).toEqual(
+          expect.objectContaining({ price: null, total: null, question: null })
+        );
+      });
+
+      it('prices the line at the estimate, marked, with the size it was given', () => {
+        const row = rowOf(
+          {
+            content: 'Manzanas',
+            itemIds: ['apples'],
+            quantity: 3,
+            unit: 'UNIT',
+            pieceEstimate: { amount: 125, unit: 'GRAM' },
+          },
+          { catalog: catalog({ sizeOf: () => null }) }
+        );
+
+        expect(row.product).toEqual(
+          expect.objectContaining({
+            price: { amount: money(2.49), per: 'catalog.per.KILOGRAM' },
+            total: expect.objectContaining({ estimated: true }),
+            pieceEstimatePrice: expect.objectContaining({ per: PER_UNIT }),
+            question: null,
+            // The testing catalog answers a unit with its key.
+            size: expect.stringContaining('about'),
           })
         );
       });
@@ -718,9 +781,6 @@ describe('selectListState', () => {
             quantity: 2000,
             unit: 'MILLILITER',
           })
-        ).toEqual({ amount: money(5.38), per: 'catalog.per.LITER' });
-        expect(
-          priceOf({ content: 'Aceite', itemIds: ['oil'], unit: 'UNIT' })
         ).toEqual({ amount: money(5.38), per: 'catalog.per.LITER' });
       });
 

@@ -28,6 +28,7 @@ import {
   GatewayError,
   LINE_SERVICE,
   type LineServiceI,
+  NetworkError,
   ProductPickStore,
   provideFakeItemNames,
   provideFakeLineStore,
@@ -54,7 +55,7 @@ import {
   provideVelistaTesting,
   SheetNavigation,
 } from '@portfolio/velista/platform';
-import { ExtraAskHost } from '@portfolio/velista/ui';
+import { ExtraAskHost, QuantityStepper } from '@portfolio/velista/ui';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { of } from 'rxjs';
@@ -727,8 +728,8 @@ describe('LinePage', () => {
       expect(
         segments(fixture).map((s) => s.getAttribute('aria-checked'))
       ).toEqual(['true', 'false', 'false']);
-      // The loose product cannot serve a count, so its card says so.
-      expect(textOf(fixture)).toContain('line.unit.cannot.UNIT');
+      // The loose product has no price for a count until one is weighed.
+      expect(textOf(fixture)).toContain('line.unit.noPrice');
     });
 
     it('sends one updateLine with the unit and the amount it starts at', async () => {
@@ -839,6 +840,95 @@ describe('LinePage', () => {
       expect(lines.calls.filter((call) => call.kind === 'update')).toEqual([
         { kind: 'update', lineId: LINE_ID, unit: 'GRAM', quantity: 1000 },
       ]);
+    });
+  });
+
+  describe('what one piece weighs (velista 0227)', () => {
+    const HAM = {
+      ...item('normal', 'Loose ham'),
+      size: null,
+      unit: 'KILOGRAM',
+      approxWeight: null,
+    } as CatalogItem;
+    const ham = (over: Partial<Line> = {}, options: Partial<Options> = {}) =>
+      render({
+        items: [HAM],
+        lines: [
+          line({ itemIds: ['normal'], unit: 'UNIT', quantity: 3, ...over }),
+        ],
+        ...options,
+      });
+    const estimates = (lines: FakeLineStore) =>
+      lines.calls.filter((call) => call.kind === 'update');
+    const fieldValue = (fixture: ComponentFixture<LinePage>) =>
+      fixture.nativeElement
+        .querySelector('lib-piece-field lib-quantity-stepper')
+        ?.getAttribute('data-value');
+
+    it('labels the amount stepper alone, and draws both steppers in one size', async () => {
+      const { fixture } = await ham();
+      const amount = fixture.nativeElement.querySelector(
+        '.amount'
+      ) as HTMLElement;
+
+      expect(amount.textContent).toContain('list.detail.askedFor');
+      expect(amount.querySelector('lib-line-unit-chip')).toBeNull();
+      expect(
+        fixture.nativeElement.querySelector('lib-line-unit-chip')
+      ).not.toBeNull();
+      expect(
+        fixture.debugElement
+          .queryAll(By.css('.fields lib-quantity-stepper'))
+          .map((one) => (one.componentInstance as QuantityStepper).variant())
+      ).toEqual(['sheet', 'sheet']);
+    });
+
+    it('sets, changes and clears the estimate, with null for none', async () => {
+      const { fixture, lines } = await ham();
+      const page = fixture.componentInstance;
+
+      page.stepEstimate({ from: 0, to: 125, repeat: false, typed: true });
+      await drain(fixture);
+      expect(fieldValue(fixture)).toBe('125');
+      page.stepEstimate({ from: 125, to: 150, repeat: false, typed: true });
+      await drain(fixture);
+      page.stepEstimate({ from: 150, to: 0, repeat: false, typed: true });
+      await drain(fixture);
+
+      expect(estimates(lines).map((call) => call.pieceEstimate)).toEqual([
+        { amount: 125, unit: 'GRAM' },
+        { amount: 150, unit: 'GRAM' },
+        null,
+      ]);
+    });
+
+    it('puts the old value back and says so when the write fails', async () => {
+      const { fixture, lines } = await ham({
+        pieceEstimate: { amount: 125, unit: 'GRAM' },
+      });
+      lines.answerNextUpdate({ state: 'failed', error: new NetworkError() });
+
+      fixture.componentInstance.stepEstimate({
+        from: 125,
+        to: 150,
+        repeat: false,
+        typed: true,
+      });
+      await drain(fixture);
+
+      expect(fieldValue(fixture)).toBe('125');
+      expect(textOf(fixture)).toContain('line.estimate.notSaved');
+    });
+
+    it('is not offered to a reader, or on a line that has its price', async () => {
+      const reader = await ham({}, { permissions: READER });
+      expect(
+        reader.fixture.nativeElement.querySelector('lib-piece-field')
+      ).toBeNull();
+      const priced = await render();
+      expect(
+        priced.fixture.nativeElement.querySelector('lib-piece-field')
+      ).toBeNull();
     });
   });
 

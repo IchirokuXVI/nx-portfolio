@@ -479,6 +479,7 @@
                   <lib-basket-row
                     (changeProduct)="openChange(row.row)"
                     (open)="openRow(row.row)"
+                    (pieceAsked)="openRow(row.row, true)"
                     (revert)="revertRow(row.row)"
                     (settle)="settleRow(row.row)"
                     [atShop]="readAtShop()"
@@ -739,6 +740,7 @@
                         (chooseSupermarket)="chooseSupermarket(row.row, $event)"
                         (open)="openRow(row.row)"
                         (openComments)="openComments(row.row)"
+                        (pieceAsked)="openRow(row.row, true)"
                         (revert)="revertRow(row.row)"
                         (settle)="settleRow(row.row)"
                         (skip)="skipRow(row.row)"

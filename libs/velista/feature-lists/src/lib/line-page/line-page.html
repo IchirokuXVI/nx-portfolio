@@ -34,7 +34,12 @@
         <p class="visually-hidden">{{ 'list.page.loading' | rokuT }}</p>
         <div aria-hidden="true" class="top">
           <span class="bone bone-where"></span>
-          <span class="bone bone-step"></span>
+        </div>
+        <div aria-hidden="true" class="fields">
+          <div class="amount">
+            <span class="bone bone-label"></span>
+            <span class="bone bone-step"></span>
+          </div>
         </div>
         <div aria-hidden="true" class="bones">
           <span class="bone bone-card"></span>
@@ -113,29 +118,7 @@
               }
             </div>
 
-            @if (line.canStep) {
-              <!--
-                What the line counts in, above the number, on a line with a product
-                (velista 0227). Draws nothing on a line of free text.
-              -->
-              <div class="amount">
-                <lib-line-unit-chip
-                  (chosen)="chooseUnit($event)"
-                  [disabled]="unitPending()"
-                  [units]="line.units"
-                  [value]="line.unit"
-                />
-                <lib-quantity-stepper
-                  (stepped)="step($event)"
-                  [disabled]="unitPending()"
-                  [name]="line.content"
-                  [step]="line.step"
-                  [unit]="line.unit"
-                  [value]="quantityRuns.shown(lineId(), line.quantity)"
-                  variant="row"
-                />
-              </div>
-            } @else {
+            @if (!line.canStep) {
               <!-- A reader who may not move the number sees it, with no buttons. -->
               <p class="quantity">
                 <span class="visually-hidden">{{
@@ -145,6 +128,50 @@
               </p>
             }
           </div>
+
+          <!--
+            What the line counts in, on a line with a product (velista 0227), then the
+            number, then what one piece weighs. "To buy" labels the number alone, and
+            the two steppers have one size (the owner, 2026-12-22). The unit draws
+            nothing on a line of free text.
+          -->
+          @if (line.canStep || pieceField() !== null) {
+            <div class="fields">
+              @if (line.canStep) {
+                @if (line.units.length > 1) {
+                  <lib-line-unit-chip
+                    (chosen)="chooseUnit($event)"
+                    [disabled]="unitPending()"
+                    [units]="line.units"
+                    [value]="line.unit"
+                    class="unit"
+                  />
+                }
+                <div class="amount">
+                  <span class="amount-label">{{
+                    'list.detail.askedFor' | rokuT
+                  }}</span>
+                  <lib-quantity-stepper
+                    (stepped)="step($event)"
+                    [disabled]="unitPending()"
+                    [name]="line.content"
+                    [step]="line.step"
+                    [unit]="line.unit"
+                    [value]="quantityRuns.shown(lineId(), line.quantity)"
+                    variant="sheet"
+                  />
+                </div>
+              }
+              @if (pieceField(); as field) {
+                <lib-piece-field
+                  (stepped)="stepEstimate($event)"
+                  [disabled]="unitPending()"
+                  [field]="field"
+                  [name]="line.content"
+                />
+              }
+            </div>
+          }
 
           @if (unitFailure(); as copy) {
             <p class="unit-error" role="alert">

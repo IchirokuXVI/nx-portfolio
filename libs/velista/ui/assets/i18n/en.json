@@ -132,14 +132,35 @@
       "UNIT": "pieces",
       "GRAM": "weight",
       "MILLILITER": "volume",
-      "cannot": {
-        "UNIT": "not sold by the piece",
-        "GRAM": "not sold by weight",
-        "MILLILITER": "not sold by volume"
-      },
+      "noPrice": "no price for this line",
       "pieces": "{{count}} × {{size}}",
       "cost": "{{amount}} · {{price}}",
       "costAbout": "{{amount}} · ≈ {{price}}"
+    },
+    "estimate": {
+      "question": {
+        "piece": {
+          "GRAM": "How much does one weigh?",
+          "MILLILITER": "How much does one hold?"
+        },
+        "pack": {
+          "GRAM": "How much does one pack weigh?",
+          "MILLILITER": "How much does one pack hold?"
+        }
+      },
+      "label": {
+        "piece": {
+          "GRAM": "Each one weighs",
+          "MILLILITER": "Each one holds"
+        },
+        "pack": {
+          "GRAM": "Each pack weighs",
+          "MILLILITER": "Each pack holds"
+        }
+      },
+      "of": "{{- words}}, {{- name}}",
+      "about": "≈ {{price}}",
+      "notSaved": "Your change to “{{- words}}” was not saved."
     }
   },
   "connection": {
@@ -2356,6 +2377,7 @@
     },
     "defaultRow": {
       "noPriceAt": "No price at {{- chain}}",
+      "noPriceLine": "No price · {{- chain}}",
       "selected": "Selected",
       "cheapest": "Cheapest",
       "forCount": "{{- total}} for {{count}}",

@@ -107,6 +107,16 @@ export function sameLineAsk(a: LineAsk, b: LineAsk): boolean {
   );
 }
 
+/**
+ * The lines of an ask that ask for something, or every line when none does, which is
+ * what says whether the ask converts at all.
+ */
+export function askingParts(ask: LineAsk): readonly LineAskPart[] {
+  const parts = partsOf(ask);
+  const asking = parts.filter((line) => line.quantity > 0);
+  return asking.length > 0 ? asking : parts;
+}
+
 /** The lines an ask stands for, which is itself for one line. */
 function partsOf(
   ask: Pick<LineAsk, 'quantity' | 'pieceEstimate' | 'lines'>
@@ -126,9 +136,7 @@ export function servesAsk(ask: LineAsk, product: LineUnitProduct): boolean {
   if (needed === null) {
     return false;
   }
-  const parts = partsOf(ask);
-  const asking = parts.filter((line) => line.quantity > 0);
-  return (asking.length > 0 ? asking : parts).every(
+  return askingParts(ask).every(
     (line) => estimateIn(line.pieceEstimate, needed) !== null
   );
 }

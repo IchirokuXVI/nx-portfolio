@@ -40,7 +40,9 @@ import {
   type FailureCopy,
   LINE_PRICED_PRODUCTS_MAX,
   type LineUnit,
+  type PieceEstimate,
   type QuantityStep,
+  withRetryWords,
 } from '@portfolio/velista/models';
 import {
   AppHistory,
@@ -66,6 +68,8 @@ import {
   LineUnitChip,
   PageHeader,
   PageHeaderAction,
+  PieceField,
+  pieceKey,
   QuantityStepper,
 } from '@portfolio/velista/ui';
 import { countOutcomeOf } from '../count-outcome';
@@ -76,7 +80,7 @@ import {
 } from '../select-list-state';
 import { linePageStatus, loadLineContext } from './line-context';
 import { LineProductPrices } from './line-product-prices';
-import { selectLinePage } from './select-line-page';
+import { selectLinePage, selectPieceField } from './select-line-page';
 
 /**
  * A flag set as the context it is called in starts going away. Hooks run in the
@@ -129,6 +133,7 @@ const CARDS_READ_AHEAD = 2;
     QuantityStepper,
     LineProductRail,
     LineUnitChip,
+    PieceField,
     ExtraAskPopover,
   ],
   // One for the visit, and for the sheets over this page, which are drawn in its
@@ -301,6 +306,37 @@ export class LinePage {
       translate: (key, args) =>
         this._translator.t(key, undefined, locale, args),
     });
+  });
+
+  /**
+   * The field that says what one piece weighs (velista `0227`, section 4), for a
+   * reader who may change the amount: the estimate only changes a price, and it is
+   * guarded as the amount is (backend `0299` F6). Null for no field.
+   */
+  readonly pieceField = computed(() => {
+    const line = this._line();
+    if (
+      line === undefined ||
+      editScopeFor(line, this._abilities()) !== 'full'
+    ) {
+      return null;
+    }
+    const locale = this._localeStore.locale();
+    this._translator.loaded();
+    return selectPieceField(
+      line,
+      {
+        quantity: this.quantityRuns.shown(line.id, line.quantity),
+        estimate: this.estimateRuns.pending().get(line.id) ?? null,
+      },
+      {
+        priceOf: this._prices.priceOf,
+        productOf: this._itemNames.sizingOf,
+        locale,
+        translate: (key, args) =>
+          this._translator.t(key, undefined, locale, args),
+      }
+    );
   });
 
   constructor() {
@@ -486,9 +522,78 @@ export class LinePage {
    */
   private readonly _runWrites = new Map<string, Promise<void>>();
 
+  /**
+   * The steps of the weight field, gathered into one write per run as the amount's
+   * are (velista `0227`, section 4). 0 clears the estimate. The store draws the new
+   * value at once and puts the old one back on a refusal, which is said under the
+   * fields. It starts after the amount's own write, so the two never overlap.
+   */
+  readonly estimateRuns = quantityRuns<string>((lineId, run) => {
+    const unit = this._estimateUnits.get(lineId) ?? 'GRAM';
+    const before = this._runWrites.get(lineId);
+    const send = () =>
+      this._lines.updateLine(lineId, {
+        pieceEstimate: run.to > 0 ? { amount: run.to, unit } : null,
+      });
+    // With nothing out the write starts in this task, so the store holds the new
+    // value in the render that ends the run.
+    const write = (before === undefined ? send() : before.then(send))
+      .then((outcome) => {
+        this._unitError.set(
+          outcome.state === 'failed'
+            ? {
+                copy: withRetryWords(
+                  listErrorKey(outcome.error, 'lines.write'),
+                  'line.estimate.notSaved',
+                  { words: this._estimateWords(lineId) }
+                ),
+                version: this._line()?.version ?? null,
+              }
+            : null
+        );
+      })
+      .finally(() => {
+        if (this._runWrites.get(lineId) === write) {
+          this._runWrites.delete(lineId);
+        }
+      });
+    this._runWrites.set(lineId, write);
+  });
+
+  /** The unit each line's field was stepped in. */
+  private readonly _estimateUnits = new Map<string, PieceEstimate['unit']>();
+
+  /** One step of the weight field. */
+  stepEstimate(step: QuantityStep): void {
+    const field = this.pieceField();
+    if (field === null) {
+      return;
+    }
+    this._estimateUnits.set(this.lineId(), field.unit);
+    this._estimateLabels.set(this.lineId(), pieceKey('label', field));
+    this.estimateRuns.step(this.lineId(), step);
+    // A typed weight is one change and not the start of a run.
+    if (step.typed === true) {
+      this.estimateRuns.flush(this.lineId());
+    }
+  }
+
+  /** The label of the field each line was stepped in, for a refusal. */
+  private readonly _estimateLabels = new Map<string, string>();
+
+  private _estimateWords(lineId: string): string {
+    const key = this._estimateLabels.get(lineId);
+    return key === undefined
+      ? ''
+      : this._translator.t(key, undefined, this._localeStore.locale());
+  }
+
   /** One step of the stepper, a press or a repeat of a hold. */
   step(step: QuantityStep): void {
     this.quantityRuns.step(this.lineId(), step);
+    if (step.typed === true) {
+      this.quantityRuns.flush(this.lineId());
+    }
     // A press on the control the question points at is no answer (target state 4).
     if (this._extraHost.asked()?.lineId === this.lineId()) {
       this._extraHost.close('outside');
@@ -578,6 +683,7 @@ export class LinePage {
     // The open run is written first, and its answer is waited for, so the unit
     // change reaches the server after the delta in the old unit.
     this.quantityRuns.flush(line.id);
+    this.estimateRuns.flush(line.id);
     this.unitPending.set(true);
     this._unitError.set(null);
     await this._runWrites.get(line.id);

@@ -45,6 +45,7 @@ export * from './lib/line-unit';
 export * from './lib/list-view';
 export * from './lib/nearby-shops';
 export * from './lib/operator-settings';
+export * from './lib/piece-field';
 export * from './lib/price-history';
 export * from './lib/priced-by';
 export * from './lib/problem';

@@ -10,7 +10,7 @@ import type {
   BasketRowEntry,
 } from './basket-view';
 import type { BasketChangeMark, BasketRowNote, BasketRowState } from './enums';
-import type { LineUnit, PieceEstimate } from './line-unit';
+import { sameEstimate, type LineUnit, type PieceEstimate } from './line-unit';
 
 /**
  * The state of one line as one basket reads it, from a `basket.linesChanged`
@@ -301,13 +301,6 @@ function samePatched(entry: BasketRowEntry, patch: BasketEntryPatch): boolean {
     sameEstimate(entry.pieceEstimate, patch.pieceEstimate) &&
     sameAct(entry.act, patch.act)
   );
-}
-
-function sameEstimate(
-  a: PieceEstimate | null | undefined,
-  b: PieceEstimate | null | undefined
-): boolean {
-  return a?.amount === b?.amount && a?.unit === b?.unit;
 }
 
 function sameAct(a: BasketEntryAct | null, b: BasketEntryAct | null): boolean {

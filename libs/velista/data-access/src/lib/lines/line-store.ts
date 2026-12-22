@@ -16,6 +16,7 @@ import {
   LINE_QUANTITY_MIN,
   LINE_UNIT_FALLBACK,
   LINES_PAGE_SIZE,
+  sameEstimate,
   SETTLEMENTS_PAGE_SIZE,
   type AbsorbedExtra,
   type AddLineOptions,
@@ -2573,14 +2574,6 @@ function applyLineChanges(line: Line, changes: LineChanges): Line {
               !adopting.has(itemId) && (stillOn === null || stillOn.has(itemId))
           ),
   };
-}
-
-/** Whether two estimates of one piece say the same. */
-function sameEstimate(
-  a: PieceEstimate | null | undefined,
-  b: PieceEstimate | null | undefined
-): boolean {
-  return a?.amount === b?.amount && a?.unit === b?.unit;
 }
 
 /**

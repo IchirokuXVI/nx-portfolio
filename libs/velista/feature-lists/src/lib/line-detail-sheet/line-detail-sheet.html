@@ -172,36 +172,40 @@
             </ul>
           }
 
+          <!--
+            What the line counts in, on a line with a product (velista 0227), above
+            the row of the amount and outside its label: "To buy" is the number alone
+            (the owner, 2026-12-22).
+          -->
+          @if (editScope === 'full' && line.units.length > 1) {
+            <lib-line-unit-chip
+              (chosen)="chooseUnit($event)"
+              [disabled]="unitPending()"
+              [units]="line.units"
+              [value]="unit()"
+              class="unit"
+              data-flush-quietly
+            />
+          }
+
           <div class="amount">
             <span class="label">{{ 'list.detail.askedFor' | rokuT }}</span>
             @if (editScope === 'full') {
               <!--
-                What the line counts in, beside the stepper, on a line with a product
-                (velista 0227). Draws nothing on a line of free text.
-
                 Never disabled by a write of the amount (velista 0197): it steps on
                 while the last run is out, as a row's stepper does.
               -->
-              <div class="amount-controls">
-                <lib-line-unit-chip
-                  (chosen)="chooseUnit($event)"
-                  [disabled]="unitPending()"
-                  [units]="line.units"
-                  [value]="unit()"
-                  data-flush-quietly
-                />
-                <lib-quantity-stepper
-                  (input)="onAmountTyping(amountStepper)"
-                  (stepped)="stepAmount($event)"
-                  [disabled]="unitPending()"
-                  [name]="line.content"
-                  [step]="productStep()"
-                  [unit]="unit()"
-                  [value]="amount()"
-                  #amountStepper
-                  variant="sheet"
-                />
-              </div>
+              <lib-quantity-stepper
+                (input)="onAmountTyping(amountStepper)"
+                (stepped)="stepAmount($event)"
+                [disabled]="unitPending()"
+                [name]="line.content"
+                [step]="productStep()"
+                [unit]="unit()"
+                [value]="amount()"
+                #amountStepper
+                variant="sheet"
+              />
             } @else {
               <!--
                 The number as text, where the stepper would be, so the sheet does not
@@ -210,6 +214,19 @@
               <p class="shown">{{ wordsOf(amount()) }}</p>
             }
           </div>
+
+          <!-- What one piece weighs, while the price rests on it (velista 0227). -->
+          @if (pieceField(); as field) {
+            <lib-piece-field
+              (stepped)="stepEstimate($event)"
+              (typing)="onEstimateTyping($event)"
+              [caps]="true"
+              [disabled]="unitPending()"
+              [field]="field"
+              [name]="line.content"
+              class="piece"
+            />
+          }
         </div>
 
         <!--
