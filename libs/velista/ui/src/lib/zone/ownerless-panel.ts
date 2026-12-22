@@ -5,6 +5,8 @@ import {
   output,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
+import type { FailureCopy } from '@portfolio/velista/models';
+import { FailureMessage } from '../failure/failure-message';
 import { SpinnerIcon, WarningIcon } from '../icons/icons';
 
 /**
@@ -30,7 +32,7 @@ import { SpinnerIcon, WarningIcon } from '../icons/icons';
  */
 @Component({
   selector: 'lib-ownerless-panel',
-  imports: [RokuTranslatorPipe, SpinnerIcon, WarningIcon],
+  imports: [FailureMessage, RokuTranslatorPipe, SpinnerIcon, WarningIcon],
   template: `
     <section class="panel">
       <lib-warning-icon class="glyph" />
@@ -38,8 +40,10 @@ import { SpinnerIcon, WarningIcon } from '../icons/icons';
       <h2 class="title">{{ 'zone.ownerless.title' | rokuT }}</h2>
       <p class="body">{{ 'zone.ownerless.body' | rokuT }}</p>
 
-      @if (errorKey(); as key) {
-        <p aria-live="polite" class="error" role="status">{{ key | rokuT }}</p>
+      @if (failure(); as copy) {
+        <p aria-live="polite" class="error" role="status">
+          <lib-failure-message [copy]="copy" />
+        </p>
       }
 
       @if (canClaim()) {
@@ -75,7 +79,7 @@ export class OwnerlessPanel {
    * plus operation table) and this renders whichever it named. Null renders nothing,
    * which is not the same as an empty string in an `aria-live` region.
    */
-  readonly errorKey = input<string | null>(null);
+  readonly failure = input<FailureCopy | null>(null);
 
   readonly claim = output<void>();
 }

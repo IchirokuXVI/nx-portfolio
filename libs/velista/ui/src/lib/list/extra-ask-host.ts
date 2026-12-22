@@ -14,7 +14,10 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   EXTRA_ASK_FLASH_MS,
+  failureText,
+  withRetryWords,
   type AbsorbedExtra,
+  type FailureCopy,
   type LineUnit,
 } from '@portfolio/velista/models';
 import { BrowserFacade } from '@portfolio/velista/platform';
@@ -42,8 +45,25 @@ export const EXTRA_ASK_SCROLL_WAIT_MS = 700;
 /** How long the polite region stays empty before a sentence that repeats. */
 const REPEAT_SAY_GAP_MS = 150;
 
-/** What the host's call of "Count the extra" came to (velista `0208`, target state 4). */
-export type ExtraCountOutcome = 'done' | 'stale' | 'failed';
+/**
+ * What the host's call of "Count the extra" came to (velista `0208`, target state 4):
+ * counted, refused because the amount moved, or failed with the words of the host's
+ * own mapper (plan 0228).
+ */
+export type ExtraCountOutcome = 'done' | 'stale' | FailureCopy;
+
+const STALE: FailureCopy = {
+  key: 'list.extra.stale',
+  text: null,
+  kind: 'refused',
+};
+
+/** A count nothing is known about beyond that it did not land. */
+const COUNT_FAILED: FailureCopy = {
+  key: 'list.extra.countFailed',
+  text: null,
+  kind: 'retry',
+};
 
 /**
  * One question about the extra already bought, as the page or sheet that shows the
@@ -128,7 +148,7 @@ export interface ExtraAskOpen {
 /** A count that wrote nothing, said in the question's place. */
 export interface ExtraNoticeOpen {
   readonly lineId: string;
-  readonly key: 'list.extra.stale' | 'list.extra.countFailed';
+  readonly copy: FailureCopy;
   readonly origin: HTMLElement;
   readonly anchor: HTMLElement;
   readonly keepInSight: HTMLElement;
@@ -256,7 +276,10 @@ export class ExtraAskHost {
       return null;
     }
     this._translator.loaded();
-    return this._translator.t(notice.key, undefined, this._locale());
+    const locale = this._locale();
+    return failureText(notice.copy, (key, args) =>
+      this._translator.t(key, undefined, locale, args)
+    );
   });
 
   /** An answer that came while the control's reel was up, asked once it is down. */
@@ -377,7 +400,8 @@ export class ExtraAskHost {
   /**
    * "Count the extra" or "That's enough", the one answer that writes: the host's
    * `count`, which shows Z at once. A refusal says `list.extra.stale` in the
-   * question's place, any other failure `list.extra.countFailed`.
+   * question's place, a failure that can pass `list.extra.countFailed`, and any other
+   * the words that say why.
    */
   answerCount(): void {
     const asked = this._asked();
@@ -391,11 +415,13 @@ export class ExtraAskHost {
           this._noticeOn(
             asked.request,
             asked.side,
-            outcome === 'stale' ? 'list.extra.stale' : 'list.extra.countFailed'
+            outcome === 'stale'
+              ? STALE
+              : withRetryWords(outcome, 'list.extra.countFailed')
           );
         }
       },
-      () => this._noticeOn(asked.request, asked.side, 'list.extra.countFailed')
+      () => this._noticeOn(asked.request, asked.side, COUNT_FAILED)
     );
   }
 
@@ -744,12 +770,16 @@ export class ExtraAskHost {
   private _noticeOn(
     request: ExtraAskRequest,
     side: AnchoredPopoverSide,
-    key: ExtraNoticeOpen['key']
+    copy: FailureCopy
   ): void {
     if (this._destroyed) {
       return;
     }
-    this._say(this._translator.t(key));
+    this._say(
+      failureText(copy, (key, args) =>
+        this._translator.t(key, undefined, undefined, args)
+      )
+    );
     afterNextRender(
       () => {
         if (this._destroyed || this._asked() !== null) {
@@ -762,7 +792,7 @@ export class ExtraAskHost {
         const keep = request.keepInSight() ?? control;
         this._notice.set({
           lineId: request.lineId,
-          key,
+          copy,
           anchor: control,
           origin: request.holdAgainst?.() ?? control,
           keepInSight: keep,

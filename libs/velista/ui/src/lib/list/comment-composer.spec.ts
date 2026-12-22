@@ -271,7 +271,11 @@ describe('CommentComposer', () => {
       expect(recorded).toHaveLength(1);
 
       // What the container does on failure: say what went wrong, and clear nothing.
-      fixture.componentInstance.reportError('list.error.failed');
+      fixture.componentInstance.reportError({
+        key: 'list.error.failed',
+        text: null,
+        kind: 'retry',
+      });
       fixture.detectChanges();
 
       const retry = host(fixture).querySelector<HTMLButtonElement>('.retry');
@@ -291,7 +295,11 @@ describe('CommentComposer', () => {
     it('offers no retry when there is no recording to retry with', async () => {
       const fixture = await render();
 
-      fixture.componentInstance.reportError('list.error.failed');
+      fixture.componentInstance.reportError({
+        key: 'list.error.failed',
+        text: null,
+        kind: 'retry',
+      });
       fixture.detectChanges();
 
       expect(host(fixture).querySelector('.retry')).toBeNull();
@@ -303,7 +311,11 @@ describe('CommentComposer', () => {
       await press(fixture);
       await press(fixture);
       fixture.componentInstance.clear();
-      fixture.componentInstance.reportError('list.error.failed');
+      fixture.componentInstance.reportError({
+        key: 'list.error.failed',
+        text: null,
+        kind: 'retry',
+      });
       fixture.detectChanges();
 
       expect(host(fixture).querySelector('.retry')).toBeNull();
@@ -579,7 +591,11 @@ describe('CommentComposer', () => {
       await press(fixture);
       await press(fixture);
       expect(recorded).toHaveLength(1);
-      fixture.componentInstance.reportError('list.error.failed');
+      fixture.componentInstance.reportError({
+        key: 'list.error.failed',
+        text: null,
+        kind: 'retry',
+      });
       fixture.componentRef.setInput('blockedHint', 'Choose a list first');
       fixture.detectChanges();
 

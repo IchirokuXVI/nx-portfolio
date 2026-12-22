@@ -489,11 +489,12 @@
 
 <!--
   Inline, under the row it is about, and never a toast: a toast about a row is read
-  after the row has scrolled away (`0012`, section 3.3). Tapping it retries.
+  after the row has scrolled away (`0012`, section 3.3). It says why, and a tap
+  opens the line (plan 0228).
 -->
-@if (line().write === 'failed') {
+@if (line().failure; as copy) {
   <button (click)="retry.emit(line().id)" class="notice failed" type="button">
-    {{ 'list.line.failed' | rokuT }}
+    <lib-failure-message [copy]="copy" />
   </button>
 }
 

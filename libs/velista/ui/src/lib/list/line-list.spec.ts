@@ -16,6 +16,7 @@ function vm(id: string): LineRowVm {
     claimedBy: null,
     captionKey: null,
     write: 'none',
+    failure: null,
     overwrittenBy: null,
     interactive: true,
     adjustable: true,

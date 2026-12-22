@@ -62,7 +62,7 @@ export function pickRowOf(
     postalCode: shop.postalCode,
     excluded: false,
     excludedChain: false,
-    failed: false,
+    failure: null,
     logo: { logoUrl: shop.logoUrl, name: shop.chain, store: false },
     sections: sectionChipsOf(shop.sections, locale),
   };

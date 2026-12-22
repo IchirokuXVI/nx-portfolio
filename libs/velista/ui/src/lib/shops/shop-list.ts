@@ -5,6 +5,8 @@ import {
   output,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
+import type { FailureCopy } from '@portfolio/velista/models';
+import { FailureMessage } from '../failure/failure-message';
 import { InfoIcon } from '../icons/icons';
 import { ChainLogo, type ChainLogoView } from './chain-logo';
 import { OutsideAreas } from './outside-areas';
@@ -23,7 +25,8 @@ export interface ShopRow {
   readonly excluded: boolean;
   /** The brand is refused, which makes this row inert (backend plan 0064, section 2.1). */
   readonly excludedChain: boolean;
-  readonly failed: boolean;
+  /** The words of a toggle that did not save, or null (plan 0228). */
+  readonly failure: FailureCopy | null;
   /**
    * The shop is outside the basket owner's areas (velista `0102`), which draws
    * "Outside your areas" under it. Absent everywhere but the shop picker, and false
@@ -148,6 +151,7 @@ export interface ShopGroup {
   selector: 'lib-shop-list',
   imports: [
     ChainLogo,
+    FailureMessage,
     InfoIcon,
     OutsideAreas,
     RokuTranslatorPipe,

@@ -133,8 +133,10 @@
             }
           </label>
 
-          @if (shop.failed) {
-            <p class="error" role="alert">{{ 'shops.error.save' | rokuT }}</p>
+          @if (shop.failure; as copy) {
+            <p class="error" role="alert">
+              <lib-failure-message [copy]="copy" />
+            </p>
           }
         }
       }
