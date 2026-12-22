@@ -1,0 +1,471 @@
+{
+  "title": "Velista: what one piece weighs",
+  "lede": "Velista plan <code>0227</code>, sections 3 and 4, with backend <code>0299</code>. A line counts 3 pieces of a ham sold by the kilo. Nothing says what one piece weighs, so the line has no price until a person types it. Every frame is a screenshot of the app on a local slot on 2026-12-22 with test data. The ham costs 9,80 € the kilo in that catalog and was set to 9,95 € to match the figures of the plan. Each design is a stylesheet and a few cloned elements on the live page. The unit choice, the card captions and the totals with 125 g are drawn by the app itself, with the rule of the plan patched into it in the browser.",
+  "artboards": [
+    {
+      "file": "TodayList.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Today: zone list"
+    },
+    {
+      "file": "TodayListCompact.dc.html",
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Today: zone list, compact"
+    },
+    {
+      "file": "TodayPage.dc.html",
+      "x": 940,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Today: the line page"
+    },
+    {
+      "file": "TodaySheet.dc.html",
+      "x": 1410,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Today: the line sheet"
+    },
+    {
+      "file": "TodayBasket.dc.html",
+      "x": 1880,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Today: shopping list"
+    },
+    {
+      "file": "TodayBasketCompact.dc.html",
+      "x": 2350,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Today: shopping list, compact"
+    },
+    {
+      "file": "TodaySettle.dc.html",
+      "x": 2820,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Today: the sheet of a shopping list row"
+    },
+    {
+      "file": "RowA.dc.html",
+      "x": 0,
+      "y": 1179,
+      "w": 390,
+      "h": 844,
+      "title": "Row A: words"
+    },
+    {
+      "file": "RowB.dc.html",
+      "x": 470,
+      "y": 1179,
+      "w": 390,
+      "h": 844,
+      "title": "Row B: the sum"
+    },
+    {
+      "file": "RowC.dc.html",
+      "x": 940,
+      "y": 1179,
+      "w": 390,
+      "h": 844,
+      "title": "Row C: a line under the row"
+    },
+    {
+      "file": "RowCompactA.dc.html",
+      "x": 1410,
+      "y": 1179,
+      "w": 390,
+      "h": 844,
+      "title": "Row A, compact"
+    },
+    {
+      "file": "RowCompactB.dc.html",
+      "x": 1880,
+      "y": 1179,
+      "w": 390,
+      "h": 844,
+      "title": "Row B, compact"
+    },
+    {
+      "file": "RowCompactC.dc.html",
+      "x": 2350,
+      "y": 1179,
+      "w": 390,
+      "h": 844,
+      "title": "Row C, compact"
+    },
+    {
+      "file": "BasketA.dc.html",
+      "x": 0,
+      "y": 2277,
+      "w": 390,
+      "h": 844,
+      "title": "Row A, shopping list"
+    },
+    {
+      "file": "BasketB.dc.html",
+      "x": 470,
+      "y": 2277,
+      "w": 390,
+      "h": 844,
+      "title": "Row B, shopping list"
+    },
+    {
+      "file": "BasketC.dc.html",
+      "x": 940,
+      "y": 2277,
+      "w": 390,
+      "h": 844,
+      "title": "Row C, shopping list"
+    },
+    {
+      "file": "BasketCompactA.dc.html",
+      "x": 1410,
+      "y": 2277,
+      "w": 390,
+      "h": 844,
+      "title": "Row A, shopping list compact"
+    },
+    {
+      "file": "Never.dc.html",
+      "x": 1880,
+      "y": 2277,
+      "w": 390,
+      "h": 844,
+      "title": "No weight can help: Leche by weight"
+    },
+    {
+      "file": "NeverCompact.dc.html",
+      "x": 2350,
+      "y": 2277,
+      "w": 390,
+      "h": 844,
+      "title": "No weight can help, compact"
+    },
+    {
+      "file": "SheetA.dc.html",
+      "x": 0,
+      "y": 3409,
+      "w": 390,
+      "h": 920,
+      "title": "Field A, empty"
+    },
+    {
+      "file": "SheetATyped.dc.html",
+      "x": 470,
+      "y": 3409,
+      "w": 390,
+      "h": 920,
+      "title": "Field A, 125 g"
+    },
+    {
+      "file": "SheetB.dc.html",
+      "x": 940,
+      "y": 3409,
+      "w": 390,
+      "h": 920,
+      "title": "Field B, empty"
+    },
+    {
+      "file": "SheetBTyped.dc.html",
+      "x": 1410,
+      "y": 3409,
+      "w": 390,
+      "h": 920,
+      "title": "Field B, 125 g"
+    },
+    {
+      "file": "SheetC.dc.html",
+      "x": 1880,
+      "y": 3409,
+      "w": 390,
+      "h": 920,
+      "title": "Field C, empty"
+    },
+    {
+      "file": "SheetCTyped.dc.html",
+      "x": 2350,
+      "y": 3409,
+      "w": 390,
+      "h": 920,
+      "title": "Field C, 125 g"
+    },
+    {
+      "file": "PageA.dc.html",
+      "x": 0,
+      "y": 4536,
+      "w": 390,
+      "h": 844,
+      "title": "Field A on the line page, empty"
+    },
+    {
+      "file": "PageATyped.dc.html",
+      "x": 470,
+      "y": 4536,
+      "w": 390,
+      "h": 844,
+      "title": "Field A on the line page, 125 g"
+    },
+    {
+      "file": "PageB.dc.html",
+      "x": 940,
+      "y": 4536,
+      "w": 390,
+      "h": 844,
+      "title": "Field B on the line page, empty"
+    },
+    {
+      "file": "PageBTyped.dc.html",
+      "x": 1410,
+      "y": 4536,
+      "w": 390,
+      "h": 844,
+      "title": "Field B on the line page, 125 g"
+    },
+    {
+      "file": "PageC.dc.html",
+      "x": 1880,
+      "y": 4536,
+      "w": 390,
+      "h": 844,
+      "title": "Field C on the line page, empty"
+    },
+    {
+      "file": "PageCTyped.dc.html",
+      "x": 2350,
+      "y": 4536,
+      "w": 390,
+      "h": 844,
+      "title": "Field C on the line page, 125 g"
+    },
+    {
+      "file": "SettleA.dc.html",
+      "x": 0,
+      "y": 5587,
+      "w": 390,
+      "h": 844,
+      "title": "Field A in the shopping list sheet, empty"
+    },
+    {
+      "file": "SettleATyped.dc.html",
+      "x": 470,
+      "y": 5587,
+      "w": 390,
+      "h": 844,
+      "title": "Field A in the shopping list sheet, 125 g"
+    },
+    {
+      "file": "SettleB.dc.html",
+      "x": 940,
+      "y": 5587,
+      "w": 390,
+      "h": 844,
+      "title": "Field B, empty"
+    },
+    {
+      "file": "SettleBTyped.dc.html",
+      "x": 1410,
+      "y": 5587,
+      "w": 390,
+      "h": 844,
+      "title": "Field B, 125 g"
+    },
+    {
+      "file": "SettleC.dc.html",
+      "x": 1880,
+      "y": 5587,
+      "w": 390,
+      "h": 844,
+      "title": "Field C, empty"
+    },
+    {
+      "file": "SettleCTyped.dc.html",
+      "x": 2350,
+      "y": 5587,
+      "w": 390,
+      "h": 844,
+      "title": "Field C, 125 g"
+    },
+    {
+      "file": "TypedList.dc.html",
+      "x": 0,
+      "y": 6665,
+      "w": 390,
+      "h": 844,
+      "title": "With 125 g: zone list"
+    },
+    {
+      "file": "TypedListCompact.dc.html",
+      "x": 470,
+      "y": 6665,
+      "w": 390,
+      "h": 844,
+      "title": "Compact, price of one piece (recommended)"
+    },
+    {
+      "file": "TypedListCompactTotal.dc.html",
+      "x": 940,
+      "y": 6665,
+      "w": 390,
+      "h": 844,
+      "title": "Compact, price of the line (the plan)"
+    },
+    {
+      "file": "TypedBasket.dc.html",
+      "x": 1410,
+      "y": 6665,
+      "w": 390,
+      "h": 844,
+      "title": "Shopping list, price of one piece (recommended)"
+    },
+    {
+      "file": "TypedBasketTotal.dc.html",
+      "x": 1880,
+      "y": 6665,
+      "w": 390,
+      "h": 844,
+      "title": "Shopping list, price of the line (the plan)"
+    },
+    {
+      "file": "TypedBasketCompact.dc.html",
+      "x": 2350,
+      "y": 6665,
+      "w": 390,
+      "h": 844,
+      "title": "Shopping list compact, price of one piece"
+    },
+    {
+      "file": "ChipPage.dc.html",
+      "x": 0,
+      "y": 7743,
+      "w": 390,
+      "h": 844,
+      "title": "The unit choice on a line with one product"
+    },
+    {
+      "file": "ChipSheet.dc.html",
+      "x": 470,
+      "y": 7743,
+      "w": 390,
+      "h": 844,
+      "title": "The unit choice on its sheet"
+    },
+    {
+      "file": "ChipWeight.dc.html",
+      "x": 940,
+      "y": 7743,
+      "w": 390,
+      "h": 844,
+      "title": "The same ham moved to weight: 1 kg"
+    },
+    {
+      "file": "Eggs.dc.html",
+      "x": 1410,
+      "y": 7743,
+      "w": 390,
+      "h": 920,
+      "title": "The other way round: 1 kg of a box of eggs"
+    },
+    {
+      "file": "EggsTyped.dc.html",
+      "x": 1880,
+      "y": 7743,
+      "w": 390,
+      "h": 920,
+      "title": "The box weighs 750 g"
+    },
+    {
+      "file": "EnglishRow.dc.html",
+      "x": 2350,
+      "y": 7743,
+      "w": 390,
+      "h": 844,
+      "title": "Row A in English"
+    },
+    {
+      "file": "EnglishSheet.dc.html",
+      "x": 2820,
+      "y": 7743,
+      "w": 390,
+      "h": 920,
+      "title": "Field A in English"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "questions",
+      "x": 1410,
+      "y": -430,
+      "w": 860,
+      "text": "FIVE QUESTIONS FOR YOU (plan 0227, section 5)\n1. A line with no product, only text: does it get the unit choice too? The plan says no.\n2. A person who may not change the amount of an approved line cannot set the weight either, and setting it asks for approval again. Is that right for a number that only changes a price?\n3. When the same product goes on a new line later, should the weight come back? Today nothing remembers it.\n4. May a person correct a weight that the catalog already states, such as ~700 g? The plan says no.\n5. A shopping list row that joins several lists has no price while one of its lines has no weight. Should the weight of one line serve the others?\nAND TWO LETTERS: one for the row (1) and one for the field (2). And one choice in 3: the price of one piece or of the line."
+    },
+    {
+      "id": "n0",
+      "x": 0,
+      "y": -117,
+      "w": 1330,
+      "text": "TODAY. The line \"Jamón cocido\" asks for 3 pieces and its product costs 9,95 € the kilo. The kilo price stands beside a count of pieces, and the total leaves the row out without saying so. The sheet of a shopping list row is wrong today: it says \"9,95 € la unidad\" for a product sold by the kilo."
+    },
+    {
+      "id": "n1",
+      "x": 0,
+      "y": 934,
+      "w": 1330,
+      "text": "1. HOW A ROW SAYS IT HAS NO PRICE. Pick a letter.\nA (recommended). \"Sin precio\", and under it \"Añadir peso\" in the words and the place of \"Elige un producto\". The row keeps its height. It costs the kilo price, which is then only on the line page and in the shopping list sheet.\nB. The sum with its missing number: 3 × ? g. The fewest words and it keeps 9,95 € / kg on the normal row. It costs clarity: a person has to work out what the question mark asks, and the plan says no price at all is drawn here.\nC, the loud one. \"Sin precio\" and a full question on its own line. The clearest. It costs 32 to 44 px of height on each such row.\nThe words of the plan, \"Añade el peso de una unidad\", do not fit beside the stepper: that column is 110 px wide."
+    },
+    {
+      "id": "n2",
+      "x": 0,
+      "y": 2113,
+      "w": 1330,
+      "text": "THE SAME LETTERS ON THE SHOPPING LIST. In A the row only says \"Sin precio\" and the pencil opens the sheet with the field, as the plan asks. The chain stays after a dot, because \"Sin precio en El Jamón\" would say that the shop has no price.\nNO WEIGHT CAN HELP. \"Leche\" counts 1 kg and its product is sized in millilitres, so it says \"Sin precio\" and offers nothing. On the same list \"Huevos\" counts 1 kg of a box of 12, which a weight does help. These two rows are drawn with letter A."
+    },
+    {
+      "id": "n3",
+      "x": 0,
+      "y": 3211,
+      "w": 1330,
+      "text": "2. THE FIELD, ON THE LINE SHEET. Pick a letter.\nA (recommended). A second row like \"Por comprar\", with the same stepper and typed amount. Under its label stands what the weight gives: \"Sin precio\", then ≈ 3,73 €. It adds 64 px. It needs nothing new: 0 g means no estimate, and the minus goes back to it.\nB. The sum on one line, right under the amount: 3 × 125 g ≈ 3,73 €. It adds 45 px. The quietest, and it shows how the price is made. It costs a new kind of small field with no steps and no visible label.\nC, the loud one. A full field like \"Nombre\", with the whole question over it and the reason under it. It costs about 125 px, and it looks as important as the name."
+    },
+    {
+      "id": "n4",
+      "x": 0,
+      "y": 4419,
+      "w": 1330,
+      "text": "THE SAME LETTERS ON THE LINE PAGE. The card keeps 9,95 € / kg, because that is the price of the product. Under it the cost of the line reads \"sin precio para esta línea\", and with 125 g it reads \"3 × ~125 g · ≈ 3,73 €\". Today a line with one product draws no such caption."
+    },
+    {
+      "id": "n5",
+      "x": 0,
+      "y": 5470,
+      "w": 1330,
+      "text": "THE SAME LETTERS IN THE SHEET OF A SHOPPING LIST ROW. The field stands under its list, because each line has its own estimate. A row for three lists can thus draw it three times. The line under the title now says 9,95 € / kg."
+    },
+    {
+      "id": "n6",
+      "x": 0,
+      "y": 6521,
+      "w": 1330,
+      "text": "3. ONCE THE WEIGHT IS TYPED. The normal zone list row draws the cost of the line for every product, so here it reads ~125 g, 9,95 € / kg and ≈3,73 €.\nThe compact row and both shopping list rows draw the price of ONE for every other product: 6 cartons of milk read 0,99 €. The plan puts ≈ 3,73 € there, which would then read as the price of one piece. The recommendation is ≈ 1,24 € / u, the same kind of number as the rows around it. The total at the top counts the full 3,73 € in both."
+    },
+    {
+      "id": "n7",
+      "x": 0,
+      "y": 7599,
+      "w": 1330,
+      "text": "THE UNIT CHOICE is the control that lines with several products have today. It now stands on every line with a product, with its three units. On the line page it takes the width of the place, so \"En Compra semanal, en Casa\" wraps, and the stepper stands centred under it, as it does today with several products. Moved to weight, the ham starts at 1 kg and its price needs no estimate.\nTHE OTHER WAY ROUND. A line in weight whose product is a box of 12. \"Cada una pesa\" would read as one egg, so the label says \"Cada paquete pesa\" for a pack. 1 kg at 750 g the box is 2 boxes, so ≈ 6,10 €."
+    }
+  ]
+}
