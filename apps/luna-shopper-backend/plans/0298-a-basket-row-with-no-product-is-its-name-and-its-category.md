@@ -1,3 +1,5 @@
+> **PR:** [#1242](https://github.com/IchirokuXVI/nx-portfolio/pull/1242)
+
 # 0298: a basket row with no product is its name and its category
 
 > Asked for by the owner on 2026-12-20: "On the basket list, two lines with same name and
@@ -258,3 +260,19 @@ him on 2026-12-20 and 2026-12-21.
    Should the app ask which of the two you mean first?
 2. Target 16: with two lines of one name and no product on one list, "A new line" is not
    offered from the question. Should a third line of that name be possible from there?
+
+## What the build decided
+
+- **An add that states a category goes by that category alone** (target 14). It ignores the product lines of the name and never asks. Where a line stores another category, the add now creates a second line. The test of `0297` that said such an add leaves the met line alone was changed for both cases: a line with no category takes the stated one, and a line with another category is no longer met.
+- **Setting the category on a met line is an edit of that line and not a new outcome.** The answer stays `ALREADY_ON_LIST` (or `RAISED`), the version rises, an approval is kept, `line.updated` goes out and no change row is written.
+- **`newLineOffered: boolean` in the details of `line_add_needs_choice` says if a new line is on offer** (target 16). It is false when two or more lines of the name hold no product, and false for an add with a product or a group. It is true with one line with no product, as before, and that answer still meets that line.
+- **An `intoLineId` answer must name one of the lines the add itself matches.** An answer that also states a category is thus checked against the lines of that category.
+- **`addMany` ignores the category of an item that meets a line**, as `0297` says (target 19).
+- **A deleted line of a finished trip gives no category away.** It is drawn by what it stores. A line deleted after the trip ended can thus join two rows of that trip that were separate.
+- **`categories` is also on the two rows alone routes**, because a client that reads only the rows needs the names too. The gateway asks the catalog only when a row has a category.
+- **`categories[].name` is one string in the language of the request**, in another language when that one is missing. The category tree route answers every language, so the two shapes differ.
+- **A list that holds both a line of the row's category and one with none takes the first** (target 11). A line that another row of the basket draws is left out of the lists of a row, and a buy that names it answers 409 `conflict`.
+- **A buy on a line with no category does not set one on it.** Targets 11 and 12 ask only for a new line to store it.
+- **A buy for another list of a row with no product reads the covered lines one more time**, to know what the row counts as.
+- **A removed row carries the category it counted as.** The patch of `basket.linesChanged` carries none: an edit of a category already makes the covering baskets read again.
+- **Two specs of other plans changed**: `settlement-applied.migration.integration.spec.ts` adds the column of `0297` to its probe database, because it runs today's read over an older schema, and `basket-patch.integration.spec.ts` lists the field a patch leaves out.
