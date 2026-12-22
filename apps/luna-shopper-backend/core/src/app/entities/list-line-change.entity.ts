@@ -34,10 +34,10 @@ import { ShoppingList } from './shopping-list.entity';
  *
  * A write that moves several things is one row, and {@link kind} names the most
  * significant of them in the order `MERGED`, `DELETED`, `RENAMED`,
- * `QUANTITY_CHANGED`, `APPROVAL_CHANGED`. The three column pairs carry
- * everything that moved and a pair is null when that thing did not, so an edit
- * that renames a line, sets its quantity and sends it back to `PENDING` is one
- * `RENAMED` row with all six filled.
+ * `QUANTITY_CHANGED`, `APPROVAL_CHANGED`, `CATEGORY_CHANGED`. The column pairs
+ * carry everything that moved and a pair is null when that thing did not, so an
+ * edit that renames a line, sets its quantity and sends it back to `PENDING` is
+ * one `RENAMED` row with those three pairs filled.
  *
  * ## Why it is not `core_audit` (plan 0077)
  *
@@ -50,8 +50,8 @@ import { ShoppingList } from './shopping-list.entity';
  * ## A row that set an amount is kept (plan 0294)
  *
  * The sweep deletes a row past the retention only when its
- * {@link quantityAfter} is null: a `DELETED`, an `APPROVAL_CHANGED` and a
- * `RENAMED` that moved no amount. Every row that set or moved an amount stays
+ * {@link quantityAfter} is null: a `DELETED`, an `APPROVAL_CHANGED`, a
+ * `CATEGORY_CHANGED` and a `RENAMED` that moved no amount. Every row that set or moved an amount stays
  * for as long as its list does, because it is the one record of who asked for
  * an amount, and when. The basket reads still show nothing past the retention.
  *
@@ -168,6 +168,20 @@ export class ListLineChange {
 
   @Column({ type: 'varchar', nullable: true })
   approvalAfter!: LineApprovalStatus | null;
+
+  /**
+   * The category the line stored before and after (backend plan 0297, D3), as
+   * opaque catalog ids with no foreign key.
+   *
+   * Null is also "no category", so one side alone can be null on a move: a
+   * category set for the first time has no before, and a cleared one no after.
+   * Both are null when the write moved no category.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  categoryIdBefore!: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  categoryIdAfter!: string | null;
 
   /** The surviving line, set exactly when {@link kind} is `MERGED`. */
   @Column({ type: 'uuid', nullable: true })

@@ -79,6 +79,8 @@ function change(
     quantityAfter: null,
     approvalBefore: null,
     approvalAfter: null,
+    categoryIdBefore: null,
+    categoryIdAfter: null,
     mergedIntoLineId: null,
     unseen: true,
     ...over,
@@ -161,6 +163,23 @@ describe('a line that is still in the basket', () => {
     );
 
     expect(byKey.get(textKey(milk))).toBe(BasketRowMark.ADDED);
+  });
+
+  it('is CHANGED when the category moved (backend plan 0297)', () => {
+    const milk = line();
+
+    const { byKey } = fold(
+      [
+        change({
+          lineId: milk.id,
+          kind: LineChangeKind.CATEGORY_CHANGED,
+          categoryIdAfter: 'c-1',
+        }),
+      ],
+      [milk]
+    );
+
+    expect(byKey.get(textKey(milk))).toBe(BasketRowMark.CHANGED);
   });
 
   it('is ADDED when a rejection was lifted', () => {

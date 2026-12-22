@@ -336,6 +336,8 @@ describeIntegration(
         quantityAfter?: number | null;
         approvalBefore?: LineApprovalStatus | null;
         approvalAfter?: LineApprovalStatus | null;
+        categoryIdBefore?: string | null;
+        categoryIdAfter?: string | null;
         mergedIntoLineId?: string | null;
         actorUserId?: string | null;
         actorParticipantId?: string | null;
@@ -347,10 +349,11 @@ describeIntegration(
          "createdAt", "zoneId", "listId", "lineId", "kind",
          "contentBefore", "contentAfter", "quantityBefore", "quantityAfter",
          "approvalBefore", "approvalAfter", "mergedIntoLineId",
-         "actorUserId", "actorParticipantId", "basketId"
+         "actorUserId", "actorParticipantId", "basketId",
+         "categoryIdBefore", "categoryIdAfter"
        ) VALUES (
          now() - ($1::text)::interval, $2, $3, $4, $5,
-         $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+         $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
        ) RETURNING "id"`,
         [
           over.ago ?? '0 seconds',
@@ -368,6 +371,8 @@ describeIntegration(
           over.actorUserId ?? null,
           over.actorParticipantId ?? null,
           over.basketId ?? null,
+          over.categoryIdBefore ?? null,
+          over.categoryIdAfter ?? null,
         ]
       )) as { id: string }[];
       return row.id;
@@ -784,6 +789,33 @@ describeIntegration(
         // The other one names neither the list nor the person.
         const withheld = page.items.find((item) => item.listId === undefined);
         expect(withheld?.actor).toBeNull();
+      });
+
+      it('serves both sides of a category change, and marks the row as changed (backend plan 0297)', async () => {
+        const listId = await list('Categories move');
+        const milk = await line(listId, 'Milk');
+        const { basket: held, participantId } = await basket([listId]);
+        const dairy = randomUUID();
+        await change(listId, milk.id, {
+          kind: LineChangeKind.CATEGORY_CHANGED,
+          categoryIdAfter: dairy,
+          actorUserId: ids.other,
+        });
+
+        const page = await changes.list({ basketId: held.id, participantId });
+
+        expect(page.items).toEqual([
+          expect.objectContaining({
+            kind: LineChangeKind.CATEGORY_CHANGED,
+            rowKey: milk.id,
+            categoryIdBefore: null,
+            categoryIdAfter: dairy,
+            actor: { userId: ids.other },
+            unseen: true,
+          }),
+        ]);
+        const [row] = (await view(held, participantId)).rows;
+        expect(row.mark).toBe(BasketRowMark.CHANGED);
       });
 
       it('names a participant of this basket to a guest', async () => {

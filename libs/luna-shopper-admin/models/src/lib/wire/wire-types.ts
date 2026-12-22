@@ -2398,6 +2398,8 @@ export type BasketBasketChangeView = {
   quantityAfter: number | null;
   approvalBefore: EnumsLineApprovalStatus | null;
   approvalAfter: EnumsLineApprovalStatus | null;
+  categoryIdBefore: string | null;
+  categoryIdAfter: string | null;
   listId?: string;
   actor: BasketBasketChangeActorView | null;
   origin: BasketBasketChangeOrigin | null;
@@ -4321,7 +4323,8 @@ export type EnumsLineChangeKind =
   | 'DELETED'
   | 'APPROVAL_CHANGED'
   | 'BOUGHT'
-  | 'BUY_REVERTED';
+  | 'BUY_REVERTED'
+  | 'CATEGORY_CHANGED';
 
 /**
  * `enums.LineSuggestionReason` in the gateway's OpenAPI document.

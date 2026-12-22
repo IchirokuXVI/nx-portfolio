@@ -126,6 +126,8 @@ const changeView = object(
     approvalAfter: {
       anyOf: [ref(ENUM_IDS.lineApprovalStatus), { type: 'null' }],
     },
+    categoryIdBefore: nullableString(),
+    categoryIdAfter: nullableString(),
     // Absent for a reader who was not served this list, never null.
     listId: nonEmptyString(),
     actor: {
@@ -147,6 +149,8 @@ const changeView = object(
     'quantityAfter',
     'approvalBefore',
     'approvalAfter',
+    'categoryIdBefore',
+    'categoryIdAfter',
     'actor',
     'origin',
   ]
