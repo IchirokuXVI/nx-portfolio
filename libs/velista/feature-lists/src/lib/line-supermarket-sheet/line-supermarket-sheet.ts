@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   signal,
@@ -88,6 +89,9 @@ export class LineSupermarketSheet {
   private readonly _translator = inject(RokuTranslatorService);
   private readonly _urls = lineUrls();
   private readonly _shell = viewChild.required(SheetShell);
+
+  /** The sheet is on its way out or gone, so a save that lands later closes nothing. */
+  private _leaving = false;
 
   /** The row being written, so it can say so and the others can wait. */
   readonly saving = signal<string | null | undefined>(undefined);
@@ -210,6 +214,11 @@ export class LineSupermarketSheet {
   }
 
   constructor() {
+    // The browser's own back button takes the sheet away without `dismiss`.
+    inject(DestroyRef).onDestroy(() => {
+      this._leaving = true;
+    });
+
     // The prices of the products the cards did not read yet, and the context.
     effect(() => {
       const counted = this._counted();
@@ -260,11 +269,16 @@ export class LineSupermarketSheet {
       return;
     }
 
-    await this.dismiss();
+    // The person may have left while it saved, and a second pop would take them off
+    // the page underneath as well.
+    if (!this._leaving) {
+      await this.dismiss();
+    }
   }
 
   /** Cancel, Escape, the scrim, and the back button all arrive here. */
   async dismiss(): Promise<void> {
+    this._leaving = true;
     await this._sheet.dismiss(this._urls.line());
   }
 }

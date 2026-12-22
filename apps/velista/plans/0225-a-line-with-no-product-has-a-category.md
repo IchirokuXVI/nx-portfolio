@@ -316,6 +316,9 @@ stand.
   a merged line the survivor's category or else the other line's, as backend `0297` does.
 - **The styles of the choice rows moved to `_choice-rows.scss`**, which both sheets use. The
   rules of the supermarket sheet did not change.
+- **A save that lands after the sheet is gone closes nothing.** The browser's back button takes
+  the category or supermarket sheet away while its save is out. The save still completes, and it
+  does not pop the page underneath as well.
 - **The category and supermarket sheets keep the focus.** A save disables every row, and "Try
   again" removes its own button, so the focus fell to the page and the sheet heard no Escape and
   no Tab. Both sheets put it on the panel first, with `SheetShell.focusPanel()`.
