@@ -165,12 +165,12 @@ export class LineCategorySheet {
     // Refused: a line with a product, or a reader who may not write the list. A save
     // that is out ends first, and closes the sheet by itself when it lands.
     effect(() => {
-      if (
-        this._allowed() === false &&
-        this.saving() === undefined &&
-        !this._leaving
-      ) {
-        untracked(() => void this.dismiss());
+      if (this._allowed() === false && this.saving() === undefined) {
+        untracked(() => {
+          if (!this._onItsWayOut()) {
+            void this.dismiss();
+          }
+        });
       }
     });
   }
@@ -198,7 +198,8 @@ export class LineCategorySheet {
     if (
       line === undefined ||
       this._allowed() !== true ||
-      this.saving() !== undefined
+      this.saving() !== undefined ||
+      this._onItsWayOut()
     ) {
       return;
     }
@@ -230,13 +231,17 @@ export class LineCategorySheet {
 
     // The person may have left while it saved, and a second pop would take them off
     // the page underneath as well.
-    if (!this._leaving) {
+    if (!this._onItsWayOut()) {
       await this.dismiss();
     }
   }
 
   /** The scrim, Escape and Cancel all arrive here, and so does a refusal. */
   async dismiss(): Promise<void> {
+    // Not `_onItsWayOut`: the shell emits this with its fall already played.
+    if (this._leaving) {
+      return;
+    }
     this._leaving = true;
     // The page this sheet covers, for a sheet opened from its own URL.
     await this._sheet.dismiss(
@@ -244,5 +249,13 @@ export class LineCategorySheet {
         ? this._urls.line()
         : this._urls.list()
     );
+  }
+
+  /**
+   * Whether the sheet is closing or gone. The browser's back button plays the shell's
+   * fall before the router destroys the sheet, so for that long only the shell knows.
+   */
+  private _onItsWayOut(): boolean {
+    return this._leaving || this._shell().closing();
   }
 }
