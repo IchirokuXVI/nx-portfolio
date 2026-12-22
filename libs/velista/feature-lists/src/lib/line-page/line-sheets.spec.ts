@@ -17,6 +17,7 @@ import {
   fakeLineStore,
   type FakeLineStore,
   fakeListStore,
+  type FakeListStore,
   GatewayError,
   provideFakeCategoryStore,
   provideFakeItemNames,
@@ -39,6 +40,7 @@ import {
 import { SheetShell } from '@portfolio/velista/ui';
 import { of } from 'rxjs';
 import { LineCategorySheet } from '../line-category-sheet/line-category-sheet';
+import { LineWriteQueue } from '../line-detail-sheet/line-write-queue';
 import { LineMenuSheet } from '../line-menu-sheet/line-menu-sheet';
 import { LineProductsInfoSheet } from '../line-products-info-sheet/line-products-info-sheet';
 import { LineSupermarketSheet } from '../line-supermarket-sheet/line-supermarket-sheet';
@@ -54,6 +56,7 @@ const ZONE_ID = '8f14e45f-ceea-4e2c-9e0b-9c1a6a3f2b71';
 const LIST_ID = '3c9a1d02-5f47-4b8e-9a1c-7d2e6b4f0a35';
 const LINE_ID = 'ln-1';
 const LINE_URL = `/velista/en/zones/${ZONE_ID}/lists/${LIST_ID}/lines/${LINE_ID}`;
+const LIST_URL = `/velista/en/zones/${ZONE_ID}/lists/${LIST_ID}`;
 const MERCADONA = 'chain-mercadona';
 const LIDL = 'chain-lidl';
 
@@ -159,6 +162,10 @@ async function render<T>(
     offers?: (itemId: string) => readonly CatalogScopeOffer[];
     /** A translator that echoes the values a sentence was given. */
     echoValues?: boolean;
+    /** What the route says of itself. Over the line page when not stated. */
+    data?: Record<string, unknown>;
+    /** The lists of the group, in place of the one with `permissions`. */
+    lists?: FakeListStore;
   } = {}
 ): Promise<Rendered<T>> {
   TestBed.resetTestingModule();
@@ -193,10 +200,11 @@ async function render<T>(
       provideFakeItemNames(options.itemNames),
       provideFakeCategoryStore(options.categories),
       provideFakeListStore(
-        fakeListStore({
-          lists: [list(options.permissions ?? ADMIN)],
-          state: 'loaded',
-        })
+        options.lists ??
+          fakeListStore({
+            lists: [list(options.permissions ?? ADMIN)],
+            state: 'loaded',
+          })
       ),
       // The line page provides it to the sheets in its outlet.
       LineProductPrices,
@@ -233,7 +241,11 @@ async function render<T>(
         provide: ActivatedRoute,
         useValue: {
           paramMap: of(map),
-          snapshot: { paramMap: map, parent: null, data: {} },
+          snapshot: {
+            paramMap: map,
+            parent: null,
+            data: options.data ?? { overLinePage: true },
+          },
           parent: null,
         },
       },
@@ -841,6 +853,100 @@ describe('LineCategorySheet (velista 0225)', () => {
     expect(buttonWith(fixture, 'entry.cancel')).not.toBeNull();
     expect(sheets.dismiss).toHaveBeenCalledWith(LINE_URL);
     expect(updates(lines)).toEqual([]);
+  });
+
+  it('closes onto the list when it covers the list page', async () => {
+    const { fixture, lines, sheets } = await render(LineCategorySheet, {
+      lines: [line(FREE)],
+      categories: fakeCategoryStore(TREE),
+      data: {},
+    });
+
+    radios(fixture)[1].click();
+    await drain(fixture);
+
+    expect(updates(lines)).toEqual([
+      { kind: 'update', lineId: LINE_ID, categoryId: 'dairy' },
+    ]);
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    expect(sheets.dismiss).toHaveBeenCalledWith(LIST_URL);
+  });
+
+  it('writes after what the line sheet under it still has out', async () => {
+    const { fixture, lines, sheets } = await open();
+    let answer: () => void = () => undefined;
+    void TestBed.inject(LineWriteQueue).run(
+      LINE_ID,
+      () => new Promise<void>((resolve) => (answer = resolve))
+    );
+
+    radios(fixture)[1].click();
+    await drain(fixture);
+    expect(updates(lines)).toEqual([]);
+    expect(sheets.dismiss).not.toHaveBeenCalled();
+
+    answer();
+    await drain(fixture);
+    expect(updates(lines)).toHaveLength(1);
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  describe('its own URL, opened with no row pressed', () => {
+    it.each([
+      ['the line page', { overLinePage: true }, () => LINE_URL],
+      ['the list page', {}, () => LIST_URL],
+    ])(
+      'refuses a line with a product, onto %s',
+      async (_page, data, fallback) => {
+        const { fixture, lines, sheets } = await render(LineCategorySheet, {
+          lines: [line({ itemIds: ['normal'], categoryId: 'dairy' })],
+          categories: fakeCategoryStore(TREE),
+          data,
+        });
+
+        expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+        expect(sheets.dismiss).toHaveBeenCalledWith(fallback());
+        expect(radios(fixture)).toHaveLength(0);
+        await fixture.componentInstance.pick('cleaning');
+        expect(updates(lines)).toEqual([]);
+      }
+    );
+
+    it('refuses a reader who may not write the list', async () => {
+      const { fixture, lines, sheets } = await render(LineCategorySheet, {
+        lines: [line(FREE)],
+        permissions: ['READ', 'DECIDE'],
+        categories: fakeCategoryStore(TREE),
+      });
+
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+      expect(sheets.dismiss).toHaveBeenCalledWith(LINE_URL);
+      expect(radios(fixture)).toHaveLength(0);
+      await fixture.componentInstance.pick('dairy');
+      expect(updates(lines)).toEqual([]);
+    });
+
+    it('says it is loading, and refuses nobody, while the permissions are not read', async () => {
+      const { fixture, sheets } = await render(LineCategorySheet, {
+        lines: [line(FREE)],
+        categories: fakeCategoryStore(TREE),
+        lists: fakeListStore({ lists: [], state: 'loading' }),
+      });
+
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+      expect(textOf(fixture)).toContain('list.category.loading');
+      expect(radios(fixture)).toHaveLength(0);
+    });
+
+    it('refuses when the list is not one the reader holds', async () => {
+      const { sheets } = await render(LineCategorySheet, {
+        lines: [line(FREE)],
+        categories: fakeCategoryStore(TREE),
+        lists: fakeListStore({ lists: [], state: 'loaded' }),
+      });
+
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('says it is loading until the tree lands', async () => {

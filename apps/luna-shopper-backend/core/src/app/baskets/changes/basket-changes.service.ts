@@ -348,6 +348,8 @@ export function toChangeView(
     quantityAfter: row.quantityAfter,
     approvalBefore: row.approvalBefore,
     approvalAfter: row.approvalAfter,
+    categoryIdBefore: row.categoryIdBefore,
+    categoryIdAfter: row.categoryIdAfter,
     actor: actorViewOf(row, context),
     origin: originOf(row, context),
   };

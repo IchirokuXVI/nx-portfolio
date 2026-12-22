@@ -116,7 +116,7 @@ const BUY_KINDS = `('BOUGHT', 'BUY_REVERTED')`;
  *   apply: a buy through one basket of an account is a change in the other
  *   basket of the same account, and a buy on the list page is a change in the
  *   basket of the person who made it.
- * - **The six older kinds** keep {@link NOT_THIS_VIEWERS}.
+ * - **Every other kind** keeps {@link NOT_THIS_VIEWERS}.
  */
 const SHOWN_TO_VIEWER = `
     (CASE
@@ -157,6 +157,8 @@ const CHANGE_COLUMNS = `
     ch."quantityAfter" AS "quantityAfter",
     ch."approvalBefore" AS "approvalBefore",
     ch."approvalAfter" AS "approvalAfter",
+    ch."categoryIdBefore" AS "categoryIdBefore",
+    ch."categoryIdAfter" AS "categoryIdAfter",
     ch."mergedIntoLineId" AS "mergedIntoLineId"`;
 
 /**
@@ -444,6 +446,8 @@ export interface ChangeRow {
   quantityAfter: number | null;
   approvalBefore: LineApprovalStatus | null;
   approvalAfter: LineApprovalStatus | null;
+  categoryIdBefore: string | null;
+  categoryIdAfter: string | null;
   mergedIntoLineId: string | null;
   /** Newer than what this viewer acknowledged. */
   unseen: boolean;

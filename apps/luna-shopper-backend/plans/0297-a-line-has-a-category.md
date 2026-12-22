@@ -90,7 +90,7 @@ route accept it, every read of a line answers it, and nothing else changes.
 8. **An edit that changes only the category does not reopen approval.** A request whose only
    stated field is `categoryId` leaves `approvalStatus` as it is, for an approved line and for
    a rejected one. A request that changes the category with another field follows today's rule
-   for that other field.
+   for that other field. It still writes a row of the line history (target 13).
 9. **An edit that states `categoryId` is not a quantity only edit.** `movesQuantityAlone`
    answers false for it, so the event carries the whole line and a basket that shows the line
    reads again.
@@ -99,6 +99,13 @@ route accept it, every read of a line answers it, and nothing else changes.
 11. **`addMany` stores the category of each item it creates.** An item that meets an existing
     line changes no category.
 12. **The OpenAPI document and the admin wire types are regenerated and committed.**
+13. **An edit that moves the category writes a row of the line history** (the owner changed this
+    on 2026-12-22; the plan had it out of scope). The row is one of `list_line_changes`, beside
+    the renames and the quantities. It names who made the edit, `categoryIdBefore` and
+    `categoryIdAfter`, each an id or null for none. An edit that moves nothing else is of the
+    kind `CATEGORY_CHANGED`. An edit that also moves the name, the amount or the approval is one
+    row of that kind, with the category pair filled too. A category that does not change writes
+    no row. `GET /v1/baskets/:id/changes` serves both fields.
 
 ### Scope
 
@@ -112,8 +119,6 @@ Out:
 - The basket: its rows, its merge key and its read. That is backend `0298`.
 - Which line an add meets. That is backend `0298`.
 - The assistant. It sends no category.
-- A change row in the line history. `LineSnapshot` holds content, quantity, unit and approval,
-  and a category edit writes no row there, as a supermarket edit writes none.
 - The back office.
 
 ### Constraints
@@ -199,15 +204,29 @@ All taken when this plan was written, on the owner's "take sensible defaults".
   is asked for and how much. The category says where the line is drawn. The cost: backend
   `0298` makes the category part of what a basket row is, so a writer can split a row of an
   approved line without an approval. The line itself still asks for the same thing.
+  **The owner changed this on 2026-12-22:** the edit still does not reopen approval, and it now
+  writes a row to the line history that names who changed the category, from what and to what
+  (target 13).
 - **D4. The category stays when a product is added** (target 6). The product then decides the
   heading, and the stored value comes back into use if the product is removed.
 - **D5. A stored category that the catalog deleted is answered as it is.** The clients treat an
   id they cannot name as no category (velista `0138` already does for a product's root).
+- **D6. A plan that takes a root category away moves the lines in the same release.** The owner
+  ruled this on 2026-12-22. A plan that removes, replaces or gives a new slug to a root category
+  of the catalog also rewrites `list_lines."categoryId"` in core, in the same release, from its
+  static table of old id to new id. The precedent for the table is the catalog migration
+  `1758500000000-DiaCategoryTree`, with `ROOT_REMAP` and `LEAF_REMAP`.
+  - A root with a successor is remapped by a core migration.
+  - A root with no successor has its lines set to no category, by a release task under k8s plan
+    `0011`, with its window, its `check.sh` and its dump.
+  - There is no root that catches the rest.
+  - Nothing is built for this now: no migration and no release task. Backend `0298` adds a spec
+    in catalog that fails when a root id leaves the tree and names this rule.
 
 ## 3. Questions for the owner
 
-1. D3: should a category edit by a plain writer on an approved line ask for approval again?
-   The plan says no.
+1. D3, answered on 2026-12-22: a category edit does not ask for approval again, and the line
+   history names it.
 2. Should the back office show or edit the category of a line? The plan leaves it out.
 
 ## What the build decided
@@ -224,4 +243,11 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 - **The operator's line edit does not take a category**, because the back office is out of scope.
 - **The four routes document the 503** in the OpenAPI document, through a new `lineCategory` option of `ApiProblemResponses`.
 - **`movesQuantityAlone` and `LineEdit` are exported** from `line.service.ts`, with the new `movesCategoryAlone`, so that a unit test can ask them directly.
+- **The history row is one more kind of `list_line_changes`** (2026-12-22, D3). That table is where a rename, an amount and a decision already name who made them. Migration `1756005000000-LineChangeCategory` adds `"categoryIdBefore"`, `"categoryIdAfter"` and the kind `CATEGORY_CHANGED` to the check. The kind is the weakest: it names a row only when nothing else moved.
+- **The history page of a line in velista reads the settlements and no change row.** The read that serves these rows is the history of a basket, `GET /v1/baskets/:id/changes`, as for a rename. No route was added.
+- **An add writes no category row of its own.** Its `ADDED` row carries the category in `categoryIdAfter`, as it carries the name and the amount. A `DELETED` row carries it in `categoryIdBefore`, and a `MERGED` row carries that of the line that went and that of the line that stayed.
+- **A category change marks the basket row as `CHANGED`** for every other viewer and counts as unseen, as each kind but the two of a buy does.
+- **A `CATEGORY_CHANGED` row is swept after the retention**, because it sets no amount (plan `0294`).
+- **The rows carry ids and no name.** Core holds none, and the client names an id from the tree.
+- **A guest reads the tree and sets a category with no change to a route** (2026-12-22). `GET /v1/catalog/categories` needs an account and a guest of a zone has one. `line-category-guest.http.spec.ts` proves both calls with a signed guest token and the real guard.
 - **One velista spec changed**: `mappers.spec.ts` checks a line against the contract schema, which now requires `categoryId`. No velista code changed.

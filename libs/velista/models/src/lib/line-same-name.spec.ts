@@ -8,7 +8,7 @@ import {
 } from './line-same-name';
 import type { LocalizedName } from './shopping-profile';
 
-type Held = SameNameLine & Pick<Line, 'named' | 'itemIds' | 'favoriteItemId'>;
+type Held = SameNameLine & Pick<Line, 'named' | 'favoriteItemId'>;
 
 function line(id: string, overrides: Partial<Held> = {}): Held {
   return {
@@ -62,6 +62,17 @@ describe('linesWithSameName (velista 0221, target 14)', () => {
 
     expect(linesWithSameName(me, all, drawn)).toEqual([none, same]);
     expect(linesWithSameName(none, all, drawn)).toEqual([me, other, same]);
+  });
+
+  it('reads no stored category on a line with a product, where no screen draws it (velista 0225)', () => {
+    const held = line('l1', { categoryId: 'dairy', itemIds: ['milk-a'] });
+    const other = line('l2', { categoryId: 'cleaning', itemIds: ['milk-b'] });
+    const typed = line('l3', { categoryId: 'cleaning' });
+
+    // Two lines with a product, and a line with one against a typed line, both ways.
+    expect(linesWithSameName(held, [held, other], drawn)).toEqual([other]);
+    expect(linesWithSameName(held, [held, typed], drawn)).toEqual([typed]);
+    expect(linesWithSameName(typed, [held, typed], drawn)).toEqual([held]);
   });
 
   it('offers the merge between two lines that only show the name of their product (the owner, 2026-12-18)', () => {

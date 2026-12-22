@@ -45,6 +45,7 @@ import { JoinCodeGoes1756004600000 } from './1756004600000-JoinCodeGoes';
 import { LineChangesKept1756004700000 } from './1756004700000-LineChangesKept';
 import { LineJoinedAt1756004800000 } from './1756004800000-LineJoinedAt';
 import { LineCategory1756004900000 } from './1756004900000-LineCategory';
+import { LineChangeCategory1756005000000 } from './1756005000000-LineChangeCategory';
 
 /**
  * Every core migration, in the order TypeORM must apply them (plan 0027,
@@ -244,4 +245,8 @@ export const CORE_MIGRATIONS = [
   // touched. Every row is null, and it reads and writes no row (backend plan
   // 0297, target 1).
   LineCategory1756004900000,
+  // Two nullable columns on `list_line_changes` and one more value in its check
+  // of the kind, which is no enum type. It reads and writes no row (backend
+  // plan 0297, D3).
+  LineChangeCategory1756005000000,
 ];

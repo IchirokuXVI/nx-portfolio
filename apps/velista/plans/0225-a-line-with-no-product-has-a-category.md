@@ -11,6 +11,9 @@
 > for the screen of this plan.** It copies the supermarket row and the supermarket sheet of the
 > line page, which exist and are his.
 >
+> **The owner changed target 8, D1 and D4 on 2026-12-22**, after he read the build. Each one
+> says so where it stands. Section 4 holds the half of D4 that has no mock and is not built.
+>
 > Backend `0297` is the server half: a line carries `categoryId`, the id of a root category or
 > null, and the add routes and `PATCH /v1/lines/:id` take it. Build `0297` first. Velista `0226`
 > draws the category on the shopping list.
@@ -50,7 +53,8 @@ with one press in a sheet of the root categories.
   `ensure`, `roots`, `byId`, `loaded` and `state`. The category picker of plan `0119`
   (`categories-page`) is a pair of pages that end in the catalog. It cannot answer one root,
   so this plan does not use it.
-- The category tree route needs an account. A guest cannot load it.
+- The category tree route needs a session. A guest holds one, so a guest reads the tree. (This
+  plan first said that a guest cannot, which was wrong.)
 - `linesWithSameName` (`libs/velista/models/src/lib/line-same-name.ts`) finds the lines the
   line sheet offers to merge ("Juntar"). It leaves out rejected lines and lines of another
   unit.
@@ -80,19 +84,35 @@ with one press in a sheet of the root categories.
 7. **The sheet shows the tree's states.** While the roots load it shows the loading state the
    supermarket sheet shows. When they cannot be read it says so with a retry and offers no
    rows.
-8. **A guest sees the row with "No category" or with no name, and it does not open.** A guest
-   cannot read the tree. Show the row as text for a guest, with the name left out when it
-   cannot be resolved. Do not show a register link (the guest rule of velista).
+8. **A guest who may write the list sets the category as a member does** (the owner changed
+   this on 2026-12-22: "Why wouldn't a guest be able to read the category tree ? Fix it"). The
+   row opens for a guest with write access, and it is text for a guest who may only read. No
+   screen asks whether the reader is a guest. Before, the row was text for every guest.
 9. **A category whose id the tree does not know is shown as "No category"**, and the sheet
    marks no row.
 10. **A failed save puts the old value back** and says so with the page's existing failure
     notice.
 11. **"Juntar" is not offered between two lines whose categories are both set and differ.**
     `linesWithSameName` leaves such a line out. A line with no category is still offered
-    against any line of its name.
+    against any line of its name. **A stored category counts only on a line with no product**:
+    the row is hidden on a line with a product, so a category there hides the offer with no
+    reason a person can see.
 12. **The strings are keys** in `libs/velista/ui/assets/i18n/en.json` and `es.json`: the row's
     label, "No category" for the line (do not reuse `basket.group.noCategory`, which belongs to
     a heading), the sheet's title, and the tree's failure text.
+13. **The line sheet that opens from a list row shows the category too** (the owner changed this
+    on 2026-12-22). A row under the amount, for a line with no product and a reader who may
+    write the list, and for nobody else. A press opens the same category sheet over the list
+    page, at `…/lists/:listId/sheet/lines/:lineId/category`. The sheet saves on a press, and
+    back from it is the line sheet.
+14. **The category sheet refuses for itself.** Its URL can be opened with no row pressed. It
+    closes onto the page it covers for a line with a product and for a reader who may not write
+    the list, by the one condition the two rows use (`canSetLineCategory`).
+15. **The changes sheet of the shopping list says who moved a category, from what and to what**
+    (the owner changed this on 2026-12-22, with backend `0297` D3). `BasketChangeKind` gains
+    `CATEGORY_CHANGED`, and a change carries `categoryIdBefore` and `categoryIdAfter`, read from
+    `unknown`. The sentence is “Soup” changed category from “Dairy” to “Pantry”, with "No
+    category" for a side that had none.
 
 ### Scope
 
@@ -104,13 +124,12 @@ i18n files, their specs, and one e2e test.
 Out:
 
 - The shopping list (basket). That is velista `0226`.
-- The line sheet that opens from a row of the list (`line-detail-sheet`). It is a sheet, and a
-  picker over it is a sheet over a sheet. See question 1.
 - The list page's own category view (`compose-list-view.ts`, `lineCategories`). It filters by
   the leaf categories of a line's products, and a line with no product stays under "No
   category" there. See question 2.
 - A suggested category, and the assistant setting one.
-- Setting a category when a line is added. An add sends none.
+- Setting a category when a line is added, which is now section 4: agreed, drafted, and not
+  built.
 
 ### Constraints
 
@@ -173,32 +192,111 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 
 - **D1. The category is set on the line page, in a sheet of its own.** It is one more setting
   of a line, beside the supermarket, and that row and that sheet already exist to copy.
+  **The owner changed this on 2026-12-22**: the line sheet that opens from a list row offers it
+  too (target 13). The line page keeps its row.
 - **D2. A new small sheet, not the category picker of `0119`.** That picker is two pages that
   end in the catalog, and it picks a leaf. This one picks a root with one press.
 - **D3. The row is hidden for a line with a product.** The product decides the heading there
   (backend `0297`, D4), so a control would change nothing a person can see.
 - **D4. An add sends no category.** A person types a name and presses plus. A question at that
   moment slows every add for the few lines that need it.
+  **The owner changed this on 2026-12-22**: when the typed name is already on the list, the
+  add question offers the category, so a second "Sopa" in another category can be made at add
+  time. An add of a name the list does not hold still asks nothing. No mock shows that
+  question with a category, so section 4 drafts it and nothing of it is built.
 - **D5. "Juntar" skips lines of two different categories** (target 11). The category is what
   says they are different things, and a merge would undo it.
 
 ## 3. Questions for the owner
 
 1. Should the line sheet that opens from a list row (the one that saves by itself) also show
-   the category? The plan sets it on the line page only.
+   the category? **Answered on 2026-12-22: yes** (target 13).
 2. Should the list page's category view put a line with no product under its root? Today that
    view filters by the leaf of a line's products.
 3. Should the app suggest a category from the name (what was last chosen for that name in the
    group, or what the catalog search finds)? The plan sets it by hand only, as you said.
 
+## 4. Draft: the category in the add question (not built)
+
+> The owner asked for this on 2026-12-22 (the change to D4). **Nothing of this section is
+> built.** No board under `apps/velista/plans/mocks` shows the add question with a category. The
+> boards of `duplicate-line` (`ManyChoose`, `BasketAsk`) draw the question with a row for each
+> line and "A new line". The boards of `split-rows` draw rows that exist already. It needs a mock
+> first. The backend half exists: backend `0298` builds it.
+
+What it must do: a person types "Sopa" on a list that holds "Sopa" with no product. The app
+offers a second "Sopa" in another category, and the add that follows sends `categoryId`.
+
+What the code does today, for velista on this branch and for the server on the branch of backend
+`0298`:
+
+- **The add contract takes `categoryId`.** `AddLineRequest` and `AddLinesItem` in
+  `libs/luna-shopper/contracts` carry it, and so do the gateway DTOs of the list's add and of
+  the basket's add. `AddLineRequest` of velista has the field. `LineApi.addLineResult`,
+  `LineStore.addLine` and `LineMemory` have no way to pass one yet.
+- **The server makes the second line when the add states a category** (backend `0298`, targets 14
+  to 16, as they stand since 2026-12-22). A typed add with `categoryId` meets only the lines of
+  that name with no product that store that category, and creates a line when there is none. It
+  never writes a category on a line it meets. This plan first said that the server finds the line
+  by its name alone and that a backend plan must come first. That is true of the server on this
+  branch, which carries backend `0297` without `0298`.
+- **An add with no category meets every line of the name, whatever it stores.** Over lines of two
+  categories the question comes with `newLineOffered: true`, and "A new line" makes a line with no
+  category. Over two or more lines that have none it is `false`.
+- **The question does not open for one line.** Core asks (`line_add_needs_choice`) only when an
+  add meets two or more lines. With one "Sopa" on the list an add with no category answers at
+  once, and the page shows that line. The case the owner described is that case.
+
+Questions for the owner:
+
+1. **Where does the category sit in the question?** Three ways: "A new line" opens the category
+   list in the same popover, "A new line in another category" is a row of its own, or the
+   question shows the category as a value that a press changes.
+2. **When does the question open?** Today one line of that name asks nothing. Must every repeat
+   of a typed name now ask, also when the person only typed something that is on the list
+   already? That adds a press to a common act.
+3. **What is the default?** No category, or no default at all, so that a person must pick one to
+   make a second line. With no category stated, the server meets the "Sopa" that is there.
+4. **What happens when the catalog cannot be read?** The tree does not load, and the gateway
+   answers 503 to an add that states a category. One answer: the question offers the lines that
+   exist and no new line in another category, and says why.
+5. **Does the shopping list ask the same question?** Its add uses the same server code and
+   passes `categoryId` on (backend `0298`, target 18), so nothing in the server stops it.
+
+One question of the first draft is answered. The rows of the question name the category of each
+line: a candidate carries its `categoryId` (backend `0298`, target 17), and velista `0226`
+draws it.
+
 ## What the build decided
 
-- **A guest can read the category tree.** The context above says they cannot, and target 8
-  rests on it. `GET /v1/catalog/categories` needs a session and not a registered account, and
-  a guest who joined a group holds one: a guest token got 200 on a real stack. Target 8 is built
-  as written, so a guest sees the row as text and it does not open, but the row names the
-  category because the read answers. To let a guest who may write the list choose, remove
-  `!this._session.isGuest()` from `_canSetCategory` in `line-page.ts`.
+The first two points and the last three changed on 2026-12-22 with the owner's rulings. The rest
+stand.
+
+- **A guest can read the category tree.** The first text of this plan said they cannot.
+  `GET /v1/catalog/categories` needs a session and not a registered account, and a guest who
+  joined a group holds one: a guest token got 200 on a real stack. The first build still kept
+  the row closed for a guest. The owner changed this on 2026-12-22, and target 8 is now that a
+  guest with write access sets it.
+- **One function decides who may set it**, `canSetLineCategory` in `line-page/line-category.ts`:
+  the line has no product, and the reader holds `WRITE` or `MANAGE`. The row of the line page,
+  the row of the line sheet and the category sheet all ask it.
+- **The category sheet refuses by closing, not with a route guard.** No sheet over the list page
+  or the line page has a guard, and `routes.spec.ts` asserts it for the list. The sheet waits
+  until the line and the permissions are read, says it is loading meanwhile, and then closes
+  with `SheetNavigation.dismiss`. It says no words about it, as the staff guards of a group say
+  none. A line that gets a product while the sheet is open closes it too.
+- **The row in the line sheet has no mock.** It is the amount's row: the same small label on
+  the left, and on the right the value and a chevron. It is not drawn for a reader who may not
+  write, where the line page draws text, because it sits among the fields that such a reader
+  does not get. It adds no new string.
+- **The category waits its turn behind the line sheet's other writes.** The line sheet sends its
+  pending name and amount as it makes room for the category sheet, and `LineWriteQueue` (velista
+  `0221`) sends one write of a line at a time. The category goes through that queue, so a failed
+  name cannot put the old category back.
+- **The row of the line sheet does not open while a buy, a unit change or a merge is out.** Each
+  of those closes or moves the line sheet when it ends, which would pop the sheet above it.
+- **One component, two routes.** The route under the line page carries `overLinePage: true`, as
+  the comments sheet does, and the sheet reads it to know its fallback page.
 - **The sheet has a footer that the supermarket sheet does not have**, with Cancel and the
   words of a refused save. Target 6 names Cancel and the supermarket sheet has none. That sheet
   also puts its failure under its last row, and here some thirty rows push it off the screen.
@@ -222,3 +320,12 @@ All taken when this plan was written, on the owner's "take sensible defaults".
   Tab from the open sheet goes to that row.
 - **A spec states the approval rule of `LineMemory`**: a writer who does not decide changes the
   category of an approved line and it stays approved, and a new name makes it pending.
+- **Only a `CATEGORY_CHANGED` says a category in the changes sheet.** Every kind carries the two
+  ids. An edit that also renamed the line, or moved its amount, keeps the one sentence of its own
+  kind, and a new or removed line does not name its category.
+- **The changes sheet reads the category tree only when an entry needs a name**, from the same
+  `CategoryStore` as the row of the line page. It never waits for it.
+- **A category that cannot be named is never "No category".** The line had one, and the tree is not
+  read or no longer holds it. With the new one named, the sentence is “Soup” is now in the
+  category “Pantry”. Otherwise it is “Soup” changed category. The row of the line page keeps
+  target 9: it says "No category" for an id that the tree does not hold.

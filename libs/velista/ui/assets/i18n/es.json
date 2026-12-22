@@ -2276,6 +2276,9 @@
         "bought": "Se compró «{{name}}». Ahora necesitas {{after}}",
         "boughtAll": "Se compró «{{name}}». Ya no lo necesitas",
         "buyReverted": "Se deshizo una compra de «{{name}}». Ahora necesitas {{after}}",
+        "category": "«{{name}}» ha pasado de la categoría «{{before}}» a «{{after}}»",
+        "categoryNow": "«{{name}}» ahora está en la categoría «{{after}}»",
+        "categoryUnnamed": "«{{name}}» ha cambiado de categoría",
         "inList": "en {{list}}"
       },
       "origin": {

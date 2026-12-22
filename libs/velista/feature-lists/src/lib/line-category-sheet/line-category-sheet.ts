@@ -2,24 +2,34 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import {
   RokuLocaleStore,
   RokuTranslatorPipe,
   RokuTranslatorService,
 } from '@portfolio/localization/rokutranslator-angular';
-import { CategoryStore, LineStore } from '@portfolio/velista/data-access';
+import {
+  CategoryStore,
+  LineStore,
+  ListStore,
+} from '@portfolio/velista/data-access';
 import { categoryName } from '@portfolio/velista/models';
 import { SheetNavigation } from '@portfolio/velista/platform';
 import { SheetShell } from '@portfolio/velista/ui';
 import { ChoiceKeys } from '../choice-keys';
+import { LineWriteQueue } from '../line-detail-sheet/line-write-queue';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
+import { canSetLineCategory } from '../line-page/line-category';
 import { watchLineName } from '../line-page/line-name';
 import { lineUrls } from '../line-page/line-urls';
 import { listErrorKey } from '../list-error-copy';
+import { selectAbilities } from '../select-list-state';
 
 /** One radio row of the sheet. */
 export interface CategoryChoiceVm {
@@ -42,6 +52,13 @@ export interface CategoryChoiceVm {
  * The rows are the roots of the catalog's tree in its own order, read once per
  * session by `CategoryStore`. A line whose category the catalog deleted marks no
  * row, so "No category" can still be pressed to clear it.
+ *
+ * It covers the line page and, opened from the line sheet, the list page. The write
+ * waits its turn in {@link LineWriteQueue}, because that line sheet sends the name and
+ * the amount it had pending as it makes room for this one.
+ *
+ * Its URL can be opened with no row pressed, so it asks {@link canSetLineCategory} for
+ * itself and closes onto the page it covers when the answer is no.
  */
 @Component({
   selector: 'lib-line-category-sheet',
@@ -52,12 +69,18 @@ export interface CategoryChoiceVm {
 })
 export class LineCategorySheet {
   private readonly _lines = inject(LineStore);
+  private readonly _lists = inject(ListStore);
   private readonly _categories = inject(CategoryStore);
+  private readonly _queue = inject(LineWriteQueue);
+  private readonly _route = inject(ActivatedRoute);
   private readonly _sheet = inject(SheetNavigation);
   private readonly _locale = inject(RokuLocaleStore).locale;
   private readonly _translator = inject(RokuTranslatorService);
   private readonly _urls = lineUrls();
   private readonly _shell = viewChild.required(SheetShell);
+
+  /** The sheet is on its way out, so a refusal that comes meanwhile pops nothing. */
+  private _leaving = false;
 
   /** The row being written, `undefined` for none, so every row can wait. */
   readonly saving = signal<string | null | undefined>(undefined);
@@ -79,16 +102,37 @@ export class LineCategorySheet {
 
   readonly lineName = computed(() => this._name()?.text ?? '');
 
+  /**
+   * Whether this reader may set the category of this line, or null while the line or
+   * the reader's permissions on the list are not read.
+   */
+  private readonly _allowed = computed((): boolean | null => {
+    const line = this._line();
+    if (line === undefined) {
+      return null;
+    }
+    const zoneId = this._urls.zoneId();
+    const list = this._lists
+      .listsIn(zoneId)
+      .find((held) => held.id === this._urls.listId());
+    if (list === undefined) {
+      const state = this._lists.stateOf(zoneId);
+      return state === 'loaded' || state === 'failed' ? false : null;
+    }
+    return canSetLineCategory(line, selectAbilities(list.myPermissions));
+  });
+
   readonly failed = computed(() => this._categories.state() === 'failed');
   readonly loading = computed(
-    () => !this._categories.loaded() && !this.failed()
+    () =>
+      !this.failed() && (!this._categories.loaded() || this._allowed() === null)
   );
 
   readonly choices = computed<readonly CategoryChoiceVm[]>(() => {
     const line = this._line();
     const locale = this._locale();
     this._translator.loaded();
-    if (line === undefined || this.failed()) {
+    if (line === undefined || this.failed() || this._allowed() !== true) {
       return [];
     }
 
@@ -111,6 +155,18 @@ export class LineCategorySheet {
 
   constructor() {
     void this._categories.ensure();
+
+    // Refused: a line with a product, or a reader who may not write the list. A save
+    // that is out ends first, and closes the sheet by itself when it lands.
+    effect(() => {
+      if (
+        this._allowed() === false &&
+        this.saving() === undefined &&
+        !this._leaving
+      ) {
+        untracked(() => void this.dismiss());
+      }
+    });
   }
 
   retry(): void {
@@ -133,7 +189,11 @@ export class LineCategorySheet {
   /** A row was picked: write it, and close on success. */
   async pick(categoryId: string | null): Promise<void> {
     const line = this._line();
-    if (line === undefined || this.saving() !== undefined) {
+    if (
+      line === undefined ||
+      this._allowed() !== true ||
+      this.saving() !== undefined
+    ) {
       return;
     }
 
@@ -148,7 +208,10 @@ export class LineCategorySheet {
     this.saving.set(categoryId);
     this.errorKey.set(null);
 
-    const outcome = await this._lines.updateLine(line.id, { categoryId });
+    const outcome = await this._queue.run(line.id, async () => {
+      await this._lines.whenWritten(line.id);
+      return this._lines.updateLine(line.id, { categoryId });
+    });
 
     if (outcome.state === 'failed') {
       // The store already put the old value back, and the rows read the store.
@@ -162,8 +225,14 @@ export class LineCategorySheet {
     await this.dismiss();
   }
 
-  /** The scrim, Escape and the back button all arrive here. */
+  /** The scrim, Escape and Cancel all arrive here, and so does a refusal. */
   async dismiss(): Promise<void> {
-    await this._sheet.dismiss(this._urls.line());
+    this._leaving = true;
+    // The page this sheet covers, for a sheet opened from its own URL.
+    await this._sheet.dismiss(
+      this._route.snapshot.data['overLinePage'] === true
+        ? this._urls.line()
+        : this._urls.list()
+    );
   }
 }

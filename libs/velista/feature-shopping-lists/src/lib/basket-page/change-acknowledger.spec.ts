@@ -66,6 +66,8 @@ function change(id: string): BasketChange {
     quantityAfter: null,
     approvalBefore: null,
     approvalAfter: null,
+    categoryIdBefore: null,
+    categoryIdAfter: null,
     rowContent: null,
     actor: null,
     list: null,

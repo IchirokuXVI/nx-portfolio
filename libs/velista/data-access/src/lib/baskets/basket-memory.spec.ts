@@ -1378,7 +1378,7 @@ describe('BasketMemory: a buy made outside this basket is a change', () => {
     });
     const milk = rowOf(await rowsOf(memory), 'Milk');
     expect(milk.mark).toBe('CHANGED');
-    expect((await memory.getBasket(BASKET)).unseenChangeCount).toBe(6);
+    expect((await memory.getBasket(BASKET)).unseenChangeCount).toBe(7);
   });
 
   it('closes a line bought on the list page with its own note and origin', async () => {

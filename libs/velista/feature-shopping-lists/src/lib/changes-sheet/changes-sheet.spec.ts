@@ -7,13 +7,17 @@ import {
 import {
   BasketChangeStore,
   BasketStore,
+  fakeCategoryStore,
   fakeMemberNames,
+  provideFakeCategoryStore,
   provideFakeMemberNames,
+  type FakeCategoryStore,
 } from '@portfolio/velista/data-access';
 import type {
   BasketChange,
   BasketListRef,
   BasketParticipant,
+  CategoryNode,
 } from '@portfolio/velista/models';
 import {
   provideVelistaTesting,
@@ -62,6 +66,8 @@ function change(over: Partial<BasketChange> = {}): BasketChange {
     quantityAfter: null,
     approvalBefore: null,
     approvalAfter: null,
+    categoryIdBefore: null,
+    categoryIdAfter: null,
     rowContent: null,
     actor: null,
     origin: null,
@@ -83,6 +89,8 @@ interface Options {
   readonly me?: BasketParticipant;
   /** The basket the page holds, or null before its first read. */
   readonly basket?: WritableSignal<{ id: string } | null>;
+  /** The catalog's tree. Not read, by default. */
+  readonly categories?: FakeCategoryStore;
 }
 
 async function render(options: Options = {}) {
@@ -131,6 +139,7 @@ async function render(options: Options = {}) {
         useValue: { reportSheetEntries },
       },
       provideFakeMemberNames(names),
+      provideFakeCategoryStore(options.categories ?? fakeCategoryStore()),
     ],
   }).compileComponents();
 
@@ -488,5 +497,80 @@ describe('ChangesSheet: a buy made outside this shopping list (velista 0142)', (
     });
 
     expect(views()[0]).toMatchObject({ who: 'Marc', list: '', origin: null });
+  });
+});
+
+/**
+ * A category edit (velista `0225`, backend `0297`): the names come from the
+ * catalog's tree, which arrives when it does.
+ */
+describe('ChangesSheet: a change of category (velista 0225)', () => {
+  const root = (id: string, en: string): CategoryNode => ({
+    id,
+    parentId: null,
+    slug: id,
+    name: { en, es: null },
+    position: 1,
+    itemCount: 1,
+  });
+  const TREE = [root('cat-dairy', 'Dairy'), root('cat-pantry', 'Pantry')];
+  const moved = (over: Partial<BasketChange> = {}) =>
+    change({
+      kind: 'CATEGORY_CHANGED',
+      contentBefore: null,
+      contentAfter: null,
+      rowContent: 'Milk',
+      categoryIdBefore: 'cat-dairy',
+      categoryIdAfter: 'cat-pantry',
+      actor: { participantId: 'p-2', userId: null, name: 'Marc' },
+      list: LIST,
+      ...over,
+    });
+
+  it('says who, from what and to what', async () => {
+    const { views } = await render({
+      entries: [moved()],
+      categories: fakeCategoryStore(TREE),
+    });
+
+    expect(views()[0]).toMatchObject({
+      key: 'basket.changes.entry.category',
+      args: { name: 'Milk', before: 'Dairy', after: 'Pantry' },
+      who: 'Marc',
+    });
+  });
+
+  it('says a line had no category, or has none now', async () => {
+    const { views } = await render({
+      entries: [
+        moved({ categoryIdBefore: null }),
+        moved({ id: 'chg-2', categoryIdAfter: null }),
+      ],
+      categories: fakeCategoryStore(TREE),
+    });
+
+    expect(views()[0].args['before']).toBe('list.page.categoryNone');
+    expect(views()[1].args['after']).toBe('list.page.categoryNone');
+  });
+
+  it('reads the tree for it, and names both once it lands', async () => {
+    const categories = fakeCategoryStore();
+    const { views } = await render({ entries: [moved()], categories });
+
+    expect(categories.ensured()).toBe(1);
+    expect(views()[0].key).toBe('basket.changes.entry.categoryUnnamed');
+
+    categories.land(TREE);
+    expect(views()[0].key).toBe('basket.changes.entry.category');
+  });
+
+  it('reads no tree for a change of another kind', async () => {
+    const categories = fakeCategoryStore();
+    await render({
+      entries: [change({ categoryIdAfter: 'cat-dairy' })],
+      categories,
+    });
+
+    expect(categories.ensured()).toBe(0);
   });
 });

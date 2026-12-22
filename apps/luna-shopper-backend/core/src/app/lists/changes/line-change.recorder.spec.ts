@@ -57,7 +57,7 @@ function lineFor(over: Partial<ListLine> = {}): ListLine {
 }
 
 describe('the kind a change is (section 2)', () => {
-  it('writes nothing at all when the three values are as they were', () => {
+  it('writes nothing at all when the values are as they were', () => {
     expect(movedBetween(snapshot(), snapshot())).toBeNull();
   });
 
@@ -136,6 +136,60 @@ describe('the kind a change is (section 2)', () => {
     });
   });
 
+  describe('the category (backend plan 0297, D3)', () => {
+    it.each([
+      ['set from none', undefined, 'c-1', null, 'c-1'],
+      ['changed', 'c-1', 'c-2', 'c-1', 'c-2'],
+      ['cleared', 'c-1', null, 'c-1', null],
+    ])('is CATEGORY_CHANGED when it is %s', (_, from, to, before, after) => {
+      expect(
+        movedBetween(
+          snapshot({ categoryId: from }),
+          snapshot({ categoryId: to })
+        )
+      ).toEqual({
+        kind: LineChangeKind.CATEGORY_CHANGED,
+        categoryIdBefore: before,
+        categoryIdAfter: after,
+      });
+    });
+
+    it.each([
+      ['one category', 'c-1', 'c-1'],
+      ['none, as null and as absent', undefined, null],
+    ])('is nothing when both sides hold %s', (_, from, to) => {
+      expect(
+        movedBetween(
+          snapshot({ categoryId: from }),
+          snapshot({ categoryId: to })
+        )
+      ).toBeNull();
+    });
+
+    it('rides in the row of a stronger kind', () => {
+      const moved = { categoryIdBefore: 'c-1', categoryIdAfter: 'c-2' };
+      const before = snapshot({ categoryId: 'c-1' });
+      expect(
+        movedBetween(
+          before,
+          snapshot({ categoryId: 'c-2', content: 'Whole milk' })
+        )
+      ).toMatchObject({ kind: LineChangeKind.RENAMED, ...moved });
+      expect(
+        movedBetween(before, snapshot({ categoryId: 'c-2', quantity: 5 }))
+      ).toMatchObject({ kind: LineChangeKind.QUANTITY_CHANGED, ...moved });
+      expect(
+        movedBetween(
+          before,
+          snapshot({
+            categoryId: 'c-2',
+            approvalStatus: LineApprovalStatus.PENDING,
+          })
+        )
+      ).toMatchObject({ kind: LineChangeKind.APPROVAL_CHANGED, ...moved });
+    });
+  });
+
   it('counts a respelling as a rename, because a row draws the text', () => {
     // The list's own fold calls "jamon" and "Jamón" one name (plan 0091), and a
     // basket row draws the anchor's own text, so the screen does change.
@@ -169,6 +223,8 @@ describe('what the recorder inserts (section 3)', () => {
         unitAfter: 'UNIT',
         approvalBefore: null,
         approvalAfter: LineApprovalStatus.APPROVED,
+        categoryIdBefore: null,
+        categoryIdAfter: null,
         mergedIntoLineId: null,
         actorUserId: 'u-1',
         actorParticipantId: null,
@@ -241,6 +297,38 @@ describe('what the recorder inserts (section 3)', () => {
   });
 });
 
+describe('the category an add, a delete and a merge record (backend plan 0297)', () => {
+  const recorder = new LineChangeRecorder();
+
+  it('is the after of an add, the before of a delete, and both of a merge', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const manager = managerOver(rows);
+    const line = lineFor({ categoryId: 'c-1' });
+
+    await recorder.added(manager, LIST, line, ACTOR);
+    await recorder.deleted(manager, LIST, line, ACTOR);
+    await recorder.merged(
+      manager,
+      LIST,
+      { id: 'll-gone', ...snapshot({ categoryId: 'c-2' }) },
+      line,
+      ACTOR
+    );
+
+    expect(
+      rows.map((row) => [
+        row['kind'],
+        row['categoryIdBefore'],
+        row['categoryIdAfter'],
+      ])
+    ).toEqual([
+      [LineChangeKind.ADDED, null, 'c-1'],
+      [LineChangeKind.DELETED, 'c-1', null],
+      [LineChangeKind.MERGED, 'c-2', 'c-1'],
+    ]);
+  });
+});
+
 describe('who a change is attributed to (section 4)', () => {
   it('is the requesting account when no basket was involved', () => {
     expect(actorOf({ userId: 'u-1' })).toEqual({
@@ -286,14 +374,17 @@ describe('who a change is attributed to (section 4)', () => {
 });
 
 describe('snapshotOf', () => {
-  it('reads the three values a change is ever about, and nothing else', () => {
+  it('reads the values a change is ever about, and nothing else', () => {
     expect(snapshotOf(lineFor({ content: 'Bread', quantity: 4 }))).toEqual({
       content: 'Bread',
       quantity: 4,
       // And the unit since plan 0246, `UNIT` for a line built without one.
       unit: 'UNIT',
       approvalStatus: LineApprovalStatus.APPROVED,
+      // And the category since backend plan 0297, null for a line with none.
+      categoryId: null,
     });
+    expect(snapshotOf(lineFor({ categoryId: 'c-1' })).categoryId).toBe('c-1');
   });
 });
 
@@ -328,6 +419,8 @@ describe('a buy and a taken back buy (plan 0203, section 1)', () => {
         unitAfter: null,
         approvalBefore: null,
         approvalAfter: null,
+        categoryIdBefore: null,
+        categoryIdAfter: null,
         mergedIntoLineId: null,
         // A guest: a participant and a basket, and no account.
         actorUserId: null,

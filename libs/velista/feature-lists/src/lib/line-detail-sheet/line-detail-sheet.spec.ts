@@ -8,11 +8,13 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   boughtShopRecord,
+  fakeCategoryStore,
   fakeItemNames,
   fakeLineStore,
   fakeListStore,
   fakeMemberNames,
   GatewayError,
+  provideFakeCategoryStore,
   provideFakeItemNames,
   provideFakeLineStore,
   provideFakeListStore,
@@ -20,6 +22,8 @@ import {
   provideFakeSessionStore,
   REALTIME_CLIENT,
   RealtimeMemory,
+  type FakeCategoryStore,
+  type FakeIdentity,
   type FakeItemNames,
 } from '@portfolio/velista/data-access';
 import {
@@ -27,6 +31,7 @@ import {
   QUANTITY_STEP_QUIET_MS,
   type BasketShop,
   type CatalogItem,
+  type CategoryNode,
   type Line,
   type LineSettlement,
   type ListPermission,
@@ -78,6 +83,15 @@ const MILK: CatalogItem = {
   approxWeight: null,
 };
 
+const DAIRY: CategoryNode = {
+  id: 'cat-dairy',
+  parentId: null,
+  slug: 'dairy',
+  name: { en: 'Dairy', es: 'Lácteos' },
+  position: 1,
+  itemCount: 4,
+};
+
 function line(overrides: Partial<Line> = {}): Line {
   return {
     id: LINE_ID,
@@ -90,6 +104,7 @@ function line(overrides: Partial<Line> = {}): Line {
     favoriteItemId: null,
     named: true,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
     // One minute older per position, so a spec that orders by position reads
     // the same in the list order (velista `0223`).
@@ -133,6 +148,9 @@ interface Options {
   readonly state?: 'loading' | 'loaded';
   /** This device's storage, for the remembered shop (velista `0114`). */
   readonly storage?: Map<string, string>;
+  /** The category tree, holding the one root by default. */
+  readonly categories?: FakeCategoryStore;
+  readonly identity?: FakeIdentity;
 }
 
 async function render(options: Options = {}): Promise<{
@@ -200,7 +218,10 @@ async function render(options: Options = {}): Promise<{
       ),
       provideFakeMemberNames(fakeMemberNames({ 'user-ana': 'Ana' })),
       provideFakeItemNames(itemNames),
-      provideFakeSessionStore('REGISTERED'),
+      provideFakeSessionStore(options.identity ?? 'REGISTERED'),
+      provideFakeCategoryStore(
+        options.categories ?? fakeCategoryStore([DAIRY])
+      ),
       { provide: REALTIME_CLIENT, useValue: realtime },
       {
         provide: BrowserFacade,
@@ -403,6 +424,71 @@ describe('LineDetailSheet', () => {
 
     expect(textOf(fixture)).toContain('line.indicator.claimedBy');
     expect(fixture.componentInstance.detail()?.claimedBy).toBe('Ana');
+  });
+
+  describe('the category of a line with no product (velista 0225)', () => {
+    const FREE = { itemIds: [] };
+    const row = (
+      fixture: ComponentFixture<LineDetailSheet>
+    ): HTMLButtonElement | null =>
+      fixture.nativeElement.querySelector('button.category');
+
+    it('says No category and opens the sheet over the list, pushed', async () => {
+      const { fixture, router } = await render({ lines: [line(FREE)] });
+
+      expect(row(fixture)?.textContent).toContain('list.page.category');
+      expect(row(fixture)?.textContent).toContain('list.page.categoryNone');
+
+      row(fixture)?.click();
+      await settle(fixture);
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        `/velista/en/zones/${ZONE_ID}/lists/${LIST_ID}/sheet/lines/${LINE_ID}/category`
+      );
+    });
+
+    it('names the root the line is in, once the tree is read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: DAIRY.id })],
+        categories,
+      });
+
+      expect(categories.ensured()).toBe(1);
+      expect(row(fixture)?.textContent).not.toContain('list.page.categoryNone');
+
+      categories.land([DAIRY]);
+      await settle(fixture);
+      expect(row(fixture)?.textContent).toContain('Dairy');
+    });
+
+    it('is not drawn for a line with a product, and reads no tree', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ categoryId: DAIRY.id })],
+        categories,
+      });
+
+      expect(row(fixture)).toBeNull();
+      expect(categories.ensured()).toBe(0);
+    });
+
+    it('is drawn for a writer on an approved line, a guest too, and not for a reader', async () => {
+      const writer = await render({ lines: [line(FREE)], permissions: WRITER });
+      expect(row(writer.fixture)).not.toBeNull();
+
+      const guest = await render({
+        lines: [line(FREE)],
+        permissions: WRITER,
+        identity: 'TEMPORARY',
+      });
+      expect(row(guest.fixture)).not.toBeNull();
+
+      const reader = await render({
+        lines: [line(FREE)],
+        permissions: READ_ONLY,
+      });
+      expect(row(reader.fixture)).toBeNull();
+    });
   });
 
   /**

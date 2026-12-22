@@ -7,7 +7,13 @@ export const SAME_NAME_OFFER_MAX = 3;
 /** The fields of a line the two answers below read. */
 export type SameNameLine = Pick<
   Line,
-  'id' | 'content' | 'unit' | 'approvalStatus' | 'joinedAt' | 'categoryId'
+  | 'id'
+  | 'content'
+  | 'unit'
+  | 'approvalStatus'
+  | 'joinedAt'
+  | 'itemIds'
+  | 'categoryId'
 >;
 
 /**
@@ -22,8 +28,9 @@ export type SameNameLine = Pick<
  * line itself, a rejected line, and a line that counts in another unit, which the server
  * refuses to merge (`line_unit_differs`). Left out too is a line put in another category
  * than this one (velista `0225`, D5): the categories say they are different things. A
- * line with no category is offered against any. Two lines that only show the names of
- * their products do offer the merge (the owner's ruling of 2026-12-18, which reversed
+ * line with no category is offered against any, and so is a line with a product, whose
+ * stored category says nothing and is drawn nowhere. Two lines that only show the names
+ * of their products do offer the merge (the owner's ruling of 2026-12-18, which reversed
  * decision D4 of the plan).
  */
 export function linesWithSameName<T extends SameNameLine>(
@@ -53,13 +60,19 @@ export function linesWithSameName<T extends SameNameLine>(
     .slice(0, Math.max(0, max));
 }
 
-/** Whether both lines have a category and it is not the same one. */
+/** Whether both lines say a category and it is not the same one. */
 function categoriesDiffer(line: SameNameLine, other: SameNameLine): boolean {
-  return (
-    line.categoryId !== null &&
-    other.categoryId !== null &&
-    line.categoryId !== other.categoryId
-  );
+  const mine = saidCategory(line);
+  const theirs = saidCategory(other);
+  return mine !== null && theirs !== null && mine !== theirs;
+}
+
+/**
+ * The category a line says it is in, or null. A stored one counts only on a line with
+ * no product: the server keeps it through a product add, and the product then decides.
+ */
+function saidCategory(line: SameNameLine): string | null {
+  return line.itemIds.length === 0 ? line.categoryId : null;
 }
 
 /**
