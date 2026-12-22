@@ -17,6 +17,7 @@ import {
   participantInitials,
   participantName,
   quantityCaption,
+  rowCategoryText,
   rowNamesakes,
   skipCaption,
   touchedCaption,
@@ -1487,6 +1488,24 @@ describe('rowNamesakes', () => {
     });
   const amounts = (over: Partial<BasketRow>) =>
     namesakes([row(over)]).map((each) => each.amount);
+
+  it.each([
+    [{ kind: 'none' }, 'basket.category.none'],
+    [{ kind: 'named', name: 'Dairy' }, 'Dairy'],
+    [{ kind: 'unknown' }, 'basket.category.unknown'],
+    // It has a category, and nobody can say which one until the tree is read.
+    [{ kind: 'unread' }, null],
+  ] as const)('says the category of %o as %s', (label, words) => {
+    const facts = {
+      lists: new Map(),
+      categoryLabelOf: () => label,
+      byList: false,
+      translator,
+      locale: 'en',
+    };
+    expect(rowCategoryText('c-1', facts)).toBe(words);
+    expect(rowNamesakes([row({})], facts)[0].category).toBe(words);
+  });
 
   it('says each line of a row alone when the page is grouped by list, with its own amount', () => {
     const shared = row({

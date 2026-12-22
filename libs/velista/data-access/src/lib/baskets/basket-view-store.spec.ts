@@ -1457,6 +1457,26 @@ describe('BasketViewStore: the aisles of the shop', () => {
     );
   });
 
+  // Velista `0226`: the aisle names one leaf, and the line stores the root of it.
+  it('puts a line with no product in the aisle that covers a leaf of its category', () => {
+    const { view, rows, sections } = atTejares();
+    const milk = memoryCategory('milk');
+    sections.land('loc-tejares', [{ ...DAIRY, categoryIds: [milk.id] }]);
+    rows.set([
+      { ...row('l-0', 'Kefir'), categoryId: milk.parentId },
+      ...basket,
+    ]);
+
+    expect(
+      view
+        .sections()
+        .map((part) => [part.key, part.rows.map((one) => one.row.rowKey)])
+    ).toEqual([
+      ['aisle:sec-dairy', ['l-0', 'l-1']],
+      ['category:cat-other', ['l-2']],
+    ]);
+  });
+
   // Velista `0138`: the pipeline draws the rows ungrouped until the tree names the
   // parents, so the chip waits for the tree as well as for the aisles. The radio
   // states what the shop offers and does not wait, even for a read that failed.
@@ -1668,6 +1688,31 @@ describe('BasketViewStore: parent headings', () => {
 
     expect(view.grouping()).toBe('category');
     expect(categories.ensured()).toBe(3);
+  });
+
+  it('asks again for a tree that failed when the basket changes, and not on the failure itself', () => {
+    const categories = fakeCategoryStore();
+    const { view, scopes } = harness(
+      basket,
+      products,
+      new Map(),
+      {},
+      categories
+    );
+    view.setGrouping('category');
+    TestBed.tick();
+    categories.fail();
+    TestBed.tick();
+    expect(categories.state()).toBe('failed');
+
+    // The next read of the basket, which is a new basket object.
+    scopes.set(new Map());
+    TestBed.tick();
+    expect(categories.state()).toBe('loading');
+
+    categories.fail();
+    TestBed.tick();
+    expect(categories.state()).toBe('failed');
   });
 
   it('moves a row to its new parent when the rows change under it', () => {

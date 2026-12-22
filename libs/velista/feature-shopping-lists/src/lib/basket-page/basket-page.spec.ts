@@ -7346,10 +7346,8 @@ describe('BasketPage: rows of one name in other categories (velista 0226)', () =
         categories,
       });
       expect(categories.ensured()).toBe(1);
-      expect(named(fixture)).toEqual([
-        'basket.category.none',
-        'basket.category.none',
-      ]);
+      // Its mark stands alone until then: it has a category, and nobody can say it.
+      expect(named(fixture)).toEqual([undefined, 'basket.category.none']);
 
       categories.land(PAGE_TREE);
       fixture.detectChanges();
@@ -7368,7 +7366,7 @@ describe('BasketPage: rows of one name in other categories (velista 0226)', () =
       ).toContain('basket.category.unknown');
     });
 
-    it('claims nothing when the tree could not be read', async () => {
+    it('says nothing of a category when the tree could not be read, on the row and in the popover', async () => {
       const categories = fakeCategoryStore();
       const { fixture } = await render({
         lines: ORPHAN,
@@ -7377,11 +7375,42 @@ describe('BasketPage: rows of one name in other categories (velista 0226)', () =
       });
       categories.fail();
       fixture.detectChanges();
-      expect(named(fixture)).toEqual([
-        'basket.category.none',
-        'basket.category.none',
-      ]);
+      expect(named(fixture)).toEqual([undefined, 'basket.category.none']);
       expect(categories.ensured()).toBe(1);
+
+      buttons(fixture)[1].click();
+      fixture.detectChanges();
+      TestBed.tick();
+      const other = document.querySelector('[data-row-namesakes] button');
+      expect(other?.querySelector('.category')).toBeNull();
+      expect(other?.querySelector('.where')?.textContent).toBe(
+        'Groceries · Home'
+      );
+    });
+
+    it('keeps the mark and the popover on two rows that both have no words', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [ORPHAN[0], soup('lost', 'c-lost', 'l-weekly')],
+        served: SERVED,
+        categories,
+      });
+      categories.fail();
+      fixture.detectChanges();
+      expect(named(fixture)).toEqual([undefined, undefined]);
+      for (const each of buttons(fixture)) {
+        expect(each.querySelector('lib-warning-icon')).not.toBeNull();
+        expect(each.getAttribute('aria-label')).toBe(
+          'basket.category.labelUnnamed'
+        );
+      }
+
+      buttons(fixture)[0].click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(
+        document.querySelectorAll('[data-row-namesakes] button')
+      ).toHaveLength(1);
     });
 
     it('asks for no tree when the read named every category', async () => {

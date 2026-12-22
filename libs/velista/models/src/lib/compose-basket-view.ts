@@ -14,7 +14,7 @@ import type {
 import { basketRowPick, basketShelfMark, isCrossedOutRow } from './basket-view';
 import { catalogName } from './catalog-browse';
 import type { BasketRowState } from './enums';
-import type { ShopSection } from './shop-section';
+import { aisleOfCategory, type ShopSection } from './shop-section';
 import { inLocale, type LocalizedName } from './shopping-profile';
 
 /**
@@ -164,6 +164,12 @@ export interface BasketViewContext {
    * lands, so a page never draws leaf headings first and parent headings after.
    */
   readonly parents: ReadonlyMap<string, LocalizedName> | null;
+  /**
+   * The root of every leaf of the tree, by the leaf's id, empty while the tree has not
+   * been read (velista `0226`). It says which aisles cover the root that a line with
+   * no product stores.
+   */
+  readonly roots: ReadonlyMap<string, string>;
   /**
    * The name of the category of each row, as the read answered it (backend
    * `0298`; velista `0226`). What heads a category that {@link parents} does not
@@ -1003,11 +1009,12 @@ export function basketGroupsByAisle(
  *    order the shop is walked, headed by the section's name. A row goes under every
  *    section its product names, so a frozen pizza in Pizzas and in Frozen is drawn
  *    in both and is still one line: settling either copy settles the row, and
- *    `basketViewRows` counts it once.
- * 2. **The categories that only lines with no product are in** (velista `0226`).
- *    Nobody asked the shop about such a line, and the server names no aisle for it,
- *    so it stands under its category and carries no band: the shop may well have
- *    that aisle.
+ *    `basketViewRows` counts it once. A line with no product goes in the one aisle
+ *    that covers the category it stores ({@link aisleOfCategory}; the owner,
+ *    2026-12-22), among the rows there in the same order as they are.
+ * 2. **The categories that only lines with no product are in** (velista `0226`), for
+ *    the lines whose category no aisle covers. They carry no band, which is about
+ *    products the shop was asked for.
  * 3. **The parent categories of the products no section holds**, built by
  *    {@link byCategory} exactly as it builds them without a shop, first row's
  *    place and data names. The first of them carries the band. A parent heading
@@ -1039,7 +1046,7 @@ function byAisle(
   const uncovered: BasketRow[] = [];
 
   for (const row of rows) {
-    const named = basketRowPick(row, context.products)?.sectionIds ?? [];
+    const named = aislesOf(row, context, shopSections);
     // In the shop's order, so the one aisle a search keeps is the first one walked.
     const ids = once
       ? [...held.keys()].filter((id) => named.includes(id)).slice(0, 1)
@@ -1100,6 +1107,22 @@ function byAisle(
     ...others,
     ...rest.filter((one) => one.key === NO_CATEGORY_SECTION_KEY),
   ];
+}
+
+/** The ids of the aisles a row is in: its product's, or its category's one. */
+function aislesOf(
+  row: BasketRow,
+  context: BasketViewContext,
+  shopSections: readonly ShopSection[]
+): readonly string[] {
+  if (row.productId !== null) {
+    return basketRowPick(row, context.products)?.sectionIds ?? [];
+  }
+  const aisle =
+    row.categoryId === null
+      ? null
+      : aisleOfCategory(row.categoryId, shopSections, context.roots);
+  return aisle === null ? [] : [aisle.id];
 }
 
 /**

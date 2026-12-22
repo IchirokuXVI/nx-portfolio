@@ -30,7 +30,9 @@
               type="button"
             >
               <span class="words">
-                <span class="category">{{ namesake.category }}</span>
+                @if (namesake.category; as category) {
+                  <span class="category">{{ category }}</span>
+                }
                 @if (namesake.where; as where) {
                   <span class="where">{{ where }}</span>
                 }

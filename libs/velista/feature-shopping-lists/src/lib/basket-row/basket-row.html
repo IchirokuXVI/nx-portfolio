@@ -668,7 +668,8 @@
 <!--
   The category of a row that shares its name with a row in another category
   (velista 0226, targets 9 to 14): the words and the mark are one button, and it
-  opens the popover that lists the others. Nothing on every other row.
+  opens the popover that lists the others. The mark stands alone while nobody can
+  name the category. Nothing on every other row.
 -->
 <ng-template #categoryTpl>
   @if (namesakes().length > 0) {
@@ -683,7 +684,9 @@
       type="button"
       data-category-button
     >
-      <span class="category-name">{{ category() }}</span>
+      @if (category(); as words) {
+        <span class="category-name">{{ words }}</span>
+      }
       <lib-warning-icon #categoryMark class="category-mark" />
     </button>
     @if (categoryOrigin(); as origin) {

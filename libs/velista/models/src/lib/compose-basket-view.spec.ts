@@ -187,6 +187,7 @@ const CONTEXT: BasketViewContext = {
   shop: null,
   sections: null,
   parents: PARENTS,
+  roots: new Map(),
   categories: new Map(),
 };
 
@@ -1796,22 +1797,23 @@ describe('composeBasketView, grouped by aisle', () => {
     'Apples and pears'
   );
 
-  function aisle(id: string, en: string, es = en): ShopSection {
-    return {
-      id,
-      slug: id,
-      name: { en, es },
-      position: 0,
-      categoryIds: [],
-    };
+  function aisle(
+    id: string,
+    en: string,
+    es = en,
+    categoryIds: readonly string[] = []
+  ): ShopSection {
+    return { id, slug: id, name: { en, es }, position: 0, categoryIds };
   }
 
   const WALK: readonly ShopSection[] = [
-    aisle('sec-fruit', 'Fruit and vegetables', 'Fruta y verdura'),
-    aisle('sec-pizzas', 'Pizzas'),
-    aisle('sec-frozen', 'Frozen', 'Congelados'),
+    aisle('sec-fruit', 'Fruit and vegetables', 'Fruta y verdura', [
+      'cat-fruit-and-vegetables',
+    ]),
+    aisle('sec-pizzas', 'Pizzas', 'Pizzas', [FROZEN_LEAF.id]),
+    aisle('sec-frozen', 'Frozen', 'Congelados', ['cat-frozen']),
     // Holds nothing in this basket, so it draws nothing.
-    aisle('sec-bakery', 'Bakery', 'Horno'),
+    aisle('sec-bakery', 'Bakery', 'Horno', ['cat-bakery']),
   ];
 
   function inAisles(
@@ -1867,6 +1869,7 @@ describe('composeBasketView, grouped by aisle', () => {
       products: PRODUCTS,
       shop: shop(MERCA, 'Mercadona'),
       sections: WALK,
+      roots: new Map([[FROZEN_LEAF.id, FROZEN_LEAF.parentId]]),
       ...over,
     };
   }
@@ -1952,21 +1955,21 @@ describe('composeBasketView, grouped by aisle', () => {
       ],
     },
     {
-      name: 'a typed line under its category after the aisles, with no band, and the band on what a product shows is missing (velista 0226)',
+      name: 'a typed line inside the aisle that covers its category, in the incoming order (velista 0226)',
       rows: [
         row('kiwi', 'Kiwis', { categoryId: 'cat-fruit-and-vegetables' }),
         ...ROWS,
+        row('figs', 'Figs', { categoryId: 'cat-fruit-and-vegetables' }),
       ],
       expected: [
-        ['aisle:sec-fruit', 'Fruit and vegetables', ['apple'], false],
-        ['aisle:sec-pizzas', 'Pizzas', ['pizza'], false],
-        ['aisle:sec-frozen', 'Frozen', ['pizza', 'icecream'], false],
         [
-          'category:cat-fruit-and-vegetables',
+          'aisle:sec-fruit',
           'Fruit and vegetables',
-          ['kiwi'],
+          ['kiwi', 'apple', 'figs'],
           false,
         ],
+        ['aisle:sec-pizzas', 'Pizzas', ['pizza'], false],
+        ['aisle:sec-frozen', 'Frozen', ['pizza', 'icecream'], false],
         [
           'category:cat-oils-sauces-and-spices',
           'Oils, sauces and spices',
@@ -1983,18 +1986,42 @@ describe('composeBasketView, grouped by aisle', () => {
       ],
     },
     {
-      name: 'no band when only typed lines are outside the aisles (velista 0226)',
+      name: 'an aisle that only a typed line is in (velista 0226)',
+      rows: [ROWS[5], row('rolls', 'Rolls', { categoryId: 'cat-bakery' })],
+      expected: [
+        ['aisle:sec-fruit', 'Fruit and vegetables', ['apple'], false],
+        ['aisle:sec-bakery', 'Bakery', ['rolls'], false],
+      ],
+    },
+    {
+      name: 'a typed line that two aisles cover once, in the one that covers the whole category (velista 0226)',
+      rows: [ROWS[1], row('cubes', 'Ice', { categoryId: 'cat-frozen' })],
+      expected: [
+        // Walked first, and it covers one leaf of Frozen food.
+        ['aisle:sec-pizzas', 'Pizzas', ['pizza'], false],
+        ['aisle:sec-frozen', 'Frozen', ['pizza', 'cubes'], false],
+      ],
+    },
+    {
+      name: 'a typed line that no aisle covers under its category after the aisles, with no band (velista 0226)',
       rows: [
+        row('vinegar', 'Vinegar', { categoryId: 'cat-oils-sauces-and-spices' }),
         ROWS[5],
-        row('kiwi', 'Kiwis', { categoryId: 'cat-fruit-and-vegetables' }),
+        ROWS[2],
       ],
       expected: [
         ['aisle:sec-fruit', 'Fruit and vegetables', ['apple'], false],
         [
-          'category:cat-fruit-and-vegetables',
-          'Fruit and vegetables',
-          ['kiwi'],
+          'category:cat-oils-sauces-and-spices',
+          'Oils, sauces and spices',
+          ['vinegar'],
           false,
+        ],
+        [
+          'category:cat-rice-pasta-and-pulses',
+          'Rice, pasta and pulses',
+          ['pasta'],
+          true,
         ],
       ],
     },

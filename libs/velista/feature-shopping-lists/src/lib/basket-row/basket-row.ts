@@ -1118,7 +1118,7 @@ export class BasketRow {
       priceText(this.unitPriceCaption()),
       this.listsText() ?? '',
       // Which one of the rows of this name it is (velista `0226`), as it is drawn.
-      this.namesakes().length > 0 ? this.category() : '',
+      (this.namesakes().length > 0 ? this.category() : null) ?? '',
       this.markCaption() ?? '',
       // A cheaper product of the same group, said as it is drawn.
       this.groupCaption() ?? '',
@@ -1176,8 +1176,11 @@ export class BasketRow {
    */
   readonly namesakes = input<readonly RowNamesake[]>([]);
 
-  /** This row's own category in words, "No category" when it has none. */
-  readonly category = input('');
+  /**
+   * This row's own category in words, "No category" when it has none. Null while
+   * nobody can say it, and the button is then its mark alone.
+   */
+  readonly category = input<string | null>(null);
 
   /** The shopper asked for the row of a namesake. */
   readonly goTo = output<DrawnRowRef>();
@@ -1206,12 +1209,21 @@ export class BasketRow {
     computation: () => false,
   });
 
-  protected readonly categoryLabel = computed(() =>
-    this._translator.t('basket.category.label', undefined, this._locale(), {
-      category: this.category(),
-      name: this.name(),
-    })
-  );
+  protected readonly categoryLabel = computed(() => {
+    const category = this.category();
+    const name = this.name();
+    return category === null
+      ? this._translator.t(
+          'basket.category.labelUnnamed',
+          undefined,
+          this._locale(),
+          { name }
+        )
+      : this._translator.t('basket.category.label', undefined, this._locale(), {
+          category,
+          name,
+        });
+  });
 
   protected toggleNamesakes(): void {
     this.namesakesOpen.update((open) => !open);

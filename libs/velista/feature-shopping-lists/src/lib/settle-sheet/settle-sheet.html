@@ -184,12 +184,16 @@
                 <button (click)="goTo(namesake)" class="namesake" type="button">
                   <span class="namesake-words">
                     <span class="namesake-name">
-                      <span class="namesake-category">{{
-                        namesake.category
-                      }}</span>
-                      <span class="namesake-amount"
-                        >&nbsp;&middot; {{ namesake.amount }}</span
-                      >
+                      @if (namesake.category; as category) {
+                        <span class="namesake-category">{{ category }}</span>
+                        <span class="namesake-amount"
+                          >&nbsp;&middot; {{ namesake.amount }}</span
+                        >
+                      } @else {
+                        <span class="namesake-amount">{{
+                          namesake.amount
+                        }}</span>
+                      }
                     </span>
                     @if (namesake.where; as where) {
                       <span class="namesake-where">{{ where }}</span>

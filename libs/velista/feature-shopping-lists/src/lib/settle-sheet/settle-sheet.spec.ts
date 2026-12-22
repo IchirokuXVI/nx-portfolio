@@ -4502,6 +4502,22 @@ describe('SettleSheet: rows of one name in other categories (velista 0226)', () 
     expect(text(own.fixture)).toContain('basket.category.unknown');
   });
 
+  it('says nothing of a category while the tree is not read, on the row and on its namesake', async () => {
+    const { fixture } = await render({
+      lines: [
+        line({ productId: null, categoryId: 'c-gone' }),
+        { ...NAMESAKE, categoryId: 'c-lost' },
+      ],
+      categories: fakeCategoryStore(),
+    });
+    expect(text(fixture)).not.toContain('basket.category.none');
+    expect(text(fixture)).not.toContain('basket.category.unknown');
+    expect(section(fixture)?.querySelector('.namesake-category')).toBeNull();
+    expect(
+      section(fixture)?.querySelector('.namesake-amount')?.textContent?.trim()
+    ).toBe('1');
+  });
+
   it('grouped by list, lists each plain row with its own amount, and a press goes to that one', async () => {
     const soup = (
       over: Partial<BasketRow>,

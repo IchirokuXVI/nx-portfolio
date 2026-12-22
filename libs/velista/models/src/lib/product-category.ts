@@ -141,6 +141,18 @@ export function categoryParents(
 }
 
 /**
+ * The root of every leaf of the tree, by the leaf's id (velista `0226`). What tells
+ * which aisles cover a root: an aisle may name only some of its leaves.
+ */
+export function categoryRoots(tree: CategoryTree): ReadonlyMap<string, string> {
+  return new Map(
+    tree.roots.flatMap(({ root, children }) =>
+      children.map((leaf) => [leaf.id, root.id] as const)
+    )
+  );
+}
+
+/**
  * What can be said about the category a line stores (velista `0225`).
  *
  * - `none`: the line stores none.

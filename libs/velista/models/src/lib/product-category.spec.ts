@@ -1,6 +1,7 @@
 import {
   buildCategoryTree,
   categoryName,
+  categoryRoots,
   EMPTY_CATEGORY_TREE,
   inCategoryOrder,
   lineCategoryLabel,
@@ -140,6 +141,21 @@ describe('categoryName', () => {
       'Sin categoría'
     );
     expect(categoryName(node('x', null, 0, 'Pets', ''), 'es')).toBe('Pets');
+  });
+});
+
+describe('categoryRoots', () => {
+  it('answers the root of each leaf, and no root', () => {
+    const tree = buildCategoryTree([
+      node('dairy', null, 0),
+      node('milk', 'dairy', 0),
+      node('cheese', 'dairy', 1),
+      node('bakery', null, 1),
+    ]);
+    expect([...categoryRoots(tree)]).toEqual([
+      ['cat-milk', 'cat-dairy'],
+      ['cat-cheese', 'cat-dairy'],
+    ]);
   });
 });
 

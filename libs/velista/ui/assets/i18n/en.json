@@ -2369,7 +2369,8 @@
       "also": "Also under other categories",
       "none": "No category",
       "unknown": "Unknown category",
-      "label": "{{- category}}. Another line called {{- name}} is under another category"
+      "label": "{{- category}}. Another line called {{- name}} is under another category",
+      "labelUnnamed": "Another line called {{- name}} is under another category"
     },
     "defaultRow": {
       "noPriceAt": "No price at {{- chain}}",

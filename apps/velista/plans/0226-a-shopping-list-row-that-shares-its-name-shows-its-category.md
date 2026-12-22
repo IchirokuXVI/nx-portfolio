@@ -110,11 +110,20 @@ a warning mark, and a press on that line lists the other rows.
    root. The heading's name comes from `parents`, and from the read's category names when
    `parents` does not have it, so a guest and a basket grouped another way both get it.
 5. A row whose category no source can name goes to "No category".
-6. In `byAisle` such a row lands under its root after the aisles, and it does not raise the
-   band "Categories we could not find in this shop". The server names no aisle for a line with
-   no product, so nothing says that the shop lacks one. A category that only such lines are in
-   comes before the band, and the band goes on the first category that holds a product no aisle
-   holds. (Corrected on 2026-12-22: this target said that no change was needed.)
+6. **In `byAisle` such a row goes inside the shop's aisle that covers its category**, among the
+   rows of that aisle, in the order the rows came in, as every row of an aisle does (the owner
+   changed this on 2026-12-22: before, it stood under its root after the aisles). The rule is
+   `aisleOfCategory` in `shop-section.ts`:
+   - An aisle covers a root when it names the root, or any leaf of it. The line stores a root and
+     nobody knows its leaf.
+   - It is one aisle. An aisle that names the root wins over one that names a leaf, because it
+     holds the whole category. Among equals the first one walked wins, so a person reads the line
+     before walking past it.
+   - Only when no aisle covers its category does the row stand under its root after the aisles. It
+     does not raise the band "Categories we could not find in this shop", which is about products.
+     A category that only such lines are in comes before the band, and the band goes on the first
+     category that holds a product no aisle holds.
+   - A row with no category stays under "No category".
 7. The hint of "No category" no longer says that it holds the lines with no product. Reword
    both languages to say it holds what has no category.
 
@@ -249,7 +258,9 @@ Unit tests, each of which fails on today's code or guards a trap above:
    map to null and to an empty map, and the row is kept.
 2. `composeBasketView`: a row with no product and a category is under its root's heading, by
    `parents` and, without `parents`, by the read's names. An unknown category is under "No
-   category". The aisle grouping puts it after the aisles, with no band of its own.
+   category". The aisle grouping puts it inside the aisle that covers its category, in the
+   incoming order. With two such aisles it is in the one that names the root, else in the first
+   one walked. With none it is after the aisles, with no band of its own.
 3. The namesake function: two categories answer each other. A category and none answer each
    other. The same category in two units answers nothing. A product row is never in an answer.
    Three rows answer two each.
@@ -369,10 +380,22 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
   "No category", because it is a place for every row that no category heads.
 - **"Unknown category" needs a tree that was read.** `lineCategoryLabel` in `product-category.ts`
   decides it for every screen: the tree or the read names the category, or the tree was read and
-  neither does, or the tree is not read. In the last case the row of the shopping list says "No
-  category" until the tree lands, as before, and the question says nothing. The gateway leaves an
+  neither does, or the tree is not read. In the last case every screen says nothing about the
+  category (the owner ordered this on 2026-12-22: before, the row, the popover and the row sheet
+  said "No category", which is false). The gateway leaves an
   id out of the names of the read both when it is gone and when the catalog is down, so the names
   of the read alone prove nothing.
+- **A row with no words for its category keeps its mark and its popover.** A person sees the
+  warning triangle alone on the category line. When two rows of one name both have no words, each
+  has the triangle, and the popover of each tells the other by its list, its group and its amount.
+  The button is then called “Another line called Soup is under another category”
+  (`basket.category.labelUnnamed`).
+- **A tree that could not be read is asked for again when the basket changes**, which a read and a
+  live event both do, and when a basket opens, as before. It never asks because of the failure
+  itself. `CategoryStore.ensure` already starts a new read after a failed one.
+- **The aisles are drawn only when the read says what aisle a product is in**, as before
+  (`basketGroupsByAisle`). A basket that holds typed lines alone has no such product, so it is
+  grouped by category also at a shop with a map.
 - **The shopping list asks for the tree in every grouping when a row beside a namesake has a
   category that the read did not name.** Before, it asked only when grouped by category. The tree
   is read once for each session, and a basket with no such row asks for nothing.

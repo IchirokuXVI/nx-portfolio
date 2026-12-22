@@ -196,7 +196,7 @@ async function render(
     echoValues?: boolean;
     /** The rows of its name in other categories (velista `0226`). */
     namesakes?: readonly RowNamesake[];
-    category?: string;
+    category?: string | null;
   } = {}
 ): Promise<ComponentFixture<BasketRowComponent>> {
   TestBed.resetTestingModule();
@@ -271,7 +271,7 @@ async function render(
   set('priceMark', options.priceMark ?? null);
   set('shopChain', options.shopChain ?? null);
   set('namesakes', options.namesakes ?? []);
-  set('category', options.category ?? '');
+  set('category', options.category ?? null);
   fixture.detectChanges();
   return fixture;
 }
@@ -1518,6 +1518,16 @@ describe.each<ListRowLayout>(['default', 'compact'])(
       } else {
         expect(category?.previousElementSibling?.classList).toContain('body');
       }
+    });
+
+    it('draws the mark alone for a category nobody can name', async () => {
+      const fixture = await show({ category: null, echoValues: true });
+      const category = button(fixture);
+      expect(category?.querySelector('.category-name')).toBeNull();
+      expect(category?.querySelector('lib-warning-icon')).not.toBeNull();
+      expect(category?.getAttribute('aria-label')).toBe(
+        'basket.category.labelUnnamed(name=Soup)'
+      );
     });
 
     it('says the category in the row’s label', async () => {

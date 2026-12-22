@@ -623,8 +623,8 @@ export interface DrawnRowRef {
 
 /** One row of the same name in another category, as the popover and the sheet say it. */
 export interface RowNamesake extends DrawnRowRef {
-  /** The category's name, "No category" or "Unknown category". */
-  readonly category: string;
+  /** The category in words, or null while nobody can say it ({@link rowCategoryText}). */
+  readonly category: string | null;
   /** "Mum's list · Mum's flat", or null when no list can be said. */
   readonly where: string | null;
   /** The amount its own row draws ({@link drawnAmount}): "2", or "750 g". */
@@ -644,22 +644,32 @@ export interface RowNamesakeFacts {
 /**
  * The category of a row in words (velista `0226`): its name, "No category" when it
  * has none, and "Unknown category" when it stores one that left the tree (the owner,
- * 2026-12-22). One that nobody can name yet reads "No category" until the tree lands.
+ * 2026-12-22). Null for one that nobody can name while the tree is not read: it has a
+ * category, so "No category" would be false, and it may still exist.
  */
 export function rowCategoryText(
   categoryId: string | null,
   facts: Pick<RowNamesakeFacts, 'categoryLabelOf' | 'translator' | 'locale'>
-): string {
+): string | null {
   const label = facts.categoryLabelOf(categoryId);
-  return label.kind === 'named'
-    ? label.name
-    : facts.translator.t(
-        label.kind === 'unknown'
-          ? 'basket.category.unknown'
-          : 'basket.category.none',
+  switch (label.kind) {
+    case 'named':
+      return label.name;
+    case 'unread':
+      return null;
+    case 'unknown':
+      return facts.translator.t(
+        'basket.category.unknown',
         undefined,
         facts.locale
       );
+    case 'none':
+      return facts.translator.t(
+        'basket.category.none',
+        undefined,
+        facts.locale
+      );
+  }
 }
 
 /**

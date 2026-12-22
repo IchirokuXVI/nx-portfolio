@@ -2523,23 +2523,13 @@ export class BasketPage {
         favoriteOf: () => null,
         locale,
         brandSizeOf: (item) => productBrandSizeText(item, locale, translate),
-        categoryNameOf: (categoryId) => this._choiceCategory(categoryId),
+        // The question also names lines kept at 0, which the basket does not hold, so
+        // the read may not name their category and the tree does.
+        categoryNameOf: (categoryId) =>
+          rowCategoryText(categoryId, this._namesakeFacts()),
       }),
     };
   });
-
-  /**
-   * The category of a line of the question, in words. The question also names lines
-   * kept at 0, which the basket does not hold, so the read may not name theirs and
-   * the tree does. Null while the tree is not read: "No category" there would be
-   * false, and the shopper picks a line by it.
-   */
-  private _choiceCategory(categoryId: string | null): string | null {
-    const facts = this._namesakeFacts();
-    return facts.categoryLabelOf(categoryId).kind === 'unread'
-      ? null
-      : rowCategoryText(categoryId, facts);
-  }
 
   // --- The rows of one name (velista `0226`) ---------------------------------
 
@@ -2571,7 +2561,7 @@ export class BasketPage {
   }
 
   /** The row's own category in words, which the row draws only beside a namesake. */
-  protected categoryOf(row: BasketRowModel): string {
+  protected categoryOf(row: BasketRowModel): string | null {
     return rowCategoryText(row.categoryId, this._namesakeFacts());
   }
 

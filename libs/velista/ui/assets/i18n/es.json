@@ -2369,7 +2369,8 @@
       "also": "También en otras categorías",
       "none": "Sin categoría",
       "unknown": "Categoría desconocida",
-      "label": "{{- category}}. Otra línea llamada {{- name}} está en otra categoría"
+      "label": "{{- category}}. Otra línea llamada {{- name}} está en otra categoría",
+      "labelUnnamed": "Otra línea llamada {{- name}} está en otra categoría"
     },
     "defaultRow": {
       "noPriceAt": "Sin precio en {{- chain}}",
