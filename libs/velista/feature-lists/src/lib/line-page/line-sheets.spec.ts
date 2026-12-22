@@ -286,6 +286,22 @@ const textOf = <T>(fixture: ComponentFixture<T>): string =>
 const updates = (lines: FakeLineStore) =>
   lines.calls.filter((call) => call.kind === 'update');
 
+const WRITE_MS = 400;
+
+/** Every update answers {@link WRITE_MS} after it is sent, on fake timers. */
+function slowWrites(lines: FakeLineStore): void {
+  const update = lines.updateLine.bind(lines);
+  jest.spyOn(lines, 'updateLine').mockImplementation(async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, WRITE_MS));
+    return update(...args);
+  });
+}
+
+/** Let the held write answer, and what waits on it run. */
+async function answerWrite(): Promise<void> {
+  await jest.advanceTimersByTimeAsync(WRITE_MS);
+}
+
 /** The dialog, on the page: an element that is not on it cannot take the focus. */
 function panelOnPage<T>(fixture: ComponentFixture<T>): HTMLElement {
   document.body.appendChild(fixture.nativeElement);
@@ -730,6 +746,44 @@ describe('LineSupermarketSheet', () => {
     expect(sheets.dismiss).not.toHaveBeenCalled();
   });
 
+  describe('a save that answers late', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('closes once when it lands with the sheet still open', async () => {
+      const { fixture, lines, sheets } = await render(LineSupermarketSheet);
+      slowWrites(lines);
+
+      radios(fixture)[1].click();
+      await drain(fixture);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+
+      await answerWrite();
+      await drain(fixture);
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, preferredSupermarketId: MERCADONA },
+      ]);
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it('is kept, and closes nothing more, when the browser went back meanwhile', async () => {
+      const { fixture, lines, sheets } = await render(LineSupermarketSheet);
+      slowWrites(lines);
+
+      radios(fixture)[1].click();
+      await drain(fixture);
+      fixture.destroy();
+      await answerWrite();
+
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, preferredSupermarketId: MERCADONA },
+      ]);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+      expect(sheets.leaveTo).not.toHaveBeenCalled();
+      expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
+    });
+  });
+
   it('keeps a supermarket that is not near the reader, and says so', async () => {
     const { fixture } = await render(LineSupermarketSheet, {
       lines: [line({ preferredSupermarketId: 'chain-far' })],
@@ -889,6 +943,74 @@ describe('LineCategorySheet (velista 0225)', () => {
     await drain(fixture);
     expect(updates(lines)).toHaveLength(1);
     expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a save that answers late', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('closes once when it lands with the sheet still open', async () => {
+      const { fixture, lines, sheets } = await open();
+      slowWrites(lines);
+
+      radios(fixture)[1].click();
+      await drain(fixture);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+
+      await answerWrite();
+      await drain(fixture);
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, categoryId: 'dairy' },
+      ]);
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it('is kept, and closes nothing more, when the browser went back meanwhile', async () => {
+      const { fixture, lines, sheets } = await open();
+      slowWrites(lines);
+
+      radios(fixture)[1].click();
+      await drain(fixture);
+      fixture.destroy();
+      await answerWrite();
+
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, categoryId: 'dairy' },
+      ]);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+      expect(sheets.leaveTo).not.toHaveBeenCalled();
+      expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
+    });
+
+    it('is kept, and closes nothing more, for No category too', async () => {
+      const { fixture, lines, sheets } = await open({ categoryId: 'dairy' });
+      slowWrites(lines);
+
+      radios(fixture)[0].click();
+      await drain(fixture);
+      fixture.destroy();
+      await answerWrite();
+
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, categoryId: null },
+      ]);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('closes nothing when it is refused after the browser went back', async () => {
+      const { fixture, lines, sheets } = await open();
+      slowWrites(lines);
+      lines.setWriteOutcome('failed');
+
+      radios(fixture)[1].click();
+      await drain(fixture);
+      fixture.destroy();
+      await answerWrite();
+
+      expect(updates(lines)).toHaveLength(1);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+      expect(sheets.leaveTo).not.toHaveBeenCalled();
+    });
   });
 
   describe('its own URL, opened with no row pressed', () => {

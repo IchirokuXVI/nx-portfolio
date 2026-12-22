@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   signal,
@@ -79,7 +80,7 @@ export class LineCategorySheet {
   private readonly _urls = lineUrls();
   private readonly _shell = viewChild.required(SheetShell);
 
-  /** The sheet is on its way out, so a refusal that comes meanwhile pops nothing. */
+  /** The sheet is on its way out or gone, so nothing that lands later closes it again. */
   private _leaving = false;
 
   /** The row being written, `undefined` for none, so every row can wait. */
@@ -154,6 +155,11 @@ export class LineCategorySheet {
   });
 
   constructor() {
+    // The browser's own back button takes the sheet away without `dismiss`.
+    inject(DestroyRef).onDestroy(() => {
+      this._leaving = true;
+    });
+
     void this._categories.ensure();
 
     // Refused: a line with a product, or a reader who may not write the list. A save
@@ -222,7 +228,11 @@ export class LineCategorySheet {
       return;
     }
 
-    await this.dismiss();
+    // The person may have left while it saved, and a second pop would take them off
+    // the page underneath as well.
+    if (!this._leaving) {
+      await this.dismiss();
+    }
   }
 
   /** The scrim, Escape and Cancel all arrive here, and so does a refusal. */
