@@ -139,8 +139,7 @@
       },
       "pieces": "{{count}} × {{size}}",
       "cost": "{{amount}} · {{price}}",
-      "costAbout": "{{amount}} · ≈ {{price}}",
-      "notOffered": "None of its products is sold that way, so the line keeps its unit."
+      "costAbout": "{{amount}} · ≈ {{price}}"
     }
   },
   "connection": {

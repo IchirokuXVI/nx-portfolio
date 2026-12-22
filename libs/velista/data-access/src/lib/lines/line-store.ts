@@ -11,15 +11,12 @@ import {
   addMayMeetLine,
   addMayMeetProduct,
   compareLineOrder,
-  defaultQuantity,
   joinedNow,
   joinsList,
-  legacyLineUnit,
   LINE_QUANTITY_MIN,
   LINE_UNIT_FALLBACK,
   LINES_PAGE_SIZE,
   SETTLEMENTS_PAGE_SIZE,
-  shownLineUnit,
   type AbsorbedExtra,
   type AddLineOptions,
   type AddOutcome,
@@ -29,11 +26,11 @@ import {
   type LineSettlement,
   type LineUnit,
   type Page,
+  type PieceEstimate,
   type SettleLineOptions,
   type SettlementOutcome,
 } from '@portfolio/velista/models';
 import { ConnectionState, onEdge } from '@portfolio/velista/platform';
-import { ItemNames } from '../catalog/item-names';
 import { GatewayError } from '../errors';
 import {
   listWritesPage,
@@ -204,18 +201,6 @@ export class LineStore {
   private readonly _lines = inject<LineServiceI>(LINE_SERVICE);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
   private readonly _mutations = inject(Mutations);
-  /**
-   * The products' records, to draw a line the migration left in `UNIT` in its
-   * product's unit (backend `0246` M2). Optional, so a store with no catalog
-   * draws every line in its stored unit.
-   */
-  private readonly _items = inject(ItemNames, { optional: true });
-
-  /**
-   * The corrections of legacy lines still on their way, by line id, each
-   * answering how it went. A step on such a line waits for it.
-   */
-  private readonly _corrections = new Map<string, Promise<LineWriteResult>>();
 
   /** Lines known to be gone, and how this client learned it. */
   private readonly _deletions = signal<ReadonlyMap<string, LineDeletion>>(
@@ -437,7 +422,7 @@ export class LineStore {
    * by the same rule.
    */
   linesIn(listId: string): readonly Line[] {
-    return this._shownLines(this._byList().get(listId) ?? []);
+    return this._byList().get(listId) ?? [];
   }
 
   /**
@@ -559,7 +544,7 @@ export class LineStore {
   /** A signal view of one list, for a container that reads it in a computed. */
   forList(listId: string) {
     return computed(() => ({
-      lines: this._shownLines(this._byList().get(listId) ?? []),
+      lines: this._byList().get(listId) ?? [],
       state: this._state().get(listId) ?? ('idle' as LineLoadState),
       error: this._error().get(listId) ?? null,
       complete: (this._cursor().get(listId) ?? null) === null,
@@ -739,6 +724,7 @@ export class LineStore {
       groupItemIds: [],
       favoriteItemId: null,
       preferredSupermarketId: null,
+      pieceEstimate: null,
       // Still sent by the server for older bundles; nothing here orders by it.
       position: this._nextPosition(listId),
       joinedAt: joinedNow(this._byList().get(listId) ?? []),
@@ -907,6 +893,7 @@ export class LineStore {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      pieceEstimate?: PieceEstimate | null;
       confirmMerge?: boolean;
       /**
        * Ask the answer of a raise of the quantity to report the extra it took into
@@ -933,32 +920,32 @@ export class LineStore {
       edits.confirmMerge !== true &&
       edits.unit === undefined &&
       edits.quantity !== undefined &&
-      edits.quantity > before.quantity &&
-      this._legacyUnit(before) === null;
+      edits.quantity > before.quantity;
     changes = reporting ? { ...edits, reportExtra: true } : edits;
+    // The estimate is sent only when it changes (velista `0227`): any edit an
+    // approver did not make asks the group again, and one that says nothing new
+    // must not.
+    if (
+      changes.pieceEstimate !== undefined &&
+      sameEstimate(changes.pieceEstimate, before.pieceEstimate)
+    ) {
+      const { pieceEstimate: _same, ...rest } = changes;
+      if (Object.keys(rest).length === 0) {
+        return {
+          state: 'succeeded',
+          line: before,
+          absorbedLineId: null,
+          extra: null,
+        };
+      }
+      changes = rest;
+    }
     // Every absolute write states what its number counts (velista `0182`): the
-    // line's own unit, unless the caller names another. A line the migration left
-    // in `UNIT` is corrected to its product's unit by this write (backend `0246`
-    // section 3.2). At nothing it is drawn in that unit, so the number typed is
-    // in it; above nothing it was drawn in pieces, and the write names the
-    // default amount instead of reading pieces as grams. Zero is zero in both.
-    const legacy =
-      changes.quantity !== undefined && changes.unit === undefined
-        ? this._legacyUnit(before)
-        : null;
+    // line's own unit, unless the caller names another.
     const sent =
       changes.quantity === undefined || changes.unit !== undefined
         ? changes
-        : legacy === null
-          ? { ...changes, unit: before.unit }
-          : {
-              ...changes,
-              unit: legacy,
-              quantity:
-                before.quantity === 0 || changes.quantity === 0
-                  ? changes.quantity
-                  : defaultQuantity(legacy),
-            };
+        : { ...changes, unit: before.unit };
 
     const listId = before.listId;
     const fields = claimedBy(sent);
@@ -1169,8 +1156,7 @@ export class LineStore {
       before === null ||
       !Number.isInteger(amount) ||
       amount < 1 ||
-      amount > expect ||
-      this._corrections.has(lineId)
+      amount > expect
     ) {
       return { state: 'failed', error: null };
     }
@@ -1233,31 +1219,9 @@ export class LineStore {
     options: { readonly reportDropped?: boolean },
     reportExtra: boolean
   ): Promise<LineRaiseResult> {
-    // A step during the correction of the line waits for its answer: the row is
-    // patched to the new unit already, and a delta in it could reach core before
-    // the correction and be refused (backend `0246` section 3.2). A step after a
-    // failed correction is dropped, since the line is back in the old unit.
-    const correcting = this._corrections.get(lineId);
-    if (correcting !== undefined) {
-      const corrected = await correcting;
-      if (corrected.state === 'failed') {
-        return { ...corrected, extra: null, quantity: null };
-      }
-      return this._addQuantity(lineId, delta, options, reportExtra);
-    }
-
     const before = this._lineById(lineId);
     if (before === null || delta === 0) {
       return { state: 'failed', error: null, extra: null, quantity: null };
-    }
-
-    const legacy = this._legacyUnit(before);
-    if (legacy !== null) {
-      return {
-        ...(await this._correctUnit(before, legacy, delta)),
-        extra: null,
-        quantity: null,
-      };
     }
 
     let extra: AbsorbedExtra | null = null;
@@ -2077,6 +2041,9 @@ export class LineStore {
       // Claimed with the quantity: a raise from 0 predicts it (velista `0223`), and an
       // echo of the old amount must not put the row back where it was.
       joinedAt: claims('quantity') ? local.joinedAt : incoming.joinedAt,
+      pieceEstimate: claims('pieceEstimate')
+        ? local.pieceEstimate
+        : incoming.pieceEstimate,
       approvalStatus: claims('approvalStatus')
         ? local.approvalStatus
         : incoming.approvalStatus,
@@ -2171,83 +2138,6 @@ export class LineStore {
         0
       ) + 1
     );
-  }
-
-  /** {@link shownLineUnit} of a stored line, over the products this session read. */
-  private _unitShown(line: Line): LineUnit {
-    const items = this._items;
-    return items === null
-      ? line.unit
-      : shownLineUnit(line, (itemId) => items.nameOf(itemId));
-  }
-
-  /** {@link legacyLineUnit} of a stored line, over the products this session read. */
-  private _legacyUnit(line: Line): LineUnit | null {
-    const items = this._items;
-    return items === null
-      ? null
-      : legacyLineUnit(line, (itemId) => items.nameOf(itemId));
-  }
-
-  /**
-   * The lines as a screen draws them: a line the migration left in `UNIT` at
-   * nothing carries its product's unit (backend `0246` M2). The same array when
-   * no line differs.
-   */
-  private _shownLines(lines: readonly Line[]): readonly Line[] {
-    if (this._items === null) {
-      return lines;
-    }
-    let changed = false;
-    const shown = lines.map((line) => {
-      const unit = this._unitShown(line);
-      if (unit === line.unit) {
-        return line;
-      }
-      changed = true;
-      return { ...line, unit };
-    });
-    return changed ? shown : lines;
-  }
-
-  /**
-   * A step on a legacy line (backend `0246` section 3.2). A delta in the
-   * product's unit would be refused with `line_unit_mismatch` against the stored
-   * one, so the step is an absolute update that states the unit, which corrects
-   * the row; the next step is a delta again.
-   *
-   * It never reads the old number in the new unit: three pieces are not three
-   * grams. Whatever the step asked for, the update names
-   * the unit's default amount, one kilo or one litre, as an add does. A minus at
-   * nothing sends nothing.
-   *
-   * Steps on the line wait for it ({@link _corrections}).
-   */
-  private async _correctUnit(
-    before: Line,
-    unit: LineUnit,
-    delta: number
-  ): Promise<LineWriteResult> {
-    if (delta < 0 && before.quantity === 0) {
-      return { state: 'succeeded' };
-    }
-    const writing = this.updateLine(before.id, {
-      quantity: defaultQuantity(unit),
-      unit,
-    }).then(
-      (outcome): LineWriteResult =>
-        outcome.state === 'failed'
-          ? { state: 'failed', error: outcome.error }
-          : { state: outcome.state }
-    );
-    this._corrections.set(before.id, writing);
-    try {
-      return await writing;
-    } finally {
-      if (this._corrections.get(before.id) === writing) {
-        this._corrections.delete(before.id);
-      }
-    }
   }
 
   private _lineById(lineId: string): Line | null {
@@ -2486,6 +2376,7 @@ interface LineChanges {
   readonly adoptItemIds?: readonly string[];
   readonly favoriteItemId?: string | null;
   readonly preferredSupermarketId?: string | null;
+  readonly pieceEstimate?: PieceEstimate | null;
 }
 
 /**
@@ -2525,6 +2416,9 @@ function claimedBy(changes: LineChanges): readonly string[] {
   if (changes.preferredSupermarketId !== undefined) {
     fields.push('preferredSupermarketId');
   }
+  if (changes.pieceEstimate !== undefined) {
+    fields.push('pieceEstimate');
+  }
   return [...new Set(fields)];
 }
 
@@ -2556,6 +2450,9 @@ function applyLineChanges(line: Line, changes: LineChanges): Line {
     ...(changes.preferredSupermarketId === undefined
       ? {}
       : { preferredSupermarketId: changes.preferredSupermarketId }),
+    ...(changes.pieceEstimate === undefined
+      ? {}
+      : { pieceEstimate: changes.pieceEstimate }),
     // Provenance moves one way and nothing here moves it back (backend plan 0070,
     // section 3). A product that left the set leaves this too: it is not on the line
     // for anybody to own.
@@ -2567,6 +2464,14 @@ function applyLineChanges(line: Line, changes: LineChanges): Line {
               !adopting.has(itemId) && (stillOn === null || stillOn.has(itemId))
           ),
   };
+}
+
+/** Whether two estimates of one piece say the same. */
+function sameEstimate(
+  a: PieceEstimate | null | undefined,
+  b: PieceEstimate | null | undefined
+): boolean {
+  return a?.amount === b?.amount && a?.unit === b?.unit;
 }
 
 /**

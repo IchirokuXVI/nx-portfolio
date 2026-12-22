@@ -15,6 +15,7 @@ import type {
   LineUnit,
   MergeLinesRequest,
   Page,
+  PieceEstimate,
   SetLineApprovalRequest,
   SettleLineOptions,
   SettleLineRequest,
@@ -215,6 +216,7 @@ export class LineApi implements LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      pieceEstimate?: PieceEstimate | null;
       confirmMerge?: boolean;
       reportExtra?: boolean;
       allowSameName?: boolean;
@@ -260,6 +262,10 @@ export class LineApi implements LineServiceI {
       (
         request as { preferredSupermarketId?: string | null }
       ).preferredSupermarketId = changes.preferredSupermarketId;
+    }
+    if (changes.pieceEstimate !== undefined) {
+      (request as { pieceEstimate?: PieceEstimate | null }).pieceEstimate =
+        changes.pieceEstimate;
     }
     // Only ever `true` on the wire. A rename that has not been confirmed says nothing,
     // so the server refuses the collision and names the other line (plan 0112).

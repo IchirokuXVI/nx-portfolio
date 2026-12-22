@@ -391,6 +391,33 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
     await alone;
   });
 
+  it('sends what one piece weighs, null to clear it, and nothing when it is not named (velista 0227)', async () => {
+    const said = api.updateLine('ln-1', {
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    const first = next();
+    expect(first.request.body).toEqual({
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    first.flush({ ...LINE, pieceEstimate: { amount: 125, unit: 'GRAM' } });
+    expect((await said).line.pieceEstimate).toEqual({
+      amount: 125,
+      unit: 'GRAM',
+    });
+
+    const cleared = api.updateLine('ln-1', { pieceEstimate: null });
+    const second = next();
+    expect(second.request.body).toEqual({ pieceEstimate: null });
+    second.flush(LINE);
+    await cleared;
+
+    const other = api.updateLine('ln-1', { quantity: 3, unit: 'UNIT' });
+    const third = next();
+    expect(third.request.body).toEqual({ quantity: 3, unit: 'UNIT' });
+    third.flush(LINE);
+    await other;
+  });
+
   describe('a taken name and a merge by id (velista 0221, backend 0293)', () => {
     it('sends allowSameName only as true, and never beside confirmMerge', async () => {
       const kept = api.updateLine('ln-1', {

@@ -13,7 +13,6 @@ import {
   provideVelistaTesting,
 } from '@portfolio/velista/platform';
 import { TimeoutError } from 'rxjs';
-import { ItemNames } from '../catalog/item-names';
 import { GatewayError, NetworkError } from '../errors';
 import { listErrorKey } from '../lists/list-error-copy';
 import { DroppedWrites, Mutations } from '../mutations';
@@ -1508,196 +1507,54 @@ describe('LineStore', () => {
      * stored in `UNIT`. velista draws it in grams and its first write states the
      * unit, which corrects the row (section 3.2).
      */
-    describe('a line the migration left in UNIT (backend 0246 M2)', () => {
-      const LOOSE = { unit: 'KILOGRAM', size: null, approxWeight: null };
-      const PACK = { unit: 'LITER', size: 1, approxWeight: null };
-      const items = (records: Record<string, object>): Provider => ({
-        provide: ItemNames,
-        useValue: { nameOf: (itemId: string) => records[itemId] ?? null },
+    /** The shopper picks the unit, and no code picks it for them (velista `0227`). */
+    describe('a line that counts pieces of a product sold by the kilo', () => {
+      const loose = (quantity: number) =>
+        line('a', { quantity, unit: 'UNIT', itemIds: ['bananas'] });
+
+      it('reads and steps in pieces, from three and from nothing', async () => {
+        for (const quantity of [3, 0]) {
+          const { store, lines } = await build([loose(quantity)]);
+          await store.load(LIST);
+
+          expect(store.linesIn(LIST)[0]).toMatchObject({
+            quantity,
+            unit: 'UNIT',
+          });
+          expect(store.forList(LIST)().lines[0].unit).toBe('UNIT');
+          await store.addQuantity('a', 1);
+
+          expect(lines.updates).toEqual([]);
+          expect(lines.deltas).toEqual([{ delta: 1, unit: 'UNIT' }]);
+        }
       });
 
-      it('reads and steps in grams', async () => {
-        const { store } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        expect(store.linesIn(LIST)[0]).toMatchObject({
-          quantity: 0,
-          unit: 'GRAM',
-        });
-        expect(store.forList(LIST)().lines[0].unit).toBe('GRAM');
-      });
-
-      it('raises from nothing to a kilo with one absolute update that states the unit', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        const writing = store.addQuantity('a', 25);
-
-        expect(store.linesIn(LIST)[0].quantity).toBe(1000);
-        expect((await writing).state).toBe('succeeded');
-        expect(lines.updates).toEqual([{ quantity: 1000, unit: 'GRAM' }]);
-        expect(lines.deltas).toEqual([]);
-      });
-
-      it('takes the delta path again once the server answers the line in GRAM', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-        await store.addQuantity('a', 25);
-
-        await store.addQuantity('a', 250);
-
-        expect(lines.updates).toHaveLength(1);
-        expect(lines.deltas).toEqual([{ delta: 250, unit: 'GRAM' }]);
-      });
-
-      it('sends a set from the detail sheet in the product’s unit', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        await store.updateLine('a', { quantity: 750 });
-
-        expect(lines.updates).toEqual([{ quantity: 750, unit: 'GRAM' }]);
-      });
-
-      it('leaves a line with several products, and a pack, in their stored unit', async () => {
-        const { store, lines } = await build(
-          [
-            line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas', 'b'] }),
-            line('b', { quantity: 1, unit: 'UNIT', itemIds: ['milk'] }),
-          ],
-          [items({ bananas: LOOSE, b: LOOSE, milk: PACK })]
-        );
-        await store.load(LIST);
-
-        expect(store.linesIn(LIST).map((one) => one.unit)).toEqual([
-          'UNIT',
-          'UNIT',
-        ]);
-        await store.addQuantity('a', 1);
-        await store.addQuantity('b', 1);
-
-        expect(lines.updates).toEqual([]);
-        expect(lines.deltas).toEqual([
-          { delta: 1, unit: 'UNIT' },
-          { delta: 1, unit: 'UNIT' },
-        ]);
-      });
-
-      it('keeps GRAM on a line whose product a curator made a pack, and steps 25 g', async () => {
-        // 750 g read as 750 pieces would turn the next plus into 751 pieces.
-        const { store, lines } = await build(
-          [line('a', { quantity: 750, unit: 'GRAM', itemIds: ['bananas'] })],
-          [
-            items({
-              bananas: { unit: 'KILOGRAM', size: 1, approxWeight: null },
-            }),
-          ]
-        );
-        await store.load(LIST);
-
-        expect(store.linesIn(LIST)[0]).toMatchObject({
-          quantity: 750,
-          unit: 'GRAM',
-        });
-        await store.addQuantity('a', 25);
-
-        expect(lines.updates).toEqual([]);
-        expect(lines.deltas).toEqual([{ delta: 25, unit: 'GRAM' }]);
-      });
-
-      it('draws three pieces as stored, and its first plus asks for a kilo', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 3, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        expect(store.linesIn(LIST)[0]).toMatchObject({
-          quantity: 3,
-          unit: 'UNIT',
-        });
-        await store.addQuantity('a', 1);
-
-        expect(lines.updates).toEqual([{ quantity: 1000, unit: 'GRAM' }]);
-        expect(lines.deltas).toEqual([]);
-      });
-
-      it('asks for a kilo from a turn of several steps, never the summed grams', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        await store.addQuantity('a', 75);
-
-        expect(lines.updates).toEqual([{ quantity: 1000, unit: 'GRAM' }]);
-      });
-
-      it('sends nothing for a minus at nothing', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        await store.addQuantity('a', -25);
-
-        expect(lines.updates).toEqual([]);
-        expect(lines.deltas).toEqual([]);
-      });
-
-      it('saves a kilo from the detail sheet above nothing, and zero as zero', async () => {
-        const { store, lines } = await build(
-          [
-            line('a', { quantity: 3, unit: 'UNIT', itemIds: ['bananas'] }),
-            line('b', { quantity: 2, unit: 'UNIT', itemIds: ['pears'] }),
-          ],
-          [items({ bananas: LOOSE, pears: LOOSE })]
-        );
+      it('saves an amount of the detail sheet in pieces', async () => {
+        const { store, lines } = await build([loose(3)]);
         await store.load(LIST);
 
         await store.updateLine('a', { quantity: 5 });
-        await store.updateLine('b', { quantity: 0 });
 
-        expect(lines.updates).toEqual([
-          { quantity: 1000, unit: 'GRAM' },
-          { quantity: 0, unit: 'GRAM' },
-        ]);
+        expect(lines.updates).toEqual([{ quantity: 5, unit: 'UNIT' }]);
       });
 
-      it('holds a second tap until the correction answers', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 3, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
+      it('sends what one piece weighs only when it changes', async () => {
+        const said = { amount: 125, unit: 'GRAM' } as const;
+        const { store, lines } = await build([
+          { ...loose(3), pieceEstimate: said },
+        ]);
         await store.load(LIST);
-        lines.holdWrites();
 
-        const first = store.addQuantity('a', 1);
-        const second = store.addQuantity('a', 250);
-        await Promise.resolve();
-        await Promise.resolve();
+        const same = await store.updateLine('a', {
+          pieceEstimate: { ...said },
+        });
+        expect(same.state).toBe('succeeded');
+        expect(lines.updates).toEqual([]);
 
-        expect(lines.updates).toEqual([{ quantity: 1000, unit: 'GRAM' }]);
-        expect(lines.deltas).toEqual([]);
-
-        lines.releaseWrites();
-        expect((await first).state).toBe('succeeded');
-        expect((await second).state).toBe('succeeded');
-        expect(lines.deltas).toEqual([{ delta: 250, unit: 'GRAM' }]);
+        const writing = store.updateLine('a', { pieceEstimate: null });
+        expect(store.linesIn(LIST)[0].pieceEstimate).toBeNull();
+        await writing;
+        expect(lines.updates).toEqual([{ pieceEstimate: null }]);
       });
     });
 

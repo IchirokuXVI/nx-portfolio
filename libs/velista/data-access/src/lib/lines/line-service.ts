@@ -12,6 +12,7 @@ import type {
   LineSettlement,
   LineUnit,
   Page,
+  PieceEstimate,
   SettleLineOptions,
   SettlementOutcome,
 } from '@portfolio/velista/models';
@@ -176,6 +177,8 @@ export interface LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      /** What one piece weighs or holds (backend `0299`), or null to clear it. */
+      pieceEstimate?: PieceEstimate | null;
       confirmMerge?: boolean;
       /**
        * Ask the answer to report the extra a raise of the quantity took into the

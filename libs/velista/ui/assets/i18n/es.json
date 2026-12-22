@@ -139,8 +139,7 @@
       },
       "pieces": "{{count}} × {{size}}",
       "cost": "{{amount}} · {{price}}",
-      "costAbout": "{{amount}} · ≈ {{price}}",
-      "notOffered": "Ninguno de sus productos se vende así, así que la línea sigue contando igual."
+      "costAbout": "{{amount}} · ≈ {{price}}"
     }
   },
   "connection": {

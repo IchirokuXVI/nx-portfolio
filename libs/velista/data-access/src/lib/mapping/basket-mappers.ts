@@ -46,7 +46,7 @@ import {
 import { toAbsorbedExtra, toCounted } from './absorbed-extra-mapper';
 import { toAddOutcome } from './add-choice-mappers';
 import { toProductCategories } from './category-mappers';
-import { toLocalizedName, toProductOffer } from './mappers';
+import { toLocalizedName, toPieceEstimate, toProductOffer } from './mappers';
 import {
   countOf,
   date,
@@ -224,6 +224,7 @@ function toBasketRowEntry(
     // an entry counts in its row's. A write answer has no row, and the store
     // puts each entry back into the row that holds it.
     unit: oneOf(raw['unit'], LINE_UNITS, rowUnit),
+    pieceEstimate: toPieceEstimate(raw['pieceEstimate']),
     left,
     bought,
     // Zero when absent, which is a gateway without backend `0188` behind it, and
@@ -1079,6 +1080,9 @@ export function toBasketEntryPatch(raw: unknown): BasketEntryPatch | null {
   const closed = raw['closed'];
   const tripItemId = raw['tripItemId'];
   const act = raw['act'] === null ? null : toBasketEntryAct(raw['act']);
+  // Missing is a server before backend `0299`, which knew no estimate. One that is
+  // there and unreadable refuses the patch, as every other field.
+  const pieceEstimate = toPieceEstimate(raw['pieceEstimate']);
   if (
     lineId === null ||
     version === null ||
@@ -1096,7 +1100,8 @@ export function toBasketEntryPatch(raw: unknown): BasketEntryPatch | null {
     typeof skipped !== 'boolean' ||
     typeof closed !== 'boolean' ||
     (tripItemId !== null && typeof tripItemId !== 'string') ||
-    (raw['act'] !== null && act === null)
+    (raw['act'] !== null && act === null) ||
+    ((raw['pieceEstimate'] ?? null) !== null && pieceEstimate === null)
   ) {
     return null;
   }
@@ -1104,6 +1109,7 @@ export function toBasketEntryPatch(raw: unknown): BasketEntryPatch | null {
     lineId,
     version,
     unit,
+    pieceEstimate,
     left,
     bought,
     asked,

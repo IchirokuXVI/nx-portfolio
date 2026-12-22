@@ -48,6 +48,7 @@ import {
   type LineApprovalStatus,
   type LineUnit,
   type LiveBasketSummary,
+  type PieceEstimate,
   type ProductOffer,
 } from '@portfolio/velista/models';
 import { Subject } from 'rxjs';
@@ -470,6 +471,8 @@ interface StoredLine {
   quantity: number;
   /** What `quantity` counts (velista `0182`). Absent is a count. */
   unit?: LineUnit;
+  /** What one piece weighs or holds (backend `0299`). Absent is no estimate. */
+  pieceEstimate?: PieceEstimate | null;
   /** The products this line names, first one first. */
   itemIds: readonly string[];
   /**
@@ -2926,6 +2929,7 @@ export class BasketMemory implements BasketServiceI {
       act: this._actOf(line, newest),
       version: this._versions.get(line.id) ?? 1,
       unit: line.unit ?? 'UNIT',
+      pieceEstimate: line.pieceEstimate ?? null,
       left: line.quantity,
       bought,
       asked: applied + line.quantity,
