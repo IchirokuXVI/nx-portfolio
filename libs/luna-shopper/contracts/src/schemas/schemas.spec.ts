@@ -1683,6 +1683,38 @@ describe('contract schemas', () => {
       ).toBe(false);
     });
 
+    it('a change states the category on both sides, an id or null (backend plan 0297)', () => {
+      const change = {
+        id: 'ch',
+        kind: 'CATEGORY_CHANGED',
+        at: '2026-01-01T00:00:00.000Z',
+        unseen: true,
+        rowKey: 'l',
+        contentBefore: null,
+        contentAfter: null,
+        quantityBefore: null,
+        quantityAfter: null,
+        approvalBefore: null,
+        approvalAfter: null,
+        categoryIdBefore: null,
+        categoryIdAfter: 'c',
+        actor: null,
+        origin: null,
+      };
+      const valid = (item: Record<string, unknown>) =>
+        validateMessageResponse('basket.changes.list', {
+          items: [item],
+          nextCursor: null,
+        }).valid;
+
+      expect(valid(change)).toBe(true);
+      expect(valid({ ...change, categoryIdAfter: 7 })).toBe(false);
+      for (const field of ['categoryIdBefore', 'categoryIdAfter'] as const) {
+        const { [field]: _dropped, ...without } = change;
+        expect(valid(without)).toBe(false);
+      }
+    });
+
     it('a line carries its comment count, a number or null and never absent (plan 0214)', () => {
       const line = {
         id: 'l',

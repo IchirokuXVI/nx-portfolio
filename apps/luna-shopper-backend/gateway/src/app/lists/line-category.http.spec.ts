@@ -4,6 +4,7 @@ import {
   CATEGORY_PATTERNS,
   ITEM_PATTERNS,
   LINE_PATTERNS,
+  LineChangeKind,
   ParticipantKind,
 } from '@portfolio/luna-shopper/contracts';
 import {
@@ -46,6 +47,15 @@ const TREE = {
   ],
 };
 
+/** The history row that a category edit writes, as core answers it (D3). */
+const CATEGORY_CHANGE = {
+  id: 'change-1',
+  kind: LineChangeKind.CATEGORY_CHANGED,
+  categoryIdBefore: ROOT,
+  categoryIdAfter: null,
+  actor: { participantId: 'p-1' },
+};
+
 async function boot() {
   const sent: { subject: unknown; payload: Record<string, unknown> }[] = [];
   const catalog = { down: false };
@@ -73,6 +83,9 @@ async function boot() {
                   throw new Error('timeout');
                 }
                 return TREE;
+              }
+              if (subject === BASKET_PATTERNS.changesList) {
+                return { items: [CATEGORY_CHANGE], nextCursor: null };
               }
               return { id: ID };
             },
@@ -305,6 +318,17 @@ describe('the category of a line over HTTP (backend plan 0297)', () => {
     expect(
       subjects().filter((subject) => subject === CATEGORY_PATTERNS.tree)
     ).toHaveLength(2);
+  });
+
+  it('serves a category edit in the history of a basket, as ids, with no catalog call', async () => {
+    const response = await fetch(`${app.origin}/v1/baskets/${ID}/changes`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      items: [CATEGORY_CHANGE],
+      nextCursor: null,
+    });
+    expect(subjects()).toEqual([BASKET_PATTERNS.changesList]);
   });
 
   it('checks every item of a batch with one read of the tree', async () => {

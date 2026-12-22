@@ -1,5 +1,6 @@
 import {
   LineApprovalStatus,
+  LineChangeKind,
   ListPermission,
   MembershipStatus,
   RealtimeEvent,
@@ -179,6 +180,16 @@ describeIntegration('the category of a line (real Postgres)', () => {
       [lineId]
     );
     return found;
+  }
+
+  /** The history of a line, oldest first, without its first row. */
+  async function historyOf(lineId: string): Promise<ListLineChange[]> {
+    const rows = await dataSource.getRepository(ListLineChange).find({
+      where: { lineId },
+      order: { createdAt: 'ASC', id: 'ASC' },
+    });
+    expect(rows[0].kind).toBe(LineChangeKind.ADDED);
+    return rows.slice(1);
   }
 
   const add = (
@@ -435,17 +446,14 @@ describeIntegration('the category of a line (real Postgres)', () => {
       });
     });
 
-    it('announces the whole line, has every basket read again, and writes no change row', async () => {
+    it('announces the whole line and has every basket read again', async () => {
       const lineId = await approvedLine();
-      const changes = dataSource.getRepository(ListLineChange);
-      const before = await changes.countBy({ listId: ids.list });
 
       const view = await update(lineId, { categoryId: BAKERY });
       expect(emit.mock.calls).toHaveLength(1);
       expect(emit.mock.calls[0][0]).toBe(RealtimeEvent.LineUpdated);
       expect(emit.mock.calls[0][2]).toEqual(view);
       expect(view).toMatchObject({ content: 'Bread', categoryId: BAKERY });
-      expect(await changes.countBy({ listId: ids.list })).toBe(before);
 
       // A quantity alone would only send the numbers.
       await update(lineId, { quantity: 4, categoryId: DAIRY });
@@ -453,6 +461,98 @@ describeIntegration('the category of a line (real Postgres)', () => {
       expect(announcer.calls.linesChanged).toEqual([
         { listId: ids.list, lineIds: [lineId] },
         { listId: ids.list, lineIds: [lineId] },
+      ]);
+    });
+  });
+
+  describe('the history of the line (D3, as the owner changed it)', () => {
+    /** The columns of a row that moved a category and nothing else. */
+    const moved = (
+      categoryIdBefore: string | null,
+      categoryIdAfter: string | null,
+      actorUserId: string
+    ) => ({
+      kind: LineChangeKind.CATEGORY_CHANGED,
+      categoryIdBefore,
+      categoryIdAfter,
+      actorUserId,
+      actorParticipantId: null,
+      basketId: null,
+      contentBefore: null,
+      contentAfter: null,
+      quantityBefore: null,
+      quantityAfter: null,
+      approvalBefore: null,
+      approvalAfter: null,
+    });
+
+    it('names who set it, who changed it and who cleared it, from what and to what', async () => {
+      const lineId = await approvedLine();
+
+      await update(lineId, { categoryId: BAKERY }, ids.writer);
+      await update(lineId, { categoryId: DAIRY });
+      await update(lineId, { categoryId: null }, ids.writer);
+
+      const history = await historyOf(lineId);
+      expect(history).toHaveLength(3);
+      expect(history[0]).toMatchObject(moved(null, BAKERY, ids.writer));
+      expect(history[1]).toMatchObject(moved(BAKERY, DAIRY, ids.owner));
+      expect(history[2]).toMatchObject(moved(DAIRY, null, ids.writer));
+      expect((await row(lineId)).approvalStatus).toBe(
+        LineApprovalStatus.APPROVED
+      );
+    });
+
+    it('says nothing for a category that is what it was', async () => {
+      const lineId = await approvedLine();
+
+      await update(lineId, { categoryId: null });
+      await update(lineId, { categoryId: BAKERY });
+      await update(lineId, { categoryId: BAKERY });
+
+      expect(await historyOf(lineId)).toHaveLength(1);
+    });
+
+    it('is one row with the other fields of the same edit', async () => {
+      const lineId = await approvedLine();
+
+      await update(lineId, { content: 'Rye bread', categoryId: BAKERY });
+
+      const history = await historyOf(lineId);
+      expect(history).toHaveLength(1);
+      expect(history[0]).toMatchObject({
+        kind: LineChangeKind.RENAMED,
+        contentAfter: 'Rye bread',
+        categoryIdBefore: null,
+        categoryIdAfter: BAKERY,
+      });
+    });
+
+    it('starts with the category of the add, which writes no row of its own', async () => {
+      const lineId = await approvedLine(BAKERY);
+
+      const rows = await dataSource
+        .getRepository(ListLineChange)
+        .findBy({ lineId });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        kind: LineChangeKind.ADDED,
+        categoryIdBefore: null,
+        categoryIdAfter: BAKERY,
+      });
+    });
+
+    it('ends with the category the line had when it was deleted', async () => {
+      const lineId = await approvedLine(BAKERY);
+
+      await lines.delete({ userId: ids.owner, lineId });
+
+      expect(await historyOf(lineId)).toEqual([
+        expect.objectContaining({
+          kind: LineChangeKind.DELETED,
+          categoryIdBefore: BAKERY,
+          categoryIdAfter: null,
+        }),
       ]);
     });
   });
