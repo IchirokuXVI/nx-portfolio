@@ -4,8 +4,8 @@ import { BasketChangeStore, BasketStore } from '@portfolio/velista/data-access';
 import type { Basket, BasketChange } from '@portfolio/velista/models';
 import { BrowserFacade } from '@portfolio/velista/platform';
 import {
-  ChangeAcknowledger,
   CHANGE_SEEN_DWELL_MS,
+  ChangeAcknowledger,
 } from './change-acknowledger';
 
 /**
@@ -65,6 +65,8 @@ function change(id: string): BasketChange {
     quantityAfter: null,
     approvalBefore: null,
     approvalAfter: null,
+    categoryIdBefore: null,
+    categoryIdAfter: null,
     rowContent: null,
     actor: null,
     list: null,

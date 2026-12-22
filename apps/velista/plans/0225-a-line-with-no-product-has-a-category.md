@@ -108,6 +108,11 @@ with one press in a sheet of the root categories.
 14. **The category sheet refuses for itself.** Its URL can be opened with no row pressed. It
     closes onto the page it covers for a line with a product and for a reader who may not write
     the list, by the one condition the two rows use (`canSetLineCategory`).
+15. **The changes sheet of the shopping list says who moved a category, from what and to what**
+    (the owner changed this on 2026-12-22, with backend `0297` D3). `BasketChangeKind` gains
+    `CATEGORY_CHANGED`, and a change carries `categoryIdBefore` and `categoryIdAfter`, read from
+    `unknown`. The sentence is “Soup” changed category from “Dairy” to “Pantry”, with "No
+    category" for a side that had none.
 
 ### Scope
 
@@ -217,27 +222,30 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 > built.** No board under `apps/velista/plans/mocks` shows the add question with a category. The
 > boards of `duplicate-line` (`ManyChoose`, `BasketAsk`) draw the question with a row for each
 > line and "A new line". The boards of `split-rows` draw rows that exist already. It needs a mock
-> first, and a change in the backend.
+> first. The backend half exists: backend `0298` builds it.
 
 What it must do: a person types "Sopa" on a list that holds "Sopa" with no product. The app
 offers a second "Sopa" in another category, and the add that follows sends `categoryId`.
 
-What the code does today, read on this branch:
+What the code does today, for velista on this branch and for the server on the branch of backend
+`0298`:
 
 - **The add contract takes `categoryId`.** `AddLineRequest` and `AddLinesItem` in
   `libs/luna-shopper/contracts` carry it, and so do the gateway DTOs of the list's add and of
   the basket's add. `AddLineRequest` of velista has the field. `LineApi.addLineResult`,
   `LineStore.addLine` and `LineMemory` have no way to pass one yet.
-- **The server does not make the second line.** A list holds one line with no product per name
-  (backend `0091`). `matchesOfAdd` in core's `line.service.ts` finds that line by
-  `lineIdentities`, which has no category in it, and it finds it even with `newLine: true`
-  (backend `0228`, target 1.2). The add then answers `ALREADY_ON_LIST` or raises that line, and
-  leaves its category alone (backend `0297`). To send `categoryId` thus changes nothing on such
-  an add. **A backend plan must come first**: a typed add that states a category meets only a
-  line of that name in that category.
+- **The server makes the second line when the add states a category** (backend `0298`, targets 14
+  to 16, as they stand since 2026-12-22). A typed add with `categoryId` meets only the lines of
+  that name with no product that store that category, and creates a line when there is none. It
+  never writes a category on a line it meets. This plan first said that the server finds the line
+  by its name alone and that a backend plan must come first. That is true of the server on this
+  branch, which carries backend `0297` without `0298`.
+- **An add with no category meets every line of the name, whatever it stores.** Over lines of two
+  categories the question comes with `newLineOffered: true`, and "A new line" makes a line with no
+  category. Over two or more lines that have none it is `false`.
 - **The question does not open for one line.** Core asks (`line_add_needs_choice`) only when an
-  add meets two or more lines. With one "Sopa" on the list the add answers at once, and the page
-  shows that line. The case the owner described is that case.
+  add meets two or more lines. With one "Sopa" on the list an add with no category answers at
+  once, and the page shows that line. The case the owner described is that case.
 
 Questions for the owner:
 
@@ -248,18 +256,21 @@ Questions for the owner:
    of a typed name now ask, also when the person only typed something that is on the list
    already? That adds a press to a common act.
 3. **What is the default?** No category, or no default at all, so that a person must pick one to
-   make a second line. A second "Sopa" with no category beside a first one with none is the
-   duplicate that backend `0091` prevents.
-4. **Do the rows of the question name the category of each line?** Two "Sopa" rows with no
-   product look the same without it.
-5. **What happens when the catalog cannot be read?** The tree does not load, and the gateway
+   make a second line. With no category stated, the server meets the "Sopa" that is there.
+4. **What happens when the catalog cannot be read?** The tree does not load, and the gateway
    answers 503 to an add that states a category. One answer: the question offers the lines that
    exist and no new line in another category, and says why.
-6. **Does the shopping list ask the same question?** Its add uses the same server code.
+5. **Does the shopping list ask the same question?** Its add uses the same server code and
+   passes `categoryId` on (backend `0298`, target 18), so nothing in the server stops it.
+
+One question of the first draft is answered. The rows of the question name the category of each
+line: a candidate carries its `categoryId` (backend `0298`, target 17), and velista `0226`
+draws it.
 
 ## What the build decided
 
-The first two points changed on 2026-12-22 with the owner's rulings. The rest stand.
+The first two points and the last three changed on 2026-12-22 with the owner's rulings. The rest
+stand.
 
 - **A guest can read the category tree.** The first text of this plan said they cannot.
   `GET /v1/catalog/categories` needs a session and not a registered account, and a guest who
@@ -309,3 +320,12 @@ The first two points changed on 2026-12-22 with the owner's rulings. The rest st
   Tab from the open sheet goes to that row.
 - **A spec states the approval rule of `LineMemory`**: a writer who does not decide changes the
   category of an approved line and it stays approved, and a new name makes it pending.
+- **Only a `CATEGORY_CHANGED` says a category in the changes sheet.** Every kind carries the two
+  ids. An edit that also renamed the line, or moved its amount, keeps the one sentence of its own
+  kind, and a new or removed line does not name its category.
+- **The changes sheet reads the category tree only when an entry needs a name**, from the same
+  `CategoryStore` as the row of the line page. It never waits for it.
+- **A category that cannot be named is never "No category".** The line had one, and the tree is not
+  read or no longer holds it. With the new one named, the sentence is “Soup” is now in the
+  category “Pantry”. Otherwise it is “Soup” changed category. The row of the line page keeps
+  target 9: it says "No category" for an id that the tree does not hold.

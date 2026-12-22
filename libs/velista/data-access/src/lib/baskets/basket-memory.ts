@@ -518,6 +518,9 @@ interface StoredChange {
   readonly quantityAfter: number | null;
   readonly approvalBefore: LineApprovalStatus | null;
   readonly approvalAfter: LineApprovalStatus | null;
+  /** Absent for a change that moved no category, which the read answers as null. */
+  readonly categoryIdBefore?: string | null;
+  readonly categoryIdAfter?: string | null;
   /** Served only where the reader holds `WRITE`, which {@link servesLists} decides. */
   readonly listId: string | null;
   /** A participant of this basket, or null for somebody this reader may not know. */
@@ -1093,6 +1096,22 @@ export class BasketMemory implements BasketServiceI {
       listId: 'list-groceries',
       actorParticipantId: GUEST.id,
       at: new Date('2026-09-01T09:00:00.000Z'),
+    },
+    {
+      id: 'chg-0',
+      kind: 'CATEGORY_CHANGED',
+      lineId: 'zl-4',
+      contentBefore: null,
+      contentAfter: null,
+      quantityBefore: null,
+      quantityAfter: null,
+      approvalBefore: null,
+      approvalAfter: null,
+      categoryIdBefore: null,
+      categoryIdAfter: 'cat-bakery',
+      listId: 'list-weekly',
+      actorParticipantId: OWNER.id,
+      at: new Date('2026-09-01T08:50:00.000Z'),
     },
   ];
 
@@ -2827,6 +2846,8 @@ export class BasketMemory implements BasketServiceI {
       quantityAfter: change.quantityAfter,
       approvalBefore: change.approvalBefore,
       approvalAfter: change.approvalAfter,
+      categoryIdBefore: change.categoryIdBefore ?? null,
+      categoryIdAfter: change.categoryIdAfter ?? null,
       rowContent: rowKey === null ? null : context.contentFor(rowKey),
       actor: this._actorOf(change, listId, context),
       origin: this._originOf(change, listId, context),
