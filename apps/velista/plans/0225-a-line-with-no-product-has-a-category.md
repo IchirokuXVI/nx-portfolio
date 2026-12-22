@@ -351,6 +351,17 @@ stand.
 - **A category that cannot be named is never "No category".** The line had one, and the tree is not
   read or no longer holds it. With the new one named, the sentence is “Soup” is now in the
   category “Pantry”. Otherwise it is “Soup” changed category.
+- **A rename meets only a line of the same category** (the owner changed this on 2026-12-22; the
+  rule is backend `0297`, D7). "Sopas" with no category renamed to "Sopa" beside a "Sopa" under
+  dairy asks nothing, and two lines stay. One function, `renameMeets` in `line-same-name.ts`,
+  copies the rule of core. `LineMemory` asks it, and so does `nameTakenOnList`, which decides
+  the `allowSameName` flag of the line sheet. The shared line contract states every row of the
+  rule for both implementations. The name sheet of the line page asks only what the server asks,
+  so nothing in it changed.
+- **"Juntar" did not change with that rule.** It is not a question about a rename: it offers a
+  merge by id, which compares no category, and nothing merges without the button. A line with no
+  category is still offered against any line of its name (target 11). After the rename above the
+  line sheet thus asks nothing and shows that offer.
 - **A category that left the tree reads "Unknown category"** in the row of the line page and in
   the row of the line sheet (the owner ruled this on 2026-12-22: "The orphan suggestion is fine,
   build it"). One function, `lineCategoryLabel` in `product-category.ts`, tells the cases apart:

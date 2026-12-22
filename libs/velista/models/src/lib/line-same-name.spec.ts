@@ -3,6 +3,7 @@ import { lineName } from './line-name';
 import {
   linesWithSameName,
   nameTakenOnList,
+  renameMeets,
   SAME_NAME_OFFER_MAX,
   type SameNameLine,
 } from './line-same-name';
@@ -19,6 +20,7 @@ function line(id: string, overrides: Partial<Held> = {}): Held {
     named: true,
     itemIds: [],
     favoriteItemId: null,
+    productGroupId: null,
     categoryId: null,
     joinedAt: new Date(Date.UTC(2026, 11, 1, 10, Number(id.slice(1)))),
     ...overrides,
@@ -159,10 +161,50 @@ describe('nameTakenOnList (velista 0221, the flag of a rename)', () => {
     expect(nameTakenOnList('l1', 'Huevos', [me, rejected])).toBe(false);
   });
 
+  it('is not taken by a line of another category, and is by one of the same (the owner, 2026-12-22)', () => {
+    const plain = line('l1', { content: 'Sopas' });
+    const dairy = line('l2', { content: 'Sopas', categoryId: 'dairy' });
+    const plainSopa = line('l3', { content: 'Sopa' });
+    const dairySopa = line('l4', { content: 'Sopa', categoryId: 'dairy' });
+
+    expect(nameTakenOnList('l1', 'Sopa', [plain, dairySopa])).toBe(false);
+    expect(nameTakenOnList('l2', 'Sopa', [dairy, plainSopa])).toBe(false);
+    expect(nameTakenOnList('l1', 'Sopa', [plain, plainSopa])).toBe(true);
+    expect(nameTakenOnList('l2', 'Sopa', [dairy, dairySopa])).toBe(true);
+    // One of the same category below it is still met.
+    expect(nameTakenOnList('l1', 'Sopa', [plain, dairySopa, plainSopa])).toBe(
+      true
+    );
+  });
+
   it("looks for nothing when the new name folds to the line's own stored name, as the server does", () => {
     const me = line('l1', { content: 'leche' });
     const other = line('l2', { content: 'Leche' });
 
     expect(nameTakenOnList('l1', 'LECHE', [me, other])).toBe(false);
+  });
+});
+
+describe('renameMeets (backend 0297, D7)', () => {
+  const typed = (categoryId: string | null) => line('l1', { categoryId });
+
+  it.each([
+    [null, null, true],
+    [null, 'dairy', false],
+    ['dairy', null, false],
+    ['dairy', 'dairy', true],
+    ['dairy', 'bakery', false],
+  ])('a line under %s and one under %s: %s', (mine, theirs, meets) => {
+    expect(renameMeets(typed(mine), typed(theirs))).toBe(meets);
+  });
+
+  it('lets the name decide alone with a product or a group on either side', () => {
+    const product = line('l2', { categoryId: 'bakery', itemIds: ['milk-a'] });
+    const group = line('l3', { categoryId: 'bakery', productGroupId: 'g' });
+
+    for (const held of [product, group]) {
+      expect(renameMeets(typed('dairy'), held)).toBe(true);
+      expect(renameMeets(held, typed('dairy'))).toBe(true);
+    }
   });
 });

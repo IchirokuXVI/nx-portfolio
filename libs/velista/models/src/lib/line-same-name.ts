@@ -13,6 +13,7 @@ export type SameNameLine = Pick<
   | 'approvalStatus'
   | 'joinedAt'
   | 'itemIds'
+  | 'productGroupId'
   | 'categoryId'
 >;
 
@@ -75,6 +76,33 @@ function saidCategory(line: SameNameLine): string | null {
   return line.itemIds.length === 0 ? line.categoryId : null;
 }
 
+/** What a line is besides its name, as a rename compares two of them. */
+export type RenameSide = Pick<
+  Line,
+  'itemIds' | 'productGroupId' | 'categoryId'
+>;
+
+/**
+ * Whether a renamed line meets a line that holds its new name: core's `renameMeets`
+ * (backend `0297`, D7; the owner, 2026-12-22), for the memory fakes and for
+ * {@link nameTakenOnList}.
+ *
+ * Two lines with no product meet only when they store the same category, and none is
+ * the same as none. With a product or a product group on either side the name decides
+ * alone. The renamed line is given as the edit leaves it.
+ */
+export function renameMeets(renamed: RenameSide, holder: RenameSide): boolean {
+  return (
+    holdsProduct(renamed) ||
+    holdsProduct(holder) ||
+    renamed.categoryId === holder.categoryId
+  );
+}
+
+function holdsProduct(side: RenameSide): boolean {
+  return side.itemIds.length > 0 || side.productGroupId !== null;
+}
+
 /**
  * The server's fold of a stored name, `normalizeContent` in core's `line-content.ts`,
  * copied character for character: the decision about the flag below has to be the
@@ -94,7 +122,8 @@ export function serverFold(content: string): string {
  * Whether a rename of `lineId` to `name` lands on a name another line of the list
  * holds, exactly as the server counts it (velista `0221`; core's `findMergeTarget`):
  * the stored `content` of any other line but a rejected one, in any unit, folded as
- * the server folds it. A rename onto the line's own stored name looks for nothing.
+ * the server folds it. A rename onto the line's own stored name looks for nothing, and
+ * a line of another category does not count ({@link renameMeets}).
  *
  * Never the name a line is drawn with: a line that only shows its product's name
  * holds other words in `content`, and the server would not count it. This decides
@@ -119,6 +148,7 @@ export function nameTakenOnList<T extends SameNameLine>(
     (other) =>
       other.id !== lineId &&
       other.approvalStatus !== 'REJECTED' &&
-      serverFold(other.content) === wanted
+      serverFold(other.content) === wanted &&
+      (own === undefined || renameMeets(own, other))
   );
 }

@@ -554,6 +554,33 @@ describe('RenameLineSheet', () => {
     });
   });
 
+  it('renames beside a line of the name in another category with no question (the owner, 2026-12-22)', async () => {
+    const { fixture, lines, sheets } = await render(RenameLineSheet, {
+      lines: [
+        line({ content: 'Sopas', itemIds: [] }),
+        line({
+          id: 'ln-2',
+          content: 'Sopa',
+          itemIds: [],
+          categoryId: 'cat-1',
+          position: 2,
+        }),
+      ],
+    });
+
+    type(fixture, 'Sopa');
+    buttonWith(fixture, 'list.rename.save')?.click();
+    await drain(fixture);
+
+    // The sheet asks only what the server asks: nothing here comes from the store.
+    expect(updates(lines)).toEqual([
+      { kind: 'update', lineId: LINE_ID, content: 'Sopa' },
+    ]);
+    expect(fixture.componentInstance.merge()).toBeNull();
+    expect(sheets.dismiss).toHaveBeenCalledWith(LINE_URL);
+    expect(lines.linesIn(LIST_ID)).toHaveLength(2);
+  });
+
   it('asks before a merge, and merges with the confirmation', async () => {
     const { fixture, lines, sheets } = await render(RenameLineSheet, {
       lines: [line(), line({ id: 'ln-2', content: 'Champú', quantity: 2 })],
