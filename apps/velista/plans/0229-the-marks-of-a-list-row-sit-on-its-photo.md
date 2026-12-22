@@ -190,16 +190,14 @@ above. Check Day and Night, 360 and 390 px, and larger text.
 - **D6. The words stay for a screen reader and in the line sheet.** Nothing is added for a
   sighted reader on the row.
 
-## 3. Questions for the owner
+- **D7. The glyphs the board did not draw** (the owner, 2026-12-22: "Defaults are right").
+  Waiting for approval is a clock in the attention colour. The row also keeps its violet edge
+  and, for a person who decides, its two buttons. Turned down is a cross in the attention
+  colour, and the row keeps its sunken ground and its Restore button. Somebody is buying this,
+  with no name known, is the person glyph.
 
-The board drew three of the five statuses. The builder uses the defaults below unless the
-owner says otherwise.
+## 3. Left as it is
 
-1. **Waiting for approval**: a clock, in the attention colour. The row also keeps its violet
-   edge and, for a person who decides, its two buttons. The basket uses a clock for "Not
-   today", which is a different page and a different meaning.
-2. **Turned down**: a cross, in the attention colour. The row also keeps its sunken ground and
-   its Restore button.
-3. **Somebody is buying this, name not known**: the person glyph.
-4. **The compact view** has the same kind of squeeze on line 2: the status word is never cut,
-   so the product name and the brand with the size give way to it. It is left as it is.
+The compact view has the same kind of squeeze on line 2: the status word is never cut, so the
+product name and the brand with the size give way to it. This plan does not change it, and the
+owner has not asked for it.
