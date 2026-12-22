@@ -158,8 +158,9 @@ Out:
   the line (velista `0225`).
 - Asking "which row" when the two rows are on different lists. The basket adds to one list
   that the person picks first, and the question is about that list. See D4.
-- The rule that a rename onto a taken name asks to merge (`line_merge_required`). It stays by
-  name.
+- The rule that a rename onto a taken name asks to merge (`line_merge_required`). Plan `0297`
+  D7 holds it: a rename meets only a line of the same category, and none is the same as none
+  (the owner changed this on 2026-12-22). The rename of a row follows it.
 - The back office.
 
 ### Constraints
@@ -294,7 +295,7 @@ him on 2026-12-20 and 2026-12-21.
 - **A list that holds the name only in another category takes the buy on a new line**, in both directions: a row with none beside a line under dairy, and a row under dairy beside a line with none. `GET :id/rows/:rowKey/lists` names such a list with the three line fields null.
 - **A line of another category does not block a list in any unit.** It is another thing, so its unit says nothing about the row. A line of the row's own category in another unit still blocks it, and so does a line of the name with a product.
 - **An undo of such a buy leaves the made line on its list at zero** (tested on 2026-12-22, in the three directions). The basket draws what it drew before the buy, the line of the other category keeps its category, version and amount, and the next buy uses the made line again. An undo has never deleted a line.
-- **A rename still merges across categories on one list.** The question `line_merge_required` finds the line by its name alone, as section "Scope" says, and the comment of `basket-row-rename.service.ts` now says so. The behaviour waits for the owner.
+- **A rename of a row merges only within one category** (the owner changed this on 2026-12-22). "Sopas" with no category, renamed to "Sopa" beside a "Sopa" under dairy on the same list, asks nothing and leaves two lines and two rows. The rule is D7 of plan `0297` and its code is `renameMeets` in `line.service.ts`, so `basket-row-rename.service.ts` changed only its comment. A line with a product that holds the name is still met by its name alone.
 - **A buy that names a line of another category answers 409 `conflict`**, at zero or drawn, and also for a line with none against a row with one. The code answered 404 for a line that stores another category and 409 for one drawn in another row, and this plan said 409. A 404 says that the line is gone, and here the client only read an older answer, so it reads again. Every other `lineId` that is not the row's keeps its 404, and an entry of the row keeps `basket_line_already_in_row`.
 - **The change of the add of 2026-12-22 was withdrawn the same day.** With the new D2, the build also changed what an add meets: an add that states a category, one of a batch included, made a new line where the list held the name with no category. The owner ruled against it: "the user just wants to add units most of the time to the line that already exists. Do NOT create a new line if there is already one in the list, even if it has a category assigned." The add meets again what it met before that change, as targets 13 to 19 say. The rows and the buy for another list keep the new D2. The question that an add asks is being redesigned in a mock, and nothing of it is built until the owner approves it.
 - **An add that states a category goes by that category** (target 14). It ignores the product lines of the name, and asks only when two or more lines of the name store that category (or, with none of those, when two or more store none). Where every line of the name stores another category, the add still creates a second line, as it did before 2026-12-22. That case is open until the redesign.
