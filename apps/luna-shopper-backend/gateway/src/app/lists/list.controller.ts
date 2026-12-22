@@ -614,7 +614,8 @@ export class LinesController {
 
   /**
    * Edit a line (plan 0007, section 2), and merge it on a rename that collides
-   * (plan 0112).
+   * (plan 0112). Between two lines with no product, a rename collides only with
+   * a line that stores the same category (plan 0297, D7).
    *
    * The answer is always the line as it now stands, which after a merge is the
    * surviving line and can carry a different `id` from the path. A client that

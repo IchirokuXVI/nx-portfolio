@@ -248,12 +248,14 @@ All taken when this plan was written, on the owner's "take sensible defaults".
     is a plain rename.
   - A merge by id compares no category, because a person chose both lines.
 - **D8. The back office warns and does not refuse.** The owner ruled this on 2026-12-22: "the
-  root delete just warning the user". Before an operator deletes a root, or puts it inside
+  root delete just warning the user". Before an operator deletes a category, or puts a root inside
   another category, the app says how many lines have it and that they will read "Unknown
   category". The operator may go on. The delete and the move themselves are unchanged.
   - Only lines with no product are counted, because a line with a product never draws its stored
     category. Deleted lines are not counted. Lines at zero and rejected lines are.
   - Core answers the count and the gateway asks it for an operator only. Catalog asks nobody.
+  - A delete asks about every category and not a root only (2026-12-22, after a review). A root
+    that was moved inside another keeps its id, and so do the lines that store it.
 
 ## 3. Questions for the owner
 
@@ -286,6 +288,6 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 - **Core proves the guest too** (2026-12-22). `line-category.integration.spec.ts` lets a guest join with an invite link: with WRITE the edit is stored and its history row names the guest, and with READ alone it is refused with `forbidden`. Core is never told the kind of an account, so for core a guest is an account id with a membership.
 - **One velista spec changed**: `mappers.spec.ts` checks a line against the contract schema, which now requires `categoryId`. No velista code changed.
 - **The rename rule is one function, `renameMeets`** in `line.service.ts` (2026-12-22, D7). The rename of a line and the rename of a basket row over several lines (`planListRename`) both ask it. The operator's rename goes the same way, so it is refused only for a line of the same category.
-- **A rename looks at the category again after it locks the line it found** (2026-12-22). An edit of a category takes the lock of the line and not of the list.
+- **A rename looks at the category again after it locks the line it found** (2026-12-22). An edit of a category takes the lock of the line and not of the list. `line-category.integration.spec.ts` holds such an edit open on a second connection until the rename waits on the row.
 - **A basket row rename that covers lines of several categories on one list folds each category by itself** (2026-12-22).
 - **The usage of a category answers 0 for an id that no line stores**, and does not ask catalog whether the category exists.

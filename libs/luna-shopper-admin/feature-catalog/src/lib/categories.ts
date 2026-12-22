@@ -158,8 +158,8 @@ export const CATEGORIES = defineResource<Category>({
 
   actions: { create: true, edit: true, delete: true },
 
-  // A root that goes, or goes inside another, leaves lines of shopping lists
-  // with a category nobody can name (admin plan 0077).
+  // A category that goes, or a root that goes inside another, leaves lines of
+  // shopping lists with a category nobody can name (admin plan 0077).
   warnings: categoryWarnings,
 
   gateway: () => inject(RESOURCE_GATEWAYS).for<Category>(categorySource()),
