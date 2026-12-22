@@ -18,6 +18,10 @@
 > below and the "in `UNIT`" of case 2 describe a free text add sent in pieces, which is what
 > velista sends, and no longer the only kind.
 
+> Note of 2026-12-22 (the owner): the add half is taken by plan `0299` section 5. An add that
+> meets a line of another unit joins it when the product converts, and is refused only when
+> nothing does. The merge and rename half (case 4 below, open question 3) stays here.
+
 ## What `0246` decided and this plan would revisit
 
 `0246` W4 (the owner's, 2026-11-05): one unit per product and no conversion table. The weight

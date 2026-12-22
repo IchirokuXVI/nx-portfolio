@@ -25,7 +25,7 @@
 >
 > Every code fact below was read on `dev` at `71ee50696`.
 >
-> Prerequisite reading: backend `0299` (sections 0, 2 and 6), backend `0246` section 2,
+> Prerequisite reading: backend `0299` (sections 0, 2, 5 and 7), backend `0246` section 2,
 > velista `0182`, `0183`, `0188` (the stepper and the typed amount of a sheet), `0179` (the
 > tilde and the small "/ kg"), `0221` (the line sheet saves by itself).
 
@@ -114,9 +114,12 @@ piece weighs, and show the price that estimate gives, marked as an estimate.
   two stores, `LineMemory`), `libs/velista/feature-lists`, `libs/velista/feature-shopping-lists`,
   `libs/velista/feature-catalog` (only what the legacy rule touched), `libs/velista/ui` and
   the i18n files.
-- Do NOT change how an add picks the unit of a new line (`lineUnitOfProduct`), the add that
-  meets a line of another unit (`line_unit_differs`, velista `0185`), the stepper, or the
-  catalog tab's prices. Do NOT build the error handling of the picker: that is velista `0228`.
+- Do NOT change how an add picks the unit of a new line (`lineUnitOfProduct`), the stepper,
+  or the catalog tab's prices. An add that meets a line of another unit now joins it when the
+  product converts (backend `0299` section 5). The server decides that, and velista already
+  draws both answers, `ALREADY_ON_LIST` and `RAISED` (velista `0185`). The one change here is
+  `LineMemory`, which mirrors the server's rule with its own copy of the conversion. The
+  refusal for an add with no conversion keeps its words (`list.error.addUnitDiffers.*`). Do NOT build the error handling of the picker: that is velista `0228`.
 
 ### Constraints
 
@@ -242,4 +245,6 @@ The price of one of a product is never drawn as if it were the price of a line.
    priced. With both estimates it is the sum of the two.
 8. The line sheet and the line page set, change and clear the estimate, and a failed write
    puts the old value back.
-9. `npx nx build velista` and `npx nx affected -t lint test` are green.
+9. `line-memory.spec.ts`: an add in grams of a product sold by the kilo onto a `UNIT` line at
+   0 with an estimate raises it, and with no estimate is refused, as the server's spec says.
+10. `npx nx build velista` and `npx nx affected -t lint test` are green.

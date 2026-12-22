@@ -16,6 +16,10 @@
 > three units, and gives a line one optional number: what one piece weighs or holds, as the
 > shopper estimates it. Velista `0227` is the client half and needs this plan on a gateway.
 >
+> Amended the same day (the owner): an add that meets a line of another unit "will be only
+> refused when no conversion can be done". Section 5 is that rule. It takes the add half of
+> backlog `0024`.
+>
 > It replaces decisions W1, W2 and M3 of plan `0246` and section 4.2 of that plan. W3 (the
 > cost of the line's amount decides between products) and W4 (the catalog has two bridges and
 > no conversion table) stand. The estimate of this plan is not a third bridge of the catalog.
@@ -76,7 +80,13 @@ convert.
   service) has not landed. `1756004100000-LineUnit` is the model for a column on `list_lines`.
 - Velista before `0227` holds a rule named `legacyLineUnit`: a `UNIT` line with exactly one
   product sold by the kilo or the litre is rewritten to grams or millilitres by the next step
-  a person makes. Section 6 says what that means for the deploy.
+  a person makes. Section 7 says what that means for the deploy.
+- A product add that meets only a line of another unit is refused by core with 409
+  `line_unit_differs` (plan `0260`, `line.service.ts` `add` `:1249`, `matchesOfAdd` `:1479`,
+  the refusal built at `:500`, `lineAtZeroWithin` `:1651`). A batch with one such item is
+  refused whole. A line of the add's own unit that holds the product answers
+  `ALREADY_ON_LIST` when it is wanted and `RAISED` when it is at 0. Core holds no product
+  sizes, so it cannot tell today whether a conversion exists.
 
 ### Target state
 
@@ -89,7 +99,10 @@ convert.
 4. `cheapestOf` and the gateway's pick pass the estimate of the line.
 5. A settle records the price of section 4 for a pairing the estimate converts, and no price
    for a pairing nothing converts.
-6. The OpenAPI document and the wire types are regenerated and committed.
+6. An add that meets only a line of another unit joins that line when the product converts
+   to the line's unit, through the catalog's bridge or the line's estimate. It is refused
+   with `line_unit_differs` only when nothing converts (section 5).
+7. The OpenAPI document and the wire types are regenerated and committed.
 
 ### Scope
 
@@ -98,12 +111,12 @@ convert.
   `gateway`, and the two generated documents.
 - Do NOT touch the catalog service, the harvester, the assistant's tools, velista or the back
   office beyond the regenerated wire types.
-- Do NOT change `line_unit_differs` or `line_unit_mismatch`, the add of plan `0260`, or any
-  merge. Section 7 names them.
+- Do NOT change `line_unit_mismatch`, any merge or rename across units, or any rule of the
+  add of plan `0260` other than the one section 5 names. Section 8 names what stays.
 
 ### Constraints
 
-- E1 to E4 of section 0 are the owner's and are settled. F1 to F8 are the writer's. The owner
+- E1 to E5 of section 0 are the owner's and are settled. F1 to F10 are the writer's. The owner
   may overrule them before the build, and the PR body lists them for him.
 - The amount functions stay framework free and take plain values, so velista can mirror them.
 - A quantity and an estimate are integers in the base unit. Kilos and litres never reach a
@@ -112,22 +125,24 @@ convert.
 
 ### Action boundaries
 
-- Proceed with everything in sections 1 to 6.
+- Proceed with everything in sections 1 to 7.
 - Stop and ask if plan `0240` has landed in `dev`: the column then goes into the baseline by
   that plan's rules.
-- Stop and ask before you raise `MIN_CLIENT_VERSION` in any cluster. Section 6 says what to
+- Stop and ask before you raise `MIN_CLIENT_VERSION` in any cluster. Section 7 says what to
   set. The owner sets it at the deploy.
 - Stop and ask if `paidOf` on `dev` no longer matches the table in "Context": section 4 is
   written against it.
 
 ### Progress evidence
 
-Each criterion of section 8 with its spec output, the migration run on a copy of the
+Each criterion of section 9 with its spec output, the migration run on a copy of the
 production core dump, and one walk on a slot: the request that failed in production
 (`PATCH /v1/lines/:id` with `itemIds` naming one product sold by the kilo, on a `UNIT` line)
 answers 200, the line reads `unit: 'UNIT'` with that product, a second update sets
 `pieceEstimate` to 125 g, and a settle of 2 pieces at 9,95 € the kilo records 124 cents for
-one piece with `estimated` true.
+one piece with `estimated` true. Then one add of that product from the catalog, in grams,
+onto the same list: with the line at 0 it answers `RAISED` and the line reads one piece, and
+with the estimate cleared it answers 409 `line_unit_differs`.
 
 ## 0. Decisions
 
@@ -143,12 +158,15 @@ The owner's, 2026-12-22, not to reopen:
 - **E4. The shopper may state on the line what one piece weighs, and the price comes back.**
   For a count of pieces of a product sold by the kilo the cost is
   `quantity × estimate × price per kilo`.
+- **E5. An add that meets a line of another unit is refused only when no conversion can be
+  done.** With a conversion the add joins the line it met. This replaces U2 of plan `0260`
+  for the add. A merge or a rename across units is not named by the owner and stays refused.
 
 The writer's, open to the owner:
 
-- **F1. The refusal is deleted, not switched off.** `LineUnitCheck`, the error code, its
-  catalog entry, its exception class and `LINE_PATTERNS.unitBasis` with its handler all go.
-  Nothing else calls them.
+- **F1. The refusal is deleted, not switched off.** `assertOffered`, `basisOf`, the error
+  code, its catalog entry, its exception class and `LINE_PATTERNS.unitBasis` with its handler
+  all go. The catalog read of the class (`sizingOf`) stays, because section 5 needs it.
 - **F2. The estimate is one value per line, an amount with its own unit.** Columns
   `pieceEstimate int NULL` and `pieceEstimateUnit line_unit NULL` on `list_lines`, both null or
   both set, the unit `GRAM` or `MILLILITER` only. On the wire it is one object,
@@ -175,12 +193,22 @@ The writer's, open to the owner:
 - **F8. A settle with an estimate records the price of one piece.** Section 4 has the
   figures. The price is rounded to the cent once per piece, so the spend of a row can differ
   from `quantity × estimate × price per kilo` by half a cent per piece at most.
+- **F9. A converted add follows the rules of a same unit add.** It changes which lines an
+  add can meet, and nothing else of plan `0260`: a wanted line answers `ALREADY_ON_LIST` and
+  nothing is written, and a line at 0 is raised. Where both a line of the add's unit and a
+  line of another unit hold the product, the line of the add's unit is met, as today.
+- **F10. The gateway reads the sizes and core converts.** The gateway is the place that
+  holds the catalog, and core is the place that knows which line an add meets. The gateway
+  sends the size fields of the add's products with the add, and core calls one pure function
+  of contracts. A catalog that does not answer sends no sizes, so nothing converts and the
+  add is refused as it is today.
 
 ## 1. The refusal goes
 
-- Delete `gateway/src/app/lists/line-unit-check.ts` and its five `assertOffered` calls and the
-  `basisOf` call. The line update sends what it is given to core. A catalog read is no longer
-  made on an add or an edit.
+- In `gateway/src/app/lists/line-unit-check.ts`, delete `assertOffered` with its five calls
+  and `basisOf` with its one call. Rename the class and the file to what is left of it, a
+  reader of product sizes (`LineSizing`, `sizingOf` made public). The line update sends what
+  it is given to core and reads no catalog. The adds read the sizes for section 5.
 - Delete `LINE_PATTERNS.unitBasis`, its request and result types in contracts, and its
   handler (`core/src/app/lists/list.controller.ts:168`, `line.service.ts:4855`).
 - Delete `ERROR_CODES.LINE_UNIT_NOT_OFFERED` (`platform/src/lib/errors/error-codes.ts:234`,
@@ -192,7 +220,7 @@ The writer's, open to the owner:
 - Rewrite the comments that name the refusal in `list.messages.ts:736`, `:996` and
   `basket.messages.ts:1104`.
 - `line-unit.http.spec.ts` loses its three refusal cases (`:426`, `:715`, `:854`) and gains
-  the cases of section 8.
+  the cases of section 9.
 - `lineUnitsOf`, `unitsServedBy` and `lineUnitOf` stay in contracts. They no longer guard a
   write. They say what a product converts to, which `lineAmountOf` and velista read.
 
@@ -298,7 +326,61 @@ price still succeeds and keeps its `itemSnapshot`, as a settle of a line with no
 does. `wholeQuantityOf` and `settleQuantityOf` read `paidFor`, so the third row rounds to
 whole packs with no change of theirs.
 
-## 5. The gateway
+## 5. An add that meets a line of another unit
+
+### 5.1 The conversion
+
+In `libs/luna-shopper/contracts/src/lib/units/line-convert.ts`, framework free:
+
+```ts
+/** An amount of a product in one line unit, said in another (plan 0299 E5). */
+export function convertLineQuantity(
+  quantity: number,
+  from: LineUnit,
+  to: LineUnit,
+  product: ProductSizing,
+  estimate: PieceEstimate | null
+): { quantity: number; estimated: boolean } | null;
+```
+
+What one piece of the product weighs or holds, `w`, is the first of these that is in the
+unit the conversion needs: the bridge of the catalog (`packBridgeOf`, and the `approxWeight`
+of a kilo piece), then the line's estimate (F4). With no `w` there is no conversion.
+
+| From | To | Result | `estimated` |
+| --- | --- | --- | --- |
+| a unit | the same unit | `q` | false |
+| `UNIT` | `GRAM` or `MILLILITER` | `q × w` | false only for a pack with a stated size |
+| `GRAM` or `MILLILITER` | `UNIT` | `⌈q / w⌉` | true |
+| `GRAM` | `MILLILITER`, or the reverse | none | |
+
+The result is capped at `LINE_QUANTITY_MAX` as every sum of a line is.
+
+### 5.2 The add
+
+- `AddLineRequest`, `AddLinesItem` and the basket's add gain
+  `sizing?: Record<string, ProductSizing>`, the size fields of the products the add names, by
+  item id. The gateway fills it from `LineSizing.sizingOf` on the three add routes and on
+  `buyForList` with no line. It is not a field of any HTTP body.
+- In core, where an add finds no line of its own unit that holds the product and finds one of
+  another unit (`matchesOfAdd`, `lineAtZeroWithin`): the line is a match when
+  `convertLineQuantity(amount, add.unit, line.unit, sizing[itemId], line.pieceEstimate)` is not
+  null. A match is then handled as a same unit match is (F9):
+  - the line is wanted: `ALREADY_ON_LIST`, nothing written;
+  - the line is at 0: `RAISED`, by the converted amount when the add states one, and by one
+    step of the line's unit when it states none, as `amountOnto` does today;
+  - two or more matches: the rule of `0260` for several matches, unchanged.
+- With no conversion the add is refused with `line_unit_differs` exactly as today, with the
+  same `details`.
+- An add with `intoLineId` onto a line of another unit raises by the converted amount when
+  there is a conversion, and by one step of the line's unit otherwise, which is today's rule.
+- A batch is decided item by item. An item that converts no longer refuses the batch. An
+  item that does not still does.
+- A free text add is never refused for a unit, as today.
+- The change row of a raise is in the line's unit, as every change row is. Nothing records
+  that the amount was converted.
+
+## 6. The gateway
 
 - `UpdateLineDto` gains `pieceEstimate`: a nested object validated as section 3.2 says, or
   `null`. `list.schemas.ts` gains the field on the line schema and on the update body, and
@@ -313,7 +395,7 @@ whole packs with no change of theirs.
   The diff removes `line_unit_not_offered` from seven places of `openapi.json` and from
   `wire-types.ts`.
 
-## 6. The deploy and older clients
+## 7. The deploy and older clients
 
 - A velista bundle from before `0227` ignores `pieceEstimate` and still knows
   `line_unit_not_offered`, which it will no longer receive. Nothing breaks.
@@ -325,13 +407,15 @@ whole packs with no change of theirs.
   `MIN_CLIENT_VERSION` in `velista-staging` and `velista-production` to that version. The
   plan does not set the variable.
 
-## 7. Known and not changed
+## 8. Known and not changed
 
-- **An add that meets a line of another unit is still refused** with `line_unit_differs`
-  (plan `0260`), and so is a merge across units. The add of a product from the catalog is
-  sent in the product's own unit. A list that already counts that product in pieces thus
-  answers "this list already counts it in pieces, change the amount on that line". Converting
-  at the add is backlog `0024`, which the estimate of this plan would feed.
+- **A merge or a rename across units is still refused** with `line_unit_differs` (plan
+  `0246` M5). The owner's E5 names the add. The merge half of backlog `0024` stays parked,
+  with its question of which product converts when two lines hold different ones.
+- **An add with no conversion is still refused**, with the sentence of plan `0260`: "this
+  list already counts it in pieces, change the amount on that line". A product sold by the
+  kilo added in grams to a list that counts it in pieces converts only when that line states
+  an estimate.
 - **The assistant** has no branch for `line_unit_not_offered` and needs none. It cannot set
   an estimate. A spoken "three pieces of about 200 g" stays a count.
 - **The catalog learns nothing from an estimate.** It is one shopper's number on one line.
@@ -341,7 +425,7 @@ whole packs with no change of theirs.
 - **The back office** prints a line's quantity with its unit (plan `0246` section 6). It
   gains the estimate in its regenerated types and draws nothing new.
 
-## 8. Acceptance criteria
+## 9. Acceptance criteria
 
 1. `line-amount.spec.ts`: every row of the table in section 2, each null row, the catalog's
    bridge winning over an estimate (a kilo piece on a `GRAM` line with an estimate of another
@@ -362,5 +446,17 @@ whole packs with no change of theirs.
    of 125 g at 9,95 € the kilo and no price without an estimate.
 6. The migration spec lists `LinePieceEstimate1756004900000`, and the check constraint
    refuses an amount with no unit.
-7. `openapi.json` and `wire-types.ts` are regenerated and `npx nx affected -t lint test` is
+7. `line-convert.spec.ts`: every row of the table in section 5.1, a pack of 500 g (2 packs
+   are 1000 g, exact; 750 g are 2 packs), a kilo piece, a product sold by the kilo with and
+   without an estimate, the catalog's bridge winning over the estimate, and the cap.
+8. `line.service.spec.ts`: an add in grams of a product sold by the kilo meets a `UNIT` line
+   of that product. With an estimate and the line at 0 it answers `RAISED` and the line
+   reads the converted pieces. With the line wanted it answers `ALREADY_ON_LIST` and writes
+   nothing. With no estimate, or with no `sizing`, it answers `line_unit_differs`. A pack of
+   500 g added in `UNIT` to a line at 0 that counts grams raises it by 500. A line of the
+   add's own unit is preferred over a line that converts. A batch with one item that converts
+   and one that does not is refused, and with two that convert it is not.
+9. The gateway HTTP spec: the three add routes and `buyForList` send `sizing`, a catalog that
+   fails sends none, and no HTTP body documents the field.
+10. `openapi.json` and `wire-types.ts` are regenerated and `npx nx affected -t lint test` is
    green.
