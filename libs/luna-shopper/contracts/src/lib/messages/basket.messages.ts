@@ -234,9 +234,9 @@ export interface BasketRowEntryView {
   canChooseSupermarket: boolean;
   /**
    * The category the line stores, or null (plan 0298). A root category of the
-   * catalog. A line with a product can store one too, and its row does not
-   * count it. The row's own {@link BasketRowView.categoryId} can differ: a
-   * line with none joins the only category of its name.
+   * catalog. On a row with no product every entry stores the same one, or none,
+   * and it is the row's {@link BasketRowView.categoryId}. A line with a product
+   * can store one too, and its row does not count it.
    */
   categoryId: string | null;
 }
@@ -338,9 +338,10 @@ export interface BasketRowView {
    */
   productId: string | null;
   /**
-   * The category this row counts as, or null (plan 0298). Part of what a row
-   * with no product is: two lines of one name and two categories are two rows.
-   * Always null on a row with a product. Its name is in
+   * The category every line of this row stores, or null when they store none
+   * (plan 0298). Part of what a row with no product is: two lines of one name
+   * and two categories are two rows, and so are one with a category and one
+   * with none. Always null on a row with a product. Its name is in
    * {@link BasketView.categories}, unless the catalog does not know the id.
    */
   categoryId: string | null;
@@ -440,7 +441,7 @@ export interface BasketProgress {
   pending: number;
 }
 
-/** The name of one category a row counts as (plan 0298). */
+/** The name of the category of a row (plan 0298). */
 export interface BasketCategoryRef {
   id: string;
   /** In the language of the request. */
@@ -458,7 +459,7 @@ export interface BasketView {
   createdAt: string;
   rows: BasketRowView[];
   /**
-   * The categories the rows count as, each once (plan 0298). Served to every
+   * The categories of the rows, each once (plan 0298). Served to every
    * reader, guests included, so a row can be named without the category tree.
    *
    * **The gateway fills it**: core holds the ids and never asks the catalog, so
@@ -849,9 +850,10 @@ export interface BasketProductListsView {
  * answered as {@link BasketProductListsView}.
  *
  * Every covered list the actor may write that is not an entry of the row, and
- * on which the list's own free text add of the row's name would meet nothing,
- * or only a line of the row's name and unit that holds no product. Core reads
- * the row's name from the row: the request carries no text.
+ * that does not hold the row's name on a product or in another unit. A line
+ * with no product that stores another category than the row is another thing
+ * (plan 0298) and does not count: its list is named as one with no line. Core
+ * reads the name and the category from the row: the request carries no text.
  */
 export interface GetBasketRowListsRequest {
   basketId: string;

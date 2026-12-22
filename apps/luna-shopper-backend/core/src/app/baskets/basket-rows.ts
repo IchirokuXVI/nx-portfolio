@@ -154,7 +154,7 @@ export interface BasketGroup {
   key: string;
   /** The product every entry counts as, or null for a group by name. */
   productId: string | null;
-  /** The category every entry counts as (plan 0298). Null with a product. */
+  /** The category every entry stores (plan 0298). Null with a product. */
   categoryId: string | null;
   /** The earliest entry by `(createdAt, id)`. It names the row. */
   anchor: BasketEntry;
@@ -194,13 +194,10 @@ export function tripItemIdOf(
  * Fold the covered lines into rows (plan 0201, section 2).
  *
  * Two lines are one row when they count as the same product, and failing a
- * product, when they carry the same normalized name and count as the same
+ * product, when they carry the same normalized name and store the same
  * category (plan 0298). The keys are {@link BasketLineKeys}', which the marks
  * and the changes use too. `picks` is what the gateway chose by price, and it
  * is empty for every caller that has no prices.
- *
- * `entries` is every line of the basket: what a line with no category counts
- * as is decided over all of them.
  *
  * **The input must already be ordered by `(createdAt, id)`**, which
  * `COVERED_LINES_SQL` does, because the anchor is the group's first entry and
@@ -667,7 +664,8 @@ export function toEntryView(
     commentCount: readable
       ? (context.reader?.commentCounts.get(entry.lineId) ?? 0)
       : null,
-    // What the line stores, which its row can count another way (plan 0298).
+    // What the line stores, also on a line with a product, whose row has none
+    // (plan 0298).
     categoryId: entry.categoryId,
   };
   // Redaction by absence (plan 0130, section 6). The field is omitted rather

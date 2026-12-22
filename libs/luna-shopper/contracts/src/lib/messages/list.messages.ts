@@ -783,9 +783,10 @@ export interface AddLineRequest {
   /**
    * The category {@link AddLinesItem} carries, and on a free text add also part
    * of which line it meets (plan 0298): the line with no product of the name
-   * and this category, else one of the name with no category, which then takes
-   * this one, else none, and a line is created beside the others of the name.
-   * Absent and null state none, and the add meets every line of the name.
+   * that stores this category, else none, and a line is created beside the
+   * others of the name, one with no category included. The add never writes a
+   * category on a line it meets. Absent and null state none, and the add meets
+   * every line of the name.
    */
   categoryId?: string | null;
   /**
@@ -812,9 +813,10 @@ export interface AddLineRequest {
   intoLineId?: string;
   /**
    * The person chose a new line over the lines that hold a product under this
-   * typed name (plan 0228). A free text line of the same name still meets the
-   * add, and two or more of them are asked about again, with
-   * {@link LineAddNeedsChoiceDetails.newLineOffered} false (plan 0298). Refused
+   * typed name (plan 0228) or a category (plan 0298). A line with neither of
+   * the same name still meets the add, and two or more of them are asked about
+   * again, with {@link LineAddNeedsChoiceDetails.newLineOffered} false. Beside a
+   * {@link categoryId} the lines that store it take the place of those. Refused
    * as a validation error under `newLine` on an add that carries products or a
    * group (the owner, 2026-11-16): a second line of one product in one unit is
    * what plan 0260 prevents.
@@ -880,8 +882,10 @@ export interface LineAddNeedsChoiceDetails {
   /**
    * Whether the person can answer with `newLine: true` (plan 0298). False on
    * an add of a product or a group, which refuses that answer, and when two or
-   * more of the lines the add meets hold no product, because the same question
-   * would come back. True for any other typed name.
+   * more of the lines the add meets hold no product and store the category the
+   * add states, or none when it states none, because the same question would
+   * come back. True for any other typed name: over lines of two categories, a
+   * new line is one with no category.
    */
   newLineOffered: boolean;
 }
@@ -983,8 +987,10 @@ export interface AddLinesItem {
   named?: boolean;
   /**
    * The root category of the line this add creates (backend plan 0297). Absent
-   * and null both mean none. An add that meets a line that is already there
-   * leaves the category of that line as it is.
+   * and null both mean none. A typed name that states one meets only the line
+   * with no product that stores it, as {@link AddLineRequest.categoryId} does
+   * (plan 0298). An add that meets a line leaves the category of that line as
+   * it is.
    *
    * Core checks its shape and nothing else. The gateway checks that it is a
    * root.

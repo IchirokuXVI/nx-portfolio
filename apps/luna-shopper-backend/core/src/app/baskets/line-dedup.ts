@@ -9,8 +9,9 @@ import { normalizeContent } from '../lists/line-content';
  * The same thing appears in two zones, "Milk" in the flat list and in the
  * parents' house list, and the point of a basket is one row to buy once. Two
  * lines are one row when they **count as the same product**, and failing a
- * product, when they carry the same normalized name and count as the same
- * category (plan 0298, {@link effectiveCategories}).
+ * product, when they carry the same normalized name and store the same
+ * category (plan 0298). A line that stores none is its own thing: it takes no
+ * category from another line (the owner, 2026-12-22).
  *
  * Before plan 0201 the key was the whole product set of a line. Two lines that
  * both wanted Pascual milk were two rows when one of them also allowed Puleva,
@@ -40,59 +41,6 @@ export interface KeyedLine {
   unit: LineUnit;
   /** The category the line stores, or null (plan 0297). */
   categoryId: string | null;
-}
-
-/** What the category of a line is decided from (plan 0298). */
-export interface CategorizedLine {
-  content: string;
-  categoryId: string | null;
-  /** The product the line counts as, or null. */
-  productId: string | null;
-}
-
-/** The category a line counts as, or null. */
-export type CategoryOf = (line: CategorizedLine) => string | null;
-
-/**
- * The category each line of a basket counts as (plan 0298, section 1).
- *
- * `covered` is the lines the basket draws. A line with a stored category counts
- * as it. A line with none counts as the one category the covered lines of its
- * name store, over every unit, and as none when they store none or several:
- * beside two categories nothing says which one it is, and a wrong guess buys
- * the wrong thing. A line with a product has no category here, whatever it
- * stores, and gives none. A finished trip draws a line deleted after it, and
- * that line gives its category as before, so the rows of the trip stay.
- *
- * The answer is a function, so a line that is not covered is asked by the same
- * rule and still changes nobody else's category.
- */
-export function effectiveCategories(
-  covered: readonly CategorizedLine[]
-): CategoryOf {
-  const stored = new Map<string, Set<string>>();
-  for (const line of covered) {
-    if (line.productId || !line.categoryId) {
-      continue;
-    }
-    const name = normalizeContent(line.content);
-    const held = stored.get(name);
-    if (held) {
-      held.add(line.categoryId);
-    } else {
-      stored.set(name, new Set([line.categoryId]));
-    }
-  }
-  return (line) => {
-    if (line.productId) {
-      return null;
-    }
-    if (line.categoryId) {
-      return line.categoryId;
-    }
-    const held = stored.get(normalizeContent(line.content));
-    return held?.size === 1 ? [...held][0] : null;
-  };
 }
 
 /**
@@ -128,13 +76,14 @@ export function productOf(line: KeyedLine, picks: BasketPicks): string | null {
  * are two rows, and no sum of a row adds grams to pieces.
  *
  * **A row with no product is its name and its category** (plan 0298). The
- * category is a last part, and a row with none keeps the key of before that
- * plan. A product's key ignores it.
+ * category is the one the line stores and a last part of the key. A line that
+ * stores none has the key of before that plan. A product's key ignores it.
  */
 export function rowKeyOf(
   content: string,
   productId: string | null,
   unit: LineUnit,
+  /** The category the line stores, or null. */
   categoryId: string | null
 ): string {
   if (productId) {

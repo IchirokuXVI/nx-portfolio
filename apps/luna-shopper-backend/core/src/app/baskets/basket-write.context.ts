@@ -13,7 +13,6 @@ import { BasketSharingService } from '../baskets/basket-sharing.service';
 import { Basket, BasketParticipant, type ListLine } from '../entities';
 import { BasketAnnouncer, type ChangedLine } from './basket-announcer.service';
 import { BasketCoverageService } from './basket-coverage.service';
-import type { BasketLineKeys } from './basket-line-keys';
 import { BasketReadService } from './basket-read.service';
 import { BasketRowResolver, type BasketRow } from './basket-row-resolver';
 
@@ -155,16 +154,6 @@ export class OpenBasketWrite {
   }
 
   /**
-   * The key of every line the basket draws, as core groups them with no picks,
-   * for a write that must know what a row with no product counts as (plan
-   * 0298). It reads the covered lines, so it is asked before a transaction.
-   */
-  async lineKeys(): Promise<BasketLineKeys> {
-    return (await this.read.keyedLinesOf(this.basket, this.coveredListIds))
-      .keys;
-  }
-
-  /**
    * Who this write is, as the change record names them (plan 0138, section 4).
    *
    * The **actor's** identity and not the account the write was authorized
@@ -224,19 +213,6 @@ export class OpenBasketWrite {
    */
   announceLinesMoved(entries: readonly ChangedLine[]): void {
     void this.announcer.linesMovedAcross(entries, this.basket.id);
-  }
-
-  /**
-   * Tell every basket that covers these lines of one list to read again.
-   *
-   * For a write that can move a line to another row, as a category does (plan
-   * 0298): a patch carries numbers and no category, so the ids go alone.
-   */
-  announceLinesChanged(
-    listId: string,
-    lineIds: readonly string[]
-  ): Promise<void> {
-    return this.announcer.linesChanged(listId, lineIds);
   }
 
   /**

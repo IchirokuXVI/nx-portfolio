@@ -37,7 +37,7 @@ import type { RemovedGroup } from './basket-marks.reader';
 export function removedRows(
   removed: readonly RemovedGroup[],
   settlements: readonly BasketSettlementRow[],
-  /** The category a gone line counts as (plan 0298), by its id. */
+  /** The category a gone line is keyed by (plan 0298), by its id. */
   categoryOf: (lineId: string) => string | null
 ): BasketRowView[] {
   if (removed.length === 0) {
