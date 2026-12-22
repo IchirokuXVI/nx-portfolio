@@ -103,57 +103,50 @@ describe('the products of a merged line (plan 0112, section 4)', () => {
   });
 });
 
-describe('the favourite and the chain of a merged line (plan 0199, section 2, rule 6)', () => {
-  const none = { favoriteItemId: null, preferredSupermarketId: null };
+describe('the choices of a merged line (plan 0199, section 2, rule 6; backend plan 0297, target 10)', () => {
+  const none = {
+    favoriteItemId: null,
+    preferredSupermarketId: null,
+    categoryId: null,
+  };
+  const first = {
+    favoriteItemId: 'a',
+    preferredSupermarketId: 'chain-1',
+    categoryId: 'category-1',
+  };
+  const second = {
+    favoriteItemId: 'c',
+    preferredSupermarketId: 'chain-2',
+    categoryId: 'category-2',
+  };
 
-  it('keeps both fields of the line that survives', () => {
-    expect(
-      mergedChoices(
-        { favoriteItemId: 'a', preferredSupermarketId: 'chain-1' },
-        { favoriteItemId: 'c', preferredSupermarketId: 'chain-2' },
-        ['a', 'b', 'c']
-      )
-    ).toEqual({ favoriteItemId: 'a', preferredSupermarketId: 'chain-1' });
+  it('keeps every choice of the line that survives', () => {
+    expect(mergedChoices(first, second, ['a', 'b', 'c'])).toEqual(first);
   });
 
-  it('takes both from the line that goes away where the survivor has none', () => {
-    expect(
-      mergedChoices(
-        none,
-        { favoriteItemId: 'c', preferredSupermarketId: 'chain-2' },
-        ['a', 'b', 'c']
-      )
-    ).toEqual({ favoriteItemId: 'c', preferredSupermarketId: 'chain-2' });
+  it('takes them from the line that goes away where the survivor has none', () => {
+    expect(mergedChoices(none, second, ['a', 'b', 'c'])).toEqual(second);
   });
 
   it('decides each field by itself', () => {
-    expect(
-      mergedChoices(
-        { favoriteItemId: null, preferredSupermarketId: 'chain-1' },
-        { favoriteItemId: 'c', preferredSupermarketId: 'chain-2' },
-        ['a', 'c']
-      )
-    ).toEqual({ favoriteItemId: 'c', preferredSupermarketId: 'chain-1' });
-    expect(
-      mergedChoices(
-        { favoriteItemId: 'a', preferredSupermarketId: null },
-        { favoriteItemId: 'c', preferredSupermarketId: 'chain-2' },
-        ['a', 'c']
-      )
-    ).toEqual({ favoriteItemId: 'a', preferredSupermarketId: 'chain-2' });
+    for (const field of [
+      'favoriteItemId',
+      'preferredSupermarketId',
+      'categoryId',
+    ] as const) {
+      expect(
+        mergedChoices({ ...first, [field]: null }, second, ['a', 'c'])
+      ).toEqual({ ...first, [field]: second[field] });
+    }
   });
 
   it('does not take a favourite that is not in the merged set', () => {
     expect(
-      mergedChoices(
-        none,
-        { favoriteItemId: 'gone', preferredSupermarketId: null },
-        ['a', 'b']
-      )
+      mergedChoices(none, { ...none, favoriteItemId: 'gone' }, ['a', 'b'])
     ).toEqual(none);
   });
 
-  it('leaves both null when neither line names one, also on rows read before the columns existed', () => {
+  it('leaves all null when neither line names one, also on rows read before the columns existed', () => {
     expect(mergedChoices(none, none, [])).toEqual(none);
     expect(mergedChoices({} as never, {} as never, ['a'])).toEqual(none);
   });

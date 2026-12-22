@@ -1,0 +1,461 @@
+import {
+  LineApprovalStatus,
+  ListPermission,
+  MembershipStatus,
+  RealtimeEvent,
+  ZoneRole,
+  ZoneStatus,
+} from '@portfolio/luna-shopper/contracts';
+import {
+  ForbiddenException,
+  ValidationException,
+} from '@portfolio/luna-shopper/platform';
+import {
+  describeIntegration,
+  requiredEnv,
+} from '@portfolio/luna-shopper/test-fixtures/jest';
+import { randomUUID } from 'node:crypto';
+import { DataSource } from 'typeorm';
+import { CoreAuditService } from '../audit/core-audit.service';
+import { fakeBasketAnnouncer } from '../baskets/basket-announcer.fake';
+import { fakeLineClaims } from '../baskets/line-claims.fake';
+import {
+  CORE_ENTITIES,
+  LineSettlement,
+  ListAccess,
+  ListLine,
+  ListLineChange,
+  ListLineGroupRemoval,
+  ListLineItem,
+  ShoppingList,
+  Zone,
+  ZoneMembership,
+} from '../entities';
+import { ZoneAuthzService } from '../zones/zone-authz.service';
+import { LineChangeRecorder } from './changes/line-change.recorder';
+import { LineMergeService } from './line-merge.service';
+import { LineService } from './line.service';
+import { ListAccessService } from './list-access.service';
+
+/**
+ * A line has a category (backend plan 0297, section 1), against Postgres.
+ *
+ *   bash k8s/e2e/luna-shopper-backend/luna-slot.sh --ephemeral --up 7 --services core
+ *   LUNA_INTEGRATION=1 LUNA_REQUIRE_STACK=1 \
+ *     CORE_DB_URL=postgres://luna_core:luna_core@localhost:43611/luna_core \
+ *     npx nx run luna-shopper-backend-core:test-integration --testFile=line-category.integration.spec.ts
+ *
+ * Everything goes through the real `LineService`. The list does not approve
+ * lines by itself, because the approval rule is one of the claims.
+ */
+describeIntegration('the category of a line (real Postgres)', () => {
+  let dataSource: DataSource;
+  let lines: LineService;
+  const emit = jest.fn();
+  const announcer = fakeBasketAnnouncer();
+
+  const ids = {
+    zone: '',
+    list: '',
+    owner: randomUUID(),
+    writer: randomUUID(),
+    reader: randomUUID(),
+    decider: randomUUID(),
+  };
+  // Catalog ids are opaque to core, so any uuid is a category or a product.
+  const [BAKERY, DAIRY] = [randomUUID(), randomUUID()];
+  const OAT = randomUUID();
+
+  beforeAll(async () => {
+    dataSource = new DataSource({
+      type: 'postgres',
+      url: requiredEnv('CORE_DB_URL'),
+      entities: CORE_ENTITIES,
+      synchronize: false,
+    });
+    await dataSource.initialize();
+
+    const memberships = dataSource.getRepository(ZoneMembership);
+    lines = new LineService(
+      dataSource,
+      dataSource.getRepository(ListLine),
+      dataSource.getRepository(ListLineItem),
+      dataSource.getRepository(ListLineGroupRemoval),
+      dataSource.getRepository(LineSettlement),
+      new ListAccessService(
+        dataSource.getRepository(ShoppingList),
+        dataSource.getRepository(ListAccess),
+        dataSource.getRepository(ListLine),
+        new ZoneAuthzService(memberships)
+      ),
+      fakeLineClaims().service,
+      { emit } as never,
+      new CoreAuditService(dataSource),
+      new LineMergeService(new LineChangeRecorder()),
+      new LineChangeRecorder(),
+      announcer
+    );
+
+    const zones = dataSource.getRepository(Zone);
+    ids.zone = (
+      await zones.save(
+        zones.create({
+          name: 'Category Zone',
+          status: ZoneStatus.ACTIVE,
+          ownerUserId: ids.owner,
+          config: {},
+        })
+      )
+    ).id;
+    const lists = dataSource.getRepository(ShoppingList);
+    ids.list = (
+      await lists.save(
+        lists.create({
+          zoneId: ids.zone,
+          name: 'Groceries',
+          createdByUserId: ids.owner,
+          autoApproveLines: false,
+        })
+      )
+    ).id;
+
+    await memberships.save(
+      memberships.create({
+        zoneId: ids.zone,
+        userId: ids.owner,
+        username: 'Owner',
+        role: ZoneRole.OWNER,
+        status: MembershipStatus.APPROVED,
+      })
+    );
+    const members: [string, string, ListPermission[]][] = [
+      ['Writer', ids.writer, [ListPermission.READ, ListPermission.WRITE]],
+      ['Reader', ids.reader, [ListPermission.READ]],
+      ['Decider', ids.decider, [ListPermission.READ, ListPermission.DECIDE]],
+    ];
+    for (const [username, userId, permissions] of members) {
+      const member = await memberships.save(
+        memberships.create({
+          zoneId: ids.zone,
+          userId,
+          username,
+          role: ZoneRole.MEMBER,
+          status: MembershipStatus.APPROVED,
+        })
+      );
+      await dataSource.getRepository(ListAccess).save(
+        dataSource.getRepository(ListAccess).create({
+          listId: ids.list,
+          membershipId: member.id,
+          permissions,
+        })
+      );
+    }
+  });
+
+  afterAll(async () => {
+    if (ids.zone) {
+      // Memberships, lists, access rows and lines all cascade from the zone.
+      await dataSource.getRepository(Zone).delete({ id: ids.zone });
+    }
+    await dataSource?.destroy();
+  });
+
+  beforeEach(async () => {
+    await dataSource.getRepository(ListLine).delete({ listId: ids.list });
+    emit.mockReset();
+    announcer.reset();
+  });
+
+  /** The row as Postgres holds it. */
+  async function row(lineId: string): Promise<{
+    categoryId: string | null;
+    approvalStatus: LineApprovalStatus;
+    version: number;
+  }> {
+    const [found] = await dataSource.query(
+      `SELECT "categoryId", "approvalStatus", "version"
+         FROM "list_lines" WHERE "id" = $1`,
+      [lineId]
+    );
+    return found;
+  }
+
+  const add = (
+    fields: Omit<Parameters<LineService['add']>[0], 'userId' | 'listId'>
+  ) => lines.add({ userId: ids.owner, listId: ids.list, ...fields });
+
+  const update = (
+    lineId: string,
+    fields: Omit<Parameters<LineService['update']>[0], 'userId' | 'lineId'>,
+    userId = ids.owner
+  ) => lines.update({ userId, lineId, ...fields });
+
+  /** A line the owner added, which is approved because the owner decides. */
+  async function approvedLine(categoryId?: string): Promise<string> {
+    const { line } = await add({ content: 'Bread', categoryId });
+    expect(line.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+    emit.mockReset();
+    announcer.reset();
+    return line.id;
+  }
+
+  it('is a nullable uuid column that says what it holds', async () => {
+    const [column] = await dataSource.query(
+      `SELECT data_type, is_nullable, column_default,
+              col_description('list_lines'::regclass, ordinal_position) AS comment
+         FROM information_schema.columns
+        WHERE table_name = 'list_lines' AND column_name = 'categoryId'`
+    );
+    expect(column).toEqual({
+      data_type: 'uuid',
+      is_nullable: 'YES',
+      column_default: null,
+      comment: expect.stringContaining('root category of the catalog'),
+    });
+  });
+
+  describe('the add', () => {
+    it('stores a category, on the row, the answer, the read and the event', async () => {
+      const { line } = await add({ content: 'Bread', categoryId: BAKERY });
+
+      expect(line.categoryId).toBe(BAKERY);
+      expect((await row(line.id)).categoryId).toBe(BAKERY);
+      const page = await lines.list({ userId: ids.owner, listId: ids.list });
+      expect(page.items.map((item) => item.categoryId)).toEqual([BAKERY]);
+      expect(emit.mock.calls[0][0]).toBe(RealtimeEvent.LineAdded);
+      expect(emit.mock.calls[0][2]).toEqual(line);
+    });
+
+    it('stores null for an absent category and for a null one', async () => {
+      for (const fields of [
+        { content: 'Bread' },
+        { content: 'Eggs', categoryId: null },
+      ]) {
+        const { line } = await add(fields);
+
+        expect(line.categoryId).toBeNull();
+        expect((await row(line.id)).categoryId).toBeNull();
+      }
+    });
+
+    it('leaves the category of a line it meets or raises', async () => {
+      const lineId = await approvedLine(BAKERY);
+
+      const met = await add({ content: 'Bread', categoryId: DAIRY });
+      expect(met.outcome).toBe('ALREADY_ON_LIST');
+      expect(met.line.categoryId).toBe(BAKERY);
+
+      await update(lineId, { quantity: 0 });
+      const raised = await add({ content: 'Bread', categoryId: DAIRY });
+      expect(raised.outcome).toBe('RAISED');
+      expect(raised.line).toMatchObject({ id: lineId, categoryId: BAKERY });
+      expect((await row(lineId)).categoryId).toBe(BAKERY);
+    });
+
+    it('refuses a value that is not a uuid and writes nothing', async () => {
+      const refused = {
+        code: 'validation_failed',
+        messageArgs: { field: 'categoryId' },
+      };
+      await expect(
+        add({ content: 'Bread', categoryId: 'bakery' })
+      ).rejects.toMatchObject(refused);
+      await expect(
+        lines.addMany({
+          userId: ids.owner,
+          listId: ids.list,
+          items: [{ content: 'Eggs' }, { content: 'Bread', categoryId: 'x' }],
+        })
+      ).rejects.toMatchObject(refused);
+      expect(
+        await dataSource.getRepository(ListLine).countBy({ listId: ids.list })
+      ).toBe(0);
+    });
+  });
+
+  it('addMany stores the category of a created item and leaves a met line alone', async () => {
+    const met = await approvedLine(BAKERY);
+
+    const results = await lines.addMany({
+      userId: ids.owner,
+      listId: ids.list,
+      items: [
+        { content: 'Milk', categoryId: DAIRY },
+        { content: 'Bread', categoryId: DAIRY },
+        { content: 'Eggs' },
+      ],
+    });
+
+    expect(
+      results.map(({ outcome, line }) => [outcome, line.categoryId])
+    ).toEqual([
+      ['CREATED', DAIRY],
+      ['ALREADY_ON_LIST', BAKERY],
+      ['CREATED', null],
+    ]);
+    expect((await row(results[0].line.id)).categoryId).toBe(DAIRY);
+    expect((await row(met)).categoryId).toBe(BAKERY);
+  });
+
+  describe('the edit', () => {
+    it('sets it, keeps it when it is not stated, and clears it on null', async () => {
+      const lineId = await approvedLine();
+
+      expect((await update(lineId, { categoryId: BAKERY })).categoryId).toBe(
+        BAKERY
+      );
+      expect((await row(lineId)).categoryId).toBe(BAKERY);
+
+      // A rename is another path through the service than a quantity.
+      await update(lineId, { quantity: 3 });
+      await update(lineId, { content: 'Rye bread' });
+      expect((await row(lineId)).categoryId).toBe(BAKERY);
+
+      expect(
+        (await update(lineId, { categoryId: null })).categoryId
+      ).toBeNull();
+      expect((await row(lineId)).categoryId).toBeNull();
+    });
+
+    it('sets it beside a rename', async () => {
+      const lineId = await approvedLine();
+
+      await update(lineId, { content: 'Rye bread', categoryId: BAKERY });
+
+      expect((await row(lineId)).categoryId).toBe(BAKERY);
+    });
+
+    it('refuses a value that is not a uuid', async () => {
+      const lineId = await approvedLine(BAKERY);
+
+      await expect(
+        update(lineId, { categoryId: 'dairy' })
+      ).rejects.toBeInstanceOf(ValidationException);
+      expect((await row(lineId)).categoryId).toBe(BAKERY);
+    });
+
+    it('keeps it when a product is added to the line', async () => {
+      const lineId = await approvedLine(BAKERY);
+
+      const view = await update(lineId, { itemIds: [OAT] });
+
+      expect(view).toMatchObject({ itemIds: [OAT], categoryId: BAKERY });
+      expect((await row(lineId)).categoryId).toBe(BAKERY);
+    });
+
+    it('leaves an approved line approved when a writer changes the category alone, and a new name asks again', async () => {
+      const lineId = await approvedLine();
+
+      const view = await update(lineId, { categoryId: BAKERY }, ids.writer);
+      expect(view).toMatchObject({
+        categoryId: BAKERY,
+        approvalStatus: LineApprovalStatus.APPROVED,
+        approvedByUserId: ids.owner,
+      });
+      expect((await row(lineId)).approvalStatus).toBe(
+        LineApprovalStatus.APPROVED
+      );
+
+      await update(lineId, { content: 'Rye bread' }, ids.writer);
+      expect((await row(lineId)).approvalStatus).toBe(
+        LineApprovalStatus.PENDING
+      );
+    });
+
+    it('asks again when the category comes with another field', async () => {
+      const lineId = await approvedLine();
+
+      await update(
+        lineId,
+        { categoryId: BAKERY, preferredSupermarketId: randomUUID() },
+        ids.writer
+      );
+
+      expect(await row(lineId)).toMatchObject({
+        categoryId: BAKERY,
+        approvalStatus: LineApprovalStatus.PENDING,
+      });
+    });
+
+    it('leaves a rejected line rejected', async () => {
+      const lineId = await approvedLine();
+      await lines.setApproval({
+        userId: ids.owner,
+        lineId,
+        approvalStatus: LineApprovalStatus.REJECTED,
+      });
+
+      await update(lineId, { categoryId: BAKERY }, ids.writer);
+
+      expect(await row(lineId)).toMatchObject({
+        categoryId: BAKERY,
+        approvalStatus: LineApprovalStatus.REJECTED,
+      });
+    });
+
+    it('is refused without WRITE, to a reader and to somebody who only decides', async () => {
+      const lineId = await approvedLine(BAKERY);
+
+      for (const userId of [ids.reader, ids.decider]) {
+        for (const categoryId of [DAIRY, null]) {
+          await expect(
+            update(lineId, { categoryId }, userId)
+          ).rejects.toBeInstanceOf(ForbiddenException);
+        }
+      }
+      expect(await row(lineId)).toMatchObject({
+        categoryId: BAKERY,
+        version: 1,
+      });
+    });
+
+    it('announces the whole line, has every basket read again, and writes no change row', async () => {
+      const lineId = await approvedLine();
+      const changes = dataSource.getRepository(ListLineChange);
+      const before = await changes.countBy({ listId: ids.list });
+
+      const view = await update(lineId, { categoryId: BAKERY });
+      expect(emit.mock.calls).toHaveLength(1);
+      expect(emit.mock.calls[0][0]).toBe(RealtimeEvent.LineUpdated);
+      expect(emit.mock.calls[0][2]).toEqual(view);
+      expect(view).toMatchObject({ content: 'Bread', categoryId: BAKERY });
+      expect(await changes.countBy({ listId: ids.list })).toBe(before);
+
+      // A quantity alone would only send the numbers.
+      await update(lineId, { quantity: 4, categoryId: DAIRY });
+      expect(announcer.calls.linesMoved).toEqual([]);
+      expect(announcer.calls.linesChanged).toEqual([
+        { listId: ids.list, lineIds: [lineId] },
+        { listId: ids.list, lineIds: [lineId] },
+      ]);
+    });
+  });
+
+  it('a merge keeps the category of the survivor, else takes the other one', async () => {
+    const older = (await add({ content: 'Bread', categoryId: BAKERY })).line;
+    // The newer line is first on the list, so it survives.
+    const newer = (await add({ content: 'Loaf' })).line;
+
+    const merged = await lines.merge({
+      userId: ids.owner,
+      lineId: older.id,
+      otherLineId: newer.id,
+    });
+
+    expect(merged).toMatchObject({
+      id: newer.id,
+      absorbedLineId: older.id,
+      categoryId: BAKERY,
+    });
+
+    const third = (await add({ content: 'Bun', categoryId: DAIRY })).line;
+    const again = await lines.merge({
+      userId: ids.owner,
+      lineId: newer.id,
+      otherLineId: third.id,
+    });
+    expect(again).toMatchObject({ id: third.id, categoryId: DAIRY });
+    expect((await row(third.id)).categoryId).toBe(DAIRY);
+  });
+});

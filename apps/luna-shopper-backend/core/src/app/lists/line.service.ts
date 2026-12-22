@@ -354,7 +354,7 @@ const OPERATOR_PERMISSIONS: ReadonlySet<ListPermission> = new Set([
  * stating what an edit is **about** is what lets the two paths share a body
  * (plan 0077, section 5.2).
  */
-interface LineEdit {
+export interface LineEdit {
   content?: string;
   quantity?: number;
   itemIds?: string[];
@@ -365,6 +365,11 @@ interface LineEdit {
    */
   favoriteItemId?: string | null;
   preferredSupermarketId?: string | null;
+  /**
+   * The root category (backend plan 0297). Null clears, and absent leaves
+   * alone. The operator path does not name it.
+   */
+  categoryId?: string | null;
   /**
    * Whether a person typed the name (plan 0207, section 1.3). Absent beside a
    * `content` names the line, and absent alone leaves the flag as it is. The
@@ -576,17 +581,42 @@ function holdingIn(
  * Whether an edit names the quantity of a line and nothing else about it (plan
  * 0204, section 3).
  *
- * An edit that also names the text, the products, the favourite, the chain or
- * the flag of plan 0207 is not one, even when it leaves them as they were: the
- * question is what the request may have moved, and the answer has to be safe
- * without a comparison.
+ * An edit that also names the text, the products, the favourite, the chain, the
+ * category or the flag of plan 0207 is not one, even when it leaves them as they
+ * were: the question is what the request may have moved, and the answer has to
+ * be safe without a comparison.
  */
-function movesQuantityAlone(req: LineEdit): boolean {
+export function movesQuantityAlone(req: LineEdit): boolean {
   return (
     req.quantity !== undefined &&
     req.content === undefined &&
     req.itemIds === undefined &&
     (req.adoptItemIds ?? []).length === 0 &&
+    req.favoriteItemId === undefined &&
+    req.preferredSupermarketId === undefined &&
+    req.categoryId === undefined &&
+    req.named === undefined
+  );
+}
+
+/**
+ * Whether an edit names the category of a line and nothing else about it
+ * (backend plan 0297, target 8). Such an edit leaves the approval as it is: the
+ * category says where the line is drawn, and an approver agreed to what is asked
+ * for and how much.
+ *
+ * It asks what the request names, as {@link movesQuantityAlone} does. A field
+ * that changes nothing about the line (`from`, `reportExtra`, `confirmMerge`,
+ * `allowSameName`) does not count as one.
+ */
+export function movesCategoryAlone(req: LineEdit): boolean {
+  return (
+    req.categoryId !== undefined &&
+    req.content === undefined &&
+    req.quantity === undefined &&
+    req.unit === undefined &&
+    req.itemIds === undefined &&
+    req.adoptItemIds === undefined &&
     req.favoriteItemId === undefined &&
     req.preferredSupermarketId === undefined &&
     req.named === undefined
@@ -765,8 +795,8 @@ export class LineService {
   }
 
   /**
-   * Write the favourite product and the chain of an edit onto the line, in
-   * memory (plan 0199, section 2).
+   * Write the favourite product, the chain and the category of an edit onto the
+   * line, in memory (plan 0199, section 2; backend plan 0297).
    *
    * `nextItemIds` is the set this same edit replaces the products with, or
    * `undefined` when the edit leaves the set alone. An adoption leaves it alone:
@@ -788,6 +818,11 @@ export class LineService {
    * Written when the edit names it and never otherwise (rule 4). It does not
    * depend on the products, so no set, empty or not, clears it.
    *
+   * ## The category
+   *
+   * As the chain: written when the edit names it and never otherwise, on a line
+   * with products too (backend plan 0297, target 6).
+   *
    * It only assigns. Every refusal here happens before the caller writes a row,
    * and a caller that is refused discards the object.
    */
@@ -805,9 +840,13 @@ export class LineService {
       req.preferredSupermarketId,
       'preferredSupermarketId'
     );
+    const category = this.validateReference(req.categoryId, 'categoryId');
 
     if (supermarket !== undefined) {
       line.preferredSupermarketId = supermarket;
+    }
+    if (category !== undefined) {
+      line.categoryId = category;
     }
 
     if (favorite === undefined) {
@@ -830,7 +869,7 @@ export class LineService {
   }
 
   /**
-   * An optional, nullable catalog id of an edit: `undefined`, null or a UUID.
+   * An optional, nullable id of a write: `undefined`, null or a UUID.
    *
    * The gateway checks the same shape. It is checked here again because core is
    * also reached in process, and because the value is written to a `uuid`
@@ -841,6 +880,7 @@ export class LineService {
     field:
       | 'favoriteItemId'
       | 'preferredSupermarketId'
+      | 'categoryId'
       | 'intoLineId'
       | 'otherLineId'
   ): string | null | undefined {
@@ -1253,6 +1293,9 @@ export class LineService {
       ListPermission.WRITE
     );
     const itemIds = this.validateItemIds(req.itemIds ?? []);
+    // Asked before the transaction for the same reason, since an add that meets
+    // a line never builds a row to refuse it on (backend plan 0297, target 5).
+    this.validateReference(req.categoryId, 'categoryId');
     // Validated out here rather than inside {@link newLine}, because the raise
     // path needs the same number and never builds a row to put it on. The bound
     // is on what the request asked for; what a raise does to a line already near
@@ -1967,6 +2010,9 @@ export class LineService {
     const itemSets = items.map((item) =>
       this.validateItemIds(item.itemIds ?? [])
     );
+    for (const item of items) {
+      this.validateReference(item.categoryId, 'categoryId');
+    }
     // What each quantity counts (plan 0246, section 3.2). Absent is `UNIT`,
     // and an item with no quantity starts at one step of its unit (plan 0260
     // A2).
@@ -2356,6 +2402,9 @@ export class LineService {
       productGroupId,
       content: item.content,
       named: namedOnAdd(item.named, (item.itemIds ?? []).length > 0),
+      // On any line, also one with products (backend plan 0297, target 6). An
+      // add that meets a line never gets here, so it changes no category.
+      categoryId: this.validateReference(item.categoryId, 'categoryId') ?? null,
       quantity: this.validateQuantity(
         item.quantity ??
           defaultQuantityOf(this.validateUnit(item.unit) ?? 'UNIT')
@@ -3366,13 +3415,18 @@ export class LineService {
     if (nextItemIds !== undefined) {
       line.itemSetHash = itemSetHash(nextItemIds);
     }
-    // The favourite and the chain (plan 0199). Neither is part of the hash.
+    // The favourite and the chain (plan 0199), and the category (backend plan
+    // 0297). None of them is part of the hash.
     await this.applyLineChoices(line, req, nextItemIds, manager);
     // Whether a person typed the name (plan 0207, section 1.2). The hash is
     // null exactly while the line holds no product, and it already says what
     // this edit leaves.
     line.named = namedAfterEdit(line.named, req, line.itemSetHash !== null);
-    this.reopenAfterEdit(line, list, permissions);
+    // A category alone is not a new question for the approver (backend plan
+    // 0297, target 8).
+    if (!movesCategoryAlone(req)) {
+      this.reopenAfterEdit(line, list, permissions);
+    }
     line.version += 1;
 
     return {
@@ -4895,8 +4949,9 @@ export class LineService {
    * ## `REJECTED` to `PENDING`, on any edit
    *
    * ...which is what makes a rejection a conversation rather than a dead end. On
-   * **any** edit, including a quantity-only one, a delta, and one on a list that
-   * auto approves: that option decides what a **new** line starts as, and a
+   * **any** edit but one of the category alone ({@link movesCategoryAlone}, asked
+   * by {@link prepareEdit}), including a quantity-only one, a delta, and one on
+   * a list that auto approves: that option decides what a **new** line starts as, and a
    * rejection somebody made on purpose is not undone by an edit.
    *
    * ## `APPROVED` to `PENDING`, unless the caller decides or the list auto
@@ -5111,6 +5166,7 @@ export class LineService {
       // names either one drops through to the write check.
       req.favoriteItemId === undefined &&
       req.preferredSupermarketId === undefined &&
+      req.categoryId === undefined &&
       // The flag of plan 0207 is about the name, so it is guarded as the
       // content is.
       req.named === undefined

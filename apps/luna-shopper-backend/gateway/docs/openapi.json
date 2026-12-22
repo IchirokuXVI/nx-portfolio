@@ -8867,6 +8867,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`catalog_unavailable` — We could not reach the product catalog just now. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8985,6 +8995,16 @@
           },
           "500": {
             "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`catalog_unavailable` — We could not reach the product catalog just now. Please try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9215,6 +9235,16 @@
           },
           "500": {
             "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`catalog_unavailable` — We could not reach the product catalog just now. Please try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13062,6 +13092,16 @@
           },
           "500": {
             "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`catalog_unavailable` — We could not reach the product catalog just now. Please try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -32902,6 +32942,12 @@
             "default": true,
             "description": "Whether a person typed the content (plan 0207). Send false when the content is the name of a product and nobody chose it. False is kept only when the line holds a product: a line with no product is always named. An add that raises a line that is already on the list leaves the flag of that line as it is."
           },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add that meets a line that is already on the list leaves the category of that line as it is."
+          },
           "productGroupId": {
             "type": "string",
             "format": "uuid",
@@ -32964,6 +33010,12 @@
             "type": "boolean",
             "default": true,
             "description": "Whether a person typed the content (plan 0207). Send false when the content is the name of a product and nobody chose it. False is kept only when the line holds a product: a line with no product is always named. An add that raises a line that is already on the list leaves the flag of that line as it is."
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add that meets a line that is already on the list leaves the category of that line as it is."
           }
         },
         "required": [
@@ -33056,6 +33108,12 @@
             "format": "uuid",
             "nullable": true,
             "description": "The supermarket chain the line is bought at (plan 0199). A chain and never a shop. Null clears it, and an absent field leaves it alone. It does not depend on the products of the line."
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The root category of the catalog the line is in (backend plan 0297). Null clears it, and an absent field leaves it alone. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It needs WRITE on the list. An edit that names nothing else leaves the approval of the line as it is. It stays when a product is added, and has an effect only on a line with none."
           },
           "named": {
             "type": "boolean",
@@ -33710,6 +33768,12 @@
             "type": "boolean",
             "default": true,
             "description": "Whether a person typed the content (plan 0207), as the list’s own add takes it. False is kept only when the line holds a product."
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add that meets a line that is already on the list leaves the category of that line as it is."
           },
           "askIfAmbiguous": {
             "type": "boolean",
@@ -49582,6 +49646,12 @@
               "null"
             ]
           },
+          "categoryId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "named": {
             "type": "boolean"
           },
@@ -49662,6 +49732,7 @@
           "groupItemIds",
           "favoriteItemId",
           "preferredSupermarketId",
+          "categoryId",
           "named",
           "position",
           "approvalStatus",
@@ -49876,6 +49947,12 @@
               "null"
             ]
           },
+          "categoryId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "named": {
             "type": "boolean"
           },
@@ -49957,6 +50034,7 @@
           "groupItemIds",
           "favoriteItemId",
           "preferredSupermarketId",
+          "categoryId",
           "named",
           "position",
           "approvalStatus",
@@ -50438,6 +50516,12 @@
               "null"
             ]
           },
+          "categoryId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "named": {
             "type": "boolean"
           },
@@ -50515,6 +50599,7 @@
           "groupItemIds",
           "favoriteItemId",
           "preferredSupermarketId",
+          "categoryId",
           "named",
           "position",
           "approvalStatus",
@@ -51213,6 +51298,12 @@
               "null"
             ]
           },
+          "categoryId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "named": {
             "type": "boolean"
           },
@@ -51297,6 +51388,7 @@
           "groupItemIds",
           "favoriteItemId",
           "preferredSupermarketId",
+          "categoryId",
           "named",
           "position",
           "approvalStatus",

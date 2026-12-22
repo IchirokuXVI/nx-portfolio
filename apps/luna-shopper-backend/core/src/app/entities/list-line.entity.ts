@@ -145,6 +145,18 @@ export class ListLine extends BaseEntity {
   preferredSupermarketId!: string | null;
 
   /**
+   * The root category of the catalog a person put the line in, or null (backend
+   * plan 0297).
+   *
+   * Opaque and with no foreign key: the gateway checks that it is a root before
+   * the write, and core never reads the catalog. It is stored on any line and
+   * has an effect only on one with no product. Only an update clears it, so it
+   * outlives a product, a rename and the category itself.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  categoryId!: string | null;
+
+  /**
    * Whether a person typed {@link content} (plan 0207, section 1.1).
    *
    * False means the name is the name a product had when the line was made.

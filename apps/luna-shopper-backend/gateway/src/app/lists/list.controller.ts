@@ -81,6 +81,7 @@ import {
 import { ApiContractResponse, ApiProblemResponses } from '../docs';
 import { NatsClient } from '../messaging/nats-client';
 import { CommentTranscriptionService } from './comment-transcription.service';
+import { LineCategoryCheck } from './line-category-check';
 import { LineUnitCheck } from './line-unit-check';
 import {
   AddCommentDto,
@@ -268,11 +269,14 @@ export class ItemHistoryController {
 export class ListsController {
   /** The unit a line is allowed (plan 0246, section 4.2). */
   private readonly units: LineUnitCheck;
+  /** The category a line is allowed (backend plan 0297). */
+  private readonly categories: LineCategoryCheck;
   /** The shops and photos of one old buy (plan 0295, target 6). */
   private readonly tripLineCatalog: TripLineCatalog;
 
   constructor(private readonly nats: NatsClient) {
     this.units = new LineUnitCheck(nats);
+    this.categories = new LineCategoryCheck(nats);
     this.tripLineCatalog = new TripLineCatalog(nats);
   }
 
@@ -490,6 +494,7 @@ export class ListsController {
   @ApiProblemResponses({
     body: true,
     lineAddChoice: true,
+    lineCategory: true,
     lineUnitDiffers: true,
     lineUnitNotOffered: true,
   })
@@ -503,6 +508,7 @@ export class ListsController {
     await this.units.assertOffered([
       { unit: dto.unit ?? 'UNIT', itemIds: dto.itemIds ?? [] },
     ]);
+    await this.categories.assertRoots(user.userId, [dto.categoryId]);
     return this.nats.send<AddLineResult>(LINE_PATTERNS.add, {
       userId: user.userId,
       listId: id,
@@ -512,6 +518,7 @@ export class ListsController {
       itemIds: dto.itemIds,
       productGroupId: dto.productGroupId,
       named: dto.named,
+      categoryId: dto.categoryId,
       askIfAmbiguous: dto.askIfAmbiguous,
       intoLineId: dto.intoLineId,
       newLine: dto.newLine,
@@ -537,6 +544,7 @@ export class ListsController {
   @ApiContractResponse(LINE_PATTERNS.addMany, { status: HttpStatus.CREATED })
   @ApiProblemResponses({
     body: true,
+    lineCategory: true,
     lineUnitDiffers: true,
     lineUnitNotOffered: true,
   })
@@ -553,6 +561,11 @@ export class ListsController {
         unit: item.unit ?? 'UNIT',
         itemIds: item.itemIds ?? [],
       }))
+    );
+    // Every item, in one read of the tree (backend plan 0297).
+    await this.categories.assertRoots(
+      user.userId,
+      dto.items.map((item) => item.categoryId)
     );
     return this.nats.send<AddLineResult[]>(LINE_PATTERNS.addMany, {
       userId: user.userId,
@@ -586,6 +599,8 @@ export class ListsController {
 export class LinesController {
   /** The unit a line is allowed (plan 0246, section 4.2). */
   private readonly units: LineUnitCheck;
+  /** The category a line is allowed (backend plan 0297). */
+  private readonly categories: LineCategoryCheck;
 
   constructor(
     private readonly nats: NatsClient,
@@ -594,6 +609,7 @@ export class LinesController {
     private readonly prices: SettlePriceService
   ) {
     this.units = new LineUnitCheck(nats);
+    this.categories = new LineCategoryCheck(nats);
   }
 
   /**
@@ -609,6 +625,7 @@ export class LinesController {
   @ApiContractResponse(LINE_PATTERNS.update)
   @ApiProblemResponses({
     body: true,
+    lineCategory: true,
     lineMerge: true,
     staleQuantity: true,
     lineUnitDiffers: true,
@@ -637,6 +654,7 @@ export class LinesController {
         await this.units.assertOffered([{ unit, itemIds }]);
       }
     }
+    await this.categories.assertRoots(user.userId, [dto.categoryId]);
     return this.nats.send<UpdateLineResult>(LINE_PATTERNS.update, {
       userId: user.userId,
       lineId: id,
@@ -654,6 +672,7 @@ export class LinesController {
       // `undefined` here and is dropped on the way to core.
       favoriteItemId: dto.favoriteItemId,
       preferredSupermarketId: dto.preferredSupermarketId,
+      categoryId: dto.categoryId,
       named: dto.named,
       confirmMerge: dto.confirmMerge,
       // Keep both lines on a taken name (backend plan 0293). Core reads only

@@ -75,6 +75,7 @@ import {
   ApiProblemResponses,
   componentRef,
 } from '../docs';
+import { LineCategoryCheck } from '../lists/line-category-check';
 import { LineUnitCheck } from '../lists/line-unit-check';
 import { NatsClient } from '../messaging/nats-client';
 import { BasketCatalogService } from './basket-catalog.service';
@@ -235,6 +236,8 @@ export class BasketLiveController {
 export class BasketController {
   /** The unit a line is allowed, on the basket's add (plan 0246, section 4.2). */
   private readonly units: LineUnitCheck;
+  /** The category a line is allowed (backend plan 0297). */
+  private readonly categories: LineCategoryCheck;
 
   constructor(
     private readonly nats: NatsClient,
@@ -243,6 +246,7 @@ export class BasketController {
     private readonly prices: SettlePriceService
   ) {
     this.units = new LineUnitCheck(nats);
+    this.categories = new LineCategoryCheck(nats);
   }
 
   /**
@@ -1141,6 +1145,7 @@ export class BasketController {
     notFound: true,
     finishedBasket: true,
     lineAddChoice: true,
+    lineCategory: true,
     lineUnitDiffers: true,
     lineUnitNotOffered: true,
   })
@@ -1155,6 +1160,7 @@ export class BasketController {
     await this.units.assertOffered([
       { unit: dto.unit ?? 'UNIT', itemIds: dto.itemIds ?? [] },
     ]);
+    await this.categories.assertRoots(userId, [dto.categoryId]);
     const req: AddBasketLineRequest = {
       basketId: id,
       participantId: participant.participantId,
@@ -1165,6 +1171,7 @@ export class BasketController {
       unit: dto.unit,
       itemIds: dto.itemIds,
       named: dto.named,
+      categoryId: dto.categoryId,
       askIfAmbiguous: dto.askIfAmbiguous,
       intoLineId: dto.intoLineId,
       newLine: dto.newLine,

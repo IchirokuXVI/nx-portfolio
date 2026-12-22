@@ -385,6 +385,17 @@ export interface LineView {
    */
   preferredSupermarketId: string | null;
   /**
+   * The root category of the catalog a person put this line in, or null (backend
+   * plan 0297).
+   *
+   * An opaque catalog id. The gateway checked that it was a root when it was
+   * written, and it is answered as stored: the catalog can have deleted the
+   * category since, and a client reads an id it cannot name as no category. It
+   * has an effect only on a line with no product, and it stays when the line
+   * gets one.
+   */
+  categoryId: string | null;
+  /**
    * Whether a person typed the name of this line (plan 0207, section 1).
    *
    * False means that {@link content} is the name a product had when the line
@@ -769,6 +780,8 @@ export interface AddLineRequest {
   productGroupId?: string;
   /** The same flag {@link AddLinesItem} carries. */
   named?: boolean;
+  /** The same category {@link AddLinesItem} carries. */
+  categoryId?: string | null;
   /**
    * The caller can ask the person which line an add means (plan 0228; the
    * owner, 2026-11-16). An add that meets two or more lines, wanted and kept
@@ -949,6 +962,15 @@ export interface AddLinesItem {
    * flag of that line as it is.
    */
   named?: boolean;
+  /**
+   * The root category of the line this add creates (backend plan 0297). Absent
+   * and null both mean none. An add that meets a line that is already there
+   * leaves the category of that line as it is.
+   *
+   * Core checks its shape and nothing else. The gateway checks that it is a
+   * root.
+   */
+  categoryId?: string | null;
 }
 
 /**
@@ -1050,6 +1072,12 @@ export interface UpdateLineRequest {
    * else.
    */
   preferredSupermarketId?: string | null;
+  /**
+   * The root category of the line (backend plan 0297). Null clears it, and an
+   * absent field leaves it alone. An edit that names nothing else leaves the
+   * approval of the line as it is. Core checks its shape and nothing else.
+   */
+  categoryId?: string | null;
   /**
    * Whether a person typed the name of the line (plan 0207, section 1.3).
    *

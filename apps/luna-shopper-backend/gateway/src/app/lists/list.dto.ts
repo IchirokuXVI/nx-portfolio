@@ -54,6 +54,16 @@ export const LINE_UNIT_DOCS = {
 } as const;
 
 /**
+ * What `categoryId` means on a write of a line (backend plan 0297), written
+ * once for the list's adds, the basket's add and the edit.
+ */
+export const LINE_CATEGORY_DOCS = {
+  add: 'The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add that meets a line that is already on the list leaves the category of that line as it is.',
+  update:
+    'The root category of the catalog the line is in (backend plan 0297). Null clears it, and an absent field leaves it alone. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It needs WRITE on the list. An edit that names nothing else leaves the approval of the line as it is. It stays when a product is added, and has an effect only on a line with none.',
+} as const;
+
+/**
  * The flag of plan 0276 on the five requests that can raise a line. A JSON
  * `true` or `false` only, and absent is false: `@IsOptional` would let a null
  * through to core, whose schema refuses it with an error that is not this
@@ -246,6 +256,16 @@ export class AddLinesItemDto {
   @IsOptional()
   @IsBoolean()
   named?: boolean;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: LINE_CATEGORY_DOCS.add,
+  })
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string | null;
 }
 
 /**
@@ -580,6 +600,16 @@ export class UpdateLineDto {
   @IsOptional()
   @IsUUID()
   preferredSupermarketId?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: LINE_CATEGORY_DOCS.update,
+  })
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string | null;
 
   @ApiPropertyOptional({
     description:

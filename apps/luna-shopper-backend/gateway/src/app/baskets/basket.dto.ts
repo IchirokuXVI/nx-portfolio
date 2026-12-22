@@ -34,6 +34,7 @@ import {
   ADD_CHOICE_DOCS,
   AsSpelledNumber,
   AtMostExpect,
+  LINE_CATEGORY_DOCS,
   LINE_UNIT_DOCS,
   NotBesideNewLine,
   OnTypedNameOnly,
@@ -419,6 +420,16 @@ export class AddBasketLineDto {
   @IsOptional()
   @IsBoolean()
   named?: boolean;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: LINE_CATEGORY_DOCS.add,
+  })
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string | null;
 
   // The three fields of plan 0228, as the list's own add takes them: the
   // basket's add is that add, so it asks the same question.

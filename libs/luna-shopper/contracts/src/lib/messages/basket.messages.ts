@@ -1110,6 +1110,8 @@ export interface AddBasketLineRequest {
    * the add of a list line as it arrived, and absent means true.
    */
   named?: boolean;
+  /** The same category the list's own add carries (backend plan 0297). */
+  categoryId?: string | null;
   /** Handed to the list's own add as it arrived (plan 0228). */
   askIfAmbiguous?: boolean;
   /** The same field the list's own add carries (plan 0228). */

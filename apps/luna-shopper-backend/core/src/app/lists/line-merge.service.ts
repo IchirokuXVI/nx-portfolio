@@ -42,12 +42,18 @@ export function mergedItemIds(
   return [...new Set([...survivor, ...absorbed])];
 }
 
-/** The two fields of a line that plan 0199 adds, as a merge reads them. */
-type LineChoices = Pick<ListLine, 'favoriteItemId' | 'preferredSupermarketId'>;
+/**
+ * What a person chose about a line, as a merge reads it: the two fields of plan
+ * 0199 and the category of backend plan 0297.
+ */
+type LineChoices = Pick<
+  ListLine,
+  'favoriteItemId' | 'preferredSupermarketId' | 'categoryId'
+>;
 
 /**
- * The favourite product and the chain of a merged line (plan 0199, section 2,
- * rule 6).
+ * The favourite product, the chain and the category of a merged line (plan
+ * 0199, section 2, rule 6; backend plan 0297, target 10).
  *
  * The survivor keeps its own. Where it has none, it takes the field of the line
  * that goes away. Each field is decided by itself, so a survivor with a chain
@@ -71,6 +77,7 @@ export function mergedChoices(
       survivor.preferredSupermarketId ??
       absorbed.preferredSupermarketId ??
       null,
+    categoryId: survivor.categoryId ?? absorbed.categoryId ?? null,
   };
 }
 

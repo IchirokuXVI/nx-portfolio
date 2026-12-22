@@ -199,6 +199,8 @@ const lineViewProperties: Record<string, JsonSchema> = {
   // the fields around them are.
   favoriteItemId: nullableString(),
   preferredSupermarketId: nullableString(),
+  // The root category (backend plan 0297). Required and null when there is none.
+  categoryId: nullableString(),
   // Whether a person typed the name (plan 0207, section 1.5). Required: an
   // absent flag would read as "named" on one client and "not named" on another.
   named: boolean(),
@@ -245,6 +247,7 @@ const lineViewRequired = [
   'groupItemIds',
   'favoriteItemId',
   'preferredSupermarketId',
+  'categoryId',
   'named',
   'position',
   'approvalStatus',
@@ -661,6 +664,8 @@ const addLineRequest = object(
     productGroupId: nonEmptyString(),
     // Whether a person typed the name (plan 0207, section 1.3). Absent is true.
     named: boolean(),
+    // The root category (backend plan 0297). Absent and null both mean none.
+    categoryId: nullableString(),
     // The question a typed name can raise, and its two answers (plan 0228).
     // Read on a free text add alone.
     askIfAmbiguous: boolean(),
@@ -683,6 +688,7 @@ const addLinesItem = object(
     unit: ref(ENUM_IDS.lineUnit),
     itemIds: { ...array(nonEmptyString()), maxItems: LINE_ITEM_SET_MAX },
     named: boolean(),
+    categoryId: nullableString(),
   },
   ['content']
 );
@@ -775,6 +781,8 @@ const updateLineRequest = object(
     // neither is required.
     favoriteItemId: nullableString(),
     preferredSupermarketId: nullableString(),
+    // The root category (backend plan 0297), nullable for the same reason.
+    categoryId: nullableString(),
     // Whether a person typed the name (plan 0207, section 1.3). Absent with a
     // `content` names the line, and absent with none leaves the flag alone.
     named: boolean(),
