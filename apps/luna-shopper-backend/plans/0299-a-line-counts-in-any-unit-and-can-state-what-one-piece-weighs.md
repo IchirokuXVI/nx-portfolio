@@ -1,3 +1,5 @@
+> **PR:** [#1245](https://github.com/IchirokuXVI/nx-portfolio/pull/1245), built by Claude Opus
+
 # 0299: a line counts in any unit and can state what one piece weighs
 
 > Asked for by the owner on 2026-12-22, after a shopper in production could not put a product
