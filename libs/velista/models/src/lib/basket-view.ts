@@ -658,9 +658,8 @@ export interface BasketRowEntry {
   readonly canChooseSupermarket: boolean;
   /**
    * The category the line stores, or null (backend `0298`): a root of the catalog's
-   * tree. What the row counts as can differ, see {@link BasketRow.categoryId}: a
-   * line with none joins the only category of its name, and a line with a product
-   * can store one that its row does not count.
+   * tree. The row says the same one, see {@link BasketRow.categoryId}, except that a
+   * line with a product can store one that its row does not count.
    */
   readonly categoryId: string | null;
 }
@@ -711,7 +710,7 @@ export interface BasketRow {
    */
   readonly productId: string | null;
   /**
-   * The category this row counts as, or null (backend `0298`): beside the name,
+   * The category every line of this row stores, or null (backend `0298`): beside the name,
    * what a row with no product is. Always null on a row with a product. Its name is
    * in {@link Basket.categories}. The rule is in `basket-row-category.ts`.
    */
@@ -1288,7 +1287,7 @@ export interface Basket {
    */
   readonly commentLists: readonly BasketCommentListRef[];
   /**
-   * The name of each category a row counts as, by id, in the language of the read
+   * The name of the category of each row, by id, in the language of the read
    * (backend `0298`). For every reader, so a row is named without the category
    * tree. A category the catalog does not know is absent, and the map is empty for
    * an older server and when the catalog did not answer.

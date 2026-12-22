@@ -3,10 +3,10 @@ import {
   ADD_CHOICE_MAX,
   addAmount,
   basketEntryPatchOf,
-  countedCategories,
   isOpenBasket,
   LINE_QUANTITY_MAX,
   LINK_VISIT_HOURS,
+  rowCategoryOf,
   type AbsorbedExtra,
   type Basket,
   type BasketAddLineRequest,
@@ -45,7 +45,6 @@ import {
   type BasketSettleRequest,
   type BasketShareLink,
   type CatalogSuggestion,
-  type CategorizedLine,
   type ErrorCode,
   type LineApprovalStatus,
   type LineUnit,
@@ -539,6 +538,16 @@ interface StoredChange {
   readonly at: Date;
 }
 
+/** Whether a line holds no product and counts in this unit. */
+function isTypedIn(line: StoredLine, unit: LineUnit): boolean {
+  return line.itemIds.length === 0 && (line.unit ?? 'UNIT') === unit;
+}
+
+/** Whether a line is what "A new line" would make: no product and no category. */
+function isTypedAndUncategorised(line: StoredLine): boolean {
+  return line.itemIds.length === 0 && (line.categoryId ?? null) === null;
+}
+
 /**
  * One standing act of this basket on one line.
  *
@@ -942,7 +951,7 @@ export class BasketMemory implements BasketServiceI {
     return id;
   }
 
-  /** The names of the categories the rows count as, as the gateway fills them. */
+  /** The names of the categories of the rows, as the gateway fills them. */
   private _categoryNames(
     rows: readonly BasketRow[]
   ): ReadonlyMap<string, string> {
@@ -1911,7 +1920,8 @@ export class BasketMemory implements BasketServiceI {
    * Each served list that is not one of the row's: with its line of the row's
    * name and unit with no product, else with no line when the list's own typed add
    * would meet no line of the name there. A list holding the name in another unit,
-   * or a product line under it, is left out. A guest is refused 403, and a row
+   * or a product line under it, is left out. One that holds it only in another
+   * category takes the row on a new line (backend `0298`). A guest is refused 403, and a row
    * that holds a product answers 409 `conflict`.
    */
   async rowLists(
@@ -1996,9 +2006,10 @@ export class BasketMemory implements BasketServiceI {
 
   /**
    * Where a buy of a row with no product lands on one list (backend `0280`,
-   * target state 2): its line of the row's name and unit with no product, null
-   * when the list's typed add meets no line of the name, and `other` when that add
-   * would meet another line, in another unit or holding a product.
+   * target state 2; backend `0298`): its line of the row's name, unit and category
+   * with no product, null when the list has none, and `other` when the name is there
+   * in another unit or on a line with a product. A line of another category is
+   * another thing and is passed over, in any unit.
    */
   private _typedRowTarget(
     row: BasketRow,
@@ -2013,17 +2024,14 @@ export class BasketMemory implements BasketServiceI {
           normalizeContent(line.content) === key
       )
     );
-    // The line of the row's category first, then one with none (backend `0298`).
-    const typed = named.filter(
-      (line) => line.itemIds.length === 0 && (line.unit ?? 'UNIT') === row.unit
+    const same = named.filter(
+      (line) =>
+        line.itemIds.length > 0 || (line.categoryId ?? null) === row.categoryId
     );
-    const same =
-      typed.find((line) => (line.categoryId ?? null) === row.categoryId) ??
-      typed.find((line) => (line.categoryId ?? null) === null);
-    if (same !== undefined) {
-      return same;
-    }
-    return named.length === 0 ? null : 'other';
+    return (
+      same.find((line) => isTypedIn(line, row.unit)) ??
+      (same.length === 0 ? null : 'other')
+    );
   }
 
   /**
@@ -2127,11 +2135,10 @@ export class BasketMemory implements BasketServiceI {
               resultingQuantity:
                 held.quantity > 0 ? held.quantity : raiseOf(held),
             })),
-            // Backend `0298`: two of the lines hold no product, so a third of the
-            // name would only be one more to tell apart.
+            // Backend `0298`: a new line has no product and no category, and with
+            // two of those on the list it would only be asked about again.
             newLineOffered:
-              !products &&
-              shown.filter((held) => held.itemIds.length === 0).length < 2,
+              !products && matches.filter(isTypedAndUncategorised).length < 2,
           },
         });
       }
@@ -2276,11 +2283,12 @@ export class BasketMemory implements BasketServiceI {
 
   /**
    * A buy of a row with no product for another list (backend `0280`, target
-   * state 4). A named line must be the list's line of the row's name and unit with
-   * no product, else 404, and an entry of the row is 409
-   * `basket_line_already_in_row`. With none named, that line is used, a list whose
+   * state 4). A named line must be a line of that list with the row's name and unit
+   * and no product, else 404. One of another category is 409 `conflict` (backend
+   * `0298`), and an entry of the row is 409 `basket_line_already_in_row`. No line
+   * that exists gets a category from a buy. With none named, that line is used, a list whose
    * typed add would meet another line is 409 `conflict`, and otherwise a line is
-   * made with the row's name and nothing else, asking 0.
+   * made with the row's name and category and nothing else, asking 0.
    */
   private async _buyTypedRow(
     row: BasketRow,
@@ -2300,9 +2308,15 @@ export class BasketMemory implements BasketServiceI {
       }
       if (
         named === undefined ||
-        this._typedRowTarget(row, body.targetListId) !== named
+        named.deleted ||
+        named.listId !== body.targetListId ||
+        normalizeContent(named.content) !== normalizeContent(row.content) ||
+        !isTypedIn(named, row.unit)
       ) {
         throw this._refuse('not_found', 404, 'Line not found');
+      }
+      if ((named.categoryId ?? null) !== row.categoryId) {
+        throw this._refuse('conflict', 409, 'The list changed since the read');
       }
       found = named;
     } else {
@@ -2339,17 +2353,6 @@ export class BasketMemory implements BasketServiceI {
     }
     // At quantity 0, the whole buy is above the ask: `applied` 0.
     this._write(line.id, 'BOUGHT', body.quantity);
-
-    // A line with none beside two categories of its name would be a row of its own,
-    // so the buy stores the category of the row that was bought (backend `0298`).
-    if (row.categoryId !== null && (line.categoryId ?? null) === null) {
-      const drawn = this._rows().find((held) =>
-        held.entries.some((entry) => entry.lineId === line.id)
-      );
-      if (drawn?.categoryId !== row.categoryId) {
-        line.categoryId = row.categoryId;
-      }
-    }
 
     const lineIds = [...row.entries.map((entry) => entry.lineId), line.id];
     this._announce(lineIds, true);
@@ -2416,7 +2419,7 @@ export class BasketMemory implements BasketServiceI {
           !line.deleted &&
           line.listId === body.targetListId &&
           normalizeContent(line.content) === key &&
-          (line.itemIds.length === 0 || body.newLine !== true)
+          (isTypedAndUncategorised(line) || body.newLine !== true)
       )
     );
   }
@@ -2460,10 +2463,9 @@ export class BasketMemory implements BasketServiceI {
       (other) =>
         other.rowKey !== row.rowKey &&
         other.productId === null &&
-        // Two categories of one name stay two rows (backend `0298`).
-        (other.categoryId === null ||
-          row.categoryId === null ||
-          other.categoryId === row.categoryId) &&
+        // Two categories of one name stay two rows (backend `0298`), but one list
+        // never takes a second line of a name by a rename, whatever it stores.
+        (other.categoryId === row.categoryId || this._shareList(row, other)) &&
         normalizeContent(other.content) === name
     );
 
@@ -2476,6 +2478,18 @@ export class BasketMemory implements BasketServiceI {
     }
 
     const named = new Set(target.lineIds);
+    // Core merges the two lines of one list, and the one left keeps its category or
+    // takes the other's. This twin keeps both lines, so they share one category.
+    if (folds !== undefined && this._shareList(row, folds)) {
+      const merged = [...row.entries, ...folds.entries].map(
+        (entry) => entry.lineId
+      );
+      for (const line of this._lines) {
+        if (merged.includes(line.id)) {
+          line.categoryId = folds.categoryId ?? row.categoryId;
+        }
+      }
+    }
     for (const line of this._lines) {
       if (named.has(line.id)) {
         line.content = content;
@@ -2486,6 +2500,16 @@ export class BasketMemory implements BasketServiceI {
     // A rename can merge rows, so it sends the ids alone.
     this._announce(target.lineIds, true, false);
     return this._result(target.lineIds);
+  }
+
+  /** Whether two rows have a line on one list. */
+  private _shareList(a: BasketRow, b: BasketRow): boolean {
+    const listsOf = (row: BasketRow) =>
+      row.entries.map(
+        (entry) => this._lines.find((line) => line.id === entry.lineId)?.listId
+      );
+    const held = new Set(listsOf(a));
+    return listsOf(b).some((listId) => held.has(listId));
   }
 
   async suggest(
@@ -2686,17 +2710,13 @@ export class BasketMemory implements BasketServiceI {
    *
    * The merge key is the product a line counts as, or its normalized content
    * with its unit and its category when it holds none, which is what the server
-   * groups by (backend `0201`, section 2; backend `0298`). This twin reads no price, so a line counts as its buy in this
-   * trip, its favourite or its first product, which is what core does alone.
+   * groups by (backend `0201`, section 2; backend `0298`). This twin reads no
+   * price, so a line counts as its buy in this trip, its favourite or its first
+   * product, which is what core does alone.
    * A deleted line still forms a row, because a row every entry has left is
    * `REMOVED` and that is information about the basket rather than nothing.
    */
   private _rows(): readonly BasketRow[] {
-    const countsAs = countedCategories(
-      this._lines
-        .filter((line) => !line.deleted && this._covered(line))
-        .map((line) => this._categorized(line))
-    );
     const groups = new Map<string, StoredLine[]>();
     for (const line of this._lines) {
       if (!line.deleted && !this._covered(line)) {
@@ -2707,7 +2727,7 @@ export class BasketMemory implements BasketServiceI {
       const product = this._lineProduct(line);
       const key =
         product === null
-          ? `text:${normalizeContent(line.content)}:${line.unit ?? 'UNIT'}:${countsAs(this._categorized(line)) ?? ''}`
+          ? `text:${normalizeContent(line.content)}:${line.unit ?? 'UNIT'}:${rowCategoryOf(line, product) ?? ''}`
           : `item:${product}`;
       const held = groups.get(key);
       if (held === undefined) {
@@ -2758,7 +2778,7 @@ export class BasketMemory implements BasketServiceI {
         rowKey: anchor.id,
         content: anchor.content,
         productId: live.length === 0 ? null : this._lineProduct(anchor),
-        categoryId: countsAs(this._categorized(anchor)),
+        categoryId: rowCategoryOf(anchor, this._lineProduct(anchor)),
         unit: anchor.unit ?? 'UNIT',
         left,
         bought,
@@ -2792,15 +2812,6 @@ export class BasketMemory implements BasketServiceI {
     }
 
     return this._marked(rows);
-  }
-
-  /** One line as the category rule of a row reads it. */
-  private _categorized(line: StoredLine): CategorizedLine {
-    return {
-      content: line.content,
-      categoryId: line.categoryId ?? null,
-      productId: this._lineProduct(line),
-    };
   }
 
   /**

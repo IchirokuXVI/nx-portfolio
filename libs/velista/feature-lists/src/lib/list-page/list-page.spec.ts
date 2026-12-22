@@ -20,6 +20,7 @@ import {
   DroppedWrites,
   DUE_LINE_SERVICE,
   DueLineStore,
+  fakeCategoryStore,
   fakeItemNames,
   fakeLineStore,
   fakeListStore,
@@ -54,6 +55,7 @@ import {
   type AssistantServiceI,
   type DroppedWriteDraft,
   type DueLineServiceI,
+  type FakeCategoryStore,
   type FakeItemNames,
   type FakeLineStore,
   type FakeListStore,
@@ -69,6 +71,7 @@ import type {
   AddLineOptions,
   CatalogItem,
   CatalogSuggestion,
+  CategoryNode,
   DueLine,
   Line,
   LineRowVm,
@@ -204,6 +207,8 @@ function line(id: string, overrides: Partial<Line> = {}): Line {
 }
 
 interface Options {
+  /** The catalog's tree, when a spec needs a category to have a name. */
+  readonly categories?: FakeCategoryStore;
   readonly role?: ZoneRole;
   /**
    * What the server says this caller may do on the list (plan 0030, section 3).
@@ -275,6 +280,18 @@ interface Options {
   readonly access?: readonly ListAccessEntry[];
   /** What the deployment states about itself (velista `0172`). Ready by default. */
   readonly operator?: FakeOperatorSettingsStore;
+}
+
+/** A root of the catalog's tree. */
+function categoryRoot(id: string, name: string): CategoryNode {
+  return {
+    id,
+    parentId: null,
+    slug: id,
+    name: { en: name, es: name },
+    position: 0,
+    itemCount: 0,
+  };
 }
 
 async function render(options: Options = {}): Promise<{
@@ -446,7 +463,7 @@ async function render(options: Options = {}): Promise<{
       ProductPickStore,
       // The tree has not landed, so the category view is in first appearance order
       // and named from the products (velista `0118`).
-      provideFakeCategoryStore(),
+      provideFakeCategoryStore(options.categories),
       provideFakeMemberNames(
         fakeMemberNames(
           { 'user-toni': 'Toni', ...options.names },
@@ -2662,6 +2679,69 @@ describe('ListPage', () => {
         expect(choiceRows()).toHaveLength(offered ? 3 : 2);
       }
     );
+
+    it('tells two lines of one name apart by their category, with a new line on offer (velista 0226)', async () => {
+      const soups = [
+        line('ln-dish', { content: 'Soup', categoryId: 'c-dish' }),
+        line('ln-rice', { content: 'Soup', categoryId: 'c-rice' }),
+        line('ln-gone', { content: 'Soup', categoryId: 'c-gone' }),
+        line('ln-none', { content: 'Soup', categoryId: null }),
+      ];
+      const { fixture, lines } = await render({
+        lines: soups,
+        categories: fakeCategoryStore([
+          categoryRoot('c-dish', 'Prepared meals'),
+          categoryRoot('c-rice', 'Rice and pasta'),
+        ]),
+      });
+      lines.answerAddWith({
+        state: 'failed',
+        error: new GatewayError({
+          code: 'line_add_needs_choice',
+          status: 409,
+          correlationId: 'ref',
+          details: {
+            newLineOffered: true,
+            lines: soups.map((held) => ({
+              lineId: held.id,
+              content: held.content,
+              named: true,
+              quantity: 1,
+              itemIds: [],
+              productGroupId: null,
+              categoryId: held.categoryId,
+              approvalStatus: 'APPROVED',
+              outcome: 'ALREADY_ON_LIST',
+              resultingQuantity: 1,
+            })),
+          },
+        }),
+      });
+
+      await typeAndAdd(fixture, 'Soup');
+
+      expect(
+        choiceRows().map(
+          (each) => each.querySelector('.product')?.textContent?.trim() ?? null
+        )
+      ).toEqual([
+        'Prepared meals',
+        'Rice and pasta',
+        // A category nothing can name says no words, and never "No category".
+        null,
+        'list.page.categoryNone',
+        // "A new line".
+        null,
+      ]);
+      choiceRows()[4].click();
+      fixture.detectChanges();
+      expect(lines.calls).toContainEqual(
+        expect.objectContaining({
+          kind: 'add',
+          options: { newLine: true },
+        })
+      );
+    });
 
     it('says a raised weight line in its unit: 1.25 kg, not 1250 (velista 0182)', async () => {
       const { fixture, lines } = await render({

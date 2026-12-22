@@ -1947,30 +1947,165 @@ describe('BasketMemory: a raise takes the extra into the ask (backend 0276, veli
 });
 
 describe('BasketMemory: the category of a row (velista 0226)', () => {
-  it('keeps a buy for another list in the row that was bought (backend 0298)', async () => {
-    const memory = new BasketMemory();
-    const dish = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
-    memory.holdTyped('list-weekly', 'Soup', 'c-ingredient');
-    const none = memory.holdTyped('list-groceries', 'Soup', null);
+  const soupsOf = async (memory: BasketMemory) =>
+    (await memory.getBasket()).rows
+      .filter((row) => row.content === 'Soup')
+      .map((row) => [row.categoryId, row.entries.map((entry) => entry.lineId)]);
 
-    await memory.buyForList(BASKET, dish, {
+  const buy = (memory: BasketMemory, rowKey: string, lineId: string | null) =>
+    memory.buyForList(BASKET, rowKey, {
       targetListId: 'list-groceries',
-      lineId: none,
+      lineId,
       quantity: 1,
       unit: 'UNIT',
     });
 
-    const rows = (await memory.getBasket()).rows.filter(
-      (row) => row.content === 'Soup'
+  it.each([
+    ['a category', 'none', 'c-dish', null],
+    ['a category', 'another one', 'c-dish', 'c-ingredient'],
+    ['none', 'a category', null, 'c-dish'],
+  ])(
+    'buys a row with %s for a list that has the name with %s on a new line (backend 0298)',
+    async (_row, _list, bought, held) => {
+      const memory = new BasketMemory();
+      const row = memory.holdTyped('list-weekly', 'Soup', bought);
+      const other = memory.holdTyped('list-groceries', 'Soup', held);
+
+      expect((await memory.rowLists(BASKET, row)).lists).toContainEqual(
+        expect.objectContaining({
+          listId: 'list-groceries',
+          lineId: null,
+          lineName: null,
+          quantity: null,
+        })
+      );
+      await buy(memory, row, null);
+
+      expect(await soupsOf(memory)).toEqual([
+        [bought, [row, expect.any(String)]],
+        [held, [other]],
+      ]);
+    }
+  );
+
+  it.each([
+    ['c-dish', null],
+    ['c-dish', 'c-ingredient'],
+    [null, 'c-dish'],
+  ])(
+    'refuses a buy of a row in %s on a line in %s as a conflict (backend 0298)',
+    async (bought, held) => {
+      const memory = new BasketMemory();
+      const row = memory.holdTyped('list-weekly', 'Soup', bought);
+      const other = memory.holdTyped('list-groceries', 'Soup', held);
+
+      expect(await codeOf(buy(memory, row, other))).toBe('conflict');
+      expect(await soupsOf(memory)).toEqual([
+        [bought, [row]],
+        [held, [other]],
+      ]);
+    }
+  );
+
+  it('buys on the line of the list that has the category', async () => {
+    const memory = new BasketMemory();
+    const row = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+    // In the basket through another basket's row alone: at zero it is in no row.
+    const zero = memory.holdTyped('list-groceries', 'Soup', 'c-dish');
+    await memory.setDemand(BASKET, {
+      lineId: zero,
+      quantity: 0,
+      from: 1,
+      unit: 'UNIT',
+    });
+
+    expect((await memory.rowLists(BASKET, row)).lists).toContainEqual(
+      expect.objectContaining({ listId: 'list-groceries', lineId: zero })
     );
+    await buy(memory, row, zero);
+    expect(await soupsOf(memory)).toEqual([['c-dish', [row, zero]]]);
+  });
+
+  describe('a typed add of a name the list holds (backend 0298)', () => {
+    const add = (memory: BasketMemory, over: object = {}) =>
+      memory.addLine(BASKET, {
+        targetListId: 'list-weekly',
+        content: 'Soup',
+        ...over,
+      });
+
+    it.each([
+      [['c-dish', 'c-ingredient'], true],
+      [['c-dish', null], true],
+      [[null, null], false],
+    ])(
+      'asks over lines in %j, with a new line on offer: %s',
+      async (held, on) => {
+        const memory = new BasketMemory();
+        for (const categoryId of held) {
+          memory.holdTyped('list-weekly', 'Soup', categoryId);
+        }
+        await expect(
+          add(memory, { askIfAmbiguous: true })
+        ).rejects.toMatchObject({
+          code: 'line_add_needs_choice',
+          details: {
+            newLineOffered: on,
+            lines: held.map((categoryId) =>
+              expect.objectContaining({ categoryId })
+            ),
+          },
+        });
+      }
+    );
+
+    it('meets the one line of the name, whatever it stores', async () => {
+      const memory = new BasketMemory();
+      const dish = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+      const met = await add(memory, { askIfAmbiguous: true });
+      expect(met.addOutcome).toBe('alreadyOnList');
+      expect(met.entries.map((entry) => entry.lineId)).toEqual([dish]);
+    });
+
+    it('makes a line with no category for "A new line", and meets one that is there', async () => {
+      const memory = new BasketMemory();
+      memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+      memory.holdTyped('list-weekly', 'Soup', 'c-ingredient');
+      const made = await add(memory, { newLine: true });
+      expect(made.addOutcome).toBe('created');
+      expect(made.entries[0].categoryId).toBeNull();
+
+      const met = await add(memory, { newLine: true });
+      expect(met.addOutcome).toBe('alreadyOnList');
+      expect(met.entries[0].lineId).toBe(made.entries[0].lineId);
+    });
+  });
+
+  it('asks before a rename onto a name its own list holds in another category', async () => {
+    const memory = new BasketMemory();
+    const broth = memory.holdTyped('list-weekly', 'Broth', 'c-dish');
+    memory.holdTyped('list-weekly', 'Soup', 'c-ingredient');
+    memory.holdTyped('list-groceries', 'Stew', 'c-ingredient');
+    const rename = async (content: string) =>
+      codeOf(
+        memory.renameRow(BASKET, await targetOf(memory, broth), { content })
+      );
+    expect(await rename('Soup')).toBe('line_merge_required');
+    await memory.renameRow(BASKET, await targetOf(memory, broth), {
+      content: 'Stew',
+    });
     expect(
-      rows.map((row) => [
-        row.categoryId,
-        row.entries.map((entry) => entry.lineId),
-      ])
-    ).toEqual([
-      ['c-dish', [dish, none]],
-      ['c-ingredient', [expect.any(String)]],
+      (await memory.getBasket()).rows.filter((row) => row.content === 'Stew')
+    ).toHaveLength(2);
+
+    // Said yes to, it is one thing with one category.
+    const dish = memory.holdTyped('list-weekly', 'Salad', 'c-dish');
+    await memory.renameRow(BASKET, await targetOf(memory, dish), {
+      content: 'Soup',
+      confirmMerge: true,
+    });
+    expect((await soupsOf(memory)).map(([categoryId]) => categoryId)).toEqual([
+      'c-ingredient',
     ]);
   });
 

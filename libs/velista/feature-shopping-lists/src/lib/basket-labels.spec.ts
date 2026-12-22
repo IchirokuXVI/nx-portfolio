@@ -1477,13 +1477,55 @@ describe('listsSentence', () => {
 
 /** Velista `0226`: the amount of a namesake is the one its own row draws. */
 describe('rowNamesakes', () => {
-  const amounts = (over: Partial<BasketRow>) =>
-    rowNamesakes([row(over)], {
+  const namesakes = (rows: readonly BasketRow[], byList = false) =>
+    rowNamesakes(rows, {
       lists: new Map(),
       categoryNameOf: () => null,
+      byList,
       translator,
       locale: 'en',
-    }).map((each) => each.amount);
+    });
+  const amounts = (over: Partial<BasketRow>) =>
+    namesakes([row(over)]).map((each) => each.amount);
+
+  it('says each line of a row alone when the page is grouped by list, with its own amount', () => {
+    const shared = row({
+      rowKey: 'r-soup',
+      asked: 5,
+      left: 3,
+      bought: 2,
+      state: 'PARTLY',
+      entries: [
+        {
+          ...entry('list-a'),
+          lineId: 'line-a',
+          asked: 2,
+          bought: 2,
+          left: 0,
+          state: 'DONE',
+        },
+        {
+          ...entry('list-b'),
+          lineId: 'line-b',
+          asked: 3,
+          bought: 0,
+          left: 3,
+          state: 'WANTED',
+        },
+      ],
+    });
+    const outline = (byList: boolean) =>
+      namesakes([shared], byList).map((each) => [
+        each.rowKey,
+        each.lineId,
+        each.amount,
+      ]);
+    expect(outline(true)).toEqual([
+      ['r-soup', 'line-a', '2'],
+      ['r-soup', 'line-b', '3'],
+    ]);
+    expect(outline(false)).toEqual([['r-soup', null, '3']]);
+  });
 
   it('says what is left to get of an open row', () => {
     expect(amounts({ state: 'PARTLY', left: 1, bought: 1, asked: 2 })).toEqual([

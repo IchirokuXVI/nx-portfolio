@@ -53,6 +53,50 @@ describe('LineMemory: the category as the server keeps it (backend 0297)', () =>
     expect(kept.line).toMatchObject({ id: third.id, categoryId: 'cat-new' });
   });
 
+  it.each([
+    [['cat-1', 'cat-2'], true],
+    [['cat-1', null], true],
+    [[null, null], false],
+  ])(
+    'asks over lines of a name in %j, with a new line on offer: %s (backend 0298)',
+    async (categories, offered) => {
+      const { service, listId } = await harness();
+      for (const categoryId of categories) {
+        const made = await service.addLine(listId, 'Soup');
+        await service.updateLine(made.id, { categoryId });
+      }
+      await expect(
+        service.addLineResult(listId, 'Soup', undefined, undefined, undefined, {
+          askIfAmbiguous: true,
+        })
+      ).rejects.toMatchObject({
+        code: 'line_add_needs_choice',
+        details: { newLineOffered: offered },
+      });
+    }
+  );
+
+  it('makes a line with no category for "A new line" beside two that have one', async () => {
+    const { service, listId } = await harness();
+    for (const categoryId of ['cat-1', 'cat-2']) {
+      const made = await service.addLine(listId, 'Soup');
+      await service.updateLine(made.id, { categoryId });
+    }
+    const add = () =>
+      service.addLineResult(listId, 'Soup', undefined, undefined, undefined, {
+        newLine: true,
+      });
+    const made = await add();
+    expect(made).toMatchObject({
+      outcome: 'created',
+      line: { categoryId: null },
+    });
+    expect(await add()).toMatchObject({
+      outcome: 'alreadyOnList',
+      line: { id: made.line.id },
+    });
+  });
+
   it('keeps the approval on an edit of the category alone, and not on a new name', async () => {
     const { service, listId } = await harness();
     const { id } = await service.addLine(listId, 'Contract saffron', 1);

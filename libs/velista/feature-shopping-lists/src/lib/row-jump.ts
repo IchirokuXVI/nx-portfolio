@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import type { DrawnRowRef } from './basket-labels';
 
 /**
  * The row the shopper asked for from a sheet over the page (velista `0226`, target
@@ -8,16 +9,16 @@ import { Injectable } from '@angular/core';
  */
 @Injectable()
 export class RowJump {
-  private _rowKey: string | null = null;
+  private _asked: DrawnRowRef | null = null;
 
-  ask(rowKey: string): void {
-    this._rowKey = rowKey;
+  ask(row: DrawnRowRef): void {
+    this._asked = row;
   }
 
   /** The row that was asked for, once. */
-  take(): string | null {
-    const rowKey = this._rowKey;
-    this._rowKey = null;
-    return rowKey;
+  take(): DrawnRowRef | null {
+    const asked = this._asked;
+    this._asked = null;
+    return asked;
   }
 }

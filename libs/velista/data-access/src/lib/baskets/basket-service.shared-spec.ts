@@ -61,14 +61,15 @@ export function describeBasketCategories(
       expect(basket.categories.size).toBe(0);
     });
 
-    it('is one row when a line has one and another has none, and says what each stores', async () => {
+    it('is two rows when a line has one and another has none', async () => {
       const { memory, read } = make();
       soup(memory, 'list-weekly', DISH);
       soup(memory, 'list-groceries', null);
 
       const basket = await read();
       expect(soups(basket)).toEqual([
-        { categoryId: DISH, stored: [DISH, null] },
+        { categoryId: DISH, stored: [DISH] },
+        { categoryId: null, stored: [null] },
       ]);
       expect(basket.categories.get(DISH)).toBe('Prepared meals and pizzas');
     });
@@ -92,6 +93,19 @@ export function describeBasketCategories(
       expect([...basket.categories.keys()].sort()).toEqual(
         [DISH, INGREDIENT].sort()
       );
+    });
+
+    it('keeps the id of a category that left the tree, apart and with no name', async () => {
+      const { memory, read } = make();
+      soup(memory, 'list-weekly', 'c-gone');
+      soup(memory, 'list-groceries', null);
+
+      const basket = await read();
+      expect(soups(basket)).toEqual([
+        { categoryId: 'c-gone', stored: ['c-gone'] },
+        { categoryId: null, stored: [null] },
+      ]);
+      expect(basket.categories.size).toBe(0);
     });
   });
 }

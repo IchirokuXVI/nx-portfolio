@@ -1951,6 +1951,70 @@ describe('composeBasketView, grouped by aisle', () => {
         ['no-category', 'basket.group.noCategory', ['cat'], false],
       ],
     },
+    {
+      name: 'a typed line under its category after the aisles, with no band, and the band on what a product shows is missing (velista 0226)',
+      rows: [
+        row('kiwi', 'Kiwis', { categoryId: 'cat-fruit-and-vegetables' }),
+        ...ROWS,
+      ],
+      expected: [
+        ['aisle:sec-fruit', 'Fruit and vegetables', ['apple'], false],
+        ['aisle:sec-pizzas', 'Pizzas', ['pizza'], false],
+        ['aisle:sec-frozen', 'Frozen', ['pizza', 'icecream'], false],
+        [
+          'category:cat-fruit-and-vegetables',
+          'Fruit and vegetables',
+          ['kiwi'],
+          false,
+        ],
+        [
+          'category:cat-oils-sauces-and-spices',
+          'Oils, sauces and spices',
+          ['oil'],
+          true,
+        ],
+        [
+          'category:cat-rice-pasta-and-pulses',
+          'Rice, pasta and pulses',
+          ['pasta', 'spaghetti'],
+          false,
+        ],
+        ['no-category', 'basket.group.noCategory', ['cat'], false],
+      ],
+    },
+    {
+      name: 'no band when only typed lines are outside the aisles (velista 0226)',
+      rows: [
+        ROWS[5],
+        row('kiwi', 'Kiwis', { categoryId: 'cat-fruit-and-vegetables' }),
+      ],
+      expected: [
+        ['aisle:sec-fruit', 'Fruit and vegetables', ['apple'], false],
+        [
+          'category:cat-fruit-and-vegetables',
+          'Fruit and vegetables',
+          ['kiwi'],
+          false,
+        ],
+      ],
+    },
+    {
+      name: 'the band over a category that holds a typed line beside a product (velista 0226)',
+      rows: [
+        ROWS[5],
+        row('vinegar', 'Vinegar', { categoryId: 'cat-oils-sauces-and-spices' }),
+        ROWS[0],
+      ],
+      expected: [
+        ['aisle:sec-fruit', 'Fruit and vegetables', ['apple'], false],
+        [
+          'category:cat-oils-sauces-and-spices',
+          'Oils, sauces and spices',
+          ['vinegar', 'oil'],
+          true,
+        ],
+      ],
+    },
   ])('draws $name', ({ rows, expected }) => {
     expect(outline(drawn(rows))).toEqual(expected);
   });

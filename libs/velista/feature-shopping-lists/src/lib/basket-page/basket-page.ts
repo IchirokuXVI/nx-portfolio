@@ -129,6 +129,7 @@ import {
 import { basketErrorKey, type BasketOperation } from '../basket-error-copy';
 import {
   basketRowName,
+  type DrawnRowRef,
   listPickerRows,
   listsSentence,
   participantInitials,
@@ -2549,6 +2550,7 @@ export class BasketPage {
     return {
       lists: this._store.lists(),
       categoryNameOf: this._view.categoryNameOf(),
+      byList: this._view.grouping() === 'list',
       translator: this._translator,
       locale: this._locale(),
     };
@@ -2578,9 +2580,9 @@ export class BasketPage {
 
   /** The sheet went: go to the row it was asked for, if it was asked for one. */
   protected onSheetClosed(): void {
-    const rowKey = this._jump.take();
-    if (rowKey !== null) {
-      this.goToRow(rowKey);
+    const asked = this._jump.take();
+    if (asked !== null) {
+      this.goToRow(asked);
     }
   }
 
@@ -2591,8 +2593,11 @@ export class BasketPage {
    *
    * A list filter or the usual filter can hide the row that was asked for. They are
    * put back first, because a press that goes nowhere reads as broken.
+   *
+   * Grouped by list, the row is drawn once for each of its lines, and only the one
+   * that was pressed is reached and marked.
    */
-  protected goToRow(rowKey: string): void {
+  protected goToRow({ rowKey, lineId }: DrawnRowRef): void {
     const row = this._store.rows().find((each) => each.rowKey === rowKey);
     if (row === undefined) {
       return;
@@ -2602,7 +2607,7 @@ export class BasketPage {
       this._view.resetProperty('usual');
     }
     this._markTook(
-      row.entries.map((entry) => entry.lineId),
+      lineId === null ? row.entries.map((entry) => entry.lineId) : [lineId],
       (reached) =>
         reached
           ?.querySelector<HTMLElement>('[data-category-button]')
@@ -2620,10 +2625,18 @@ export class BasketPage {
 
   private _tookTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Whether a row holds a line an add just raised or met. */
-  protected tookIn(row: BasketRowModel): boolean {
+  /** Whether a drawn row stands for a line an add just raised or met. */
+  protected tookIn(drawn: {
+    readonly row: BasketRowModel;
+    readonly entry: { readonly lineId: string } | null;
+  }): boolean {
     const took = this.tookLines();
-    return took.size > 0 && row.entries.some((held) => took.has(held.lineId));
+    if (took.size === 0) {
+      return false;
+    }
+    return drawn.entry === null
+      ? drawn.row.entries.some((held) => took.has(held.lineId))
+      : took.has(drawn.entry.lineId);
   }
 
   /**

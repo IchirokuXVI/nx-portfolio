@@ -13,7 +13,8 @@ import { gotButton, openFilterSheet, row, signIn } from './support/app';
 
 /**
  * Velista 0226 on backend 0298: two groups each have a list with the same words on
- * it and no product. They are one row until the two lines are in two categories.
+ * it and no product. They are one row while the two lines store the same category or
+ * both store none, and two rows otherwise, also when only one of them has a category.
  * Then each row says its category, stands under it, and goes to the other row.
  */
 
@@ -39,6 +40,8 @@ test.describe('rows of one name in several categories (velista 0226)', () => {
   /** The line on Groceries, and the one on the other group's list. */
   let ours = '';
   let theirs = '';
+  /** A second line on the other group's list, for the one test that adds it. */
+  let third: string | null = null;
 
   const categorize = (lineId: string, categoryId: string | null) =>
     alice.patch(`/v1/lines/${lineId}`, { categoryId });
@@ -71,6 +74,10 @@ test.describe('rows of one name in several categories (velista 0226)', () => {
 
   test.afterEach(async () => {
     await alice.delete(`/v1/lines/${theirs}`);
+    if (third !== null) {
+      await alice.delete(`/v1/lines/${third}`);
+      third = null;
+    }
   });
 
   test.afterAll(async () => {
@@ -108,8 +115,18 @@ test.describe('rows of one name in several categories (velista 0226)', () => {
       await expect(mark(soups)).toHaveCount(0);
     });
 
-    await test.step('two categories: two rows, on the open page', async () => {
+    await test.step('a category on one line only: two rows, and one says it has none', async () => {
       await categorize(ours, first.id);
+      await expect(soups).toHaveCount(2);
+      await expect(mark(soups.filter({ hasText: first.name.en }))).toHaveText(
+        first.name.en
+      );
+      await expect(mark(soups.filter({ hasText: 'No category' }))).toHaveText(
+        'No category'
+      );
+    });
+
+    await test.step('two categories: two rows, on the open page', async () => {
       await categorize(theirs, second.id);
       await expect(soups).toHaveCount(2);
 
@@ -200,6 +217,51 @@ test.describe('rows of one name in several categories (velista 0226)', () => {
       throw new Error('the field and the row are both drawn');
     }
     expect(reached.y).toBeGreaterThanOrEqual(dock.y + dock.height);
+  });
+
+  test('grouped by list, the popover says the amount of each line and goes to that one', async ({
+    page,
+  }) => {
+    // One row of two lines with no category, beside one row in a category.
+    const added = await alice.post<{ line: { id: string } }>(
+      `/v1/lists/${pantryId}/lines`,
+      {
+        content: SOUP,
+        named: true,
+        quantity: 1,
+        unit: 'UNIT',
+        categoryId: first.id,
+      }
+    );
+    third = added.line.id;
+    await alice.patch(`/v1/lines/${ours}`, { quantity: 2, from: 1 });
+    await alice.patch(`/v1/lines/${theirs}`, { quantity: 3, from: 1 });
+
+    await openEverything(page);
+    const filter = await openFilterSheet(page);
+    await filter.getByRole('radio', { name: /^List/ }).check();
+    await filter.getByRole('button', { name: /^Show \d+ lines?$/ }).click();
+
+    const soups = row(page, SOUP);
+    await expect(soups).toHaveCount(3);
+    await mark(soups.filter({ hasText: first.name.en })).click();
+    const others = page.getByRole('dialog', {
+      name: 'Also under other categories',
+    });
+    const named = others.getByRole('button');
+    await expect(named).toHaveCount(2);
+    await expect(
+      named.filter({ hasText: PANTRY }).locator('.amount')
+    ).toHaveText('3');
+    await expect(
+      named.filter({ hasNotText: PANTRY }).locator('.amount')
+    ).toHaveText('2');
+
+    await named.filter({ hasText: PANTRY }).click();
+    await expect(others).toHaveCount(0);
+    await expect(
+      mark(page.locator(`[data-line-ids="${theirs}"]`))
+    ).toBeFocused();
   });
 
   test('a buy of one leaves the other to buy', async ({ page }) => {

@@ -93,13 +93,16 @@ a warning mark, and a press on that line lists the other rows.
    `categoryId: string | null`, read from `unknown`. The view gains the category names of the
    read as a map of id to name. A missing list maps to an empty map.
 2. **The fold follows the server.** An entry with no product joins a row only when the name
-   matches **and** the row's `categoryId` equals the category the entry counts as. When an
-   event changes a line with no product whose name another row of the basket shares, or changes
-   a `categoryId`, the store reads the first page again (coalesced, as a store summary is read
-   today) and does not guess the grouping. State the rule in one place.
+   matches **and** the row's `categoryId` equals the category the entry **stores**. An
+   entry that stores none joins only a row with none. A line that leaves or stays is folded in
+   place, because it moves no other row. A line that joins, and a change of a `categoryId`,
+   read the first page again (coalesced, as a store summary is read today). State the rule in
+   one place. (Changed: the owner changed this on 2026-12-22. Before, a line with none counted as the only
+   category of its name.)
 3. `BasketMemory` keys a row with no product by name, unit and category, with the rule of
-   backend `0298` (a line with none joins the only category of its name). The basket service
-   shared spec states it for both implementations.
+   backend `0298` (the category is the one the line stores, and a line with none is a row of
+   its own; the owner changed this on 2026-12-22). The basket service shared spec states it for both
+   implementations.
 
 **Grouping**
 
@@ -107,7 +110,11 @@ a warning mark, and a press on that line lists the other rows.
    root. The heading's name comes from `parents`, and from the read's category names when
    `parents` does not have it, so a guest and a basket grouped another way both get it.
 5. A row whose category no source can name goes to "No category".
-6. `byAisle` needs no change beyond target 4: such a row lands under its root after the aisles.
+6. In `byAisle` such a row lands under its root after the aisles, and it does not raise the
+   band "Categories we could not find in this shop". The server names no aisle for a line with
+   no product, so nothing says that the shop lacks one. A category that only such lines are in
+   comes before the band, and the band goes on the first category that holds a product no aisle
+   holds. (Corrected on 2026-12-22: this target said that no change was needed.)
 7. The hint of "No category" no longer says that it holds the lines with no product. Reword
    both languages to say it holds what has no category.
 
@@ -119,7 +126,7 @@ a warning mark, and a press on that line lists the other rows.
    different category from a row with one. Rows that differ only by unit are not in the answer.
 9. **A row with at least one such namesake shows its own category on its third line**, in the
    secondary text colour and at the size of the price line, followed by `lib-warning-icon` in
-   `--app-action-quiet-fg`. A row with no category says "No category". A row with no namesake
+   `--app-row-namesake-mark-fg`, an alias of `--app-action-quiet-fg`. A row with no category says "No category". A row with no namesake
    shows nothing there, as today (board `Merged`).
 10. **The category and the icon are one button**, in the place of the price button, with the
     44 px target and the focus ring the price button has. `aria-haspopup="dialog"` and
@@ -139,8 +146,10 @@ a warning mark, and a press on that line lists the other rows.
 15. Its title is "Also under other categories" (a real title, read by a screen reader as the
     dialog's name). Under it, one row for each namesake: the category's name (or "No
     category"), then the list and the group ("Mum's list · Mum's flat") from `BasketListRef`,
-    and the amount at the end. A namesake with several lists names them as the row names its
-    lists. An entry of a list the reader may not see shows no list name, as the row does.
+    and the amount at the end, which is the amount the page draws on that row. A namesake with
+    several lists names them as the row names its lists. When the page is grouped by list, a
+    row is drawn once for each of its lines, and the popover has one row for each of those,
+    with its own list and its own amount. An entry of a list the reader may not see shows no list name, as the row does.
 16. **A press on a row of the popover closes it, scrolls that row of the page into view
     (`block: 'nearest'`), and marks it for 2.5 s** with the mark the row already has for a
     raised line (`.took`, velista `0170`). In the default layout, where the amount has no edge
@@ -170,7 +179,10 @@ a warning mark, and a press on that line lists the other rows.
     name (or "No category") as its second line when two candidates share a name. The names
     come from the category names the page holds.
 22. When the answer says a new line is not on offer (backend `0298`, target 16), the question
-    shows no "A new line" row.
+    shows no "A new line" row. That is so when two or more lines of the name have no product
+    and no category. Over lines of two categories "A new line" is on offer and makes a line
+    with none (the owner changed this on 2026-12-22). The question of the list page follows targets
+    21 and 22 too.
 
 **Strings**
 
@@ -193,14 +205,15 @@ Out:
   `0225`).
 - A warning for two rows that differ only by unit. The unit is already on the row.
 - Colours per category (backend backlog `0018`).
-- The list page.
+- The list page, except its question of `0170` (targets 21 and 22).
 
 ### Constraints
 
 - **Amber, not violet, and say why in a comment where the colour is set.** The owner asked for
   a warning. The design system gives violet to "awaits a decision" and has no warning role,
   and on this row violet already means "cheaper elsewhere". The mark uses
-  `--app-action-quiet-fg`, the token of the Skip clock two lines below it. No fill, no pill and
+  `--app-row-namesake-mark-fg`, an alias in `_semantic.scss` that records the exception by name
+  and has the colour of the Skip clock, `--app-action-quiet-fg`. No fill, no pill and
   no border behind the icon.
 - `token-hygiene.spec.ts`: no hex, no colour function, no primitive ramp and no px length but
   `0px` and `1px` in a component stylesheet. A new size is a token in `_semantic.scss`.
@@ -231,13 +244,15 @@ Unit tests, each of which fails on today's code or guards a trap above:
    map to null and to an empty map, and the row is kept.
 2. `composeBasketView`: a row with no product and a category is under its root's heading, by
    `parents` and, without `parents`, by the read's names. An unknown category is under "No
-   category". The aisle grouping puts it after the aisles.
+   category". The aisle grouping puts it after the aisles, with no band of its own.
 3. The namesake function: two categories answer each other. A category and none answer each
    other. The same category in two units answers nothing. A product row is never in an answer.
    Three rows answer two each.
-4. The fold: an entry with no product joins the row of its category and not the row of its
-   name alone. An event that changes a category asks for a read.
-5. `BasketMemory` and `BasketApi` through the shared spec: the three cases of backend `0298`.
+4. The fold: an entry with no product joins the row of the category it stores and not the row
+   of its name alone, and one with none is a row of its own (the owner changed this on 2026-12-22). An event that changes a category asks for a read.
+5. `BasketMemory` and `BasketApi` through the shared spec: the cases of backend `0298`, with two
+   rows for a line with a category and a line with none (the owner changed this on 2026-12-22),
+   and a category id that left the tree.
 6. Row, default: with a namesake the third line is a button with the category and the warning
    icon. With none it is empty. A product row keeps its price button. The label says the
    category.
@@ -257,7 +272,9 @@ The e2e tests (`apps/velista-luna-e2e`, a new file):
   different categories (through the gateway): there are two rows, under two headings when
   grouped by category, each with its category and the mark. A press on the mark lists the
   other, and a press there reaches it.
+- Set a category on one of them only: two rows, and the other says "No category" (the owner changed this on 2026-12-22).
 - Set the same category on both: one row, no mark.
+- Grouped by list, the popover says the amount of each line and goes to that one.
 - Buy one of two rows: the other stays to buy.
 - Grep the suite for "No category" (`aisles.spec.ts` expects that heading) and for the hint's
   words, and fix what this plan changes.
@@ -283,19 +300,21 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
 - **D3. The popover opens below its control.** Above, it would cover the name and the list of
   the row it is about.
 - **D4. Amber against the design system's written rule** (see Constraints). The owner asked
-  for a warning, and violet on this row already says something else.
+  for a warning, and violet on this row already says something else. He kept it on 2026-12-22,
+  and the exception has a token of its own, `--app-row-namesake-mark-fg`.
 - **D5. Only a different category raises the mark** (target 8). Two rows of one name in two
   units already show their units.
-- **D6. A category change reads the basket again** (target 2). The grouping rule looks at
-  every line of a name, and a client that guesses it from one event will sometimes draw a row
-  the server does not have.
+- **D6. A category change reads the basket again** (target 2). Its event carries the ids and no
+  lines, so there is nothing to fold. The rule itself looks at one line only, the category it
+  stores (the owner changed this on 2026-12-22: before, it looked at every line of a name).
 - **D7. The row reached from the popover is marked for 2.5 s**, the time of `0170`.
 
 ## 3. Questions for the owner
 
 1. D1: which warning, W1 to W4? The plan builds W2.
 2. D2: which compact row, A to C? The plan builds C.
-3. D4: amber here, or the violet the design system uses for "check this"?
+3. D4: amber here, or the violet the design system uses for "check this"? Answered on
+   2026-12-22: amber.
 4. Should the mark also show for two rows of one name that differ only by unit?
 5. A reader whose category tree cannot be read sees the shopping list with no headings when
    grouped by category. Should the names on the read draw the headings in that case?
@@ -305,14 +324,11 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
 - **Target 2 needed no change to an event of the backend.** An edit of a category sends
   `basket.linesChanged` with the ids and no lines, and velista already answers that with a
   coalesced read of the first page.
-- **A patch that takes a line away from a shared name reads the first page too.** Example:
-  three rows "Soup", one in a category for dishes, one in a category for ingredients, one with
-  none. The ingredient goes to 0 and leaves. One category is left, so the server counts the
-  line with none as a dish, and no line of that row was in the patch. The same holds for a line
-  that leaves a row whose lines store different categories, because a line with none that stays
-  there alone counts as none. A line that joins was already a read. **A line that stays asks for
-  no read**, on either phone: a plus or a buy on a row of a shared name moves no category. The
-  rule is `movesRowCategories` in `basket-row-category.ts`.
+- **A line that leaves a shared name asks for no read** (the owner changed this on 2026-12-22). Each
+  line is in the row of the category it stores, so the other rows of the name stay as they are.
+  The first build read the first page there, because a line with none counted as the only
+  category of its name, and `movesRowCategories` found those cases. That function and the count
+  behind it are gone. The rule is `rowCategoryOf` in `basket-row-category.ts`.
 - **A crossed out row is not a namesake and has no mark.** It is a removed row or one bought in
   another basket, and there is nothing left to mix up with it. A bought row of this trip still
   counts (board `OneBought`).
@@ -330,9 +346,16 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
   the box of the button itself the ring touched the text.
 - **The page sees its own names first.** A category is named by the tree when the page has it
   and by the names of the read otherwise, so the heading and the row never disagree.
-- **"A new line" also goes from the question of the list page** when the answer says that it is
-  not on offer. That page asks the same question from the same answer, and the button would
-  only be refused. It is one condition in `list-page.ts`, outside the scope above.
+- **The question of the list page is the same question.** It shows "A new line" when the answer
+  offers one, and it names the category of each line with no product from the category tree,
+  which it asks for when the question opens.
+- **A buy for another list never writes a category** (the owner changed this on 2026-12-22). A list that
+  has the name only under another category, or with none, takes the row on a new line with the
+  row's category. The memory basket follows it, with the 409 for a line that no longer matches.
+- **A category that left the tree keeps its row apart.** The row keeps the id and no name is
+  known for it, so its label reads "No category", and the category sheet opens with nothing
+  selected. Beside a row that stores none, the two rows then read the same. The question of
+  `0170` shows no second line for it instead. A wording that tells them apart is open.
 - **The memory basket has two knobs for specs**, `categorize` and `holdTyped`, because no
   basket write sets a category.
 - **A row that is reached stops below the pinned field.** The page measures the field and hands
@@ -346,3 +369,5 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
   second line.
 - **A namesake shows the amount its own row shows**: what was asked, when it is bought or the
   shop had none. The row, the popover and the row sheet call one function, `drawnAmount`.
+  Grouped by list the page draws a row once for each line, so the popover and the row sheet
+  list each line alone, with its own list and amount, and a press reaches and marks that one.

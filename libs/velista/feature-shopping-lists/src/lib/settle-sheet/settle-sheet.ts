@@ -88,6 +88,7 @@ import {
   rowCategoryText,
   rowNamesakes,
   touchedCaption,
+  type DrawnRowRef,
 } from '../basket-labels';
 import { basketLineStep } from '../basket-line-step';
 import { basketPath, settleSheetPath, shopAskPath } from '../basket-paths';
@@ -686,6 +687,7 @@ export class SettleSheet {
   private readonly _namesakeFacts = computed(() => ({
     lists: this._store.lists(),
     categoryNameOf: this._view.categoryNameOf(),
+    byList: this._view.grouping() === 'list',
     translator: this._translator,
     locale: this._locale(),
   }));
@@ -693,8 +695,8 @@ export class SettleSheet {
   private readonly _jump = inject(RowJump);
 
   /** A namesake was pressed: leave, and have the page go to its row. */
-  protected goTo(rowKey: string): void {
-    this._jump.ask(rowKey);
+  protected goTo(row: DrawnRowRef): void {
+    this._jump.ask(row);
     this.close();
   }
 

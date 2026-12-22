@@ -1,19 +1,9 @@
 import {
   basketCategoryName,
   basketRowNamesakes,
-  countedCategories,
-  movesRowCategories,
-  type CategorizedLine,
+  rowCategoryOf,
 } from './basket-row-category';
 import type { BasketRow, BasketRowEntry } from './basket-view';
-
-function line(
-  content: string,
-  categoryId: string | null,
-  productId: string | null = null
-): CategorizedLine {
-  return { content, categoryId, productId };
-}
 
 function row(rowKey: string, over: Partial<BasketRow> = {}): BasketRow {
   return {
@@ -33,28 +23,15 @@ function entry(lineId: string, categoryId: string | null): BasketRowEntry {
 }
 
 /** Velista `0226`, target 2: the server's rule, backend `0298`. */
-describe('countedCategories', () => {
-  it('joins a line with none to the only category of its name', () => {
-    const lines = [line('Soup', 'dish'), line('soup ', null)];
-    expect(lines.map(countedCategories(lines))).toEqual(['dish', 'dish']);
+describe('rowCategoryOf', () => {
+  it('is the category the line stores, and none for a line with none', () => {
+    expect(rowCategoryOf({ categoryId: 'dish' }, null)).toBe('dish');
+    expect(rowCategoryOf({ categoryId: null }, null)).toBeNull();
+    expect(rowCategoryOf({}, null)).toBeNull();
   });
 
-  it('leaves it with none when its name has two categories', () => {
-    const lines = [
-      line('Soup', 'dish'),
-      line('Soup', 'ingredient'),
-      line('Soup', null),
-    ];
-    expect(lines.map(countedCategories(lines))).toEqual([
-      'dish',
-      'ingredient',
-      null,
-    ]);
-  });
-
-  it('counts no category for a line with a product, and learns none from it', () => {
-    const lines = [line('Soup', 'dish', 'p-soup'), line('Soup', null)];
-    expect(lines.map(countedCategories(lines))).toEqual([null, null]);
+  it('is none for a line that counts as a product, whatever it stores', () => {
+    expect(rowCategoryOf({ categoryId: 'dish' }, 'p-soup')).toBeNull();
   });
 });
 
@@ -103,30 +80,6 @@ describe('basketRowNamesakes', () => {
     expect(
       keys([row('a', { categoryId: 'dish', state: 'DONE' }), row('b')])
     ).toEqual({ a: ['b'], b: ['a'] });
-  });
-});
-
-describe('movesRowCategories', () => {
-  const dish = row('a', { categoryId: 'dish' });
-
-  it('is true for a line of a row whose name another row has', () => {
-    expect(movesRowCategories([dish, row('b')], new Set(['b']))).toBe(true);
-  });
-
-  it('is true for a row whose lines store different categories', () => {
-    const joined = row('a', {
-      categoryId: 'dish',
-      entries: [entry('a', 'dish'), entry('b', null)],
-    });
-    expect(movesRowCategories([joined], new Set(['a']))).toBe(true);
-  });
-
-  it('is false for a name on one row, for a product, and for a line no row holds', () => {
-    const product = row('p', { productId: 'p-soup' });
-    expect(movesRowCategories([dish, product], new Set(['a', 'p']))).toBe(
-      false
-    );
-    expect(movesRowCategories([dish, row('b')], new Set(['z']))).toBe(false);
   });
 });
 

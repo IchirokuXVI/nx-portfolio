@@ -74,6 +74,7 @@ import {
   quantityCaption,
   skipCaption,
   touchedCaption,
+  type DrawnRowRef,
   type RowNamesake,
 } from '../basket-labels';
 import { RowNamesakes } from './row-namesakes';
@@ -1178,8 +1179,8 @@ export class BasketRow {
   /** This row's own category in words, "No category" when it has none. */
   readonly category = input('');
 
-  /** The shopper asked for the row of a namesake, by its row key. */
-  readonly goTo = output<string>();
+  /** The shopper asked for the row of a namesake. */
+  readonly goTo = output<DrawnRowRef>();
 
   private readonly _categoryButton = viewChild<string, ElementRef<HTMLElement>>(
     'categoryButton',
@@ -1216,9 +1217,9 @@ export class BasketRow {
     this.namesakesOpen.update((open) => !open);
   }
 
-  protected chooseNamesake(rowKey: string): void {
+  protected chooseNamesake(row: DrawnRowRef): void {
     this.namesakesOpen.set(false);
-    this.goTo.emit(rowKey);
+    this.goTo.emit(row);
   }
 
   // --- The two views (velista `0211`) ----------------------------------------

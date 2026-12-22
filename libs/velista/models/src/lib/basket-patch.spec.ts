@@ -681,7 +681,7 @@ describe('applyBasketMarks', () => {
   });
 });
 
-/** Velista `0226`, target 2: a line that leaves can put two rows together. */
+/** Velista `0226`, target 2: no line that leaves moves another row. */
 describe('applyBasketPatch: rows of one name in several categories', () => {
   const soup = (rowKey: string, categoryId: string | null) =>
     row(rowKey, [entry(rowKey, { content: 'Soup', itemIds: [], categoryId })], {
@@ -692,10 +692,11 @@ describe('applyBasketPatch: rows of one name in several categories', () => {
   const INGREDIENT = soup('ingredient', 'c-ingredient');
   const NONE = soup('none', null);
 
-  it('reads when one of the two categories goes, because the line with none joins the other', () => {
-    expect(
+  it('takes one of them away with no read, because the others stay as they are', () => {
+    const next = applied(
       applyBasketPatch(basket([DISH, INGREDIENT, NONE]), ['ingredient'], [])
-    ).toBe(BASKET_PATCH_READ);
+    );
+    expect(next.rows).toEqual([DISH, NONE]);
   });
 
   it('still folds a line that leaves a name no other row has', () => {

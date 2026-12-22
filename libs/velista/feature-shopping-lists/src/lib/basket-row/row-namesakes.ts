@@ -16,7 +16,7 @@ import {
   AnchoredPopover,
   type AnchoredPopoverClose,
 } from '@portfolio/velista/ui';
-import type { RowNamesake } from '../basket-labels';
+import type { DrawnRowRef, RowNamesake } from '../basket-labels';
 
 /** Numbers each popover, so two on a page never share an id. */
 let namesakesCount = 0;
@@ -51,8 +51,8 @@ export class RowNamesakes {
 
   readonly namesakes = input.required<readonly RowNamesake[]>();
 
-  /** The row key of the row that was pressed. */
-  readonly chosen = output<string>();
+  /** The drawn row that was pressed. */
+  readonly chosen = output<DrawnRowRef>();
 
   /** It wants to close with no choice, and why. */
   readonly closed = output<AnchoredPopoverClose>();

@@ -176,13 +176,12 @@
             {{ 'basket.category.also' | rokuT }}
           </h3>
           <ul class="namesakes-rows" role="list">
-            @for (namesake of namesakes(); track namesake.rowKey) {
+            @for (
+              namesake of namesakes();
+              track namesake.lineId ?? namesake.rowKey
+            ) {
               <li>
-                <button
-                  (click)="goTo(namesake.rowKey)"
-                  class="namesake"
-                  type="button"
-                >
+                <button (click)="goTo(namesake)" class="namesake" type="button">
                   <span class="namesake-words">
                     <span class="namesake-name">
                       <span class="namesake-category">{{

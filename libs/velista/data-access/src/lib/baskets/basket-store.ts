@@ -675,7 +675,7 @@ export class BasketStore {
     return products;
   });
 
-  /** The name of each category a row counts as (velista `0226`), by id. */
+  /** The name of the category of each row (velista `0226`), by id. */
   readonly categoryNames = computed<ReadonlyMap<string, string>>(
     () => this._basket()?.categories ?? NO_CATEGORY_NAMES
   );

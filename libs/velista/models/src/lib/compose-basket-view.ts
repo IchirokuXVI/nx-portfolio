@@ -165,7 +165,7 @@ export interface BasketViewContext {
    */
   readonly parents: ReadonlyMap<string, LocalizedName> | null;
   /**
-   * The name of each category a row counts as, as the read answered it (backend
+   * The name of the category of each row, as the read answered it (backend
    * `0298`; velista `0226`). What heads a category that {@link parents} does not
    * know.
    */
@@ -870,7 +870,7 @@ function ungrouped(
  *
  * ## "No category" is last, always
  *
- * A row with no product goes under the category it counts as (velista `0226`),
+ * A row with no product goes under the category its lines store (velista `0226`),
  * named by the tree, or by the read when the tree does not hold it. What is left is
  * a row nobody put in a category, a row whose category no source can name, and a
  * row whose product the catalog can no longer name because the basket has outlived
@@ -997,19 +997,23 @@ export function basketGroupsByAisle(
 /**
  * The aisle view of a shop somebody configured (velista `0120`, target 2).
  *
- * Three parts, in this order:
+ * Four parts, in this order:
  *
  * 1. **The shop's aisles**, one section per shop section that holds a row, in the
  *    order the shop is walked, headed by the section's name. A row goes under every
  *    section its product names, so a frozen pizza in Pizzas and in Frozen is drawn
  *    in both and is still one line: settling either copy settles the row, and
  *    `basketViewRows` counts it once.
- * 2. **The parent categories of the products no section holds**, built by
+ * 2. **The categories that only lines with no product are in** (velista `0226`).
+ *    Nobody asked the shop about such a line, and the server names no aisle for it,
+ *    so it stands under its category and carries no band: the shop may well have
+ *    that aisle.
+ * 3. **The parent categories of the products no section holds**, built by
  *    {@link byCategory} exactly as it builds them without a shop, first row's
  *    place and data names. The first of them carries the band. A parent heading
  *    here holds only the rows the sections left out, also when a sibling leaf of
  *    the same parent is in a section (velista `0138`, section 2).
- * 3. **"No category"**, last, as ever.
+ * 4. **"No category"**, last, as ever.
  *
  * A section id the shop's list does not name is ignored, and a product left with no
  * known section is one no aisle holds: a list read earlier than the basket is not a
@@ -1076,15 +1080,26 @@ function byAisle(
   }
 
   const rest = byCategory(uncovered, context, parents, notes, once);
-  const first = rest[0];
-  if (
-    sections.length > 0 &&
-    first !== undefined &&
-    first.key !== NO_CATEGORY_SECTION_KEY
-  ) {
-    return [...sections, { ...first, uncoveredBand: true }, ...rest.slice(1)];
-  }
-  return [...sections, ...rest];
+  // The band says that the shop has no aisle for what is under it, which only a
+  // product can show.
+  const named = rest.filter((one) => one.key !== NO_CATEGORY_SECTION_KEY);
+  const typed = named.filter((one) =>
+    one.rows.every((drawn) => drawn.row.productId === null)
+  );
+  const [first, ...others] = named.filter((one) => !typed.includes(one));
+  return [
+    ...sections,
+    ...typed,
+    ...(first === undefined
+      ? []
+      : [
+          sections.length === 0
+            ? first
+            : { ...first, uncoveredBand: true as const },
+        ]),
+    ...others,
+    ...rest.filter((one) => one.key === NO_CATEGORY_SECTION_KEY),
+  ];
 }
 
 /**

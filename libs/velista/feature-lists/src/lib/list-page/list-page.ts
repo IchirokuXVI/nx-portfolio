@@ -24,6 +24,7 @@ import {
   type AssistantServiceI,
   CATALOG_SERVICE,
   type CatalogServiceI,
+  CategoryStore,
   type DroppedWrite,
   DroppedWrites,
   DueLineStore,
@@ -63,6 +64,7 @@ import {
   addUnitRefusalKey,
   APP_BASE_PATH,
   type CatalogSuggestion,
+  categoryName,
   DUE_LINE_ADDS_ON_STEP,
   type DueLineRowVm,
   type Line,
@@ -371,6 +373,9 @@ export class ListPage {
 
   /** The products on the lines, for their categories, names and prices (section 3). */
   private readonly _itemNames = inject(ItemNames);
+
+  /** The catalog's tree, which names the categories of the add question. */
+  private readonly _categories = inject(CategoryStore);
 
   /**
    * How the rows are drawn, the default view or the compact one, as this device chose
@@ -2778,7 +2783,8 @@ export class ListPage {
 
   /**
    * Whether the question offers "A new line": for typed words alone (the owner's
-   * ruling of 2026-11-16). A chosen product never makes a second line of itself.
+   * ruling of 2026-11-16), and only when the server says it is an answer (backend
+   * `0298`). A chosen product never makes a second line of itself.
    */
   readonly choiceOffersNewLine = computed(
     () =>
@@ -2812,8 +2818,26 @@ export class ListPage {
         lines.find((line) => line.id === lineId)?.favoriteItemId ?? null,
       locale: facts.locale,
       brandSizeOf: facts.brandSizeOf,
+      categoryNameOf: (categoryId) => this._choiceCategory(categoryId),
     });
   });
+
+  /**
+   * The category of a line of the question, in words (velista `0226`), or null for
+   * one the tree cannot name: "No category" there would be false, and a person picks
+   * a line by it.
+   */
+  private _choiceCategory(categoryId: string | null): string | null {
+    if (categoryId === null) {
+      return this._translator.t(
+        'list.page.categoryNone',
+        undefined,
+        this._locale()
+      );
+    }
+    const root = this._categories.tree().byId.get(categoryId);
+    return root === undefined ? null : categoryName(root, this._locale());
+  }
 
   /** A line of the question was chosen: the same add, into that line. */
   chooseLine(lineId: string): void {
@@ -2866,6 +2890,10 @@ export class ListPage {
     // One lookup of the products this page does not hold, for the rows' brand and
     // size. Lines that are loaded already have theirs.
     void this._itemNames.ensure(choice.lines.flatMap((line) => line.itemIds));
+    // Names the categories of the lines with no product (velista `0226`).
+    if (choice.lines.some((line) => line.categoryId !== null)) {
+      void this._categories.ensure();
+    }
     this.addChoice.set({ listId, entry, anchor, choice });
   }
 

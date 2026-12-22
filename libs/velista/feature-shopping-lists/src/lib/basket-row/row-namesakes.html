@@ -19,10 +19,13 @@
     >
       <h2 [id]="titleId" class="title">{{ 'basket.category.also' | rokuT }}</h2>
       <ul class="rows" role="list">
-        @for (namesake of namesakes(); track namesake.rowKey) {
+        @for (
+          namesake of namesakes();
+          track namesake.lineId ?? namesake.rowKey
+        ) {
           <li>
             <button
-              (click)="chosen.emit(namesake.rowKey)"
+              (click)="chosen.emit(namesake)"
               class="namesake"
               type="button"
             >

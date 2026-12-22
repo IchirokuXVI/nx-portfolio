@@ -7276,9 +7276,68 @@ describe('BasketPage: rows of one name in other categories (velista 0226)', () =
     expect(buttons(fixture)[1].classList).toContain('took');
   });
 
+  it('grouped by list, names each line of the other row with the amount it draws, and goes to that one', async () => {
+    const shared = line('Soup', {
+      rowKey: 'none',
+      categoryId: null,
+      asked: 5,
+      left: 5,
+      entries: [
+        entry('l-groceries', 'zl-one', 2, { content: 'Soup' }),
+        entry('l-weekly', 'zl-two', 3, { content: 'Soup' }),
+      ],
+    });
+    const { fixture, store } = await render({
+      lines: [SOUPS[0], shared],
+      served: SERVED,
+    });
+    store.categoryNames.set(new Map([['c-dish', 'Prepared meals']]));
+    TestBed.inject(BasketViewStore).setGrouping('list');
+    fixture.detectChanges();
+    expect(buttons(fixture)).toHaveLength(3);
+
+    buttons(fixture)[0].click();
+    fixture.detectChanges();
+    TestBed.tick();
+    const others = [
+      ...document.querySelectorAll<HTMLElement>('[data-row-namesakes] button'),
+    ];
+    expect(
+      others.map((each) => each.querySelector('.amount')?.textContent?.trim())
+    ).toEqual(['2', '3']);
+
+    others[1].click();
+    fixture.detectChanges();
+    TestBed.tick();
+    const marked = buttons(fixture).filter((each) =>
+      each.classList.contains('took')
+    );
+    expect(marked).toHaveLength(1);
+    expect(
+      marked[0].closest('[data-line-ids]')?.getAttribute('data-line-ids')
+    ).toBe('zl-two');
+  });
+
+  it('keeps a row whose category left the tree apart, and calls it "No category"', async () => {
+    const { fixture } = await render({
+      lines: [
+        soup('gone', 'c-gone', 'l-groceries'),
+        soup('none', null, 'l-weekly'),
+      ],
+      served: SERVED,
+    });
+    expect(
+      buttons(fixture).map((each) =>
+        each.querySelector('.category-name')?.textContent?.trim()
+      )
+    ).toEqual(['basket.category.none', 'basket.category.none']);
+  });
+
   it('goes to the row its sheet asked for, once the sheet has gone', async () => {
     const { fixture } = await soups();
-    fixture.debugElement.injector.get(RowJump).ask('none');
+    fixture.debugElement.injector
+      .get(RowJump)
+      .ask({ rowKey: 'none', lineId: null });
     fixture.debugElement
       .query(By.directive(RouterOutlet))
       .injector.get(RouterOutlet)

@@ -382,25 +382,22 @@ describe('foldBasketEntries: a line with no product and its category', () => {
     ]);
   });
 
-  it('puts a line with none in the only category of its name, and alone beside two', () => {
+  it('makes a row of its own for a line with none, and joins one that has none', () => {
+    const alone = foldBasketEntries(
+      [soup('a', 'dish')],
+      [typed('c', null)],
+      [],
+      SERVED
+    );
+    expect(outline(alone)).toEqual([
+      ['dish', 'a'],
+      [null, 'c'],
+    ]);
     expect(
-      outline(
-        foldBasketEntries([soup('a', 'dish')], [typed('c', null)], [], SERVED)
-      )
-    ).toEqual([['dish', 'a c']]);
-    expect(
-      outline(
-        foldBasketEntries(
-          [soup('a', 'dish'), soup('b', 'ingredient')],
-          [typed('c', null)],
-          [],
-          SERVED
-        )
-      )
+      outline(foldBasketEntries(alone, [typed('d', null)], [], SERVED))
     ).toEqual([
       ['dish', 'a'],
-      ['ingredient', 'b'],
-      [null, 'c'],
+      [null, 'c d'],
     ]);
   });
 });

@@ -5,7 +5,7 @@ import {
   rowStateOf,
   type BasketRuleEntry,
 } from '@portfolio/luna-shopper/basket-rules';
-import { countedCategories, sameRowName } from './basket-row-category';
+import { rowCategoryOf, sameRowName } from './basket-row-category';
 import type { BasketProgress, BasketRow, BasketRowEntry } from './basket-view';
 import {
   BASKET_ROW_STATE_FALLBACK,
@@ -85,7 +85,7 @@ export function foldBasketEntries(
       continue;
     }
     const productId = lineProductOf(entry);
-    const categoryId = countedCategoryOf(next, entry, productId);
+    const categoryId = rowCategoryOf(entry, productId);
     const at = next.findIndex((row) =>
       productId === null
         ? row.productId === null &&
@@ -226,23 +226,6 @@ export function basketProgressOf(rows: readonly BasketRow[]): {
     },
     pending: counted.pending,
   };
-}
-
-/**
- * The category an entry counts as beside the lines the rows hold (backend `0298`).
- * The entry can change what those lines count as too, and that is not drawn here:
- * the read after the write moves them.
- */
-function countedCategoryOf(
-  rows: readonly BasketRow[],
-  entry: BasketRowEntry,
-  productId: string | null
-): string | null {
-  const line = { ...entry, productId };
-  const held = rows.flatMap((row) =>
-    row.entries.map((one) => ({ ...one, productId: row.productId }))
-  );
-  return countedCategories([...held, line])(line);
 }
 
 function rowOfOne(

@@ -78,9 +78,9 @@ export interface AddChoiceLine {
 export interface AddChoice {
   readonly lines: readonly AddChoiceLine[];
   /**
-   * Whether a new line can be the answer (backend `0298`). False when two or more of
-   * the lines hold no product, so a new one would only be a third of the name. True
-   * from a server that does not say.
+   * Whether a new line can be the answer (backend `0298`). A new line has no product
+   * and no category, so this is false when two or more of the lines are that already.
+   * Over lines of two categories it is true. True from a server that does not say.
    */
   readonly newLineOffered: boolean;
 }

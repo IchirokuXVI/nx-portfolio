@@ -3603,7 +3603,7 @@ describe('BasketStore: a buy reaches the other phone at once (velista 0143)', ()
     ];
   }
 
-  it('reads again when a patch takes a line of one name and another category away (velista 0226)', async () => {
+  it('takes a line of one name and another category away with no read (velista 0226)', async () => {
     const { store, socket, twin, reads } = await live();
     const [, ingredient] = threeSoups(twin);
     await store.refresh();
@@ -3619,9 +3619,12 @@ describe('BasketStore: a buy reaches the other phone at once (velista 0143)', ()
     await twin.setDemand('b', { lineId: ingredient, quantity: 0, from: 1 });
     await flush();
 
-    // One category is left, so the line with none counts as it.
-    expect(reads.full + reads.rows).toBe(1);
-    expect(soups(store)).toEqual([['c-dish', 2]]);
+    // The line with none stays a row of its own.
+    expect(reads.full + reads.rows).toBe(0);
+    expect(soups(store)).toEqual([
+      ['c-dish', 1],
+      [null, 1],
+    ]);
   });
 
   it('reads again when a line changes its category (velista 0226)', async () => {
@@ -3633,8 +3636,11 @@ describe('BasketStore: a buy reaches the other phone at once (velista 0143)', ()
     twin.categorize(ingredient, 'c-dish');
     await flush();
 
-    expect(soups(store)).toEqual([['c-dish', 3]]);
-    expect(store.namesakes().size).toBe(0);
+    expect(soups(store)).toEqual([
+      ['c-dish', 2],
+      [null, 1],
+    ]);
+    expect(store.namesakes().size).toBe(2);
   });
 
   it('draws a buy on one of them with no read, because no line moves (velista 0226)', async () => {
@@ -3688,7 +3694,10 @@ describe('BasketStore: a buy reaches the other phone at once (velista 0143)', ()
     const [, ingredient] = threeSoups(twin);
     await twin.setDemand('b', { lineId: ingredient, quantity: 0, from: 1 });
     await store.refresh();
-    expect(soups(store)).toEqual([['c-dish', 2]]);
+    expect(soups(store)).toEqual([
+      ['c-dish', 1],
+      [null, 1],
+    ]);
     reads.full = 0;
     reads.rows = 0;
     wire(twin, socket);

@@ -611,9 +611,17 @@ export function drawnAmount(
     : of.left;
 }
 
-/** One row of the same name in another category, as the popover and the sheet say it. */
-export interface RowNamesake {
+/**
+ * One drawn row of the page: the row, and the line of it that is drawn when the page
+ * is grouped by list, which draws a row once for each of its lines. Null otherwise.
+ */
+export interface DrawnRowRef {
   readonly rowKey: string;
+  readonly lineId: string | null;
+}
+
+/** One row of the same name in another category, as the popover and the sheet say it. */
+export interface RowNamesake extends DrawnRowRef {
   /** The category's name, or "No category". */
   readonly category: string;
   /** "Mum's list · Mum's flat", or null when no list can be said. */
@@ -626,6 +634,8 @@ export interface RowNamesake {
 export interface RowNamesakeFacts {
   readonly lists: ReadonlyMap<string, BasketListRef>;
   readonly categoryNameOf: (categoryId: string | null) => string | null;
+  /** Whether the page is grouped by list, so each line of a row is drawn alone. */
+  readonly byList: boolean;
   readonly translator: RokuTranslatorService;
   readonly locale: string;
 }
@@ -643,27 +653,38 @@ export function rowCategoryText(
 
 /**
  * The rows of one name in other categories, in words (velista `0226`, targets 15
- * and 20). One list says its group too; several are named as the row names them.
+ * and 20), one for each row the page draws. One list says its group too; several are
+ * named as the row names them.
  */
 export function rowNamesakes(
   rows: readonly BasketRow[],
   facts: RowNamesakeFacts
 ): readonly RowNamesake[] {
-  return rows.map((row) => {
+  const drawn = facts.byList
+    ? rows.flatMap((row) => row.entries.map((entry) => ({ row, entry })))
+    : rows.map((row) => ({ row, entry: null }));
+  return drawn.map(({ row, entry: line }) => {
+    const entries = line === null ? row.entries : [line];
     const served = new Set(
-      row.entries.map((entry) =>
+      entries.map((entry) =>
         entry.listId === null ? undefined : facts.lists.get(entry.listId)
       )
     );
     const only = served.size === 1 ? [...served][0] : undefined;
     return {
       rowKey: row.rowKey,
+      lineId: line?.lineId ?? null,
       category: rowCategoryText(row.categoryId, facts),
       where:
         only === undefined
-          ? listsCaption(row, facts.lists, facts.translator, facts.locale)
+          ? listsCaption(
+              { ...row, entries },
+              facts.lists,
+              facts.translator,
+              facts.locale
+            )
           : `${only.name} · ${only.zoneName}`,
-      amount: formatAmount(drawnAmount(row), row.unit, facts.locale),
+      amount: formatAmount(drawnAmount(line ?? row), row.unit, facts.locale),
     };
   });
 }

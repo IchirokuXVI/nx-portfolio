@@ -232,11 +232,11 @@
 
 // Amber on purpose, and not the violet of `.is-cheaper`: the owner asked for a
 // warning, the design system has no warning role, and on this row violet already
-// means "cheaper elsewhere". It is the amber of the Skip clock two lines below.
+// means "cheaper elsewhere". The exception is recorded where the token is.
 .category-mark {
   flex: none;
   font-size: var(--app-icon-sm);
-  color: var(--app-action-quiet-fg);
+  color: var(--app-row-namesake-mark-fg);
 }
 
 // The hover moves to the row, so pointing at the words or at the amount lights the

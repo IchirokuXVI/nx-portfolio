@@ -4468,7 +4468,10 @@ describe('SettleSheet: rows of one name in other categories (velista 0226)', () 
 
     drawn?.querySelector<HTMLElement>('button')?.click();
     expect(sheets.dismiss).toHaveBeenCalledTimes(1);
-    expect(TestBed.inject(RowJump).take()).toBe('row-rice');
+    expect(TestBed.inject(RowJump).take()).toMatchObject({
+      rowKey: 'row-rice',
+      lineId: null,
+    });
   });
 
   it('has no section on a row with no namesake', async () => {

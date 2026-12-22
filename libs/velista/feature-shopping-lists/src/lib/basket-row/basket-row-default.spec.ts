@@ -1456,12 +1456,14 @@ describe.each<ListRowLayout>(['default', 'compact'])(
   (layout) => {
     const RICE: RowNamesake = {
       rowKey: 'row-rice',
+      lineId: null,
       category: 'Rice, pasta and pulses',
       where: "Mum's list · Mum's flat",
       amount: '1',
     };
     const NONE: RowNamesake = {
       rowKey: 'row-none',
+      lineId: null,
       category: 'No category',
       where: null,
       amount: '750 g',
@@ -1562,7 +1564,9 @@ describe.each<ListRowLayout>(['default', 'compact'])(
     it('asks for the row that was pressed, and closes', async () => {
       const fixture = await opened();
       const asked: string[] = [];
-      fixture.componentInstance.goTo.subscribe((key) => asked.push(key));
+      fixture.componentInstance.goTo.subscribe((each) =>
+        asked.push(each.rowKey)
+      );
       popover()?.querySelectorAll('button')[1].click();
       fixture.detectChanges();
       expect(asked).toEqual(['row-none']);
