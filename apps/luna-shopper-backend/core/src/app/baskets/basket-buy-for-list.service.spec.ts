@@ -15,6 +15,7 @@ import type { CoreEventsPublisher } from '../events/core-events.publisher';
 import type { LineChangeRecorder } from '../lists/changes/line-change.recorder';
 import type { LineService } from '../lists/line.service';
 import { BasketBuyForListService } from './basket-buy-for-list.service';
+import { BasketLineKeys } from './basket-line-keys';
 import type { BasketWriteContext } from './basket-write.context';
 import type { LineClaimService } from './line-claim.service';
 
@@ -33,6 +34,7 @@ const READ_ONLY = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c05';
 const ELSEWHERE = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c06';
 const ROW = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c07';
 const MILK = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c08';
+const DAIRY = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c10';
 
 /** The row key's line as the resolver loads it, holding milk or nothing. */
 const entry = (itemIds: string[]) => ({
@@ -45,6 +47,7 @@ const entry = (itemIds: string[]) => ({
   unit: 'UNIT',
   quantity: 1,
   settlements: [],
+  categoryId: DAIRY,
 });
 
 function build(
@@ -74,6 +77,12 @@ function build(
         touched.push('row');
         const anchor = entry(opened.rowItemIds ?? [MILK]);
         return { anchor, entries: [anchor] };
+      },
+      lineKeys: async () => {
+        touched.push('keys');
+        return new BasketLineKeys().add([
+          { ...entry(opened.rowItemIds ?? [MILK]), unit: 'UNIT' as const },
+        ]);
       },
     }),
   } as unknown as BasketWriteContext;
@@ -182,7 +191,7 @@ describe('a buy for a list that did not ask (plan 0273)', () => {
     expect(touched).toEqual(['row']);
   });
 
-  it('prepares the line of a row with no product by the row’s name and unit, never the body’s (plan 0280, spec 6)', async () => {
+  it('prepares the line of a row with no product by the row’s name, unit and category, never the body’s (plan 0280, spec 6; plan 0298)', async () => {
     const { service, touched, prepared } = build({ rowItemIds: [] });
 
     // The fake transaction writes nothing, so the write ends in its own
@@ -191,12 +200,13 @@ describe('a buy for a list that did not ask (plan 0273)', () => {
       .buyForList(request({ expectedItemId: null, content: 'Something else' }))
       .catch(() => undefined);
 
-    expect(touched).toEqual(['row', 'prepare text', 'transaction']);
+    expect(touched).toEqual(['row', 'keys', 'prepare text', 'transaction']);
     expect(prepared).toEqual([
       expect.objectContaining({
         listId: WRITTEN,
         content: 'Milk from the corner shop',
         unit: 'UNIT',
+        categoryId: DAIRY,
       }),
     ]);
   });

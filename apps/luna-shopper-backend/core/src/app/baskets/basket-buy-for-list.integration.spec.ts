@@ -1016,6 +1016,90 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
       expect(await standingOf(made.id)).toHaveLength(1);
     });
 
+    describe('and a category (plan 0298)', () => {
+      const FRUIT = randomUUID();
+      const SWEETS = randomUUID();
+
+      /** The row's line, and lines of the other list, given categories. */
+      const store = async (saved: ListLine, categoryId: string) => {
+        await dataSource
+          .getRepository(ListLine)
+          .update(saved.id, { categoryId });
+        return saved;
+      };
+
+      it('buys on a line of the name with no category, which joins the row and keeps none', async () => {
+        const w = await world();
+        const row = await store(await typed(w), FRUIT);
+        const none = await onOther(w, 'bananas');
+
+        await buyTyped(w, row.id);
+
+        expect(await linesOf(w.other)).toHaveLength(1);
+        expect(await standingOf(none.id)).toHaveLength(1);
+        expect((await linesOf(w.other))[0].categoryId).toBeNull();
+        const view = await readService.read({
+          basketId: w.basket.id,
+          participantId: w.participantId,
+        });
+        const drawn = view.rows.find((one) => one.rowKey === row.id);
+        expect(drawn?.categoryId).toBe(FRUIT);
+        expect(drawn?.entries.map((entry) => entry.lineId).sort()).toEqual(
+          [row.id, none.id].sort()
+        );
+      });
+
+      it('answers conflict and writes nothing when the list has the name under another category', async () => {
+        const w = await world();
+        const row = await store(await typed(w), FRUIT);
+        const sweets = await store(await onOther(w, 'Bananas'), SWEETS);
+
+        await expect(buyTyped(w, row.id)).rejects.toBeInstanceOf(
+          ConflictException
+        );
+        await expect(
+          buyTyped(w, row.id, { lineId: sweets.id })
+        ).rejects.toBeInstanceOf(NotFoundException);
+        expect(await linesOf(w.other)).toHaveLength(1);
+        expect(await settlementsOnList(w.other)).toBe(0);
+      });
+
+      it('stores the category the row counts as on the line it makes', async () => {
+        const w = await world();
+        // The anchor stores none, and joins the only category of its name.
+        const row = await typed(w);
+        await store(
+          await line(w.asking, w.userId, 1, [], 'Bananas', true),
+          FRUIT
+        );
+
+        await buyTyped(w, row.id);
+
+        const made = await linesOf(w.other);
+        expect(made).toHaveLength(1);
+        expect(made[0].categoryId).toBe(FRUIT);
+      });
+
+      it('answers conflict, and not "already in the row", for a line that is another row of the name', async () => {
+        const w = await world();
+        const row = await store(await typed(w), FRUIT);
+        await store(
+          await line(w.asking, w.userId, 1, [], 'Bananas', true),
+          SWEETS
+        );
+        const none = await onOther(w, 'Bananas', { quantity: 1 });
+
+        await expect(
+          buyTyped(w, row.id, { lineId: none.id })
+        ).rejects.toBeInstanceOf(ConflictException);
+        expect(await settlementsOnList(w.other)).toBe(0);
+        // Asked of its own row, it is the entry that is bought by a settle.
+        await expect(
+          buyTyped(w, none.id, { lineId: none.id })
+        ).rejects.toBeInstanceOf(BasketLineAlreadyInRowException);
+      });
+    });
+
     it('leaves no line and no settlement when the settlement insert fails (spec 10)', async () => {
       const w = await world();
       const row = await typed(w);

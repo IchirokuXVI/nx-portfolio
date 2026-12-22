@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
   BASKET_PATTERNS,
+  CATEGORY_PATTERNS,
   ITEM_LOOKUP_LIMITS,
   ITEM_PATTERNS,
   SECTION_PATTERNS,
   SUPERMARKET_LOCATION_PATTERNS,
   SUPERMARKET_PATTERNS,
+  type BasketCategoryRef,
   type BasketLinePick,
   type BasketPriceChoice,
   type BasketPriceChoicesView,
@@ -15,6 +17,8 @@ import {
   type BasketView,
   type CatalogScopeView,
   type CatalogSuggestResponse,
+  type CategoryTreeRequest,
+  type CategoryTreeView,
   type GetBasketPriceChoicesRequest,
   type GetBasketRequest,
   type GetItemsRequest,
@@ -58,6 +62,7 @@ import {
   toScopeLocationView,
   withShopInScopes,
 } from './basket-shop';
+import { localizedName } from './localized-name';
 
 /** What the run's profile refuses: chains, and individual shops (plan 0064). */
 interface ShopRefusalIds {
@@ -269,7 +274,7 @@ export class BasketCatalogService {
     const shopId = own ?? locationId ?? null;
     const itemIds = productIdsOf(basket);
 
-    const [owner, shop, sections] = await Promise.all([
+    const [owner, shop, sections, categories] = await Promise.all([
       searchScope === undefined
         ? this.ownerScopeOf(basket.id, participantId)
         : prices && searchScope
@@ -284,6 +289,8 @@ export class BasketCatalogService {
       // Plan 0167: which of the shop's sections each product is in. Beside the
       // shop rather than after it, because neither needs the other.
       shopId ? this.sectionsAt(shopId, itemIds) : Promise.resolve(null),
+      // Plan 0298: beside the rest, because nothing here waits on a name.
+      this.categoriesOf(basket),
     ]);
     const resolved = owner?.view;
     const priceScopeIds = scopesOfRead(
@@ -335,6 +342,7 @@ export class BasketCatalogService {
 
     return {
       ...basket,
+      categories,
       products: products.map((product) => ({
         ...product,
         atShop: shop ? atShopOf(product, shop) : null,
@@ -352,6 +360,57 @@ export class BasketCatalogService {
       })),
       scopesIncomplete: described.incomplete,
     };
+  }
+
+  /** Core's rows with the names of their categories (plan 0298). */
+  async withCategories(basket: BasketView): Promise<BasketView> {
+    return { ...basket, categories: await this.categoriesOf(basket) };
+  }
+
+  /**
+   * The name of each category the rows count as, once each, in the order of
+   * the rows (plan 0298).
+   *
+   * One read of the category tree, and none for a basket whose rows have no
+   * category. Every reader is answered, guests included.
+   *
+   * **It never throws.** A category without its name costs a row its caption,
+   * so a catalog that does not answer gives an empty list, and an id the
+   * catalog no longer knows is left out.
+   */
+  private async categoriesOf(basket: BasketView): Promise<BasketCategoryRef[]> {
+    const ids = [
+      ...new Set(
+        basket.rows.flatMap((row) => (row.categoryId ? [row.categoryId] : []))
+      ),
+    ];
+    if (ids.length === 0) {
+      return [];
+    }
+    // The tree is one for everybody. The id only says who asks, and a guest
+    // has no account to say.
+    const req: CategoryTreeRequest = {
+      userId: basket.me.userId ?? basket.me.id,
+    };
+    try {
+      const tree = await this.nats.send<CategoryTreeView>(
+        CATEGORY_PATTERNS.tree,
+        req
+      );
+      const known = new Map(
+        tree.categories.map((category) => [category.id, category.name])
+      );
+      return ids.flatMap((id) => {
+        const text = known.get(id);
+        const name = text ? localizedName(text) : null;
+        return name ? [{ id, name }] : [];
+      });
+    } catch (error) {
+      this.log.warn(
+        `Basket categories: catalog could not name the categories of basket ${basket.id} (correlation ${correlationId()}): ${(error as Error).message}`
+      );
+      return [];
+    }
   }
 
   /**

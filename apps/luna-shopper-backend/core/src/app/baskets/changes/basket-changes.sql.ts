@@ -357,6 +357,7 @@ export const CHANGE_LINES_SQL = `
          ll."itemSetHash" AS "itemSetHash",
          ll."favoriteItemId" AS "favoriteItemId",
          ll."preferredSupermarketId" AS "preferredSupermarketId",
+         ll."categoryId" AS "categoryId",
          ll."approvalStatus" AS "approvalStatus",
          ll."createdAt" AS "createdAt"
   FROM "list_lines" ll

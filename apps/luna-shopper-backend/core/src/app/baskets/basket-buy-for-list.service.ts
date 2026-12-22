@@ -93,10 +93,12 @@ import { LineClaimService } from './line-claim.service';
  * ## A row with no product (plan 0280)
  *
  * Is bought by name. Core reads the row's name and unit off its anchor, and
- * never from the body. The target is the list's line with no product of that
- * name and unit, or a new one made from the name alone through
- * {@link LineService.textLineAtZeroWithin}; a list that has the name in
- * another shape answers 409 `conflict`. The settlement names no product and
+ * never from the body, and the category from what the row counts as (plan
+ * 0298). The target is the list's line with no product of that name and unit
+ * that stores this category or none, or a new one made from the name and the
+ * category through {@link LineService.textLineAtZeroWithin}; a list that has
+ * the name in another shape answers 409 `conflict`. A line that has no
+ * category keeps none: the buy is not an edit of it. The settlement names no product and
  * carries no price and no snapshot: nothing was priced.
  */
 @Injectable()
@@ -175,6 +177,10 @@ export class BasketBuyForListService {
     // Read before the transaction, on the pool, for the reason every read of
     // the context is (plan 0130, section 13).
     const scope = await basketScopeOf(this.baskets, opened.basket);
+    // What tells two rows of one name apart (plan 0298), read off the row as
+    // the basket groups it and never from the body.
+    const keys = itemId === null ? await opened.lineKeys() : null;
+    const categoryId = keys?.categoryOf(row.anchor.lineId) ?? null;
     const prepared: PreparedLineAtZero | PreparedTextLineAtZero | null =
       req.lineId !== undefined
         ? null
@@ -186,6 +192,7 @@ export class BasketBuyForListService {
               // anchor is a line of the row, so its name folds to the key.
               content: row.anchor.content,
               unit: row.anchor.unit,
+              categoryId,
               via: opened.via(),
             })
           : await this.lines.prepareLineAtZero({
@@ -209,7 +216,7 @@ export class BasketBuyForListService {
       if (prepared === null) {
         line =
           itemId === null
-            ? await this.lockNamedTextLine(manager, req, row)
+            ? await this.lockNamedTextLine(manager, req, row, categoryId)
             : await this.lockNamedLine(manager, req, itemId);
       } else {
         const found =
@@ -229,6 +236,17 @@ export class BasketBuyForListService {
         created === null &&
         (await isEntryOf(manager, opened, scope, line.id))
       ) {
+        if (
+          keys !== null &&
+          keys.keyOf(line) !==
+            keys.keyOf({ ...row.anchor, id: row.anchor.lineId })
+        ) {
+          // Drawn in another row of the name (plan 0298): a line with no
+          // category beside two categories. A buy there is that row's.
+          throw new ConflictException(
+            'Somebody else changed this while you were looking at it'
+          );
+        }
         throw new BasketLineAlreadyInRowException(
           'That line is already on the row, so the buy is a settle'
         );
@@ -377,14 +395,16 @@ export class BasketBuyForListService {
   /**
    * The line the request named for a row with no product, locked (plan 0280,
    * target 4): on the target list, not deleted, not rejected, holding no
-   * product and no group, and of the row's name and unit. Any other line is
+   * product and no group, of the row's name and unit, and storing the row's
+   * category or none (plan 0298). Any other line is
    * the one "Line not found". A line that is an entry of the row is refused
    * after this, by the caller, with `basket_line_already_in_row`.
    */
   private async lockNamedTextLine(
     manager: EntityManager,
     req: BuyForListBasketRequest,
-    row: BasketRow
+    row: BasketRow,
+    categoryId: string | null
   ): Promise<ListLine> {
     const line = await manager.getRepository(ListLine).findOne({
       where: { id: req.lineId },
@@ -398,6 +418,7 @@ export class BasketBuyForListService {
       line.itemSetHash !== null ||
       line.productGroupId !== null ||
       (line.unit ?? 'UNIT') !== row.anchor.unit ||
+      (line.categoryId != null && line.categoryId !== categoryId) ||
       normalizeContent(line.content) !== normalizeContent(row.anchor.content)
     ) {
       throw new NotFoundException('Line not found');

@@ -51,6 +51,9 @@ function line(over: Partial<ChangeLineRow> = {}): ChangeLineRow {
  */
 const textKey: LineKeyOf = new BasketLineKeys().keyOf;
 
+/** No line of these cases stores a category (plan 0298). */
+const noCategory = () => null;
+
 /** The keys of lines that hold products, as a read with no picks keys them. */
 function keysWith(products: Record<string, string[]>, lines: ChangeLineRow[]) {
   return new BasketLineKeys().add(
@@ -665,7 +668,7 @@ describe('the disabled row itself', () => {
   }
 
   it('counts toward nothing and holds no entries', () => {
-    const [row] = removedRows(removed, []);
+    const [row] = removedRows(removed, [], noCategory);
 
     expect(row).toMatchObject({
       rowKey: 'll-1',
@@ -685,21 +688,29 @@ describe('the disabled row itself', () => {
   });
 
   it('keeps its state and loses its mark when the removal is not marked', () => {
-    const [row] = removedRows([{ ...removed[0], marked: false }], []);
+    const [row] = removedRows(
+      [{ ...removed[0], marked: false }],
+      [],
+      noCategory
+    );
 
     expect(row.state).toBe(BasketRowState.REMOVED);
     expect(row.mark).toBeNull();
   });
 
   it('keeps what the basket bought of the line that went', () => {
-    const [row] = removedRows(removed, [
-      settlement({ id: 's-1', quantity: 2 }),
-      settlement({
-        id: 's-2',
-        quantity: 5,
-        outcome: SettlementOutcome.NOT_AVAILABLE,
-      }),
-    ]);
+    const [row] = removedRows(
+      removed,
+      [
+        settlement({ id: 's-1', quantity: 2 }),
+        settlement({
+          id: 's-2',
+          quantity: 5,
+          outcome: SettlementOutcome.NOT_AVAILABLE,
+        }),
+      ],
+      noCategory
+    );
 
     // The close contributes no units, as everywhere else.
     expect(row.bought).toBe(2);
@@ -707,23 +718,29 @@ describe('the disabled row itself', () => {
   });
 
   it('says who last did something to it', () => {
-    const [row] = removedRows(removed, [
-      settlement({ id: 's-1', settledAt: new Date(2026, 0, 1, 9) }),
-      settlement({
-        id: 's-2',
-        settledAt: new Date(2026, 0, 1, 11),
-        settledByParticipantId: 'marta',
-      }),
-    ]);
+    const [row] = removedRows(
+      removed,
+      [
+        settlement({ id: 's-1', settledAt: new Date(2026, 0, 1, 9) }),
+        settlement({
+          id: 's-2',
+          settledAt: new Date(2026, 0, 1, 11),
+          settledByParticipantId: 'marta',
+        }),
+      ],
+      noCategory
+    );
 
     expect(row.touchedBy).toBe('marta');
     expect(row.touchedAt).toBe(new Date(2026, 0, 1, 11).toISOString());
   });
 
   it('ignores the purchases of lines it is not about', () => {
-    const [row] = removedRows(removed, [
-      settlement({ lineId: 'll-other', quantity: 9 }),
-    ]);
+    const [row] = removedRows(
+      removed,
+      [settlement({ lineId: 'll-other', quantity: 9 })],
+      noCategory
+    );
 
     expect(row.bought).toBe(0);
     expect(row.touchedBy).toBeNull();

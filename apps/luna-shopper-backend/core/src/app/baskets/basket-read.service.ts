@@ -233,7 +233,8 @@ export class BasketReadService {
    * the row its product is still on (plan 0138, section 7; plan 0201).
    *
    * One query for their product sets. Their purchases are not read: a line
-   * that left counts as its favourite or its first product.
+   * that left counts as its favourite or its first product. Its category is its
+   * own, and it changes no covered line's (plan 0298).
    */
   async keyDeparted(
     keys: BasketLineKeys,
@@ -246,7 +247,7 @@ export class BasketReadService {
       COVERED_LINE_ITEMS_SQL,
       [departed.map((line) => line.id)]
     );
-    keys.add(toEntries(departed, items, []));
+    keys.addDeparted(toEntries(departed, items, []));
   }
 
   /**
@@ -393,6 +394,8 @@ export class BasketReadService {
       status: basket.status,
       createdAt: basket.generatedAt.toISOString(),
       rows,
+      // The gateway's to fill (plan 0298): core never asks the catalog.
+      categories: [],
       lists: refs.lists,
       commentLists: refs.commentLists,
       participants: people.participants,
@@ -674,7 +677,7 @@ export class BasketReadService {
     // line that left is keyed with no purchases.
     const keys = new BasketLineKeys(picks)
       .add(entries)
-      .add(toEntries(departed, items, []));
+      .addDeparted(toEntries(departed, items, []));
     const marks = foldBasketMarks(changes, lines, keys.keyOf);
     const groups = groupEntries(entries, picks);
 
@@ -712,9 +715,9 @@ export class BasketReadService {
     // 4). It lives for six hours since plan 0203, where it lived for minutes.
     const orderable = [
       ...groups.map((group) => orderableOf(toRowView(group, context), group)),
-      ...removedRows(marks.removed, settlements).map((row) =>
-        orderableOf(row, null)
-      ),
+      ...removedRows(marks.removed, settlements, (lineId) =>
+        keys.categoryOf(lineId)
+      ).map((row) => orderableOf(row, null)),
     ];
 
     // Asked on **every** read rather than once at creation, which reverses plan

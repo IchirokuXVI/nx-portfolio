@@ -1626,6 +1626,7 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
           unit: 'GRAM',
           itemIds: [WHOLE],
           productGroupId: null,
+          categoryId: null,
           approvalStatus: LineApprovalStatus.APPROVED,
           // The add said one piece and the line counts grams: one step of
           // grams (plan 0260 R4).
@@ -1640,6 +1641,7 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
           unit: 'UNIT',
           itemIds: [OAT],
           productGroupId: null,
+          categoryId: null,
           approvalStatus: LineApprovalStatus.PENDING,
           outcome: 'RAISED',
           resultingQuantity: 1,
@@ -1652,11 +1654,15 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
           unit: 'UNIT',
           itemIds: [],
           productGroupId: GROUP,
+          categoryId: null,
           approvalStatus: LineApprovalStatus.APPROVED,
           outcome: 'RAISED',
           resultingQuantity: 1,
         },
       ],
+      // No free text line of the name but the ones above, so a new line is
+      // still an answer (plan 0298, target 15).
+      newLineOffered: true,
     });
     // Nothing written and nothing announced.
     expect(w.saved).toEqual([]);

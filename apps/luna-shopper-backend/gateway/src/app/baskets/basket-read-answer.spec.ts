@@ -4,6 +4,7 @@ import {
   BasketRowState,
   BasketRowUsualState,
   BasketStatus,
+  CATEGORY_PATTERNS,
   ITEM_PATTERNS,
   LineApprovalStatus,
   ParticipantKind,
@@ -22,7 +23,10 @@ import {
   type ItemView,
   type ShopAvailabilityView,
 } from '@portfolio/luna-shopper/contracts';
-import { NotAParticipantException } from '@portfolio/luna-shopper/platform';
+import {
+  NotAParticipantException,
+  runWithRequestContext,
+} from '@portfolio/luna-shopper/platform';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CatalogSuggestService } from '../catalog/catalog-suggest.service';
@@ -96,7 +100,8 @@ type Failure =
   | 'catalog: the products, for the picks'
   | 'catalog: the products, for the rows'
   | 'catalog: the chains'
-  | 'catalog: the shops of the profile';
+  | 'catalog: the shops of the profile'
+  | 'catalog: the categories';
 
 const FAILURES: Failure[] = [
   'core: searchScope',
@@ -110,7 +115,16 @@ const FAILURES: Failure[] = [
   'catalog: the products, for the rows',
   'catalog: the chains',
   'catalog: the shops of the profile',
+  'catalog: the categories',
 ];
+
+/** Two root categories catalog knows, by their name in each language. */
+const CATEGORIES: Record<string, { en: string; es: string }> = {
+  'c-ready': { en: 'Ready meals', es: 'Platos preparados' },
+  'c-soups': { en: 'Soups', es: 'Sopas' },
+};
+/** One it no longer has (plan 0298, D6). */
+const GONE = 'c-gone';
 
 interface World {
   reader: Reader;
@@ -121,6 +135,10 @@ interface World {
   fails?: Failure;
   /** The participant was removed after the guard resolved them. */
   removed?: boolean;
+  /** What the row with no product counts as (plan 0298). `c-ready` if absent. */
+  dinner?: string | null;
+  /** More rows with no product, each of one of these categories. */
+  soups?: (string | null)[];
   /** No line needs a price: each has one product, a favourite or a buy. */
   nothingToPrice?: boolean;
 }
@@ -211,12 +229,14 @@ function rowOf(
   usual: boolean,
   content: string,
   productId: string | null,
-  lines: { lineId: string; listId: string; itemIds: string[] }[]
+  lines: { lineId: string; listId: string; itemIds: string[] }[],
+  categoryId: string | null = null
 ): BasketRowView {
   return {
     rowKey: lines[0].lineId,
     content,
     productId,
+    categoryId,
     left: lines.length,
     bought: 0,
     asked: lines.length,
@@ -254,6 +274,7 @@ function rowOf(
         ...(canRead && !canWrite ? { commentListId: line.listId } : {}),
         preferredSupermarketId: PREFERS[line.lineId] ?? null,
         canChooseSupermarket: canWrite && CHOOSES[reader],
+        categoryId,
       };
     }),
     usual: usual ? { state: BasketRowUsualState.HERE, bought: 2, of: 3 } : null,
@@ -282,13 +303,28 @@ function viewOf(
     rowOf(reader, usual, 'Oat drink', picked, [
       { lineId: 'l-two', listId: LIST_A, itemIds: ['i-oat', 'i-soy'] },
     ]),
-    rowOf(reader, usual, 'Something for dinner', null, [
-      { lineId: 'l-text', listId: LIST_B, itemIds: [] },
-    ]),
+    rowOf(
+      reader,
+      usual,
+      'Something for dinner',
+      null,
+      [{ lineId: 'l-text', listId: LIST_B, itemIds: [] }],
+      world.dinner === undefined ? 'c-ready' : world.dinner
+    ),
     rowOf(reader, usual, 'Bread', 'i-bread', [
       { lineId: 'l-bread-a', listId: LIST_A, itemIds: ['i-bread'] },
       { lineId: 'l-bread-b', listId: LIST_B, itemIds: ['i-bread'] },
     ]),
+    ...(world.soups ?? []).map((categoryId, index) =>
+      rowOf(
+        reader,
+        usual,
+        'Soup',
+        null,
+        [{ lineId: `l-soup-${index}`, listId: LIST_A, itemIds: [] }],
+        categoryId
+      )
+    ),
   ];
   return {
     id: BASKET_ID,
@@ -297,6 +333,8 @@ function viewOf(
     status: BasketStatus.OPEN,
     createdAt: '2026-09-01T08:00:00.000Z',
     rows,
+    // What core answers: the names are the gateway's (plan 0298).
+    categories: [],
     lists: [
       { listId: LIST_A, name: 'Weekly', zoneId: 'zone-1', zoneName: 'Home' },
       { listId: LIST_B, name: 'Party', zoneId: 'zone-1', zoneName: 'Home' },
@@ -556,6 +594,19 @@ function build(world: World) {
           items: (asked.ids ?? []).map((id) =>
             itemOf(id, PRICES[id] ?? {}, asked.priceScopeIds)
           ),
+        };
+      case CATEGORY_PATTERNS.tree:
+        fail('catalog: the categories');
+        // The broker's schema refuses a tree read that says nobody asks.
+        if (!(payload as { userId?: string }).userId) {
+          throw new Error('userId is required');
+        }
+        return {
+          categories: Object.entries(CATEGORIES).map(([id, name]) => ({
+            id,
+            name,
+            parentId: null,
+          })),
         };
       case SUPERMARKET_PATTERNS.list:
         fail('catalog: the chains');
@@ -937,6 +988,73 @@ describe('the basket reads answer what they answered (plan 0205, section 4)', ()
   });
 });
 
+/** The names of the categories the rows count as (plan 0298, target 9). */
+describe('the categories of a read (plan 0298)', () => {
+  const read = async (world: World, locale?: string) => {
+    const { controller, subjects } = build(world);
+    const ask = () => controller.get(participantOf(world.reader), BASKET_ID);
+    const answer = locale
+      ? await runWithRequestContext({ correlationId: 'c', locale }, ask)
+      : await ask();
+    return { categories: answer.categories, rows: answer.rows, subjects };
+  };
+
+  it('names each category of the rows once, in the order of the rows', async () => {
+    const { categories, subjects } = await read({
+      reader: 'owner',
+      soups: ['c-soups', null, 'c-ready', 'c-soups'],
+    });
+
+    expect(categories).toEqual([
+      { id: 'c-ready', name: 'Ready meals' },
+      { id: 'c-soups', name: 'Soups' },
+    ]);
+    // One read of the tree, however many there are.
+    expect(subjects.filter((one) => one === CATEGORY_PATTERNS.tree)).toEqual([
+      CATEGORY_PATTERNS.tree,
+    ]);
+  });
+
+  it('names them in the language of the request', async () => {
+    const { categories } = await read({ reader: 'owner' }, 'es');
+
+    expect(categories).toEqual([{ id: 'c-ready', name: 'Platos preparados' }]);
+  });
+
+  it('leaves out an id catalog does not know, and the row keeps it', async () => {
+    const { categories, rows } = await read({ reader: 'owner', dinner: GONE });
+
+    expect(categories).toEqual([]);
+    expect(rows[2].categoryId).toBe(GONE);
+  });
+
+  it('is empty with the catalog down, and the read still answers', async () => {
+    const { categories, rows } = await read({
+      reader: 'owner',
+      fails: 'catalog: the categories',
+    });
+
+    expect(categories).toEqual([]);
+    expect(rows).toHaveLength(4);
+  });
+
+  it('is on the read of a guest', async () => {
+    const { categories } = await read({ reader: 'guest' });
+
+    expect(categories).toEqual([{ id: 'c-ready', name: 'Ready meals' }]);
+  });
+
+  it('asks catalog nothing when no row has a category', async () => {
+    const { categories, subjects } = await read({
+      reader: 'owner',
+      dinner: null,
+    });
+
+    expect(categories).toEqual([]);
+    expect(subjects).not.toContain(CATEGORY_PATTERNS.tree);
+  });
+});
+
 /**
  * The rows alone (plan 0205, section 3).
  *
@@ -997,8 +1115,11 @@ describe('the rows alone (plan 0205, section 3)', () => {
         expect(rows).not.toHaveProperty('products');
         expect(rows).not.toHaveProperty('scopes');
         expect(rows).not.toHaveProperty('shop');
-        // It stops at the rows.
-        expect(subjects[subjects.length - 1]).toBe(BASKET_PATTERNS.get);
+        // It stops at the rows and the names of their categories.
+        expect(subjects.slice(-2)).toEqual([
+          BASKET_PATTERNS.get,
+          CATEGORY_PATTERNS.tree,
+        ]);
         expect(subjects.filter((one) => COMPOSITION.includes(one))).toEqual([]);
       }
     );
@@ -1013,7 +1134,10 @@ describe('the rows alone (plan 0205, section 3)', () => {
       const rows = await live.liveRows(user, queryOf(locationId));
 
       expect(wire(rows)).toEqual(wire(coreHalfOf(full)));
-      expect(subjects[subjects.length - 1]).toBe(BASKET_PATTERNS.live);
+      expect(subjects.slice(-2)).toEqual([
+        BASKET_PATTERNS.live,
+        CATEGORY_PATTERNS.tree,
+      ]);
       expect(subjects.filter((one) => COMPOSITION.includes(one))).toEqual([]);
     });
   });
@@ -1036,10 +1160,11 @@ describe('the rows alone (plan 0205, section 3)', () => {
     expect(shop.rows[0].usual).not.toBeNull();
   });
 
-  it('asks core three questions and catalog none when no line needs a price', async () => {
+  it('asks core three questions and catalog none when no line needs a price and no row has a category', async () => {
     const { controller, subjects } = build({
       reader: 'guest',
       nothingToPrice: true,
+      dinner: null,
     });
 
     await controller.rows(participantOf('guest'), BASKET_ID);
@@ -1053,8 +1178,12 @@ describe('the rows alone (plan 0205, section 3)', () => {
     );
   });
 
-  it('asks core two questions for the live rows when no line needs a price', async () => {
-    const { live, subjects } = build({ reader: 'owner', nothingToPrice: true });
+  it('asks core two questions for the live rows when no line needs a price and no row has a category', async () => {
+    const { live, subjects } = build({
+      reader: 'owner',
+      nothingToPrice: true,
+      dinner: null,
+    });
 
     await live.liveRows({ userId: OWNER, kind: 'REGISTERED' } as never);
 

@@ -13,6 +13,7 @@ import { BasketSharingService } from '../baskets/basket-sharing.service';
 import { Basket, BasketParticipant, type ListLine } from '../entities';
 import { BasketAnnouncer, type ChangedLine } from './basket-announcer.service';
 import { BasketCoverageService } from './basket-coverage.service';
+import type { BasketLineKeys } from './basket-line-keys';
 import { BasketReadService } from './basket-read.service';
 import { BasketRowResolver, type BasketRow } from './basket-row-resolver';
 
@@ -149,6 +150,16 @@ export class OpenBasketWrite {
     }
     const key = keys.keyOf(line);
     return lines.filter((candidate) => keys.keyOf(candidate) === key).length === 1;
+  }
+
+  /**
+   * The key of every line the basket draws, as core groups them with no picks,
+   * for a write that must know what a row with no product counts as (plan
+   * 0298). It reads the covered lines, so it is asked before a transaction.
+   */
+  async lineKeys(): Promise<BasketLineKeys> {
+    return (await this.read.keyedLinesOf(this.basket, this.coveredListIds))
+      .keys;
   }
 
   /**

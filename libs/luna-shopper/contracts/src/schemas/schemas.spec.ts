@@ -748,6 +748,7 @@ describe('contract schemas', () => {
         rowKey: 'l-1',
         content: 'Milk',
         productId: null,
+        categoryId: null,
         unit: 'UNIT',
         left: 1,
         bought: 0,
@@ -805,6 +806,7 @@ describe('contract schemas', () => {
         commentCount: null,
         preferredSupermarketId: null,
         canChooseSupermarket: false,
+        categoryId: null,
       };
       expect(
         elsewhere({
@@ -852,11 +854,13 @@ describe('contract schemas', () => {
         commentListId: 'list-1',
         preferredSupermarketId: 'sm-1',
         canChooseSupermarket: true,
+        categoryId: 'c-1',
       };
       const row = {
         rowKey: 'l-1',
         content: 'Milk',
         productId: 'i-9',
+        categoryId: null,
         unit: 'UNIT',
         left: 1,
         bought: 1,
@@ -883,6 +887,9 @@ describe('contract schemas', () => {
       expect(rowValid({ unit: 'KILOGRAM' })).toBe(false);
       // Required and nullable: a row by name says so.
       expect(rowValid({ productId: undefined })).toBe(false);
+      // And its category, which is null when it has none (plan 0298).
+      expect(rowValid({ productId: null, categoryId: 'c-1' })).toBe(true);
+      expect(rowValid({ categoryId: undefined })).toBe(false);
       // The union of the product sets left the wire.
       expect(rowValid({ optionIds: ['i-1'] })).toBe(false);
       for (const field of [
@@ -894,6 +901,7 @@ describe('contract schemas', () => {
         'commentCount',
         'preferredSupermarketId',
         'canChooseSupermarket',
+        'categoryId',
       ]) {
         expect(rowValid({ entries: [{ ...entry, [field]: undefined }] })).toBe(
           false

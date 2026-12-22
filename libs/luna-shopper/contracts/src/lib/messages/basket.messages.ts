@@ -232,6 +232,13 @@ export interface BasketRowEntryView {
    * every entry of a read with no reader.
    */
   canChooseSupermarket: boolean;
+  /**
+   * The category the line stores, or null (plan 0298). A root category of the
+   * catalog. A line with a product can store one too, and its row does not
+   * count it. The row's own {@link BasketRowView.categoryId} can differ: a
+   * line with none joins the only category of its name.
+   */
+  categoryId: string | null;
 }
 
 /** What {@link BasketEntryAct.outcome} says for a skip, which is no settlement. */
@@ -331,6 +338,13 @@ export interface BasketRowView {
    */
   productId: string | null;
   /**
+   * The category this row counts as, or null (plan 0298). Part of what a row
+   * with no product is: two lines of one name and two categories are two rows.
+   * Always null on a row with a product. Its name is in
+   * {@link BasketView.categories}, unless the catalog does not know the id.
+   */
+  categoryId: string | null;
+  /**
    * What `left`, `bought` and `asked` count (plan 0246, section 3.4).
    *
    * A row is one unit (M6): the row key carries it, so two lines of one
@@ -426,6 +440,13 @@ export interface BasketProgress {
   pending: number;
 }
 
+/** The name of one category a row counts as (plan 0298). */
+export interface BasketCategoryRef {
+  id: string;
+  /** In the language of the request. */
+  name: string;
+}
+
 /** A basket, as core answers it (plan 0136, section 2). */
 export interface BasketView {
   id: string;
@@ -436,6 +457,15 @@ export interface BasketView {
   /** The column is still called `generatedAt` until plan 0144. */
   createdAt: string;
   rows: BasketRowView[];
+  /**
+   * The categories the rows count as, each once (plan 0298). Served to every
+   * reader, guests included, so a row can be named without the category tree.
+   *
+   * **The gateway fills it**: core holds the ids and never asks the catalog, so
+   * its own answer is always empty. An id the catalog does not know is left
+   * out, and the list is empty when the catalog does not answer.
+   */
+  categories: BasketCategoryRef[];
   /** The covered lists this reader writes themselves, and no others. */
   lists: BasketListRef[];
   /**

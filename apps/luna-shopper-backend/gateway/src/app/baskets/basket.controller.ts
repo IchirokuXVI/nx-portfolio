@@ -16,7 +16,6 @@ import {
   BASKET_LIMITS,
   BASKET_PATTERNS,
   BASKET_SCHEMA_IDS,
-  CONTENT_LOCALES,
   SettlementOutcome,
   type AcknowledgeBasketChangesRequest,
   type AddBasketLineRequest,
@@ -53,8 +52,6 @@ import {
 import {
   BasketShopLockedException,
   ForbiddenException,
-  getRequestContext,
-  toSupportedLocale,
   UuidParam,
   ValidationException,
 } from '@portfolio/luna-shopper/platform';
@@ -96,6 +93,7 @@ import {
   SkipBasketRowDto,
   UnskipBasketRowQueryDto,
 } from './basket.dto';
+import { localizedName } from './localized-name';
 import {
   pricedItemId,
   SettlePriceService,
@@ -111,7 +109,7 @@ import {
  * alone goes on drawing the prices of its last full read.
  */
 const ROWS_ALONE =
-  'The rows, the lists, the people, the progress and the marks of the basket, with no products, no price scopes and no shop. For a client that already holds those from the full read and reads again after an event. The prices such a client draws are as old as its last full read: it makes a full read when the page opens, when the app comes back and when the socket reconnects, and a price changes when a harvest runs. When a row names a product the client does not hold, it makes the full read.';
+  'The rows, the names of their categories, the lists, the people, the progress and the marks of the basket, with no products, no price scopes and no shop. For a client that already holds those from the full read and reads again after an event. The prices such a client draws are as old as its last full read: it makes a full read when the page opens, when the app comes back and when the socket reconnects, and a price changes when a harvest runs. When a row names a product the client does not hold, it makes the full read.';
 
 /** Core could not be asked, so the settle records no price and no name. */
 const NOTHING_CHOSEN: SettleChoice = { paid: null, itemSnapshot: null };
@@ -173,7 +171,8 @@ export class BasketLiveController {
    * The read of a client that already holds the products, the scopes and the
    * shop from a full read, and needs the rows again after an event. It asks
    * what {@link live} asks up to the rows and stops there: no products, no
-   * scopes, no shop. Like {@link live} it creates the basket the first time.
+   * scopes, no shop, and only the names of the rows' categories (plan 0298).
+   * Like {@link live} it creates the basket the first time.
    *
    * It takes the `locationId` of the full read, because `usual` depends on
    * the chain of that shop and the product of a line can depend on its
@@ -190,7 +189,7 @@ export class BasketLiveController {
       user.userId,
       query?.locationId
     );
-    return basket;
+    return this.catalog.withCategories(basket);
   }
 
   /**
@@ -301,7 +300,8 @@ export class BasketController {
    *
    * The read of a client that already holds the products, the scopes and the
    * shop from a full read, and needs the rows again after an event (velista
-   * plan 0143). It asks what {@link get} asks up to the rows and stops there.
+   * plan 0143). It asks what {@link get} asks up to the rows and stops there,
+   * but for the names of the rows' categories (plan 0298).
    * The full read is the read of a page that opens.
    *
    * It takes the `locationId` of the full read, because `usual` depends on
@@ -330,7 +330,7 @@ export class BasketController {
       participant.participantId,
       query?.locationId
     );
-    return basket;
+    return this.catalog.withCategories(basket);
   }
 
   /**
@@ -1318,20 +1318,10 @@ function nameIn(snapshot: ItemSnapshot | null): string | null {
   if (!snapshot) {
     return null;
   }
-  const locale = toSupportedLocale(getRequestContext()?.locale);
-  const names = snapshot.name as Partial<Record<string, string>>;
-  const order = [
-    ...(locale ? [locale] : []),
-    ...CONTENT_LOCALES,
-    ...Object.keys(names),
-  ];
-  for (const key of order) {
-    const name = names[key]?.trim();
-    if (name) {
-      return name.slice(0, BASKET_LIMITS.contentMaxLength);
-    }
-  }
-  return null;
+  return (
+    localizedName(snapshot.name)?.slice(0, BASKET_LIMITS.contentMaxLength) ??
+    null
+  );
 }
 
 /**

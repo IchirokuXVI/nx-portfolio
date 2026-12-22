@@ -171,9 +171,11 @@ export class BasketProductService {
    *
    * Of the covered lists the actor writes themselves, each that is not an
    * entry of the row, by what {@link LineService.textLineFits} reads of the
-   * row's name and unit there: a line with no product of both is named with
-   * that line, a list with no line of the name is named with the line fields
-   * null, and a list that has the name in another shape is left out. A buy
+   * row's name, unit and category there: a line with no product of all three,
+   * or with no category, is named with that line (plan 0298), a list with no
+   * line of the name is named with the line fields null, and a list that has
+   * the name in another shape is left out. So is a list whose line is drawn
+   * now, which with the row's own lists set aside is in another row. A buy
    * there would land on a line of another row, or make a second line of a name
    * the list's own add never makes twice; for the reason, it already has it.
    *
@@ -229,9 +231,16 @@ export class BasketProductService {
       this.baskets.manager,
       open,
       row.anchor.content,
-      row.anchor.unit
+      row.anchor.unit,
+      keys.categoryOf(row.anchor.lineId)
     );
-    const taking = open.filter((listId) => fits.get(listId)?.kind !== 'OTHER');
+    const drawn = new Set(entries.map((entry) => entry.lineId));
+    const taking = open.filter((listId) => {
+      const fit = fits.get(listId);
+      return fit?.kind === 'LINE'
+        ? !drawn.has(fit.line.id)
+        : fit?.kind !== 'OTHER';
+    });
     if (taking.length === 0) {
       return { lists: [], reason: BasketListsEmptyReason.ON_EVERY_LIST };
     }

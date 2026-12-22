@@ -38,7 +38,9 @@ import {
  * fold two **basket** lines together when the new name collided inside the
  * basket. There are no basket lines any more, so that half is gone: two rows
  * that end up sharing a name are one row on the next read, by the key of the
- * row, with nothing to fold.
+ * row, with nothing to fold. Two that store different categories stay two rows
+ * of one name (plan 0298): a rename moves no category, and it names the lines
+ * of its row, so the other row of the name is not touched.
  *
  * ## Only a row with no product has a name to change (plan 0201, section 4)
  *
