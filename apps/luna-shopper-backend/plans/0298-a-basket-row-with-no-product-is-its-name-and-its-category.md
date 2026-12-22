@@ -263,7 +263,7 @@ him on 2026-12-20 and 2026-12-21.
 
 ## What the build decided
 
-- **An add that states a category goes by that category alone** (target 14). It ignores the product lines of the name and never asks. Where a line stores another category, the add now creates a second line. The test of `0297` that said such an add leaves the met line alone was changed for both cases: a line with no category takes the stated one, and a line with another category is no longer met.
+- **An add that states a category goes by that category alone** (target 14). It ignores the product lines of the name, and asks only when two or more lines of the name store that category (or, with none of those, when two or more store none). Where a line stores another category, the add now creates a second line. The test of `0297` that said such an add leaves the met line alone was changed for both cases: a line with no category takes the stated one, and a line with another category is no longer met.
 - **Setting the category on a met line is an edit of that line and not a new outcome.** The answer stays `ALREADY_ON_LIST` (or `RAISED`), the version rises, an approval is kept, `line.updated` goes out and no change row is written.
 - **`newLineOffered: boolean` in the details of `line_add_needs_choice` says if a new line is on offer** (target 16). It is false when two or more lines of the name hold no product, and false for an add with a product or a group. It is true with one line with no product, as before, and that answer still meets that line.
 - **An `intoLineId` answer must name one of the lines the add itself matches.** An answer that also states a category is thus checked against the lines of that category.
