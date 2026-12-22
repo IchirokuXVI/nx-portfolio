@@ -1,3 +1,5 @@
+> **PR:** [#1241](https://github.com/IchirokuXVI/nx-portfolio/pull/1241)
+
 # 0225: a line with no product has a category
 
 > Asked for by the owner on 2026-12-20: "A line will have a category from the catalog, this is
@@ -188,3 +190,29 @@ All taken when this plan was written, on the owner's "take sensible defaults".
    view filters by the leaf of a line's products.
 3. Should the app suggest a category from the name (what was last chosen for that name in the
    group, or what the catalog search finds)? The plan sets it by hand only, as you said.
+
+## What the build decided
+
+- **A guest can read the category tree.** The context above says they cannot, and target 8
+  rests on it. `GET /v1/catalog/categories` needs a session and not a registered account, and
+  a guest who joined a group holds one: a guest token got 200 on a real stack. Target 8 is built
+  as written, so a guest sees the row as text and it does not open, but the row names the
+  category because the read answers. To let a guest who may write the list choose, remove
+  `!this._session.isGuest()` from `_canSetCategory` in `line-page.ts`.
+- **The sheet has a footer that the supermarket sheet does not have**, with Cancel and the
+  words of a refused save. Target 6 names Cancel and the supermarket sheet has none. That sheet
+  also puts its failure under its last row, and here some thirty rows push it off the screen.
+  The footer is the slot of `SheetShell` that the comments sheet of the same page uses.
+- **The sheet has no body text.** The title asks the question and nothing else needed saying.
+- **While the tree is not read, the row of a line that has a category shows no value.** "No
+  category" would be false. A line with no category says so at once and reads no tree.
+- **A refused save says so in the sheet**, which stays open, as the supermarket sheet does. The
+  old value is back in the row and in the marked choice.
+- **`LineMemory` keeps an approved line approved on an edit of the category alone**, and gives
+  a merged line the survivor's category or else the other line's, as backend `0297` does.
+- **The styles of the choice rows moved to `_choice-rows.scss`**, which both sheets use. The
+  rules of the supermarket sheet did not change.
+
+One thing was found and left: after a refused save, Escape does nothing until something in the
+sheet has the focus, because the pressed radio was disabled while it saved. The supermarket
+sheet has the same code. It wants one fix for both.
