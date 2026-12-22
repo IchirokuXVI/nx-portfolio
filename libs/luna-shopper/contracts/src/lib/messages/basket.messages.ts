@@ -12,7 +12,8 @@ import type {
   SettlementOutcome,
 } from '../enums/list.enums';
 import type { Paginated } from '../pagination';
-import type { LineUnit } from '../units/line-unit';
+import type { PieceEstimate } from '../units/line-amount';
+import type { LineUnit, ProductSizing } from '../units/line-unit';
 import type { UserUsernameView } from './auth.messages';
 import type { BasketParticipantView } from './basket-sharing.messages';
 import type {
@@ -157,6 +158,8 @@ export interface BasketRowEntryView {
   itemIds: string[];
   /** The favourite of the line (plan 0199), or null. */
   favoriteItemId: string | null;
+  /** As {@link BasketEntryPatch.pieceEstimate}. */
+  pieceEstimate: PieceEstimate | null;
   /**
    * Whether the **reader** may edit this line: they hold `WRITE` on its list
    * themselves. False for a guest, who holds no list.
@@ -283,6 +286,12 @@ export interface BasketEntryPatch {
    * row that holds the line**, as it does for {@link tripItemId}.
    */
   unit: LineUnit;
+  /**
+   * What the line says one piece weighs or holds, or null (plan 0299). On the
+   * entry and not on the row: the lines of a row can state different numbers,
+   * so a row is priced line by line (F7).
+   */
+  pieceEstimate: PieceEstimate | null;
   left: number;
   bought: number;
   /**
@@ -764,6 +773,11 @@ export interface BasketPriceChoice {
    */
   unit: LineUnit;
   quantity: number;
+  /**
+   * What the line says one piece weighs or holds, or null (plan 0299), which
+   * the cost of its amount is read with where the catalog has no conversion.
+   */
+  pieceEstimate: PieceEstimate | null;
 }
 
 /**
@@ -895,9 +909,15 @@ export interface SettleBasketRowRequest {
    * and never by a client: the actor at the shelf can be a guest. At the shop
    * of the settle when it has one, else the cheapest across the owner's scopes
    * with no shop and no chain. The same values are written on every row this
-   * settle writes.
+   * settle writes, unless {@link paidByLine} is there.
    */
   paid?: SettlementPaid;
+  /**
+   * What one of it costs on each named line, when the lines do not agree
+   * because their estimates of one piece differ (plan 0299 F7). Written by the
+   * gateway. When present it names every line, and {@link paid} is not read.
+   */
+  paidByLine?: BasketLinePaid[];
   /**
    * What the product was called when it was bought (plan 0202, section 1). As
    * `SettleLineRequest.itemSnapshot`: written by the gateway, and absent when
@@ -952,11 +972,25 @@ export interface ChangeBasketLinesProductRequest {
    * chooses one (plan 0202, section 2). Written by the gateway.
    */
   paid?: SettlementPaid;
+  /** As {@link SettleBasketRowRequest.paidByLine}, in place of {@link paid}. */
+  paidByLine?: BasketLinePaid[];
+}
+
+/** The price one line of a row records, or null for none (plan 0299 F7). */
+export interface BasketLinePaid {
+  lineId: string;
+  paid: SettlementPaid | null;
 }
 
 /** What one unit of a product costs at one scope, as the gateway read it. */
 export interface BasketScopePrice {
   priceScopeId: string;
+  /**
+   * The one line this price is for, when the lines of the change do not agree
+   * because their estimates of one piece differ (plan 0299 F7). Absent, the
+   * price is for every line.
+   */
+  lineId?: string;
   /**
    * The price of one, in the minor unit of {@link pricePaidCurrency}, where
    * {@link paidFor} says what one is (plan 0259).
@@ -1100,11 +1134,13 @@ export interface AddBasketLineRequest {
   quantity?: number;
   /**
    * What {@link quantity} counts (plan 0246, section 3.2), as the list's own
-   * add takes it. Absent is `UNIT`, and the gateway refuses a unit the
-   * products do not offer with `line_unit_not_offered`.
+   * add takes it. Absent is `UNIT`. No unit is refused for the products of the
+   * add (plan 0299 E1).
    */
   unit?: LineUnit;
   itemIds?: string[];
+  /** As `AddLineRequest.sizing` (plan 0299): written by the gateway. */
+  sizing?: Record<string, ProductSizing>;
   /**
    * Whether a person typed {@link content} (plan 0207, section 1.3). Handed to
    * the add of a list line as it arrived, and absent means true.
@@ -1186,6 +1222,12 @@ export interface BuyForListBasketRequest {
    * holds is bought on as before, since it needs no name.
    */
   catalogUnanswered?: boolean;
+  /**
+   * As `AddLineRequest.sizing` (plan 0299, section 5.2), when the request names
+   * no line. The list's line of the product can count in another unit: a buy
+   * that converts is recorded on it in its own unit.
+   */
+  sizing?: Record<string, ProductSizing>;
   /** As {@link SettleBasketRowRequest.paid}: written by the gateway. */
   paid?: SettlementPaid;
   /** As {@link SettleBasketRowRequest.itemSnapshot}: written by the gateway. */
@@ -1308,6 +1350,12 @@ export interface BasketTripBuys {
   unit?: LineUnit;
 }
 
+/** One line's estimate of what one piece weighs or holds (plan 0299). */
+export interface BasketLineEstimate {
+  lineId: string;
+  pieceEstimate: PieceEstimate | null;
+}
+
 /** Where a search inside this basket is priced. */
 export interface BasketSearchScope {
   ownerUserId: string;
@@ -1344,6 +1392,12 @@ export interface BasketSearchScope {
    * core, which is the one service that writes the answer.
    */
   pick?: SettlePick;
+  /**
+   * What each requested line says one piece weighs or holds (plan 0299, section
+   * 4), so the price of one piece is read with the estimate of the line it is
+   * recorded on. Present exactly when the request named `lineIds`.
+   */
+  lineEstimates?: BasketLineEstimate[];
   /** Present exactly when the request asked for it and named `lineIds`. */
   tripBuys?: BasketTripBuys;
 }

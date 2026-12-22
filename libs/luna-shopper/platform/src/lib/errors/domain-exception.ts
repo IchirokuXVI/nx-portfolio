@@ -363,7 +363,8 @@ export class LineUnitMismatchException extends DomainException {
 
 /**
  * A rename would merge two lines of different units (plan 0246, section 3.3),
- * or a product add met only lines of another unit (plan 0260, section 3).
+ * or a product add met only lines of another unit (plan 0260, section 3) that
+ * its amount does not convert to (plan 0299 E5).
  * Nothing was written and the lines stay.
  *
  * It publishes its details: on an add, `details.line` names the line met
@@ -373,16 +374,6 @@ export class LineUnitMismatchException extends DomainException {
  */
 export class LineUnitDiffersException extends DomainException {
   readonly code = ERROR_CODES.LINE_UNIT_DIFFERS;
-  override readonly exposesDetails = true;
-}
-
-/**
- * The unit is not one the line's products can serve (plan 0246, section 4.2).
- * It publishes its details: `details.offered` lists the units the line does
- * offer, which the client needs to draw the choice.
- */
-export class LineUnitNotOfferedException extends DomainException {
-  readonly code = ERROR_CODES.LINE_UNIT_NOT_OFFERED;
   override readonly exposesDetails = true;
 }
 
