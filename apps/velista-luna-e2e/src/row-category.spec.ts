@@ -197,6 +197,10 @@ test.describe('rows of one name in several categories (velista 0226)', () => {
     const soups = row(page, SOUP);
     const upper = soups.filter({ hasText: first.name.en });
     const lower = soups.filter({ hasText: second.name.en });
+    // The page groups by category once it has the category tree, which it asks for here
+    // and which can arrive after the sheet is gone. Every row is then drawn again.
+    await expect(headingOf(page, upper)).toHaveText(first.name.en);
+    await expect(headingOf(page, lower)).toHaveText(second.name.en);
     await mark(lower).scrollIntoViewIfNeeded();
     await expect(upper).not.toBeInViewport();
 
