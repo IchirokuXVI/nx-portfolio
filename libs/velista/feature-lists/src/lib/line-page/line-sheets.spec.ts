@@ -302,6 +302,19 @@ async function answerWrite(): Promise<void> {
   await jest.advanceTimersByTimeAsync(WRITE_MS);
 }
 
+/** How long the panel falls, where a stylesheet says so. jsdom has none. */
+const FALL_MS = 200;
+
+/** The shell of the sheet, with an exit fall that takes {@link FALL_MS}. */
+function fallingShell<T>(fixture: ComponentFixture<T>): SheetShell {
+  const shell = fixture.debugElement.query(By.directive(SheetShell))
+    .componentInstance as SheetShell;
+  jest
+    .spyOn(shell as unknown as { _motionDuration(): number }, '_motionDuration')
+    .mockReturnValue(FALL_MS);
+  return shell;
+}
+
 /** The dialog, on the page: an element that is not on it cannot take the focus. */
 function panelOnPage<T>(fixture: ComponentFixture<T>): HTMLElement {
   document.body.appendChild(fixture.nativeElement);
@@ -809,6 +822,88 @@ describe('LineSupermarketSheet', () => {
       expect(sheets.leaveTo).not.toHaveBeenCalled();
       expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
     });
+
+    it('is kept, and closes nothing more, when it lands while the panel falls after browser back', async () => {
+      const { fixture, lines, sheets } = await render(LineSupermarketSheet);
+      const shell = fallingShell(fixture);
+      slowWrites(lines);
+
+      radios(fixture)[1].click();
+      await drain(fixture);
+      await jest.advanceTimersByTimeAsync(WRITE_MS - FALL_MS / 2);
+      // What `sheetFallGuard` does with the back button: the sheet stays alive.
+      void shell.fall();
+      await jest.advanceTimersByTimeAsync(FALL_MS / 2);
+      await drain(fixture);
+
+      expect(shell.closing()).toBe(true);
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, preferredSupermarketId: MERCADONA },
+      ]);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(FALL_MS);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+      expect(sheets.leaveTo).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a second press on the way out', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('closes once for one press on the row that is the answer', async () => {
+      const { fixture, sheets } = await render(LineSupermarketSheet);
+      fallingShell(fixture);
+
+      radios(fixture)[0].click();
+      await jest.advanceTimersByTimeAsync(FALL_MS);
+
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes once for two fast presses on it', async () => {
+      const { fixture, lines, sheets } = await render(LineSupermarketSheet);
+      fallingShell(fixture);
+
+      radios(fixture)[0].click();
+      radios(fixture)[0].click();
+      await jest.advanceTimersByTimeAsync(FALL_MS);
+
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+      expect(updates(lines)).toEqual([]);
+    });
+
+    it.each([
+      ['Escape', () => press('Escape')],
+      [
+        'the scrim',
+        () => document.querySelector<HTMLButtonElement>('.scrim')?.click(),
+      ],
+    ])('closes once for %s and then a press on it', async (_way, leave) => {
+      const { fixture, lines, sheets } = await render(LineSupermarketSheet);
+      const shell = fallingShell(fixture);
+      panelOnPage(fixture).focus();
+
+      leave();
+      expect(shell.closing()).toBe(true);
+      radios(fixture)[0].click();
+      await jest.advanceTimersByTimeAsync(FALL_MS);
+
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+      expect(updates(lines)).toEqual([]);
+    });
+
+    it('writes nothing for a press on another row while the panel falls', async () => {
+      const { fixture, lines, sheets } = await render(LineSupermarketSheet);
+      fallingShell(fixture).requestDismiss();
+
+      radios(fixture)[1].click();
+      await jest.advanceTimersByTimeAsync(FALL_MS);
+
+      expect(updates(lines)).toEqual([]);
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('keeps a supermarket that is not near the reader, and says so', async () => {
@@ -1009,6 +1104,30 @@ describe('LineCategorySheet (velista 0225)', () => {
       expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
     });
 
+    it('is kept, and closes nothing more, when it lands while the panel falls after browser back', async () => {
+      const { fixture, lines, sheets } = await open();
+      const shell = fallingShell(fixture);
+      slowWrites(lines);
+
+      radios(fixture)[1].click();
+      await drain(fixture);
+      await jest.advanceTimersByTimeAsync(WRITE_MS - FALL_MS / 2);
+      // What `sheetFallGuard` does with the back button: the sheet stays alive.
+      void shell.fall();
+      await jest.advanceTimersByTimeAsync(FALL_MS / 2);
+      await drain(fixture);
+
+      expect(shell.closing()).toBe(true);
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, categoryId: 'dairy' },
+      ]);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(FALL_MS);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+      expect(sheets.leaveTo).not.toHaveBeenCalled();
+    });
+
     it('is kept, and closes nothing more, for No category too', async () => {
       const { fixture, lines, sheets } = await open({ categoryId: 'dairy' });
       slowWrites(lines);
@@ -1040,7 +1159,80 @@ describe('LineCategorySheet (velista 0225)', () => {
     });
   });
 
+  describe('a second press on the way out', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('closes once for one press on the row that is the answer', async () => {
+      const { fixture, sheets } = await open();
+      fallingShell(fixture);
+
+      radios(fixture)[0].click();
+      await jest.advanceTimersByTimeAsync(FALL_MS);
+
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes once for two fast presses on it', async () => {
+      const { fixture, lines, sheets } = await open();
+      fallingShell(fixture);
+
+      radios(fixture)[0].click();
+      radios(fixture)[0].click();
+      await jest.advanceTimersByTimeAsync(FALL_MS);
+
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+      expect(updates(lines)).toEqual([]);
+    });
+
+    it.each([
+      ['Escape', () => press('Escape')],
+      [
+        'the scrim',
+        () => document.querySelector<HTMLButtonElement>('.scrim')?.click(),
+      ],
+    ])('closes once for %s and then a press on it', async (_way, leave) => {
+      const { fixture, lines, sheets } = await open();
+      const shell = fallingShell(fixture);
+      panelOnPage(fixture).focus();
+
+      leave();
+      expect(shell.closing()).toBe(true);
+      radios(fixture)[0].click();
+      await jest.advanceTimersByTimeAsync(FALL_MS);
+
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+      expect(updates(lines)).toEqual([]);
+    });
+
+    it('writes nothing for a press on another row while the panel falls', async () => {
+      const { fixture, lines, sheets } = await open();
+      fallingShell(fixture).requestDismiss();
+
+      radios(fixture)[1].click();
+      await jest.advanceTimersByTimeAsync(FALL_MS);
+
+      expect(updates(lines)).toEqual([]);
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('its own URL, opened with no row pressed', () => {
+    it('closes nothing more when the refusal comes while the panel falls', async () => {
+      const { fixture, lines, sheets } = await open();
+      jest.useFakeTimers();
+      try {
+        void fallingShell(fixture).fall();
+        lines.set([line({ itemIds: ['normal'] })]);
+        await drain(fixture);
+
+        expect(radios(fixture)).toHaveLength(0);
+        expect(sheets.dismiss).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it.each([
       ['the line page', { overLinePage: true }, () => LINE_URL],
       ['the list page', {}, () => LIST_URL],

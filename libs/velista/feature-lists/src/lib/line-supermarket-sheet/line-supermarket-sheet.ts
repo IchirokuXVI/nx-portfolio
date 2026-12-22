@@ -242,7 +242,11 @@ export class LineSupermarketSheet {
   /** A row was picked: write it, and close on success. */
   async pick(supermarketId: string | null): Promise<void> {
     const line = this._line();
-    if (line === undefined || this.saving() !== undefined) {
+    if (
+      line === undefined ||
+      this.saving() !== undefined ||
+      this._onItsWayOut()
+    ) {
       return;
     }
 
@@ -271,15 +275,27 @@ export class LineSupermarketSheet {
 
     // The person may have left while it saved, and a second pop would take them off
     // the page underneath as well.
-    if (!this._leaving) {
+    if (!this._onItsWayOut()) {
       await this.dismiss();
     }
   }
 
   /** Cancel, Escape, the scrim, and the back button all arrive here. */
   async dismiss(): Promise<void> {
+    // Not `_onItsWayOut`: the shell emits this with its fall already played.
+    if (this._leaving) {
+      return;
+    }
     this._leaving = true;
     await this._sheet.dismiss(this._urls.line());
+  }
+
+  /**
+   * Whether the sheet is closing or gone. The browser's back button plays the shell's
+   * fall before the router destroys the sheet, so for that long only the shell knows.
+   */
+  private _onItsWayOut(): boolean {
+    return this._leaving || this._shell().closing();
   }
 }
 

@@ -318,7 +318,8 @@ stand.
   rules of the supermarket sheet did not change.
 - **A save that lands after the sheet is gone closes nothing.** The browser's back button takes
   the category or supermarket sheet away while its save is out. The save still completes, and it
-  does not pop the page underneath as well.
+  does not pop the page underneath as well. The same holds while the panel still falls, and a
+  second press on a row during the fall does nothing.
 - **The category and supermarket sheets keep the focus.** A save disables every row, and "Try
   again" removes its own button, so the focus fell to the page and the sheet heard no Escape and
   no Tab. Both sheets put it on the panel first, with `SheetShell.focusPanel()`.
