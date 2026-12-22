@@ -149,7 +149,9 @@ export class OpenBasketWrite {
       return false;
     }
     const key = keys.keyOf(line);
-    return lines.filter((candidate) => keys.keyOf(candidate) === key).length === 1;
+    return (
+      lines.filter((candidate) => keys.keyOf(candidate) === key).length === 1
+    );
   }
 
   /**
@@ -222,6 +224,19 @@ export class OpenBasketWrite {
    */
   announceLinesMoved(entries: readonly ChangedLine[]): void {
     void this.announcer.linesMovedAcross(entries, this.basket.id);
+  }
+
+  /**
+   * Tell every basket that covers these lines of one list to read again.
+   *
+   * For a write that can move a line to another row, as a category does (plan
+   * 0298): a patch carries numbers and no category, so the ids go alone.
+   */
+  announceLinesChanged(
+    listId: string,
+    lineIds: readonly string[]
+  ): Promise<void> {
+    return this.announcer.linesChanged(listId, lineIds);
   }
 
   /**

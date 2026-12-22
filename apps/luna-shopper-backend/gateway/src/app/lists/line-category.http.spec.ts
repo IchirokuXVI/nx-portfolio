@@ -224,6 +224,13 @@ describe('the category of a line over HTTP (backend plan 0297)', () => {
       expect(route.line(app.sent[1].payload)['categoryId']).toBe(ROOT);
     });
 
+    it('takes a root category in upper case, and core receives it in lower case', async () => {
+      const response = await send({ categoryId: ROOT.toUpperCase() });
+
+      expect(response.status).toBe(route.ok);
+      expect(route.line(app.sent[1].payload)['categoryId']).toBe(ROOT);
+    });
+
     it.each([
       ['a child', CHILD],
       ['an unknown id', UNKNOWN],
@@ -282,6 +289,22 @@ describe('the category of a line over HTTP (backend plan 0297)', () => {
       expect(subjects()).toEqual([route.subject]);
       expect(route.line(app.sent[0].payload)['categoryId']).toBeNull();
     });
+  });
+
+  it('reads the tree again for each write, and keeps none', async () => {
+    const send = () =>
+      fetch(`${app.origin}/v1/lists/${ID}/lines`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ content: 'Bread', categoryId: ROOT }),
+      });
+
+    await send();
+    await send();
+
+    expect(
+      subjects().filter((subject) => subject === CATEGORY_PATTERNS.tree)
+    ).toHaveLength(2);
   });
 
   it('checks every item of a batch with one read of the tree', async () => {

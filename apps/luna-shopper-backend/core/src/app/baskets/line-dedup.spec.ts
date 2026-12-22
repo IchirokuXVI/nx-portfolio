@@ -167,14 +167,6 @@ describe('effectiveCategories (plan 0298, section 1)', () => {
       null,
     ]);
   });
-
-  it('counts no deleted line, which keeps its own', () => {
-    expect(counted([of('c1'), of(null), of('c2', { deleted: true })])).toEqual([
-      'c1',
-      'c1',
-      'c2',
-    ]);
-  });
 });
 
 describe('productOf', () => {

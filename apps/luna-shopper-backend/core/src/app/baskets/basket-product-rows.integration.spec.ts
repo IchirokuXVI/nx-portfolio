@@ -2423,7 +2423,7 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
       expect(page.items[0].rowKey).toBeNull();
     });
 
-    it('reads today’s category on a finished trip, and a deleted line splits nothing', async () => {
+    it('keeps the rows and the counts of a finished trip when one of its lines is deleted', async () => {
       const t = await twoZones('finished');
       const dish = await line(t.first, t.flat, 'Sopa', { categoryId: DISH });
       const none = await line(t.first, t.flat, 'Sopa');
@@ -2436,12 +2436,45 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
           .update(t.held.basket.id, { status: BasketStatus.FINISHED });
         await manager.query(BASKET_TRIP_ROWS_FREEZE_SQL, [t.held.basket.id]);
       });
-      expect((await viewOf(t.held)).rows).toHaveLength(3);
+      const finished = await dataSource
+        .getRepository(Basket)
+        .findOneByOrFail({ id: t.held.basket.id });
+      const countsOf = async () =>
+        (await read.finishedProgressOf([finished])).get(finished.id);
+      const before = await viewOf(t.held);
+      const counts = await countsOf();
+      expect(categoriesOf(before)).toEqual([
+        { categoryId: DISH, lines: [[dish.id, DISH]] },
+        { categoryId: null, lines: [[none.id, null]] },
+        { categoryId: INGREDIENT, lines: [[raw.id, INGREDIENT]] },
+      ]);
+      expect(counts?.total).toBe(3);
 
-      // Deleted after the trip: still drawn, and it gives no category away.
+      // Deleted after the trip: still drawn, and still a category of its name.
       await dataSource
         .getRepository(ListLine)
         .update(raw.id, { deletedAt: new Date() });
+
+      const after = await viewOf(t.held);
+      expect(categoriesOf(after)).toEqual(categoriesOf(before));
+      expect(after.progress).toEqual(before.progress);
+      expect(await countsOf()).toEqual(counts);
+    });
+
+    it('keeps a joined row of a finished trip when the line that names its category is deleted', async () => {
+      const t = await twoZones('finished joined');
+      const dish = await line(t.first, t.flat, 'Sopa', { categoryId: DISH });
+      const none = await line(t.second, t.parents, 'Sopa');
+      await dataSource.transaction(async (manager) => {
+        await manager
+          .getRepository(Basket)
+          .update(t.held.basket.id, { status: BasketStatus.FINISHED });
+        await manager.query(BASKET_TRIP_ROWS_FREEZE_SQL, [t.held.basket.id]);
+      });
+
+      await dataSource
+        .getRepository(ListLine)
+        .update(dish.id, { deletedAt: new Date() });
 
       expect(categoriesOf(await viewOf(t.held))).toEqual([
         {
@@ -2451,7 +2484,6 @@ describeIntegration('a basket row is a product (real Postgres)', () => {
             [none.id, null],
           ],
         },
-        { categoryId: INGREDIENT, lines: [[raw.id, INGREDIENT]] },
       ]);
     });
 

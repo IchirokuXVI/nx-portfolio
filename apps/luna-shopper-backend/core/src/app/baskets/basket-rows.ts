@@ -147,8 +147,6 @@ export interface BasketEntry {
   elsewhere: BasketElsewhereFact | null;
   /** The category the line stores, or null (plan 0297). */
   categoryId: string | null;
-  /** As `KeyedLine.deleted`: only an entry of a finished trip can be. */
-  deleted?: boolean;
 }
 
 /** A group of entries that are one thing to buy. */

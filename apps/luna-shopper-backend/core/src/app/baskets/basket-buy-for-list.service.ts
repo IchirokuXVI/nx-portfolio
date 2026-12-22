@@ -98,8 +98,10 @@ import { LineClaimService } from './line-claim.service';
  * that stores this category or none, or a new one made from the name and the
  * category through {@link LineService.textLineAtZeroWithin}; a list that has
  * the name in another shape answers 409 `conflict`. A line that has no
- * category keeps none: the buy is not an edit of it. The settlement names no product and
- * carries no price and no snapshot: nothing was priced.
+ * category keeps none while it joins the row without one. Beside a second
+ * category of the name it would be a row of its own, so it takes the row's:
+ * the buy says which of the two things it is. The settlement names no product
+ * and carries no price and no snapshot: nothing was priced.
  */
 @Injectable()
 export class BasketBuyForListService {
@@ -181,6 +183,10 @@ export class BasketBuyForListService {
     // the basket groups it and never from the body.
     const keys = itemId === null ? await opened.lineKeys() : null;
     const categoryId = keys?.categoryOf(row.anchor.lineId) ?? null;
+    /** Whether a line would be drawn in another row of the name. */
+    const inAnotherRow = (line: ListLine): boolean =>
+      keys !== null &&
+      keys.keyOf(line) !== keys.keyOf({ ...row.anchor, id: row.anchor.lineId });
     const prepared: PreparedLineAtZero | PreparedTextLineAtZero | null =
       req.lineId !== undefined
         ? null
@@ -209,6 +215,7 @@ export class BasketBuyForListService {
 
     let created: ListLine | null = null;
     let recorded = false;
+    let categorized = false;
     let announcement: ZoneAnnouncement | undefined;
 
     await this.dataSource.transaction(async (manager) => {
@@ -236,11 +243,7 @@ export class BasketBuyForListService {
         created === null &&
         (await isEntryOf(manager, opened, scope, line.id))
       ) {
-        if (
-          keys !== null &&
-          keys.keyOf(line) !==
-            keys.keyOf({ ...row.anchor, id: row.anchor.lineId })
-        ) {
+        if (inAnotherRow(line)) {
           // Drawn in another row of the name (plan 0298): a line with no
           // category beside two categories. A buy there is that row's.
           throw new ConflictException(
@@ -252,6 +255,11 @@ export class BasketBuyForListService {
         );
       }
       assertLineUnit(line, unit);
+
+      if (categoryId !== null && !line.categoryId && inAnotherRow(line)) {
+        line.categoryId = categoryId;
+        categorized = true;
+      }
 
       // A buy is a change of the line, as a settle's is even on a line at
       // zero (`basket-settle.service.ts`), so every event after it carries a
@@ -347,9 +355,13 @@ export class BasketBuyForListService {
       },
       done.listId
     );
-    opened.announceLinesMoved([
-      { listId: done.listId, lineId: done.line.id, recorded },
-    ]);
+    if (categorized) {
+      await opened.announceLinesChanged(done.listId, [done.line.id]);
+    } else {
+      opened.announceLinesMoved([
+        { listId: done.listId, lineId: done.line.id, recorded },
+      ]);
+    }
     // The line asks for nothing, which is a line that has left the basket in
     // the sense a claim means (plan 0052, section 3.3), as after a settle.
     await this.claims.announceReleased([

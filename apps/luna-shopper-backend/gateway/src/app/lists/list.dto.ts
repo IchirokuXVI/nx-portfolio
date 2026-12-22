@@ -54,6 +54,14 @@ export const LINE_UNIT_DOCS = {
 } as const;
 
 /**
+ * An id in the case the databases answer it in. `@IsUUID()` takes upper case,
+ * and core compares a category as text (backend plan 0298). Anything but text
+ * passes as it came, so null stays null and the validator refuses the rest.
+ */
+export const asLowerCaseId = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.toLowerCase() : value;
+
+/**
  * What `categoryId` means on a write of a line (backend plan 0297), written
  * once for the list's adds, the basket's add and the edit.
  */
@@ -263,6 +271,7 @@ export class AddLinesItemDto {
     nullable: true,
     description: LINE_CATEGORY_DOCS.add,
   })
+  @Transform(asLowerCaseId)
   @IsOptional()
   @IsUUID()
   categoryId?: string | null;
@@ -607,6 +616,7 @@ export class UpdateLineDto {
     nullable: true,
     description: LINE_CATEGORY_DOCS.update,
   })
+  @Transform(asLowerCaseId)
   @IsOptional()
   @IsUUID()
   categoryId?: string | null;

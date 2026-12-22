@@ -86,6 +86,19 @@ const NO_REFUSALS: ShopRefusalIds = {
  */
 const SHOP_PAGES_MAX = 5;
 
+/**
+ * How long the names of the categories are kept (plan 0298). Catalog counts
+ * every product of every category to answer the tree, and a basket is read
+ * often. A category renamed in the back office shows its new name after this.
+ */
+const CATEGORY_NAMES_TTL_MS = 30_000;
+
+/** The name of each category, in every language, by its id. */
+type CategoryNames = ReadonlyMap<
+  string,
+  CategoryTreeView['categories'][number]['name']
+>;
+
 /** The scopes of a read, and whether naming them failed (plan 0213). */
 export interface BasketScopesRead {
   scopes: BasketPriceScopeView[];
@@ -184,6 +197,7 @@ export interface BasketRowsRead {
 @Injectable()
 export class BasketCatalogService {
   private readonly log = new Logger(BasketCatalogService.name);
+  private categoryNames: { names: CategoryNames; until: number } | null = null;
 
   constructor(
     private readonly nats: NatsClient,
@@ -371,8 +385,9 @@ export class BasketCatalogService {
    * The name of each category the rows count as, once each, in the order of
    * the rows (plan 0298).
    *
-   * One read of the category tree, and none for a basket whose rows have no
-   * category. Every reader is answered, guests included.
+   * One read of the category tree at most ({@link categoryNamesFor}), and none
+   * for a basket whose rows have no category. Every reader is answered, guests
+   * included.
    *
    * **It never throws.** A category without its name costs a row its caption,
    * so a catalog that does not answer gives an empty list, and an id the
@@ -387,18 +402,10 @@ export class BasketCatalogService {
     if (ids.length === 0) {
       return [];
     }
-    // The tree is one for everybody. The id only says who asks, and a guest
-    // has no account to say.
-    const req: CategoryTreeRequest = {
-      userId: basket.me.userId ?? basket.me.id,
-    };
     try {
-      const tree = await this.nats.send<CategoryTreeView>(
-        CATEGORY_PATTERNS.tree,
-        req
-      );
-      const known = new Map(
-        tree.categories.map((category) => [category.id, category.name])
+      // The id only says who asks, and a guest has no account to say.
+      const known = await this.categoryNamesFor(
+        basket.me.userId ?? basket.me.id
       );
       return ids.flatMap((id) => {
         const text = known.get(id);
@@ -411,6 +418,33 @@ export class BasketCatalogService {
       );
       return [];
     }
+  }
+
+  /**
+   * The names of the category tree, kept for {@link CATEGORY_NAMES_TTL_MS}.
+   *
+   * One copy serves every reader: the tree is the same for everybody and holds
+   * every language. A read that fails throws and is not kept. The check of a
+   * written category (`LineCategoryCheck`) reads the tree itself, because a
+   * write is judged against the tree as it is.
+   */
+  private async categoryNamesFor(userId: string): Promise<CategoryNames> {
+    if (this.categoryNames && Date.now() < this.categoryNames.until) {
+      return this.categoryNames.names;
+    }
+    const req: CategoryTreeRequest = { userId };
+    const tree = await this.nats.send<CategoryTreeView>(
+      CATEGORY_PATTERNS.tree,
+      req
+    );
+    const names: CategoryNames = new Map(
+      tree.categories.map((category) => [category.id, category.name])
+    );
+    this.categoryNames = {
+      names,
+      until: Date.now() + CATEGORY_NAMES_TTL_MS,
+    };
+    return names;
   }
 
   /**

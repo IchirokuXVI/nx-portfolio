@@ -40,11 +40,6 @@ export interface KeyedLine {
   unit: LineUnit;
   /** The category the line stores, or null (plan 0297). */
   categoryId: string | null;
-  /**
-   * The line is deleted. Only a finished trip draws one, and it then gives no
-   * other line a category (plan 0298).
-   */
-  deleted?: boolean;
 }
 
 /** What the category of a line is decided from (plan 0298). */
@@ -53,7 +48,6 @@ export interface CategorizedLine {
   categoryId: string | null;
   /** The product the line counts as, or null. */
   productId: string | null;
-  deleted?: boolean;
 }
 
 /** The category a line counts as, or null. */
@@ -67,7 +61,8 @@ export type CategoryOf = (line: CategorizedLine) => string | null;
  * name store, over every unit, and as none when they store none or several:
  * beside two categories nothing says which one it is, and a wrong guess buys
  * the wrong thing. A line with a product has no category here, whatever it
- * stores, and gives none.
+ * stores, and gives none. A finished trip draws a line deleted after it, and
+ * that line gives its category as before, so the rows of the trip stay.
  *
  * The answer is a function, so a line that is not covered is asked by the same
  * rule and still changes nobody else's category.
@@ -77,7 +72,7 @@ export function effectiveCategories(
 ): CategoryOf {
   const stored = new Map<string, Set<string>>();
   for (const line of covered) {
-    if (line.productId || line.deleted || !line.categoryId) {
+    if (line.productId || !line.categoryId) {
       continue;
     }
     const name = normalizeContent(line.content);
