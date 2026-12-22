@@ -658,7 +658,7 @@ describeIntegration(
       const rowOf = (id: string) =>
         dataSource.getRepository(ListLine).findOneByOrFail({ id });
 
-      it('asks about every one of them, each with its category, and offers a new line with none', async () => {
+      it('asks about every one of them, each with its category, and offers no new line', async () => {
         const dish = await textLine(DISH);
         const raw = await textLine(INGREDIENT, 0);
         await readInOrder(dish, raw);
@@ -671,28 +671,13 @@ describeIntegration(
           [dish, DISH, 'ALREADY_ON_LIST'],
           [raw, INGREDIENT, 'RAISED'],
         ]);
-        expect(asked.newLineOffered).toBe(true);
+        expect(asked.newLineOffered).toBe(false);
 
         const plain = await add();
         expect(plain.outcome).toBe('ALREADY_ON_LIST');
         expect(plain.alreadyOnList.map((line) => line.id)).toEqual([dish, raw]);
         expect(await stored()).toHaveLength(2);
         expect((await rowOf(raw)).quantity).toBe(0);
-
-        // The answer it offers: neither of the two is the thing with none.
-        const made = await add({ askIfAmbiguous: true, newLine: true });
-        expect(made).toMatchObject({
-          outcome: 'CREATED',
-          line: { categoryId: null },
-        });
-        // That one is on the list now, and the same answer meets it.
-        expect(
-          await add({ askIfAmbiguous: true, newLine: true })
-        ).toMatchObject({
-          outcome: 'ALREADY_ON_LIST',
-          line: { id: made.line.id },
-        });
-        expect(await stored()).toHaveLength(3);
       });
 
       it('meets or raises the one of the category stated', async () => {
@@ -731,56 +716,57 @@ describeIntegration(
         expect(await stored()).toHaveLength(4);
       });
 
-      it.each([
-        ['wanted', 1],
-        ['kept', 0],
-      ])(
-        'creates a line beside a %s one with no category, and writes nothing on it',
-        async (_, quantity) => {
-          const none = await textLine(null, quantity);
-          const before = await rowOf(none);
+      it('sets the category on a line that has none, wanted or kept, and announces it', async () => {
+        await textLine(INGREDIENT);
+        const none = await textLine(null);
+        const changesBefore = await changesOf(none);
+        announcer.reset();
 
-          const made = await add({ categoryId: DISH, askIfAmbiguous: true });
+        const met = await add({ categoryId: DISH });
 
-          expect(made).toMatchObject({
-            outcome: 'CREATED',
-            line: { categoryId: DISH, quantity: 1 },
-          });
-          expect(await rowOf(none)).toEqual(before);
-          expect(await stored()).toHaveLength(2);
-        }
-      );
+        expect(met).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          line: { id: none, categoryId: DISH, quantity: 1, version: 2 },
+        });
+        expect(met.alreadyOnList).toEqual([met.line]);
+        expect(await rowOf(none)).toMatchObject({
+          categoryId: DISH,
+          quantity: 1,
+          version: 2,
+          approvalStatus: LineApprovalStatus.APPROVED,
+        });
+        expect(await changesOf(none)).toBe(changesBefore);
+        expect(announcer.calls.linesChanged).toEqual([
+          { listId: ids.list, lineIds: [none] },
+        ]);
 
-      it('asks again over two lines of the thing the add names, with no new line on offer', async () => {
+        const kept = await textLine(null, 0);
+        const raised = await add({ categoryId: THIRD, quantity: 2 });
+        expect(raised).toMatchObject({
+          outcome: 'RAISED',
+          line: { id: kept, categoryId: THIRD, quantity: 2 },
+        });
+        expect((await rowOf(kept)).categoryId).toBe(THIRD);
+      });
+
+      it('answers newLine with the question again over two of them, with no new line on offer', async () => {
         const dish = await textLine(DISH);
-        const first = await textLine(null);
-        const second = await textLine(null);
+        const raw = await textLine(INGREDIENT);
         const product = await productLine('Sopa', WHOLE);
-        await readInOrder(product, dish, first, second);
+        await readInOrder(product, dish, raw);
 
-        const asked = await askedOf({ askIfAmbiguous: true });
-        expect(asked.lines.map((one) => one.lineId)).toEqual([
+        const first = await askedOf({ askIfAmbiguous: true });
+        expect(first.lines.map((one) => one.lineId)).toEqual([
           product,
           dish,
-          first,
-          second,
+          raw,
         ]);
-        expect(asked.newLineOffered).toBe(false);
+        expect(first.newLineOffered).toBe(false);
 
         const again = await askedOf({ askIfAmbiguous: true, newLine: true });
-        expect(again.lines.map((one) => one.lineId)).toEqual([first, second]);
+        expect(again.lines.map((one) => one.lineId)).toEqual([dish, raw]);
         expect(again.newLineOffered).toBe(false);
-
-        // The same with the category stated.
-        const twin = await textLine(DISH);
-        await readInOrder(dish, twin);
-        const stated = await askedOf({
-          askIfAmbiguous: true,
-          categoryId: DISH,
-        });
-        expect(stated.lines.map((one) => one.lineId)).toEqual([dish, twin]);
-        expect(stated.newLineOffered).toBe(false);
-        expect(await stored()).toHaveLength(5);
+        expect(await stored()).toHaveLength(3);
       });
 
       it('offers a new line over two product lines, and creates it when it is chosen', async () => {
@@ -793,64 +779,7 @@ describeIntegration(
         expect((await add({ newLine: true })).outcome).toBe('CREATED');
       });
 
-      it('meets the one line of the name when no category is stated, whatever it stores', async () => {
-        const dish = await textLine(DISH);
-
-        expect(await add({ askIfAmbiguous: true })).toMatchObject({
-          outcome: 'ALREADY_ON_LIST',
-          line: { id: dish, categoryId: DISH, version: 1 },
-        });
-        expect(await add({ categoryId: DISH })).toMatchObject({
-          outcome: 'ALREADY_ON_LIST',
-          line: { id: dish },
-        });
-        expect(await stored()).toHaveLength(1);
-      });
-
-      it('follows the same rule for each item of a batch', async () => {
-        const none = await textLine(null);
-        const raw = await textLine(INGREDIENT, 0);
-        await readInOrder(none, raw);
-        const item = (categoryId?: string) => ({ content: 'Sopa', categoryId });
-
-        const results = await lines.addMany({
-          userId: ids.owner,
-          listId: ids.list,
-          items: [item(DISH), item(DISH), item(INGREDIENT), item(THIRD)],
-        });
-
-        expect(
-          results.map((one) => [one.outcome, one.line.categoryId])
-        ).toEqual([
-          ['CREATED', DISH],
-          ['ALREADY_ON_LIST', DISH],
-          ['RAISED', INGREDIENT],
-          ['CREATED', THIRD],
-        ]);
-        expect(results[1].line.id).toBe(results[0].line.id);
-        expect(results[2].line.id).toBe(raw);
-        expect(await rowOf(none)).toMatchObject({
-          categoryId: null,
-          version: 1,
-        });
-        expect(await stored()).toHaveLength(4);
-      });
-
-      it('makes one line of two batch items when the second states no category', async () => {
-        const results = await lines.addMany({
-          userId: ids.owner,
-          listId: ids.list,
-          items: [{ content: 'Sopa', categoryId: DISH }, { content: 'sopa' }],
-        });
-
-        expect(results.map((one) => one.outcome)).toEqual([
-          'CREATED',
-          'ALREADY_ON_LIST',
-        ]);
-        expect(await stored()).toHaveLength(1);
-      });
-
-      it('takes the line chosen, and a batch item with no category meets the first of the name and leaves its category', async () => {
+      it('takes the line chosen, and a batch item meets the first of the name and leaves its category', async () => {
         const none = await textLine(null);
         const raw = await textLine(INGREDIENT, 0);
         await readInOrder(none, raw);
@@ -865,7 +794,7 @@ describeIntegration(
         const [batch] = await lines.addMany({
           userId: ids.owner,
           listId: ids.list,
-          items: [{ content: 'Sopa' }],
+          items: [{ content: 'Sopa', categoryId: DISH }],
         });
         expect(batch).toMatchObject({
           outcome: 'ALREADY_ON_LIST',

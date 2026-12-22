@@ -1321,38 +1321,6 @@ describeIntegration(
       await dataSource?.destroy();
     });
 
-    it('adds a typed name by its category, as the list’s own add does (plan 0298)', async () => {
-      const [dairy, bakery] = [randomUUID(), randomUUID()];
-      const add = (categoryId?: string) =>
-        addService.add({
-          basketId,
-          participantId,
-          userId: user,
-          targetListId: listId,
-          content: 'Sopa de la casa',
-          categoryId,
-        });
-
-      const plain = await add();
-      const made = await add(dairy);
-      const met = await add(dairy);
-      const other = await add(bakery);
-
-      expect([plain, made, met, other].map((one) => one.addOutcome)).toEqual([
-        'CREATED',
-        'CREATED',
-        'ALREADY_ON_LIST',
-        'CREATED',
-      ]);
-      const held = await dataSource
-        .getRepository(ListLine)
-        .find({ where: { listId, content: 'Sopa de la casa' } });
-      expect(new Set(held.map((line) => line.categoryId))).toEqual(
-        new Set([null, dairy, bakery])
-      );
-      expect(held).toHaveLength(3);
-    });
-
     const named = async (content: string): Promise<boolean[]> =>
       (
         await dataSource

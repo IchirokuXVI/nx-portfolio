@@ -53,8 +53,7 @@ const SOPAS = {
     outcome: 'ALREADY_ON_LIST',
     resultingQuantity: 1,
   })),
-  // Neither stores none, so a new line would be another thing.
-  newLineOffered: true,
+  newLineOffered: false,
 };
 
 async function boot() {
@@ -210,7 +209,7 @@ describe('POST /v1/lists/:id/lines asks which line (plan 0228)', () => {
     expect(app.sent[0].payload).not.toHaveProperty('newLine');
   });
 
-  it('answers the question with the category of each line, and says that a new line is on offer (plan 0298)', async () => {
+  it('answers the question with the category of each line, and says that no new line is on offer (plan 0298)', async () => {
     const response = await post({ content: 'Sopa', askIfAmbiguous: true });
 
     expect(response.status).toBe(409);

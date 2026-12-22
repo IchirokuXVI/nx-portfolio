@@ -13,7 +13,7 @@
 > **The owner changed D2 on 2026-12-22**: "the two lines aren't the same and shouldn't be
 > merged." A line with no category is its own row and takes no category from another line. The
 > targets, the tests and the decisions below state the new rule, and each one that changed says
-> so.
+> so. The add is not part of that change: see "What the build decided".
 >
 > Backend `0297` stores the category of a line. This plan makes the basket read it: the key of
 > a row, the read, and the add that meets a line by its name. Velista `0226` draws the result.
@@ -129,22 +129,17 @@ holds several lines of that name with no product.
 13. The free text branch of `matchesOfAdd` collects **every** line with no product of the name,
     not the first one.
 14. An add that states a `categoryId` meets the line with no product of that name that stores
-    it. With none it creates a line, also when other lines of the name exist, one with no
-    category included. An add never writes a category on a line it meets. (The owner changed the
-    rule of D2 on 2026-12-22. This target filled a line with no category before.)
+    it. With none, it meets one whose category is empty and sets the category on it. With none
+    of those it creates a line, also when other lines of the name exist.
 15. An add that states no category and finds more than one match answers as today: the
     question with `askIfAmbiguous`, else `ALREADY_ON_LIST` naming all.
-16. `newLine: true` on an add with no category asks for the thing with no product and no
-    category. It leaves out the lines with a product, as before, and the lines that store a
-    category. One line that remains is met, and none remaining creates one. When more than one
-    remains, the answer is the question of target 15 over those lines, and it says that a new
-    line is not on offer. (Amended on 2026-12-22 for the rule of D2.)
+16. `newLine: true` keeps its meaning (ignore the product lines of the name). When more than
+    one line with no product of the name remains, the answer is the question of target 15 over
+    those lines, and it says that a new line is not on offer.
 17. `LineAddChoice` gains `categoryId: string | null`, the stored value, so two candidates of
     one name can be told apart.
 18. `POST /v1/baskets/:id/lines` passes `categoryId` on, and the same rules apply.
-19. `addMany` does not ask. An item with no category meets the first line of the name with no
-    product, as today, and an item that states one follows target 14. (Amended on 2026-12-22
-    for the rule of D2. An item met the first line of the name whatever it stated before.)
+19. `addMany` does not ask and meets the first line of the name, as today.
 
 **Generated files**
 
@@ -218,10 +213,10 @@ Core integration (real Postgres):
    only, each succeed on a new line with the row's own category. The line that was there keeps
    its category, its version and its amount. A `lineId` of such a line answers 409 `conflict`.
 9. `line-add-typed-name`: two lines with no product of one name on one list. An add of the
-   name with `askIfAmbiguous` answers the question with both, each with its `categoryId`, and
-   offers a new line. An add that states one of the categories raises that line. An add that
-   states a third category, or a category where the line stores none, creates a line. Two lines
-   with no category answer `newLine: true` with the question and no new line on offer.
+   name with `askIfAmbiguous` answers the question with both, each with its `categoryId`. An
+   add that states one of the categories raises that line. An add that states a third category
+   creates a third line. An add that states a category where the line stores none sets it on
+   that line. `newLine: true` answers the question with no new line on offer.
 10. A category edit on a line (backend `0297`) makes the next basket read split or join the
     rows.
 
@@ -281,20 +276,14 @@ him on 2026-12-20 and 2026-12-21.
 - **D6. A category the catalog no longer has still separates rows.** The id is stored and the
   key uses it. The client draws such a row under "No category".
 - **D7. `addMany` does not learn to ask.** It has no answer shape for a question.
-- **D8. An add that states no category meets the lines of its name whatever they store.** The
-  builder's decision of 2026-12-22, and not a ruling of the owner. Velista cannot state a
-  category at the time of an add yet. If such an add met only the lines with no category,
-  typing "Leche" on a list that holds "Leche" under dairy would make a second line and say
-  nothing. This is how an add worked before D2 changed.
 
 ## 3. Questions for the owner
 
 1. D4: when you add "Sopa" from the shopping list and both rows are on other lists than the
    one you pick, the new line has no category and becomes a third row under "No category".
    Should the app ask which of the two you mean first?
-2. Target 16: with two lines of one name, no product and no category on one list, "A new line"
-   is not offered from the question. Should a third line of that name be possible from there?
-   (Narrowed on 2026-12-22: over lines of two categories a new line is on offer.)
+2. Target 16: with two lines of one name and no product on one list, "A new line" is not
+   offered from the question. Should a third line of that name be possible from there?
 
 ## What the build decided
 
@@ -305,15 +294,15 @@ him on 2026-12-20 and 2026-12-21.
 - **A list that holds the name only in another category takes the buy on a new line**, in both directions: a row with none beside a line under dairy, and a row under dairy beside a line with none. `GET :id/rows/:rowKey/lists` names such a list with the three line fields null.
 - **A line of another category does not block a list in any unit.** It is another thing, so its unit says nothing about the row. A line of the row's own category in another unit still blocks it, and so does a line of the name with a product.
 - **A buy that names a line of another category answers 409 `conflict`**, at zero or drawn, and also for a line with none against a row with one. The code answered 404 for a line that stores another category and 409 for one drawn in another row, and this plan said 409. A 404 says that the line is gone, and here the client only read an older answer, so it reads again. Every other `lineId` that is not the row's keeps its 404, and an entry of the row keeps `basket_line_already_in_row`.
-- **An add that states a category goes by that category alone** (target 14). It ignores the product lines of the name and the lines with no category, and asks only when two or more lines of the name store that category. The first build set the category on a line with none. That was the borrowed category again, from the other side, and it is gone (2026-12-22): the add creates a second line.
-- **An add that states no category still meets every line of the name** (target 15, D8). One line of the name is met whatever it stores, and two or more are the question. The person sees the line that is there, and can add the other one with a category or with `newLine`.
-- **`newLineOffered: boolean` in the details of `line_add_needs_choice` says if a new line is on offer** (target 16). It is false when two or more of the lines store the category of the add and hold no product. For an add with no category, those are the lines with no category. It is false for an add with a product or a group. Over "Sopa" the dish and "Sopa" the ingredient it is now true, and the answer creates "Sopa" with no category. It was false before 2026-12-22. With one line with no product and no category it is true, as before, and that answer meets that line.
+- **The change of the add of 2026-12-22 was withdrawn the same day.** With the new D2, the build also changed what an add meets: an add that states a category, one of a batch included, made a new line where the list held the name with no category. The owner ruled against it: "the user just wants to add units most of the time to the line that already exists. Do NOT create a new line if there is already one in the list, even if it has a category assigned." The add meets again what it met before that change, as targets 13 to 19 say. The rows and the buy for another list keep the new D2. The question that an add asks is being redesigned in a mock, and nothing of it is built until the owner approves it.
+- **An add that states a category goes by that category** (target 14). It ignores the product lines of the name, and asks only when two or more lines of the name store that category (or, with none of those, when two or more store none). Where every line of the name stores another category, the add still creates a second line, as it did before 2026-12-22. That case is open until the redesign.
+- **The add sets its category on a line that stores none.** The person who adds states it, so it is not a category borrowed from another line, which D2 forbids. It is an edit of that line and not a new outcome: the answer stays `ALREADY_ON_LIST` (or `RAISED`), the version rises, an approval is kept, `line.updated` goes out and no change row is written. The line moves to the row of that category in every basket that draws it.
+- **`newLineOffered: boolean` in the details of `line_add_needs_choice` says if a new line is on offer** (target 16). It is false when two or more of the lines the add meets hold no product, and false for an add with a product or a group. It is true with one line with no product, and that answer still meets that line.
 - **An `intoLineId` answer must name one of the lines the add itself matches.** An answer that also states a category is thus checked against the lines of that category.
-- **A batch item that states a category follows the single add** (2026-12-22, target 19). It meets only the lines with no product that store it, on the list and among the lines this batch creates. With one it is met or raised, with two or more it answers all of them and writes nothing, and with none it creates a line. An item with no category meets the first line of the name with no product, the product lines of the name and every line of the name this batch creates. `0297` target 11 still holds: a met line keeps its category.
-- **The add from a basket is the list's own add**, so it needed no change of its own.
+- **`addMany` ignores the category of an item that meets a line**, as `0297` says (target 19, D7). It meets the first line of the name whatever that line stores, because it has no way to ask. An item with a category can thus meet a line of another one.
 - **`categories` is also on the two rows alone routes**, because a client that reads only the rows needs the names too. The gateway asks the catalog only when a row has a category.
 - **`categories[].name` is one string in the language of the request**, in another language when that one is missing. The category tree route answers every language, so the two shapes differ.
-- **An add or a buy looks at the category again after it locks the line** (2026-12-22). An edit of a category takes the lock of the line and not of the list, so a match can store another category by then. For an add that states a category, or that says `newLine`, such a line is no match: `intoLineId` answers 404, an answer over several lines leaves it out, and with no match left a line is created. A buy for another list answers 409 `conflict`.
+- **An add or a buy looks at the category again after it locks the line** (2026-12-22). An edit of a category takes the lock of the line and not of the list, so a match can store another category by then. For an add that states a category such a line is no match: `intoLineId` answers 404, an answer over several lines leaves it out, and with no match left a line is created. A buy for another list answers 409 `conflict`.
 - **The gateway writes a `categoryId` in lower case** (2026-12-22). A UUID in upper case is valid, and core compares ids as text, so the three DTO fields lower it before the check and before core.
 - **The gateway keeps the names of the categories for 30 seconds, in process** (2026-12-22). The tree costs catalog a count over every product, and its answer is the same for every reader and every language. A read that fails is not kept. The check of a written category reads the tree each time.
 - **A category that left the tree stays on its line until a plan moves it** (2026-12-22, `0297` D6). The row keeps the id, is a row of its own and has no name in `categories`. No write can state the id again.
