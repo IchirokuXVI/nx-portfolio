@@ -20,8 +20,8 @@ root that a plan takes away. It does not cover an operator who does it by hand i
 
 ## Target state
 
-1. **Before a root is deleted or put inside another category, the app reads how many lines have
-   it**, from `GET /v1/admin/catalog/categories/{id}/usage`. The answer is a count and nothing
+1. **Before any category is deleted, and before a root is put inside another category, the app
+   reads how many lines have it**, from `GET /v1/admin/catalog/categories/{id}/usage`. The answer is a count and nothing
    about a line.
 2. **A delete says it inside the question that a delete already asks**, on the Categories tab
    and on the category's own page. The question keeps its heading, its body and its buttons.
@@ -31,10 +31,19 @@ root that a plan takes away. It does not cover an operator who does it by hand i
 4. **With no such line, both go as they do today.** A delete asks its usual question and a move
    asks none.
 5. **When the count cannot be read, the same place says so**, and the operator may still go on.
-6. **Nothing refuses.** The routes that delete and move a category are unchanged. A root that
-   holds categories is still refused by catalog, after the warning.
-7. **A category inside another asks nothing**, because no line stores one. Nor does a change of
-   a root that leaves it a root.
+6. **No refusal is added.** The routes that delete and move a category are unchanged, and the
+   lines of shopping lists never stop either one. Catalog keeps the refusals it had, and the
+   operator meets them after the warning. A delete is refused with 409 `category_in_use` in
+   three cases: the category holds other categories, it holds products, or a section of a shop
+   covers it. A section of a chain, the older kind, does not refuse. A category that is already
+   gone answers 404 `category_not_found`.
+7. **A category inside another says it on a delete, and nothing on a move** (changed on
+   2026-12-22 after a review; the first build counted a root only). A line takes the id of a
+   root only, but a root that is moved inside another keeps its id, and so do its lines. They
+   read "Unknown category" from the move on, and a move back to the top level repairs them.
+   The delete is what makes it final, so it says the number again, with the same words in the
+   same question. A move of a category that is inside another counts nothing, because its lines
+   have no name to lose. Nor does a change of a root that leaves it a root.
 
 The words, in `catalog.categories.lines`:
 
@@ -59,8 +68,10 @@ The words, in `catalog.categories.lines`:
 ## Verification
 
 - `categories.spec.ts`: the delete from the tree and from the page, and the move, each with
-  lines, with none and with a count that failed. A no sends nothing. A child and a change that
-  is not a move count nothing. Leaving the page while the question is up sends nothing.
+  lines, with none and with a count that failed. A no sends nothing. A root that was moved
+  inside another says its lines on a delete, and a category inside another with no line asks
+  what it always asked. A move of a category inside another, and a change that is not a move,
+  count nothing. Leaving the page while the question is up sends nothing.
 - `category-usage-api.spec.ts`: the address, the answer and the error.
 - No browser walk was done.
 

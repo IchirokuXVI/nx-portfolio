@@ -2997,8 +2997,9 @@ export class LineService {
    * {@link findMergeTarget}'s rules about which line wins, asked of
    * {@link lineIdentities} rather than of the name: an add meets a line only
    * when the two name the same thing **and** mean the same products by it. A
-   * rename still asks the name alone, because it asks a person before it merges
-   * (plan 0112), and an add asks nobody.
+   * rename compares no products, because it asks a person before it merges (plan
+   * 0112), and an add asks nobody. What a rename does compare beside the name is
+   * the category of two lines with no product ({@link renameMeets}).
    *
    * ## The first line in each unit as well (plan 0246 M5)
    *
@@ -3313,7 +3314,9 @@ export class LineService {
    * ## A rename onto a name the list holds merges (plan 0112)
    *
    * Plan 0091 made an add land on the line already holding its name, and a
-   * rename is the other way a second line of one name could appear. So a rename
+   * rename is the other way a second line of one name could appear. A rename
+   * collides with a line that {@link renameMeets} accepts: between two lines with
+   * no product, one of the same category (backend plan 0297, D7). A rename
    * that collides is refused with `line_merge_required` until the caller
    * confirms, and then the two lines become one. {@link applyRename} is that
    * path, and the answer then names the line that went away.
@@ -3367,10 +3370,12 @@ export class LineService {
    * The line is checked against the list it was addressed under, so an id from
    * another list is a 404 rather than an edit of somebody else's row.
    *
-   * A rename onto a name the list already holds is refused with
-   * `line_merge_required` and never merged here (plan 0112): the operator route
-   * carries no confirmation, and writing the duplicate instead would break the
-   * rule a household's own rename now keeps.
+   * A rename that meets a line of the new name, by {@link renameMeets}, is
+   * refused with `line_merge_required` and never merged here (plan 0112): the
+   * operator route carries no confirmation, and writing the duplicate instead
+   * would break the rule a household's own rename keeps. Beside a line of that
+   * name which stores another category, with no product on either side, the
+   * rename is written and the list has two lines of one name (plan 0297, D7).
    */
   async updateAsOperator(
     listId: string,
@@ -4079,10 +4084,10 @@ export class LineService {
    * Merge two lines of one list by their ids (backend plan 0293, targets 5 to
    * 8).
    *
-   * A person chose the two lines, so the names are never compared: the same
-   * person can already merge any two by a rename (target 8). Two lines that
-   * share a name cannot be merged by a rename, because a rename to the name a
-   * line already has changes nothing, and this is the way they meet.
+   * A person chose the two lines, so neither the names nor the categories are
+   * compared (target 8, and plan 0297, D7). Two lines that share a name cannot be
+   * merged by a rename, because a rename to the name a line already has changes
+   * nothing, and this is the way they meet.
    *
    * ## Under the list lock, with both rows locked
    *
