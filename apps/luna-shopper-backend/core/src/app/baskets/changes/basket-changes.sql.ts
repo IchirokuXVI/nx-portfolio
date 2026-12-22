@@ -126,6 +126,23 @@ const SHOWN_TO_VIEWER = `
      END)`;
 
 /**
+ * "This change says something about a line the basket covers", asked of a
+ * category edit alone (plan 0297). `coveredParam` is the ids of the covered
+ * lines, which the caller read with the rule of the basket read.
+ *
+ * A category edit takes no line off a basket. On a line that is no row (at
+ * zero, or rejected) it thus moved nothing a shopper sees, and the covered row
+ * of the same name must not carry it. A delete, a rejection and a fall to zero
+ * are different: they **are** how a line left, so the row that stays is marked.
+ *
+ * It is a condition of the statements and not of the fold, so the marks, the
+ * newest unseen change and the count leave out the same changes.
+ */
+function categoryEditIsCovered(coveredParam: string): string {
+  return `(ch.kind <> 'CATEGORY_CHANGED' OR ch."lineId" = ANY(${coveredParam}::uuid[]))`;
+}
+
+/**
  * "This change is still marked for this viewer": unseen, or acknowledged less
  * than the mark window ago. `windowParam` is the mark window in milliseconds.
  *
@@ -165,7 +182,7 @@ const CHANGE_COLUMNS = `
  * The changes that are still **marked** for this viewer, newest first.
  *
  * `$1` is the participant, `$2` the covered lists, `$3` the retention, `$4` the
- * mark window and `$5` the cap.
+ * mark window, `$5` the cap and `$6` the covered lines.
  *
  * A change is marked while it is either **unseen** or **lingering**:
  *
@@ -192,6 +209,7 @@ export const MARKED_CHANGES_SQL = `
   WHERE ch."listId" = ANY($2::uuid[])
     AND ${WITHIN_RETENTION}
     AND ${SHOWN_TO_VIEWER}
+    AND ${categoryEditIsCovered('$6')}
     AND ${stillMarked('$4')}
   ORDER BY ch."createdAt" DESC, ch.id DESC
   LIMIT $5
@@ -264,10 +282,11 @@ export const REMOVING_CHANGES_SQL = `
 /**
  * How many changes this viewer has not seen, behind a cap.
  *
- * `$1` is the participant, `$2` the covered lists, `$3` the retention and `$4`
- * the cap plus one. The `LIMIT` inside the subquery is the whole point: somebody
- * back from three weeks away costs a bounded read rather than a count over
- * everything, and the answer then means "this many or more".
+ * `$1` is the participant, `$2` the covered lists, `$3` the retention, `$4` the
+ * cap plus one and `$5` the covered lines. The `LIMIT` inside the subquery is
+ * the whole point: somebody back from three weeks away costs a bounded read
+ * rather than a count over everything, and the answer then means "this many or
+ * more".
  */
 export const UNSEEN_CHANGE_COUNT_SQL = `
   WITH ${VIEWER_CTES}
@@ -279,6 +298,7 @@ export const UNSEEN_CHANGE_COUNT_SQL = `
     WHERE ch."listId" = ANY($2::uuid[])
       AND ${WITHIN_RETENTION}
       AND ${SHOWN_TO_VIEWER}
+      AND ${categoryEditIsCovered('$5')}
       AND ch."createdAt" > v."through"
     LIMIT $4
   ) "capped"
