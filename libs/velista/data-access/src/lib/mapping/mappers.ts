@@ -454,6 +454,9 @@ export function toLine(raw: unknown): Line | null {
     // distinction: the page draws no filled star and "Any".
     favoriteItemId: nullableStr(raw['favoriteItemId']),
     preferredSupermarketId: nullableStr(raw['preferredSupermarketId']),
+    // Null too on a server that predates backend `0297`, which is a line nobody put
+    // in a category. The id is kept as it came: the tree says whether it has a name.
+    categoryId: nullableStr(raw['categoryId']),
     // A count only from a whole number of zero or more (backend `0214`). Null and
     // absent are both unknown, which is what an event, a write answer and a server
     // that predates the field send. Reading unknown as zero would erase a count the

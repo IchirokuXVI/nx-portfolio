@@ -8,6 +8,7 @@ import { MembershipMemory } from '../memberships/membership-memory';
 import { ZoneMemory } from '../zones/zone-memory';
 import { LineMemory } from './line-memory';
 import {
+  describeLineCategoryContract,
   describeLineOrderContract,
   describeLineSameNameContract,
 } from './line-service.shared-spec';
@@ -33,3 +34,22 @@ async function harness() {
 
 describeLineOrderContract('LineMemory', harness);
 describeLineSameNameContract('LineMemory', harness);
+describeLineCategoryContract('LineMemory', harness);
+
+describe('LineMemory: the category as the server keeps it (backend 0297)', () => {
+  it("gives a merged line the survivor's category, else the other line's", async () => {
+    const { service, listId } = await harness();
+    const older = await service.addLine(listId, 'Contract saffron', 1);
+    const newer = await service.addLine(listId, 'Contract cumin', 1);
+    await service.updateLine(older.id, { categoryId: 'cat-old' });
+
+    // The newer line is drawn above and survives, with no category of its own.
+    const taken = await service.mergeLines(older.id, newer.id);
+    expect(taken.line).toMatchObject({ id: newer.id, categoryId: 'cat-old' });
+
+    const third = await service.addLine(listId, 'Contract thyme', 1);
+    await service.updateLine(third.id, { categoryId: 'cat-new' });
+    const kept = await service.mergeLines(newer.id, third.id);
+    expect(kept.line).toMatchObject({ id: third.id, categoryId: 'cat-new' });
+  });
+});

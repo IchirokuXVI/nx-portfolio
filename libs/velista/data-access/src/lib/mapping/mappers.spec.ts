@@ -317,6 +317,7 @@ describe('toLine', () => {
     groupItemIds: ['item-milk'],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 3,
     approvalStatus: 'APPROVED',
     // The two derived indicators, which replaced the trip status (backend plan 0047,
@@ -424,6 +425,16 @@ describe('toLine', () => {
     expect(toLine({ ...valid, named: 0 })?.named).toBe(true);
   });
 
+  it('reads the category of a line, and keeps a line whose category it cannot read (velista 0225)', () => {
+    expect(toLine({ ...valid, categoryId: 'cat-1' })?.categoryId).toBe('cat-1');
+    expect(toLine({ ...valid, categoryId: null })?.categoryId).toBeNull();
+    for (const unreadable of [7, undefined, {}]) {
+      const line = toLine({ ...valid, categoryId: unreadable });
+      expect(line?.id).toBe('ln1');
+      expect(line?.categoryId).toBeNull();
+    }
+  });
+
   it('drops a line with no list id, since it cannot be placed', () => {
     expect(toLine({ ...valid, listId: undefined })).toBeNull();
   });
@@ -477,6 +488,7 @@ describe('toLine', () => {
       groupItemIds: undefined,
       favoriteItemId: null,
       preferredSupermarketId: null,
+      categoryId: null,
     });
 
     expect(bare?.productGroupId).toBeNull();

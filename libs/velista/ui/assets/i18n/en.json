@@ -1213,6 +1213,8 @@
       },
       "supermarket": "Supermarket",
       "supermarketAny": "Any",
+      "category": "Category",
+      "categoryNone": "No category",
       "history": "Buy history",
       "historyTimes_one": "{{count}} time",
       "historyTimes_other": "{{count}} times",
@@ -1259,6 +1261,12 @@
       "noContext": "The supermarkets near you could not be loaded.",
       "firstProducts": "Counted over the first {{count}} products.",
       "failed": "That did not save. Try again."
+    },
+    "category": {
+      "title": "What category is {{line}} in?",
+      "loading": "Loading the categories",
+      "unavailable": "The categories could not be loaded.",
+      "retry": "Try again"
     },
     "history": {
       "title": "Buy history",

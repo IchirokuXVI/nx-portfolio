@@ -40,6 +40,7 @@ function line(): Line {
     productGroupId: null,
     groupItemIds: [],
     favoriteItemId: null,
+    categoryId: null,
     named: true,
     preferredSupermarketId: null,
     position: 1,

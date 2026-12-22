@@ -7,7 +7,7 @@ export const SAME_NAME_OFFER_MAX = 3;
 /** The fields of a line the two answers below read. */
 export type SameNameLine = Pick<
   Line,
-  'id' | 'content' | 'unit' | 'approvalStatus' | 'joinedAt'
+  'id' | 'content' | 'unit' | 'approvalStatus' | 'joinedAt' | 'categoryId'
 >;
 
 /**
@@ -20,8 +20,10 @@ export type SameNameLine = Pick<
  * The names are compared as the app draws them, `textOf` (which is `lineName().text`),
  * folded with {@link foldName}: case, accents and spaces do not count. Left out are the
  * line itself, a rejected line, and a line that counts in another unit, which the server
- * refuses to merge (`line_unit_differs`). Two lines that only show the names of their
- * products do offer the merge (the owner's ruling of 2026-12-18, which reversed
+ * refuses to merge (`line_unit_differs`). Left out too is a line put in another category
+ * than this one (velista `0225`, D5): the categories say they are different things. A
+ * line with no category is offered against any. Two lines that only show the names of
+ * their products do offer the merge (the owner's ruling of 2026-12-18, which reversed
  * decision D4 of the plan).
  */
 export function linesWithSameName<T extends SameNameLine>(
@@ -40,6 +42,7 @@ export function linesWithSameName<T extends SameNameLine>(
         other.id !== line.id &&
         other.approvalStatus !== 'REJECTED' &&
         other.unit === line.unit &&
+        !categoriesDiffer(line, other) &&
         foldName(textOf(other)) === name
     )
     .sort(
@@ -48,6 +51,15 @@ export function linesWithSameName<T extends SameNameLine>(
         (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     )
     .slice(0, Math.max(0, max));
+}
+
+/** Whether both lines have a category and it is not the same one. */
+function categoriesDiffer(line: SameNameLine, other: SameNameLine): boolean {
+  return (
+    line.categoryId !== null &&
+    other.categoryId !== null &&
+    line.categoryId !== other.categoryId
+  );
 }
 
 /**

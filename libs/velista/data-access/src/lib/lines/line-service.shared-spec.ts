@@ -149,6 +149,64 @@ export function describeLineOrderContract(
 }
 
 /**
+ * What both line implementations must do about the category of a line (velista
+ * `0225`, backend `0297`): a write sets it, null clears it, and any other write, a
+ * product add too, leaves it as it is.
+ */
+export function describeLineCategoryContract(
+  name: string,
+  make: () => LineOrderContract | Promise<LineOrderContract>
+): void {
+  describe(`${name}: the category contract (velista 0225)`, () => {
+    let service: LineServiceI;
+    let listId: string;
+
+    beforeEach(async () => {
+      const harness = await make();
+      service = harness.service;
+      listId = harness.listId;
+    });
+
+    async function held(lineId: string): Promise<Line | undefined> {
+      return (await service.listLines(listId, { limit: 100 })).items.find(
+        (line) => line.id === lineId
+      );
+    }
+
+    it('makes a line with no category', async () => {
+      const line = await service.addLine(listId, 'Contract saffron', 1);
+      expect(line.categoryId).toBeNull();
+    });
+
+    it('sets it and clears it', async () => {
+      const { id } = await service.addLine(listId, 'Contract saffron', 1);
+
+      const set = await service.updateLine(id, { categoryId: 'cat-1' });
+      expect(set.line.categoryId).toBe('cat-1');
+      expect((await held(id))?.categoryId).toBe('cat-1');
+
+      const cleared = await service.updateLine(id, { categoryId: null });
+      expect(cleared.line.categoryId).toBeNull();
+      expect((await held(id))?.categoryId).toBeNull();
+    });
+
+    it('keeps it through a write that does not state it, and through a product add', async () => {
+      const { id } = await service.addLine(listId, 'Contract saffron', 1);
+      await service.updateLine(id, { categoryId: 'cat-1' });
+
+      const renamed = await service.updateLine(id, {
+        content: 'Contract cumin',
+      });
+      expect(renamed.line.categoryId).toBe('cat-1');
+
+      const chosen = await service.updateLine(id, { itemIds: ['item-1'] });
+      expect(chosen.line.itemIds).toEqual(['item-1']);
+      expect(chosen.line.categoryId).toBe('cat-1');
+    });
+  });
+}
+
+/**
  * What both line implementations must do about a taken name (backend `0293`, velista
  * `0221`): a rename with `allowSameName` keeps both lines, and two lines merge by id
  * into the one above on the list, whichever of the two the call names.

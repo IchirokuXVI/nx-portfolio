@@ -703,6 +703,8 @@ describe('AppShellRoutes', () => {
             'sheet/name',
             'sheet/about-products',
             'sheet/supermarket',
+            // Which root category a line with no product is in (velista `0225`).
+            'sheet/category',
             'sheet/comments',
             'sheet/confirm/delete',
           ]
@@ -1557,7 +1559,8 @@ describe('the sheets and their exit animation', () => {
     //
     // `0216` took away the join code sheet, over the front door and home: two fewer.
     // `0222` added the sheet of an old buy, over the list page: one more.
-    expect(sheets).toHaveLength(77);
+    // `0225` added the category of a line, over the line page: one more.
+    expect(sheets).toHaveLength(78);
   });
 
   it('holds the navigation off every sheet until the panel has fallen', () => {

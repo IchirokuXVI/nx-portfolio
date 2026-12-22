@@ -1213,6 +1213,8 @@
       },
       "supermarket": "Supermercado",
       "supermarketAny": "Cualquiera",
+      "category": "Categoría",
+      "categoryNone": "Sin categoría",
       "history": "Historial de compras",
       "historyTimes_one": "{{count}} vez",
       "historyTimes_other": "{{count}} veces",
@@ -1259,6 +1261,12 @@
       "noContext": "No se han podido cargar los supermercados que tienes cerca.",
       "firstProducts": "Contado con los primeros {{count}} productos.",
       "failed": "No se ha guardado. Inténtalo otra vez."
+    },
+    "category": {
+      "title": "¿En qué categoría está {{line}}?",
+      "loading": "Cargando las categorías",
+      "unavailable": "No se han podido cargar las categorías.",
+      "retry": "Reintentar"
     },
     "history": {
       "title": "Historial de compras",
