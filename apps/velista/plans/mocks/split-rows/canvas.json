@@ -1,0 +1,217 @@
+{
+  "title": "Velista: split rows with a note",
+  "lede": "A free text row shows its own category on the third line with an amber warning after it, only while another row of the same name is on the shopping list. A press on either opens a popover, held on the warning itself, that lists the other rows of that name.",
+  "artboards": [
+    {
+      "file": "Today.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 826,
+      "title": "Today: both Soup lines merge under No category"
+    },
+    {
+      "file": "TodayFlat.dc.html",
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 814,
+      "title": "Today, not grouped"
+    },
+    {
+      "file": "Grouped.dc.html",
+      "x": 0,
+      "y": 1226,
+      "w": 390,
+      "h": 1140,
+      "title": "The chosen row, grouped by category"
+    },
+    {
+      "file": "Flat.dc.html",
+      "x": 470,
+      "y": 1226,
+      "w": 390,
+      "h": 823,
+      "title": "The chosen row, not grouped"
+    },
+    {
+      "file": "Warn1.dc.html",
+      "x": 0,
+      "y": 2766,
+      "w": 390,
+      "h": 151,
+      "title": "Warning W1: secondary colour, after the category"
+    },
+    {
+      "file": "Warn2.dc.html",
+      "x": 470,
+      "y": 2766,
+      "w": 390,
+      "h": 151,
+      "title": "Warning W2: amber, after the category"
+    },
+    {
+      "file": "Warn3.dc.html",
+      "x": 940,
+      "y": 2766,
+      "w": 390,
+      "h": 151,
+      "title": "Warning W3: the info circle, amber"
+    },
+    {
+      "file": "Warn4.dc.html",
+      "x": 1410,
+      "y": 2766,
+      "w": 390,
+      "h": 151,
+      "title": "Warning W4: amber, before the category"
+    },
+    {
+      "file": "CompactA.dc.html",
+      "x": 0,
+      "y": 3317,
+      "w": 390,
+      "h": 710,
+      "title": "Compact A: one caption line, the category cut"
+    },
+    {
+      "file": "CompactB.dc.html",
+      "x": 470,
+      "y": 3317,
+      "w": 390,
+      "h": 710,
+      "title": "Compact B: only the warning"
+    },
+    {
+      "file": "CompactC.dc.html",
+      "x": 940,
+      "y": 3317,
+      "w": 390,
+      "h": 734,
+      "title": "Compact C: a second caption line"
+    },
+    {
+      "file": "Open.dc.html",
+      "x": 0,
+      "y": 4451,
+      "w": 390,
+      "h": 823,
+      "title": "Popover open, default view"
+    },
+    {
+      "file": "Many.dc.html",
+      "x": 470,
+      "y": 4451,
+      "w": 390,
+      "h": 974,
+      "title": "Three Soup rows: the popover lists two"
+    },
+    {
+      "file": "OpenCompact.dc.html",
+      "x": 0,
+      "y": 5825,
+      "w": 390,
+      "h": 734,
+      "title": "Popover open, compact C"
+    },
+    {
+      "file": "OpenCompactA.dc.html",
+      "x": 470,
+      "y": 5825,
+      "w": 390,
+      "h": 710,
+      "title": "Popover open, compact A"
+    },
+    {
+      "file": "Arrived.dc.html",
+      "x": 940,
+      "y": 5825,
+      "w": 390,
+      "h": 734,
+      "title": "A press on the popover's entry: arrived"
+    },
+    {
+      "file": "Sheet.dc.html",
+      "x": 0,
+      "y": 6959,
+      "w": 390,
+      "h": 990,
+      "title": "The row sheet of one Soup"
+    },
+    {
+      "file": "Merged.dc.html",
+      "x": 470,
+      "y": 6959,
+      "w": 390,
+      "h": 808,
+      "title": "One category: merged stays merged"
+    },
+    {
+      "file": "OneBought.dc.html",
+      "x": 940,
+      "y": 6959,
+      "w": 390,
+      "h": 1140,
+      "title": "One Soup bought, the other still to buy"
+    },
+    {
+      "file": "Narrow.dc.html",
+      "x": 1410,
+      "y": 6959,
+      "w": 360,
+      "h": 735,
+      "title": "360 wide, the longest category"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "n0",
+      "x": 0,
+      "y": -250,
+      "w": 860,
+      "text": "TODAY. A line with no product has no category. Both Soup lines sink to No category and merge into one row of 3, whatever each list meant by it. Every frame on this canvas is a screenshot of the app on a local slot on 2026-12-22 with test data; the design is a stylesheet and a few cloned elements on the live page. That catalog copy holds no product photos, so every product shows the app's icon for a product with no photo."
+    },
+    {
+      "id": "n1",
+      "x": 0,
+      "y": 976,
+      "w": 860,
+      "text": "THE ROW. The row's own category on the third line, in the secondary colour, with an amber warning right after it, both drawn only while another row of the same name is on the shopping list. The category and the warning are one control with a 44 px target, as the price line of a product row is, and a press opens the popover. There is no chevron and nothing turns over. Grouped, the category repeats the heading above it; that is the cost of one rule for both orders."
+    },
+    {
+      "id": "n2",
+      "x": 0,
+      "y": 2516,
+      "w": 1330,
+      "text": "THE WARNING, an open choice, W1 to W4. W2, recommended: the triangle reads as \"careful\" at a glance and its amber, the one of the Skip clock, lifts it off the grey line with no ground behind it. W1 fades into the words beside it, W3 says \"more information\" and not \"check this\", and W4 pushes the category out of line with the name and the list above it. Contrast on the drawn pixels: amber 5.57 to 1 on the row and 5.24 to 1 on the bought tint, the category 6.4 and 6.02 to 1. Every other frame uses W2."
+    },
+    {
+      "id": "n3",
+      "x": 0,
+      "y": 3067,
+      "w": 1330,
+      "text": "COMPACT, an open choice, A to C. C, recommended now that the icon warns: the category is the thing to check, so it stays whole, and only a row with a namesake grows, by 12 px. A: one caption line; the lists and the warning stay whole and the category is cut with an ellipsis. B: only the warning after the lists; the row never says its category. In compact the caption sits inside the row's own button, so the category and the warning would be a button laid beside it, never a button inside a button."
+    },
+    {
+      "id": "n4",
+      "x": 0,
+      "y": 4201,
+      "w": 860,
+      "text": "THE POPOVER hangs from the warning. Its pointer (plan 0206) ends 3.5 px under the icon and on the icon's centre, and it opens below, as the prices popover does. Below, it covers this row's own buttons for a moment; above, it would cover the name and the list of the very row it is about, so above is only for a row with no room under it. Each entry: category, list and group, amount. A press outside closes it."
+    },
+    {
+      "id": "n5",
+      "x": 0,
+      "y": 5575,
+      "w": 1330,
+      "text": "THE POPOVER IN COMPACT follows the warning wherever A or C puts it. A press on an entry closes the popover, scrolls to that row and gives its amount the amber edge of plan 0170 for 2.5 s; Arrived shows the edge the app already has."
+    },
+    {
+      "id": "n6",
+      "x": 0,
+      "y": 6709,
+      "w": 1330,
+      "text": "Sheet: the chosen row behind the scrim, and a section under the steppers with the popover's title and entries. Merged: Bin bags is one row for two lists, with no category line and no warning. Bought: each Soup row keeps its own state, category and warning. 360 wide: \"Canned food, broths and creams\", the longest root category, is cut with an ellipsis and the warning stays whole."
+    }
+  ]
+}
