@@ -249,7 +249,7 @@
 <!-- A write that failed, said once (section 4.1). -->
 <p aria-live="polite" class="add-failed" role="status">
   @if (addFailed()) {
-    {{ addFailedText().key | rokuT: addFailedText().args }}
+    <lib-failure-message [copy]="addFailedText()" />
   }
 </p>
 

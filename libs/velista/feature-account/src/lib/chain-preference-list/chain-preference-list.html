@@ -29,6 +29,6 @@
 
 <p class="hint">{{ 'profiles.chains.hint' | rokuT }}</p>
 
-@if (failed()) {
-  <p class="error" role="alert">{{ 'profiles.error.save' | rokuT }}</p>
+@if (failure(); as copy) {
+  <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
 }

@@ -24,13 +24,18 @@ import {
   type AssistantServiceI,
   CATALOG_SERVICE,
   type CatalogServiceI,
+  correlationIdOf,
   type DroppedWrite,
   DroppedWrites,
   DueLineStore,
   GatewayError,
   ItemNames,
   LineStore,
+  type LineWriteResult,
   LIST_SERVICE,
+  listErrorEffect,
+  listErrorKey,
+  type ListOperation,
   ListRowsStore,
   type ListServiceI,
   ListStore,
@@ -65,6 +70,8 @@ import {
   type CatalogSuggestion,
   DUE_LINE_ADDS_ON_STEP,
   type DueLineRowVm,
+  type FailureCopy,
+  failureText,
   type Line,
   LINE_UNITS,
   LINE_VOICE_MAX_SECONDS,
@@ -86,6 +93,7 @@ import {
   tripKey,
   tripPathKind,
   type TripRowOpened,
+  withRetryWords,
 } from '@portfolio/velista/models';
 import {
   AppHistory,
@@ -128,6 +136,7 @@ import {
   ExtraAskHost,
   ExtraAskPopover,
   type ExtraAskRequest,
+  type ExtraCountOutcome,
   FilterIcon,
   GearIcon,
   LineComposer,
@@ -151,16 +160,11 @@ import {
   TripGroup,
   ViewPicker,
 } from '@portfolio/velista/ui';
+import { countOutcomeOf } from '../count-outcome';
 import {
   type CloseWriteOutcome,
   LineSheetEvents,
 } from '../line-detail-sheet/line-sheet-events';
-import {
-  correlationIdOf,
-  listErrorEffect,
-  listErrorKey,
-  type ListOperation,
-} from '../list-error-copy';
 import { selectDueLines } from '../select-due-lines';
 import { type ListStateCatalog, selectListState } from '../select-list-state';
 import { selectTripGroups } from '../select-trip-groups';
@@ -1802,11 +1806,7 @@ export class ListPage {
     // The sheet of an old buy (velista 0222): its add can answer after it closed.
     const stopHearingTripBuy = inject(TripBuySheetEvents).listen({
       added: (lineId) => this._tripBuyAdded(lineId),
-      failed: () =>
-        this._reportPageError(
-          this._lines.errorOf(this.listId()),
-          'lines.write'
-        ),
+      failed: (_lineId, error) => this._reportPageError(error, 'lines.write'),
     });
 
     inject(DestroyRef).onDestroy(() => {
@@ -2031,11 +2031,12 @@ export class ListPage {
     if (outcome.state === 'failed' && outcome.line.listId === this.listId()) {
       const line = this._lineById().get(lineId) ?? outcome.line;
       this._setNotice(
-        this._translator.t(
-          'list.detail.notSavedOnClose',
-          undefined,
-          this._locale(),
-          { name: this._lineName(line) }
+        this._wordsOf(
+          withRetryWords(
+            listErrorKey(outcome.error, 'lines.write'),
+            'list.detail.notSavedOnClose',
+            { name: this._lineName(line) }
+          )
         )
       );
     }
@@ -2440,7 +2441,7 @@ export class ListPage {
         event.delta,
         { reportDropped: true }
       );
-      this._afterWrite(answer.state, event.lineId, 'lines.write');
+      this._afterWrite(answer, 'lines.write');
       if (
         answer.state === 'succeeded' &&
         answer.extra !== null &&
@@ -2459,8 +2460,8 @@ export class ListPage {
     const outcome = await this._lines.addQuantity(event.lineId, event.delta, {
       reportDropped: true,
     });
-    this._afterWrite(outcome, event.lineId, 'lines.write');
-    return outcome === 'succeeded';
+    this._afterWrite(outcome, 'lines.write');
+    return outcome.state === 'succeeded';
   }
 
   /**
@@ -2474,21 +2475,18 @@ export class ListPage {
       case 'approve':
         this._afterWrite(
           await this._lines.setApproval(event.lineId, 'APPROVED'),
-          event.lineId,
           'lines.decide'
         );
         return;
       case 'reject':
         this._afterWrite(
           await this._lines.setApproval(event.lineId, 'REJECTED'),
-          event.lineId,
           'lines.decide'
         );
         return;
       case 'restore':
         this._afterWrite(
           await this._lines.setApproval(event.lineId, 'APPROVED'),
-          event.lineId,
           'lines.decide'
         );
         return;
@@ -2604,7 +2602,9 @@ export class ListPage {
         ) {
           this._composer()?.restore(entry.content);
         }
-        this._setNotice(this._translator.t('list.error.failed'));
+        // No error is handed on: its `not_found` is the line's, and the mapper would
+        // say the list is gone.
+        this._setNotice(this._wordsOf(listErrorKey(null, 'lines.write')));
         return;
       }
       const choice = toAddChoice(outcome.error);
@@ -3069,7 +3069,7 @@ export class ListPage {
   private _countExtra(
     lineId: string,
     report: ExtraReport
-  ): Promise<'done' | 'stale' | 'failed'> {
+  ): Promise<ExtraCountOutcome> {
     const column = this._column()?.nativeElement;
     const drawn = this._inToBuy(lineId);
     const leaving =
@@ -3083,9 +3083,7 @@ export class ListPage {
     if (drawn && line !== undefined && !this._inToBuy(lineId)) {
       this._afterLeaving(line, leaving, column);
     }
-    return counting.then((outcome) =>
-      outcome === 'counted' ? 'done' : outcome
-    );
+    return counting.then(countOutcomeOf);
   }
 
   /** A row's reel went up or came down; a waiting question asks once it is down. */
@@ -3571,13 +3569,13 @@ export class ListPage {
     });
 
     const outcome = await pending;
-    if (outcome === 'failed') {
+    if (outcome.state === 'failed') {
       this._dueAdded.update((taken) => {
         const next = new Map(taken);
         next.delete(event.lineId);
         return next;
       });
-      this._reportPageError(this._lines.errorOf(this.listId()), 'lines.write');
+      this._reportPageError(outcome.error, 'lines.write');
       return;
     }
 
@@ -3722,16 +3720,12 @@ export class ListPage {
    * has to change shape rather than show a sentence.
    */
   private _afterWrite(
-    outcome: 'succeeded' | 'failed' | 'overwritten',
-    lineId: string,
+    outcome: LineWriteResult,
     operation: ListOperation
   ): void {
-    if (outcome !== 'failed') {
-      return;
+    if (outcome.state === 'failed') {
+      this._applyEffect(outcome.error, operation);
     }
-
-    const error = this._lines.errorOf(this.listId());
-    this._applyEffect(error, operation);
   }
 
   private _reportPageError(error: unknown, operation: ListOperation): void {
@@ -3739,18 +3733,24 @@ export class ListPage {
       return;
     }
 
-    const key = listErrorKey(error, operation);
-    if (key === null) {
-      return;
-    }
+    const copy = listErrorKey(error, operation);
 
     if (operation === 'lines.read') {
-      this._errorKey.set(key);
+      // A read keeps its key: the panel it draws has a "Try again" of its own, which
+      // plan 0228 leaves alone.
+      this._errorKey.set(copy.key ?? 'list.error.failed');
       this._correlationId.set(correlationIdOf(error));
       return;
     }
 
-    this._announce(this._translator.t(key));
+    this._announce(this._wordsOf(copy));
+  }
+
+  /** The words of a failure as a string, for the notice and the polite region. */
+  private _wordsOf(copy: FailureCopy): string {
+    return failureText(copy, (key, args) =>
+      this._translator.t(key, undefined, this._locale(), args)
+    );
   }
 
   /** Applies the structural half of a failure. True when it handled the failure. */

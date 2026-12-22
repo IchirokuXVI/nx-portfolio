@@ -13,9 +13,11 @@ import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angul
 import {
   COMMENT_BODY_MAX_LENGTH,
   VOICE_COMMENT_MAX_BYTES,
+  type FailureCopy,
   type RecordedAudio,
 } from '@portfolio/velista/models';
 import { AudioRecorder } from '@portfolio/velista/platform';
+import { FailureMessage } from '../failure/failure-message';
 import { MicIcon, SendIcon } from '../icons/icons';
 import { RecordingElapsed } from '../recording/recording-elapsed';
 import { RecordingRow } from '../recording/recording-row';
@@ -83,6 +85,7 @@ type ComposerButton = 'record' | 'send';
 @Component({
   selector: 'lib-comment-composer',
   imports: [
+    FailureMessage,
     RokuTranslatorPipe,
     SendIcon,
     MicIcon,
@@ -185,7 +188,7 @@ type ComposerButton = 'record' | 'send';
       why, so no error repeats it, and Send again sends it once the hint is gone.
       The line says what is held, and the button names that line.
     -->
-    @if (errorKey() === null && unsent() && hasHeldRecording()) {
+    @if (failure() === null && unsent() && hasHeldRecording()) {
       <p class="held">
         <span [id]="heldId">{{ 'list.comments.notSent' | rokuT }}</span>
         <button
@@ -203,16 +206,17 @@ type ComposerButton = 'record' | 'send';
       </p>
     }
 
-    @if (errorKey(); as key) {
+    @if (failure(); as copy) {
       <p class="error" role="alert">
-        {{ key | rokuT: errorArgs() }}
+        <lib-failure-message [copy]="copy" />
         <!--
           The retry is drawn only when there is something to retry with, which is
-          exactly when a send failed with a recording still in hand. A typed
-          comment's failure has the words still in the field and needs no second
-          control to send them again.
+          exactly when a send failed with a recording still in hand, and only when
+          sending the same recording again can work (plan 0228). A typed comment's
+          failure has the words still in the field and needs no second control to
+          send them again.
         -->
-        @if (hasHeldRecording()) {
+        @if (hasHeldRecording() && copy.kind === 'retry') {
           <button
             (click)="retry()"
             [attr.aria-describedby]="hint() === null ? null : hintId"
@@ -284,8 +288,7 @@ export class CommentComposer {
   readonly body = signal('');
   readonly maxLength = COMMENT_BODY_MAX_LENGTH;
 
-  readonly errorKey = signal<string | null>(null);
-  readonly errorArgs = signal<Record<string, string | number>>({});
+  readonly failure = signal<FailureCopy | null>(null);
 
   /**
    * The recorder, provided by the sheet with the comment cap on it.
@@ -382,7 +385,7 @@ export class CommentComposer {
       return;
     }
 
-    this.errorKey.set(null);
+    this.failure.set(null);
     // A new recording replaces a held one. Two recordings in one composer is a
     // state with no control to resolve it, and the person just started speaking.
     this._held.set(null);
@@ -394,7 +397,7 @@ export class CommentComposer {
     if (state === 'refused' || state === 'unavailable') {
       // A refused permission and an absent device read the same from here, and
       // the field still works either way.
-      this.reportError('list.comments.micRefused');
+      this._refuse('list.comments.micRefused');
       recorder.cancel();
     }
   }
@@ -413,7 +416,7 @@ export class CommentComposer {
       // The recorder had nothing, or the browser gave back an empty file. Said
       // in words rather than sent, because an empty recording is a comment
       // nobody can read and nobody can play.
-      this.reportError('list.comments.recordingEmpty');
+      this._refuse('list.comments.recordingEmpty');
       return;
     }
 
@@ -428,7 +431,7 @@ export class CommentComposer {
       // the browser ignored the bitrate entirely. Kept rather than dropped, which
       // is where every other failure in this composer lands.
       this._held.set(recording);
-      this.reportError('list.comments.recordingTooBig', {
+      this._refuse('list.comments.recordingTooBig', {
         limit: Math.round(VOICE_COMMENT_MAX_BYTES / (1024 * 1024)),
       });
       return;
@@ -443,7 +446,7 @@ export class CommentComposer {
     this.recorder?.cancel();
     this._held.set(null);
     this.unsent.set(false);
-    this.errorKey.set(null);
+    this.failure.set(null);
   }
 
   /** Send the held recording again, after a failure. A blocked composer sends nothing. */
@@ -453,7 +456,7 @@ export class CommentComposer {
       return;
     }
 
-    this.errorKey.set(null);
+    this.failure.set(null);
     this.unsent.set(false);
     this.recorded.emit(held);
   }
@@ -465,7 +468,7 @@ export class CommentComposer {
    * a Send again of its own, which sends it once the hint is gone.
    */
   keepUnsent(): void {
-    this.errorKey.set(null);
+    this.failure.set(null);
     this.unsent.set(true);
   }
 
@@ -480,13 +483,20 @@ export class CommentComposer {
     this.body.set('');
     this._held.set(null);
     this.unsent.set(false);
-    this.errorKey.set(null);
+    this.failure.set(null);
   }
 
   /** Report a send that failed, keeping whatever is in the composer. */
-  reportError(key: string, args: Record<string, string | number> = {}): void {
-    this.errorKey.set(key);
-    this.errorArgs.set(args);
+  reportError(copy: FailureCopy): void {
+    this.failure.set(copy);
+  }
+
+  /** Say what this device could not do. The same press again changes nothing. */
+  private _refuse(
+    key: string,
+    args: Record<string, string | number> = {}
+  ): void {
+    this.failure.set({ key, args, text: null, kind: 'refused' });
   }
 
   private _submitTyped(): void {

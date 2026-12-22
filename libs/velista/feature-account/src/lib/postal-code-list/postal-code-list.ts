@@ -9,9 +9,10 @@ import {
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
 import {
   PROFILE_LIMITS,
+  type FailureCopy,
   type ProfilePostalCode,
 } from '@portfolio/velista/models';
-import { CloseIcon, PlusIcon } from '@portfolio/velista/ui';
+import { CloseIcon, FailureMessage, PlusIcon } from '@portfolio/velista/ui';
 
 /** One postal code, as this component is asked to add it. */
 export interface NewPostalCode {
@@ -49,7 +50,7 @@ export interface NewPostalCode {
  */
 @Component({
   selector: 'lib-postal-code-list',
-  imports: [RokuTranslatorPipe, CloseIcon, PlusIcon],
+  imports: [RokuTranslatorPipe, CloseIcon, FailureMessage, PlusIcon],
   templateUrl: './postal-code-list.html',
   styleUrl: './postal-code-list.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -60,8 +61,8 @@ export class PostalCodeList {
   /** The codes nobody we know serves, as the codes themselves. */
   readonly uncovered = input<readonly string[]>([]);
 
-  /** Whether the last write to this control failed, for the failed treatment. */
-  readonly failed = input(false);
+  /** The words of the last write to this control when it failed, or null. */
+  readonly failure = input<FailureCopy | null>(null);
 
   /**
    * How many derived codes the last add brought in, for the sentence about them.

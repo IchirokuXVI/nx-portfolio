@@ -8,6 +8,7 @@ import {
   type LineRowVm,
   type QuantityStep,
 } from '@portfolio/velista/models';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compile } from 'sass';
 import { LineRow } from './line-row';
@@ -52,9 +53,18 @@ function vm(overrides: Partial<LineRowVm> = {}): LineRowVm {
     decidable: false,
     restorable: false,
     editor: null,
+    // A failed write always says something: the retry words unless a spec states them.
+    ...(overrides.write === 'failed' ? { failure: retryLater } : {}),
     ...overrides,
   };
 }
+
+/** The words of a write that can pass later, as the page's state builds them. */
+const retryLater = {
+  key: 'list.line.failed',
+  text: null,
+  kind: 'retry',
+} as const;
 
 const render = renderRow;
 
@@ -1009,6 +1019,51 @@ describe('LineRow', () => {
       ).click();
 
       expect(retried).toEqual(['ln-1']);
+    });
+
+    it('says why a refused write was refused, and never the retry words (plan 0228)', async () => {
+      const notice = (fixture: ComponentFixture<LineRow>) =>
+        (fixture.nativeElement as HTMLElement)
+          .querySelector('.notice.failed')
+          ?.textContent?.trim();
+
+      const named = await render(
+        vm({
+          write: 'failed',
+          failure: { key: 'list.error.readOnly', text: null, kind: 'refused' },
+        })
+      );
+      expect(notice(named)).toBe('list.error.readOnly');
+
+      const said = await render(
+        vm({
+          write: 'failed',
+          failure: {
+            key: null,
+            text: 'Esta línea ya no admite cambios.',
+            kind: 'refused',
+          },
+        })
+      );
+      expect(notice(said)).toBe('Esta línea ya no admite cambios.');
+    });
+
+    it('says "Reintentar" for neither: a tap opens the line, in both languages', () => {
+      for (const [locale, retry] of [
+        ['es', /reintentar|int[ée]ntalo/i],
+        ['en', /try again|retry/i],
+      ] as const) {
+        const copy = JSON.parse(
+          readFileSync(
+            join(__dirname, `../../../assets/i18n/${locale}.json`),
+            'utf8'
+          )
+        ) as {
+          list: { line: Record<string, string>; error: Record<string, string> };
+        };
+        expect(copy.list.line['failed']).not.toMatch(retry);
+        expect(copy.list.error['refused']).not.toMatch(retry);
+      }
     });
 
     it('names whoever overwrote the row, or says somebody did', async () => {

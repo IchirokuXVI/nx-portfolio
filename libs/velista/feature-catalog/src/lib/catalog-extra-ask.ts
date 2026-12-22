@@ -1,6 +1,7 @@
 import { afterNextRender, DestroyRef, inject, Injector } from '@angular/core';
 import {
   CatalogAddStore,
+  listErrorKey,
   MemberNames,
   SessionStore,
   type CatalogExtraReport,
@@ -92,7 +93,14 @@ export function catalogExtraAsk(
                     report.extra.countable,
                     report.quantity
                   );
-                  return outcome === 'counted' ? 'done' : outcome;
+                  switch (outcome.state) {
+                    case 'counted':
+                      return 'done';
+                    case 'stale':
+                      return 'stale';
+                    case 'failed':
+                      return listErrorKey(outcome.error, 'lines.write');
+                  }
                 },
                 inFront,
                 // A reel whose tape is up asks once it is down.

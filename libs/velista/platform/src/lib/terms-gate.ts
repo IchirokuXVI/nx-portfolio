@@ -10,6 +10,7 @@ import {
   Router,
   type ActivatedRouteSnapshot,
 } from '@angular/router';
+import type { FailureCopy } from '@portfolio/velista/models';
 import { filter } from 'rxjs';
 import { ImpersonationState } from './impersonation-state';
 
@@ -69,6 +70,7 @@ export class TermsGate {
   private readonly _acceptedBefore = signal(false);
   private readonly _canSignOut = signal(false);
   private readonly _state = signal<TermsGateState>('idle');
+  private readonly _failure = signal<FailureCopy | null>(null);
 
   /**
    * Seeded from the current snapshot, for `StartupGate`'s reason: the first navigation
@@ -79,6 +81,7 @@ export class TermsGate {
   );
 
   private _acceptor: ((version: string) => Promise<void>) | null = null;
+  private _explain: ((error: unknown) => FailureCopy) | null = null;
   private _signOut: (() => void) | null = null;
   private readonly _hasSignOut = signal(false);
 
@@ -89,6 +92,11 @@ export class TermsGate {
   readonly version: Signal<string | null> = this._version.asReadonly();
 
   readonly state: Signal<TermsGateState> = this._state.asReadonly();
+
+  /** The words of a press that failed (plan 0228). Null unless `state` is `failed`. */
+  readonly failure: Signal<FailureCopy | null> = computed(() =>
+    this._state() === 'failed' ? this._failure() : null
+  );
 
   /** Whether an older version was accepted: "We have new Terms" rather than "Before you go on". */
   readonly acceptedBefore: Signal<boolean> = this._acceptedBefore.asReadonly();
@@ -137,9 +145,17 @@ export class TermsGate {
     this._canSignOut.set(details.canSignOut === true);
   }
 
-  /** The data-access half of the press. Registered once, by `app-providers.ts`. */
-  handleAccept(acceptor: (version: string) => Promise<void>): void {
+  /**
+   * The data-access half of the press, and the words of its failure. Registered once,
+   * by `app-providers.ts`: the mapper reads the gateway's error, which this library
+   * cannot.
+   */
+  handleAccept(
+    acceptor: (version: string) => Promise<void>,
+    explain: (error: unknown) => FailureCopy
+  ): void {
     this._acceptor = acceptor;
+    this._explain = explain;
   }
 
   /** What "Sign out" does. Registered once, by `app-providers.ts`. */
@@ -172,7 +188,8 @@ export class TermsGate {
       if (this._state() === 'accepting') {
         this._state.set('idle');
       }
-    } catch {
+    } catch (error) {
+      this._failure.set(this._explain?.(error) ?? null);
       this._state.set('failed');
     }
   }

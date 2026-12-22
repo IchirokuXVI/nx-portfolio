@@ -215,7 +215,9 @@ describe('RenameSheet', () => {
         // Forty one minutes and eight seconds, which is what makes this assertion
         // worth writing: a formatter that wrapped at an hour, or copy that said a
         // minute, would both fail here.
-        wait: '41:08',
+        args: { wait: '41:08' },
+        text: null,
+        kind: 'retry',
       });
     });
 
@@ -234,7 +236,7 @@ describe('RenameSheet', () => {
       primary(fixture).click();
       await fixture.whenStable();
 
-      expect(fixture.componentInstance.failure()?.wait).toBe('');
+      expect(fixture.componentInstance.failure()?.args?.['wait']).toBe('');
     });
 
     it('leaves the sheet open, so the name is not lost', async () => {

@@ -115,7 +115,8 @@
       "roleChanged": "Tu papel en este grupo ha cambiado",
       "alreadyClaimed": "Otra persona ya se ha hecho cargo del grupo",
       "tooManyRenames": "Demasiados cambios de nombre. Podrás cambiarlo otra vez en {{wait}}",
-      "failed": "No se ha podido. Inténtalo otra vez"
+      "failed": "No se ha podido. Inténtalo otra vez",
+      "refused": "No se ha podido hacer."
     }
   },
   "line": {
@@ -498,7 +499,8 @@
       "tooMany": "Demasiados intentos. Espera un minuto e inténtalo de nuevo",
       "createClash": "Algo ha chocado por nuestra parte. Inténtalo otra vez",
       "signedOut": "Se ha cerrado tu sesión. Vuelve a intentarlo para seguir",
-      "failed": "No se ha podido enviar. Inténtalo de nuevo"
+      "failed": "No se ha podido enviar. Inténtalo de nuevo",
+      "refused": "No se ha podido enviar."
     },
     "accountLost": {
       "title": "Hemos perdido la cuenta de este teléfono",
@@ -1014,7 +1016,7 @@
       "comments": "Comentarios",
       "overwritten": "{{name}} cambió esto mientras lo editabas",
       "overwrittenBySomeone": "Otra persona cambió esto mientras lo editabas",
-      "failed": "No se ha guardado. Toca para reintentar",
+      "failed": "No se ha guardado. Toca para abrirla",
       "hiddenAtZero": "{{name}} está a 0 y se oculta. Busca la línea para recuperarla."
     },
     "view": {
@@ -1126,6 +1128,7 @@
       "roleChanged": "Tu papel en este grupo ha cambiado",
       "tooFast": "Ve un poco más despacio e inténtalo de nuevo",
       "failed": "No ha funcionado. Inténtalo de nuevo en un momento",
+      "refused": "No se ha guardado porque el cambio no se puede hacer.",
       "mergeNeedsApproval": "Ese nombre es de una línea aprobada, y esta línea aún no lo está.",
       "mergeTooManyProducts": "Juntas tienen más de {{max}} productos.",
       "unitDiffers": "Estas dos líneas se cuentan en unidades distintas, así que siguen separadas.",
@@ -1169,7 +1172,6 @@
       "whichOne": "¿Cuál has cogido?",
       "record": "Guárdalo",
       "cancel": "Cancelar",
-      "failed": "No se ha guardado. Inténtalo otra vez",
       "notSavedOnClose": "Tu cambio en {{name}} no se ha guardado. Inténtalo otra vez.",
       "name": "Nombre",
       "askedFor": "Por comprar",
@@ -1257,8 +1259,7 @@
       "other": "Otro supermercado",
       "loading": "Buscando los supermercados que tienes cerca",
       "noContext": "No se han podido cargar los supermercados que tienes cerca.",
-      "firstProducts": "Contado con los primeros {{count}} productos.",
-      "failed": "No se ha guardado. Inténtalo otra vez."
+      "firstProducts": "Contado con los primeros {{count}} productos."
     },
     "history": {
       "title": "Historial de compras",
@@ -1487,6 +1488,7 @@
       "badName": "Los nombres tienen de 2 a 40 caracteres y admiten letras, números, espacios y . _ ' -",
       "gone": "Esa cuenta ya no existe",
       "failed": "No se pudo completar. Inténtalo de nuevo",
+      "refused": "No se pudo completar.",
       "nameLength": "Un nombre necesita de 2 a 40 caracteres",
       "nameCharacters": "Un nombre solo admite letras, números, espacios y . _ ' -",
       "nameLetter": "Un nombre necesita al menos una letra",
@@ -1978,7 +1980,6 @@
       "cancel": "Cancelar",
       "more": "Uno más",
       "fewer": "Uno menos",
-      "failed": "No se ha guardado. Inténtalo de nuevo.",
       "missed_one": "No se ha podido actualizar una casa de esta línea.",
       "missed_other": "No se han podido actualizar {{count}} casas de esta línea.",
       "missedNamed": "Sin actualizar: {{lists}}"
@@ -2133,6 +2134,7 @@
       "gone": "Esta lista ya no está",
       "tooFast": "Demasiado rápido. Inténtalo dentro de un momento",
       "failed": "No se ha guardado. Inténtalo de nuevo",
+      "refused": "No se ha guardado porque el cambio no se puede hacer.",
       "staleLine_one": "Otra persona ha cambiado esta línea. Ahora pone {{count}}",
       "staleLine_other": "Otra persona ha cambiado esta línea. Ahora pone {{count}}",
       "belowSettled_one": "Ya se ha comprado uno para esta lista",

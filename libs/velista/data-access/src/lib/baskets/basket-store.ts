@@ -45,6 +45,7 @@ import {
 import { AppResumed, ConnectionState } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import { GatewayError, hasResponse } from '../errors';
+import type { WriteOutcome } from '../mutations';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -1882,23 +1883,23 @@ export class BasketStore {
   /**
    * Add one of the owner's contacts (velista `0085`, section 4).
    *
-   * **False rather than a throw**, because the caller is a checkbox that has to be put
+   * **An outcome rather than a throw**, because the caller is a checkbox that has to be put
    * back by hand when the write does not land, not a sheet that stays open on an
    * error. The participant list is read again on success, so the ticks and the joined
    * count follow the answer rather than a guess.
    */
-  async addParticipant(userId: string): Promise<boolean> {
+  async addParticipant(userId: string): Promise<WriteOutcome> {
     const id = this._id;
     if (id === null) {
-      return false;
+      return { state: 'failed', error: null };
     }
     try {
       await this._service.addParticipant(id, userId);
-    } catch {
-      return false;
+    } catch (error) {
+      return { state: 'failed', error };
     }
     await this.refresh();
-    return true;
+    return { state: 'succeeded' };
   }
 
   /**
@@ -1906,23 +1907,23 @@ export class BasketStore {
    * `0085`, section 7).
    *
    * The stored session goes with it, so nothing on this device still presents a
-   * credential for a basket the reader walked away from. False on failure, for the
-   * people sheet to stay where it is.
+   * credential for a basket the reader walked away from. On a failure the people
+   * sheet stays where it is and says why.
    */
-  async leaveBasket(): Promise<boolean> {
+  async leaveBasket(): Promise<WriteOutcome> {
     const id = this._id;
     if (id === null) {
-      return false;
+      return { state: 'failed', error: null };
     }
     this._leaving = true;
     try {
       await this._service.leaveBasket(id);
-    } catch {
+    } catch (error) {
       this._leaving = false;
-      return false;
+      return { state: 'failed', error };
     }
     this._sessions.forget(id);
-    return true;
+    return { state: 'succeeded' };
   }
 
   // --- Internals -------------------------------------------------------------

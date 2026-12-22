@@ -1,3 +1,6 @@
+import { FailureMessage } from '@portfolio/velista/ui';
+import { walkFailure } from './walk-failure';
+import type { FailureCopy } from '@portfolio/velista/models';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -35,7 +38,7 @@ import { dateText } from './walk-text';
  */
 @Component({
   selector: 'lib-new-walk-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, SpinnerIcon],
+  imports: [FailureMessage, RokuTranslatorPipe, SheetShell, SpinnerIcon],
   templateUrl: './new-walk-sheet.html',
   styleUrl: './walk-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -61,7 +64,7 @@ export class NewWalkSheet {
   );
 
   protected readonly busy = signal(false);
-  protected readonly failed = signal(false);
+  protected readonly failure = signal<FailureCopy | null>(null);
 
   protected readonly canStart = computed(() => {
     const length = this.typed().trim().length;
@@ -70,7 +73,7 @@ export class NewWalkSheet {
 
   protected onTyped(event: Event): void {
     this.typed.set((event.target as HTMLInputElement).value);
-    this.failed.set(false);
+    this.failure.set(null);
   }
 
   protected onSubmit(event: Event): void {
@@ -83,11 +86,11 @@ export class NewWalkSheet {
       return;
     }
     this.busy.set(true);
-    this.failed.set(false);
+    this.failure.set(null);
     try {
       const outcome = await this._walks.create(this.locationId(), this.typed());
       if (outcome.state === 'failed') {
-        this.failed.set(true);
+        this.failure.set(walkFailure(outcome.error, 'shopWalks.new.failed'));
         return;
       }
       await this._sheet.leaveTo(

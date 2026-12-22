@@ -23,6 +23,7 @@ import {
   LINE_SERVICE,
   type LineServiceI,
   LineStore,
+  listErrorKey,
   ListStore,
   MemberNames,
   ProductPickStore,
@@ -36,6 +37,7 @@ import {
   APP_BASE_PATH,
   catalogName,
   defaultQuantity,
+  type FailureCopy,
   LINE_PRICED_PRODUCTS_MAX,
   type LineUnit,
   type QuantityStep,
@@ -57,6 +59,8 @@ import {
   EllipsisIcon,
   ExtraAskHost,
   ExtraAskPopover,
+  type ExtraCountOutcome,
+  FailureMessage,
   InfoIcon,
   LineProductRail,
   LineUnitChip,
@@ -64,7 +68,7 @@ import {
   PageHeaderAction,
   QuantityStepper,
 } from '@portfolio/velista/ui';
-import { listErrorKey } from '../list-error-copy';
+import { countOutcomeOf } from '../count-outcome';
 import {
   actionsFor,
   editScopeFor,
@@ -114,6 +118,7 @@ const CARDS_READ_AHEAD = 2;
 @Component({
   selector: 'lib-line-page',
   imports: [
+    FailureMessage,
     RouterOutlet,
     RokuTranslatorPipe,
     PageHeader,
@@ -177,7 +182,7 @@ export class LinePage {
 
   /** The last refused unit change, with the version of the line it was refused at. */
   private readonly _unitError = signal<{
-    readonly key: string;
+    readonly copy: FailureCopy;
     readonly version: number | null;
   } | null>(null);
 
@@ -191,12 +196,14 @@ export class LinePage {
    * that moves the line's version, takes the line away, so the words would
    * describe a line that is no longer drawn.
    */
-  readonly unitErrorKey = computed(() => {
+  readonly unitFailure = computed(() => {
     const error = this._unitError();
     if (error === null) {
       return null;
     }
-    return (this._line()?.version ?? null) === error.version ? error.key : null;
+    return (this._line()?.version ?? null) === error.version
+      ? error.copy
+      : null;
   });
 
   private readonly _list = computed(() =>
@@ -455,12 +462,12 @@ export class LinePage {
             ) {
               this._askAboutExtra(lineId, sent, answer.extra, answer.quantity);
             }
-            return answer.state;
+            return answer;
           })
         : this._lines.addQuantity(lineId, delta);
     const write = writing
       .then((outcome) => {
-        if (outcome === 'succeeded') {
+        if (outcome.state === 'succeeded') {
           this._unitError.set(null);
         }
       })
@@ -547,9 +554,9 @@ export class LinePage {
     lineId: string,
     amount: number,
     expect: number
-  ): Promise<'done' | 'stale' | 'failed'> {
+  ): Promise<ExtraCountOutcome> {
     const outcome = await this._lines.countExtra(lineId, amount, expect);
-    return outcome === 'counted' ? 'done' : outcome;
+    return countOutcomeOf(outcome);
   }
 
   /** A sheet opened over the page: its question goes with no answer (target state 10). */
@@ -581,7 +588,7 @@ export class LinePage {
     this.unitPending.set(false);
     if (outcome.state === 'failed') {
       this._unitError.set({
-        key: listErrorKey(outcome.error, 'lines.write') ?? 'list.detail.failed',
+        copy: listErrorKey(outcome.error, 'lines.write'),
         version: this._line()?.version ?? null,
       });
     }

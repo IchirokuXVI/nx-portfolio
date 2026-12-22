@@ -1,7 +1,7 @@
 import { computed, inject, type Signal } from '@angular/core';
 import { RokuLocaleStore } from '@portfolio/localization/rokutranslator-angular';
 import { OperatorSettingsStore } from '@portfolio/velista/data-access';
-import { APP_BASE_PATH } from '@portfolio/velista/models';
+import { APP_BASE_PATH, type FailureCopy } from '@portfolio/velista/models';
 import { appPath } from '@portfolio/velista/platform';
 
 /** What a screen that can make a guest account needs about the terms (velista `0173`). */
@@ -43,6 +43,6 @@ export function entryTerms(): EntryTerms {
 }
 
 /** Whether a sentence the screen drew is a refusal about the terms. */
-export function isTermsSentence(key: string | null): boolean {
+export function isTermsSentence({ key }: FailureCopy): boolean {
   return key === 'legal.accept.stale' || key === 'legal.accept.missing';
 }

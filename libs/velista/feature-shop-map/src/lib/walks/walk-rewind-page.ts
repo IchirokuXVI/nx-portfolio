@@ -1,3 +1,6 @@
+import { FailureMessage } from '@portfolio/velista/ui';
+import { walkFailure } from './walk-failure';
+import type { FailureCopy } from '@portfolio/velista/models';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -55,7 +58,7 @@ export interface RewindJump {
 }
 
 /** What "Continue from here" last came to, for the line above it. */
-export type RewindNotice = 'changed' | 'failed' | null;
+export type RewindNotice = 'changed' | FailureCopy | null;
 
 /**
  * Rewind (velista `0122`, target 4; the `Rewind` board): the walk's map at a
@@ -80,7 +83,7 @@ export type RewindNotice = 'changed' | 'failed' | null;
  */
 @Component({
   selector: 'lib-walk-rewind-page',
-  imports: [PageHeader, RokuTranslatorPipe, ShopMapView, SpinnerIcon],
+  imports: [FailureMessage, PageHeader, RokuTranslatorPipe, ShopMapView, SpinnerIcon],
   templateUrl: './walk-rewind-page.html',
   styleUrl: './walk-rewind-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -190,6 +193,12 @@ export class WalkRewindPage {
   protected readonly busy = signal(false);
   protected readonly notice = signal<RewindNotice>(null);
 
+  /** The notice, when it is why the write failed. */
+  protected readonly failure = computed(() => {
+    const notice = this.notice();
+    return typeof notice === 'object' ? notice : null;
+  });
+
   constructor() {
     effect(() => {
       const walkId = this.walkId();
@@ -231,7 +240,11 @@ export class WalkRewindPage {
         await this.close();
         return;
       }
-      this.notice.set(outcome.state === 'changed' ? 'changed' : 'failed');
+      this.notice.set(
+        outcome.state === 'changed'
+          ? 'changed'
+          : walkFailure(outcome.error, 'shopWalks.rewind.notice.failed')
+      );
     } finally {
       this.busy.set(false);
     }

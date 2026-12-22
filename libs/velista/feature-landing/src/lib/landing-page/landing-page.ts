@@ -16,11 +16,14 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   AccountNotice,
+  failureCopy,
   GatewayError,
   GoogleSignIn,
   OperatorSettingsStore,
   termsRefusal,
+  type OwnFailureWords,
 } from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
 import {
   APP_BASE_PATH,
   APP_KEY,
@@ -36,6 +39,7 @@ import {
   AppBar,
   AppVersion,
   AuthActions,
+  FailureTextPipe,
   HomeHero,
   LegalLinks,
   ListPreviewCard,
@@ -62,6 +66,7 @@ import { PREVIEW_SAMPLE, previewTallies } from './preview-sample';
 @Component({
   selector: 'lib-landing-page',
   imports: [
+    FailureTextPipe,
     RokuTranslatorPipe,
     RouterOutlet,
     AppBar,
@@ -121,8 +126,8 @@ export class LandingPage {
   /** True from a tap on Google until the document leaves, or until the start fails. */
   readonly googleStarting = signal(false);
 
-  /** The translation key of a refused Google start, or null. */
-  readonly googleError = signal<string | null>(null);
+  /** Why a Google start failed, or null. */
+  readonly googleError = signal<FailureCopy | null>(null);
 
   /**
    * Whether the three ways in may act yet (plan 0071, section 5.1).
@@ -362,7 +367,12 @@ export class LandingPage {
         // press sends the new version (velista `0173`, target 7).
         this._settings.reload();
       }
-      this.googleError.set(googleFailureKey(error));
+      this.googleError.set(
+        failureCopy(error, googleFailureWords(error), {
+          retry: 'entry.error.failed',
+          refused: 'entry.error.refused',
+        })
+      );
     }
   }
 
@@ -395,22 +405,23 @@ export class LandingPage {
  * `feature-auth` gives the same failure on sign in. Not imported from there, because
  * this page would then load every auth page with it.
  */
-function googleFailureKey(error: unknown): string {
+function googleFailureWords(error: unknown): OwnFailureWords | null {
   const terms = termsRefusal(error);
   if (terms !== null) {
-    return terms.kind === 'stale'
-      ? 'legal.accept.stale'
-      : 'legal.accept.missing';
+    return {
+      key:
+        terms.kind === 'stale' ? 'legal.accept.stale' : 'legal.accept.missing',
+    };
   }
 
   if (error instanceof GatewayError) {
     if (error.code === 'impersonation_not_allowed') {
-      return 'support.refused';
+      return { key: 'support.refused' };
     }
     if (error.code === 'rate_limited') {
-      return 'auth.error.tooMany';
+      return { key: 'auth.error.tooMany' };
     }
   }
 
-  return 'entry.error.failed';
+  return null;
 }

@@ -20,6 +20,7 @@ import { BrowserFacade, StorageKeys } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import { GatewayError } from '../errors';
 import { LINE_SERVICE, type LineServiceI } from '../lines/line-service';
+import { listErrorKey } from '../lists/list-error-copy';
 import { LIST_SERVICE, type ListServiceI } from '../lists/list-service';
 import { ZONE_SERVICE, type ZoneServiceI } from '../zones/zone-service';
 import { CatalogAddStore } from './catalog-add-store';
@@ -1581,6 +1582,27 @@ describe('CatalogAddStore', () => {
       expect(store.held()).toEqual([]);
       expect(store.count()).toBe(0);
       expect(store.failures()).toBe(1);
+    });
+
+    it('hands out what any add failed with (plan 0228)', async () => {
+      const refused = new GatewayError({
+        code: 'forbidden',
+        status: 403,
+        correlationId: 'ref',
+      });
+      const { store, failNext } = setup(HOME);
+      await store.ensure();
+      failNext(refused);
+
+      await store.add(MILK);
+
+      expect(store.refusal()).toBeNull();
+      expect(store.error()).toBe(refused);
+      expect(listErrorKey(store.error(), 'lines.write')).toEqual({
+        key: 'list.error.readOnly',
+        text: null,
+        kind: 'refused',
+      });
     });
 
     it('says why when the list counts the product in another unit (velista 0185)', async () => {

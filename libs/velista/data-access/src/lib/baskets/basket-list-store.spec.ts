@@ -13,6 +13,7 @@ import {
   provideVelistaTesting,
 } from '@portfolio/velista/platform';
 import { GatewayError } from '../errors';
+import { failureCopy } from '../failure-copy';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
 import {
@@ -820,6 +821,7 @@ describe('BasketListStore', () => {
           code: 'forbidden',
           status: 403,
           correlationId: 'c-1',
+          serverMessage: 'Solo quien la creó puede terminarla.',
         }),
       });
       await store.load();
@@ -828,7 +830,19 @@ describe('BasketListStore', () => {
 
       // `ARCHIVED` and not `OPEN`: the rollback restores what the row actually
       // held, rather than guessing at the status a basket ought to have.
-      expect(landed).toBe(false);
+      expect(landed.state).toBe('failed');
+      // And the caller has the words of the refusal (plan 0228).
+      expect(
+        landed.state === 'failed' &&
+          failureCopy(landed.error, null, {
+            retry: 'basket.error.failed',
+            refused: 'basket.error.refused',
+          })
+      ).toEqual({
+        key: null,
+        text: 'Solo quien la creó puede terminarla.',
+        kind: 'refused',
+      });
       expect(store.lists()[0]?.status).toBe('ARCHIVED');
     });
 
@@ -841,7 +855,7 @@ describe('BasketListStore', () => {
 
       const landed = await store.setStatus('never-read', 'FINISHED');
 
-      expect(landed).toBe(true);
+      expect(landed.state).toBe('succeeded');
       expect(store.lists()).toEqual([]);
       expect(calls).toContainEqual({
         method: 'setStatus',

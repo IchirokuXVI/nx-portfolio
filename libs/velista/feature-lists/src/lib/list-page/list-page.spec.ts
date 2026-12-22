@@ -35,6 +35,7 @@ import {
   ListRowsStore,
   ListViewStore,
   MEMORY_OPERATOR_SETTINGS,
+  NetworkError,
   overlayKey,
   ProductPickStore,
   provideFakeCategoryStore,
@@ -2249,6 +2250,7 @@ describe('ListPage', () => {
             events.closeWritten('ln-1', {
               state: 'failed',
               line: line('ln-1', { content: 'Bananas', quantity: 0 }),
+              error: new NetworkError('c1', 'lines.write'),
             });
             fixture.detectChanges();
 
@@ -3428,11 +3430,11 @@ describe('ListPage', () => {
       // The add's own failure, never the list being gone, drawn under the field
       // where a refused add says why, and said once by that region alone.
       expect(fixture.componentInstance.composerNotice()).toBe(
-        'list.error.failed'
+        'list.error.refused'
       );
       expect(
         query(fixture, 'lib-line-composer .notice-text')?.textContent
-      ).toContain('list.error.failed');
+      ).toContain('list.error.refused');
       expect(fixture.componentInstance.announcement()).not.toBe(
         'list.error.failed'
       );
@@ -6967,7 +6969,7 @@ describe('ListPage: a raise asks whether the extra already bought counts (velist
       expect(stored(lines, 'ln-eggs')).toBe(3);
       expect(drawn(fixture, 'ln-eggs')).toBe('3');
       expect(fixture.componentInstance.announcement()).toBe('list.extra.stale');
-      expect(fixture.componentInstance.extraNotice()?.key).toBe(
+      expect(fixture.componentInstance.extraNotice()?.copy.key).toBe(
         'list.extra.stale'
       );
       const shown = popover(fixture);
@@ -7037,7 +7039,7 @@ describe('ListPage: a raise asks whether the extra already bought counts (velist
       expect(fixture.componentInstance.announcement()).toBe(
         'list.extra.countFailed'
       );
-      expect(fixture.componentInstance.extraNotice()?.key).toBe(
+      expect(fixture.componentInstance.extraNotice()?.copy.key).toBe(
         'list.extra.countFailed'
       );
     });

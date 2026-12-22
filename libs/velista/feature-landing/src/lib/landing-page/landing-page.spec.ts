@@ -455,7 +455,7 @@ describe('LandingPage', () => {
         await fixture.whenStable();
         fixture.detectChanges();
 
-        expect(fixture.componentInstance.googleError()).toBe(
+        expect(fixture.componentInstance.googleError()?.key).toBe(
           'entry.error.failed'
         );
         expect(fixture.componentInstance.googleStarting()).toBe(false);
@@ -479,7 +479,9 @@ describe('LandingPage', () => {
 
         await fixture.componentInstance.continueWithGoogle();
 
-        expect(fixture.componentInstance.googleError()).toBe('support.refused');
+        expect(fixture.componentInstance.googleError()?.key).toBe(
+          'support.refused'
+        );
       });
 
       it('answers a lost connection with the general sentence', async () => {
@@ -493,7 +495,7 @@ describe('LandingPage', () => {
 
         await fixture.componentInstance.continueWithGoogle();
 
-        expect(fixture.componentInstance.googleError()).toBe(
+        expect(fixture.componentInstance.googleError()?.key).toBe(
           'entry.error.failed'
         );
       });

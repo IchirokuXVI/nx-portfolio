@@ -9,28 +9,29 @@ import {
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
 import {
+  failureCopy,
   GatewayError,
   ProfileStore,
   SessionStore,
 } from '@portfolio/velista/data-access';
 import {
+  normalizedUsername,
   USERNAME_MAX_LENGTH,
   USERNAME_SCOPE_DEFAULT,
-  normalizedUsername,
   usernameLength,
   usernameProblem,
+  type FailureCopy,
   type UsernameProblem,
 } from '@portfolio/velista/models';
-import { PageNavigation } from '@portfolio/velista/platform';
-import { InfoIcon, SetupStepHeader, SpinnerIcon } from '@portfolio/velista/ui';
+import { PageNavigation, retryClock } from '@portfolio/velista/platform';
+import {
+  FailureMessage,
+  InfoIcon,
+  SetupStepHeader,
+  SpinnerIcon,
+} from '@portfolio/velista/ui';
 import { focusHeading } from '../focus-heading';
 import { SetupFlow } from '../setup-flow';
-
-/** A failure the step draws under the field, as a key and what it interpolates. */
-interface Failure {
-  readonly key: string;
-  readonly wait: string;
-}
 
 /** The sentence each broken name rule draws under the field (velista `0160`). */
 const PROBLEM_KEYS: Record<UsernameProblem, string> = {
@@ -70,7 +71,13 @@ const PROBLEM_KEYS: Record<UsernameProblem, string> = {
  */
 @Component({
   selector: 'lib-setup-name-step',
-  imports: [RokuTranslatorPipe, InfoIcon, SetupStepHeader, SpinnerIcon],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    InfoIcon,
+    SetupStepHeader,
+    SpinnerIcon,
+  ],
   templateUrl: './name-step.html',
   styleUrl: './name-step.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -90,7 +97,7 @@ export class NameStep {
 
   protected readonly suggesting = signal(false);
   protected readonly saving = signal(false);
-  protected readonly failure = signal<Failure | null>(null);
+  protected readonly failure = signal<FailureCopy | null>(null);
 
   /** The name the account has now: the profile's when it has answered, else the pair's. */
   private readonly _current = computed(() => this._session.username() ?? '');
@@ -173,8 +180,8 @@ export class NameStep {
     this.failure.set(null);
     try {
       this._suggested.set(await this._profile.suggestUsername());
-    } catch {
-      this.failure.set({ key: 'account.error.failed', wait: '' });
+    } catch (error) {
+      this.failure.set(failureCopy(error, null, GENERIC));
     } finally {
       this.suggesting.set(false);
     }
@@ -202,7 +209,7 @@ export class NameStep {
     try {
       const outcome = await this._profile.rename(name, USERNAME_SCOPE_DEFAULT);
       if (outcome.state === 'failed') {
-        this.failure.set(failureOf(outcome.error));
+        this.failure.set(renameFailure(outcome.error));
         return;
       }
     } finally {
@@ -222,32 +229,35 @@ export class NameStep {
   }
 }
 
+/** What a failure with no words of its own says, by whether it can pass later. */
+const GENERIC = {
+  retry: 'account.error.failed',
+  refused: 'account.error.refused',
+};
+
 /**
  * The account screen's own copy for a refused rename, so the two say the same thing.
  *
  * Rate limited is five per hour and says when; a name the server will not take states
- * the rule; anything else is the ordinary try again.
+ * the rule; anything else is the account's generic pair.
  */
-function failureOf(error: unknown): Failure {
-  if (error instanceof GatewayError) {
-    if (error.code === 'rate_limited') {
-      return {
-        key: 'account.error.tooManyRenames',
-        wait: asClock(error.retryAfterSeconds ?? 0),
-      };
-    }
-    if (error.code === 'validation_failed') {
-      return { key: 'account.error.badName', wait: '' };
-    }
-  }
-
-  return { key: 'account.error.failed', wait: '' };
+function renameFailure(error: unknown): FailureCopy {
+  const code = error instanceof GatewayError ? error.code : null;
+  const own =
+    code === 'rate_limited'
+      ? {
+          key: 'account.error.tooManyRenames',
+          args: { wait: retryAfterOf(error) },
+        }
+      : code === 'validation_failed'
+        ? { key: 'account.error.badName' }
+        : null;
+  return failureCopy(error, own, GENERIC);
 }
 
-/** Seconds as `m:ss`, the shape the account screen draws a wait in. */
-function asClock(seconds: number): string {
-  const whole = Math.max(0, Math.ceil(seconds));
-  const minutes = Math.floor(whole / 60);
-  const rest = whole % 60;
-  return `${minutes}:${rest.toString().padStart(2, '0')}`;
+/** The server's own wait as `m:ss`, the shape the account screen draws it in. */
+function retryAfterOf(error: unknown): string {
+  return retryClock(
+    error instanceof GatewayError ? (error.retryAfterSeconds ?? 0) : 0
+  );
 }

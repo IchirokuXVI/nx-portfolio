@@ -4,8 +4,8 @@ import { Injectable } from '@angular/core';
 export interface TripBuySheetListener {
   /** The line was raised: the page says how many are on the list now. */
   added(lineId: string): void;
-  /** The raise failed and the line is back where it was: the page says so. */
-  failed(lineId: string): void;
+  /** The raise failed and the line is back where it was: the page says why. */
+  failed(lineId: string, error: unknown): void;
 }
 
 /**
@@ -31,9 +31,9 @@ export class TripBuySheetEvents {
     }
   }
 
-  failed(lineId: string): void {
+  failed(lineId: string, error: unknown): void {
     for (const listener of [...this._listeners]) {
-      listener.failed(lineId);
+      listener.failed(lineId, error);
     }
   }
 }

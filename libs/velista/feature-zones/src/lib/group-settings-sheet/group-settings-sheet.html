@@ -17,7 +17,7 @@
     [confirmWith]="groupName()"
     [confirmWithLabel]="'zone.confirm.delete.typeName' | rokuT"
     [destructive]="true"
-    [errorKey]="errorKey()"
+    [failure]="failure()"
     [title]="'zone.confirm.delete.title' | rokuT: { name: groupName() }"
     titleId="confirm-delete-title"
   />
@@ -46,8 +46,8 @@
       type="text"
     />
 
-    @if (errorKey(); as key) {
-      <p class="error" role="alert">{{ key | rokuT }}</p>
+    @if (failure(); as copy) {
+      <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
     }
 
     <button

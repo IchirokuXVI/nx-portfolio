@@ -22,6 +22,7 @@ import { Subject } from 'rxjs';
 import { SessionStore } from '../auth/session-store';
 import { MEMORY_CATEGORIES, memoryCategory } from '../catalog/category-memory';
 import { GatewayError } from '../errors';
+import { failureCopy } from '../failure-copy';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { toRealtimeEvent } from '../realtime/realtime-event-mapper';
 import type { RealtimeEvent } from '../realtime/realtime-events';
@@ -2461,18 +2462,23 @@ describe('BasketStore: sharing with people', () => {
     await store.open('basket-saturday');
     const reads = getBasket.mock.calls.length;
 
-    await expect(store.addParticipant('u-marta')).resolves.toBe(true);
+    await expect(store.addParticipant('u-marta')).resolves.toEqual({
+      state: 'succeeded',
+    });
 
     expect(getBasket.mock.calls.length).toBeGreaterThan(reads);
   });
 
-  it('answers false rather than throwing when an add is refused', async () => {
+  it('answers failed rather than throwing when an add is refused', async () => {
     const { store } = build({
       addParticipant: () => Promise.reject(new Error('refused')),
     });
     await store.open('basket-saturday');
 
-    await expect(store.addParticipant('u-marta')).resolves.toBe(false);
+    await expect(store.addParticipant('u-marta')).resolves.toMatchObject({
+      state: 'failed',
+      error: expect.any(Error),
+    });
   });
 
   it('leaves, forgets the session, and does not draw itself revoked on the way out', async () => {
@@ -2482,7 +2488,7 @@ describe('BasketStore: sharing with people', () => {
     const { store } = build({ leaveBasket }, sessions);
     await store.open('basket-saturday');
 
-    await expect(store.leaveBasket()).resolves.toBe(true);
+    await expect(store.leaveBasket()).resolves.toEqual({ state: 'succeeded' });
     TestBed.inject(RealtimeMemory).emit('basket.unshared', {
       basketId: 'basket-saturday',
     });
@@ -2492,13 +2498,44 @@ describe('BasketStore: sharing with people', () => {
     expect(store.state()).toBe('ready');
   });
 
-  it('answers false when leaving is refused', async () => {
+  it('hands out why an add or a leave was refused (plan 0228)', async () => {
+    const refused = new GatewayError({
+      code: 'forbidden',
+      status: 403,
+      correlationId: 'c-1',
+      serverMessage: 'Esta persona no comparte ningún grupo contigo.',
+    });
+    const { store } = build({
+      addParticipant: () => Promise.reject(refused),
+      leaveBasket: () => Promise.reject(refused),
+    });
+    await store.open('basket-saturday');
+
+    for (const outcome of [
+      await store.addParticipant('u-marta'),
+      await store.leaveBasket(),
+    ]) {
+      expect(outcome).toEqual({ state: 'failed', error: refused });
+      expect(
+        outcome.state === 'failed' &&
+          failureCopy(outcome.error, null, {
+            retry: 'basket.error.failed',
+            refused: 'basket.error.refused',
+          }).text
+      ).toBe('Esta persona no comparte ningún grupo contigo.');
+    }
+  });
+
+  it('answers failed when leaving is refused', async () => {
     const { store } = build({
       leaveBasket: () => Promise.reject(new Error('forbidden')),
     });
     await store.open('basket-saturday');
 
-    await expect(store.leaveBasket()).resolves.toBe(false);
+    await expect(store.leaveBasket()).resolves.toMatchObject({
+      state: 'failed',
+      error: expect.any(Error),
+    });
   });
 
   /**

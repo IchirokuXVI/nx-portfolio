@@ -1,3 +1,6 @@
+import { type FailureCopy } from '@portfolio/velista/models';
+import { withRetryWords } from '@portfolio/velista/models';
+import { FailureMessage } from '@portfolio/velista/ui';
 import { CdkOverlayOrigin } from '@angular/cdk/overlay';
 import {
   afterNextRender,
@@ -125,7 +128,13 @@ import {
   ViewPicker,
   VisitNotice,
 } from '@portfolio/velista/ui';
-import { basketErrorKey, type BasketOperation } from '../basket-error-copy';
+import {
+  basketCountOutcome,
+  basketErrorKey,
+  withCount,
+  type BasketOperation,
+} from '../basket-error-copy';
+import { failureText } from '@portfolio/velista/models';
 import {
   basketRowName,
   listPickerRows,
@@ -258,7 +267,7 @@ const NO_SCOPES: ReadonlyMap<string, BasketPriceScope> = new Map();
  */
 @Component({
   selector: 'lib-basket-page',
-  imports: [
+  imports: [FailureMessage, 
     AnchoredPopover,
     BasketIcon,
     BasketRow,
@@ -654,15 +663,15 @@ export class BasketPage {
   protected readonly statusBusy = this._statusBusy.asReadonly();
 
   /**
-   * Whether the last reopen did not land, said on the banner it was pressed from.
+   * Why the last reopen did not land, or null, said on the banner it was pressed from.
    *
    * On the banner rather than as a toast, which is `0012` section 3.3's rule: the
    * control is still there, the sentence belongs beside it, and the basket is still
    * the finished one it was.
    */
-  private readonly _reopenFailed = signal(false);
+  private readonly _reopenFailure = signal<FailureCopy | null>(null);
 
-  protected readonly reopenFailed = this._reopenFailed.asReadonly();
+  protected readonly reopenFailure = this._reopenFailure.asReadonly();
 
   /** The reader's own participant id, so their own edits can be named. */
   protected readonly meId = computed(() => this._store.me()?.id ?? null);
@@ -985,13 +994,17 @@ export class BasketPage {
   private readonly _notice = signal<{
     readonly rowKey: string;
     readonly key: string;
+    /** The server's own sentence, drawn in place of the key (plan 0228). */
+    readonly text?: string | null;
     readonly count: number;
   } | null>(null);
 
   /** The notice for this row, or null. Identity is stable, so the row is not redrawn. */
-  protected noticeFor(
-    row: BasketRowModel
-  ): { readonly key: string; readonly count: number } | null {
+  protected noticeFor(row: BasketRowModel): {
+    readonly key: string;
+    readonly text?: string | null;
+    readonly count: number;
+  } | null {
     const notice = this._notice();
     return notice !== null && notice.rowKey === row.rowKey ? notice : null;
   }
@@ -1246,7 +1259,7 @@ export class BasketPage {
    * sentence said about the old one.
    */
   private _forget(): void {
-    this._reopenFailed.set(false);
+    this._reopenFailure.set(null);
     this._statusBusy.set(false);
     this._notice.set(null);
     this._say('');
@@ -1562,6 +1575,8 @@ export class BasketPage {
   private readonly _supermarketNotice = signal<{
     readonly rowKey: string;
     readonly key: string;
+    /** The server's own sentence, drawn in place of the key. */
+    readonly text?: string | null;
     readonly chain: string | null;
     readonly lists: string;
     readonly undo: {
@@ -1631,20 +1646,25 @@ export class BasketPage {
     if (result === null) {
       const error = this._store.error();
       const code = error instanceof GatewayError ? error.code : null;
-      const key =
+      const own =
         code === 'basket_row_supermarket_locked'
           ? 'basket.defaultRow.locked'
           : code === 'validation_failed'
             ? 'basket.defaultRow.invalid'
-            : basketErrorKey(error, 'basket.settle');
+            : null;
+      const copy: FailureCopy =
+        own === null
+          ? withCount(basketErrorKey(error, 'basket.settle'), 0)
+          : { key: own, text: null, kind: 'refused' };
       this._supermarketNotice.set({
         rowKey: found.rowKey,
-        key,
+        key: copy.key ?? '',
+        text: copy.text,
         chain: null,
         lists,
         undo: null,
       });
-      this._say(this._translator.t(key, undefined, locale, { count: 0 }));
+      this._say(this._wordsOf(copy));
       return;
     }
     // An Undo that landed leaves nothing to say.
@@ -1795,14 +1815,26 @@ export class BasketPage {
     rowKey: string,
     operation: BasketOperation = 'basket.settle'
   ): void {
-    const key = basketErrorKey(this._store.error(), operation);
+    const copy = basketErrorKey(this._store.error(), operation);
     const found = this._store.rowFor(rowKey);
     const count = found?.left ?? 0;
 
     if (found !== null) {
-      this._notice.set({ rowKey: found.rowKey, key, count });
+      this._notice.set({
+        rowKey: found.rowKey,
+        key: copy.key ?? '',
+        text: copy.text,
+        count,
+      });
     }
-    this._say(this._translator.t(key, undefined, this._locale(), { count }));
+    this._say(this._wordsOf(withCount(copy, count)));
+  }
+
+  /** The words of a failure as a string, for the polite region. */
+  private _wordsOf(copy: FailureCopy): string {
+    return failureText(copy, (key, args) =>
+      this._translator.t(key, undefined, this._locale(), args)
+    );
   }
 
   /** A repeated sentence waiting for its gap, which any newer message drops. */
@@ -1925,12 +1957,12 @@ export class BasketPage {
    */
   protected async reopenBasket(): Promise<void> {
     this._statusBusy.set(true);
-    this._reopenFailed.set(false);
+    this._reopenFailure.set(null);
 
     // The id off the basket rather than off the URL: this control is the owner's
     // on a generated basket, where the two agree, and one source cannot drift.
     const asked = this._id;
-    const landed = await this._generated.setStatus(
+    const outcome = await this._generated.setStatus(
       this._store.basket()?.id ?? this._id,
       'OPEN'
     );
@@ -1939,14 +1971,21 @@ export class BasketPage {
     if (this._id !== asked) {
       return;
     }
-    if (landed) {
+    if (outcome.state === 'succeeded') {
       await this._store.refresh();
     }
     if (this._id !== asked) {
       return;
     }
 
-    this._reopenFailed.set(!landed);
+    this._reopenFailure.set(
+      outcome.state === 'succeeded'
+        ? null
+        : withRetryWords(
+            basketErrorKey(outcome.error, 'basket.status'),
+            'basket.finish.failed'
+          )
+    );
     this._statusBusy.set(false);
   }
 
@@ -2943,11 +2982,11 @@ export class BasketPage {
 
     if (result === null) {
       this._say(
-        this._translator.t(
-          basketErrorKey(this._store.error(), 'basket.demand'),
-          undefined,
-          this._locale(),
-          { count: change.from }
+        this._wordsOf(
+          withCount(
+            basketErrorKey(this._store.error(), 'basket.demand'),
+            change.from
+          )
         )
       );
       return;
@@ -3133,7 +3172,7 @@ export class BasketPage {
       amount,
       expect
     );
-    return outcome === 'counted' ? 'done' : outcome;
+    return basketCountOutcome(outcome, this._store.error());
   }
 
   /**
@@ -3368,16 +3407,14 @@ export class BasketPage {
         return;
       }
       this._say(
-        this._translator.t(
+        this._wordsOf(
           // A chosen line that went while the question was open, or is no longer
-          // one the add meets (backend `0260`, rule 6): the add's own failure, not
+          // one the add meets (backend `0260`, rule 6): a refusal of this add, not
           // the basket being gone. The plus asks again with the lines as they are.
           basketErrorKey(
             lineGone ? null : this._store.error(),
             'basket.addLine'
-          ),
-          undefined,
-          this._locale()
+          )
         )
       );
       return;

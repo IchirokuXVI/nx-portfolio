@@ -30,6 +30,7 @@ import {
   MemberNames,
   MEMORY_CATEGORIES,
   MEMORY_SHOP_MAPS,
+  NetworkError,
   provideFakeCategoryStore,
   provideFakeGroupMembers,
   provideFakeItemNames,
@@ -537,7 +538,14 @@ async function render(options: Options = {}): Promise<{
     navigate: jest.fn().mockResolvedValue(true),
     finished: signal(options.finished ?? false),
     pending: signal(options.unsettled ?? options.lines?.length ?? 0),
-    setStatus: jest.fn().mockResolvedValue(options.statusWriteLands ?? true),
+    setStatus: jest.fn().mockResolvedValue(
+      (options.statusWriteLands ?? true)
+        ? { state: 'succeeded' }
+        : {
+            state: 'failed',
+            error: new NetworkError('c1', 'generated.setStatus'),
+          }
+    ),
     refresh: jest.fn().mockResolvedValue(undefined),
     readAt,
     readAtShop: jest.fn((locationId: string | null) => {

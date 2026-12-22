@@ -1,3 +1,4 @@
+import { FailureMessage } from '@portfolio/velista/ui';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -110,7 +111,7 @@ const CAPTION_KEYS = {
  */
 @Component({
   selector: 'lib-change-sheet',
-  imports: [
+  imports: [FailureMessage, 
     CheckField,
     ChevronRightIcon,
     ProductRow,
@@ -363,7 +364,7 @@ export class ChangeSheet {
       .filter((row): row is ChoiceRow => row !== null);
   });
 
-  protected readonly errorKey = computed(() =>
+  protected readonly failure = computed(() =>
     this._failed() ? basketErrorKey(this._store.error(), 'basket.change') : null
   );
 

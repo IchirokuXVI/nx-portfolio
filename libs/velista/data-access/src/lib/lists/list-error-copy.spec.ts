@@ -1,4 +1,4 @@
-import { GatewayError, NetworkError } from '@portfolio/velista/data-access';
+import { GatewayError, NetworkError } from '../errors';
 import {
   correlationIdOf,
   listErrorEffect,
@@ -25,7 +25,7 @@ function gateway(
 describe('listErrorKey', () => {
   describe('reading the list', () => {
     it('says the list is not available when it is gone', () => {
-      expect(listErrorKey(gateway('not_found', 404), 'lines.read')).toBe(
+      expect(listErrorKey(gateway('not_found', 404), 'lines.read').key).toBe(
         'list.error.notAvailable'
       );
     });
@@ -33,72 +33,96 @@ describe('listErrorKey', () => {
     it('says exactly the same thing when access was withdrawn', () => {
       // Deliberately identical copy. The two are indistinguishable to the person
       // reading them, and a distinction drawn here would be for the developer.
-      expect(listErrorKey(gateway('forbidden', 403), 'lines.read')).toBe(
+      expect(listErrorKey(gateway('forbidden', 403), 'lines.read').key).toBe(
         'list.error.notAvailable'
       );
     });
   });
 
+  it('never says a read was not saved (plan 0228)', () => {
+    for (const operation of ['lines.read', 'comments.read'] as const) {
+      expect(listErrorKey(gateway('conflict', 409), operation).key).toBe(
+        'zone.error.refused'
+      );
+    }
+  });
+
   describe('writing a line', () => {
     it('tells a reader what they can and cannot do', () => {
-      expect(listErrorKey(gateway('forbidden', 403), 'lines.write')).toBe(
+      expect(listErrorKey(gateway('forbidden', 403), 'lines.write').key).toBe(
         'list.error.readOnly'
       );
     });
 
     it('tells a demoted staff member their role changed', () => {
-      expect(listErrorKey(gateway('forbidden', 403), 'lines.decide')).toBe(
+      expect(listErrorKey(gateway('forbidden', 403), 'lines.decide').key).toBe(
         'list.error.roleChanged'
       );
     });
 
     it('says the same for a manage operation, which is a different rule', () => {
-      expect(listErrorKey(gateway('forbidden', 403), 'list.manage')).toBe(
+      expect(listErrorKey(gateway('forbidden', 403), 'list.manage').key).toBe(
         'list.error.roleChanged'
       );
     });
   });
 
   describe('merging two lines by id (velista 0221)', () => {
-    it('says the ordinary failure for a line that is gone, or a gateway with no such route', () => {
-      expect(listErrorKey(gateway('not_found', 404), 'lines.merge')).toBe(
-        'list.error.failed'
+    it('says it was not accepted for a line that is gone, or a gateway with no such route', () => {
+      expect(listErrorKey(gateway('not_found', 404), 'lines.merge').key).toBe(
+        'list.error.refused'
       );
     });
 
     it('says why for each refusal of the merge', () => {
-      expect(listErrorKey(gateway('forbidden', 403), 'lines.merge')).toBe(
+      expect(listErrorKey(gateway('forbidden', 403), 'lines.merge').key).toBe(
         'list.error.readOnly'
       );
       expect(
-        listErrorKey(gateway('line_unit_differs', 409), 'lines.merge')
+        listErrorKey(gateway('line_unit_differs', 409), 'lines.merge').key
       ).toBe('list.error.unitDiffers');
       expect(
         listErrorKey(gateway('line_merge_needs_approval', 409), 'lines.merge')
+          .key
       ).toBe('list.error.mergeNeedsApproval');
       expect(
-        listErrorKey(gateway('validation_failed', 400), 'lines.merge')
-      ).toBe('list.error.failed');
+        listErrorKey(gateway('validation_failed', 400), 'lines.merge').key
+      ).toBe('list.error.refused');
     });
   });
 
   describe('a refused validation', () => {
-    it('speaks up about a refused write', () => {
+    it('says the sentence the server wrote about it (plan 0228)', () => {
+      const refused = new GatewayError({
+        code: 'validation_failed',
+        status: 400,
+        correlationId: 'ref-1',
+        serverMessage: 'El nombre no puede estar vacío.',
+      });
+
+      expect(listErrorKey(refused, 'lines.write')).toEqual({
+        key: null,
+        text: 'El nombre no puede estar vacío.',
+        kind: 'refused',
+      });
+    });
+
+    it('says it was not accepted when the server wrote none', () => {
       expect(
         listErrorKey(gateway('validation_failed', 400), 'lines.write')
-      ).toBe('list.error.failed');
+      ).toEqual({ key: 'list.error.refused', text: null, kind: 'refused' });
     });
   });
 
   describe('the rest', () => {
     it('asks somebody adding too fast to slow down', () => {
-      expect(listErrorKey(gateway('rate_limited', 429), 'lines.write')).toBe(
-        'list.error.tooFast'
-      );
+      expect(
+        listErrorKey(gateway('rate_limited', 429), 'lines.write').key
+      ).toBe('list.error.tooFast');
     });
 
     it('falls back to the generic sentence for an internal failure', () => {
-      expect(listErrorKey(gateway('internal', 500), 'lines.write')).toBe(
+      expect(listErrorKey(gateway('internal', 500), 'lines.write').key).toBe(
         'list.error.failed'
       );
     });
@@ -106,21 +130,24 @@ describe('listErrorKey', () => {
     it('does not claim to know why a request never arrived', () => {
       const error = new NetworkError('ref-2', 'lines.write');
 
-      expect(listErrorKey(error, 'lines.write')).toBe('list.error.failed');
+      expect(listErrorKey(error, 'lines.write').key).toBe('list.error.failed');
     });
 
     it('handles something that is not an error object at all', () => {
-      expect(listErrorKey('nope', 'lines.write')).toBe('list.error.failed');
+      expect(listErrorKey('nope', 'lines.write').key).toBe(
+        'list.error.refused'
+      );
     });
   });
 
-  it('gives every operation a key, or a deliberate null', () => {
+  it('gives every operation a key, and a refused read the one that is true of a read', () => {
     // A guard against a `switch` growing a case that returns undefined.
     const operations: readonly ListOperation[] = [
       'lines.read',
       'lines.write',
       'lines.decide',
       'comments',
+      'comments.read',
       'list.manage',
       'lines.merge',
     ];
@@ -133,8 +160,9 @@ describe('listErrorKey', () => {
         'rate_limited',
         'internal',
       ] as const) {
-        const key = listErrorKey(gateway(code), operation);
-        expect(key === null || key.startsWith('list.error.')).toBe(true);
+        expect(listErrorKey(gateway(code), operation).key).toMatch(
+          /^(list\.error\.|zone\.error\.refused$)/
+        );
       }
     }
   });
@@ -153,14 +181,14 @@ describe('listErrorEffect', () => {
     expect(listErrorEffect(gateway('forbidden', 403), 'lines.write')).toBe(
       'none'
     );
-    expect(listErrorKey(gateway('forbidden', 403), 'lines.write')).toBe(
+    expect(listErrorKey(gateway('forbidden', 403), 'lines.write').key).toBe(
       'list.error.readOnly'
     );
   });
 
   it('does the same for a refused comment', () => {
     expect(listErrorEffect(gateway('forbidden', 403), 'comments')).toBe('none');
-    expect(listErrorKey(gateway('forbidden', 403), 'comments')).toBe(
+    expect(listErrorKey(gateway('forbidden', 403), 'comments').key).toBe(
       'list.error.readOnly'
     );
   });

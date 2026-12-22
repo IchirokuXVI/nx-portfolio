@@ -24,6 +24,7 @@ import {
 } from '@portfolio/velista/data-access';
 import {
   APP_BASE_PATH,
+  type FailureCopy,
   type MemberAction,
   type Membership,
   type MembersState,
@@ -36,6 +37,7 @@ import {
 } from '@portfolio/velista/platform';
 import {
   ErrorState,
+  FailureMessage,
   MemberRow,
   PageHeader,
   PendingRequestRow,
@@ -87,6 +89,7 @@ import { correlationIdOf, zoneErrorKey } from '../zone-error-copy';
 @Component({
   selector: 'lib-members-page',
   imports: [
+    FailureMessage,
     RokuTranslatorPipe,
     RouterOutlet,
     ErrorState,
@@ -133,7 +136,7 @@ export class MembersPage {
   readonly announcement = signal<{ key: string; name: string } | null>(null);
 
   /** A failure's copy, as a key. Null for the one failure that must say nothing. */
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   /**
    * What the screen is called, which is the page header's title (velista `0130`).
@@ -346,7 +349,7 @@ export class MembersPage {
     try {
       await this._rowStore.loadMore(this.zoneId());
     } catch (error) {
-      this.errorKey.set(zoneErrorKey(error, 'zone.read'));
+      this.failure.set(zoneErrorKey(error, 'zone.read'));
     }
   }
 
@@ -362,7 +365,7 @@ export class MembersPage {
     const zoneId = this.zoneId();
     const name = this._nameOf(membershipId);
     this._setBusy(membershipId, true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     try {
       await send(zoneId);
@@ -379,14 +382,14 @@ export class MembersPage {
       // afterwards.
       await this._load(zoneId);
     } catch (error) {
-      const key = zoneErrorKey(error, 'member.answer');
-      if (key === null) {
+      const copy = zoneErrorKey(error, 'member.answer');
+      if (copy === null) {
         // Somebody else answered first. The row goes, and nothing is said.
         await this._load(zoneId);
         return;
       }
 
-      this.errorKey.set(key);
+      this.failure.set(copy);
     } finally {
       this._setBusy(membershipId, false);
     }
@@ -398,7 +401,7 @@ export class MembersPage {
   ): Promise<void> {
     const zoneId = this.zoneId();
     this._setBusy(membershipId, true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     try {
       const updated = await this._members.setRole(zoneId, membershipId, role);
@@ -407,7 +410,7 @@ export class MembersPage {
       // case nobody tests.
       this._rowStore.record(updated);
     } catch (error) {
-      this.errorKey.set(zoneErrorKey(error, 'member.govern'));
+      this.failure.set(zoneErrorKey(error, 'member.govern'));
       // The caller's own role may be what changed. Re-reading the zone is what puts
       // every control drawn from `myRole` back in step with what the server allows.
       void this._zones.loadZone(zoneId);
@@ -427,7 +430,7 @@ export class MembersPage {
       // the copy for the inline message, which is a different sentence in a different
       // place, and both are wanted: one for a screen with nothing on it, one for a
       // screen that still has rows.
-      this.errorKey.set(zoneErrorKey(error, 'zone.read'));
+      this.failure.set(zoneErrorKey(error, 'zone.read'));
     }
   }
 

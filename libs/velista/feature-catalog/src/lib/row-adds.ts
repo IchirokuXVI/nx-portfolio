@@ -1,12 +1,15 @@
 import type { ActivatedRouteSnapshot } from '@angular/router';
 import type { CatalogAddMet } from '@portfolio/velista/data-access';
+import { listErrorKey } from '@portfolio/velista/data-access';
 import {
   addUnitRefusalKey,
   canStepLine,
   isUnsavedLine,
   lineStepOf,
+  withRetryWords,
   type AddTargetList,
   type AddUnitRefusal,
+  type FailureCopy,
   type HeldLine,
   type HoldingRow,
   type LineUnitProduct,
@@ -124,20 +127,20 @@ export function rowAdds(
  * arguments: why, for a product the list counts in another unit (velista `0185`,
  * section 4), which a card drawn before another device changed the list can still
  * meet; why, for a plus the server answered with a line already on the list
- * (`met`, a card drawn the same way), in the card's own words; and the generic
- * sentence for any other failure.
+ * (`met`, a card drawn the same way), in the card's own words; and for any other
+ * failure the list's words, with this page's "try again" when it can pass (plan 0228).
  */
 export function addFailedCopy(
   refusal: AddUnitRefusal | null,
-  met: CatalogAddMet | null = null
-): {
-  readonly key: string;
-  readonly args: Record<string, unknown>;
-} {
+  met: CatalogAddMet | null = null,
+  error: unknown = null
+): FailureCopy {
   if (refusal !== null) {
     return {
       key: addUnitRefusalKey(refusal, 'list'),
       args: { name: refusal.name },
+      text: null,
+      kind: 'refused',
     };
   }
   if (met !== null) {
@@ -147,9 +150,14 @@ export function addFailedCopy(
           ? 'catalog.held.alreadyOn'
           : 'catalog.held.atZero',
       args: { list: met.list },
+      text: null,
+      kind: 'refused',
     };
   }
-  return { key: 'catalog.add.failed', args: {} };
+  return withRetryWords(
+    listErrorKey(error, 'lines.write'),
+    'catalog.add.failed'
+  );
 }
 
 /**

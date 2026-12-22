@@ -13,7 +13,7 @@ import type {
   ShopWalkEntryKind,
   ShopWalkStopReason,
 } from '@portfolio/velista/models';
-import { GatewayError } from '../errors';
+import { failureOf, GatewayError } from '../errors';
 import { Mutations } from '../mutations';
 import { SHOP_WALK_SERVICE, type ShopWalkServiceI } from './shop-walk-service';
 
@@ -429,20 +429,18 @@ export class WalkEntrySaver {
 
   private _failed(error: unknown): WalkSaveOutcome {
     const code = error instanceof GatewayError ? error.code : null;
-    const status = error instanceof GatewayError ? error.status : 0;
     if (code === 'walk_changed') {
       this._drop('changed');
       return 'changed';
     }
-    // A request the server read and refused will be refused again: anything in
-    // the 400s but a timeout, the rate limit and a lost session.
-    const refused =
-      status >= 400 &&
-      status < 500 &&
-      status !== 401 &&
-      status !== 408 &&
-      status !== 429;
-    if (refused) {
+    // An answer that refused the entries will refuse them again, so they are dropped.
+    // A lost session is the exception: they wait for the sign in that follows. So is a
+    // failure that is no answer at all, whatever it was: dropping loses the walk.
+    if (
+      error instanceof GatewayError &&
+      error.status !== 401 &&
+      failureOf(error) === 'refused'
+    ) {
       this._drop('refused');
       return 'refused';
     }

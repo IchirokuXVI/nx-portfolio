@@ -13,8 +13,10 @@
   <h2 [id]="titleId()" class="title">{{ title() }}</h2>
   <p class="body">{{ body() }}</p>
 
-  @if (errorKey(); as key) {
-    <p aria-live="polite" class="error" role="status">{{ key | rokuT }}</p>
+  @if (failure(); as copy) {
+    <p aria-live="polite" class="error" role="status">
+      <lib-failure-message [copy]="copy" />
+    </p>
   }
 
   @if (confirmWith(); as expected) {

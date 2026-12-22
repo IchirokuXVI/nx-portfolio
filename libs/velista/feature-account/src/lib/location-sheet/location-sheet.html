@@ -117,7 +117,7 @@
       }
       @if (state() === 'failed') {
         <p class="error" role="alert">
-          {{ 'profiles.location.failed' | rokuT }}
+          <lib-failure-message [copy]="failure()" />
         </p>
       }
 

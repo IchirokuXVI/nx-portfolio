@@ -15,12 +15,14 @@ import {
   RokuTranslatorService,
 } from '@portfolio/localization/rokutranslator-angular';
 import {
+  profileErrorKey,
   ShoppingProfileStore,
   type ProfileField,
 } from '@portfolio/velista/data-access';
 import {
   APP_BASE_PATH,
   PROFILE_LIMITS,
+  type FailureCopy,
   type ShoppingProfile,
 } from '@portfolio/velista/models';
 import {
@@ -28,7 +30,7 @@ import {
   PageNavigation,
   sheetSegments,
 } from '@portfolio/velista/platform';
-import { PageHeader } from '@portfolio/velista/ui';
+import { FailureMessage, PageHeader } from '@portfolio/velista/ui';
 import { ChainPreferenceList } from '../chain-preference-list/chain-preference-list';
 import {
   PostalCodeList,
@@ -87,6 +89,7 @@ export const SCOPE_REQUIRED_VALUE = 'required';
     RokuTranslatorPipe,
     RouterOutlet,
     ChainPreferenceList,
+    FailureMessage,
     PageHeader,
     PostalCodeList,
     ProfileSelector,
@@ -191,8 +194,12 @@ export class ProfilesPage {
     return profile === null ? 'idle' : this._store.saveState(profile.id, field);
   }
 
-  protected failed(field: ProfileField): boolean {
-    return this.saveState(field) === 'failed';
+  /** The words of the last write to one control when it failed, or null. */
+  protected failure(field: ProfileField): FailureCopy | null {
+    const profile = this.selected();
+    return profile !== null && this.saveState(field) === 'failed'
+      ? profileErrorKey(this._store.saveError(profile.id, field))
+      : null;
   }
 
   protected saving(field: ProfileField): boolean {

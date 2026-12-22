@@ -1,3 +1,4 @@
+import { listErrorKey } from '@portfolio/velista/data-access';
 import {
   catalogName,
   inLineOrder,
@@ -7,6 +8,7 @@ import {
   lineStepOf,
   listCost,
   soldAsOf,
+  withRetryWords,
   type CatalogItem,
   type Line,
   type LineAction,
@@ -69,6 +71,8 @@ export interface ListStateInput {
     {
       readonly outcome: 'pending' | 'failed' | 'overwritten';
       readonly byUserId: string | null;
+      /** What a failed write failed with, for the row's words (plan 0228). */
+      readonly error: unknown;
     }
   >;
   readonly commentCounts: ReadonlyMap<string, number>;
@@ -335,6 +339,13 @@ function toRow(
     claimedBy: claimedBy === null ? null : input.nameOf(claimedBy),
     captionKey: captionKeyFor(awaiting, rejected),
     write,
+    failure:
+      note?.outcome === 'failed'
+        ? withRetryWords(
+            listErrorKey(note.error, 'lines.write'),
+            'list.line.failed'
+          )
+        : null,
     overwrittenBy:
       note?.byUserId === null || note?.byUserId === undefined
         ? null

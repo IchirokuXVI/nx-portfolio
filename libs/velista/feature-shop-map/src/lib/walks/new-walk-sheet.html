@@ -20,7 +20,7 @@
     </label>
     <input
       (input)="onTyped($event)"
-      [attr.aria-describedby]="failed() ? 'new-walk-error' : null"
+      [attr.aria-describedby]="failure() ? 'new-walk-error' : null"
       [attr.maxlength]="maxLength"
       [readonly]="busy()"
       [value]="typed()"
@@ -31,9 +31,9 @@
       type="text"
     />
 
-    @if (failed()) {
+    @if (failure(); as copy) {
       <p class="error" id="new-walk-error" role="alert">
-        {{ 'shopWalks.new.failed' | rokuT }}
+        <lib-failure-message [copy]="copy" />
       </p>
     }
 

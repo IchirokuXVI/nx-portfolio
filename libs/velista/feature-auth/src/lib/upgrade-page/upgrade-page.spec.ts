@@ -314,6 +314,8 @@ describe('UpgradePage', () => {
       expect(router.navigateByUrl).not.toHaveBeenCalled();
       expect(form(fixture).shown()).toEqual({
         key: 'auth.error.passwordMismatch',
+        text: null,
+        kind: 'refused',
         placement: 'password',
       });
     });

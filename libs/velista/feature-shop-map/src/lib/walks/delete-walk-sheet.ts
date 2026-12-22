@@ -1,3 +1,6 @@
+import { FailureMessage } from '@portfolio/velista/ui';
+import { walkFailure } from './walk-failure';
+import type { FailureCopy } from '@portfolio/velista/models';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -28,7 +31,7 @@ import { SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
  */
 @Component({
   selector: 'lib-delete-walk-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, SpinnerIcon],
+  imports: [FailureMessage, RokuTranslatorPipe, SheetShell, SpinnerIcon],
   templateUrl: './delete-walk-sheet.html',
   styleUrl: './walk-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -45,18 +48,18 @@ export class DeleteWalkSheet {
 
   protected readonly walk = computed(() => this._walks.summary(this.walkId()));
   protected readonly busy = signal(false);
-  protected readonly failed = signal(false);
+  protected readonly failure = signal<FailureCopy | null>(null);
 
   async confirm(): Promise<void> {
     if (this.busy()) {
       return;
     }
     this.busy.set(true);
-    this.failed.set(false);
+    this.failure.set(null);
     try {
       const outcome = await this._walks.remove(this.walkId());
       if (outcome.state === 'failed') {
-        this.failed.set(true);
+        this.failure.set(walkFailure(outcome.error, 'shopWalks.delete.failed'));
         return;
       }
       await this._sheet.leaveTo(

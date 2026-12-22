@@ -50,7 +50,9 @@
     <p class="body">{{ 'auth.reset.sheet.unused' | rokuT }}</p>
 
     @if (error(); as rejection) {
-      <p class="error" role="alert">{{ rejection.key | rokuT }}</p>
+      <p class="error" role="alert">
+        <lib-failure-message [copy]="rejection" />
+      </p>
     }
 
     <button

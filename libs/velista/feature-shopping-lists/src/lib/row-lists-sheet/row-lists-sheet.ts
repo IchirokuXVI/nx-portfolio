@@ -1,3 +1,5 @@
+import { type FailureCopy } from '@portfolio/velista/models';
+import { FailureMessage } from '@portfolio/velista/ui';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -66,7 +68,7 @@ import {
   type AnchoredPopoverClose,
   type ExtraCountOutcome,
 } from '@portfolio/velista/ui';
-import { basketErrorKey, correlationIdOf } from '../basket-error-copy';
+import { basketCountOutcome, basketErrorKey, correlationIdOf, withCount } from '../basket-error-copy';
 import { basketLineStep } from '../basket-line-step';
 import { ExtraAskHandoff } from '../basket-page/extra-ask-handoff';
 import { settleSheetPath } from '../basket-paths';
@@ -162,7 +164,7 @@ interface DrawnList {
  */
 @Component({
   selector: 'lib-row-lists-sheet',
-  imports: [
+  imports: [FailureMessage, 
     AmountFigure,
     AnchoredPopover,
     ChevronLeftIcon,
@@ -213,8 +215,7 @@ export class RowListsSheet {
 
   /** The sentence of the last refused write, decided when it was refused. */
   protected readonly failure = signal<{
-    readonly key: string;
-    readonly count: number;
+    readonly copy: FailureCopy;
     readonly correlationId: string | null;
   } | null>(null);
 
@@ -583,8 +584,10 @@ export class RowListsSheet {
       this._answered.set(lineId, from);
       const error = this._store.error();
       this.failure.set({
-        key: basketErrorKey(error, 'basket.demand'),
-        count: this._entry(lineId)?.asked ?? run.to,
+        copy: withCount(
+          basketErrorKey(error, 'basket.demand'),
+          this._entry(lineId)?.asked ?? run.to
+        ),
         correlationId: correlationIdOf(error),
       });
       return false;
@@ -726,7 +729,7 @@ export class RowListsSheet {
     amount: number,
     expect: number
   ): Promise<ExtraCountOutcome> {
-    let outcome: ExtraCountOutcome = 'failed';
+    let outcome = basketCountOutcome('failed', null);
     const asked = this._entry(lineId)?.asked ?? amount;
     await this._write(lineId, Math.max(0, asked - amount), async () => {
       const counted = await this._store.countExtra(
@@ -735,7 +738,7 @@ export class RowListsSheet {
         amount,
         expect
       );
-      outcome = counted === 'counted' ? 'done' : counted;
+      outcome = basketCountOutcome(counted, this._store.error());
       // The entry as the count left it: lowered, put back, or read again.
       const now = this._entry(lineId);
       if (now === undefined) {

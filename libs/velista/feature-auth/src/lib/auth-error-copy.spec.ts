@@ -1,4 +1,4 @@
-import { GatewayError } from '@portfolio/velista/data-access';
+import { GatewayError, NetworkError } from '@portfolio/velista/data-access';
 import { authErrorCopy, termsRefusalCopy } from './auth-error-copy';
 
 // Velista `0133`, target 8: the refusal of a support session, where the page puts its
@@ -13,6 +13,8 @@ describe('authErrorCopy in a support session', () => {
 
     expect(authErrorCopy(refused, 'auth.upgrade')).toEqual({
       key: 'support.refused',
+      text: null,
+      kind: 'refused',
       placement: 'pair',
     });
   });
@@ -41,6 +43,8 @@ describe('authErrorCopy about the terms', () => {
     ] as const) {
       expect(authErrorCopy(stale, operation)).toEqual({
         key: 'legal.accept.stale',
+        text: null,
+        kind: 'refused',
         placement: 'terms',
         link: 'terms',
       });
@@ -50,6 +54,8 @@ describe('authErrorCopy about the terms', () => {
   it('says the same without "changed" for a missing version', () => {
     expect(authErrorCopy(missing, 'auth.register')).toEqual({
       key: 'legal.accept.missing',
+      text: null,
+      kind: 'refused',
       placement: 'terms',
       link: 'terms',
     });
@@ -62,5 +68,43 @@ describe('authErrorCopy about the terms', () => {
       )
     ).toBeNull();
     expect(termsRefusalCopy(new Error('offline'))).toBeNull();
+  });
+});
+
+// Plan 0228: a failure this table has no words for.
+describe('authErrorCopy with no words of its own', () => {
+  const answer = (status: number, serverMessage?: string) =>
+    new GatewayError({
+      code: status === 503 ? 'internal' : 'conflict',
+      status,
+      correlationId: 'c9',
+      serverMessage,
+    });
+
+  it('says to try again when the answer can change, never in the words of the server', () => {
+    for (const error of [
+      answer(503, 'Something went wrong.'),
+      new NetworkError('c9', 'auth.login'),
+    ]) {
+      expect(authErrorCopy(error, 'auth.login')).toMatchObject({
+        key: 'entry.error.failed',
+        text: null,
+        kind: 'retry',
+      });
+    }
+  });
+
+  it('says why a refusal was refused, in the words of the server or the generic ones', () => {
+    for (const [error, key, text] of [
+      [answer(409, 'The group is full.'), null, 'The group is full.'],
+      [answer(409), 'entry.error.refused', null],
+      [new Error('a bug'), 'entry.error.refused', null],
+    ] as const) {
+      expect(authErrorCopy(error, 'auth.login')).toMatchObject({
+        key,
+        text,
+        kind: 'refused',
+      });
+    }
   });
 });

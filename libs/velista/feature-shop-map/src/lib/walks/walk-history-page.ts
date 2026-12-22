@@ -1,3 +1,6 @@
+import { FailureMessage } from '@portfolio/velista/ui';
+import { walkFailure } from './walk-failure';
+import type { FailureCopy } from '@portfolio/velista/models';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -41,13 +44,7 @@ import {
 } from './walk-text';
 
 /** What the page last said about a write, for its live region. */
-export type WalkNotice =
-  | 'renamed'
-  | 'renameFailed'
-  | 'shown'
-  | 'hidden'
-  | 'showFailed'
-  | null;
+export type WalkNotice = 'renamed' | 'shown' | 'hidden' | FailureCopy | null;
 
 /** A phrase: a key and what it interpolates. */
 export interface WalkPhrase {
@@ -198,7 +195,7 @@ export function historyDays(
  */
 @Component({
   selector: 'lib-walk-history-page',
-  imports: [PageHeader, RokuTranslatorPipe, RouterOutlet],
+  imports: [FailureMessage, PageHeader, RokuTranslatorPipe, RouterOutlet],
   templateUrl: './walk-history-page.html',
   styleUrl: './walk-history-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -235,6 +232,12 @@ export class WalkHistoryPage {
   /** True while the shoppers switch is being saved. */
   protected readonly busy = signal(false);
   protected readonly notice = signal<WalkNotice>(null);
+
+  /** The notice, when it is why a write failed. */
+  protected readonly failure = computed(() => {
+    const notice = this.notice();
+    return typeof notice === 'object' ? notice : null;
+  });
 
   /** The log's events by entry id, once read, for the counts of the rows. */
   private readonly _events = computed<ReadonlyMap<string, WalkEntry> | null>(
@@ -296,7 +299,9 @@ export class WalkHistoryPage {
     }
     const outcome = await this._walks.rename(walk.id, name);
     if (outcome.state === 'failed') {
-      this.notice.set('renameFailed');
+      this.notice.set(
+        walkFailure(outcome.error, 'shopWalks.settings.notice.renameFailed')
+      );
       return;
     }
     this._typed.set(null);
@@ -317,7 +322,9 @@ export class WalkHistoryPage {
       if (outcome.state === 'failed') {
         // A controlled checkbox does not move back by itself.
         box.checked = walk.shown;
-        this.notice.set('showFailed');
+        this.notice.set(
+          walkFailure(outcome.error, 'shopWalks.settings.notice.showFailed')
+        );
         return;
       }
       this.notice.set(shown ? 'shown' : 'hidden');

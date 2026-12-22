@@ -11,6 +11,7 @@ import {
   fakeLineStore,
   fakeListStore,
   fakeMemberNames,
+  NetworkError,
   provideFakeItemNames,
   provideFakeLineStore,
   provideFakeListStore,
@@ -431,7 +432,8 @@ describe('TripBuySheet (velista 0222)', () => {
     addButton(fixture)?.click();
     await settle(fixture);
 
-    expect(failed).toHaveBeenCalledWith(LINE_ID);
+    // With what it failed with, so the page says why (plan 0228).
+    expect(failed).toHaveBeenCalledWith(LINE_ID, expect.any(NetworkError));
   });
 
   // Test 9 and target 17.

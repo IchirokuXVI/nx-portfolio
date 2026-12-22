@@ -28,6 +28,7 @@ import {
   ChangeLandingStore,
   ItemNames,
   MemberNames,
+  NetworkError,
   type ChangeLanding,
 } from '@portfolio/velista/data-access';
 import {
@@ -1899,6 +1900,7 @@ describe('RowListsSheet: a rising ask asks about the extra (velista 0208)', () =
     async (outcome, key) => {
       const { fixture, store, release } = await ownExtra();
       store.countExtra.mockResolvedValue(outcome);
+      store.error.set(new NetworkError('c1', 'baskets.extra'));
       plusTwice(fixture);
       await answer(release);
       fixture.detectChanges();
@@ -1909,7 +1911,7 @@ describe('RowListsSheet: a rising ask asks about the extra (velista 0208)', () =
       await settle();
       fixture.detectChanges();
 
-      expect(hostOf(fixture).notice()?.key).toBe(key);
+      expect(hostOf(fixture).notice()?.copy.key).toBe(key);
       expect(hostOf(fixture).notice()?.anchor).toBe(
         rowsOf(fixture)[0].querySelector('lib-quantity-stepper')
       );

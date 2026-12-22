@@ -39,6 +39,14 @@ export type MutationOutcome<T> =
     };
 
 /**
+ * How a write ended, for a caller that needs only that and what it failed with (plan
+ * 0228). `error` is null when nothing was sent, because there was nothing to send to.
+ */
+export type WriteOutcome =
+  | { readonly state: 'succeeded' }
+  | { readonly state: 'failed'; readonly error: unknown };
+
+/**
  * How to send a dropped write again (velista `0159`). Kept only when the first attempt
  * is known not to have left the device, because the write routes take no idempotency
  * key and a second delta on top of one that landed is a double increment.

@@ -121,9 +121,32 @@ export type LineAddOutcome =
 /** How a pending write on one line is going. Mirrors `LineWriteState` in `models`. */
 export type LineWriteOutcome = 'pending' | 'failed' | 'overwritten';
 
+/**
+ * How one write of a line ended, with the error it was refused or lost with (plan
+ * 0228). `error` is set only on a failure, and is null there when nothing was sent.
+ */
+export interface LineWriteResult {
+  readonly state: 'succeeded' | 'failed' | 'overwritten';
+  readonly error?: unknown;
+}
+
+/** {@link LineWriteResult} of a raise that asked for the report of the extra. */
+export interface LineRaiseResult extends LineWriteResult {
+  readonly extra: AbsorbedExtra | null;
+  readonly quantity: number | null;
+}
+
+/** What "Count the extra" came to. `error` is set only on a failure (plan 0228). */
+export interface LineCountResult {
+  readonly state: 'counted' | 'stale' | 'failed';
+  readonly error?: unknown;
+}
+
 /** A write the store is holding a visible state for, keyed by line. */
 export interface LineWriteNote {
   readonly outcome: LineWriteOutcome;
+  /** What the write failed with, for the row's words (plan 0228). Null otherwise. */
+  readonly error: unknown;
   /** Who overwrote it, when the store could resolve them. Null otherwise. */
   readonly byUserId: string | null;
 }
@@ -192,10 +215,7 @@ export class LineStore {
    * The corrections of legacy lines still on their way, by line id, each
    * answering how it went. A step on such a line waits for it.
    */
-  private readonly _corrections = new Map<
-    string,
-    Promise<'succeeded' | 'failed' | 'overwritten'>
-  >();
+  private readonly _corrections = new Map<string, Promise<LineWriteResult>>();
 
   /** Lines known to be gone, and how this client learned it. */
   private readonly _deletions = signal<ReadonlyMap<string, LineDeletion>>(
@@ -741,7 +761,7 @@ export class LineStore {
     };
 
     this._insert(listId, optimistic);
-    this._note(clientKey, { outcome: 'pending', byUserId: null });
+    this._note(clientKey, { outcome: 'pending', error: null, byUserId: null });
 
     const outcome = await this._mutations.run(null, () =>
       this._lines.addLineResult(
@@ -960,7 +980,7 @@ export class LineStore {
     };
 
     this._patch(listId, lineId, apply);
-    this._note(lineId, { outcome: 'pending', byUserId: null });
+    this._note(lineId, { outcome: 'pending', error: null, byUserId: null });
 
     this._sent(lineId);
     const outcome = await this._mutations.run(
@@ -976,7 +996,11 @@ export class LineStore {
 
     if (outcome.state === 'failed') {
       this._patch(listId, lineId, () => before);
-      this._note(lineId, { outcome: 'failed', byUserId: null });
+      this._note(lineId, {
+        outcome: 'failed',
+        error: outcome.error,
+        byUserId: null,
+      });
       return { state: 'failed', error: outcome.error };
     }
 
@@ -999,6 +1023,7 @@ export class LineStore {
     if (outcome.state === 'overwritten') {
       this._note(line.id, {
         outcome: 'overwritten',
+        error: null,
         byUserId: line.approvedByUserId,
       });
       return { state: 'overwritten', line, absorbedLineId };
@@ -1090,8 +1115,14 @@ export class LineStore {
     lineId: string,
     delta: number,
     options: { readonly reportDropped?: boolean } = {}
-  ): Promise<'succeeded' | 'failed' | 'overwritten'> {
-    return (await this._addQuantity(lineId, delta, options, false)).state;
+  ): Promise<LineWriteResult> {
+    const { state, error } = await this._addQuantity(
+      lineId,
+      delta,
+      options,
+      false
+    );
+    return state === 'failed' ? { state, error } : { state };
   }
 
   /**
@@ -1109,11 +1140,7 @@ export class LineStore {
     lineId: string,
     delta: number,
     options: { readonly reportDropped?: boolean } = {}
-  ): Promise<{
-    readonly state: 'succeeded' | 'failed' | 'overwritten';
-    readonly extra: AbsorbedExtra | null;
-    readonly quantity: number | null;
-  }> {
+  ): Promise<LineRaiseResult> {
     return this._addQuantity(lineId, delta, options, delta > 0);
   }
 
@@ -1136,7 +1163,7 @@ export class LineStore {
     lineId: string,
     amount: number,
     expect: number
-  ): Promise<'counted' | 'stale' | 'failed'> {
+  ): Promise<LineCountResult> {
     const before = this._lineById(lineId);
     if (
       before === null ||
@@ -1145,7 +1172,7 @@ export class LineStore {
       amount > expect ||
       this._corrections.has(lineId)
     ) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
     const listId = before.listId;
     const quantity = expect - amount;
@@ -1167,13 +1194,13 @@ export class LineStore {
       try {
         const line = await send();
         this._patch(listId, lineId, () => line);
-        return 'counted';
+        return { state: 'counted' };
       } catch (error) {
         if (isStaleQuantity(error) || isUnitMismatch(error)) {
           await this.refresh(listId);
-          return 'stale';
+          return { state: 'stale' };
         }
-        return 'failed';
+        return { state: 'failed', error };
       }
     }
 
@@ -1192,12 +1219,12 @@ export class LineStore {
         // The line moved while the question was open: the server's line replaces
         // the one put back, as for a unit that changed.
         await this.refresh(listId);
-        return 'stale';
+        return { state: 'stale' };
       }
-      return 'failed';
+      return { state: 'failed', error: outcome.error };
     }
     this._patch(listId, lineId, () => outcome.value);
-    return 'counted';
+    return { state: 'counted' };
   }
 
   private async _addQuantity(
@@ -1205,32 +1232,29 @@ export class LineStore {
     delta: number,
     options: { readonly reportDropped?: boolean },
     reportExtra: boolean
-  ): Promise<{
-    readonly state: 'succeeded' | 'failed' | 'overwritten';
-    readonly extra: AbsorbedExtra | null;
-    readonly quantity: number | null;
-  }> {
+  ): Promise<LineRaiseResult> {
     // A step during the correction of the line waits for its answer: the row is
     // patched to the new unit already, and a delta in it could reach core before
     // the correction and be refused (backend `0246` section 3.2). A step after a
     // failed correction is dropped, since the line is back in the old unit.
     const correcting = this._corrections.get(lineId);
     if (correcting !== undefined) {
-      if ((await correcting) === 'failed') {
-        return { state: 'failed', extra: null, quantity: null };
+      const corrected = await correcting;
+      if (corrected.state === 'failed') {
+        return { ...corrected, extra: null, quantity: null };
       }
       return this._addQuantity(lineId, delta, options, reportExtra);
     }
 
     const before = this._lineById(lineId);
     if (before === null || delta === 0) {
-      return { state: 'failed', extra: null, quantity: null };
+      return { state: 'failed', error: null, extra: null, quantity: null };
     }
 
     const legacy = this._legacyUnit(before);
     if (legacy !== null) {
       return {
-        state: await this._correctUnit(before, legacy, delta),
+        ...(await this._correctUnit(before, legacy, delta)),
         extra: null,
         quantity: null,
       };
@@ -1255,7 +1279,7 @@ export class LineStore {
     // drawn first at once (velista `0223`, target 5). Taken once, so the overlay puts
     // the same time on every echo; the answer's replaces it.
     const joinedAt = joinedNow(this._byList().get(before.listId) ?? []);
-    const state = await this._write(
+    const result = await this._write(
       lineId,
       before,
       ['quantity'],
@@ -1298,9 +1322,9 @@ export class LineStore {
           }
         : undefined
     );
-    return state === 'failed'
-      ? { state, extra: null, quantity: null }
-      : { state, extra, quantity };
+    return result.state === 'failed'
+      ? { ...result, extra: null, quantity: null }
+      : { ...result, extra, quantity };
   }
 
   /**
@@ -1332,7 +1356,7 @@ export class LineStore {
       return { state: 'failed', error: null };
     }
 
-    this._note(lineId, { outcome: 'pending', byUserId: null });
+    this._note(lineId, { outcome: 'pending', error: null, byUserId: null });
 
     // In the line's unit, always (velista `0182`): the server requires it.
     this._sent(lineId);
@@ -1342,7 +1366,11 @@ export class LineStore {
     this._answered(lineId);
 
     if (result.state === 'failed') {
-      this._note(lineId, { outcome: 'failed', byUserId: null });
+      this._note(lineId, {
+        outcome: 'failed',
+        error: result.error,
+        byUserId: null,
+      });
       return { state: 'failed', error: result.error };
     }
 
@@ -1595,10 +1623,10 @@ export class LineStore {
   async setApproval(
     lineId: string,
     approvalStatus: LineApprovalStatus
-  ): Promise<'succeeded' | 'failed' | 'overwritten'> {
+  ): Promise<LineWriteResult> {
     const before = this._lineById(lineId);
     if (before === null) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
 
     return this._write(
@@ -1760,7 +1788,7 @@ export class LineStore {
     apply: (line: Line) => Line,
     send: () => Promise<Line>,
     dropped?: DroppedWriteDraft
-  ): Promise<'succeeded' | 'failed' | 'overwritten'> {
+  ): Promise<LineWriteResult> {
     const listId = before.listId;
 
     // One overlay per field, so a realtime event for a field this write does not claim
@@ -1772,7 +1800,7 @@ export class LineStore {
     };
 
     this._patch(listId, lineId, apply);
-    this._note(lineId, { outcome: 'pending', byUserId: null });
+    this._note(lineId, { outcome: 'pending', error: null, byUserId: null });
 
     this._sent(lineId);
     const outcome = await this._mutations.run(
@@ -1793,10 +1821,14 @@ export class LineStore {
         // error is shown, because nothing the person did was wrong.
         this._clearNote(lineId);
         await this.refresh(listId);
-        return 'overwritten';
+        return { state: 'overwritten' };
       }
-      this._note(lineId, { outcome: 'failed', byUserId: null });
-      return 'failed';
+      this._note(lineId, {
+        outcome: 'failed',
+        error: outcome.error,
+        byUserId: null,
+      });
+      return { state: 'failed', error: outcome.error };
     }
 
     this._patch(listId, lineId, () => outcome.value);
@@ -1804,16 +1836,17 @@ export class LineStore {
     if (outcome.state === 'overwritten') {
       this._note(lineId, {
         outcome: 'overwritten',
+        error: null,
         // The server's row does not say who last touched it, only who approved it, so
         // this is null on an ordinary edit. The copy falls back to a neutral phrase
         // rather than naming the wrong person.
         byUserId: outcome.value.approvedByUserId,
       });
-      return 'overwritten';
+      return { state: 'overwritten' };
     }
 
     this._clearNote(lineId);
-    return 'succeeded';
+    return { state: 'succeeded' };
   }
 
   /**
@@ -2194,14 +2227,19 @@ export class LineStore {
     before: Line,
     unit: LineUnit,
     delta: number
-  ): Promise<'succeeded' | 'failed' | 'overwritten'> {
+  ): Promise<LineWriteResult> {
     if (delta < 0 && before.quantity === 0) {
-      return 'succeeded';
+      return { state: 'succeeded' };
     }
     const writing = this.updateLine(before.id, {
       quantity: defaultQuantity(unit),
       unit,
-    }).then((outcome) => outcome.state);
+    }).then(
+      (outcome): LineWriteResult =>
+        outcome.state === 'failed'
+          ? { state: 'failed', error: outcome.error }
+          : { state: outcome.state }
+    );
     this._corrections.set(before.id, writing);
     try {
       return await writing;
