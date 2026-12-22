@@ -64,6 +64,7 @@ function row(
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries,
   };
 }
@@ -87,6 +88,7 @@ function entry(listId: string | null, lineId: string): BasketRowEntry {
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
   };
 }
@@ -209,12 +211,14 @@ function harness(
         provide: BasketStore,
         useValue: {
           rows: held,
+          categoryNames: signal<ReadonlyMap<string, string>>(new Map()),
           products: signal(products),
           me: signal<BasketParticipant | null>(ME),
           // The scopes travel on the basket rather than on its rows, so the double
           // answers the whole read the way the store reaches for it.
           basket: computed(() => ({
             scopes: scopes(),
+            categories: new Map(),
             shop: own(),
             lockedShopId: own()?.id ?? null,
             readAt: own()?.id ?? readAt(),

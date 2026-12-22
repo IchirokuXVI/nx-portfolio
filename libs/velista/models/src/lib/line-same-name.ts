@@ -68,7 +68,7 @@ function categoriesDiffer(line: SameNameLine, other: SameNameLine): boolean {
  * server's own. Not {@link foldName}, which strips every combining mark and not only
  * the block U+0300 to U+036F.
  */
-function serverFold(content: string): string {
+export function serverFold(content: string): string {
   return content
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

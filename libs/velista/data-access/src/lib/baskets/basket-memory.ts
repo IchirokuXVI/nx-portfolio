@@ -3,6 +3,7 @@ import {
   ADD_CHOICE_MAX,
   addAmount,
   basketEntryPatchOf,
+  countedCategories,
   isOpenBasket,
   LINE_QUANTITY_MAX,
   LINK_VISIT_HOURS,
@@ -44,6 +45,7 @@ import {
   type BasketSettleRequest,
   type BasketShareLink,
   type CatalogSuggestion,
+  type CategorizedLine,
   type ErrorCode,
   type LineApprovalStatus,
   type LineUnit,
@@ -52,7 +54,7 @@ import {
 } from '@portfolio/velista/models';
 import { Subject } from 'rxjs';
 import { CatalogMemory } from '../catalog/catalog-memory';
-import { memoryCategory } from '../catalog/category-memory';
+import { MEMORY_CATEGORIES, memoryCategory } from '../catalog/category-memory';
 import { GatewayError } from '../errors';
 import type { BasketChangeContext } from '../mapping/basket-change-mappers';
 import type { RealtimeEvent } from '../realtime/realtime-events';
@@ -487,6 +489,8 @@ interface StoredLine {
   preferredSupermarketId?: string | null;
   /** How many comments the line has (backend `0281`). Absent is none. */
   comments?: number;
+  /** The category the line stores (backend `0298`). Absent is none. */
+  categoryId?: string | null;
   /** Set when the line leaves the coverage, which is what makes a row `REMOVED`. */
   deleted: boolean;
   /**
@@ -891,6 +895,66 @@ export class BasketMemory implements BasketServiceI {
     this._announce([lineId], true);
   }
 
+  /**
+   * Somebody puts one line in a category on its line page, or takes it out (backend
+   * `0297`). A knob for {@link buyElsewhere}'s reason. The room hears the ids alone,
+   * because a patch carries no category.
+   */
+  categorize(lineId: string, categoryId: string | null): void {
+    const line = this._lines.find((held) => held.id === lineId);
+    if (line === undefined) {
+      return;
+    }
+    line.categoryId = categoryId;
+    this._moved(lineId);
+    this._announce([lineId], false, false);
+  }
+
+  /**
+   * One list gains a line with no product, in a category or in none, and answers its
+   * id. A knob, because a typed add raises the line of its name, and a household gets
+   * to two of one name on a list by other ways: an add that names a category, a
+   * product taken off a line.
+   */
+  holdTyped(
+    listId: string,
+    content: string,
+    categoryId: string | null
+  ): string {
+    const id = `typed-${this._lines.length + 1}`;
+    this._lines.push({
+      id,
+      listId,
+      content,
+      quantity: 1,
+      itemIds: [],
+      categoryId,
+      approved: true,
+      demandEditable: true,
+      deleted: false,
+      skippedAt: null,
+    });
+    this._moved(id);
+    this._announce([id], true, false);
+    return id;
+  }
+
+  /** The names of the categories the rows count as, as the gateway fills them. */
+  private _categoryNames(
+    rows: readonly BasketRow[]
+  ): ReadonlyMap<string, string> {
+    const names = new Map<string, string>();
+    for (const { categoryId } of rows) {
+      const name = MEMORY_CATEGORIES.find(
+        (category) => category.id === categoryId
+      )?.name.en;
+      if (categoryId !== null && name !== undefined) {
+        names.set(categoryId, name);
+      }
+    }
+    return names;
+  }
+
   // --- The basket's room -----------------------------------------------------
 
   /**
@@ -1194,6 +1258,7 @@ export class BasketMemory implements BasketServiceI {
       // unplaceable rather than what hides a caption behind a flag.
       lists: this.servesLists ? LISTS : [],
       commentLists: this._readsUnserved() ? [READ_ONLY_LIST] : [],
+      categories: this._categoryNames(rows),
       participants: this._participants.map((person) =>
         this.servesLists ? person : this._withoutDevice(person)
       ),
@@ -2032,12 +2097,18 @@ export class BasketMemory implements BasketServiceI {
               quantity: held.quantity,
               unit: held.unit ?? 'UNIT',
               itemIds: [...held.itemIds],
+              categoryId: held.categoryId ?? null,
               productGroupId: null,
               approvalStatus: held.approved ? 'APPROVED' : 'PENDING',
               outcome: held.quantity > 0 ? 'ALREADY_ON_LIST' : 'RAISED',
               resultingQuantity:
                 held.quantity > 0 ? held.quantity : raiseOf(held),
             })),
+            // Backend `0298`: two of the lines hold no product, so a third of the
+            // name would only be one more to tell apart.
+            newLineOffered:
+              !products &&
+              shown.filter((held) => held.itemIds.length === 0).length < 2,
           },
         });
       }
@@ -2233,6 +2304,8 @@ export class BasketMemory implements BasketServiceI {
       quantity: 0,
       unit: row.unit,
       itemIds: [],
+      // The made line is of the row that was bought (backend `0298`).
+      categoryId: row.categoryId,
       approved: true,
       demandEditable: true,
       deleted: false,
@@ -2353,6 +2426,10 @@ export class BasketMemory implements BasketServiceI {
       (other) =>
         other.rowKey !== row.rowKey &&
         other.productId === null &&
+        // Two categories of one name stay two rows (backend `0298`).
+        (other.categoryId === null ||
+          row.categoryId === null ||
+          other.categoryId === row.categoryId) &&
         normalizeContent(other.content) === name
     );
 
@@ -2574,13 +2651,18 @@ export class BasketMemory implements BasketServiceI {
    * because this class stands in for the server.
    *
    * The merge key is the product a line counts as, or its normalized content
-   * when it holds none, which is what the server groups by (backend `0201`,
-   * section 2). This twin reads no price, so a line counts as its buy in this
+   * with its unit and its category when it holds none, which is what the server
+   * groups by (backend `0201`, section 2; backend `0298`). This twin reads no price, so a line counts as its buy in this
    * trip, its favourite or its first product, which is what core does alone.
    * A deleted line still forms a row, because a row every entry has left is
    * `REMOVED` and that is information about the basket rather than nothing.
    */
   private _rows(): readonly BasketRow[] {
+    const countsAs = countedCategories(
+      this._lines
+        .filter((line) => !line.deleted && this._covered(line))
+        .map((line) => this._categorized(line))
+    );
     const groups = new Map<string, StoredLine[]>();
     for (const line of this._lines) {
       if (!line.deleted && !this._covered(line)) {
@@ -2591,7 +2673,7 @@ export class BasketMemory implements BasketServiceI {
       const product = this._lineProduct(line);
       const key =
         product === null
-          ? `text:${normalizeContent(line.content)}`
+          ? `text:${normalizeContent(line.content)}:${line.unit ?? 'UNIT'}:${countsAs(this._categorized(line)) ?? ''}`
           : `item:${product}`;
       const held = groups.get(key);
       if (held === undefined) {
@@ -2642,6 +2724,7 @@ export class BasketMemory implements BasketServiceI {
         rowKey: anchor.id,
         content: anchor.content,
         productId: live.length === 0 ? null : this._lineProduct(anchor),
+        categoryId: countsAs(this._categorized(anchor)),
         unit: anchor.unit ?? 'UNIT',
         left,
         bought,
@@ -2675,6 +2758,15 @@ export class BasketMemory implements BasketServiceI {
     }
 
     return this._marked(rows);
+  }
+
+  /** One line as the category rule of a row reads it. */
+  private _categorized(line: StoredLine): CategorizedLine {
+    return {
+      content: line.content,
+      categoryId: line.categoryId ?? null,
+      productId: this._lineProduct(line),
+    };
   }
 
   /**
@@ -2937,6 +3029,7 @@ export class BasketMemory implements BasketServiceI {
       // A chain, never a person, so every reader gets it (backend `0283`).
       preferredSupermarketId: line.preferredSupermarketId ?? null,
       canChooseSupermarket: listId !== null && this._mayChooseChain(line),
+      categoryId: line.categoryId ?? null,
     };
   }
 

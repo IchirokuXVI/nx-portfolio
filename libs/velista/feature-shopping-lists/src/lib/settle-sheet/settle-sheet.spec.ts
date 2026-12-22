@@ -26,27 +26,26 @@ import {
   SessionStore,
   type FakeGroupMembers,
 } from '@portfolio/velista/data-access';
-import type {
-  Basket,
-  BasketListRef,
-  BasketListsEmptyReason,
-  BasketParticipant,
-  BasketPriceScope,
-  BasketProduct,
-  BasketProductList,
-  BasketProductLists,
-  BasketRow,
-  BasketRowEntry,
-  BasketRowResult,
-  CatalogItem,
-  LineSettlement,
-  Page,
-  ParticipantKind,
-} from '@portfolio/velista/models';
 import {
+  basketRowNamesakes,
   QUANTITY_REEL_IDLE_MS,
   QUANTITY_REEL_PX_PER_UNIT,
   QUANTITY_STEP_QUIET_MS,
+  type Basket,
+  type BasketListRef,
+  type BasketListsEmptyReason,
+  type BasketParticipant,
+  type BasketPriceScope,
+  type BasketProduct,
+  type BasketProductList,
+  type BasketProductLists,
+  type BasketRow,
+  type BasketRowEntry,
+  type BasketRowResult,
+  type CatalogItem,
+  type LineSettlement,
+  type Page,
+  type ParticipantKind,
 } from '@portfolio/velista/models';
 import {
   provideFakeBrowserFacade,
@@ -57,6 +56,7 @@ import {
 import { QuantityStepper } from '@portfolio/velista/ui';
 import { of } from 'rxjs';
 import { HeldBuy } from '../held-buy';
+import { RowJump } from '../row-jump';
 import { SettleSheet } from './settle-sheet';
 
 /**
@@ -115,6 +115,7 @@ function line(overrides: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [entry('l1', 'zl1', 3), entry('l2', 'zl2', 1)],
     ...overrides,
   };
@@ -144,6 +145,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -244,6 +246,8 @@ interface World {
   readonly groupMembers?: FakeGroupMembers;
   /** Whether the page's list search is open under the sheet (`?search=1`). */
   readonly search?: boolean;
+  /** The category names the basket read carried (velista `0226`). */
+  readonly categoryNames?: ReadonlyMap<string, string>;
 }
 
 /** A read of the lists that could take a row, as the store answers it. */
@@ -373,6 +377,12 @@ function storeDouble(world: World) {
     participants: signal(world.participants ?? [me]),
     me: signal(me),
     participantsById: signal(new Map([[me.id, me]])),
+    categoryNames: signal<ReadonlyMap<string, string>>(
+      world.categoryNames ?? new Map()
+    ),
+    namesakes() {
+      return basketRowNamesakes(this.rows());
+    },
     products: signal(world.products ?? new Map()),
     progress: signal({ done: 0, unavailable: 0, total: 1 }),
     pending: signal(1),
@@ -479,6 +489,7 @@ async function render(world: World = {}) {
       ListRowsStore,
       // The buy the shop question holds, which the basket page provides.
       HeldBuy,
+      RowJump,
       provideFakeCategoryStore(),
       provideFakeShopSectionsStore(),
       provideFakeGroupMembers(world.groupMembers ?? fakeGroupMembers()),
@@ -3652,6 +3663,7 @@ describe('SettleSheet: a row bought outside this shopping list (velista 0142)', 
           boughtElsewhere: 2,
           state: 'BOUGHT_ELSEWHERE',
           demandEditable,
+          categoryId: null,
         }),
       ],
     });
@@ -4413,5 +4425,56 @@ describe('SettleSheet: the default row’s sheet (velista 0211, spec 10)', () =>
       products: new Map([['i-milk', GROUPED]]),
     });
     expect(el(guest.fixture).querySelector('a.product-page')).toBeNull();
+  });
+});
+
+/** Velista `0226`, target 20. */
+describe('SettleSheet: rows of one name in other categories (velista 0226)', () => {
+  const NAMESAKE = line({
+    rowKey: 'row-rice',
+    productId: null,
+    categoryId: 'c-rice',
+    left: 1,
+  });
+  const section = (fixture: ComponentFixture<SettleSheet>) =>
+    (fixture.nativeElement as HTMLElement).querySelector('.namesakes');
+
+  it('lists them before the actions, and a press closes the sheet and asks for the row', async () => {
+    const { fixture, sheets } = await render({
+      lines: [line({ productId: null, categoryId: 'c-dish' }), NAMESAKE],
+      categoryNames: new Map([
+        ['c-dish', 'Prepared meals'],
+        ['c-rice', 'Rice, pasta and pulses'],
+      ]),
+    });
+    const drawn = section(fixture);
+    expect(drawn?.querySelector('h3')?.textContent?.trim()).toBe(
+      'basket.category.also'
+    );
+    expect(drawn?.querySelector('.namesake-category')?.textContent).toBe(
+      'Rice, pasta and pulses'
+    );
+    expect(drawn?.querySelector('.namesake-amount')?.textContent).toContain(
+      '1'
+    );
+    const actions = (fixture.nativeElement as HTMLElement).querySelector(
+      '.actions'
+    );
+    expect(
+      (drawn as Element).compareDocumentPosition(actions as Element) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(text(fixture)).toContain('Prepared meals');
+
+    drawn?.querySelector<HTMLElement>('button')?.click();
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(RowJump).take()).toBe('row-rice');
+  });
+
+  it('has no section on a row with no namesake', async () => {
+    const { fixture } = await render({
+      lines: [line({ productId: null, categoryId: 'c-dish' })],
+    });
+    expect(section(fixture)).toBeNull();
   });
 });

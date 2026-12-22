@@ -656,6 +656,13 @@ export interface BasketRowEntry {
    * approval, and the basket is open. False for a guest and for an older server.
    */
   readonly canChooseSupermarket: boolean;
+  /**
+   * The category the line stores, or null (backend `0298`): a root of the catalog's
+   * tree. What the row counts as can differ, see {@link BasketRow.categoryId}: a
+   * line with none joins the only category of its name, and a line with a product
+   * can store one that its row does not count.
+   */
+  readonly categoryId: string | null;
 }
 
 /**
@@ -703,6 +710,12 @@ export interface BasketRow {
    * first), and merges the lines that agree.
    */
   readonly productId: string | null;
+  /**
+   * The category this row counts as, or null (backend `0298`): beside the name,
+   * what a row with no product is. Always null on a row with a product. Its name is
+   * in {@link Basket.categories}. The rule is in `basket-row-category.ts`.
+   */
+  readonly categoryId: string | null;
   /**
    * What `left`, `bought` and `asked` count (velista `0182`, backend `0246`
    * section 3.4). A row is one unit, so two lines of one product in two units
@@ -1274,6 +1287,13 @@ export interface Basket {
    * the comments of their lines. Empty for a guest and for an older server.
    */
   readonly commentLists: readonly BasketCommentListRef[];
+  /**
+   * The name of each category a row counts as, by id, in the language of the read
+   * (backend `0298`). For every reader, so a row is named without the category
+   * tree. A category the catalog does not know is absent, and the map is empty for
+   * an older server and when the catalog did not answer.
+   */
+  readonly categories: ReadonlyMap<string, string>;
   readonly participants: readonly BasketParticipant[];
   /** The reader's own row, so the screen can tell "you" from everybody else. */
   readonly me: BasketParticipant;

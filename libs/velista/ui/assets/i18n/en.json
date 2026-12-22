@@ -1970,7 +1970,7 @@
     },
     "group": {
       "noCategory": "No category",
-      "noCategoryHint": "lines with no product",
+      "noCategoryHint": "everything without a category",
       "uncovered": "Categories we could not find in this shop",
       "uncoveredInfo": "About these categories",
       "uncoveredWhy": "These products are grouped by their category.",
@@ -2360,6 +2360,11 @@
       "notInGroup": "This list belongs to a group you are not in. Only its members can change what it asks for.",
       "ownGroup": "What this list asks for cannot be changed from this shopping list. Change it on the list itself.",
       "changeProduct": "Change product"
+    },
+    "category": {
+      "also": "Also under other categories",
+      "none": "No category",
+      "label": "{{- category}}. Another line called {{- name}} is under another category"
     },
     "defaultRow": {
       "noPriceAt": "No price at {{- chain}}",

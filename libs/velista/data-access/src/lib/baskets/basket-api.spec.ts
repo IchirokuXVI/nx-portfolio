@@ -18,6 +18,11 @@ import { TokenStore } from '../auth/token-store';
 import { VELISTA_DATA_ACCESS_PROVIDERS } from '../data-access-providers';
 import { gatewayInterceptor } from '../gateway-interceptor';
 import { BasketApi } from './basket-api';
+import { BasketMemory } from './basket-memory';
+import {
+  basketWire,
+  describeBasketCategories,
+} from './basket-service.shared-spec';
 import { BasketSessionStore } from './basket-session-store';
 
 /**
@@ -224,6 +229,44 @@ describe('BasketApi.join', () => {
  * **A rename asks before it merges** (velista `0084`). The first request carries no
  * `confirmMerge` at all, and only the Merge button's request carries `true`.
  */
+describe('BasketApi: the category of a row (velista 0226)', () => {
+  describeBasketCategories(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([gatewayInterceptor])),
+        provideHttpClientTesting(),
+        provideFakeBrowserFacade(new Map<string, string>()),
+        {
+          provide: APP_API_CONFIG,
+          useValue: {
+            gatewayBaseUrl: GATEWAY,
+            realtimeBaseUrl: 'https://realtime.example',
+          },
+        },
+        { provide: RokuTranslatorService, useValue: { getLocale: () => 'en' } },
+        { provide: APP_VERSION, useValue: '1.4.0' },
+        { provide: AppUpdates, useValue: { checkNow: jest.fn() } },
+        ...VELISTA_DATA_ACCESS_PROVIDERS,
+        BasketApi,
+      ],
+    });
+    const api = TestBed.inject(BasketApi);
+    const http = TestBed.inject(HttpTestingController);
+    const memory = new BasketMemory();
+    return {
+      memory,
+      read: async () => {
+        const body = basketWire(await memory.getBasket());
+        const done = api.getBasket(BASKET);
+        http
+          .expectOne(`${GATEWAY}/v1/baskets/${BASKET}`)
+          .flush(JSON.parse(JSON.stringify(body)));
+        return done;
+      },
+    };
+  });
+});
+
 describe('BasketApi, the writes on a row', () => {
   let api: BasketApi;
   let httpMock: HttpTestingController;

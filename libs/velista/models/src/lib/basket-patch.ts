@@ -2,6 +2,7 @@ import {
   lineProductOf,
   needsPriceChoice,
 } from '@portfolio/luna-shopper/basket-rules';
+import { movesRowCategories } from './basket-row-category';
 import { basketProgressOf, rebuildBasketRow } from './basket-row-fold';
 import type {
   Basket,
@@ -99,7 +100,7 @@ export const BASKET_PATCH_READ = 'read';
  *   entry answers `'read'`: a skip and a close move no version, so either one
  *   can be the newer.
  *
- * And four more reasons to read:
+ * And five more reasons to read:
  *
  * - **`tripItemId` names another product than the row's** (backend `0201`), or
  *   is taken back from a line whose product then is not the row's, or depends
@@ -110,6 +111,10 @@ export const BASKET_PATCH_READ = 'read';
  *   and when the newest such buy was made, and a patch carries neither.
  * - **A skip note leaves a row that bought elsewhere.** The note it hid is one
  *   this client was never sent.
+ * - **A line with no product leaves, and its name is on another row too** (velista
+ *   `0226`). A line with no category counts as the only category of its name, so the
+ *   line that left can put two of the rows that stay together. A line that joins is
+ *   already a read, because no row holds it.
  *
  * The rows a patch touches are rebuilt with the shared rules, and the progress
  * is counted over the rows with them (`progressOf`), as the server counts it.
@@ -138,6 +143,13 @@ export function applyBasketPatch(
     if (!held.has(lineId)) {
       return BASKET_PATCH_READ;
     }
+  }
+
+  const left = new Set(
+    lineIds.filter((lineId) => held.has(lineId) && !patches.has(lineId))
+  );
+  if (left.size > 0 && movesRowCategories(basket.rows, left)) {
+    return BASKET_PATCH_READ;
   }
 
   let moved = false;

@@ -85,6 +85,7 @@ function row(over: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [entry(null)],
     ...over,
   };
@@ -112,6 +113,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };

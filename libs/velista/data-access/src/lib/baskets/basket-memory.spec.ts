@@ -1,6 +1,7 @@
 import type { BasketRow, BasketRowTarget } from '@portfolio/velista/models';
 import { GatewayError } from '../errors';
 import { BasketMemory } from './basket-memory';
+import { describeBasketCategories } from './basket-service.shared-spec';
 
 /**
  * The fake that stands in for the server (velista `0090`, section 5.4).
@@ -1942,5 +1943,12 @@ describe('BasketMemory: a raise takes the extra into the ask (backend 0276, veli
         })
       )
     ).toBe('validation_failed');
+  });
+});
+
+describe('BasketMemory: the category of a row (velista 0226)', () => {
+  describeBasketCategories(() => {
+    const memory = new BasketMemory();
+    return { memory, read: () => memory.getBasket() };
   });
 });

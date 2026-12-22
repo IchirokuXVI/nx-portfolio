@@ -30,6 +30,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...overrides,
   };
@@ -44,6 +45,7 @@ function row(
     rowKey,
     content: 'Leche',
     productId: 'p-milk',
+    categoryId: null,
     left: entries.reduce((sum, held) => sum + held.left, 0),
     bought: 0,
     asked: entries.reduce((sum, held) => sum + held.left, 0),
@@ -335,5 +337,70 @@ describe('basketProgressOf', () => {
       progress: { done: 1, unavailable: 1, total: 4 },
       pending: 2,
     });
+  });
+});
+
+/** Velista `0226`, target 2: the name and the category. */
+describe('foldBasketEntries: a line with no product and its category', () => {
+  const typed = (lineId: string, categoryId: string | null) =>
+    entry(lineId, { content: 'Soup', itemIds: [], categoryId });
+  const soup = (rowKey: string, categoryId: string | null) =>
+    row(rowKey, [typed(rowKey, categoryId)], {
+      content: 'Soup',
+      productId: null,
+      categoryId,
+    });
+  const outline = (rows: readonly BasketRow[]) =>
+    rows.map((held) => [
+      held.categoryId,
+      held.entries.map((one) => one.lineId).join(' '),
+    ]);
+
+  it('joins the row of its name and its category', () => {
+    const rows = [soup('a', 'dish'), soup('b', 'ingredient')];
+    expect(
+      outline(foldBasketEntries(rows, [typed('c', 'ingredient')], [], SERVED))
+    ).toEqual([
+      ['dish', 'a'],
+      ['ingredient', 'b c'],
+    ]);
+  });
+
+  it('makes a row of its own for a second category of the name', () => {
+    expect(
+      outline(
+        foldBasketEntries(
+          [soup('a', 'dish')],
+          [typed('c', 'ingredient')],
+          [],
+          SERVED
+        )
+      )
+    ).toEqual([
+      ['dish', 'a'],
+      ['ingredient', 'c'],
+    ]);
+  });
+
+  it('puts a line with none in the only category of its name, and alone beside two', () => {
+    expect(
+      outline(
+        foldBasketEntries([soup('a', 'dish')], [typed('c', null)], [], SERVED)
+      )
+    ).toEqual([['dish', 'a c']]);
+    expect(
+      outline(
+        foldBasketEntries(
+          [soup('a', 'dish'), soup('b', 'ingredient')],
+          [typed('c', null)],
+          [],
+          SERVED
+        )
+      )
+    ).toEqual([
+      ['dish', 'a'],
+      ['ingredient', 'b'],
+      [null, 'c'],
+    ]);
   });
 });

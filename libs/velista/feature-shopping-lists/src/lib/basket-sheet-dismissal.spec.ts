@@ -34,6 +34,7 @@ import { FilterSheet } from './filter-sheet/filter-sheet';
 import { FinishSheet } from './finish-sheet/finish-sheet';
 import { HeldBuy } from './held-buy';
 import { PeopleSheet } from './people-sheet/people-sheet';
+import { RowJump } from './row-jump';
 import { SettleSheet } from './settle-sheet/settle-sheet';
 import { ShareSheet } from './share-sheet/share-sheet';
 import { ShopPickerSheet } from './shop-picker-sheet/shop-picker-sheet';
@@ -128,6 +129,8 @@ function storeDouble() {
     // these tests are about the URL a sheet leaves on, and that URL is the same
     // whether the basket has thirty rows or none.
     rows: signal([]),
+    categoryNames: signal(new Map()),
+    namesakes: signal(new Map()),
     products: signal(new Map()),
     lists: signal(new Map()),
     // The device's shop (velista `0102`), which no sheet here chooses.
@@ -259,6 +262,7 @@ async function render(
       { provide: ActivatedRoute, useValue: routeTree(params, data) },
       // The buy the shop question holds, which the basket page provides.
       HeldBuy,
+      RowJump,
     ],
   }).compileComponents();
 

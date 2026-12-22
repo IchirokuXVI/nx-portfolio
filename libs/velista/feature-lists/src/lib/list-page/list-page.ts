@@ -2781,7 +2781,9 @@ export class ListPage {
    * ruling of 2026-11-16). A chosen product never makes a second line of itself.
    */
   readonly choiceOffersNewLine = computed(
-    () => (this.addChoice()?.entry.itemIds ?? []).length === 0
+    () =>
+      (this.addChoice()?.entry.itemIds ?? []).length === 0 &&
+      this.addChoice()?.choice.newLineOffered !== false
   );
 
   /** The name the question's title says, as the first line stores it. */

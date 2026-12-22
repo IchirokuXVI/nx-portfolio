@@ -71,6 +71,7 @@ import {
 } from '@portfolio/velista/platform';
 import {
   CheckIcon,
+  ChevronRightIcon,
   lineAmountWords,
   SheetShell,
   SpinnerIcon,
@@ -84,6 +85,8 @@ import {
 import {
   basketRowName,
   participantName,
+  rowCategoryText,
+  rowNamesakes,
   touchedCaption,
 } from '../basket-labels';
 import { basketLineStep } from '../basket-line-step';
@@ -94,6 +97,7 @@ import {
 } from '../change-sheet/change-targets';
 import { HeldBuy } from '../held-buy';
 import { RowEntries, type OtherListsState } from '../row-entries/row-entries';
+import { RowJump } from '../row-jump';
 import { rowListsPath } from '../row-lists-sheet/row-lists-path';
 
 /**
@@ -230,6 +234,7 @@ interface FrozenFailure {
   selector: 'lib-settle-sheet',
   imports: [
     CheckIcon,
+    ChevronRightIcon,
     RouterLink,
     RowEntries,
     RokuTranslatorPipe,
@@ -667,6 +672,32 @@ export class SettleSheet {
       : lineStepOf({ unit: row.unit, itemIds: [product.id] }, () => product);
   });
 
+  /** The rows of this name in other categories, in words (velista `0226`). */
+  protected readonly namesakes = computed(() => {
+    const row = this.row();
+    return row === null
+      ? []
+      : rowNamesakes(
+          this._store.namesakes().get(row.rowKey) ?? [],
+          this._namesakeFacts()
+        );
+  });
+
+  private readonly _namesakeFacts = computed(() => ({
+    lists: this._store.lists(),
+    categoryNameOf: this._view.categoryNameOf(),
+    translator: this._translator,
+    locale: this._locale(),
+  }));
+
+  private readonly _jump = inject(RowJump);
+
+  /** A namesake was pressed: leave, and have the page go to its row. */
+  protected goTo(rowKey: string): void {
+    this._jump.ask(rowKey);
+    this.close();
+  }
+
   /**
    * Under the title: the price of one, and how many are left to get (velista
    * `0139`, section 3). "0.92 € each · 6 to get". The price is the one the row
@@ -702,6 +733,10 @@ export class SettleSheet {
           : this._translator.t('basket.sheet.toGet', undefined, locale, {
               count: row.left,
             }),
+      // Which one of the rows of this name it is (velista `0226`).
+      this.namesakes().length > 0
+        ? rowCategoryText(row.categoryId, this._namesakeFacts())
+        : null,
     ].filter((part): part is string => part !== null);
     return parts.length === 0 ? null : parts.join(' · ');
   });

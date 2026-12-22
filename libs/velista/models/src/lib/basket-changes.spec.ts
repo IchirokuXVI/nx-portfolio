@@ -55,6 +55,7 @@ function row(state: BasketRowState, rowKey = 'zl-1'): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [],
   };
 }

@@ -1,3 +1,4 @@
+import { sameRowName } from './basket-row-category';
 import type { CatalogItem, Line } from './domain';
 import type { LineApprovalStatus } from './enums';
 import { LINE_QUANTITY_MAX } from './limits';
@@ -58,6 +59,8 @@ export interface AddChoiceLine {
   readonly unit: LineUnit;
   readonly itemIds: readonly string[];
   readonly productGroupId: string | null;
+  /** The category the line stores, or null (backend `0298`). */
+  readonly categoryId: string | null;
   readonly approvalStatus: LineApprovalStatus;
   /** What choosing it does (the owner's ruling of 2026-11-16). */
   readonly outcome: AddChoiceOutcome;
@@ -74,6 +77,12 @@ export interface AddChoiceLine {
  */
 export interface AddChoice {
   readonly lines: readonly AddChoiceLine[];
+  /**
+   * Whether a new line can be the answer (backend `0298`). False when two or more of
+   * the lines hold no product, so a new one would only be a third of the name. True
+   * from a server that does not say.
+   */
+  readonly newLineOffered: boolean;
 }
 
 /** One row of the popover that asks it, drawn. */
@@ -81,7 +90,11 @@ export interface AddChoiceRow {
   readonly lineId: string;
   /** The name the list row draws (velista `0144`). */
   readonly name: string;
-  /** "Hacendado · 1 L", or null while the product is not loaded or has neither. */
+  /**
+   * "Hacendado · 1 L", or the category of a line with no product when another line
+   * of the question has its name (velista `0226`). Null while the product is not
+   * loaded or has neither.
+   */
   readonly product: string | null;
   readonly imageUrl: string | null;
   /**
@@ -104,6 +117,11 @@ export interface AddChoiceFacts {
   readonly favoriteOf: (lineId: string) => string | null;
   readonly locale: string;
   readonly brandSizeOf: (item: CatalogItem) => string | null;
+  /**
+   * What tells two lines of one name and no product apart: the name of the category,
+   * or "No category" (velista `0226`). Absent where the screen names none.
+   */
+  readonly categoryNameOf?: (categoryId: string | null) => string;
 }
 
 /**
@@ -119,6 +137,18 @@ export function addChoiceRows(
   facts: AddChoiceFacts
 ): readonly AddChoiceRow[] {
   return choice.lines.map((line) => {
+    const { categoryNameOf } = facts;
+    const category =
+      categoryNameOf !== undefined &&
+      line.itemIds.length === 0 &&
+      choice.lines.some(
+        (other) =>
+          other.lineId !== line.lineId &&
+          other.itemIds.length === 0 &&
+          sameRowName(other.content, line.content)
+      )
+        ? categoryNameOf(line.categoryId)
+        : null;
     const name = lineName(
       {
         content: line.content,
@@ -133,7 +163,7 @@ export function addChoiceRows(
     return {
       lineId: line.lineId,
       name: name.text,
-      product: item === null ? null : facts.brandSizeOf(item),
+      product: item === null ? category : facts.brandSizeOf(item),
       imageUrl: item?.imageUrl ?? null,
       from: line.quantity,
       to:

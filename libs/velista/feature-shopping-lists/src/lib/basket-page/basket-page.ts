@@ -131,6 +131,9 @@ import {
   listPickerRows,
   listsSentence,
   participantInitials,
+  rowCategoryText,
+  type RowNamesake,
+  rowNamesakes,
   visitTime,
 } from '../basket-labels';
 import { basketLineStep, unreadLineProducts } from '../basket-line-step';
@@ -142,6 +145,7 @@ import {
   changeableLineIds,
 } from '../change-sheet/change-targets';
 import { HeldBuy } from '../held-buy';
+import { RowJump } from '../row-jump';
 import { ChangeAcknowledger } from './change-acknowledger';
 import { ExtraAskHandoff } from './extra-ask-handoff';
 import { SeenTarget } from './seen-target';
@@ -198,6 +202,9 @@ interface BasketPageReturn {
 function basketReturnKey(live: boolean, id: string): string {
   return `basket:${live ? 'live' : id}`;
 }
+
+/** The namesakes of a row that has none. */
+const NO_NAMESAKES: readonly RowNamesake[] = [];
 
 /** The scopes of a basket not read yet. */
 const NO_SCOPES: ReadonlyMap<string, BasketPriceScope> = new Map();
@@ -303,7 +310,13 @@ const NO_SCOPES: ReadonlyMap<string, BasketPriceScope> = new Map();
   // The question about the extra already bought (velista `0208`, target states 18
   // and 19) here for the same reason: it goes with the page, and the handoff to
   // the row's "Lists and amounts" reaches that sheet, drawn in this page's outlet.
-  providers: [ChangeAcknowledger, HeldBuy, ExtraAskHost, ExtraAskHandoff],
+  providers: [
+    ChangeAcknowledger,
+    HeldBuy,
+    RowJump,
+    ExtraAskHost,
+    ExtraAskHandoff,
+  ],
 })
 export class BasketPage {
   private readonly _store = inject(BasketStore);
@@ -2496,17 +2509,91 @@ export class BasketPage {
     return {
       name: addChoiceName(asked.choice, asked.entry.content),
       listName: asked.listName,
-      // For typed words alone (the owner's ruling of 2026-11-16).
-      offerNewLine: (asked.entry.itemIds ?? []).length === 0,
+      // For typed words alone (the owner's ruling of 2026-11-16), and not when the
+      // server says a new line cannot be the answer (backend `0298`).
+      offerNewLine:
+        (asked.entry.itemIds ?? []).length === 0 && asked.choice.newLineOffered,
       rows: addChoiceRows(asked.choice, {
         itemOf: (itemId) => this._itemNames.nameOf(itemId),
         // The basket holds no favourite, so a row shows the line's first product.
         favoriteOf: () => null,
         locale,
         brandSizeOf: (item) => productBrandSizeText(item, locale, translate),
+        categoryNameOf: (categoryId) =>
+          rowCategoryText(categoryId, this._namesakeFacts()),
       }),
     };
   });
+
+  // --- The rows of one name (velista `0226`) ---------------------------------
+
+  private readonly _namesakeFacts = computed(() => {
+    // Read so the words redraw once the translations of a cold load arrive.
+    this._translator.loaded();
+    return {
+      lists: this._store.lists(),
+      categoryNameOf: this._view.categoryNameOf(),
+      translator: this._translator,
+      locale: this._locale(),
+    };
+  });
+
+  /** The namesakes of each row that has some, in words, by row key. */
+  private readonly _namesakes = computed(() => {
+    const facts = this._namesakeFacts();
+    return new Map(
+      [...this._store.namesakes()].map(([rowKey, rows]) => [
+        rowKey,
+        rowNamesakes(rows, facts),
+      ])
+    );
+  });
+
+  protected namesakesOf(row: BasketRowModel): readonly RowNamesake[] {
+    return this._namesakes().get(row.rowKey) ?? NO_NAMESAKES;
+  }
+
+  /** The row's own category in words, which the row draws only beside a namesake. */
+  protected categoryOf(row: BasketRowModel): string {
+    return rowCategoryText(row.categoryId, this._namesakeFacts());
+  }
+
+  private readonly _jump = inject(RowJump);
+
+  /** The sheet went: go to the row it was asked for, if it was asked for one. */
+  protected onSheetClosed(): void {
+    const rowKey = this._jump.take();
+    if (rowKey !== null) {
+      this.goToRow(rowKey);
+    }
+  }
+
+  /**
+   * Bring a row into view and mark it, from the popover of a row or from its sheet
+   * (velista `0226`, target 16). Focus moves with it, to its own category button, so
+   * a keyboard goes on from the row that was reached.
+   *
+   * A list filter or the usual filter can hide the row that was asked for. They are
+   * put back first, because a press that goes nowhere reads as broken.
+   */
+  protected goToRow(rowKey: string): void {
+    const row = this._store.rows().find((each) => each.rowKey === rowKey);
+    if (row === undefined) {
+      return;
+    }
+    if (!this._view.visibleRows().some((each) => each.rowKey === rowKey)) {
+      this._view.resetProperty('lists');
+      this._view.resetProperty('usual');
+    }
+    this._markTook(
+      row.entries.map((entry) => entry.lineId),
+      (reached) =>
+        reached
+          ?.querySelector<HTMLElement>('[data-category-button]')
+          ?.focus({ preventScroll: true }),
+      'nearest'
+    );
+  }
 
   /**
    * The lines a basket add just raised or met, whose rows' quantity carries the
@@ -2707,12 +2794,13 @@ export class BasketPage {
   /**
    * Mark the rows of the lines an add raised or met (velista `0170`, target 4), and
    * bring the first marked row to the centre when it is out of view, as the zone
-   * list does (velista `0185`). `found` runs after the next render, with whether a
-   * drawn row holds any of them.
+   * list does (velista `0185`). `found` runs after the next render, with the drawn
+   * row that holds any of them, or null. `block` is where a row out of view lands.
    */
   private _markTook(
     lineIds: readonly string[],
-    found?: (drawn: boolean) => void
+    found?: (row: HTMLElement | null) => void,
+    block: ScrollLogicalPosition = 'center'
   ): void {
     if (this._tookTimer !== null) {
       clearTimeout(this._tookTimer);
@@ -2735,14 +2823,14 @@ export class BasketPage {
             .some((lineId) => lineIds.includes(lineId))
         );
         if (column === undefined || row === undefined) {
-          found?.(false);
+          found?.(null);
           return;
         }
         if (!rowInView(row, column)) {
-          // Centred and instant: the edge is the news, not the trip.
-          row.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+          // Instant: the edge is the news, not the trip.
+          row.scrollIntoView?.({ block, behavior: 'auto' });
         }
-        found?.(true);
+        found?.(row);
       },
       { injector: this._injector }
     );

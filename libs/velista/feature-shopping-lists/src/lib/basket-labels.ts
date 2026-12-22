@@ -598,6 +598,63 @@ export function listsCaption(
       });
 }
 
+/** One row of the same name in another category, as the popover and the sheet say it. */
+export interface RowNamesake {
+  readonly rowKey: string;
+  /** The category's name, or "No category". */
+  readonly category: string;
+  /** "Mum's list · Mum's flat", or null when no list can be said. */
+  readonly where: string | null;
+  /** What is left to get: "2", or "750 g". */
+  readonly amount: string;
+}
+
+/** What {@link rowNamesakes} reads of the page. */
+export interface RowNamesakeFacts {
+  readonly lists: ReadonlyMap<string, BasketListRef>;
+  readonly categoryNameOf: (categoryId: string | null) => string | null;
+  readonly translator: RokuTranslatorService;
+  readonly locale: string;
+}
+
+/** The category of a row in words, "No category" when it has none (velista `0226`). */
+export function rowCategoryText(
+  categoryId: string | null,
+  facts: Pick<RowNamesakeFacts, 'categoryNameOf' | 'translator' | 'locale'>
+): string {
+  return (
+    facts.categoryNameOf(categoryId) ??
+    facts.translator.t('basket.category.none', undefined, facts.locale)
+  );
+}
+
+/**
+ * The rows of one name in other categories, in words (velista `0226`, targets 15
+ * and 20). One list says its group too; several are named as the row names them.
+ */
+export function rowNamesakes(
+  rows: readonly BasketRow[],
+  facts: RowNamesakeFacts
+): readonly RowNamesake[] {
+  return rows.map((row) => {
+    const served = new Set(
+      row.entries.map((entry) =>
+        entry.listId === null ? undefined : facts.lists.get(entry.listId)
+      )
+    );
+    const only = served.size === 1 ? [...served][0] : undefined;
+    return {
+      rowKey: row.rowKey,
+      category: rowCategoryText(row.categoryId, facts),
+      where:
+        only === undefined
+          ? listsCaption(row, facts.lists, facts.translator, facts.locale)
+          : `${only.name} · ${only.zoneName}`,
+      amount: formatAmount(row.left, row.unit, facts.locale),
+    };
+  });
+}
+
 /** `Intl.ListFormat`, which the TypeScript library of this workspace does not declare. */
 type ListFormatConstructor = new (
   locale: string,

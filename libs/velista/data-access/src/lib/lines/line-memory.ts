@@ -231,12 +231,16 @@ export class LineMemory implements LineServiceI {
               quantity: line.quantity,
               unit: line.unit,
               itemIds: [...line.itemIds],
+              categoryId: line.categoryId,
               productGroupId: line.productGroupId,
               approvalStatus: line.approvalStatus,
               outcome: line.quantity > 0 ? 'ALREADY_ON_LIST' : 'RAISED',
               resultingQuantity:
                 line.quantity > 0 ? line.quantity : raiseOf(line),
             })),
+            newLineOffered:
+              !products &&
+              shown.filter((line) => line.itemIds.length === 0).length < 2,
           },
         });
       }

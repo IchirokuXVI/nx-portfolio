@@ -62,6 +62,7 @@ import {
   SlashCircleIcon,
   SwapIcon,
   unitPriceWords,
+  WarningIcon,
   type ChainLogoView,
 } from '@portfolio/velista/ui';
 import {
@@ -72,7 +73,9 @@ import {
   quantityCaption,
   skipCaption,
   touchedCaption,
+  type RowNamesake,
 } from '../basket-labels';
+import { RowNamesakes } from './row-namesakes';
 import { RowPrices, type RowPriceOption } from './row-prices';
 
 /**
@@ -208,9 +211,11 @@ const MAX_SHOWN_COMMENT_COUNT = 99;
     PencilIcon,
     ProductPicture,
     RokuTranslatorPipe,
+    RowNamesakes,
     RowPrices,
     SlashCircleIcon,
     SwapIcon,
+    WarningIcon,
   ],
   templateUrl: './basket-row.html',
   styleUrl: './basket-row.scss',
@@ -1125,6 +1130,8 @@ export class BasketRow {
       priceText(this.productPrice()),
       priceText(this.unitPriceCaption()),
       this.listsText() ?? '',
+      // Which one of the rows of this name it is (velista `0226`), as it is drawn.
+      this.namesakes().length > 0 ? this.category() : '',
       this.markCaption() ?? '',
       // A cheaper product of the same group, said as it is drawn.
       this.groupCaption() ?? '',
@@ -1173,6 +1180,61 @@ export class BasketRow {
       { name: this.name() }
     );
   }
+
+  // --- The category of a row that shares its name (velista `0226`) -----------
+
+  /**
+   * The rows of this name in other categories, in words. The category line is drawn
+   * only when there is one: anywhere else the name says what the row is.
+   */
+  readonly namesakes = input<readonly RowNamesake[]>([]);
+
+  /** This row's own category in words, "No category" when it has none. */
+  readonly category = input('');
+
+  /** The shopper asked for the row of a namesake, by its row key. */
+  readonly goTo = output<string>();
+
+  private readonly _categoryButton = viewChild<string, ElementRef<HTMLElement>>(
+    'categoryButton',
+    { read: ElementRef }
+  );
+
+  private readonly _categoryMark = viewChild<string, ElementRef<Element>>(
+    'categoryMark',
+    { read: ElementRef }
+  );
+
+  protected readonly categoryOrigin = computed(
+    () => this._categoryButton()?.nativeElement ?? null
+  );
+
+  protected readonly namesakesMark = computed(
+    () => this._categoryMark()?.nativeElement ?? null
+  );
+
+  /** Closed again when its button goes, for the reason on {@link pricesOpen}. */
+  protected readonly namesakesOpen = linkedSignal({
+    source: this.categoryOrigin,
+    computation: () => false,
+  });
+
+  protected readonly categoryLabel = computed(() =>
+    this._translator.t('basket.category.label', undefined, this._locale(), {
+      category: this.category(),
+      name: this.name(),
+    })
+  );
+
+  protected toggleNamesakes(): void {
+    this.namesakesOpen.update((open) => !open);
+  }
+
+  protected chooseNamesake(rowKey: string): void {
+    this.namesakesOpen.set(false);
+    this.goTo.emit(rowKey);
+  }
+
   // --- The two views (velista `0211`) ----------------------------------------
 
   /**

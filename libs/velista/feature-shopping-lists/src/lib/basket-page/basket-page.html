@@ -478,18 +478,21 @@
                 <li [attr.data-line-ids]="lineIdsOf(row)">
                   <lib-basket-row
                     (changeProduct)="openChange(row.row)"
+                    (goTo)="goToRow($event)"
                     (open)="openRow(row.row)"
                     (revert)="revertRow(row.row)"
                     (settle)="settleRow(row.row)"
                     [atShop]="readAtShop()"
                     [busy]="isBusy(row.row)"
                     [canChange]="canChange(row.row)"
+                    [category]="categoryOf(row.row)"
                     [entry]="row.entry"
                     [finished]="finished()"
                     [groupCheaper]="groupCheaper(row.row)"
                     [highlight]="highlight()"
                     [lists]="lists()"
                     [meId]="meId()"
+                    [namesakes]="namesakesOf(row.row)"
                     [notice]="noticeFor(row.row)"
                     [ownName]="ownName()"
                     [people]="participantsById()"
@@ -737,6 +740,7 @@
                       <lib-basket-row
                         (changeProduct)="openChange(row.row)"
                         (chooseSupermarket)="chooseSupermarket(row.row, $event)"
+                        (goTo)="goToRow($event)"
                         (open)="openRow(row.row)"
                         (openComments)="openComments(row.row)"
                         (revert)="revertRow(row.row)"
@@ -748,6 +752,7 @@
                         [atShop]="readAtShop()"
                         [busy]="isBusy(row.row)"
                         [canChange]="canChange(row.row)"
+                        [category]="categoryOf(row.row)"
                         [entry]="row.entry"
                         [finished]="finished()"
                         [groupCheaper]="groupCheaper(row.row)"
@@ -756,6 +761,7 @@
                         [layout]="listRows.layout()"
                         [lists]="lists()"
                         [meId]="meId()"
+                        [namesakes]="namesakesOf(row.row)"
                         [notice]="noticeFor(row.row)"
                         [ownName]="ownName()"
                         [people]="participantsById()"
@@ -804,4 +810,4 @@
   The sheets, as children of the page they cover (rule E1, plan 0008): the page
   keeps its scroll underneath and Android's back button dismisses them.
 -->
-<router-outlet (activate)="onSheetOpened()" />
+<router-outlet (activate)="onSheetOpened()" (deactivate)="onSheetClosed()" />

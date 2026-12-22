@@ -297,9 +297,11 @@ function paneRect(pane: HTMLElement): Rect {
       [keepInSight]="keepInSight()"
       [open]="open()"
       [origin]="origin"
+      [pointAt]="pointAt()"
       [pointer]="pointer()"
       [push]="push()"
       [side]="side()"
+      [startOffset]="startOffset()"
     >
       <p class="said">One sentence.</p>
       <button class="answer" type="button">An answer</button>
@@ -313,6 +315,8 @@ class Host {
   readonly accent = signal(false);
   readonly push = signal(false);
   readonly keepInSight = signal<Element | null>(null);
+  readonly pointAt = signal<Element | null>(null);
+  readonly startOffset = signal(12);
   readonly align = signal<AnchoredPopoverAlign>('start');
   readonly side = signal<AnchoredPopoverSide>('above');
   readonly frame = signal<AnchoredPopoverFrame>('note');
@@ -330,6 +334,9 @@ async function openHost(inputs: {
   readonly accent?: boolean;
   readonly row?: Rect;
   readonly control?: Rect;
+  readonly startOffset?: number;
+  /** A mark inside the control, for the pointer to aim at. */
+  readonly mark?: Rect;
 }): Promise<ComponentFixture<Host>> {
   TestBed.resetTestingModule();
   await TestBed.configureTestingModule({ imports: [Host] }).compileComponents();
@@ -354,6 +361,13 @@ async function openHost(inputs: {
   host.side.set(inputs.side ?? 'above');
   host.frame.set(inputs.frame ?? 'note');
   host.accent.set(inputs.accent ?? false);
+  host.startOffset.set(inputs.startOffset ?? 12);
+  if (inputs.mark !== undefined) {
+    const mark = document.createElement('span');
+    control.append(mark);
+    rects.set(mark, inputs.mark);
+    host.pointAt.set(mark);
+  }
   fixture.detectChanges();
   host.open.set(true);
   fixture.detectChanges();
@@ -835,6 +849,27 @@ describe('AnchoredPopover pointer (velista 0206)', () => {
     const box = popBox();
     const kept = rects.get(row) as Rect;
     expect(box.left + box.width).toBe(kept.left + kept.width);
+  });
+
+  it('starts where the caller says, and aims at a mark inside the control (velista 0226)', async () => {
+    const mark = { left: 120, top: 422, width: 17, height: 17 };
+    await openHost({ pointer: true, side: 'below', startOffset: -12, mark });
+
+    expect(popBox().left).toBe((rects.get(control) as Rect).left - 12);
+    expect(pointerCentreX()).toBeCloseTo(mark.left + mark.width / 2, 1);
+  });
+
+  it('moves back from the end edge of the screen when it starts late (velista 0226)', async () => {
+    const left = window.innerWidth - 120;
+    await openHost({
+      pointer: true,
+      side: 'below',
+      startOffset: -12,
+      control: { left, top: 412, width: 100, height: 20 },
+    });
+
+    const box = popBox();
+    expect(box.left + box.width).toBeLessThanOrEqual(window.innerWidth - 8);
   });
 
   it('flips below when there is no room above, with the pointer on the top edge', async () => {

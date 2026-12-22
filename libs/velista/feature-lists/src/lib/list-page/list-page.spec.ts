@@ -2635,6 +2635,34 @@ describe('ListPage', () => {
       jest.useRealTimers();
     });
 
+    it.each([
+      [undefined, true],
+      [true, true],
+      [false, false],
+    ])(
+      'offers a new line unless the server said no: %s (backend 0298)',
+      async (newLineOffered, offered) => {
+        const { fixture, lines } = await render({
+          lines: MILKS,
+          items: [ITEM_A],
+        });
+        const asked = refusal();
+        lines.answerAddWith({
+          state: 'failed',
+          error: new GatewayError({
+            code: 'line_add_needs_choice',
+            status: 409,
+            correlationId: 'ref',
+            details: { ...(asked.details as object), newLineOffered },
+          }),
+        });
+
+        await typeAndAdd(fixture, 'Leche entera');
+
+        expect(choiceRows()).toHaveLength(offered ? 3 : 2);
+      }
+    );
+
     it('says a raised weight line in its unit: 1.25 kg, not 1250 (velista 0182)', async () => {
       const { fixture, lines } = await render({
         lines: [

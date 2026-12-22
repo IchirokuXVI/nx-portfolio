@@ -58,6 +58,7 @@ function row(
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [entry(null, { lineId: `zl-${rowKey}` })],
     ...extra,
   };
@@ -86,6 +87,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -185,6 +187,7 @@ const CONTEXT: BasketViewContext = {
   shop: null,
   sections: null,
   parents: PARENTS,
+  categories: new Map(),
 };
 
 /** One offer at one scope, which is all the price marks read off it. */
@@ -2240,5 +2243,52 @@ describe('composeBasketView: bought outside this shopping list (velista 0142)', 
       'Apples',
     ]);
     expect(sections[0].rows[0].row.state).toBe('WANTED');
+  });
+});
+
+/** Velista `0226`, targets 4 to 6: a row with no product under its category. */
+describe('a row with no product in a category', () => {
+  const heads = (
+    context: Partial<BasketViewContext>,
+    rows: readonly BasketRow[]
+  ) =>
+    composeBasketView(
+      rows,
+      { ...DEFAULT_BASKET_VIEW_STATE, grouping: 'category' },
+      { ...CONTEXT, ...context }
+    ).map((section) => [
+      section.key,
+      section.heading?.kind === 'text'
+        ? section.heading.text
+        : section.heading?.kind,
+      section.rows.map((held) => held.row.rowKey),
+    ]);
+  const soup = (rowKey: string, categoryId: string | null) =>
+    row(rowKey, 'Soup', { categoryId });
+
+  it('goes under the root, named by the tree', () => {
+    expect(
+      heads({ categories: new Map([['cat-bakery', 'From the read']]) }, [
+        soup('a', 'cat-bakery'),
+        soup('b', null),
+      ])
+    ).toEqual([
+      ['category:cat-bakery', 'Bakery', ['a']],
+      [expect.any(String), expect.any(String), ['b']],
+    ]);
+  });
+
+  it('is named by the read when the tree does not hold the root', () => {
+    expect(
+      heads({ categories: new Map([['cat-new', 'Newest']]) }, [
+        soup('a', 'cat-new'),
+      ])[0]
+    ).toEqual(['category:cat-new', 'Newest', ['a']]);
+  });
+
+  it('goes to No category when nothing can name its category', () => {
+    const [only, ...more] = heads({}, [soup('a', 'cat-gone'), soup('b', null)]);
+    expect(more).toEqual([]);
+    expect(only[2]).toEqual(['a', 'b']);
   });
 });

@@ -1,3 +1,4 @@
+import { basketCategoryName } from './basket-row-category';
 import { foldForSearch, matchesBasketRow } from './basket-search';
 import type {
   BasketListRef,
@@ -163,6 +164,12 @@ export interface BasketViewContext {
    * lands, so a page never draws leaf headings first and parent headings after.
    */
   readonly parents: ReadonlyMap<string, LocalizedName> | null;
+  /**
+   * The name of each category a row counts as, as the read answered it (backend
+   * `0298`; velista `0226`). What heads a category that {@link parents} does not
+   * know.
+   */
+  readonly categories: ReadonlyMap<string, string>;
 }
 
 /**
@@ -380,8 +387,8 @@ const ALL_SECTION_KEY = 'all';
 const OTHER_LISTS_SECTION_KEY = 'other-lists';
 
 /**
- * The sink holding every row with no category to go under (`0077`): no product, or a
- * product whose categories none could be read (`0118`).
+ * The sink holding every row with no category to go under (`0077`): a row with no
+ * product and no category, or one whose categories none could be read (`0118`).
  */
 const NO_CATEGORY_SECTION_KEY = 'no-category';
 
@@ -863,13 +870,14 @@ function ungrouped(
  *
  * ## "No category" is last, always
  *
- * It holds every row with no resolved product: something somebody typed in an
- * aisle, and a row whose product the catalog can no longer name because the basket
- * has outlived it. Both are things to buy and neither has an aisle, so the heading
- * says why rather than inventing one. A product none of whose roots the tree knows
- * joins them: no category could be read, or each names a root the tree no longer
- * holds. A product with one known root and one stale root is drawn under the known
- * one only.
+ * A row with no product goes under the category it counts as (velista `0226`),
+ * named by the tree, or by the read when the tree does not hold it. What is left is
+ * a row nobody put in a category, a row whose category no source can name, and a
+ * row whose product the catalog can no longer name because the basket has outlived
+ * it. They are things to buy with nowhere to go, so the heading says why rather than
+ * inventing one. A product none of whose roots the tree knows joins them: no
+ * category could be read, or each names a root the tree no longer holds. A product
+ * with one known root and one stale root is drawn under the known one only.
  */
 function byCategory(
   rows: readonly BasketRow[],
@@ -882,23 +890,33 @@ function byCategory(
   // place. A `Map` guarantees that; an object keyed on the same strings would not.
   const roots = new Map<
     string,
-    { readonly name: LocalizedName; readonly rows: BasketRow[] }
+    { readonly name: string; readonly rows: BasketRow[] }
   >();
   const noCategory: BasketRow[] = [];
 
   for (const row of rows) {
     const product = basketRowPick(row, context.products);
     let placed = false;
-    for (const category of product?.categories ?? []) {
-      const name = parents.get(category.parentId);
-      if (name === undefined) {
-        // A root the tree does not hold: a stale id, which names nothing.
+    const ids =
+      row.productId === null && row.categoryId !== null
+        ? [row.categoryId]
+        : (product?.categories ?? []).map((category) => category.parentId);
+    for (const id of ids) {
+      const root = parents.get(id);
+      const name =
+        row.productId === null
+          ? basketCategoryName(id, context)
+          : root === undefined
+            ? null
+            : catalogName(root, context.locale);
+      if (name === null) {
+        // A root nothing names: a stale id.
         continue;
       }
       placed = true;
-      const held = roots.get(category.parentId);
+      const held = roots.get(id);
       if (held === undefined) {
-        roots.set(category.parentId, { name, rows: [row] });
+        roots.set(id, { name, rows: [row] });
       } else if (!held.rows.includes(row)) {
         // Two leaves of one root, or one leaf listed twice: one row under it.
         held.rows.push(row);
@@ -917,7 +935,7 @@ function byCategory(
     sections.push(
       section(
         `category:${id}`,
-        { kind: 'text', text: catalogName(held.name, context.locale) },
+        { kind: 'text', text: held.name },
         null,
         rowsOf(held.rows, notes),
         true

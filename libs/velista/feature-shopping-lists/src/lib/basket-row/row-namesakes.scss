@@ -1,0 +1,74 @@
+// The popover of a row's category (velista 0226), as the boards `split-rows/Open`
+// and `Many` draw it: the choice frame with its pointer, no hairlines.
+:host {
+  display: contents;
+}
+
+// Four pixels more than the frame leaves under the last row.
+.namesakes {
+  display: flex;
+  flex-direction: column;
+  padding-block-end: var(--app-space-2);
+}
+
+.title {
+  margin: 0;
+  padding: 0 var(--app-space-6) var(--app-space-2);
+  font-size: var(--app-text-xs);
+  font-weight: 400;
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.namesake {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-4);
+  inline-size: 100%;
+  min-block-size: var(--app-touch-target);
+  padding: var(--app-space-3) var(--app-space-6);
+  border: none;
+  background: transparent;
+  color: var(--app-text-primary);
+  font: inherit;
+  font-size: var(--app-text-base);
+  line-height: var(--app-leading-body);
+  text-align: start;
+  cursor: pointer;
+
+  &:hover,
+  &:active {
+    background: var(--app-surface-sunken);
+  }
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: calc(var(--app-focus-ring-width) * -1);
+  }
+}
+
+.words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.where {
+  font-size: var(--app-text-sm);
+  color: var(--app-text-secondary);
+}
+
+.amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}

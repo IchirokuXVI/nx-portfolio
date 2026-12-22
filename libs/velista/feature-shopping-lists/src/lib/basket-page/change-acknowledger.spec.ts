@@ -4,8 +4,8 @@ import { BasketChangeStore, BasketStore } from '@portfolio/velista/data-access';
 import type { Basket, BasketChange } from '@portfolio/velista/models';
 import { BrowserFacade } from '@portfolio/velista/platform';
 import {
-  ChangeAcknowledger,
   CHANGE_SEEN_DWELL_MS,
+  ChangeAcknowledger,
 } from './change-acknowledger';
 
 /**
@@ -46,6 +46,7 @@ function basket(over: Partial<Basket> = {}): Basket {
     },
     products: new Map(),
     scopes: new Map(),
+    categories: new Map(),
     progress: { done: 0, unavailable: 0, total: 0 },
     pending: 0,
     unseenChangeCount: 2,

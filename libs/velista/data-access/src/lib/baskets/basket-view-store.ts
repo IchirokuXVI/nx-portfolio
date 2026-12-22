@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { RokuLocaleStore } from '@portfolio/localization/rokutranslator-angular';
 import {
+  basketCategoryName,
   basketGroupsByAisle,
   basketPricedAtShop,
   basketReadAtShop,
@@ -320,6 +321,8 @@ export class BasketViewStore {
     // then, which the pipeline draws by category with nothing waiting.
     sections: this._shopSections.sectionsOf(this.shopAt()?.id ?? null),
     parents: this._parents(),
+    // Named by the read, for every reader (velista `0226`).
+    categories: this._basket.categoryNames(),
   }));
 
   /**
@@ -330,6 +333,19 @@ export class BasketViewStore {
   private readonly _parents = computed(() =>
     this._categories.loaded() ? categoryParents(this._categories.tree()) : null
   );
+
+  /**
+   * The name of a category of this basket, or null for none and for one nothing can
+   * name (velista `0226`). The name its heading has.
+   */
+  readonly categoryNameOf = computed(() => {
+    const named = {
+      parents: this._parents(),
+      categories: this._basket.categoryNames(),
+      locale: this._locale(),
+    };
+    return (categoryId: string | null) => basketCategoryName(categoryId, named);
+  });
 
   /**
    * Whether the chosen shop offers its aisles to group by (velista `0120`).
