@@ -816,8 +816,8 @@ export interface AdminItemUsageResult {
 /**
  * What core holds that names a catalog category (plan 0297, D8).
  *
- * The back office asks it before an operator deletes a root category or moves
- * it under another one. It answers a count across every household and nothing
+ * The back office asks it before an operator deletes a category, a root or not,
+ * and before one moves a root under another. It answers a count across every household and nothing
  * about a line, as the usage of a product and of a postal code does.
  */
 export const ADMIN_CATEGORY_PATTERNS = {

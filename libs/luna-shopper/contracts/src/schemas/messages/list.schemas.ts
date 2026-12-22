@@ -787,7 +787,9 @@ const updateLineRequest = object(
     // `content` names the line, and absent with none leaves the flag alone.
     named: boolean(),
     // Merge onto the line that already holds the new name (plan 0112, section
-    // 2). Anything but `true` refuses such a rename and writes nothing.
+    // 2). Anything but `true` refuses such a rename and writes nothing. Between
+    // two lines with no product, only a line of the same category holds it
+    // (plan 0297, D7).
     confirmMerge: boolean(),
     // Keep both lines on a rename onto a taken name (backend plan 0293).
     // Only `true` counts, and beside `confirmMerge: true` it is refused.

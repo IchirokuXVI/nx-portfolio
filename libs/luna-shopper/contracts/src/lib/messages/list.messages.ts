@@ -1086,7 +1086,7 @@ export interface UpdateLineRequest {
    * - **Absent with no `content`**: the flag stays as it is.
    * - **False with `content`**: the name is taken away, and `content` is the
    *   name of a product. A new name that another line holds still collides as
-   *   every rename does.
+   *   every rename does, by the rule {@link confirmMerge} states.
    * - **False alone**: the flag changes and the name stays.
    *
    * A line that this update leaves with no product is named, whatever this
@@ -1099,14 +1099,22 @@ export interface UpdateLineRequest {
    *
    * A rename onto a name another line of the list holds is refused with
    * `line_merge_required` unless this is `true`, and the refusal writes nothing.
+   *
+   * Between two lines with no product, a line holds the name only when it
+   * stores the same category, and none is the same as none. With a product or a
+   * product group on either side the name decides alone (plan 0297, D7). A
+   * rename beside a line of another category thus asks nothing and leaves two
+   * lines of one name.
+   *
    * The same request sent again with it merges the two lines into the one
    * above on the list. It changes nothing on a rename to a free name, or on an
    * edit that does not rename.
    */
   confirmMerge?: boolean;
   /**
-   * Keep both lines on a rename onto a name another line of the list holds
-   * (backend plan 0293, target 1). Only a JSON `true` counts.
+   * Keep both lines on a rename onto a name another line of the list holds, by
+   * the rule {@link confirmMerge} states (backend plan 0293, target 1). Only a
+   * JSON `true` counts.
    *
    * With it, such a rename is written as a rename onto a free name: the same
    * approval rule, the same change row, the same event, and no
@@ -1167,7 +1175,8 @@ export interface MergeLinesRequest {
 
 /**
  * The `details` a `line_merge_required` refusal carries (plan 0112, section 2):
- * the line the new name already belongs to, as it stood when the rename was
+ * the line that already holds the new name, by the rule
+ * {@link UpdateLineRequest.confirmMerge} states, as it stood when the rename was
  * refused.
  */
 export interface LineMergeRequiredDetails {

@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import type { Wire } from '@portfolio/luna-shopper-admin/models';
 import type { CategoryUsageServiceI } from './category-usage-service';
 
-/** The lines that store each seeded root. A category not named has none. */
+/** The lines that store each seeded category. One not named has none. */
 const LINES: Readonly<Record<string, number>> = {
   'cat_frozen-foods-and-ice-cream': 12,
   'cat_oils-sauces-and-spices': 1,

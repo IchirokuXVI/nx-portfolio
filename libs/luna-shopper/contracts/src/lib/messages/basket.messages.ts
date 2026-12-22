@@ -1265,7 +1265,12 @@ export interface RenameBasketRowRequest {
   rowKey: string;
   lineIds: string[];
   content: string;
-  /** Agree to the fold a rename onto an existing name would cause. */
+  /**
+   * Agree to the merge the rename would cause on a list where another line
+   * already holds the name. A line with no product holds it only when it stores
+   * the same category as the renamed line (plan 0297, D7). Two of the named
+   * lines on one list meet each other by the same rule.
+   */
   confirmMerge?: boolean;
 }
 

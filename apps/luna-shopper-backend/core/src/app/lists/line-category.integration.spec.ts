@@ -734,6 +734,90 @@ describeIntegration('the category of a line (real Postgres)', () => {
       ).rejects.toMatchObject(asksToMerge(own.id));
     });
 
+    /**
+     * An edit of a category takes the lock of the line and not of the list, so
+     * it can commit between the read that found the line and the lock on it. A
+     * second connection holds that edit open until the rename waits on the row.
+     */
+    describe('while an edit of the category of the line it found is open', () => {
+      async function renameDuring(
+        renamedId: string,
+        heldId: string,
+        categoryId: string | null
+      ) {
+        const runner = dataSource.createQueryRunner();
+        await runner.connect();
+        try {
+          await runner.startTransaction();
+          await runner.query(
+            `UPDATE "list_lines" SET "categoryId" = $2 WHERE "id" = $1`,
+            [heldId, categoryId]
+          );
+          const [{ pid }] = await runner.query(
+            `SELECT pg_backend_pid() AS pid`
+          );
+          const renaming = Promise.allSettled([
+            update(renamedId, { content: 'Sopa' }),
+          ]);
+          const deadline = Date.now() + 10_000;
+          let waiting = 0;
+          while (waiting === 0 && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            [{ n: waiting }] = await dataSource.query(
+              `SELECT count(*)::int AS n FROM pg_stat_activity
+                WHERE $1::int = ANY (pg_blocking_pids(pid))`,
+              [pid]
+            );
+          }
+          await runner.commitTransaction();
+          const [result] = await renaming;
+          expect(waiting).toBe(1);
+          return result;
+        } finally {
+          if (runner.isTransactionActive) {
+            await runner.rollbackTransaction();
+          }
+          await runner.release();
+        }
+      }
+
+      it('asks nothing when the line stores another category by then', async () => {
+        const held = (await add({ content: 'Sopa', categoryId: DAIRY })).line;
+        const renamed = (await add({ content: 'Sopas', categoryId: DAIRY }))
+          .line;
+
+        const result = await renameDuring(renamed.id, held.id, BAKERY);
+
+        expect(result).toMatchObject({
+          status: 'fulfilled',
+          value: { id: renamed.id, content: 'Sopa', categoryId: DAIRY },
+        });
+        expect(await onList()).toEqual(
+          expect.arrayContaining([
+            [held.id, 'Sopa', BAKERY],
+            [renamed.id, 'Sopa', DAIRY],
+          ])
+        );
+        expect(await onList()).toHaveLength(2);
+      });
+
+      it('goes on to the line below that stores the same category', async () => {
+        const below = (await add({ content: 'Sopa', categoryId: DAIRY })).line;
+        const held = (await add({ content: 'Caldo', categoryId: DAIRY })).line;
+        await update(held.id, { content: 'Sopa', allowSameName: true });
+        const renamed = (await add({ content: 'Sopas', categoryId: DAIRY }))
+          .line;
+
+        const result = await renameDuring(renamed.id, held.id, null);
+
+        expect(result).toMatchObject({
+          status: 'rejected',
+          reason: asksToMerge(below.id),
+        });
+        expect(await onList()).toHaveLength(3);
+      });
+    });
+
     it('goes by the category the same request states', async () => {
       const held = (await add({ content: 'Sopa', categoryId: DAIRY })).line;
       const renamed = (await add({ content: 'Sopas' })).line;
