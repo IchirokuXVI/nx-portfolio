@@ -1,10 +1,12 @@
 import {
+  computed,
   DestroyRef,
   effect,
   inject,
   Injectable,
   signal,
   type Signal,
+  untracked,
 } from '@angular/core';
 import { BasketChangeStore, BasketStore } from '@portfolio/velista/data-access';
 import { BrowserFacade } from '@portfolio/velista/platform';
@@ -45,7 +47,12 @@ export const CHANGE_SEEN_DWELL_MS = 1500;
  *
  * The rows and the sheet each count their own dwell. The one of the sheet starts
  * when the sheet draws its entries and ends with it, so a row that was on screen
- * before never lends the sheet its time, and closing the sheet starts nothing.
+ * before never lends the sheet its time.
+ *
+ * No dwell of the rows starts behind the open sheet, which covers them: a row that
+ * is marked there starts its dwell when the sheet closes. One that was already
+ * counting when the sheet opened goes on, and closing the sheet starts nothing for
+ * a row that had its dwell before.
  *
  * ## It never runs from a refetch
  *
@@ -84,7 +91,11 @@ export class ChangeAcknowledger {
   private readonly _sheetEntries = signal(0);
 
   constructor() {
-    this._dwellOn(this._rowCount, () => null);
+    this._dwellOn(
+      this._rowCount,
+      () => null,
+      computed(() => this._sheetEntries() > 0)
+    );
     // The sheet's own first entry, because that is the newest thing the reader is
     // actually looking at.
     this._dwellOn(
@@ -118,25 +129,26 @@ export class ChangeAcknowledger {
   /**
    * Count a dwell while `drawn` is above zero in a visible document, and send once
    * at the end of it. A count that moves after that starts the next one.
+   *
+   * While `covered` is true no dwell starts, and one that would have starts when it
+   * ends. A dwell that is already counting goes on.
    */
   private _dwellOn(
     drawn: Signal<number>,
-    newestDrawn: () => string | null
+    newestDrawn: () => string | null,
+    covered: Signal<boolean> = signal(false)
   ): void {
     let timer: ReturnType<typeof setTimeout> | null = null;
+    /** A dwell that `covered` kept from starting. */
+    let owed = false;
     const cancel = () => {
       if (timer !== null) {
         clearTimeout(timer);
         timer = null;
       }
     };
-
-    effect(() => {
-      const count = drawn();
-      if (!this._browser.visible() || count === 0) {
-        cancel();
-        return;
-      }
+    const start = () => {
+      owed = false;
       // Already counting down. Restarting on every row that scrolls into view
       // would mean a slow scroll down a changed basket never reaches the end of
       // one dwell.
@@ -144,6 +156,28 @@ export class ChangeAcknowledger {
         timer = null;
         void this._send(newestDrawn());
       }, CHANGE_SEEN_DWELL_MS);
+    };
+
+    effect(() => {
+      const count = drawn();
+      if (!this._browser.visible() || count === 0) {
+        cancel();
+        owed = false;
+        return;
+      }
+      // Untracked: the cover going away is the effect below, which starts only what
+      // is owed. Here it would start one for rows that had theirs.
+      if (untracked(covered)) {
+        owed = timer === null;
+        return;
+      }
+      start();
+    });
+
+    effect(() => {
+      if (!covered() && owed) {
+        start();
+      }
     });
 
     inject(DestroyRef).onDestroy(cancel);

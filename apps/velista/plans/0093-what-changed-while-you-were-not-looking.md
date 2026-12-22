@@ -327,7 +327,9 @@ a person has had a change in front of their eyes:
    timer is allowed here and nowhere else in this plan. The rows and the sheet each count
    their own dwell (changed on 2026-12-22). The dwell of the sheet starts when the sheet
    draws its entries and is cancelled when the sheet closes, also over a marked row that was
-   acknowledged before.
+   acknowledged before. No dwell of the rows starts while the sheet shows entries, because
+   the sheet covers them: a row that is marked behind it starts its dwell when the sheet
+   closes. A dwell that was counting when the sheet opened goes on.
 
 `through` is the id of the **newest change that was rendered** when the dwell ended: the
 first entry of the sheet if the sheet is open, else `basket.newestUnseenChangeId` as the read

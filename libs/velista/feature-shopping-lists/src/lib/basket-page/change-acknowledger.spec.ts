@@ -206,6 +206,85 @@ describe('ChangeAcknowledger', () => {
     });
   });
 
+  describe('a row that is marked behind the open sheet', () => {
+    /** The sheet is open and read, and a change it does not list marks a row. */
+    async function markedBehindTheSheet(): Promise<Harness> {
+      const harness = build();
+      harness.entries.set([change('chg-5')]);
+      harness.acknowledger.reportSheetEntries(1);
+      await dwell();
+      expect(harness.acknowledge.mock.calls).toEqual([['chg-5']]);
+      harness.acknowledge.mockClear();
+
+      harness.held.set(basket({ newestUnseenChangeId: 'chg-6' }));
+      harness.acknowledger.reportRowSeen(ROW, true);
+      TestBed.tick();
+      return harness;
+    }
+
+    it('sends nothing, however long the sheet stays open', async () => {
+      const harness = await markedBehindTheSheet();
+
+      jest.advanceTimersByTime(CHANGE_SEEN_DWELL_MS * 10);
+      harness.acknowledger.reportRowSeen(OTHER_ROW, true);
+      TestBed.tick();
+      jest.advanceTimersByTime(CHANGE_SEEN_DWELL_MS * 10);
+
+      expect(harness.acknowledge).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when the tab is hidden and comes back under the sheet', async () => {
+      const harness = await markedBehindTheSheet();
+      // The change of the row is not in the sheet, so only the sheet's own id goes.
+      harness.visible.set(false);
+      TestBed.tick();
+      harness.visible.set(true);
+      await dwell();
+      await dwell();
+
+      expect(harness.acknowledge).not.toHaveBeenCalledWith('chg-6');
+    });
+
+    it('starts its whole dwell when the sheet is shut', async () => {
+      const harness = await markedBehindTheSheet();
+      jest.advanceTimersByTime(CHANGE_SEEN_DWELL_MS * 10);
+
+      harness.acknowledger.reportSheetEntries(0);
+      TestBed.tick();
+      jest.advanceTimersByTime(CHANGE_SEEN_DWELL_MS - 1);
+      expect(harness.acknowledge).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+      await dwell();
+
+      expect(harness.acknowledge.mock.calls).toEqual([['chg-6']]);
+    });
+
+    it('starts nothing when the row left before the sheet is shut', async () => {
+      const harness = await markedBehindTheSheet();
+      harness.acknowledger.reportRowSeen(ROW, false);
+      TestBed.tick();
+
+      harness.acknowledger.reportSheetEntries(0);
+      await dwell();
+
+      expect(harness.acknowledge).not.toHaveBeenCalled();
+    });
+  });
+
+  it('ends the dwell of a row that was counting when the sheet opened and stays', async () => {
+    const harness = build();
+    harness.entries.set([change('chg-7')]);
+    harness.acknowledger.reportRowSeen(ROW, true);
+    TestBed.tick();
+    jest.advanceTimersByTime(CHANGE_SEEN_DWELL_MS - 100);
+
+    harness.acknowledger.reportSheetEntries(1);
+    TestBed.tick();
+    jest.advanceTimersByTime(100);
+
+    expect(harness.acknowledge.mock.calls).toEqual([['chg-5']]);
+  });
+
   it('keeps the dwell of a row while the sheet opens and shuts over it', async () => {
     const harness = build();
     harness.acknowledger.reportRowSeen(ROW, true);
