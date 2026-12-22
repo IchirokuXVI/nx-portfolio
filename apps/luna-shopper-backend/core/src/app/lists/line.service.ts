@@ -549,8 +549,8 @@ function amountOnto(line: ConvertibleLine, add: AddAmount): number {
 
 /**
  * The refusal of a product add that met only lines of another unit (plan
- * 0260, section 3) and converts to none of them (plan 0299), naming the line it met, what the add counted in and the
- * batch item, or null on a single add.
+ * 0260, section 3) and converts to none of them (plan 0299), naming the line it
+ * met, what the add counted in and the batch item, or null on a single add.
  */
 function lineUnitDiffers(
   line: Pick<ListLine, 'id' | 'content' | 'unit' | 'quantity'>,

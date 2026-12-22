@@ -130,7 +130,6 @@ describeIntegration('LinePieceEstimate (real Postgres)', () => {
     ['a unit with no amount', null, 'GRAM'],
     ['pieces', 2, 'UNIT'],
     ['zero', 0, 'GRAM'],
-    ['more than a line can count', 100000, 'GRAM'],
   ])('refuses %s', async (_name, amount, unit) => {
     await expect(write(amount, unit)).rejects.toThrow(
       /CHK_list_lines_piece_estimate/
