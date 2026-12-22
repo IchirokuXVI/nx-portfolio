@@ -135,7 +135,7 @@ export class MembersPage {
   /** What the live region announces, so a row leaving is not silent (section 7). */
   readonly announcement = signal<{ key: string; name: string } | null>(null);
 
-  /** A failure's copy, as a key. Null for the one failure that must say nothing. */
+  /** What a failure says. Null for the one failure that must say nothing. */
   readonly failure = signal<FailureCopy | null>(null);
 
   /**

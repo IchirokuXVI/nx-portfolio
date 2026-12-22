@@ -432,6 +432,9 @@ export class RowCommentsSheet {
   protected readonly sending = signal(false);
   protected readonly failure = signal<FailureCopy | null>(null);
 
+  /** The failure the composer draws for a voice comment, until a list is chosen again. */
+  private _voiceFailure: FailureCopy | null = null;
+
   private _left = false;
   private readonly _following = signal(false);
   private _focusDecided = false;
@@ -544,6 +547,13 @@ export class RowCommentsSheet {
         return;
       }
       untracked(() => void this._follow(row.rowKey));
+    });
+
+    // A refusal is about the list it came from, so it goes when the chosen list does,
+    // and the recording can be sent to the next one (plan 0228).
+    effect(() => {
+      this.chosen();
+      untracked(() => this._freeRecording());
     });
 
     // The row left the basket: the sheet closes to its fallback.
@@ -710,6 +720,7 @@ export class RowCommentsSheet {
     this.sending.set(true);
     this._voiceTo.set(lineId);
     this.failure.set(null);
+    this._voiceFailure = null;
     try {
       const comment = await this._comments.addVoiceComment(
         lineId,
@@ -719,11 +730,36 @@ export class RowCommentsSheet {
       this._landed(comment);
       this._composer()?.clear();
     } catch (error) {
-      this._composer()?.reportError(rowCommentErrorKey(error));
+      const copy = rowCommentErrorKey(error);
+      if (copy.kind === 'refused' && this.chosen() !== lineId) {
+        // Another list was chosen while it uploaded: the refusal is said by the
+        // sheet, and the composer keeps the recording for the list chosen now.
+        this.failure.set(copy);
+        this._composer()?.keepUnsent();
+        return;
+      }
+      this._voiceFailure = copy;
+      this._composer()?.reportError(copy);
     } finally {
       this._voiceTo.set(null);
       this.sending.set(false);
     }
+  }
+
+  /**
+   * Offer a recording whose send failed to the list chosen now. Only over a failure
+   * of a send: a recording the composer itself found too big stays refused.
+   */
+  private _freeRecording(): void {
+    const composer = this._composer();
+    if (
+      this._voiceFailure !== null &&
+      composer?.failure() === this._voiceFailure &&
+      composer.hasHeldRecording()
+    ) {
+      composer.keepUnsent();
+    }
+    this._voiceFailure = null;
   }
 
   /** "Earlier comments": that line's next page, added above the loaded ones. */

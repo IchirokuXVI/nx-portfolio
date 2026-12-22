@@ -1667,9 +1667,9 @@ export class BasketRow {
       ? null
       : (notice.text ??
           this._translator.t(notice.key, undefined, this._locale(), {
-          chain: notice.chain ?? '',
-          lists: notice.lists,
-        }));
+            chain: notice.chain ?? '',
+            lists: notice.lists,
+          }));
   });
 
   // --- The default block's second line ---------------------------------------

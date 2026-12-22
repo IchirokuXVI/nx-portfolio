@@ -572,7 +572,7 @@ async function render(options: Options = {}): Promise<{
       (body: { content: string }): Promise<BasketRowResult | null> =>
         Promise.resolve(rowResult(line(body.content)))
     ),
-    countExtra: jest.fn().mockResolvedValue('counted'),
+    countExtra: jest.fn().mockResolvedValue({ state: 'counted' }),
   };
 
   const paramMap = convertToParamMap({ basketId: 'basket-saturday' });

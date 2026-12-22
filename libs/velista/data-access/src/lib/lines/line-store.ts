@@ -35,6 +35,7 @@ import {
 import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import { ItemNames } from '../catalog/item-names';
 import { GatewayError } from '../errors';
+import type { ListOperation } from '../lists/list-error-copy';
 import {
   listWritesPage,
   Mutations,
@@ -147,6 +148,11 @@ export interface LineWriteNote {
   readonly outcome: LineWriteOutcome;
   /** What the write failed with, for the row's words (plan 0228). Null otherwise. */
   readonly error: unknown;
+  /**
+   * What was being done, which decides the words of a refusal: a refused approval is a
+   * role that changed, and not a caller who may only read. Absent is `lines.write`.
+   */
+  readonly operation?: ListOperation;
   /** Who overwrote it, when the store could resolve them. Null otherwise. */
   readonly byUserId: string | null;
 }
@@ -1634,7 +1640,9 @@ export class LineStore {
       before,
       ['approvalStatus'],
       (line) => ({ ...line, approvalStatus }),
-      () => this._lines.setApproval(lineId, approvalStatus)
+      () => this._lines.setApproval(lineId, approvalStatus),
+      undefined,
+      'lines.decide'
     );
   }
 
@@ -1787,7 +1795,8 @@ export class LineStore {
     fields: readonly string[],
     apply: (line: Line) => Line,
     send: () => Promise<Line>,
-    dropped?: DroppedWriteDraft
+    dropped?: DroppedWriteDraft,
+    operation: ListOperation = 'lines.write'
   ): Promise<LineWriteResult> {
     const listId = before.listId;
 
@@ -1826,6 +1835,7 @@ export class LineStore {
       this._note(lineId, {
         outcome: 'failed',
         error: outcome.error,
+        operation,
         byUserId: null,
       });
       return { state: 'failed', error: outcome.error };

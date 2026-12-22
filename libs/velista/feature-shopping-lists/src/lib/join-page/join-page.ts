@@ -1,6 +1,3 @@
-import { type FailureCopy } from '@portfolio/velista/models';
-import { failureCopy } from '@portfolio/velista/data-access';
-import { FailureMessage } from '@portfolio/velista/ui';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -15,6 +12,7 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   BASKET_SERVICE,
+  failureCopy,
   GatewayError,
   SessionStore,
   type BasketServiceI,
@@ -23,8 +21,10 @@ import {
   APP_BASE_PATH,
   LINK_VISIT_HOURS,
   type BasketLinkPreview,
+  type FailureCopy,
 } from '@portfolio/velista/models';
 import { appPath, InstallStore } from '@portfolio/velista/platform';
+import { FailureMessage } from '@portfolio/velista/ui';
 import { basketPath } from '../basket-paths';
 
 /**

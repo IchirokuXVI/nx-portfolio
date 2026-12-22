@@ -1,6 +1,3 @@
-import { FailureMessage } from '@portfolio/velista/ui';
-import { walkFailure } from './walk-failure';
-import type { FailureCopy } from '@portfolio/velista/models';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -24,6 +21,7 @@ import {
   ShopDetailStore,
   ShopWalksStore,
 } from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
 import {
   APP_BASE_PATH,
   REWIND_STEP_MS,
@@ -38,8 +36,9 @@ import {
   shopWalkPath,
   walkIdOf,
 } from '@portfolio/velista/platform';
-import { PageHeader, SpinnerIcon } from '@portfolio/velista/ui';
+import { FailureMessage, PageHeader, SpinnerIcon } from '@portfolio/velista/ui';
 import { ShopMapView } from '../shop-map-view/shop-map-view';
+import { walkFailure } from './walk-failure';
 import { historyRowView, type WalkPhrase } from './walk-history-page';
 import { clockText, dayName, shopLine, spanOf } from './walk-text';
 
@@ -83,7 +82,13 @@ export type RewindNotice = 'changed' | FailureCopy | null;
  */
 @Component({
   selector: 'lib-walk-rewind-page',
-  imports: [FailureMessage, PageHeader, RokuTranslatorPipe, ShopMapView, SpinnerIcon],
+  imports: [
+    FailureMessage,
+    PageHeader,
+    RokuTranslatorPipe,
+    ShopMapView,
+    SpinnerIcon,
+  ],
   templateUrl: './walk-rewind-page.html',
   styleUrl: './walk-rewind-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

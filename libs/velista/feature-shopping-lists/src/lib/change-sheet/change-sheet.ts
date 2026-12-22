@@ -1,4 +1,3 @@
-import { FailureMessage } from '@portfolio/velista/ui';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -41,6 +40,7 @@ import {
 import {
   CheckField,
   ChevronRightIcon,
+  FailureMessage,
   lineAmountWords,
   lineUnitCannotWords,
   ProductRow,
@@ -111,7 +111,8 @@ const CAPTION_KEYS = {
  */
 @Component({
   selector: 'lib-change-sheet',
-  imports: [FailureMessage, 
+  imports: [
+    FailureMessage,
     CheckField,
     ChevronRightIcon,
     ProductRow,

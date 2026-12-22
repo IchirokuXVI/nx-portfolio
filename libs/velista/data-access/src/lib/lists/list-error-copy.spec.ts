@@ -60,6 +60,26 @@ describe('listErrorKey', () => {
       );
     });
 
+    it.each(['lines.write', 'lines.decide'] as const)(
+      'never says the list is gone for a %s, whose line may be what is gone (plan 0228)',
+      (operation) => {
+        expect(listErrorKey(gateway('not_found', 404), operation).key).toBe(
+          'list.error.refused'
+        );
+        expect(
+          listErrorKey(
+            new GatewayError({
+              code: 'not_found',
+              status: 404,
+              correlationId: 'ref-1',
+              serverMessage: 'No lo encontramos.',
+            }),
+            operation
+          )
+        ).toEqual({ key: null, text: 'No lo encontramos.', kind: 'refused' });
+      }
+    );
+
     it('says the same for a manage operation, which is a different rule', () => {
       expect(listErrorKey(gateway('forbidden', 403), 'list.manage').key).toBe(
         'list.error.roleChanged'

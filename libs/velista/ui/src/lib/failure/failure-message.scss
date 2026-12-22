@@ -7,9 +7,10 @@
 // Inline with the sentence, as the offer of the form error is: the control is the
 // answer to the words before it, and a screen reader hears both in one alert.
 .action {
-  display: inline;
-  // Inline padding grows what a thumb can press and moves no line of the text.
-  padding: var(--app-space-3) 0;
+  // Not `inline`, which takes no minimum height.
+  display: inline-block;
+  min-block-size: var(--app-touch-target);
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--app-action-quiet-fg);

@@ -83,7 +83,7 @@ export class CreateGroupSheet {
   readonly name = signal('');
   readonly submitting = signal(false);
 
-  /** The key of the message under the field, or null. Copy, never a server string. */
+  /** What the failure under the field says, or null. */
   readonly failure = signal<FailureCopy | null>(null);
 
   /** Rule D3 refused to send. Covers the sheet entirely (section 3.4). */

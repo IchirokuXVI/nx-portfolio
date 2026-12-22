@@ -2,6 +2,7 @@ import {
   failureCopy,
   GatewayError,
   listErrorKey,
+  type LineCountResult,
 } from '@portfolio/velista/data-access';
 import type { FailureCopy } from '@portfolio/velista/models';
 import type { ExtraCountOutcome } from '@portfolio/velista/ui';
@@ -138,16 +139,15 @@ export function withCount(copy: FailureCopy, count: number): FailureCopy {
 
 /** What the extra's popover says of a count: done, stale, or why it failed. */
 export function basketCountOutcome(
-  counted: 'counted' | 'stale' | 'failed',
-  error: unknown
+  counted: LineCountResult
 ): ExtraCountOutcome {
-  switch (counted) {
+  switch (counted.state) {
     case 'counted':
       return 'done';
     case 'stale':
       return 'stale';
     case 'failed':
-      return basketErrorKey(error, 'basket.demand');
+      return basketErrorKey(counted.error, 'basket.demand');
   }
 }
 

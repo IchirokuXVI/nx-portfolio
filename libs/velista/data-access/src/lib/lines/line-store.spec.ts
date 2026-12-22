@@ -1113,6 +1113,19 @@ describe('LineStore', () => {
         expect(listErrorKey(note?.error, 'lines.write')).toEqual(said);
       });
 
+      it('says on the note whether the write was a decision', async () => {
+        const { store, lines } = await build([line('a', { quantity: 4 })]);
+        await store.load(LIST);
+
+        lines.failNext(refused);
+        await store.setApproval('a', 'APPROVED');
+        expect(store.writeNoteOf('a')?.operation).toBe('lines.decide');
+
+        lines.failNext(refused);
+        await store.addQuantity('a', 1);
+        expect(store.writeNoteOf('a')?.operation).toBe('lines.write');
+      });
+
       it('countExtra', async () => {
         const { store, lines } = await build([line('a', { quantity: 4 })]);
         await store.load(LIST);

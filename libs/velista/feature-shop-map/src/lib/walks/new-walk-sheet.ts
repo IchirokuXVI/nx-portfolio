@@ -1,6 +1,3 @@
-import { FailureMessage } from '@portfolio/velista/ui';
-import { walkFailure } from './walk-failure';
-import type { FailureCopy } from '@portfolio/velista/models';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -15,6 +12,7 @@ import {
   RokuTranslatorService,
 } from '@portfolio/localization/rokutranslator-angular';
 import { ShopWalksStore } from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
 import {
   APP_BASE_PATH,
   SHOP_WALK_NAME_MAX_LENGTH,
@@ -25,7 +23,8 @@ import {
   shopWalkPath,
   shopWalksPath,
 } from '@portfolio/velista/platform';
-import { SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import { FailureMessage, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import { walkFailure } from './walk-failure';
 import { dateText } from './walk-text';
 
 /**
