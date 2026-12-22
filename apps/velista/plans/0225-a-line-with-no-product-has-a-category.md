@@ -88,8 +88,10 @@ with one press in a sheet of the root categories.
    this on 2026-12-22: "Why wouldn't a guest be able to read the category tree ? Fix it"). The
    row opens for a guest with write access, and it is text for a guest who may only read. No
    screen asks whether the reader is a guest. Before, the row was text for every guest.
-9. **A category whose id the tree does not know is shown as "No category"**, and the sheet
-   marks no row.
+9. **A category whose id the tree does not hold is shown as "Unknown category"**, and the sheet
+   marks no row (the owner ruled this on 2026-12-22; this target first said "No category"). "No
+   category" is for a line that stores none. The claim needs a tree that was read. While it
+   loads, or when it cannot be read, the row shows no value.
 10. **A failed save puts the old value back** and says so with the page's existing failure
     notice.
 11. **"Juntar" is not offered between two lines whose categories are both set and differ.**
@@ -163,7 +165,8 @@ Unit tests, each of which fails on today's code or guards a trap above:
 5. `linesWithSameName`: two set and different categories are left out. One set and one empty
    are offered. Two equal are offered.
 6. Line page: the row is drawn for a line with no product and not for one with a product. A
-   reader gets text with no button. An unknown id reads "No category".
+   reader gets text with no button. An id that the tree does not hold reads "Unknown category",
+   and only once the tree is read.
 7. Sheet: the rows are "No category" then the roots in order. The current one is marked. A
    press writes one field and dismisses. A press on the current one writes nothing. The
    failure state offers no rows.
@@ -234,15 +237,17 @@ What the code does today, for velista on this branch and for the server on the b
   `libs/luna-shopper/contracts` carry it, and so do the gateway DTOs of the list's add and of
   the basket's add. `AddLineRequest` of velista has the field. `LineApi.addLineResult`,
   `LineStore.addLine` and `LineMemory` have no way to pass one yet.
-- **The server makes the second line when the add states a category** (backend `0298`, targets 14
-  to 16, as they stand since 2026-12-22). A typed add with `categoryId` meets only the lines of
-  that name with no product that store that category, and creates a line when there is none. It
-  never writes a category on a line it meets. This plan first said that the server finds the line
-  by its name alone and that a backend plan must come first. That is true of the server on this
-  branch, which carries backend `0297` without `0298`.
-- **An add with no category meets every line of the name, whatever it stores.** Over lines of two
-  categories the question comes with `newLineOffered: true`, and "A new line" makes a line with no
-  category. Over two or more lines that have none it is `false`.
+- **What the server does with an add that states a category** (backend `0298`, targets 14 to 16).
+  A typed add with `categoryId` meets the line of that name with no product that stores that
+  category. With none, it meets the one that stores no category, and sets the category on it. It
+  creates a line only when every line of the name stores another category. A change of these rules
+  was made on 2026-12-22, and the owner withdrew it the same day: "Do NOT create a new line if
+  there is already one in the list, even if it has a category assigned." The server on this branch
+  carries backend `0297` without `0298`, and finds the line by its name alone.
+- **An add with no category meets every line of the name, whatever it stores.** The question comes
+  with `newLineOffered: false` when two or more of those lines have no product, also when they are
+  in two categories.
+- **The add question is being redesigned in a mock.** The questions below wait for it.
 - **The question does not open for one line.** Core asks (`line_add_needs_choice`) only when an
   add meets two or more lines. With one "Sopa" on the list an add with no category answers at
   once, and the page shows that line. The case the owner described is that case.
@@ -256,7 +261,8 @@ Questions for the owner:
    of a typed name now ask, also when the person only typed something that is on the list
    already? That adds a press to a common act.
 3. **What is the default?** No category, or no default at all, so that a person must pick one to
-   make a second line. With no category stated, the server meets the "Sopa" that is there.
+   make a second line. With no category stated, the server meets the "Sopa" that is there. With
+   one stated, it sets that category on a "Sopa" that has none, and makes no second line.
 4. **What happens when the catalog cannot be read?** The tree does not load, and the gateway
    answers 503 to an add that states a category. One answer: the question offers the lines that
    exist and no new line in another category, and says why.
@@ -327,5 +333,11 @@ stand.
   `CategoryStore` as the row of the line page. It never waits for it.
 - **A category that cannot be named is never "No category".** The line had one, and the tree is not
   read or no longer holds it. With the new one named, the sentence is “Soup” is now in the
-  category “Pantry”. Otherwise it is “Soup” changed category. The row of the line page keeps
-  target 9: it says "No category" for an id that the tree does not hold.
+  category “Pantry”. Otherwise it is “Soup” changed category.
+- **A category that left the tree reads "Unknown category"** in the row of the line page and in
+  the row of the line sheet (the owner ruled this on 2026-12-22: "The orphan suggestion is fine,
+  build it"). One function, `lineCategoryLabel` in `product-category.ts`, tells the cases apart:
+  the line stores none, the tree names it, the tree was read and does not hold it, or the tree is
+  not read. The last one shows no value, as before. The category sheet still opens with nothing
+  selected for such a line. The changes sheet keeps its sentences, which name no category it
+  cannot name.

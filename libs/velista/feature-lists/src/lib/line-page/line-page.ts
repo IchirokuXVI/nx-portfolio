@@ -70,7 +70,7 @@ import {
   editScopeFor,
   selectAbilities,
 } from '../select-list-state';
-import { canSetLineCategory, watchCategoryNames } from './line-category';
+import { canSetLineCategory, watchCategoryLabels } from './line-category';
 import { linePageStatus, loadLineContext } from './line-context';
 import { LineProductPrices } from './line-product-prices';
 import { selectLinePage } from './select-line-page';
@@ -254,7 +254,7 @@ export class LinePage {
   });
 
   /** Names the category of the line, and reads the tree when there is one to name. */
-  private readonly _categoryNameOf = watchCategoryNames(this._line);
+  private readonly _categoryLabelOf = watchCategoryLabels(this._line);
 
   /**
    * Whether the three dots are drawn: only when the menu would hold a row. A
@@ -299,7 +299,7 @@ export class LinePage {
           null;
         return name === null ? null : catalogName(name, locale);
       },
-      categoryNameOf: this._categoryNameOf,
+      categoryLabelOf: this._categoryLabelOf,
       alsoOn: this.alsoOn(),
       commentCount: this._lines.commentCountOf(this.lineId()) ?? null,
       canEdit: this._canEdit(),

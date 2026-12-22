@@ -724,7 +724,7 @@ describe('selectLineDetail', () => {
         priceOf: pricesOf,
         productOf: held,
         supermarketNameOf: () => null,
-        categoryNameOf: () => null,
+        categoryLabelOf: () => ({ kind: 'none' }),
         alsoOn: null,
         commentCount: null,
         canEdit: true,

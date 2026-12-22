@@ -84,7 +84,7 @@ import { mergeProductsMaxOf, type MergeQuestion } from '../line-merge-question';
 import {
   canSetLineCategory,
   lineCategoryRow,
-  watchCategoryNames,
+  watchCategoryLabels,
 } from '../line-page/line-category';
 import { listErrorKey } from '../list-error-copy';
 import {
@@ -538,7 +538,7 @@ export class LineDetailSheet {
       : undefined;
   });
 
-  private readonly _categoryNameOf = watchCategoryNames(this._categoryLine);
+  private readonly _categoryLabelOf = watchCategoryLabels(this._categoryLine);
 
   /**
    * The category row under the amount, or null for a line with a product and for a
@@ -552,7 +552,7 @@ export class LineDetailSheet {
     const locale = this._localeStore.locale();
     this._translator.loaded();
     return lineCategoryRow(line, {
-      categoryNameOf: this._categoryNameOf,
+      categoryLabelOf: this._categoryLabelOf,
       canSetCategory: true,
       locale,
       translate: (key) => this._translator.t(key, undefined, locale),

@@ -1103,12 +1103,28 @@ describe('LinePage', () => {
       );
     });
 
-    it('says No category for an id the tree does not know', async () => {
+    it('says Unknown category for an id the tree does not hold', async () => {
       const { fixture } = await render({
         lines: [line({ ...FREE, categoryId: 'deleted' })],
       });
 
-      expect(textOf(fixture)).toContain('list.page.categoryNone');
+      const row = buttonWith(fixture, 'list.page.category');
+      expect(row?.textContent).toContain('list.page.categoryUnknown');
+      expect(row?.textContent).not.toContain('list.page.categoryNone');
+    });
+
+    it('claims nothing about the category when the tree could not be read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: 'deleted' })],
+        categories,
+      });
+      categories.fail();
+      await drain(fixture);
+
+      expect(textOf(fixture)).toContain('list.page.category');
+      expect(textOf(fixture)).not.toContain('list.page.categoryUnknown');
+      expect(textOf(fixture)).not.toContain('list.page.categoryNone');
     });
 
     it('asks for the tree and claims nothing until it lands', async () => {

@@ -1215,6 +1215,7 @@
       "supermarketAny": "Any",
       "category": "Category",
       "categoryNone": "No category",
+      "categoryUnknown": "Unknown category",
       "history": "Buy history",
       "historyTimes_one": "{{count}} time",
       "historyTimes_other": "{{count}} times",

@@ -461,6 +461,22 @@ describe('LineDetailSheet', () => {
       expect(row(fixture)?.textContent).toContain('Dairy');
     });
 
+    it('says Unknown category for an id the tree does not hold, once it is read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: 'deleted' })],
+        categories,
+      });
+      expect(row(fixture)?.textContent).not.toContain(
+        'list.page.categoryUnknown'
+      );
+
+      categories.land([DAIRY]);
+      await settle(fixture);
+      expect(row(fixture)?.textContent).toContain('list.page.categoryUnknown');
+      expect(row(fixture)?.textContent).not.toContain('list.page.categoryNone');
+    });
+
     it('is not drawn for a line with a product, and reads no tree', async () => {
       const categories = fakeCategoryStore();
       const { fixture } = await render({
