@@ -1,3 +1,5 @@
+> **PR:** [#1240](https://github.com/IchirokuXVI/nx-portfolio/pull/1240)
+
 # 0297: a line has a category
 
 > Asked for by the owner on 2026-12-20: "A line will have a category from the catalog, this is
@@ -207,3 +209,19 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 1. D3: should a category edit by a plain writer on an approved line ask for approval again?
    The plan says no.
 2. Should the back office show or edit the category of a line? The plan leaves it out.
+
+## What the build decided
+
+- **The check is a plain class, `LineCategoryCheck`** (`gateway/src/app/lists/line-category-check.ts`), built by the three controllers as `LineUnitCheck` is. No controller constructor changed.
+- **The check runs after the unit check and before core is asked.** A caller who may not write the list and sends a bad category thus reads the 400 and not the 403.
+- **A batch reads the tree one time** for all its items, and one bad id refuses the whole batch.
+- **`null` on any of the four routes asks the catalog nothing**, so a category can be cleared while the catalog is down.
+- **A tree the gateway cannot read is treated as a catalog that did not answer** (503).
+- **The refusal names `categoryId` in `detail`**, not in the `errors` map, as every refusal the gateway raises itself does. A value that is not a uuid is refused by the DTO and is in `errors.categoryId`.
+- **`from`, `reportExtra`, `confirmMerge` and `allowSameName` do not count as another stated field** for target 8, because none of them says anything about the line. An empty `adoptItemIds` does count.
+- **A person who holds DECIDE and not WRITE cannot change the category** of an approved line, as they cannot change its supermarket.
+- **A single add that meets or raises a line leaves its category alone**, the rule target 11 states for `addMany`.
+- **The operator's line edit does not take a category**, because the back office is out of scope.
+- **The four routes document the 503** in the OpenAPI document, through a new `lineCategory` option of `ApiProblemResponses`.
+- **`movesQuantityAlone` and `LineEdit` are exported** from `line.service.ts`, with the new `movesCategoryAlone`, so that a unit test can ask them directly.
+- **One velista spec changed**: `mappers.spec.ts` checks a line against the contract schema, which now requires `categoryId`. No velista code changed.
