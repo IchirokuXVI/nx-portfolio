@@ -282,7 +282,8 @@ no pick is sent and core uses `lineProductOf`.
 
 ### 3.1 The column
 
-Migration `1756004900000-LinePieceEstimate`, added to `CORE_MIGRATIONS` in order:
+Migration `1756005000000-LinePieceEstimate`, added to `CORE_MIGRATIONS` in order. The number
+is `1756005000000` because the open pull requests #1240 and #1242 hold `1756004900000`:
 
 ```sql
 ALTER TABLE "list_lines" ADD COLUMN "pieceEstimate" integer NULL;
@@ -446,7 +447,8 @@ The result is capped at `LINE_QUANTITY_MAX` as every sum of a line is.
    `line_unit_not_offered`.
 5. `settle-price.service.spec.ts`: the four rows of section 4, with 124 cents for one piece
    of 125 g at 9,95 € the kilo and no price without an estimate.
-6. The migration spec lists `LinePieceEstimate1756004900000`, and the check constraint
+6. The migration spec lists `LinePieceEstimate1756005000000` (section 3.1 says why that
+   number), and the check constraint
    refuses an amount with no unit.
 7. `line-convert.spec.ts`: every row of the table in section 5.1, a pack of 500 g (2 packs
    are 1000 g, exact; 750 g are 2 packs), a kilo piece, a product sold by the kilo with and

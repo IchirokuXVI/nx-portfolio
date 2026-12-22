@@ -581,6 +581,22 @@ function lineUnitDiffers(
   );
 }
 
+/**
+ * Refuse a product add whose match, read again under its lock, no longer takes
+ * it (plan 0299 E5). The read that found the line takes no lock, so its
+ * estimate can be cleared or its unit changed in between, and a raise by one
+ * step of the line's unit is then an amount nobody asked for.
+ */
+function assertStillTakes(
+  line: ListLine,
+  add: AddAmount,
+  index: number | null
+): void {
+  if (unitOf(line) !== add.unit && convertedOnto(line, add) === null) {
+    throw lineUnitDiffers(line, add.unit, index);
+  }
+}
+
 /** The first of these lines on the list, or none. */
 function firstOnList(
   lines: readonly (ListLine | undefined)[]
@@ -1465,6 +1481,9 @@ export class LineService {
             single.id
           );
           if (line !== null) {
+            if (!freeText) {
+              assertStillTakes(line, amount, null);
+            }
             return meet(line);
           }
         }
@@ -2119,6 +2138,9 @@ export class LineService {
       ): Promise<BatchSlot> => {
         if (raises.has(line.id)) {
           return { met: [{ raised: line.id }] };
+        }
+        if (itemSets[index].length > 0) {
+          assertStillTakes(line, amounts[index], index);
         }
         if (isWanted(line)) {
           const views = await this.viewsOfMet(manager, [line]);

@@ -660,6 +660,37 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
         { content: 'Ham' },
       ]);
     });
+
+    it('sends the batch with no size fields when catalog fails (plan 0299, section 5.2)', async () => {
+      app.setCatalogUp(false);
+      const items = [
+        { content: 'Rice', itemIds: [BAG], unit: 'GRAM', quantity: 750 },
+        { content: 'Bananas', itemIds: [LOOSE], unit: 'UNIT' },
+      ];
+
+      const response = await send('POST', `lists/${LIST}/lines/batch`, {
+        items,
+      });
+
+      expect(response.status).toBe(201);
+      expect(coreWrites()[0].payload['items']).toEqual(items);
+    });
+
+    it('answers 400 for an item that says the size fields itself, and core hears nothing', async () => {
+      const response = await send('POST', `lists/${LIST}/lines/batch`, {
+        items: [
+          { content: 'Ham' },
+          {
+            content: 'Bananas',
+            itemIds: [LOOSE],
+            sizing: { [LOOSE]: SIZES[BAG] },
+          },
+        ],
+      });
+
+      expect(response.status).toBe(400);
+      expect(app.sent).toEqual([]);
+    });
   });
 
   describe('PATCH /v1/lines/:id', () => {
@@ -859,7 +890,7 @@ describe('the unit of a line over HTTP (plan 0246)', () => {
 
 describe('the basket add takes any unit too (plan 0246, section 3.2; plan 0299)', () => {
   /** A basket controller over a broker that answers catalog and records core. */
-  function controller() {
+  function controller(catalogUp = true) {
     const sent: { subject: unknown; payload: Record<string, unknown> }[] = [];
     const nats = {
       send: async (subject: unknown, payload: unknown) => {
@@ -868,6 +899,9 @@ describe('the basket add takes any unit too (plan 0246, section 3.2; plan 0299)'
           unknown
         >;
         if (subject === ITEM_PATTERNS.getMany) {
+          if (!catalogUp) {
+            throw new Error('catalog is down');
+          }
           const { ids } = body as unknown as GetItemsRequest;
           return {
             items: ids
@@ -903,6 +937,21 @@ describe('the basket add takes any unit too (plan 0246, section 3.2; plan 0299)'
       itemIds: [LOOSE],
       sizing: { [LOOSE]: SIZES[LOOSE] },
     });
+  });
+
+  it('adds with no size fields when catalog fails (plan 0299, section 5.2)', async () => {
+    const w = controller(false);
+
+    await w.basket.addLine(OWNER, BASKET, {
+      targetListId: LIST,
+      content: 'Bananas',
+      itemIds: [LOOSE],
+      unit: 'UNIT',
+    } as AddBasketLineDto);
+
+    expect(w.sent).toHaveLength(1);
+    expect(w.sent[0].payload).toMatchObject({ itemIds: [LOOSE] });
+    expect(w.sent[0].payload).not.toHaveProperty('sizing');
   });
 
   it('passes a free text add in grams to core, without asking catalog (the owner, 2026-11-17)', async () => {

@@ -1,4 +1,9 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ApiExtraModels,
+  ApiProperty,
+  ApiPropertyOptional,
+  getSchemaPath,
+} from '@nestjs/swagger';
 import {
   LINE_ADD_CHOICE_MAX,
   LINE_BATCH_MAX_ITEMS,
@@ -519,6 +524,7 @@ export class PieceEstimateDto {
   unit!: PieceEstimate['unit'];
 }
 
+@ApiExtraModels(PieceEstimateDto)
 export class UpdateLineDto {
   @ApiPropertyOptional({ maxLength: 400 })
   @IsOptional()
@@ -542,8 +548,11 @@ export class UpdateLineDto {
 
   /** Null reaches core as "clear", as {@link favoriteItemId} does. */
   @ApiPropertyOptional({
-    type: () => PieceEstimateDto,
-    nullable: true,
+    anyOf: [
+      { $ref: getSchemaPath(PieceEstimateDto) },
+      // OpenAPI 3.1's null, which the 3.0 types of the decorator do not name.
+      { type: 'null' } as never,
+    ],
     description:
       'What one piece of the line weighs or holds, as the shopper estimates it (plan 0299). Null clears it, and an absent field leaves it alone. It is read only where the catalog has no conversion between the unit of the line and the product: a count of pieces of a product sold by the kilo or the litre, and a weight or a volume of a pack with no size. Every price made with it is an estimate. Who may change the quantity of the line may change it.',
   })
@@ -551,7 +560,9 @@ export class UpdateLineDto {
   @IsObject()
   @ValidateNested()
   @Type(() => PieceEstimateDto)
-  pieceEstimate?: PieceEstimateDto | null;
+  // Typed by the interface: a class here is emitted into the schema beside the
+  // `anyOf`, and the null is lost again.
+  pieceEstimate?: PieceEstimate | null;
 
   @ApiPropertyOptional({
     minimum: LINE_QUANTITY_MIN,

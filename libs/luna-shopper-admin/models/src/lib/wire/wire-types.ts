@@ -1434,7 +1434,7 @@ export type UpdateLineDto = {
   content?: string;
   quantity?: number;
   unit?: 'UNIT' | 'GRAM' | 'MILLILITER';
-  pieceEstimate?: PieceEstimateDto;
+  pieceEstimate?: PieceEstimateDto | null;
   from?: number;
   itemIds?: string[];
   adoptItemIds?: string[];

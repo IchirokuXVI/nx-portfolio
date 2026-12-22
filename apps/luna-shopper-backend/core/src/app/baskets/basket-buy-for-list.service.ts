@@ -36,7 +36,7 @@ import {
 import { toLineSettlementView, toLineView } from '../lists/list.mappers';
 import { pieceEstimateOf } from '../lists/piece-estimate';
 import {
-  buyInUnit,
+  buyOnLine,
   itemSnapshotColumn,
   paidColumns,
   paidColumnsFor,
@@ -237,23 +237,24 @@ export class BasketBuyForListService {
         );
       }
       // The list's line of the product can count in another unit when a piece
-      // of the product converts to it (plan 0299, section 5.2). The buy is then
-      // recorded in the line's own unit, with the price of the same thing.
+      // of the product converts to it (plan 0299, section 5.2), and it can
+      // state an estimate the gateway could not read. The buy is recorded in
+      // the line's own unit, at the price section 4 gives on that line.
       const sizing =
         prepared !== null && itemId !== null ? req.sizing?.[itemId] : undefined;
-      const converted =
-        sizing !== undefined && (line.unit ?? 'UNIT') !== unit
-          ? buyInUnit(
+      const landed =
+        sizing === undefined
+          ? null
+          : buyOnLine(
               { quantity, unit, paid },
-              line.unit,
+              { unit: line.unit ?? 'UNIT', estimate: pieceEstimateOf(line) },
               sizing,
-              pieceEstimateOf(line)
-            )
-          : null;
-      if (converted === null) {
+              req.offer
+            );
+      if (landed === null) {
         assertLineUnit(line, unit);
       }
-      const bought = converted ?? { quantity, paid };
+      const bought = landed ?? { quantity, paid };
 
       // A buy is a change of the line, as a settle's is even on a line at
       // zero (`basket-settle.service.ts`), so every event after it carries a

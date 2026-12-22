@@ -106,6 +106,7 @@ export const BASKET_SCHEMA_IDS = {
   settleRequest: schemaId('msg/basket.row.settle/request'),
   // A buy for a list that does not ask, with its line (plan 0273).
   buyForListRequest: schemaId('msg/basket.row.buyForList/request'),
+  buyForListOffer: schemaId('basket/BuyForListOffer'),
   revertRequest: schemaId('msg/basket.row.revert/request'),
   demandRequest: schemaId('msg/basket.row.demand/request'),
   countExtraRequest: schemaId('msg/basket.row.countExtra/request'),
@@ -863,6 +864,26 @@ const settleRequest = object(
   ['basketId', 'participantId', 'rowKey', 'lineIds', 'outcome', 'unit', 'from']
 );
 
+// The offer a buy is priced with once core names its line (plan 0299).
+const buyForListOffer = object(
+  BASKET_SCHEMA_IDS.buyForListOffer,
+  {
+    priceScopeId: nonEmptyString(),
+    supermarketLocationId: { type: ['string', 'null'] },
+    supermarketId: { type: ['string', 'null'] },
+    pricePaidCurrency: nonEmptyString({ maxLength: 3 }),
+    price: { type: ['number', 'null'] },
+    piecePrice: { type: ['number', 'null'] },
+  },
+  [
+    'priceScopeId',
+    'supermarketLocationId',
+    'pricePaidCurrency',
+    'price',
+    'piecePrice',
+  ]
+);
+
 /**
  * A buy for a covered list that does not ask for the product (plan 0273). The
  * price, the name and the snapshot are the gateway's, as on a settle.
@@ -884,6 +905,8 @@ const buyForListRequest = object(
     // Written by the gateway when the request names no line (plan 0299).
     sizing: sizingByItem(),
     paid: ref(LIST_SCHEMA_IDS.settlementPaid),
+    // Written by the gateway in place of a price the row's unit cannot give.
+    offer: ref(BASKET_SCHEMA_IDS.buyForListOffer),
     itemSnapshot: nullableItemSnapshot(),
   },
   [
@@ -1282,6 +1305,7 @@ export const basketSchemas: JsonSchema[] = [
   searchScopeRequest,
   liveRequest,
   settleRequest,
+  buyForListOffer,
   buyForListRequest,
   revertRequest,
   demandRequest,

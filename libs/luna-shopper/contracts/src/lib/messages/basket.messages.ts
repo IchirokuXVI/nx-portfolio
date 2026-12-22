@@ -12,7 +12,7 @@ import type {
   SettlementOutcome,
 } from '../enums/list.enums';
 import type { Paginated } from '../pagination';
-import type { PieceEstimate } from '../units/line-amount';
+import type { LineAmountOffer, PieceEstimate } from '../units/line-amount';
 import type { LineUnit, ProductSizing } from '../units/line-unit';
 import type { UserUsernameView } from './auth.messages';
 import type { BasketParticipantView } from './basket-sharing.messages';
@@ -1160,6 +1160,22 @@ export interface AddBasketLineRequest {
 }
 
 /**
+ * The catalog's offer of a product and where it was read, for a buy whose line
+ * core has still to name (plan 0299, section 4). The figures are in currency
+ * units, as catalog holds them.
+ */
+export interface BuyForListOffer
+  extends
+    LineAmountOffer,
+    Pick<
+      SettlementPaid,
+      'priceScopeId' | 'supermarketLocationId' | 'supermarketId'
+    > {
+  /** ISO 4217. An offer with no currency is not sent. */
+  pricePaidCurrency: string;
+}
+
+/**
  * Record a buy of the row's product for a covered list that does not ask for
  * it, making that list's line at zero when it has none (plan 0273).
  *
@@ -1230,6 +1246,13 @@ export interface BuyForListBasketRequest {
   sizing?: Record<string, ProductSizing>;
   /** As {@link SettleBasketRowRequest.paid}: written by the gateway. */
   paid?: SettlementPaid;
+  /**
+   * The offer behind a missing {@link paid}, when the request names no line:
+   * the product has no price in {@link unit}, and the unit or the estimate of
+   * the line the buy lands on can give it one (plan 0299, section 4). Core
+   * reads it with {@link sizing}. Written by the gateway, never by a client.
+   */
+  offer?: BuyForListOffer;
   /** As {@link SettleBasketRowRequest.itemSnapshot}: written by the gateway. */
   itemSnapshot?: ItemSnapshot | null;
 }

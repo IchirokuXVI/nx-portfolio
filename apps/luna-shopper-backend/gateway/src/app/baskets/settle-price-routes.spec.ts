@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
@@ -19,7 +20,10 @@ import {
   type SettleLineRequest,
   type SettlePick,
 } from '@portfolio/luna-shopper/contracts';
-import { ForbiddenException } from '@portfolio/luna-shopper/platform';
+import {
+  createValidationPipe,
+  ForbiddenException,
+} from '@portfolio/luna-shopper/platform';
 import { LinesController } from '../lists/list.controller';
 import { SettleLineDto } from '../lists/list.dto';
 import { BasketController } from './basket.controller';
@@ -841,6 +845,28 @@ describe('a settle of pieces of a product sold by the kilo (plan 0299)', () => {
       { lineId: LINE, paid: PIECE },
       { lineId: OTHER_LINE, paid: null },
     ]);
+  });
+
+  it('answers 400 for a settle that says the prices per line itself', async () => {
+    const pipe = createValidationPipe();
+    const as = { type: 'body', metatype: SettleBasketRowDto } as const;
+    const sent = {
+      lineIds: [LINE],
+      outcome: SettlementOutcome.BOUGHT,
+      quantity: 1,
+      unit: 'UNIT',
+      from: 1,
+    };
+
+    await expect(pipe.transform(sent, as)).resolves.toMatchObject(sent);
+    const refused = await pipe
+      .transform({ ...sent, paidByLine: [{ lineId: LINE, paid: PIECE }] }, as)
+      .catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(BadRequestException);
+    expect(
+      JSON.stringify((refused as BadRequestException).getResponse())
+    ).toContain('paidByLine');
   });
 
   it('prices a change of product per line too, at a scope and with none', async () => {

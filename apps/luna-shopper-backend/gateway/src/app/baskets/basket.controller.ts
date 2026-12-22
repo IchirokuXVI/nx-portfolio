@@ -617,6 +617,9 @@ export class BasketController {
    * told the product's size fields as the basket's add tells it, because the
    * list's line of the product can count in another unit (plan 0299). When it
    * names one, the price of a piece is read with that line's own estimate.
+   * When it names none and the row's unit gives no price, core is sent the
+   * offer itself, and prices it with the unit and the estimate of the line the
+   * buy lands on (plan 0299, section 4).
    *
    * A line that must be made needs that name, so two answers are kept apart
    * (plan 0273, amended again on 2026-11-22): a product catalog names in no
@@ -700,6 +703,7 @@ export class BasketController {
       // line, and into nothing when the list already holds one.
       ...(chosen.unanswered ? { catalogUnanswered: true } : {}),
       paid: chosen.paid ?? undefined,
+      ...(!dto.lineId && chosen.offer ? { offer: chosen.offer } : {}),
       ...(chosen.itemSnapshot ? { itemSnapshot: chosen.itemSnapshot } : {}),
     };
     return this.nats.send<BasketRowResult>(BASKET_PATTERNS.rowBuyForList, req);

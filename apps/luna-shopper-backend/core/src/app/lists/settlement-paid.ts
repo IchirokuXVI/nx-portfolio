@@ -1,7 +1,10 @@
 import {
   convertLineQuantity,
+  linePaidOf,
   SettlementOutcome,
+  wholeQuantityOf,
   type BasketLinePaid,
+  type BuyForListOffer,
   type ItemSnapshot,
   type LineUnit,
   type PieceEstimate,
@@ -249,9 +252,11 @@ export function paidColumnsByLine(
  * A buy said in one unit, recorded on a line that counts in another (plan
  * 0299, section 5.2), or null when nothing converts it.
  *
- * The quantity converts as an add's does. The price keeps what it is the price
- * of: the price of a piece becomes the price of what a piece weighs or holds,
- * and the price of a weight becomes the price of a piece of it.
+ * The quantity converts as an add's does. The price of a piece becomes the
+ * price of what a piece weighs or holds. A weight becomes pieces rounded up,
+ * and **the total stays what the till charged**: 500 g at 9,95 the kilo on
+ * pieces of 300 g are two at 2,49, not two whole pieces at 2,99. Packs were
+ * rounded to whole packs before, so theirs is the price of one pack.
  */
 export function buyInUnit(
   buy: { quantity: number; unit: LineUnit; paid: SettlementPaidColumns },
@@ -259,38 +264,93 @@ export function buyInUnit(
   product: ProductSizing,
   estimate: PieceEstimate | null
 ): { quantity: number; paid: SettlementPaidColumns } | null {
-  const quantity = convertLineQuantity(
+  const converted = convertLineQuantity(
     buy.quantity,
     buy.unit,
     to,
     product,
     estimate
   );
-  const weighed = to === 'UNIT' ? buy.unit : to;
-  const piece = convertLineQuantity(1, 'UNIT', weighed, product, estimate);
-  if (quantity === null || piece === null) {
+  if (converted === null) {
     return null;
   }
-  const each = Math.max(1, piece.quantity);
+  const quantity = Math.max(1, converted.quantity);
   const { pricePaidCents, paidFor } = buy.paid;
-  const priced =
-    pricePaidCents === null
-      ? { pricePaidCents, paidFor: defaultPaidFor(to) }
-      : to === 'UNIT'
-        ? {
-            pricePaidCents: Math.round((pricePaidCents * each) / paidFor),
-            paidFor: 1,
-          }
-        : { pricePaidCents, paidFor: each };
+  if (to === buy.unit) {
+    return { quantity, paid: buy.paid };
+  }
+  if (pricePaidCents === null) {
+    return { quantity, paid: { ...buy.paid, paidFor: defaultPaidFor(to) } };
+  }
+  const estimated = buy.paid.estimated || converted.estimated;
+  if (to === 'UNIT') {
+    const total = (pricePaidCents * buy.quantity) / paidFor;
+    return {
+      quantity,
+      paid: {
+        ...buy.paid,
+        pricePaidCents: Math.round(total / quantity),
+        paidFor: 1,
+        estimated,
+      },
+    };
+  }
+  // What converted the quantity converts one piece too.
+  const piece = convertLineQuantity(1, buy.unit, to, product, estimate);
   return {
-    quantity: Math.max(1, quantity.quantity),
+    quantity,
     paid: {
       ...buy.paid,
-      ...priced,
-      estimated:
-        pricePaidCents !== null &&
-        (buy.paid.estimated || quantity.estimated || piece.estimated),
+      paidFor: Math.max(1, piece?.quantity ?? 1),
+      estimated,
     },
+  };
+}
+
+/**
+ * A buy recorded on the line core named for it (plan 0299, section 4), or null
+ * when nothing converts it to the line's unit.
+ *
+ * The gateway priced it in the row's unit, before anybody knew the line. A
+ * price it found converts ({@link buyInUnit}). Where it found none, `offer` is
+ * what the catalog asks for the product, and the unit and the estimate of the
+ * line give the price, by the rule a settle of that line is priced with.
+ */
+export function buyOnLine(
+  buy: { quantity: number; unit: LineUnit; paid: SettlementPaidColumns },
+  line: { unit: LineUnit; estimate: PieceEstimate | null },
+  product: ProductSizing,
+  offer: BuyForListOffer | undefined
+): { quantity: number; paid: SettlementPaidColumns } | null {
+  const landed = buyInUnit(buy, line.unit, product, line.estimate);
+  if (landed === null || landed.paid.pricePaidCents !== null || !offer) {
+    return landed;
+  }
+  const { price, piecePrice, ...place } = offer;
+  const one = linePaidOf(
+    product,
+    { price, piecePrice },
+    line.unit,
+    line.estimate
+  );
+  if (one === null) {
+    return landed;
+  }
+  return {
+    // Whole packs, as the gateway rounds a settle it can price (plan 0259 M4).
+    quantity: wholeQuantityOf(landed.quantity, one),
+    paid: paidColumns(
+      {
+        ...place,
+        pricePaidCents: Math.round(one.price * 100),
+        paidFor: one.paidFor,
+        // Pieces counted out of a weight are a guess too, as in `buyInUnit`.
+        estimated:
+          one.estimated || (line.unit === 'UNIT' && buy.unit !== 'UNIT'),
+      },
+      SettlementOutcome.BOUGHT,
+      line.unit
+    ),
   };
 }
 

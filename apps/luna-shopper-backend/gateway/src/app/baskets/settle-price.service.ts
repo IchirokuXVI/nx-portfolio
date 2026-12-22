@@ -2,13 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   ITEM_PATTERNS,
   SUPERMARKET_LOCATION_PATTERNS,
-  estimateIn,
-  lineAmountOf,
-  packBridgeOf,
-  productKindOf,
+  linePaidOf,
+  wholeQuantityOf,
   type BasketLineEstimate,
   type BasketLinePaid,
   type BasketScopePrice,
+  type BuyForListOffer,
   type CatalogScopeView,
   type GetItemsRequest,
   type GetItemsResult,
@@ -16,6 +15,7 @@ import {
   type ItemSnapshot,
   type ItemView,
   type LineUnit,
+  type PaidOne,
   type PieceEstimate,
   type SettlePick,
   type SettlementPaid,
@@ -38,6 +38,8 @@ import { atShopOf, quotedScopeOf } from './basket-shop';
  * option.
  */
 export const SETTLE_PRICE_BUDGET_MS = 750;
+
+export { wholeQuantityOf, type PaidOne };
 
 /** Nothing resolved, so the owner has no scope to find a cheapest price in. */
 const NO_SCOPES: CatalogScopeView = {
@@ -116,6 +118,13 @@ export interface SettleChoice {
    * differ (plan 0299 F7). {@link paid} is null beside it.
    */
   paidByLine?: BasketLinePaid[];
+  /**
+   * The offer that was found, when it gives no price in the settle's unit. A
+   * buy that lands on a line core has still to name hands it over, because the
+   * unit or the estimate of that line can give it one (plan 0299, section 4).
+   * Absent beside a price, and when no offer was found.
+   */
+  offer?: BuyForListOffer;
   /** What the product is called, or null when catalog did not say. */
   itemSnapshot: ItemSnapshot | null;
   /**
@@ -366,6 +375,9 @@ export class SettlePriceService {
     }
     const itemSnapshot = snapshotOf(product);
     const at = shop === null ? null : atShopOf(product, shop);
+    const offer = at?.priceScopeId
+      ? offerAtScope(product, at.priceScopeId)
+      : null;
     // What one of the settle's unit cost at that scope (plan 0244, section
     // 4; plan 0246 M7): the piece price of a kilo piece counted, the price of
     // a kilo of anything weighed, and the price of anything else.
@@ -375,15 +387,12 @@ export class SettlePriceService {
       at.priceScopeId === null ||
       at.currency === null
         ? { paid: null }
-        : recorded(
-            paidOnLines(product, offerAtScope(product, at.priceScopeId), input),
-            {
-              priceScopeId: at.priceScopeId,
-              supermarketLocationId: shop.location.id,
-              supermarketId: shop.supermarket.id,
-              pricePaidCurrency: at.currency,
-            }
-          );
+        : recorded(paidOnLines(product, offer, input), offer, {
+            priceScopeId: at.priceScopeId,
+            supermarketLocationId: shop.location.id,
+            supermarketId: shop.supermarket.id,
+            pricePaidCurrency: at.currency,
+          });
     if (choice.paid === null && choice.paidByLine === undefined) {
       this.log.debug(
         'Settle shop not recorded: no price for the product there'
@@ -425,7 +434,7 @@ export class SettlePriceService {
     // a kilo.
     return {
       ...(best && best.currency !== null
-        ? recorded(paidOnLines(product, best, input), {
+        ? recorded(paidOnLines(product, best, input), best, {
             priceScopeId: best.priceScopeId,
             supermarketLocationId: null,
             supermarketId: null,
@@ -585,36 +594,8 @@ export function snapshotOf(product: ItemView): ItemSnapshot {
 }
 
 /**
- * What a settle records as paid under this offer (plan 0259, section 2.1):
- * the price of one, in currency units; `paidFor`, the base units of the
- * settle's unit that one buys; `whole`, whether that one comes whole, so the
- * quantity is rounded up to it ({@link wholeQuantityOf}); and `estimated`,
- * whether the price of one is itself an estimate. Null when nothing can be
- * recorded.
- *
- * - `UNIT`: one piece or pack, `paidFor` 1, never whole. A kilo piece records
- *   its `piecePrice` and is estimated; a pack records its `price` and is
- *   exact. A product sold by the kilo or the litre records what the line says
- *   one piece weighs or holds of it, rounded to the cent and estimated, and
- *   nothing when the line says nothing or says it in the other unit (plan 0299,
- *   section 4). **The price of a kilo is never written as the price of a
- *   piece**, so a kilo piece with no piece price records nothing either.
- * - A loose product on its own unit (`GRAM` by the kilo, `MILLILITER` by the
- *   litre): the price of a kilo or a litre, `paidFor` 1000, not whole,
- *   estimated, because the scale decides.
- * - A kilo piece on a `GRAM` line: its `piecePrice`, `paidFor` its weight,
- *   whole, estimated. With no piece price it is read as loose, at the price of
- *   a kilo.
- * - A pack that serves the unit: its `price`, `paidFor` the pack's size,
- *   whole and exact, because the till charged whole packs (O3). A piece priced
- *   as one with a weight is whole too, and estimated, because the weight is
- *   approximate.
- * - A pack that says nothing in the unit, on a line that says what one holds:
- *   its `price`, `paidFor` that estimate, whole and estimated (plan 0299).
- * - Anything else: null.
- *
- * Spent is then `price × quantity / paidFor` for every row, so 1 kg of 750 g
- * packs at 1,39 €, rounded to 1500 g, reads 2,78 €: what the till charged.
+ * What a settle records as paid for this product under this offer: the rule of
+ * {@link linePaidOf}, asked of the catalog's own view of the product.
  */
 export function paidOf(
   product: ItemView,
@@ -622,73 +603,16 @@ export function paidOf(
   unit: LineUnit,
   estimate: PieceEstimate | null = null
 ): PaidOne | null {
-  if (!offer) {
-    return null;
-  }
-  const sizing = {
-    defaultUnit: product.defaultUnit,
-    unitSize: product.unitSize ?? null,
-    approxWeight: product.approxWeight ?? null,
-  };
-  const kind = productKindOf(sizing);
-  if (unit === 'UNIT') {
-    if (kind === 'KILO_PIECE') {
-      return paidOne(offer.piecePrice ?? null, 1, false, true);
-    }
-    if (kind === 'PACK') {
-      return paidOne(offer.price, 1, false, false);
-    }
-    // The amount of one piece, by the one rule the page draws with, so the
-    // price recorded is the price shown to the cent.
-    const piece = lineAmountOf(
-      1,
-      'UNIT',
-      { kind, ...sizing },
-      { price: offer.price, piecePrice: offer.piecePrice ?? null },
-      estimate
-    );
-    return piece === null ? null : paidOne(piece.cents / 100, 1, false, true);
-  }
-  if (unit === 'GRAM' && kind === 'KILO_PIECE') {
-    const weight = wholeAmountOf(sizing.approxWeight);
-    const piecePrice = offer.piecePrice ?? null;
-    if (weight !== null && piecePrice !== null) {
-      return paidOne(piecePrice, weight, true, true);
-    }
-    return paidOne(offer.price, 1000, false, true);
-  }
-  if (
-    (unit === 'GRAM' && kind === 'BY_THE_KILO') ||
-    (unit === 'MILLILITER' && kind === 'BY_THE_LITRE')
-  ) {
-    return paidOne(offer.price, 1000, false, true);
-  }
-  if (kind === 'PACK') {
-    const bridge = packBridgeOf(sizing);
-    const size = bridge === null ? null : wholeAmountOf(bridge.amount);
-    if (bridge !== null && bridge.unit === unit && size !== null) {
-      // A sized pack is exact. A piece priced as one is served by its weight,
-      // which is approximate.
-      return paidOne(offer.price, size, true, sizing.unitSize === null);
-    }
-    const each = estimateIn(estimate, unit);
-    if (each !== null) {
-      return paidOne(offer.price, each, true, true);
-    }
-  }
-  return null;
-}
-
-/** What {@link paidOf} answers. */
-export interface PaidOne {
-  /** The price of one, in currency units. */
-  price: number;
-  /** The base units of the settle's unit that one buys (plan 0259). */
-  paidFor: number;
-  /** Whether one comes whole, so the quantity is rounded up to it (M4). */
-  whole: boolean;
-  /** Whether the price of one is itself an estimate (M3). */
-  estimated: boolean;
+  return linePaidOf(
+    {
+      defaultUnit: product.defaultUnit,
+      unitSize: product.unitSize ?? null,
+      approxWeight: product.approxWeight ?? null,
+    },
+    offer && { price: offer.price, piecePrice: offer.piecePrice ?? null },
+    unit,
+    estimate
+  );
 }
 
 /**
@@ -728,18 +652,16 @@ function samePaid(a: PaidOne | null, b: PaidOne | null): boolean {
 /**
  * The price half of a {@link SettleChoice}. Lines that differ record a price
  * each, and nothing is rounded to whole packs for them: they do not agree on
- * what one pack is.
+ * what one pack is. No price for any of them carries the offer itself instead.
  */
 function recorded(
   on: PaidOnLines,
+  offer: ItemOfferView | null,
   place: Pick<
     SettlementPaid,
-    | 'priceScopeId'
-    | 'supermarketLocationId'
-    | 'supermarketId'
-    | 'pricePaidCurrency'
-  >
-): Pick<SettleChoice, 'paid' | 'paidByLine' | 'whole'> {
+    'priceScopeId' | 'supermarketLocationId' | 'supermarketId'
+  > & { pricePaidCurrency: string }
+): Pick<SettleChoice, 'paid' | 'paidByLine' | 'whole' | 'offer'> {
   const paid = (one: PaidOne | null): SettlementPaid | null =>
     one === null
       ? null
@@ -756,6 +678,15 @@ function recorded(
     ? {
         paid: paid(on.one),
         ...(on.one?.whole ? { whole: true as const } : {}),
+        ...(on.one === null && offer !== null
+          ? {
+              offer: {
+                ...place,
+                price: offer.price,
+                piecePrice: offer.piecePrice ?? null,
+              },
+            }
+          : {}),
       }
     : {
         paid: null,
@@ -764,23 +695,6 @@ function recorded(
           paid: paid(one),
         })),
       };
-}
-
-/**
- * The whole packs a quantity needs when what served it comes whole (plan 0259
- * O2 and M4). No paid, or one that is not whole: the quantity as sent. Whole:
- * rounded up to the next multiple of `paidFor`, so a 1000 g ask of 750 g
- * packs is 1500 g. The small tolerance keeps an exact multiple from being
- * pushed one pack up by floating point.
- */
-export function wholeQuantityOf(
-  quantity: number,
-  paid: Pick<PaidOne, 'paidFor' | 'whole'> | null | undefined
-): number {
-  if (!paid || !paid.whole || paid.paidFor <= 0) {
-    return quantity;
-  }
-  return Math.ceil(quantity / paid.paidFor - 1e-9) * paid.paidFor;
 }
 
 /**
@@ -798,15 +712,6 @@ export function settleQuantityOf(
     : quantity;
 }
 
-/** A size or weight as a whole number of base units, or null when it has none. */
-function wholeAmountOf(amount: number | null): number | null {
-  if (amount === null || !Number.isFinite(amount)) {
-    return null;
-  }
-  const whole = Math.round(amount);
-  return whole > 0 ? whole : null;
-}
-
 /**
  * What one piece or pack of the product cost under this offer, as a count
  * line records it (plan 0244, section 4). {@link paidOf} with `UNIT`.
@@ -816,17 +721,6 @@ export function paidPriceOf(
   offer: ItemOfferView | null | undefined
 ): number | null {
   return paidOf(product, offer, 'UNIT')?.price ?? null;
-}
-
-function paidOne(
-  price: number | null,
-  paidFor: number,
-  whole: boolean,
-  estimated: boolean
-): PaidOne | null {
-  return price === null || !Number.isFinite(price)
-    ? null
-    : { price, paidFor, whole, estimated };
 }
 
 /**

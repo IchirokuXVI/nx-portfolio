@@ -598,12 +598,28 @@ describe('what a settle of a kilo piece records (plan 0244, section 4)', () => {
   it('records no price for a kilo piece whose offer has no piece price, and still the name', async () => {
     const w = build({ items: [cheese([offer(SCOPE, 13.42)])] });
 
+    // The offer is handed over, and only a buy on a line core has still to name
+    // reads it (plan 0299, section 4).
+    const offered = {
+      priceScopeId: SCOPE,
+      supermarketLocationId: null,
+      supermarketId: null,
+      pricePaidCurrency: 'EUR',
+      price: 13.42,
+      piecePrice: null,
+    };
     expect(await w.service.choose(input())).toEqual({
       paid: null,
+      offer: offered,
       itemSnapshot: CHEESE_SNAPSHOT,
     });
     expect(await w.service.choose(atShop())).toEqual({
       paid: null,
+      offer: {
+        ...offered,
+        supermarketLocationId: SHOP,
+        supermarketId: expect.any(String),
+      },
       itemSnapshot: CHEESE_SNAPSHOT,
     });
   });

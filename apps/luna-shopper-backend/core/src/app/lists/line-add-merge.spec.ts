@@ -153,6 +153,8 @@ function build(options: {
    * them.
    */
   goneAfterFind?: string[];
+  /** What a locked read finds changed since the read that took no lock. */
+  changedBeforeLock?: Record<string, Partial<ListLine>>;
 }): Harness {
   const list = {
     id: LIST_ID,
@@ -210,11 +212,18 @@ function build(options: {
     }: {
       where: { id: string };
       lock?: unknown;
-    }) =>
-      (lock !== undefined && options.goneBeforeLock?.includes(where.id)) ||
-      options.goneAfterFind?.includes(where.id)
-        ? null
-        : (held.find((row) => row.id === where.id) ?? null),
+    }) => {
+      if (
+        (lock !== undefined && options.goneBeforeLock?.includes(where.id)) ||
+        options.goneAfterFind?.includes(where.id)
+      ) {
+        return null;
+      }
+      const row = held.find((line) => line.id === where.id) ?? null;
+      return row !== null && lock !== undefined
+        ? Object.assign(row, options.changedBeforeLock?.[where.id])
+        : row;
+    },
     // What the add folds over to decide whether the name is already on the list.
     // In list order, newest join first, as the query asks for, which is what
     // decides the target when the list already holds two lines of one name.
@@ -892,6 +901,78 @@ describe('an add into a line of another unit converts when it can (plan 0299, se
     expect(w.saved).toEqual([]);
   });
 
+  describe('when the estimate is cleared before the line is locked', () => {
+    const cleared = (quantity: number) =>
+      build({
+        holds: [
+          { id: 'li1', content: 'Onions', quantity, pieceEstimate: PIECE },
+        ],
+        products: [{ lineId: 'li1', itemId: WHOLE, position: 0 }],
+        changedBeforeLock: {
+          li1: { pieceEstimate: null, pieceEstimateUnit: null },
+        },
+      });
+
+    it.each([0, 2])(
+      'refuses a single add onto a line at %s, and raises nothing',
+      async (quantity) => {
+        const w = cleared(quantity);
+
+        const refused = await inGrams(w, 500).catch((error: unknown) => error);
+
+        expect(refused).toBeInstanceOf(LineUnitDiffersException);
+        expect((refused as LineUnitDiffersException).details).toMatchObject({
+          line: { lineId: 'li1' },
+          unit: 'GRAM',
+          index: null,
+        });
+        expect(w.saved).toEqual([]);
+      }
+    );
+
+    it('refuses the batch, naming the item', async () => {
+      const w = cleared(0);
+
+      const refused = await w.service
+        .addMany({
+          userId: ADDER,
+          listId: LIST_ID,
+          items: [
+            { content: 'Bread' },
+            {
+              content: 'Onions',
+              itemIds: [WHOLE],
+              unit: 'GRAM',
+              quantity: 500,
+              sizing: ONIONS,
+            },
+          ],
+        })
+        .catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(LineUnitDiffersException);
+      expect((refused as LineUnitDiffersException).details).toMatchObject({
+        line: { lineId: 'li1' },
+        index: 1,
+      });
+      expect(w.saved).toEqual([]);
+    });
+
+    it('still raises by one step for a free text add, which is never refused for a unit', async () => {
+      const w = build({
+        holds: [
+          { id: 'li1', content: 'Onions', quantity: 0, unit: 'MILLILITER' },
+        ],
+        products: [{ lineId: 'li1', itemId: WHOLE, position: 0 }],
+      });
+
+      expect(await add(w, 'Onions')).toMatchObject({
+        outcome: 'RAISED',
+        line: { id: 'li1' },
+      });
+    });
+  });
+
   it('raises a line of grams by 500 for one pack of 500 g, with no estimate', async () => {
     const w = holding({
       id: 'li1',
@@ -1045,7 +1126,7 @@ describe('an add into a line of another unit converts when it can (plan 0299, se
       const w = build({});
       const rice = { content: 'Rice', itemIds: [WHOLE], sizing: RICE };
 
-      await batch(w, [
+      const results = await batch(w, [
         { ...rice, unit: 'UNIT', quantity: 1 },
         { ...rice, unit: 'GRAM', quantity: 500 },
       ]);
@@ -1053,6 +1134,28 @@ describe('an add into a line of another unit converts when it can (plan 0299, se
       expect(w.saved.map((row) => [row.unit, row.quantity])).toEqual([
         ['UNIT', 1],
       ]);
+      const made = w.saved[0].id;
+      expect(results.map((entry) => [entry.outcome, entry.line.id])).toEqual([
+        ['CREATED', made],
+        ['ALREADY_ON_LIST', made],
+      ]);
+      expect(results[1].alreadyOnList.map((line) => line.id)).toEqual([made]);
+    });
+
+    it('refuses on items a pair of the batch that does not convert', async () => {
+      const w = build({});
+      const onions = { content: 'Onions', itemIds: [WHOLE], sizing: ONIONS };
+
+      const refused = await batch(w, [
+        { ...onions, unit: 'UNIT', quantity: 1 },
+        { ...onions, unit: 'GRAM', quantity: 500 },
+      ]).catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(ValidationException);
+      expect((refused as ValidationException).messageArgs).toEqual({
+        field: 'items',
+      });
+      expect(w.saved).toEqual([]);
     });
   });
 });
