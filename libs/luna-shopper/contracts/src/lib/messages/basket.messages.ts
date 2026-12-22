@@ -1173,6 +1173,13 @@ export interface BuyForListOffer
     > {
   /** ISO 4217. An offer with no currency is not sent. */
   pricePaidCurrency: string;
+  /**
+   * The size fields of the product the offer was read from. They travel with
+   * the figures because a price means nothing without them, and because
+   * {@link BuyForListBasketRequest.sizing} is a read of its own that can fail
+   * while this one succeeds.
+   */
+  sizing: ProductSizing;
 }
 
 /**
@@ -1241,7 +1248,8 @@ export interface BuyForListBasketRequest {
   /**
    * As `AddLineRequest.sizing` (plan 0299, section 5.2), when the request names
    * no line. The list's line of the product can count in another unit: a buy
-   * that converts is recorded on it in its own unit.
+   * that converts is recorded on it in its own unit. The size fields of
+   * {@link offer} are read before these.
    */
   sizing?: Record<string, ProductSizing>;
   /** As {@link SettleBasketRowRequest.paid}: written by the gateway. */
@@ -1250,7 +1258,8 @@ export interface BuyForListBasketRequest {
    * The offer behind a missing {@link paid}, when the request names no line:
    * the product has no price in {@link unit}, and the unit or the estimate of
    * the line the buy lands on can give it one (plan 0299, section 4). Core
-   * reads it with {@link sizing}. Written by the gateway, never by a client.
+   * reads it with the size fields it carries. Written by the gateway, never by
+   * a client.
    */
   offer?: BuyForListOffer;
   /** As {@link SettleBasketRowRequest.itemSnapshot}: written by the gateway. */

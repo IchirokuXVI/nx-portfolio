@@ -211,6 +211,11 @@ describe('the buy for a list route (plan 0273)', () => {
       pricePaidCurrency: 'EUR',
       price: 9.95,
       piecePrice: null,
+      sizing: {
+        defaultUnit: UnitOfMeasure.KILOGRAM,
+        unitSize: null,
+        approxWeight: null,
+      },
     };
     const w = build({ paid: null, offer, itemSnapshot: SNAPSHOT });
     const named = build({ paid: null, offer, itemSnapshot: SNAPSHOT });
@@ -236,6 +241,33 @@ describe('the buy for a list route (plan 0273)', () => {
         .map((error) => error.property)
         .sort()
     ).toEqual(['offer', 'sizing']);
+  });
+
+  it('still sends the offer with its size fields when the separate read of them fails (plan 0299, section 4)', async () => {
+    const offer = {
+      priceScopeId: SCOPE,
+      supermarketLocationId: null,
+      supermarketId: null,
+      pricePaidCurrency: 'EUR',
+      price: 9.95,
+      piecePrice: null,
+      sizing: {
+        defaultUnit: UnitOfMeasure.KILOGRAM,
+        unitSize: null,
+        approxWeight: null,
+      },
+    };
+    const w = build({ paid: null, offer, itemSnapshot: SNAPSHOT }, ITEM, false);
+
+    await w.controller.buyForList(
+      actor(ParticipantKind.REGISTERED, 'u-actor'),
+      BASKET,
+      ROW,
+      body()
+    );
+
+    expect(w.message()).toMatchObject({ offer });
+    expect(w.message()).not.toHaveProperty('sizing');
   });
 
   it('names the line in another language catalog holds when the reader’s is missing', async () => {

@@ -174,6 +174,13 @@ export class BasketBuyForListService {
     );
     const itemSnapshot =
       itemId === null ? null : itemSnapshotColumn(req.itemSnapshot);
+    // The offer carries the size fields of the product it was read from, so a
+    // price is not lost when the gateway's separate read of them failed (plan
+    // 0299, section 4). A named line keeps its unit and reads neither.
+    const sizing =
+      itemId === null || req.lineId !== undefined
+        ? undefined
+        : (req.offer?.sizing ?? req.sizing?.[itemId]);
     // Read before the transaction, on the pool, for the reason every read of
     // the context is (plan 0130, section 13).
     const scope = await basketScopeOf(this.baskets, opened.basket);
@@ -196,7 +203,7 @@ export class BasketBuyForListService {
               itemId,
               unit,
               content: nameOf(req),
-              sizing: req.sizing,
+              sizing: sizing && { [itemId]: sizing },
               catalogUnanswered: req.catalogUnanswered === true,
               via: opened.via(),
             });
@@ -240,8 +247,6 @@ export class BasketBuyForListService {
       // of the product converts to it (plan 0299, section 5.2), and it can
       // state an estimate the gateway could not read. The buy is recorded in
       // the line's own unit, at the price section 4 gives on that line.
-      const sizing =
-        prepared !== null && itemId !== null ? req.sizing?.[itemId] : undefined;
       const landed =
         sizing === undefined
           ? null

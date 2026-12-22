@@ -427,6 +427,7 @@ describe('buyOnLine: a price the row could not give comes from the line (plan 02
     pricePaidCurrency: 'EUR',
     price,
     piecePrice: null,
+    sizing: KILO,
   });
   const unpriced = paidColumns(undefined, SettlementOutcome.BOUGHT, 'UNIT');
   const grams = (amount: number) => ({ amount, unit: 'GRAM' as const });

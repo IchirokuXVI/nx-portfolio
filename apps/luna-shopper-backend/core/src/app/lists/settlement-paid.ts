@@ -326,10 +326,9 @@ export function buyOnLine(
   if (landed === null || landed.paid.pricePaidCents !== null || !offer) {
     return landed;
   }
-  const { price, piecePrice, ...place } = offer;
   const one = linePaidOf(
     product,
-    { price, piecePrice },
+    { price: offer.price, piecePrice: offer.piecePrice },
     line.unit,
     line.estimate
   );
@@ -341,7 +340,10 @@ export function buyOnLine(
     quantity: wholeQuantityOf(landed.quantity, one),
     paid: paidColumns(
       {
-        ...place,
+        priceScopeId: offer.priceScopeId,
+        supermarketLocationId: offer.supermarketLocationId,
+        supermarketId: offer.supermarketId,
+        pricePaidCurrency: offer.pricePaidCurrency,
         pricePaidCents: Math.round(one.price * 100),
         paidFor: one.paidFor,
         // Pieces counted out of a weight are a guess too, as in `buyInUnit`.
