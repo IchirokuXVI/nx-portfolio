@@ -25,10 +25,12 @@ import {
 import {
   recordIdFor,
   type ErrorLinkTarget,
+  type WriteWarning,
 } from '@portfolio/luna-shopper-admin/models';
 import { ConfirmDialog, PageHeader } from '@portfolio/luna-shopper-admin/ui';
 import { ChevronLeftIcon } from '@portfolio/shared/ui';
 import { CATEGORIES } from '../categories';
+import { categoryWarnings } from '../category-warnings';
 import { CategoryTreeStore, type CategoryNode } from './category-nodes';
 
 /** The filter of the product list that a count opens it narrowed by. */
@@ -219,7 +221,13 @@ const CATEGORY_FILTER = 'categoryId';
         bodyKey="resource.confirm.delete.body"
         confirmKey="resource.confirm.delete.confirm"
         headingKey="resource.confirm.delete.heading"
-      />
+      >
+        @if (warning(); as warned) {
+          <p data-delete-warning>
+            {{ warned.key | rokuT: warned.args ?? {} }}
+          </p>
+        }
+      </lib-confirm-dialog>
     }
   `,
   styles: `
@@ -437,6 +445,8 @@ export class CategoriesPage {
   private readonly _content = inject(ContentLocaleStore);
   private readonly _translate = inject(RokuTranslatorService);
 
+  private readonly _warnings = categoryWarnings();
+
   readonly tree = inject(CategoryTreeStore);
   readonly descriptor = CATEGORIES;
 
@@ -451,6 +461,8 @@ export class CategoriesPage {
 
   readonly busy = signal(false);
   readonly deleting = signal<CategoryNode | null>(null);
+  /** What the delete question says about shopping lists, or `null`. */
+  readonly warning = signal<WriteWarning | null>(null);
   /** A delete the gateway refused, said above the tree. */
   readonly refusal = signal<{
     readonly key: string;
@@ -540,8 +552,12 @@ export class CategoriesPage {
     void this._router.navigate([id], { relativeTo: this._route });
   }
 
-  askToDelete(node: CategoryNode): void {
+  /** The delete question, once it is known what the shopping lists lose. */
+  async askToDelete(node: CategoryNode): Promise<void> {
     this.refusal.set(null);
+    this.busy.set(true);
+    this.warning.set(await this._warnings.beforeDelete(node.row));
+    this.busy.set(false);
     this.deleting.set(node);
   }
 

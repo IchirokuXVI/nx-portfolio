@@ -334,7 +334,17 @@ interface FoldLine {
   /** What the quantity counts (plan 0246): two units never fold into one. */
   unit: LineUnit;
   approvalStatus: LineApprovalStatus;
+  /** The stored category and the products, which decide what it meets. */
+  categoryId: string | null;
+  itemSetHash: string | null;
+  productGroupId: string | null;
 }
+
+/** What a line is besides its name, as a rename compares two of them. */
+type RenameSide = Pick<
+  ListLine,
+  'categoryId' | 'itemSetHash' | 'productGroupId'
+>;
 
 /**
  * What an operator edits with (plan 0077, section 5.2).
@@ -538,6 +548,23 @@ function storesCategory(
   categoryId: string | null
 ): boolean {
   return (line.categoryId ?? null) === categoryId;
+}
+
+/**
+ * Whether a renamed line meets a line that holds its new name (backend plan
+ * 0297, D7; the owner, 2026-12-22).
+ *
+ * Two lines with no product meet only when they store the same category, and
+ * none is the same as none. The stored category of a line with a product is
+ * hidden and says nothing, so with a product on either side the name decides
+ * alone, as it always did.
+ */
+function renameMeets(renamed: RenameSide, holder: RenameSide): boolean {
+  return (
+    holdsProduct(renamed) ||
+    holdsProduct(holder) ||
+    storesCategory(holder, renamed.categoryId ?? null)
+  );
 }
 
 /** What a line counts, `UNIT` for a row of before plan 0246. */
@@ -2903,8 +2930,12 @@ export class LineService {
   }
 
   /**
-   * The line each of these names would merge into, locked and ready to be
-   * raised (plan 0091, sections 1 and 3.1).
+   * The line a renamed line would merge into under its new name, locked (plan
+   * 0091, sections 1 and 3.1), or undefined when the name is free.
+   *
+   * Only a line that {@link renameMeets} accepts is one, so a rename passes
+   * over a line of the name that stores another category and lands on the first
+   * one below it that is the same thing.
    *
    * ## The fold happens here rather than in the query
    *
@@ -2938,14 +2969,25 @@ export class LineService {
   private async findMergeTarget(
     manager: EntityManager,
     listId: string,
-    contents: readonly string[]
-  ): Promise<Map<string, ListLine>> {
-    return this.findFirstLines(
-      manager,
-      listId,
-      contents.map((content) => normalizeContent(content)),
-      (candidate) => [normalizeContent(candidate.content)]
-    );
+    content: string,
+    renamed: RenameSide
+  ): Promise<ListLine | undefined> {
+    const key = normalizeContent(content);
+    for (;;) {
+      const found = (
+        await this.findFirstLines(manager, listId, [key], (candidate) =>
+          renameMeets(renamed, candidate)
+            ? [normalizeContent(candidate.content)]
+            : []
+        )
+      ).get(key);
+      // Asked again of the locked row: an edit of a category takes the lock of
+      // the line and not of the list, so the match can store another one by
+      // now. The row is locked, so the next read passes over it.
+      if (!found || renameMeets(renamed, found)) {
+        return found;
+      }
+    }
   }
 
   /**
@@ -3003,7 +3045,12 @@ export class LineService {
     keysOf: (
       candidate: Pick<
         ListLine,
-        'content' | 'named' | 'itemSetHash' | 'productGroupId' | 'unit'
+        | 'content'
+        | 'named'
+        | 'itemSetHash'
+        | 'productGroupId'
+        | 'unit'
+        | 'categoryId'
       >
     ) => readonly string[]
   ): Promise<Map<string, ListLine>> {
@@ -3024,6 +3071,8 @@ export class LineService {
         named: true,
         itemSetHash: true,
         productGroupId: true,
+        // What a rename compares between two lines with no product.
+        categoryId: true,
         // What an add asks first: a line of its own unit (plan 0246 M5).
         unit: true,
         approvalStatus: true,
@@ -3728,6 +3777,9 @@ export class LineService {
    *
    * ## Under the list lock, and decided again once it is held
    *
+   * A name is taken only by a line that {@link renameMeets}: between two lines
+   * with no product, one that stores the same category (backend plan 0297, D7).
+   *
    * The collision is a fact about the whole list, so the edit takes the lock an
    * add takes (plan 0091, section 3.2) and reads the line and the list again
    * under it. Two renames onto one name then run one after the other: the first
@@ -3826,9 +3878,17 @@ export class LineService {
         const target =
           normalizeContent(line.content) === key || req.allowSameName === true
             ? undefined
-            : (await this.findMergeTarget(manager, list.id, [content])).get(
-                key
-              );
+            : await this.findMergeTarget(manager, list.id, content, {
+                // As the edit leaves the line: a category the request states
+                // is on the row already, and so decides here, and the products
+                // are the ones it will hold.
+                categoryId: line.categoryId,
+                itemSetHash:
+                  nextItemIds === undefined
+                    ? line.itemSetHash
+                    : itemSetHash(nextItemIds),
+                productGroupId: line.productGroupId,
+              });
 
         // What the quantity counts after the edit (plan 0246, section 3.2).
         const unit = this.validateUnit(req.unit);
@@ -4221,7 +4281,8 @@ export class LineService {
    * that collides merges into the first line on the list holding the name at
    * that moment. That
    * is the rule {@link applyRename} applies to one line, asked of every line
-   * without writing between them.
+   * without writing between them. A line meets only what {@link renameMeets}
+   * accepts, so one of another category keeps its name to itself.
    *
    * ## Every refusal first
    *
@@ -4256,17 +4317,21 @@ export class LineService {
       order: LIST_LINE_ORDER,
     });
     const wanted = new Set(lineIds);
-    // The first line on the list holding the name that this rename does not
-    // rename. A lower one can never be a target, because a merge keeps the line
-    // above.
-    const holder = rows.find(
-      (row) =>
-        !wanted.has(row.id) &&
-        row.approvalStatus !== LineApprovalStatus.REJECTED &&
-        normalizeContent(row.content) === key
+    // Every line holding the name that this rename does not rename. All of
+    // them and not the first alone, because which one a line meets depends on
+    // the category of both, and that is read under the lock below.
+    const holders = new Set(
+      rows
+        .filter(
+          (row) =>
+            !wanted.has(row.id) &&
+            row.approvalStatus !== LineApprovalStatus.REJECTED &&
+            normalizeContent(row.content) === key
+        )
+        .map((row) => row.id)
     );
     const ids = rows
-      .filter((row) => wanted.has(row.id) || row.id === holder?.id)
+      .filter((row) => wanted.has(row.id) || holders.has(row.id))
       .map((row) => row.id);
     // Whole and locked, in id order, since these are the rows every step below
     // decides from.
@@ -4292,6 +4357,9 @@ export class LineService {
       quantity: line.quantity,
       unit: line.unit ?? 'UNIT',
       approvalStatus: line.approvalStatus,
+      categoryId: line.categoryId ?? null,
+      itemSetHash: line.itemSetHash ?? null,
+      productGroupId: line.productGroupId ?? null,
     });
     // The approval a rename that merges nothing leaves, asked of a copy.
     const reopened = (line: ListLine): LineApprovalStatus => {
@@ -4312,11 +4380,9 @@ export class LineService {
 
     // Every line that holds the name at the moment a step is asked, as a single
     // rename would find it.
-    const pool: FoldLine[] = [];
-    const held = locked.find((line) => line.id === holder?.id);
-    if (held) {
-      pool.push(fold(held));
-    }
+    const pool: FoldLine[] = locked
+      .filter((line) => holders.has(line.id))
+      .map((line) => fold(line));
     for (const line of renamed) {
       if (
         line.approvalStatus !== LineApprovalStatus.REJECTED &&
@@ -4348,11 +4414,11 @@ export class LineService {
         continue;
       }
 
-      const target = pool.reduce<FoldLine | undefined>(
-        (first, candidate) =>
-          !first || isAboveLine(candidate, first) ? candidate : first,
-        undefined
-      );
+      const target = pool
+        .filter((candidate) => renameMeets(line, candidate))
+        .reduce<
+          FoldLine | undefined
+        >((first, candidate) => (!first || isAboveLine(candidate, first) ? candidate : first), undefined);
       if (!target) {
         steps.push({ kind: 'rename', lineId: line.id });
         pool.push({ ...fold(line), content, approvalStatus: reopened(line) });
@@ -4412,6 +4478,13 @@ export class LineService {
           target.approvalStatus === LineApprovalStatus.APPROVED
             ? LineApprovalStatus.APPROVED
             : LineApprovalStatus.PENDING,
+        // What the merge leaves on it, which the next line is compared with.
+        categoryId: survivor.categoryId ?? absorbed.categoryId,
+        itemSetHash: itemSetHash(union),
+        productGroupId:
+          survivor.productGroupId === absorbed.productGroupId
+            ? survivor.productGroupId
+            : null,
       });
       itemSets.set(survivor.id, union);
     }

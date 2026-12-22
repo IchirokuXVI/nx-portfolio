@@ -29,6 +29,8 @@ export {
   seededLeaf,
   type ProductCategory,
 } from './lib/categories/category-seed';
+export { CategoryUsageApi } from './lib/categories/category-usage-api';
+export { CATEGORY_USAGE_SERVICE } from './lib/categories/category-usage-service';
 export { clientVersionInterceptor } from './lib/client-version-interceptor';
 export { contentLocaleInterceptor } from './lib/content-locale-interceptor';
 export { ContentLocaleStore } from './lib/content-locale-store';

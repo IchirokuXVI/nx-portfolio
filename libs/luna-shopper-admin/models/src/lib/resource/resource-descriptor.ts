@@ -341,6 +341,37 @@ export type ActionOutcome =
       readonly inputs: Readonly<Record<string, unknown>>;
     };
 
+/** A sentence said before a write goes out: a translation key, with values. */
+export interface WriteWarning {
+  readonly key: string;
+  readonly args?: Readonly<Record<string, string | number>>;
+}
+
+/** The question a warned save asks. The warning is its body. */
+export interface SaveWarning extends WriteWarning {
+  /** A translation key. */
+  readonly heading: string;
+  /** What the button that goes through with it says. */
+  readonly confirm: string;
+}
+
+/**
+ * What the operator is told before a write to one row goes out (admin plan
+ * 0077), for an effect the app has to ask a server about.
+ *
+ * **A warning never refuses.** The operator reads it and goes on or does not.
+ * `null` is nothing to say, and the write goes as it always did. Neither
+ * method may throw: a check that failed is itself a thing to say.
+ *
+ * Both are methods for the reason {@link NamedAction.available} is one.
+ */
+export interface WriteWarnings<T extends ResourceRow = ResourceRow> {
+  /** Said inside the question every delete already asks. */
+  beforeDelete?(row: T): Promise<WriteWarning | null>;
+  /** Asked before a change is sent. `input` is what the change sends. */
+  beforeSave?(row: T, input: ResourceInput): Promise<SaveWarning | null>;
+}
+
 /**
  * Something done to several ticked rows at once (admin plan 0035, section 2).
  *
@@ -605,6 +636,15 @@ export interface ResourceDescriptor<T extends ResourceRow = ResourceRow> {
   /** The orders the backend accepts, sent as `order`. Absent means none. */
   readonly sorts?: readonly EnumOption[];
   readonly actions?: ResourceActions<T>;
+  /**
+   * What to say before a change or a delete, built in an injection context
+   * (admin plan 0077). See {@link WriteWarnings}.
+   *
+   * The record page asks it. The generic list does not, so a resource that is
+   * deleted from a list says it on a list of its own, as the category tree
+   * does.
+   */
+  warnings?(): WriteWarnings<T>;
   /**
    * The component that draws one row, when the record page cannot.
    *
