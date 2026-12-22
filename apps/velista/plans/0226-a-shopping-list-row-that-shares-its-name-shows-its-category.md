@@ -1,3 +1,5 @@
+> **PR:** [#1243](https://github.com/IchirokuXVI/nx-portfolio/pull/1243)
+
 # 0226: a shopping list row that shares its name shows its category
 
 > Asked for by the owner on 2026-12-20: "On the basket list, two lines with same name and
