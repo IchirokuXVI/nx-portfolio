@@ -322,6 +322,20 @@ stand.
 - **The category and supermarket sheets keep the focus.** A save disables every row, and "Try
   again" removes its own button, so the focus fell to the page and the sheet heard no Escape and
   no Tab. Both sheets put it on the panel first, with `SheetShell.focusPanel()`.
+- **A sheet that closes by itself or by a save gives the focus back to what opened it** (the owner
+  ordered this on 2026-12-22). Before, only Escape, the scrim, a drag and a native back press did,
+  and after a save the focus was on the page itself. It is fixed one time, in `SheetShell`, for
+  every sheet of the app: once the sheet is destroyed, the opener gets the focus when the app is
+  still on the page the sheet covered (`OpenSheet.uncoveredItsPage`). That covers a save, the
+  refusal of target 14, a replace that goes to the same page and the browser's back button. A
+  sheet that leaves to another page moves no focus, and neither does one whose opener is gone,
+  as on a dismiss. Focus that the page or the next sheet already took stays where it is.
+- **The refusal of the category sheet often has no opener to go back to.** The line got a product
+  or the reader lost the right to write, and each of those takes the row button away. The focus is
+  then on the page itself, as after a dismiss with no opener.
+- **From the category sheet over the list page the focus goes into the line sheet**, which opens
+  again and takes it. Closing the line sheet then gives the focus to the row of the list. Before,
+  the line sheet that came back did not know its opener.
 - **An arrow key only moves the focus in both sheets.** The browser checks a radio as an arrow
   reaches it, and a checked row saves and closes. `ChoiceKeys` (`choice-keys.ts`) moves the focus
   on the arrows, Home and End, and Space or Enter picks. The group is one tab stop: the checked

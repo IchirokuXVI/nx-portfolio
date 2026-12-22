@@ -1,9 +1,11 @@
 import { inject, Injectable } from '@angular/core';
-import type {
-  ActivatedRouteSnapshot,
-  CanDeactivateFn,
-  RouterStateSnapshot,
+import {
+  Router,
+  type ActivatedRouteSnapshot,
+  type CanDeactivateFn,
+  type RouterStateSnapshot,
 } from '@angular/router';
+import { pageUnderSheet, SHEET_SEGMENT } from './sheet-path';
 
 /**
  * What a sheet has to be able to do for its exit to be animated from the outside.
@@ -50,6 +52,8 @@ export interface FallingSheet {
  */
 @Injectable({ providedIn: 'root' })
 export class OpenSheet {
+  private readonly _router = inject(Router);
+
   private _current: FallingSheet | null = null;
 
   register(sheet: FallingSheet): void {
@@ -60,6 +64,32 @@ export class OpenSheet {
     if (this._current === sheet) {
       this._current = null;
     }
+  }
+
+  /** Where the app is now, which a sheet notes as it opens. For {@link uncoveredItsPage}. */
+  url(): string {
+    // Many specs render a sheet over a `Router` double that only navigates.
+    return (this._router.url as string | undefined) ?? '';
+  }
+
+  /**
+   * Whether a sheet that opened on `openedOn` and is gone now left the app on the page
+   * it covered, so its opener may have the focus back (velista `0225`).
+   *
+   * Asked here because a `ui` component does not reach for the `Router` (rule D1).
+   *
+   * False on another page, also when the router kept the page component for it. False
+   * on the very URL the sheet opened on, when that is a sheet's: its route is still up
+   * and draws something else in place of the panel, as `CreateGroupSheet` does, so the
+   * page is still covered. Another sheet over the same page answers true: it takes the
+   * focus itself, and remembers the opener as the control it was opened from.
+   */
+  uncoveredItsPage(openedOn: string): boolean {
+    const url = this.url();
+    if (url === openedOn && url.includes(`/${SHEET_SEGMENT}/`)) {
+      return false;
+    }
+    return pageUnderSheet(url) === pageUnderSheet(openedOn);
   }
 
   /**

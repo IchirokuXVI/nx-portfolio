@@ -1,7 +1,20 @@
-import { Component, signal } from '@angular/core';
+import { Location } from '@angular/common';
+import { provideLocationMocks } from '@angular/common/testing';
+import { Component, inject, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { BackStack } from '@portfolio/velista/platform';
+import {
+  ActivatedRoute,
+  provideRouter,
+  Router,
+  RouterOutlet,
+} from '@angular/router';
+import {
+  AppHistory,
+  BackStack,
+  sheetFallGuard,
+  SheetNavigation,
+} from '@portfolio/velista/platform';
 import { SheetShell } from './sheet-shell';
 
 /**
@@ -568,5 +581,234 @@ describe('SheetShell', () => {
       expect(body.querySelector('.actions')).toBeNull();
       expect(body.querySelector('#footer-host-title')).not.toBeNull();
     });
+  });
+});
+
+/** What the list page of the specs below draws, held outside it so a sheet can change it. */
+const listPage = { row: signal(true), taken: signal(false) };
+
+/** The bar every page has, which stays when the page beneath a sheet changes. */
+@Component({
+  selector: 'lib-sheet-focus-app',
+  imports: [RouterOutlet],
+  template: `<button class="bar" type="button">Menu</button><router-outlet />`,
+})
+class FocusApp {}
+
+@Component({
+  selector: 'lib-sheet-focus-list',
+  imports: [RouterOutlet],
+  template: `
+    @if (row()) {
+      <button class="row" type="button">Milk</button>
+    }
+    <button class="other" type="button">Filter</button>
+    <router-outlet />
+  `,
+})
+class FocusList {
+  protected readonly row = listPage.row;
+}
+
+/** A sheet that leaves in each of the ways a sheet of the app leaves. */
+@Component({
+  selector: 'lib-sheet-focus-sheet',
+  imports: [SheetShell],
+  template: `
+    @if (taken()) {
+      <p class="instead">Something else</p>
+    } @else {
+      <lib-sheet-shell (dismiss)="save()" labelledBy="focus-title">
+        <h2 id="focus-title">{{ name }}</h2>
+        <button (click)="save()" class="save" type="button">Save</button>
+      </lib-sheet-shell>
+    }
+  `,
+})
+class FocusSheet {
+  private readonly _sheets = inject(SheetNavigation);
+  protected readonly name = inject(ActivatedRoute).snapshot.url.join('/');
+  protected readonly taken = listPage.taken;
+
+  protected save(): void {
+    void this._sheets.dismiss('/lists/a');
+  }
+}
+
+/** Velista `0225`: focus goes back to the opener however the sheet leaves. */
+describe('SheetShell: focus once the sheet has gone', () => {
+  let fixture: ComponentFixture<FocusApp>;
+  let router: Router;
+
+  const at = (selector: string) => query(fixture, selector) as HTMLElement;
+  const focused = () => document.activeElement;
+
+  /** A pop hands back no promise, so the navigation it starts gets a macrotask. */
+  async function settle(): Promise<void> {
+    await new Promise<void>((resolve) => setTimeout(resolve));
+    await fixture.whenStable();
+  }
+
+  async function go(url: string): Promise<void> {
+    await router.navigateByUrl(url);
+    await settle();
+  }
+
+  /** Open a sheet with a press on `opener`, which a browser focuses first. */
+  async function openFrom(
+    opener: string,
+    url = '/lists/a/sheet/line'
+  ): Promise<void> {
+    at(opener).focus();
+    await go(url);
+    expect(focused()).toBe(at('.panel'));
+  }
+
+  beforeEach(async () => {
+    listPage.row.set(true);
+    listPage.taken.set(false);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideLocationMocks(),
+        provideRouter([
+          {
+            path: 'lists/:id',
+            component: FocusList,
+            children: ['line', 'category'].map((name) => ({
+              path: `sheet/${name}`,
+              component: FocusSheet,
+              canDeactivate: [sheetFallGuard],
+            })),
+          },
+          { path: 'home', component: FocusList },
+        ]),
+      ],
+    });
+    TestBed.inject(AppHistory).watch();
+    router = TestBed.inject(Router);
+    router.initialNavigation();
+    fixture = TestBed.createComponent(FocusApp);
+    await go('/home');
+    await go('/lists/a');
+  });
+
+  afterEach(() => fixture.destroy());
+
+  it('returns to the opener after a save that pops the sheet', async () => {
+    await openFrom('.row');
+    at('.save').focus();
+    at('.save').click();
+    await settle();
+
+    expect(at('.panel')).toBeNull();
+    expect(focused()).toBe(at('.row'));
+  });
+
+  it('returns to the opener when the save replaces the sheet with its page', async () => {
+    await openFrom('.row');
+    await TestBed.inject(SheetNavigation).leaveTo('/lists/a?done=1');
+    await settle();
+
+    expect(at('.panel')).toBeNull();
+    expect(focused()).toBe(at('.row'));
+  });
+
+  it('returns to the opener when the sheet closes itself with nothing pressed', async () => {
+    await openFrom('.other');
+    // The line gained a product, say: the row went, and the opener did not.
+    listPage.row.set(false);
+    await TestBed.inject(SheetNavigation).dismiss('/lists/a');
+    await settle();
+
+    expect(focused()).toBe(at('.other'));
+  });
+
+  it('returns to the opener on the back button of the browser', async () => {
+    await openFrom('.row');
+    TestBed.inject(Location).back();
+    await settle();
+
+    expect(at('.panel')).toBeNull();
+    expect(focused()).toBe(at('.row'));
+  });
+
+  it('returns to the opener on Escape, as before', async () => {
+    await openFrom('.row');
+    at('.panel').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
+    expect(focused()).toBe(at('.row'));
+    await settle();
+
+    expect(at('.panel')).toBeNull();
+    expect(focused()).toBe(at('.row'));
+  });
+
+  it('gives nothing back when the opener has gone, as a dismiss does', async () => {
+    await openFrom('.row');
+    listPage.row.set(false);
+    at('.save').click();
+    await settle();
+
+    expect(at('.panel')).toBeNull();
+    expect(focused()).toBe(document.body);
+  });
+
+  it.each([
+    ['another page', '/home'],
+    // The router keeps the page component here, so its button is still there.
+    ['the same page about another list', '/lists/b'],
+  ])('takes no focus when the sheet leaves to %s', async (_where, url) => {
+    for (const opener of ['.bar', '.row']) {
+      await go('/lists/a');
+      await openFrom(opener);
+      await TestBed.inject(SheetNavigation).leaveTo(url);
+      await settle();
+
+      expect(at('.panel')).toBeNull();
+      expect(focused()).toBe(document.body);
+    }
+  });
+
+  it('leaves focus where the page put it', async () => {
+    await openFrom('.row');
+    const moved = router.events.subscribe(() => {
+      if (at('.panel') === null) {
+        at('.other').focus();
+      }
+    });
+    at('.save').click();
+    await settle();
+    moved.unsubscribe();
+
+    expect(focused()).toBe(at('.other'));
+  });
+
+  it('takes no focus while the route of the sheet draws something else', async () => {
+    await openFrom('.row');
+    listPage.taken.set(true);
+    await settle();
+
+    expect(at('.instead')).not.toBeNull();
+    expect(focused()).toBe(document.body);
+  });
+
+  it('returns into the sheet beneath, and from there to the first opener', async () => {
+    await openFrom('.row');
+    at('.save').focus();
+    await go('/lists/a/sheet/category');
+    expect(at('h2').textContent).toContain('category');
+    expect(focused()).toBe(at('.panel'));
+
+    at('.save').click();
+    await settle();
+    expect(at('h2').textContent).toContain('line');
+    expect(focused()).toBe(at('.panel'));
+
+    at('.save').click();
+    await settle();
+    expect(at('.panel')).toBeNull();
+    expect(focused()).toBe(at('.row'));
   });
 });
