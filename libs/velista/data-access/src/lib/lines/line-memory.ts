@@ -402,6 +402,7 @@ export class LineMemory implements LineServiceI {
       groupItemIds: [],
       favoriteItemId: null,
       preferredSupermarketId: null,
+      categoryId: null,
       // One past the highest, as the server still writes it for older bundles
       // (backend `0296`, target 9). Nothing here reads it for order.
       position: existing.reduce((top, l) => Math.max(top, l.position), 0) + 1,
@@ -453,6 +454,7 @@ export class LineMemory implements LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      categoryId?: string | null;
       confirmMerge?: boolean;
       reportExtra?: boolean;
       allowSameName?: boolean;
@@ -474,7 +476,15 @@ export class LineMemory implements LineServiceI {
       changes.itemIds === undefined &&
       changes.adoptItemIds === undefined &&
       changes.favoriteItemId === undefined &&
-      changes.preferredSupermarketId === undefined;
+      changes.preferredSupermarketId === undefined &&
+      changes.categoryId === undefined;
+    // The category alone is not a new question for the approver (backend `0297`,
+    // target 8), so an approved line and a rejected one stay as they are.
+    const categoryOnly =
+      changes.categoryId !== undefined &&
+      Object.entries(changes).every(
+        ([field, value]) => field === 'categoryId' || value === undefined
+      );
     if (!manages && !(approved && decides && quantityOnly)) {
       if (!permissions.includes('WRITE')) {
         throw memoryFailure('forbidden', 403);
@@ -486,11 +496,12 @@ export class LineMemory implements LineServiceI {
     // A writer's edit to an approved line asks the group again (backend plan
     // 0076), unless the caller decides or manages or the list approves by itself.
     const reopens =
-      line.approvalStatus === 'REJECTED' ||
-      (approved &&
-        !decides &&
-        !manages &&
-        this._lists.listById(line.listId)?.autoApproveLines !== true);
+      !categoryOnly &&
+      (line.approvalStatus === 'REJECTED' ||
+        (approved &&
+          !decides &&
+          !manages &&
+          this._lists.listById(line.listId)?.autoApproveLines !== true));
 
     // A floor of **zero**, which moved there with the trip status (backend plan
     // 0047). Zero is the household saying it is stocked rather than an empty line
@@ -579,6 +590,11 @@ export class LineMemory implements LineServiceI {
         changes.preferredSupermarketId === undefined
           ? current.preferredSupermarketId
           : changes.preferredSupermarketId,
+      // Kept through every other write, a product add too (backend `0297`, target 6).
+      categoryId:
+        changes.categoryId === undefined
+          ? current.categoryId
+          : changes.categoryId,
       ...(reopens
         ? {
             approvalStatus: 'PENDING' as LineApprovalStatus,
@@ -711,6 +727,8 @@ export class LineMemory implements LineServiceI {
       itemIds: [...new Set([...survivor.itemIds, ...absorbed.itemIds])],
       // Named when either line is, as `LineMergeService.merge` decides it.
       named: survivor.named || absorbed.named,
+      // The survivor's own, else the other line's (backend `0297`, target 10).
+      categoryId: survivor.categoryId ?? absorbed.categoryId,
       approvalStatus:
         survivor.approvalStatus === 'APPROVED' ||
         absorbed.approvalStatus === 'APPROVED'

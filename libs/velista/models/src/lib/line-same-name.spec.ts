@@ -19,6 +19,7 @@ function line(id: string, overrides: Partial<Held> = {}): Held {
     named: true,
     itemIds: [],
     favoriteItemId: null,
+    categoryId: null,
     joinedAt: new Date(Date.UTC(2026, 11, 1, 10, Number(id.slice(1)))),
     ...overrides,
   };
@@ -50,6 +51,17 @@ describe('linesWithSameName (velista 0221, target 14)', () => {
     expect(
       linesWithSameName(me, [me, rejected, grams, pending], drawn)
     ).toEqual([pending]);
+  });
+
+  it('leaves out a line of another category, and offers one with none or the same (velista 0225)', () => {
+    const me = line('l1', { categoryId: 'dairy' });
+    const other = line('l2', { categoryId: 'cleaning' });
+    const none = line('l3');
+    const same = line('l4', { categoryId: 'dairy' });
+    const all = [me, other, none, same];
+
+    expect(linesWithSameName(me, all, drawn)).toEqual([none, same]);
+    expect(linesWithSameName(none, all, drawn)).toEqual([me, other, same]);
   });
 
   it('offers the merge between two lines that only show the name of their product (the owner, 2026-12-18)', () => {

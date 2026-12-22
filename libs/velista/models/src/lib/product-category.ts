@@ -141,6 +141,26 @@ export function categoryParents(
 }
 
 /**
+ * The name of the category a line carries (velista `0225`), out of the roots of the
+ * tree: {@link categoryParents} of it, or null while the tree is not read.
+ *
+ * - Its name, when the tree holds that root.
+ * - Null for no category: the line has none, or the tree does not know the id,
+ *   because the catalog can delete a category a line still names.
+ * - `undefined` while the tree is not read, or could not be. The line has a category
+ *   nobody can name yet, which is not the same as having none, so nothing is said.
+ */
+export function lineCategoryName(
+  categoryId: string | null,
+  roots: ReadonlyMap<string, LocalizedName> | null
+): LocalizedName | null | undefined {
+  if (categoryId === null) {
+    return null;
+  }
+  return roots === null ? undefined : (roots.get(categoryId) ?? null);
+}
+
+/**
  * A category's name in the reader's language, never blank while it has one at all.
  *
  * {@link catalogName}'s rule, because a category name is catalog data and at least

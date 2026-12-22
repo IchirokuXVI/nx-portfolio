@@ -8,6 +8,7 @@ import {
   type AlsoOnVm,
   type CatalogItem,
   type Line,
+  type LineCategoryVm,
   type LinePageVm,
   type LineProductCardVm,
   type LineProductPrice,
@@ -15,6 +16,7 @@ import {
   type LineUnit,
   type LineUnitProduct,
   type LineUnitProductRead,
+  type LocalizedName,
   type PriceWords,
   type ShoppingListSummary,
 } from '@portfolio/velista/models';
@@ -62,10 +64,19 @@ export interface LinePageInput {
   readonly productOf: (itemId: string) => LineUnitProductRead;
   /** The name of a supermarket, in any language it has, or null if nobody can name it. */
   readonly supermarketNameOf: (supermarketId: string) => string | null;
+  /**
+   * The name of the line's category: null for none, `undefined` while nobody can
+   * say. See `lineCategoryName`.
+   */
+  readonly categoryNameOf: (
+    categoryId: string | null
+  ) => LocalizedName | null | undefined;
   readonly alsoOn: AlsoOnVm | null;
   readonly commentCount: number | null;
   /** Whether this caller may change the products, the favourite and the supermarket. */
   readonly canEdit: boolean;
+  /** Whether this caller may open the category sheet (velista `0225`). */
+  readonly canSetCategory: boolean;
   /** Whether this caller may move the number. `DECIDE`. */
   readonly canStep: boolean;
   /** Whether this caller may change the name of the line, as the menu decides it. */
@@ -121,10 +132,31 @@ export function selectLinePage(input: LinePageInput): LinePageVm | null {
             name: supermarketLabel(line.preferredSupermarketId, input),
             canChange: input.canEdit,
           },
+    category: line.itemIds.length === 0 ? categoryOf(line, input) : null,
     boughtCount: line.boughtCount,
     commentCount: input.commentCount,
     alsoOn: input.alsoOn,
     canEdit: input.canEdit,
+  };
+}
+
+/** The category row of a line with no product (velista `0225`, targets 4, 5 and 9). */
+function categoryOf(
+  line: Line,
+  input: Pick<
+    LinePageInput,
+    'categoryNameOf' | 'canSetCategory' | 'locale' | 'translate'
+  >
+): LineCategoryVm {
+  const name = input.categoryNameOf(line.categoryId);
+  return {
+    name:
+      name === undefined
+        ? null
+        : name === null
+          ? input.translate('list.page.categoryNone')
+          : catalogName(name, input.locale),
+    canChange: input.canSetCategory,
   };
 }
 

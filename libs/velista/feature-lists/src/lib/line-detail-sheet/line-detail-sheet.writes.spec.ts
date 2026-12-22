@@ -66,6 +66,7 @@ function line(overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     named: true,
     position: 1,
     joinedAt: new Date(Date.UTC(2026, 0, 1)),

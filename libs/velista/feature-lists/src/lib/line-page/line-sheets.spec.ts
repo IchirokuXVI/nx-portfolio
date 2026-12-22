@@ -1,5 +1,5 @@
 import { signal, type Type } from '@angular/core';
-import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import {
@@ -10,12 +10,15 @@ import {
 import {
   CATALOG_BROWSE_SERVICE,
   type CatalogBrowseServiceI,
+  fakeCategoryStore,
+  type FakeCategoryStore,
   fakeItemNames,
   type FakeItemNames,
   fakeLineStore,
   type FakeLineStore,
   fakeListStore,
   GatewayError,
+  provideFakeCategoryStore,
   provideFakeItemNames,
   provideFakeLineStore,
   provideFakeListStore,
@@ -24,6 +27,7 @@ import type {
   CatalogBrowseContext,
   CatalogItem,
   CatalogScopeOffer,
+  CategoryNode,
   Line,
   ListPermission,
   ShoppingListSummary,
@@ -32,7 +36,9 @@ import {
   provideVelistaTesting,
   SheetNavigation,
 } from '@portfolio/velista/platform';
+import { SheetShell } from '@portfolio/velista/ui';
 import { of } from 'rxjs';
+import { LineCategorySheet } from '../line-category-sheet/line-category-sheet';
 import { LineMenuSheet } from '../line-menu-sheet/line-menu-sheet';
 import { LineProductsInfoSheet } from '../line-products-info-sheet/line-products-info-sheet';
 import { LineSupermarketSheet } from '../line-supermarket-sheet/line-supermarket-sheet';
@@ -64,6 +70,7 @@ function line(overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
     // One minute older per position, so a spec that orders by position reads
     // the same in the list order (velista `0223`).
@@ -147,6 +154,7 @@ async function render<T>(
     lines?: readonly Line[];
     permissions?: readonly ListPermission[];
     itemNames?: FakeItemNames;
+    categories?: FakeCategoryStore;
     /** What each product costs at the scopes near the reader. */
     offers?: (itemId: string) => readonly CatalogScopeOffer[];
     /** A translator that echoes the values a sentence was given. */
@@ -183,6 +191,7 @@ async function render<T>(
       provideVelistaTesting({ basePath: '/velista' }),
       provideFakeLineStore(lines),
       provideFakeItemNames(options.itemNames),
+      provideFakeCategoryStore(options.categories),
       provideFakeListStore(
         fakeListStore({
           lists: [list(options.permissions ?? ADMIN)],
@@ -264,6 +273,23 @@ const textOf = <T>(fixture: ComponentFixture<T>): string =>
 
 const updates = (lines: FakeLineStore) =>
   lines.calls.filter((call) => call.kind === 'update');
+
+/** The dialog, on the page: an element that is not on it cannot take the focus. */
+function panelOnPage<T>(fixture: ComponentFixture<T>): HTMLElement {
+  document.body.appendChild(fixture.nativeElement);
+  return fixture.nativeElement.querySelector('.panel') as HTMLElement;
+}
+
+/** A key pressed on whatever has the focus. False when the browser may not act on it. */
+const press = (key: string, init: KeyboardEventInit = {}): boolean =>
+  (document.activeElement as HTMLElement).dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    })
+  );
 
 describe('LineMenuSheet', () => {
   it('is titled with the line and offers the name and the delete', async () => {
@@ -402,7 +428,9 @@ describe('RenameLineSheet', () => {
       return fakeItemNames({ items: [NORMAL] });
     }
 
-    function field(fixture: ComponentFixture<RenameLineSheet>): HTMLInputElement {
+    function field(
+      fixture: ComponentFixture<RenameLineSheet>
+    ): HTMLInputElement {
       return fixture.nativeElement.querySelector('input') as HTMLInputElement;
     }
 
@@ -412,9 +440,9 @@ describe('RenameLineSheet', () => {
 
       expect(text).toContain('list.rename.title');
       expect(text).toContain('list.rename.note');
-      expect(fixture.nativeElement.querySelector('.product')?.textContent).toContain(
-        'Shampoo for normal hair'
-      );
+      expect(
+        fixture.nativeElement.querySelector('.product')?.textContent
+      ).toContain('Shampoo for normal hair');
     });
 
     it('draws no product line for a line with none', async () => {
@@ -551,7 +579,9 @@ describe('RenameLineSheet', () => {
     await fixture.componentInstance.save();
     await drain(fixture);
 
-    expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[role="alert"]')
+    ).not.toBeNull();
     expect(sheets.dismiss).not.toHaveBeenCalled();
   });
 });
@@ -561,9 +591,9 @@ describe('LineSupermarketSheet', () => {
     fixture: ComponentFixture<LineSupermarketSheet>
   ): HTMLInputElement[] {
     return [
-      ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>(
-        'input[type="radio"]'
-      ),
+      ...(
+        fixture.nativeElement as HTMLElement
+      ).querySelectorAll<HTMLInputElement>('input[type="radio"]'),
     ];
   }
 
@@ -654,9 +684,38 @@ describe('LineSupermarketSheet', () => {
     await fixture.componentInstance.pick(LIDL);
     await drain(fixture);
 
-    expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[role="alert"]')
+    ).not.toBeNull();
     expect(sheets.dismiss).not.toHaveBeenCalled();
     expect(radios(fixture).every((radio) => !radio.disabled)).toBe(true);
+  });
+
+  it('puts the focus on the panel for a save, so a refused one leaves Escape working', async () => {
+    const { fixture, lines } = await render(LineSupermarketSheet);
+    const panel = panelOnPage(fixture);
+    lines.setWriteOutcome('failed');
+
+    radios(fixture)[1].focus();
+    radios(fixture)[1].click();
+    await drain(fixture);
+
+    expect(updates(lines)).toHaveLength(1);
+    expect(document.activeElement).toBe(panel);
+  });
+
+  it('moves the focus with an arrow key and writes nothing', async () => {
+    const { fixture, lines, sheets } = await render(LineSupermarketSheet);
+    panelOnPage(fixture);
+
+    radios(fixture)[0].focus();
+    expect(press('ArrowDown')).toBe(false);
+    await drain(fixture);
+
+    expect(document.activeElement).toBe(radios(fixture)[1]);
+    expect(radios(fixture)[0].checked).toBe(true);
+    expect(updates(lines)).toEqual([]);
+    expect(sheets.dismiss).not.toHaveBeenCalled();
   });
 
   it('keeps a supermarket that is not near the reader, and says so', async () => {
@@ -670,6 +729,278 @@ describe('LineSupermarketSheet', () => {
       name: 'list.supermarket.other',
       detailKey: 'list.supermarket.notNear',
       selected: true,
+    });
+  });
+});
+
+describe('LineCategorySheet (velista 0225)', () => {
+  function root(id: string, position: number): CategoryNode {
+    return {
+      id,
+      parentId: null,
+      slug: id,
+      name: { en: `The ${id}`, es: '' },
+      position,
+      itemCount: 0,
+    };
+  }
+
+  /** Answered out of order, with a child: the sheet draws the roots in order. */
+  const TREE: readonly CategoryNode[] = [
+    root('cleaning', 2),
+    { ...root('milk', 1), parentId: 'dairy' },
+    root('dairy', 1),
+  ];
+  const FREE = { itemIds: [] };
+
+  function radios(
+    fixture: ComponentFixture<LineCategorySheet>
+  ): HTMLInputElement[] {
+    return [
+      ...(
+        fixture.nativeElement as HTMLElement
+      ).querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+    ];
+  }
+
+  const open = (
+    overrides: Partial<Line> = {},
+    categories: FakeCategoryStore = fakeCategoryStore(TREE)
+  ) =>
+    render(LineCategorySheet, {
+      lines: [line({ ...FREE, ...overrides })],
+      categories,
+    });
+
+  it('offers No category, then the roots in the order of the tree, and marks the current one', async () => {
+    const { fixture } = await open({ categoryId: 'cleaning' });
+
+    expect(
+      fixture.componentInstance.choices().map((choice) => choice.name)
+    ).toEqual(['list.page.categoryNone', 'The dairy', 'The cleaning']);
+    expect(radios(fixture).map((radio) => radio.checked)).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it('marks No category for a line with none, and no row for an id the tree does not know', async () => {
+    const none = await open();
+    expect(radios(none.fixture).map((radio) => radio.checked)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+
+    const deleted = await open({ categoryId: 'deleted' });
+    expect(radios(deleted.fixture).some((radio) => radio.checked)).toBe(false);
+  });
+
+  it('writes the one field on a press and closes onto the line page', async () => {
+    const { fixture, lines, sheets } = await open();
+
+    radios(fixture)[1].click();
+    await drain(fixture);
+
+    expect(updates(lines)).toEqual([
+      { kind: 'update', lineId: LINE_ID, categoryId: 'dairy' },
+    ]);
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    expect(sheets.dismiss).toHaveBeenCalledWith(LINE_URL);
+  });
+
+  it('clears it with No category', async () => {
+    const { fixture, lines } = await open({ categoryId: 'dairy' });
+
+    radios(fixture)[0].click();
+    await drain(fixture);
+
+    expect(updates(lines)).toEqual([
+      { kind: 'update', lineId: LINE_ID, categoryId: null },
+    ]);
+  });
+
+  it('closes with nothing written on a press on the current one', async () => {
+    const { fixture, lines, sheets } = await open({ categoryId: 'dairy' });
+
+    radios(fixture)[1].click();
+    await drain(fixture);
+
+    expect(updates(lines)).toEqual([]);
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes from Cancel with nothing written', async () => {
+    const { fixture, lines, sheets } = await open({ categoryId: 'dairy' });
+
+    fixture.debugElement
+      .query(By.directive(SheetShell))
+      .triggerEventHandler('dismiss');
+    await drain(fixture);
+    expect(buttonWith(fixture, 'entry.cancel')).not.toBeNull();
+    expect(sheets.dismiss).toHaveBeenCalledWith(LINE_URL);
+    expect(updates(lines)).toEqual([]);
+  });
+
+  it('says it is loading until the tree lands', async () => {
+    const categories = fakeCategoryStore();
+    const { fixture } = await open({}, categories);
+
+    expect(categories.ensured()).toBe(1);
+    expect(textOf(fixture)).toContain('list.category.loading');
+
+    categories.land(TREE);
+    await drain(fixture);
+    expect(textOf(fixture)).not.toContain('list.category.loading');
+    expect(radios(fixture)).toHaveLength(3);
+  });
+
+  it('offers no rows and a retry when the tree cannot be read', async () => {
+    const categories = fakeCategoryStore();
+    categories.fail();
+    const { fixture } = await open({}, categories);
+    // The sheet asks once as it opens, which puts the fake back in flight.
+    categories.fail();
+    await drain(fixture);
+
+    expect(radios(fixture)).toHaveLength(0);
+    expect(textOf(fixture)).toContain('list.category.unavailable');
+
+    buttonWith(fixture, 'list.category.retry')?.click();
+    categories.land(TREE);
+    await drain(fixture);
+    expect(categories.ensured()).toBe(2);
+    expect(radios(fixture)).toHaveLength(3);
+  });
+
+  it('stays open and says so when the write is refused', async () => {
+    const { fixture, lines, sheets } = await open();
+    lines.setWriteOutcome('failed');
+
+    await fixture.componentInstance.pick('dairy');
+    await drain(fixture);
+
+    expect(
+      fixture.nativeElement.querySelector('[role="alert"]')
+    ).not.toBeNull();
+    expect(sheets.dismiss).not.toHaveBeenCalled();
+    expect(radios(fixture).every((radio) => !radio.disabled)).toBe(true);
+  });
+
+  describe('the keyboard', () => {
+    it('puts the focus on the panel for a save, so a refused one leaves Escape working', async () => {
+      const { fixture, lines } = await open();
+      const panel = panelOnPage(fixture);
+      lines.setWriteOutcome('failed');
+
+      radios(fixture)[1].focus();
+      radios(fixture)[1].click();
+      await drain(fixture);
+
+      expect(updates(lines)).toHaveLength(1);
+      expect(document.activeElement).toBe(panel);
+    });
+
+    it('puts the focus on the panel for a retry, whose button goes away', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await open({}, categories);
+      const panel = panelOnPage(fixture);
+      categories.fail();
+      await drain(fixture);
+
+      const retry = buttonWith(fixture, 'list.category.retry');
+      retry?.focus();
+      expect(document.activeElement).toBe(retry);
+      retry?.click();
+      await drain(fixture);
+
+      expect(buttonWith(fixture, 'list.category.retry')).toBeNull();
+      expect(document.activeElement).toBe(panel);
+    });
+
+    it('moves the focus with the arrows, Home and End, round the ends, and writes nothing', async () => {
+      const { fixture, lines, sheets } = await open();
+      panelOnPage(fixture);
+      const rows = radios(fixture);
+      rows[0].focus();
+
+      for (const [key, row] of [
+        ['ArrowDown', 1],
+        ['ArrowRight', 2],
+        ['ArrowDown', 0],
+        ['ArrowUp', 2],
+        ['ArrowLeft', 1],
+        ['Home', 0],
+        ['End', 2],
+      ] as const) {
+        // Refused to the browser, which would check the next radio.
+        expect(press(key)).toBe(false);
+        expect(document.activeElement).toBe(rows[row]);
+      }
+      await drain(fixture);
+
+      expect(rows.map((radio) => radio.checked)).toEqual([true, false, false]);
+      expect(updates(lines)).toEqual([]);
+      expect(sheets.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('writes the focused row once on Space', async () => {
+      const { fixture, lines, sheets } = await open();
+      panelOnPage(fixture);
+      radios(fixture)[0].focus();
+      press('ArrowDown');
+
+      // The key is left to the browser, whose answer to it is a click. jsdom has none.
+      expect(press(' ')).toBe(true);
+      (document.activeElement as HTMLElement).click();
+      await drain(fixture);
+
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, categoryId: 'dairy' },
+      ]);
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it('writes the focused row once on Enter, held or not', async () => {
+      const { fixture, lines, sheets } = await open();
+      panelOnPage(fixture);
+      radios(fixture)[0].focus();
+      press('ArrowDown');
+
+      press('Enter');
+      press('Enter', { repeat: true });
+      await drain(fixture);
+
+      expect(updates(lines)).toEqual([
+        { kind: 'update', lineId: LINE_ID, categoryId: 'dairy' },
+      ]);
+      expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it('is one tab stop: the checked row, else the first, and the focused one while it has the focus', async () => {
+      const stops = (fixture: ComponentFixture<LineCategorySheet>) =>
+        radios(fixture).map((radio) => radio.tabIndex);
+
+      const deleted = await open({ categoryId: 'deleted' });
+      expect(stops(deleted.fixture)).toEqual([0, -1, -1]);
+
+      const { fixture } = await open({ categoryId: 'cleaning' });
+      const panel = panelOnPage(fixture);
+      expect(stops(fixture)).toEqual([-1, -1, 0]);
+
+      // Tab from the panel, where the sheet opens, goes to the marked row.
+      panel.focus();
+      press('Tab');
+      expect(document.activeElement).toBe(radios(fixture)[2]);
+
+      press('ArrowUp');
+      expect(stops(fixture)).toEqual([-1, 0, -1]);
+
+      // It is the first control of the sheet, so Shift and Tab wraps to the last.
+      press('Tab', { shiftKey: true });
+      expect(document.activeElement).toBe(buttonWith(fixture, 'entry.cancel'));
+      expect(stops(fixture)).toEqual([-1, -1, 0]);
     });
   });
 });

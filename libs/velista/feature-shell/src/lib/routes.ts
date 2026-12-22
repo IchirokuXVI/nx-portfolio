@@ -1048,6 +1048,14 @@ export const AppShellRoutes: Route[] = [
                   ),
               }),
               sheet({
+                // Which root category a line with no product is in (velista `0225`).
+                path: 'category',
+                loadComponent: () =>
+                  import('@portfolio/velista/feature-lists').then(
+                    (m) => m.LineCategorySheet
+                  ),
+              }),
+              sheet({
                 // The same sheet the list opens, over this page. It closes onto
                 // the page it covers, which the flag tells it.
                 path: 'comments',

@@ -186,6 +186,15 @@ describe('SheetShell', () => {
       });
     }
 
+    it('leaves a control with a negative tabindex out of the trap', async () => {
+      const fixture = await render();
+      (query(fixture, '.first') as HTMLElement).tabIndex = -1;
+
+      tab();
+
+      expect(document.activeElement).toBe(query(fixture, '.last'));
+    });
+
     it('wraps from the last control back to the first', async () => {
       // Without this the next Tab lands on the page behind the scrim, which is
       // visible, focusable and covered.

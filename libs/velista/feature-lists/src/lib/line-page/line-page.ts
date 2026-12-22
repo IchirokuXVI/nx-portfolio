@@ -19,6 +19,7 @@ import {
   RokuTranslatorService,
 } from '@portfolio/localization/rokutranslator-angular';
 import {
+  CategoryStore,
   ItemNames,
   LINE_SERVICE,
   type LineServiceI,
@@ -35,8 +36,10 @@ import {
   type AlsoOnVm,
   APP_BASE_PATH,
   catalogName,
+  categoryParents,
   defaultQuantity,
   LINE_PRICED_PRODUCTS_MAX,
+  lineCategoryName,
   type LineUnit,
   type QuantityStep,
 } from '@portfolio/velista/models';
@@ -102,9 +105,10 @@ const CARDS_READ_AHEAD = 2;
  * ## Around the products
  *
  * Top to bottom: where the line is and how many, the products as cards with a
- * price, then three rows that lead somewhere (the supermarket, the buy history,
- * the comments), then the other lists that want it. The page draws no history of
- * its own: the two lists that filled it are on the history page.
+ * price, then three rows that lead somewhere (the supermarket, or the category on a
+ * line with no product, the buy history, the comments), then the other lists that
+ * want it. The page draws no history of its own: the two lists that filled it are
+ * on the history page.
  *
  * ## It loads by itself
  *
@@ -140,6 +144,7 @@ export class LinePage {
   private readonly _zones = inject(ZoneStore);
   private readonly _names = inject(MemberNames);
   private readonly _itemNames = inject(ItemNames);
+  private readonly _categories = inject(CategoryStore);
   private readonly _prices = inject(LineProductPrices);
   /**
    * The transport, for the one read that is this page's alone: "where else is this
@@ -243,6 +248,19 @@ export class LinePage {
   });
 
   /**
+   * Whether the category row opens its sheet (velista `0225`, targets 5 and 8): the
+   * gate of the supermarket row, and never for a guest.
+   */
+  private readonly _canSetCategory = computed(
+    () => this._canEdit() && !this._session.isGuest()
+  );
+
+  /** The names of the roots of the category tree, or null while it is not read. */
+  private readonly _categoryRoots = computed(() =>
+    this._categories.loaded() ? categoryParents(this._categories.tree()) : null
+  );
+
+  /**
    * Whether the three dots are drawn: only when the menu would hold a row. A
    * menu with nothing in it is a button that opens an empty sheet.
    */
@@ -285,9 +303,12 @@ export class LinePage {
           null;
         return name === null ? null : catalogName(name, locale);
       },
+      categoryNameOf: (categoryId) =>
+        lineCategoryName(categoryId, this._categoryRoots()),
       alsoOn: this.alsoOn(),
       commentCount: this._lines.commentCountOf(this.lineId()) ?? null,
       canEdit: this._canEdit(),
+      canSetCategory: this._canSetCategory(),
       canStep: this._abilities().canDecide,
       canRename:
         line !== undefined && editScopeFor(line, this._abilities()) !== null,
@@ -339,6 +360,19 @@ export class LinePage {
     effect(() => {
       if ((this._line()?.preferredSupermarketId ?? null) !== null) {
         untracked(() => void this._prices.ensure([]));
+      }
+    });
+
+    // The tree that names the category, for the one kind of line that draws it and
+    // only when it has one to name. The sheet reads it for itself.
+    effect(() => {
+      const line = this._line();
+      if (
+        line !== undefined &&
+        line.itemIds.length === 0 &&
+        line.categoryId !== null
+      ) {
+        untracked(() => void this._categories.ensure());
       }
     });
 
@@ -681,6 +715,10 @@ export class LinePage {
     await this._router.navigateByUrl(
       this._url(...sheetSegments('supermarket'))
     );
+  }
+
+  async openCategory(): Promise<void> {
+    await this._router.navigateByUrl(this._url(...sheetSegments('category')));
   }
 
   async openComments(): Promise<void> {

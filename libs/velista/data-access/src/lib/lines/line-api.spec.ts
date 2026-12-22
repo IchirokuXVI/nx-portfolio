@@ -32,6 +32,7 @@ import { ZoneMemory } from '../zones/zone-memory';
 import { addLineOptionsRequest, LineApi } from './line-api';
 import { LineMemory } from './line-memory';
 import {
+  describeLineCategoryContract,
   describeLineOrderContract,
   describeLineSameNameContract,
 } from './line-service.shared-spec';
@@ -140,6 +141,7 @@ async function apiHarness() {
 
 describeLineOrderContract('LineApi', apiHarness);
 describeLineSameNameContract('LineApi', apiHarness);
+describeLineCategoryContract('LineApi', apiHarness);
 
 /**
  * What a typed add says about a name the list holds, as the request carries it
@@ -389,6 +391,26 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
     expect(second.request.body).toEqual({ content: 'Bananas' });
     second.flush(LINE);
     await alone;
+  });
+
+  it('sends a null category on a clear, and no key when it is not stated (velista 0225)', async () => {
+    const cleared = api.updateLine('ln-1', { categoryId: null });
+    const first = next();
+    expect(first.request.body).toEqual({ categoryId: null });
+    first.flush(LINE);
+    await cleared;
+
+    const set = api.updateLine('ln-1', { categoryId: 'cat-1' });
+    const second = next();
+    expect(second.request.body).toEqual({ categoryId: 'cat-1' });
+    second.flush({ ...LINE, categoryId: 'cat-1' });
+    expect((await set).line.categoryId).toBe('cat-1');
+
+    const other = api.updateLine('ln-1', { content: 'Leche' });
+    const third = next();
+    expect('categoryId' in third.request.body).toBe(false);
+    third.flush(LINE);
+    await other;
   });
 
   describe('a taken name and a merge by id (velista 0221, backend 0293)', () => {

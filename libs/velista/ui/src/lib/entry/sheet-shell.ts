@@ -589,6 +589,9 @@ export class SheetShell implements FallingSheet {
    * Queried per use rather than cached, because the set changes as the sheet does: the
    * cancel row disappears while a request is in flight, and a rejected code adds
    * nothing focusable but could. A stale list would trap focus on a removed element.
+   *
+   * A control with a negative tabindex is left out, as Tab leaves it out: a group of
+   * radios has one stop, and an end of the trap on another of its rows is never reached.
    */
   private _focusable(): HTMLElement[] {
     const panel = this._panel();
@@ -600,7 +603,7 @@ export class SheetShell implements FallingSheet {
       panel.querySelectorAll<HTMLElement>(
         'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
       )
-    );
+    ).filter((control) => control.tabIndex >= 0);
   }
 
   /** The dialog element, which is what takes focus when the sheet opens. */
