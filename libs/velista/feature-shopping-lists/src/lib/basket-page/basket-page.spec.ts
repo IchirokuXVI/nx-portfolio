@@ -7411,4 +7411,40 @@ describe('BasketPage: rows of one name in other categories (velista 0226)', () =
     TestBed.tick();
     expect(buttons(fixture)[1].classList).toContain('took');
   });
+
+  it('grouped by list, goes to the one line its sheet asked for', async () => {
+    const plain = line('Soup', {
+      rowKey: 'none',
+      categoryId: null,
+      asked: 5,
+      left: 5,
+      entries: [
+        entry('l-groceries', 'zl-one', 2, { content: 'Soup' }),
+        entry('l-weekly', 'zl-two', 3, { content: 'Soup' }),
+      ],
+    });
+    const { fixture } = await render({
+      lines: [SOUPS[0], plain],
+      served: SERVED,
+    });
+    TestBed.inject(BasketViewStore).setGrouping('list');
+    fixture.detectChanges();
+    fixture.debugElement.injector
+      .get(RowJump)
+      .ask({ rowKey: 'none', lineId: 'zl-two' });
+    fixture.debugElement
+      .query(By.directive(RouterOutlet))
+      .injector.get(RouterOutlet)
+      .deactivateEvents.emit(null);
+    fixture.detectChanges();
+    TestBed.tick();
+
+    expect(
+      buttons(fixture)
+        .filter((each) => each.classList.contains('took'))
+        .map((each) =>
+          each.closest('[data-line-ids]')?.getAttribute('data-line-ids')
+        )
+    ).toEqual(['zl-two']);
+  });
 });

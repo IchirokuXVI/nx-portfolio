@@ -133,21 +133,93 @@ describe('ChangeAcknowledger', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it('sends for a sheet that opens while an acknowledged row is still on screen', async () => {
+  describe('a sheet over a row that was already acknowledged', () => {
     // The row keeps its mark for a while after its acknowledgement, so it goes on
     // reporting itself. The new change is on a row out of sight, and in the sheet.
+    async function acknowledgedRow(): Promise<Harness> {
+      const harness = build();
+      harness.acknowledger.reportRowSeen(ROW, true);
+      await dwell();
+      expect(harness.acknowledge).toHaveBeenCalledTimes(1);
+      harness.acknowledge.mockClear();
+
+      harness.held.set(basket({ newestUnseenChangeId: 'chg-6' }));
+      harness.entries.set([change('chg-6'), change('chg-5')]);
+      return harness;
+    }
+
+    /** The sheet draws its entries and stands for `ms`. */
+    function openSheetFor(harness: Harness, ms: number): void {
+      harness.acknowledger.reportSheetEntries(2);
+      TestBed.tick();
+      jest.advanceTimersByTime(ms);
+    }
+
+    it('sends once when the sheet stays open for the dwell', async () => {
+      const harness = await acknowledgedRow();
+
+      openSheetFor(harness, CHANGE_SEEN_DWELL_MS - 1);
+      expect(harness.acknowledge).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+      await dwell();
+
+      expect(harness.acknowledge).toHaveBeenCalledTimes(1);
+      expect(harness.acknowledge).toHaveBeenCalledWith('chg-6');
+    });
+
+    it('sends nothing when the sheet is shut inside the dwell', async () => {
+      const harness = await acknowledgedRow();
+
+      openSheetFor(harness, CHANGE_SEEN_DWELL_MS - 1);
+      harness.acknowledger.reportSheetEntries(0);
+      await dwell();
+      await dwell();
+
+      expect(harness.acknowledge).not.toHaveBeenCalled();
+    });
+
+    it('starts nothing when the sheet is shut after its dwell', async () => {
+      const harness = await acknowledgedRow();
+      openSheetFor(harness, CHANGE_SEEN_DWELL_MS);
+      expect(harness.acknowledge).toHaveBeenCalledTimes(1);
+
+      // One more change, which nobody has looked at.
+      harness.held.set(basket({ newestUnseenChangeId: 'chg-7' }));
+      harness.acknowledger.reportSheetEntries(0);
+      await dwell();
+
+      expect(harness.acknowledge).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts the whole dwell again when the sheet is opened again', async () => {
+      const harness = await acknowledgedRow();
+      openSheetFor(harness, CHANGE_SEEN_DWELL_MS - 1);
+      harness.acknowledger.reportSheetEntries(0);
+      TestBed.tick();
+
+      openSheetFor(harness, CHANGE_SEEN_DWELL_MS - 1);
+      expect(harness.acknowledge).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+
+      expect(harness.acknowledge).toHaveBeenCalledTimes(1);
+      expect(harness.acknowledge).toHaveBeenCalledWith('chg-6');
+    });
+  });
+
+  it('keeps the dwell of a row while the sheet opens and shuts over it', async () => {
     const harness = build();
     harness.acknowledger.reportRowSeen(ROW, true);
-    await dwell();
-    expect(harness.acknowledge).toHaveBeenCalledTimes(1);
+    TestBed.tick();
+    jest.advanceTimersByTime(CHANGE_SEEN_DWELL_MS - 100);
 
-    harness.held.set(basket({ newestUnseenChangeId: 'chg-6' }));
-    harness.entries.set([change('chg-6'), change('chg-5')]);
     harness.acknowledger.reportSheetEntries(2);
-    await dwell();
+    TestBed.tick();
+    harness.acknowledger.reportSheetEntries(0);
+    TestBed.tick();
+    jest.advanceTimersByTime(100);
 
-    expect(harness.acknowledge).toHaveBeenCalledTimes(2);
-    expect(harness.acknowledge).toHaveBeenLastCalledWith('chg-6');
+    expect(harness.acknowledge).toHaveBeenCalledTimes(1);
+    expect(harness.acknowledge).toHaveBeenCalledWith('chg-5');
   });
 
   it('sends the newest id the read drew, once the row has been on screen', async () => {

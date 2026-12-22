@@ -4502,6 +4502,60 @@ describe('SettleSheet: rows of one name in other categories (velista 0226)', () 
     expect(text(own.fixture)).toContain('basket.category.unknown');
   });
 
+  it('grouped by list, lists each plain row with its own amount, and a press goes to that one', async () => {
+    const soup = (
+      over: Partial<BasketRow>,
+      ...lines: readonly BasketRowEntry[]
+    ) =>
+      line({
+        content: 'Sopa',
+        entries: lines.map((each) => ({ ...each, content: 'Sopa' })),
+        ...over,
+      });
+    // The two plain lines are one row of the basket, which the page draws once
+    // under each list.
+    const { fixture, sheets } = await render({
+      lines: [
+        soup({ categoryId: 'c-dish', left: 1 }, entry('l1', 'zl1', 1)),
+        soup(
+          { rowKey: 'row-plain', left: 5, asked: 5 },
+          entry('l1', 'zl-two', 2),
+          entry('l2', 'zl-three', 3)
+        ),
+      ],
+      categoryNames: new Map([['c-dish', 'Prepared meals']]),
+    });
+    TestBed.inject(BasketViewStore).setGrouping('list');
+    fixture.detectChanges();
+
+    const drawn = [
+      ...(section(fixture)?.querySelectorAll<HTMLElement>('.namesake') ?? []),
+    ];
+    const wordsOf = (selector: string) =>
+      drawn.map((each) =>
+        each
+          .querySelector(selector)
+          ?.textContent?.replace(/[\s\u00b7]+/g, ' ')
+          .trim()
+      );
+    expect(wordsOf('.namesake-amount')).toEqual(['2', '3']);
+    expect(wordsOf('.namesake-where')).toEqual([
+      'Weekly shop Home',
+      'Flat Home',
+    ]);
+    expect(wordsOf('.namesake-category')).toEqual([
+      'basket.category.none',
+      'basket.category.none',
+    ]);
+
+    drawn[1].click();
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(RowJump).take()).toMatchObject({
+      rowKey: 'row-plain',
+      lineId: 'zl-three',
+    });
+  });
+
   it('has no section on a row with no namesake', async () => {
     const { fixture } = await render({
       lines: [line({ productId: null, categoryId: 'c-dish' })],

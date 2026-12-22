@@ -324,7 +324,10 @@ a person has had a change in front of their eyes:
    height, or the changes sheet is open with at least one entry drawn, **and**
 3. both have stayed true for `CHANGE_SEEN_DWELL_MS`, 1500 milliseconds, a constant beside
    the acknowledger. A dwell is a display debounce and not a rule about what is new, so a
-   timer is allowed here and nowhere else in this plan.
+   timer is allowed here and nowhere else in this plan. The rows and the sheet each count
+   their own dwell (changed on 2026-12-22). The dwell of the sheet starts when the sheet
+   draws its entries and is cancelled when the sheet closes, also over a marked row that was
+   acknowledged before.
 
 `through` is the id of the **newest change that was rendered** when the dwell ended: the
 first entry of the sheet if the sheet is open, else `basket.newestUnseenChangeId` as the read

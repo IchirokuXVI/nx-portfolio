@@ -4,7 +4,7 @@ import {
   inject,
   Injectable,
   signal,
-  untracked,
+  type Signal,
 } from '@angular/core';
 import { BasketChangeStore, BasketStore } from '@portfolio/velista/data-access';
 import { BrowserFacade } from '@portfolio/velista/platform';
@@ -43,6 +43,10 @@ export const CHANGE_SEEN_DWELL_MS = 1500;
  * twice, and a mark cleared too early is the one thing they opened the screen
  * to find out about, gone.
  *
+ * The rows and the sheet each count their own dwell. The one of the sheet starts
+ * when the sheet draws its entries and ends with it, so a row that was on screen
+ * before never lends the sheet its time, and closing the sheet starts nothing.
+ *
  * ## It never runs from a refetch
  *
  * A read caused by the socket, by a reconnect or by the app resuming changes
@@ -73,41 +77,20 @@ export class ChangeAcknowledger {
    */
   private readonly _rowsOnScreen = new Set<object>();
 
-  /** {@link _rowsOnScreen}'s size, as the effect below reads it. */
+  /** {@link _rowsOnScreen}'s size, as its dwell reads it. */
   private readonly _rowCount = signal(0);
 
   /** How many entries the changes sheet has drawn, or zero when it is shut. */
   private readonly _sheetEntries = signal(0);
 
-  private _timer: ReturnType<typeof setTimeout> | null = null;
-
   constructor() {
-    effect(() => {
-      // Both are read on every run. In one `||` the sheet's count was not watched
-      // while a marked row was on screen, so a sheet opened over a row that was
-      // already acknowledged started no dwell, and its changes stayed unseen.
-      const rows = this._rowCount();
-      const entries = this._sheetEntries();
-      const seen = this._browser.visible() && (rows > 0 || entries > 0);
-
-      untracked(() => {
-        if (!seen) {
-          this._cancel();
-          return;
-        }
-        // Already counting down. Restarting on every row that scrolls into
-        // view would mean a slow scroll down a changed basket never reaches
-        // the end of one dwell.
-        if (this._timer === null) {
-          this._timer = setTimeout(() => {
-            this._timer = null;
-            void this._send();
-          }, CHANGE_SEEN_DWELL_MS);
-        }
-      });
-    });
-
-    inject(DestroyRef).onDestroy(() => this._cancel());
+    this._dwellOn(this._rowCount, () => null);
+    // The sheet's own first entry, because that is the newest thing the reader is
+    // actually looking at.
+    this._dwellOn(
+      this._sheetEntries,
+      () => this._changes.changes()[0]?.id ?? null
+    );
   }
 
   /** A marked row came into view, or left it. */
@@ -133,26 +116,57 @@ export class ChangeAcknowledger {
   }
 
   /**
+   * Count a dwell while `drawn` is above zero in a visible document, and send once
+   * at the end of it. A count that moves after that starts the next one.
+   */
+  private _dwellOn(
+    drawn: Signal<number>,
+    newestDrawn: () => string | null
+  ): void {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const cancel = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    effect(() => {
+      const count = drawn();
+      if (!this._browser.visible() || count === 0) {
+        cancel();
+        return;
+      }
+      // Already counting down. Restarting on every row that scrolls into view
+      // would mean a slow scroll down a changed basket never reaches the end of
+      // one dwell.
+      timer ??= setTimeout(() => {
+        timer = null;
+        void this._send(newestDrawn());
+      }, CHANGE_SEEN_DWELL_MS);
+    });
+
+    inject(DestroyRef).onDestroy(cancel);
+  }
+
+  /**
    * Name the newest change that was on screen, and tell the server once.
    *
-   * The sheet's own first entry wins when the sheet is drawing, because that is
-   * the newest thing the reader is actually looking at; otherwise it is the
-   * basket read's own `newestUnseenChangeId`, which is the id that goes with
-   * the marks the rows are wearing.
+   * That is `newestDrawn` for the sheet. For the rows it is the basket read's own
+   * `newestUnseenChangeId`, which is the id that goes with the marks the rows are
+   * wearing.
    *
    * Nothing goes out when the server says nothing is unseen. There is no cursor
    * to move and the request would cost a basket read for no change.
    */
-  private async _send(): Promise<void> {
+  private async _send(newestDrawn: string | null): Promise<void> {
     const basket = this._basket.basket();
     if (basket === null || basket.unseenChangeCount === 0) {
       return;
     }
 
-    const through =
-      (this._sheetEntries() > 0 ? this._changes.changes()[0]?.id : undefined) ??
-      basket.newestUnseenChangeId;
-    if (through === null || through === undefined) {
+    const through = newestDrawn ?? basket.newestUnseenChangeId;
+    if (through === null) {
       return;
     }
 
@@ -160,12 +174,5 @@ export class ChangeAcknowledger {
     // again on success, so the marks and the count that come back are the
     // server's new answer rather than anything decided here.
     await this._changes.acknowledge(through);
-  }
-
-  private _cancel(): void {
-    if (this._timer !== null) {
-      clearTimeout(this._timer);
-      this._timer = null;
-    }
   }
 }
