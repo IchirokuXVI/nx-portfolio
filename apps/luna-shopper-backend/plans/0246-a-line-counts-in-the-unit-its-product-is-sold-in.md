@@ -136,6 +136,9 @@ The owner's, 2026-11-05, not to reopen:
   from a catalog group or was picked by hand. Velista cannot create a line bound to a catalog
   group today (velista `0115` took groups out of the typeahead), so the second reading is the
   one that reaches a screen.
+  _Note of 2026-12-22 (the owner): W1, W2 and M3 are replaced by plan `0299`. The shopper
+  picks the unit of any line, no write is refused for the unit of its products, and section
+  4.2 is deleted. W3 and W4 stand._
 - **W2. A single product cannot be changed from pieces to weight or volume by the shopper.**
   Its kind decides. A piece of about 500 g at 20 € the kilo costs 10 €, and a line for it
   counts 1, 2, 3 pieces at 10 € each. Its weight is not the shopper's to set.
