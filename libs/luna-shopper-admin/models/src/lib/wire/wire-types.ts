@@ -1872,6 +1872,14 @@ export type AdminCoreAdminZoneRowView = {
 };
 
 /**
+ * `admin-core.CategoryUsageView` in the gateway's OpenAPI document.
+ */
+export type AdminCoreCategoryUsageView = {
+  categoryId: string;
+  listLineCount: number;
+};
+
+/**
  * `admin-core.PostalCodeUsageListView` in the gateway's OpenAPI document.
  */
 export type AdminCorePostalCodeUsageListView = {

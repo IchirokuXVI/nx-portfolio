@@ -4108,3 +4108,23 @@ describe('a create from a queued row may state its piece count (plan 0285)', () 
     expect(valid(2.5)).toBe(false);
   });
 });
+
+describe('how many lines draw a category (plan 0297, D8)', () => {
+  it('asks about one category and answers a count', () => {
+    const ask = (body: object) =>
+      validateMessageRequest('adminCategory.usage', body).valid;
+    expect(ask({ userId: 'admin', adminToken: 't', categoryId: 'c' })).toBe(
+      true
+    );
+    expect(ask({ userId: 'admin', adminToken: 't' })).toBe(false);
+
+    const answer = (body: object) =>
+      validateMessageResponse('adminCategory.usage', body).valid;
+    expect(answer({ categoryId: 'c', listLineCount: 0 })).toBe(true);
+    expect(answer({ categoryId: 'c', listLineCount: -1 })).toBe(false);
+    // A count and nothing about a line.
+    expect(answer({ categoryId: 'c', listLineCount: 1, lines: [] })).toBe(
+      false
+    );
+  });
+});

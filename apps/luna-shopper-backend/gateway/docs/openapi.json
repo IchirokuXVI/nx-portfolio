@@ -22258,6 +22258,91 @@
         ]
       }
     },
+    "/v1/admin/catalog/categories/{id}/usage": {
+      "get": {
+        "operationId": "AdminCatalogCategoriesController_usage_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The `adminCategory.usage` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/admin-core.CategoryUsageView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin-catalog"
+        ]
+      }
+    },
     "/v1/admin/catalog/sections/{id}": {
       "get": {
         "operationId": "AdminCatalogSectionsController_get_v1",
@@ -37548,6 +37633,25 @@
           "createdAt",
           "updatedAt",
           "ownerName"
+        ],
+        "additionalProperties": false
+      },
+      "admin-core.CategoryUsageView": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "listLineCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Lines of shopping lists with no product that store this category, in every household. A line with a product hides the category it stores, and a deleted line is drawn nowhere, so neither is counted."
+          }
+        },
+        "required": [
+          "categoryId",
+          "listLineCount"
         ],
         "additionalProperties": false
       },
