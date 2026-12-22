@@ -107,6 +107,12 @@ route accept it, every read of a line answers it, and nothing else changes.
     row of that kind, with the category pair filled too. A category that does not change writes
     no row. `GET /v1/baskets/:id/changes` serves both fields.
 
+14. **A rename meets only a line of the same category** (the owner changed this on 2026-12-22).
+    The rule is D7. Before that day a rename looked at the name alone.
+15. **`GET /v1/admin/catalog/categories/:id/usage` answers how many lines draw a category** (the
+    owner changed this on 2026-12-22). The answer is `{ categoryId, listLineCount }`, from the
+    core pattern `adminCategory.usage`. The rule is D8.
+
 ### Scope
 
 In: the core entity, one migration and its entry in the index, `line.service.ts`,
@@ -119,7 +125,8 @@ Out:
 - The basket: its rows, its merge key and its read. That is backend `0298`.
 - Which line an add meets. That is backend `0298`.
 - The assistant. It sends no category.
-- The back office.
+- The back office, but for the warning of D8 (admin plan `0077`), which the owner ordered on
+  2026-12-22.
 
 ### Constraints
 
@@ -222,6 +229,31 @@ All taken when this plan was written, on the owner's "take sensible defaults".
   - There is no root that catches the rest.
   - Nothing is built for this now: no migration and no release task. Backend `0298` adds a spec
     in catalog that fails when a root id leaves the tree and names this rule.
+  - This rule is for a plan. An operator who deletes or moves a root in the back office is D8.
+- **D7. A rename meets only a line that stores the same category.** The owner changed this on
+  2026-12-22. The rule is for two lines with no product, and none is the same as none. "Sopas"
+  with no category, renamed to "Sopa" beside a "Sopa" under dairy, merges nothing and asks
+  nothing: two lines stay.
+  - **With a product on either side the name decides alone**, as it did before. The stored
+    category of such a line is hidden, so it does not count. A line holds a product when it has
+    a product or a product group, the test an add makes.
+  - **The line is compared as the edit leaves it.** A `categoryId` in the same request decides,
+    and not the one stored before. So do `itemIds` in the same request.
+  - **The rename passes over a line of another category** and meets the first line below it that
+    is the same thing, if there is one. A line of another category in another unit thus refuses
+    nothing.
+  - **A merge that happens is the merge of before**: the same question with
+    `line_merge_required`, the same line survives, and the category follows target 10.
+  - `allowSameName` still keeps both lines of one category. `confirmMerge` with no line to meet
+    is a plain rename.
+  - A merge by id compares no category, because a person chose both lines.
+- **D8. The back office warns and does not refuse.** The owner ruled this on 2026-12-22: "the
+  root delete just warning the user". Before an operator deletes a root, or puts it inside
+  another category, the app says how many lines have it and that they will read "Unknown
+  category". The operator may go on. The delete and the move themselves are unchanged.
+  - Only lines with no product are counted, because a line with a product never draws its stored
+    category. Deleted lines are not counted. Lines at zero and rejected lines are.
+  - Core answers the count and the gateway asks it for an operator only. Catalog asks nobody.
 
 ## 3. Questions for the owner
 
@@ -253,3 +285,7 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 - **A guest reads the tree and sets a category with no change to a route** (2026-12-22). `GET /v1/catalog/categories` needs an account and a guest of a zone has one. `line-category-guest.http.spec.ts` proves both calls with a signed guest token and the real guard.
 - **Core proves the guest too** (2026-12-22). `line-category.integration.spec.ts` lets a guest join with an invite link: with WRITE the edit is stored and its history row names the guest, and with READ alone it is refused with `forbidden`. Core is never told the kind of an account, so for core a guest is an account id with a membership.
 - **One velista spec changed**: `mappers.spec.ts` checks a line against the contract schema, which now requires `categoryId`. No velista code changed.
+- **The rename rule is one function, `renameMeets`** in `line.service.ts` (2026-12-22, D7). The rename of a line and the rename of a basket row over several lines (`planListRename`) both ask it. The operator's rename goes the same way, so it is refused only for a line of the same category.
+- **A rename looks at the category again after it locks the line it found** (2026-12-22). An edit of a category takes the lock of the line and not of the list.
+- **A basket row rename that covers lines of several categories on one list folds each category by itself** (2026-12-22).
+- **The usage of a category answers 0 for an id that no line stores**, and does not ask catalog whether the category exists.

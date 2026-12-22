@@ -188,6 +188,9 @@ export {
   type ResourceParent,
   type ResourceQuery,
   type RowState,
+  type SaveWarning,
+  type WriteWarning,
+  type WriteWarnings,
 } from './lib/resource/resource-descriptor';
 export {
   changedFields,

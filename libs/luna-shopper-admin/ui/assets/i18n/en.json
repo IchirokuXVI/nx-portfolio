@@ -594,7 +594,16 @@
       },
       "add": "Add a category",
       "delete": "Delete {{name}}",
-      "products": "{{count}} products in {{name}}. Show them."
+      "products": "{{count}} products in {{name}}. Show them.",
+      "lines": {
+        "known_one": "{{count}} line of a shopping list has this category. It will read \"Unknown category\".",
+        "known_other": "{{count}} lines of shopping lists have this category. They will read \"Unknown category\".",
+        "unread": "We could not find out how many lines of shopping lists have this category. Each one that does will read \"Unknown category\"."
+      },
+      "move": {
+        "heading": "Put this category inside another?",
+        "confirm": "Move it"
+      }
     },
     "productGroups": {
       "one": "product group",
