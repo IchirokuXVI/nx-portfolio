@@ -1268,7 +1268,8 @@ export interface RenameBasketRowRequest {
   /**
    * Agree to the merge the rename would cause on a list where another line
    * already holds the name. A line with no product holds it only when it stores
-   * the same category as the renamed line (plan 0297, D7).
+   * the same category as the renamed line (plan 0297, D7). Two of the named
+   * lines on one list meet each other by the same rule.
    */
   confirmMerge?: boolean;
 }
