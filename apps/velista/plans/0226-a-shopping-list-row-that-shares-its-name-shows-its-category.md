@@ -409,6 +409,11 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
   server asks.
 - **The memory basket has two knobs for specs**, `categorize` and `holdTyped`, because no
   basket write sets a category.
+- **The memory basket marks a category edit as backend `0298` does** (the owner changed this on
+  2026-12-23). `categorize` writes the change. The row that the line left gets `CHANGED` when it
+  is still there, beside the mark of the row that the line went to. An edit of a line that stands
+  outside the shopping list on both sides of the change marks nothing and is not counted. Plan
+  `0225` built the same for a rename.
 - **A row that is reached stops below the pinned field.** The page measures the field and hands
   its height to the rows as `--basket-dock-size`, which is their `scroll-margin-block-start`
   with 4 px more. A row behind the field counts as out of view. The same holds for a row that an

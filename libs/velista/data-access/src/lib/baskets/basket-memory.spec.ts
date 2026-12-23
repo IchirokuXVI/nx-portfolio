@@ -1564,6 +1564,63 @@ describe('BasketMemory: a rename on a list page is a change', () => {
   });
 });
 
+/** A category edit on a line page (backend `0298`; the owner, 2026-12-23). */
+describe('BasketMemory: a category edit on a line page is a change', () => {
+  /** Two lines "Soup" with no category, on two lists: one row, seen. */
+  function twoSoups() {
+    const memory = new BasketMemory();
+    const kept = memory.holdTyped('list-weekly', 'Soup', null);
+    const moved = memory.holdTyped('list-groceries', 'Soup', null);
+    memory.seenThrough = 'chg-5';
+    return { memory, kept, moved };
+  }
+
+  it('marks the row the line went to and the row it left', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.categorize(moved, 'c-dish');
+
+    const soups = (await rowsOf(memory)).filter(
+      (row) => row.content === 'Soup'
+    );
+    expect(soups.map((row) => [row.categoryId, row.mark])).toEqual([
+      [null, 'CHANGED'],
+      ['c-dish', 'CHANGED'],
+    ]);
+    const marks = await memory.getMarks();
+    expect(marks.lines).toEqual(
+      new Map([
+        [kept, 'CHANGED'],
+        [moved, 'CHANGED'],
+      ])
+    );
+    expect(marks.unseenChangeCount).toBe(1);
+  });
+
+  it('says nothing when the line is outside the basket on both sides', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.categorize(kept, 'c-dish');
+    memory.renameOnList(moved, 'Broth', 0);
+    memory.renameOnList(moved, 'Soup');
+    memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+    memory.categorize(moved, 'c-dish');
+
+    // The rename to "Soup" was of a line at zero, so it is not the newest one.
+    expect((await memory.getMarks()).unseenChangeCount).toBe(0);
+    expect((await rowsOf(memory)).every((row) => row.mark === null)).toBe(true);
+  });
+
+  it('judges a rename by the category the line had then', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.renameOnList(moved, 'Broth');
+    memory.categorize(moved, 'c-dish');
+
+    // It left the "Soup" with no category, whatever it was put in after.
+    const marked = (await memory.getMarks()).lines;
+    expect(marked.get(kept)).toBe('CHANGED');
+    expect(marked.get(moved)).toBe('CHANGED');
+  });
+});
+
 /** Velista `0139`: the shapes of backend `0201`, served with no backend. */
 describe('BasketMemory: a row is a product (backend 0201)', () => {
   it('names the product of a row, and none for a row of free text', async () => {
