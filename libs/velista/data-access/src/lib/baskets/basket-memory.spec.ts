@@ -1686,6 +1686,57 @@ describe('BasketMemory: a rename on a list page is a change', () => {
       expect(marks.unseenChangeCount).toBe(1);
     });
 
+    it('marks the row of the name when the renamed line that stays got its product from the other', async () => {
+      const memory = seen();
+      const lineOf = async (content: string, itemIds: string[]) =>
+        (
+          await memory.addLine(BASKET, {
+            targetListId: 'list-groceries',
+            content,
+            itemIds,
+            quantity: 1,
+          })
+        ).entries.find((entry) => entry.listId === 'list-groceries')
+          ?.lineId as string;
+      const oat = await lineOf('Oat loaf', ['item-oat-loaf']);
+      const loaf = await lineOf('Sourdough loaf', []);
+      memory.renameOnList(loaf, 'Oat loaf');
+
+      const marks = await memory.getMarks();
+      expect(marks.lines.has(oat)).toBe(false);
+      expect(marks.lines).toEqual(
+        new Map([
+          [loaf, 'CHANGED'],
+          ['zl-4', 'CHANGED'],
+        ])
+      );
+      expect(marks.unseenChangeCount).toBe(1);
+    });
+
+    it('counts a renamed line that stays at zero only when the row it left is still there', async () => {
+      const { memory, loaf, rye } = await twoOnOneList();
+      memory.renameOnList(loaf, 'Brown loaf', 0);
+      memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+      memory.renameOnList(rye, 'Brown loaf', 0);
+
+      expect(await memory.getMarks()).toEqual({
+        unseenChangeCount: 0,
+        newestUnseenChangeId: null,
+        lines: new Map(),
+      });
+
+      const other = await memory.addLine(BASKET, {
+        targetListId: 'list-weekly',
+        content: 'Rye loaf',
+        quantity: 1,
+      });
+      const marks = await memory.getMarks();
+      expect(marks.lines).toEqual(
+        new Map([[other.entries[0].lineId, 'CHANGED']])
+      );
+      expect(marks.unseenChangeCount).toBe(1);
+    });
+
     it('marks no row it left when the renamed line that stays was at zero', async () => {
       const { memory, rye } = await twoOnOneList();
       memory.renameOnList(rye, 'Oat loaf', 0);
