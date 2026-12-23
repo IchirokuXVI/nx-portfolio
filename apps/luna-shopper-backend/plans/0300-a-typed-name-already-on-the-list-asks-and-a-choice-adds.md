@@ -130,7 +130,9 @@ The single add, `LineService.add`, for a typed name:
     name states no amount, so it is one step. An add that states a quantity and a unit (a chosen
     product today, more adds with backend `0299`) adds that amount. The `resultingQuantity` of a
     candidate is computed by the same call, so what a row promises is what its choice writes.
-    "One step" in rules 3 and 4 means this.
+    "One step" in rules 3 and 4 means this. When a product add states an amount that no longer
+    converts to the unit of the chosen line once the line is locked, the choice is refused with
+    `line_unit_differs` and writes nothing (the owner, 2026-12-23; `0299`, section 5.3).
 14. **The words.** `line_add_needs_choice` reads: 'This list already has a line called
     "{content}". Choose the line to add to, or add a new line.' and 'Esta lista ya tiene una
     línea llamada "{content}". Elige la línea a la que sumar, o añade una línea nueva.'
@@ -367,9 +369,11 @@ rejected line is no match.
 - **A choice that adds 0 answers `ALREADY_ON_LIST` and writes nothing** (review of 2026-12-23): no
   quantity, no version, no change record and no event, on a line above 0 and on a line at 0. It
   applies when the add states quantity 0 and the unit of the add, `UNIT` when absent, is the unit
-  of the chosen line. On a line of another unit the add still is one step of that unit, whatever
-  it states. The candidate of the question says the same, with the quantity the line has. Only the
-  list route can send 0: the basket's add takes 1 or more. Before, it answered `RAISED`.
+  of the chosen line. On a line of another unit a product add of 0 converts to 0 and adds nothing
+  too (the owner, 2026-12-23; `0299`, section 5.3). A typed name converts nothing, so there it
+  still is one step of that unit, whatever it states. The candidate of the question says the
+  same, with the quantity the line has. Only the list route can send 0: the basket's add takes 1 or
+  more. Before, it answered `RAISED`.
 - **A question about one line reads that line again under its lock.** A line deleted between the
   two reads is no match, and the add creates. With two or more matches the question names what the
   first read found, as before.

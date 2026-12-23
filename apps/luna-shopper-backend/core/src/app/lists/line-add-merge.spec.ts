@@ -1027,19 +1027,127 @@ describe('an add into a line of another unit converts when it can (plan 0299, se
         line: { id: ONE, unit: 'UNIT', quantity: 6 },
       });
     });
+
+    // Zero stays zero in any unit (the owner, 2026-12-23).
+    it.each([
+      ['above zero', 2],
+      ['at zero', 0],
+    ])(
+      'adds 0 for an add of quantity 0 onto a line %s, as its candidate said',
+      async (_, quantity) => {
+        const holds = [{ ...seeds[0], quantity }, seeds[1]];
+        const w = holding(...holds);
+
+        const refusal = await add(w, 'Onions', {
+          ...grams(0),
+          askIfAmbiguous: true,
+        }).catch((error: unknown) => error);
+        expect(refusal).toBeInstanceOf(LineAddNeedsChoiceException);
+        expect(
+          (
+            (refusal as LineAddNeedsChoiceException)
+              .details as unknown as LineAddNeedsChoiceDetails
+          ).lines[0]
+        ).toMatchObject({
+          lineId: ONE,
+          outcome: 'ALREADY_ON_LIST',
+          resultingQuantity: quantity,
+        });
+
+        expect(
+          await add(w, 'Onions', { ...grams(0), intoLineId: ONE })
+        ).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          line: { id: ONE, unit: 'UNIT', quantity },
+        });
+        expect(w.saved).toEqual([]);
+        expect(w.events).toEqual([]);
+        expect(w.recorded).toEqual([]);
+      }
+    );
   });
 
   describe('when the estimate is cleared before the line is locked', () => {
-    const cleared = (quantity: number) =>
+    const cleared = (quantity: number, id = 'li1', content = 'Onions') =>
       build({
-        holds: [
-          { id: 'li1', content: 'Onions', quantity, pieceEstimate: PIECE },
-        ],
-        products: [{ lineId: 'li1', itemId: WHOLE, position: 0 }],
+        holds: [{ id, content, quantity, pieceEstimate: PIECE }],
+        products: [{ lineId: id, itemId: WHOLE, position: 0 }],
+        permissions: DECIDER,
         changedBeforeLock: {
-          li1: { pieceEstimate: null, pieceEstimateUnit: null },
+          [id]: { pieceEstimate: null, pieceEstimateUnit: null },
         },
       });
+    // A line of another name that holds the product: the read that finds it
+    // takes no lock, where a line of the add's own name is locked at once.
+    const held = (quantity: number) =>
+      cleared(quantity, WHOLE_LINE, 'Red onions');
+    const choose = (w: Harness, quantity: number | undefined) =>
+      add(w, 'Onions', {
+        itemIds: [WHOLE],
+        unit: 'GRAM',
+        quantity,
+        sizing: ONIONS,
+        intoLineId: WHOLE_LINE,
+      });
+
+    // The question promised the amount converted (the owner, 2026-12-23).
+    it.each([0, 2])(
+      'refuses a choice that states an amount onto a line at %s, and writes nothing',
+      async (quantity) => {
+        const w = held(quantity);
+
+        const refused = await choose(w, 500).catch((error: unknown) => error);
+
+        expect(refused).toBeInstanceOf(LineUnitDiffersException);
+        expect((refused as LineUnitDiffersException).details).toMatchObject({
+          line: { lineId: WHOLE_LINE, unit: 'UNIT', quantity },
+          unit: 'GRAM',
+          index: null,
+        });
+        expect(w.saved).toEqual([]);
+        expect(w.events).toEqual([]);
+        expect(w.recorded).toEqual([]);
+      }
+    );
+
+    it('refuses it the same when another line still converts', async () => {
+      // The chosen line has the name of the add, so the read that finds it
+      // already sees it with no estimate.
+      const w = build({
+        holds: [
+          { id: WHOLE_LINE, content: 'Onions', quantity: 2 },
+          {
+            id: OAT_LINE,
+            content: 'Red onions',
+            quantity: 1,
+            pieceEstimate: PIECE,
+          },
+        ],
+        products: [WHOLE_LINE, OAT_LINE].map((lineId) => ({
+          lineId,
+          itemId: WHOLE,
+          position: 0,
+        })),
+        permissions: DECIDER,
+      });
+
+      const refused = await choose(w, 500).catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(LineUnitDiffersException);
+      expect((refused as LineUnitDiffersException).details).toMatchObject({
+        line: { lineId: WHOLE_LINE, quantity: 2 },
+      });
+      expect(w.saved).toEqual([]);
+    });
+
+    it('still adds one step for a choice that states no amount', async () => {
+      const w = held(2);
+
+      expect(await choose(w, undefined)).toMatchObject({
+        outcome: 'RAISED',
+        line: { id: WHOLE_LINE, unit: 'UNIT', quantity: 3 },
+      });
+    });
 
     it.each([0, 2])(
       'refuses a single add onto a line at %s, and raises nothing',

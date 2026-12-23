@@ -648,8 +648,9 @@ function convertedOnto(line: ConvertibleLine, add: AddAmount): number | null {
  * What an add raises a line by (plan 0260, section 1), a line somebody chose
  * included (plan 0300, "The amount of a choice"): its own amount on a line of
  * its unit. On a line of another unit it is the amount converted (plan 0299,
- * section 5.2), and one step of the line's unit when nothing converts it or
- * the add stated no amount (R4).
+ * section 5.2), where 0 stays 0, and one step of the line's unit for a typed
+ * name or an add that stated no amount (R4). A product add that stated one
+ * and no longer converts is refused before this ({@link assertStillTakes}).
  */
 function amountOnto(line: ConvertibleLine, add: AddAmount): number {
   if (unitOf(line) === add.unit) {
@@ -1448,7 +1449,9 @@ export class LineService {
    * ({@link matchesOfName}). With none it creates. With one or more:
    *
    * - `intoLineId` names one of them, and the add's amount goes onto it,
-   *   wanted or not. So it does on a product add. A choice that adds nothing
+   *   wanted or not. So it does on a product add, which is refused with
+   *   `line_unit_differs` when the amount it states no longer converts to the
+   *   line's unit (the owner, 2026-12-23). A choice that adds nothing
    *   ({@link choiceAddsNothing}) writes nothing, and one of those is a wanted
    *   line whose quantity the caller may not edit.
    * - `newLine` makes a line with no product in the category it states, null
@@ -1545,8 +1548,9 @@ export class LineService {
       async (manager): Promise<AddOutcome> => {
         await this.lockList(manager, req.listId);
         // A line is raised by the add's amount. On a line of another unit that
-        // is the amount converted, or one step of the line's own unit when
-        // nothing converts it (plan 0260 R4; plan 0299, section 5.2).
+        // is the amount converted, or one step of the line's own unit for a
+        // typed name or an add that states none (plan 0260 R4; plan 0299,
+        // section 5.2).
         //
         // The raise takes the units bought above the ask into the ask (plan
         // 0276, section 1). An add learns that it raises only here, under the
@@ -1618,6 +1622,7 @@ export class LineService {
           productGroupId,
           amount,
           freeText,
+          intoLineId: choice.intoLineId,
         });
 
         // The person chose a line (plan 0228, target 1.1): one of the add's
@@ -1636,6 +1641,12 @@ export class LineService {
           );
           if (!matches.some((line) => line.id === chosen.id)) {
             throw new NotFoundException('Line not found');
+          }
+          // The question promised the amount converted. When it no longer
+          // converts, the add is refused and never written as one step (the
+          // owner, 2026-12-23). An add that stated none was promised a step.
+          if (!freeText && amount.stated) {
+            assertStillTakes(chosen, amount, null);
           }
           if (this.choiceAddsNothing(chosen, amount, permissions)) {
             return met(chosen);
@@ -1794,6 +1805,8 @@ export class LineService {
       productGroupId: string | null;
       amount: AddAmount;
       freeText: boolean;
+      /** The line the person chose, when the add answers the question. */
+      intoLineId?: string;
     }
   ): Promise<ListLine[]> {
     if (add.freeText) {
@@ -1826,6 +1839,12 @@ export class LineService {
     ]);
     if (matches.length === 0) {
       const others = [...linesUnder(identities), ...held];
+      // The chosen line can lose its conversion while another line keeps one.
+      // The refusal then names the unit, and is not that of a line not found.
+      const chosen = others.find((line) => line.id === add.intoLineId);
+      if (chosen !== undefined) {
+        assertStillTakes(chosen, add.amount, null);
+      }
       const converting = others.filter(
         (line) => convertedOnto(line, add.amount) !== null
       );

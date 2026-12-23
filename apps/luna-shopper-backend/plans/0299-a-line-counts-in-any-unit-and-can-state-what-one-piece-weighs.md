@@ -377,8 +377,11 @@ The result is capped at `LINE_QUANTITY_MAX` as every sum of a line is.
   - two or more matches: the rule of `0260` for several matches, unchanged.
 - With no conversion the add is refused with `line_unit_differs` exactly as today, with the
   same `details`.
-- An add with `intoLineId` onto a line of another unit raises by the converted amount when
-  there is a conversion, and by one step of the line's unit otherwise, which is today's rule.
+- An add with `intoLineId` onto a line of another unit raises by the converted amount when it
+  states one, and 0 converts to 0. A product add that states no amount raises by one step of
+  the line's unit, and so does a typed name, which converts nothing. When a product add states
+  an amount and that amount no longer converts once the line is locked, it is refused with
+  `line_unit_differs` and nothing is written (the owner, 2026-12-23, section 5.3).
 - A batch is decided item by item. An item that converts no longer refuses the batch. An
   item that does not still does.
 - A free text add is never refused for a unit, as today.
@@ -398,9 +401,23 @@ Plans `0297`, `0298` and `0300` reached `dev` before this one. Where they meet t
 - **A converted add writes no category** on the line it meets (`0300`, rule 11).
 - **The gateway checks the category before it reads the sizes**, so a refused add reads none.
 
-Open for the owner: a product add that states an amount of 0 in another unit and names a line
-with `intoLineId`. Section 5.2 converts it, and 0 converts to 0. The build notes of `0300` say
-that on a line of another unit such an add is one step.
+Decided by the owner on 2026-12-23, where this plan and `0300` did not agree:
+
+- **Zero stays zero.** A product add that states an amount of 0 in another unit and names a
+  line it converts to with `intoLineId` adds 0. It answers `ALREADY_ON_LIST` and writes
+  nothing. 0 in any unit is 0.
+- **A promised amount that no longer converts is refused.** The line "Jamón" counts pieces, has
+  2 and states 125 g a piece. An add of 500 g names it, because the question promised 4 more.
+  The estimate is cleared after the add read the line and before it locked it. The add answers
+  `line_unit_differs` with the `details` of every other such refusal, and the line keeps its 2.
+  The first build wrote one step when the line had another name than the add. A line of the
+  add's own name is locked by the read that finds it, so it refused already, as the other adds
+  that meet a line do in this race. The refusal is the same when another line of the product
+  still converts, where the first build answered 404 for the chosen one.
+  The single add of a list and the add of a basket are the two routes that take `intoLineId`,
+  and both run the same code. An add that states no amount was promised one step and still adds
+  it when the line is locked after the read that found it. On a line of the add's own name the
+  read under the lock finds no conversion, and the add is refused as any add with none is.
 
 ## 6. The gateway
 

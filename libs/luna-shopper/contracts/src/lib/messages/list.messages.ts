@@ -824,10 +824,12 @@ export interface AddLineRequest {
    * falls back to a new line. The line is raised by the add's amount, wanted
    * or at zero, and the answer is `RAISED` (plan 0300, rule 4). On a line of
    * another unit that is the amount converted, or one step of the line's own
-   * unit when nothing converts it or the add states no amount (plan 0299,
-   * section 5.2). A line that holds
-   * `LINE_QUANTITY_MAX` already, an add of 0 in the unit of the line, and a
-   * wanted line whose quantity this caller may not edit, answer
+   * unit for a typed name or an add that states no amount (plan 0299, section
+   * 5.2). A product add whose stated amount no longer converts to the line's
+   * unit is refused with `line_unit_differs` and nothing is written (the
+   * owner, 2026-12-23). A line that holds `LINE_QUANTITY_MAX` already, an add
+   * of 0 in the unit of the line or in one that converts to it, and a wanted
+   * line whose quantity this caller may not edit, answer
    * `ALREADY_ON_LIST` and nothing is written. The last is an approved line,
    * for a caller with neither `DECIDE` nor `MANAGE` (rule 5): never a
    * forbidden refusal. Its category stays. Refused beside `newLine: true`.
