@@ -413,7 +413,8 @@ Decided by the owner on 2026-12-23, where this plan and `0300` did not agree:
   The first build wrote one step when the line had another name than the add. A line of the
   add's own name is locked by the read that finds it, so it refused already, as the other adds
   that meet a line do in this race. The refusal is the same when another line of the product
-  still converts, where the first build answered 404 for the chosen one.
+  still converts, or counts in the unit of the add by then, where the first build answered 404
+  for the chosen one.
   The single add of a list and the add of a basket are the two routes that take `intoLineId`,
   and both run the same code. An add that states no amount was promised one step and still adds
   it when the line is locked after the read that found it. On a line of the add's own name the

@@ -99,7 +99,9 @@ The single add, `LineService.add`, for a typed name:
    `ALREADY_ON_LIST`, and the candidate in the question says `ALREADY_ON_LIST` with the line's own
    quantity. A choice never answers 403 for this reason. A choice that lands on a line at 0 or
    below stays as today: `WRITE` alone raises it. The owner changed this on 2026-12-23 (D5):
-   before, the rule passed the 403 on.
+   before, the rule passed the 403 on. A chosen line that a stated amount no longer converts to
+   is refused with `line_unit_differs` (`0299`, section 5.3), also where the choice would have
+   answered `ALREADY_ON_LIST`.
 6. **A new line is explicit.** `newLine: true` with a `categoryId` field (a root id, or null for
    no category) creates a plain line that stores it, when no plain line of the name stores that
    same value. A line that holds a product never takes a category for this test. When a plain
