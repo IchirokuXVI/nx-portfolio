@@ -19,6 +19,7 @@ import {
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
 import {
+  failureCopy,
   GatewayError,
   InviteLinkStore,
   ZoneStore,
@@ -26,6 +27,7 @@ import {
 import {
   APP_BASE_PATH,
   APP_STANDALONE_ORIGIN,
+  type FailureCopy,
   type InviteLink,
   type InviteLinkOptions,
 } from '@portfolio/velista/models';
@@ -167,7 +169,7 @@ export class InviteSheet {
   });
 
   /** A refusal of a choice or of a new link, said under the options. */
-  readonly optionsErrorKey = signal<string | null>(null);
+  readonly optionsFailure = signal<FailureCopy | null>(null);
 
   /** Set after a copy that the browser confirmed, for the live region. */
   readonly copied = signal(false);
@@ -175,7 +177,7 @@ export class InviteSheet {
   /** The link a revoke is being asked about, or null. */
   readonly revoking = signal<InviteLink | null>(null);
   readonly revokeBusy = signal(false);
-  readonly revokeErrorKey = signal<string | null>(null);
+  readonly revokeFailure = signal<FailureCopy | null>(null);
 
   /**
    * The row open in the history and whether its ended links are open. Held here, not
@@ -396,12 +398,12 @@ export class InviteSheet {
       return;
     }
     this._draft.set({ ...this._draft(), ...change });
-    this.optionsErrorKey.set(null);
+    this.optionsFailure.set(null);
 
     const outcome = await this._store.change(change);
     this._draft.set({});
     if (outcome.state === 'failed') {
-      this.optionsErrorKey.set(optionErrorKey(outcome.error));
+      this.optionsFailure.set(optionFailure(outcome.error));
     }
   }
 
@@ -409,22 +411,24 @@ export class InviteSheet {
     if (this.saving()) {
       return;
     }
-    this.optionsErrorKey.set(null);
+    this.optionsFailure.set(null);
     const outcome = await this._store.makeNew();
     if (outcome.state === 'failed') {
-      this.optionsErrorKey.set('invite.options.newFailed');
+      this.optionsFailure.set(
+        optionFailure(outcome.error, 'invite.options.newFailed')
+      );
     }
   }
 
   askRevoke(link: InviteLink): void {
-    this.revokeErrorKey.set(null);
+    this.revokeFailure.set(null);
     this.revoking.set(link);
   }
 
   keepLink(): void {
     if (!this.revokeBusy()) {
       this.revoking.set(null);
-      this.revokeErrorKey.set(null);
+      this.revokeFailure.set(null);
     }
   }
 
@@ -435,7 +439,7 @@ export class InviteSheet {
     }
 
     this.revokeBusy.set(true);
-    this.revokeErrorKey.set(null);
+    this.revokeFailure.set(null);
     const outcome = await this._store.revoke(target.id);
     this.revokeBusy.set(false);
 
@@ -453,7 +457,12 @@ export class InviteSheet {
       this.revoking.set(null);
       return;
     }
-    this.revokeErrorKey.set('invite.revoke.failed');
+    this.revokeFailure.set(
+      failureCopy(outcome.error, null, {
+        retry: 'invite.revoke.failed',
+        refused: 'zone.error.refused',
+      })
+    );
   }
 
   /**
@@ -488,7 +497,7 @@ export class InviteSheet {
       // A back press from the revoke confirm leaves the history, and the confirm
       // with it: it asks about a row that is no longer on screen.
       this.revoking.set(null);
-      this.revokeErrorKey.set(null);
+      this.revokeFailure.set(null);
     }
     this.pane.set(pane);
 
@@ -540,13 +549,15 @@ function isCode(error: unknown, code: GatewayError['code']): boolean {
   return error instanceof GatewayError && error.code === code;
 }
 
-/** The sentence under the options for a refused choice. */
-function optionErrorKey(error: unknown): string {
-  if (isCode(error, 'invite_link_limit_below_uses')) {
-    return 'invite.options.limitBelowUses';
-  }
-  if (isCode(error, 'invite_link_not_working')) {
-    return 'invite.options.notWorking';
-  }
-  return 'invite.options.changeFailed';
+/** The words under the options for a choice, or a new link, that did not land. */
+function optionFailure(
+  error: unknown,
+  retry = 'invite.options.changeFailed'
+): FailureCopy {
+  const own = isCode(error, 'invite_link_limit_below_uses')
+    ? { key: 'invite.options.limitBelowUses' }
+    : isCode(error, 'invite_link_not_working')
+      ? { key: 'invite.options.notWorking' }
+      : null;
+  return failureCopy(error, own, { retry, refused: 'zone.error.refused' });
 }

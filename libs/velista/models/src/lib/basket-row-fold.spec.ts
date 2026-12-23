@@ -30,6 +30,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...overrides,
   };
@@ -44,6 +45,7 @@ function row(
     rowKey,
     content: 'Leche',
     productId: 'p-milk',
+    categoryId: null,
     left: entries.reduce((sum, held) => sum + held.left, 0),
     bought: 0,
     asked: entries.reduce((sum, held) => sum + held.left, 0),
@@ -312,6 +314,32 @@ describe('withHeldChoices', () => {
     );
   });
 
+  it('keeps a held line apart from a row of the product in another unit (velista 0227)', () => {
+    const pieces = row('a', [entry('a', { unit: 'UNIT' })], { unit: 'UNIT' });
+    const grams = row(
+      'b',
+      [entry('b', { unit: 'GRAM', left: 500, itemIds: ['p-milk', 'p-oat'] })],
+      { unit: 'GRAM', productId: 'p-oat' }
+    );
+    const rows = withHeldChoices(
+      [pieces, grams],
+      new Map([['b', 'p-milk']]),
+      SERVED
+    );
+
+    expect(
+      rows.map(({ rowKey, productId, unit, left }) => [
+        rowKey,
+        productId,
+        unit,
+        left,
+      ])
+    ).toEqual([
+      ['a', 'p-milk', 'UNIT', 2],
+      ['b', 'p-milk', 'GRAM', 500],
+    ]);
+  });
+
   it('changes nothing with no choice held', () => {
     const rows = [milk];
     expect(withHeldChoices(rows, new Map(), SERVED)).toBe(rows);
@@ -335,5 +363,89 @@ describe('basketProgressOf', () => {
       progress: { done: 1, unavailable: 1, total: 4 },
       pending: 2,
     });
+  });
+});
+
+/** Velista `0226`, target 2: the name and the category. */
+describe('foldBasketEntries: a line with no product and its category', () => {
+  const typed = (lineId: string, categoryId: string | null) =>
+    entry(lineId, { content: 'Soup', itemIds: [], categoryId });
+  const soup = (rowKey: string, categoryId: string | null) =>
+    row(rowKey, [typed(rowKey, categoryId)], {
+      content: 'Soup',
+      productId: null,
+      categoryId,
+    });
+  const outline = (rows: readonly BasketRow[]) =>
+    rows.map((held) => [
+      held.categoryId,
+      held.entries.map((one) => one.lineId).join(' '),
+    ]);
+
+  it('joins the row of its name and its category', () => {
+    const rows = [soup('a', 'dish'), soup('b', 'ingredient')];
+    expect(
+      outline(foldBasketEntries(rows, [typed('c', 'ingredient')], [], SERVED))
+    ).toEqual([
+      ['dish', 'a'],
+      ['ingredient', 'b c'],
+    ]);
+  });
+
+  it('makes a row of its own for a second category of the name', () => {
+    expect(
+      outline(
+        foldBasketEntries(
+          [soup('a', 'dish')],
+          [typed('c', 'ingredient')],
+          [],
+          SERVED
+        )
+      )
+    ).toEqual([
+      ['dish', 'a'],
+      ['ingredient', 'c'],
+    ]);
+  });
+
+  it('makes a row of its own for the same name and category in another unit', () => {
+    const typed = { content: 'Jamón', itemIds: [], categoryId: 'c-meat' };
+    const rows = foldBasketEntries(
+      [
+        row('a', [entry('a', { ...typed, unit: 'UNIT' })], {
+          content: 'Jamón',
+          productId: null,
+          categoryId: 'c-meat',
+          unit: 'UNIT',
+        }),
+      ],
+      [entry('b', { ...typed, unit: 'GRAM', left: 500 })],
+      ['b'],
+      SERVED
+    );
+
+    expect(rows.map(({ unit, left }) => [unit, left])).toEqual([
+      ['UNIT', 2],
+      ['GRAM', 500],
+    ]);
+  });
+
+  it('makes a row of its own for a line with none, and joins one that has none', () => {
+    const alone = foldBasketEntries(
+      [soup('a', 'dish')],
+      [typed('c', null)],
+      [],
+      SERVED
+    );
+    expect(outline(alone)).toEqual([
+      ['dish', 'a'],
+      [null, 'c'],
+    ]);
+    expect(
+      outline(foldBasketEntries(alone, [typed('d', null)], [], SERVED))
+    ).toEqual([
+      ['dish', 'a'],
+      [null, 'c d'],
+    ]);
   });
 });

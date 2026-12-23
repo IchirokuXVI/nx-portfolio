@@ -14,6 +14,7 @@ import {
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
 import {
+  profileErrorKey,
   SHOP_SERVICE,
   SHOPPING_PROFILE_SERVICE,
   ShoppingProfileStore,
@@ -22,11 +23,13 @@ import {
 } from '@portfolio/velista/data-access';
 import {
   inLocale,
+  type FailureCopy,
   type LocalizedName,
   type ShoppingProfile,
 } from '@portfolio/velista/models';
 import { PageNavigation } from '@portfolio/velista/platform';
 import {
+  FailureMessage,
   RowSkeleton,
   SetupChainList,
   SetupStepHeader,
@@ -77,6 +80,7 @@ type Load = 'loading' | 'loaded' | 'failed';
 @Component({
   selector: 'lib-setup-shops-step',
   imports: [
+    FailureMessage,
     RokuTranslatorPipe,
     RowSkeleton,
     SetupChainList,
@@ -106,7 +110,7 @@ export class ShopsStep {
   protected readonly near = signal<string | null>(null);
 
   protected readonly saving = signal(false);
-  protected readonly saveFailed = signal(false);
+  protected readonly saveFailure = signal<FailureCopy | null>(null);
 
   /** Whether the list has been asked for, so the effect below asks once. */
   private _started = false;
@@ -153,7 +157,7 @@ export class ShopsStep {
   }
 
   protected toggle(supermarketId: string): void {
-    this.saveFailed.set(false);
+    this.saveFailure.set(null);
     this._on.update((on) => {
       const next = new Set(on);
       if (next.has(supermarketId)) {
@@ -166,7 +170,7 @@ export class ShopsStep {
   }
 
   protected turnAllOff(): void {
-    this.saveFailed.set(false);
+    this.saveFailure.set(null);
     this._on.set(new Set());
   }
 
@@ -199,7 +203,7 @@ export class ShopsStep {
       .map((choice) => choice.supermarketId);
 
     this.saving.set(true);
-    this.saveFailed.set(false);
+    this.saveFailure.set(null);
     try {
       if (
         (turnedOff.length > 0 &&
@@ -215,7 +219,9 @@ export class ShopsStep {
             false
           )) === 'failed')
       ) {
-        this.saveFailed.set(true);
+        this.saveFailure.set(
+          profileErrorKey(this._profiles.saveError(profile.id, 'chains'))
+        );
         return;
       }
     } finally {

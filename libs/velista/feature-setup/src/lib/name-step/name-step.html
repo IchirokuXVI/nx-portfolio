@@ -70,7 +70,7 @@
 
   @if (failure(); as failed) {
     <p class="error" id="setup-name-error" role="alert">
-      {{ failed.key | rokuT: { wait: failed.wait } }}
+      <lib-failure-message [copy]="failed" />
     </p>
   }
 

@@ -20,6 +20,7 @@ import {
   DroppedWrites,
   DUE_LINE_SERVICE,
   DueLineStore,
+  fakeCategoryStore,
   fakeItemNames,
   fakeLineStore,
   fakeListStore,
@@ -35,6 +36,7 @@ import {
   ListRowsStore,
   ListViewStore,
   MEMORY_OPERATOR_SETTINGS,
+  NetworkError,
   overlayKey,
   ProductPickStore,
   provideFakeCategoryStore,
@@ -54,6 +56,7 @@ import {
   type AssistantServiceI,
   type DroppedWriteDraft,
   type DueLineServiceI,
+  type FakeCategoryStore,
   type FakeItemNames,
   type FakeLineStore,
   type FakeListStore,
@@ -69,6 +72,7 @@ import type {
   AddLineOptions,
   CatalogItem,
   CatalogSuggestion,
+  CategoryNode,
   DueLine,
   Line,
   LineRowVm,
@@ -84,6 +88,7 @@ import type {
   ZoneRole,
 } from '@portfolio/velista/models';
 import {
+  ADD_CHOICE_STEP_FRESH,
   DEFAULT_LIST_VIEW_STATE,
   EXTRA_ASK_FLASH_MS,
   QUANTITY_CLEAR_LOCK_MAX_MS,
@@ -117,6 +122,7 @@ import { join } from 'node:path';
 import { BehaviorSubject } from 'rxjs';
 import { compile } from 'sass';
 import { LineSheetEvents } from '../line-detail-sheet/line-sheet-events';
+import { TripBuySheetEvents } from '../trip-buy-sheet/trip-buy-sheet-events';
 import { ListPage } from './list-page';
 
 const ZONE_ID = '8f14e45f-ceea-4e2c-9e0b-9c1a6a3f2b71';
@@ -188,6 +194,11 @@ function line(id: string, overrides: Partial<Line> = {}): Line {
     itemIds: [],
     itemId: null,
     position: 1,
+    // One minute older per position, so a spec that orders by position reads
+    // the same in the list order (velista `0223`).
+    joinedAt: new Date(
+      Date.UTC(2026, 0, 1) - (overrides.position ?? 1) * 60_000
+    ),
     approvalStatus: 'APPROVED',
     status: 'PENDING',
     createdByUserId: ME,
@@ -198,6 +209,8 @@ function line(id: string, overrides: Partial<Line> = {}): Line {
 }
 
 interface Options {
+  /** The catalog's tree, when a spec needs a category to have a name. */
+  readonly categories?: FakeCategoryStore;
   readonly role?: ZoneRole;
   /**
    * What the server says this caller may do on the list (plan 0030, section 3).
@@ -269,6 +282,18 @@ interface Options {
   readonly access?: readonly ListAccessEntry[];
   /** What the deployment states about itself (velista `0172`). Ready by default. */
   readonly operator?: FakeOperatorSettingsStore;
+}
+
+/** A root of the catalog's tree. */
+function categoryRoot(id: string, name: string): CategoryNode {
+  return {
+    id,
+    parentId: null,
+    slug: id,
+    name: { en: name, es: name },
+    position: 0,
+    itemCount: 0,
+  };
 }
 
 async function render(options: Options = {}): Promise<{
@@ -440,7 +465,7 @@ async function render(options: Options = {}): Promise<{
       ProductPickStore,
       // The tree has not landed, so the category view is in first appearance order
       // and named from the products (velista `0118`).
-      provideFakeCategoryStore(),
+      provideFakeCategoryStore(options.categories),
       provideFakeMemberNames(
         fakeMemberNames(
           { 'user-toni': 'Toni', ...options.names },
@@ -2226,6 +2251,80 @@ describe('ListPage', () => {
           expect(document.activeElement).toBe(document.body);
         });
 
+        describe('the amount the sheet wrote as it closed (velista 0219)', () => {
+          it('13. a failed write on a line at 0 shows the sentence with its name', async () => {
+            const { fixture } = await render({
+              lines: [line('ln-1', { content: 'Bananas', quantity: 0 })],
+            });
+            const translate = jest.spyOn(
+              TestBed.inject(RokuTranslatorService),
+              't'
+            );
+            const events = TestBed.inject(LineSheetEvents);
+            fixture.componentInstance.openLine('ln-1');
+
+            events.closing('ln-1');
+            closeSheet(fixture, 'ln-1');
+            events.closeWritten('ln-1', {
+              state: 'failed',
+              line: line('ln-1', { content: 'Bananas', quantity: 0 }),
+              error: new NetworkError('c1', 'lines.write'),
+            });
+            fixture.detectChanges();
+
+            expect(fixture.componentInstance.composerNotice()).toBe(
+              'list.detail.notSavedOnClose'
+            );
+            expect(
+              query(fixture, 'lib-line-composer .notice-text')?.textContent
+            ).toBe('list.detail.notSavedOnClose');
+            expect(translate).toHaveBeenCalledWith(
+              'list.detail.notSavedOnClose',
+              undefined,
+              expect.anything(),
+              { name: 'Bananas' }
+            );
+          });
+
+          it('14. a write on close that lowers to 0 says it once and places the focus', async () => {
+            const { fixture, lines } = await three();
+            const events = TestBed.inject(LineSheetEvents);
+            rowOf(fixture, 'ln-2')?.querySelector<HTMLElement>('.row')?.focus();
+            fixture.componentInstance.openLine('ln-2');
+
+            // The sheet goes first, its answer after: the order of a real close.
+            events.closing('ln-2');
+            lines.set(
+              lines
+                .linesIn(LIST_ID)
+                .map((held) =>
+                  held.id === 'ln-2'
+                    ? { ...held, quantity: 0, version: 2 }
+                    : held
+                )
+            );
+            closeSheet(fixture, 'ln-2');
+            expect(fixture.componentInstance.announcement()).toBe('');
+
+            events.closeWritten('ln-2', { state: 'lowered' });
+            fixture.detectChanges();
+            fixture.detectChanges();
+
+            expect(rowOf(fixture, 'ln-2')).toBeNull();
+            expect(fixture.componentInstance.announcement()).toBe(
+              'list.line.hiddenAtZero'
+            );
+            expect(
+              politeRegions(fixture).filter(
+                (text) => text === 'list.line.hiddenAtZero'
+              )
+            ).toHaveLength(1);
+            expect(document.activeElement).toBe(
+              rowOf(fixture, 'ln-3')?.querySelector('.row')
+            );
+          });
+        });
+
         it('says nothing for a sheet opened from the search, whose row stays drawn', async () => {
           const { fixture, lines } = await three();
           const page = fixture.componentInstance;
@@ -2334,9 +2433,10 @@ describe('ListPage', () => {
         page.onComposerQuery('');
         fixture.detectChanges();
 
+        // A raise from 0 joins the list again, so it is drawn first (velista 0223).
         expect(page.drawnLines().map((row) => row.id)).toEqual([
-          'ln-1',
           'ln-2',
+          'ln-1',
         ]);
         expect(page.announcement()).toBe('');
       });
@@ -2462,8 +2562,8 @@ describe('ListPage', () => {
   });
 
   /**
-   * A typed name already on the list (velista `0170`): a raise keeps its row and
-   * marks it, and two or more lines with a product ask which, against the plus.
+   * A typed name already on the list (velista `0170`, `0230`): a raise keeps its row
+   * and marks it, and a name the server asks about asks which line, against the plus.
    */
   describe('a typed name already on the list (velista 0170)', () => {
     const MILKS = [
@@ -2514,11 +2614,18 @@ describe('ListPage', () => {
             itemIds: held.itemIds,
             productGroupId: null,
             approvalStatus: 'APPROVED',
-            outcome: held.quantity > 0 ? 'ALREADY_ON_LIST' : 'RAISED',
-            resultingQuantity: held.quantity > 0 ? held.quantity : 1,
+            outcome: 'RAISED',
+            resultingQuantity: held.quantity + 1,
           })),
         },
       });
+
+    /** Two categories of the catalog, read: a new line goes in one of them. */
+    const SHELVES = () =>
+      fakeCategoryStore([
+        categoryRoot('c-dish', 'Prepared meals'),
+        categoryRoot('c-rice', 'Rice and pasta'),
+      ]);
 
     function field(fixture: ComponentFixture<ListPage>): HTMLInputElement {
       return query(
@@ -2553,6 +2660,127 @@ describe('ListPage', () => {
       // The question lives in the top layer, next to its anchor.
       TestBed.resetTestingModule();
       jest.useRealTimers();
+    });
+
+    it.each([
+      [undefined, true],
+      [true, true],
+      [false, false],
+    ])(
+      'offers a new line unless the server said no: %s (backend 0298)',
+      async (newLineOffered, offered) => {
+        const { fixture, lines } = await render({
+          lines: MILKS,
+          items: [ITEM_A],
+          categories: SHELVES(),
+        });
+        const asked = refusal();
+        lines.answerAddWith({
+          state: 'failed',
+          error: new GatewayError({
+            code: 'line_add_needs_choice',
+            status: 409,
+            correlationId: 'ref',
+            details: { ...(asked.details as object), newLineOffered },
+          }),
+        });
+
+        await typeAndAdd(fixture, 'Leche entera');
+
+        expect(choiceRows()).toHaveLength(offered ? 3 : 2);
+      }
+    );
+
+    it('tells lines of one name apart by their category, with no new line on offer (velista 0226)', async () => {
+      const soups = [
+        line('ln-dish', { content: 'Soup', categoryId: 'c-dish' }),
+        line('ln-rice', { content: 'Soup', categoryId: 'c-rice' }),
+        line('ln-gone', { content: 'Soup', categoryId: 'c-gone' }),
+        line('ln-none', { content: 'Soup', categoryId: null }),
+      ];
+      const { fixture, lines } = await render({
+        lines: soups,
+        categories: fakeCategoryStore([
+          categoryRoot('c-dish', 'Prepared meals'),
+          categoryRoot('c-rice', 'Rice and pasta'),
+        ]),
+      });
+      lines.answerAddWith({
+        state: 'failed',
+        error: new GatewayError({
+          code: 'line_add_needs_choice',
+          status: 409,
+          correlationId: 'ref',
+          details: {
+            newLineOffered: false,
+            lines: soups.map((held) => ({
+              lineId: held.id,
+              content: held.content,
+              named: true,
+              quantity: 1,
+              itemIds: [],
+              productGroupId: null,
+              categoryId: held.categoryId,
+              approvalStatus: 'APPROVED',
+              outcome: 'ALREADY_ON_LIST',
+              resultingQuantity: 1,
+            })),
+          },
+        }),
+      });
+
+      await typeAndAdd(fixture, 'Soup');
+
+      expect(
+        choiceRows().map(
+          (each) => each.querySelector('.product')?.textContent?.trim() ?? null
+        )
+      ).toEqual([
+        // The line with no category is first (velista 0230, target 4).
+        'list.page.categoryNone',
+        'Prepared meals',
+        'Rice and pasta',
+        // It left the tree, which is not the same as a line with none.
+        'list.page.categoryUnknown',
+      ]);
+    });
+
+    it('says nothing of a category while the tree is not read (velista 0226)', async () => {
+      const { fixture, lines } = await render({
+        lines: [
+          line('ln-dish', { content: 'Soup', categoryId: 'c-dish' }),
+          line('ln-none', { content: 'Soup', categoryId: null }),
+        ],
+        categories: fakeCategoryStore(),
+      });
+      const asked = refusal();
+      lines.answerAddWith({
+        state: 'failed',
+        error: new GatewayError({
+          code: 'line_add_needs_choice',
+          status: 409,
+          correlationId: 'ref',
+          details: {
+            newLineOffered: false,
+            lines: ['c-dish', null].map((categoryId, at) => ({
+              ...(asked.details as { lines: object[] }).lines[0],
+              lineId: `ln-${at}`,
+              content: 'Soup',
+              named: true,
+              itemIds: [],
+              categoryId,
+            })),
+          },
+        }),
+      });
+
+      await typeAndAdd(fixture, 'Soup');
+
+      expect(
+        choiceRows().map(
+          (each) => each.querySelector('.product')?.textContent?.trim() ?? null
+        )
+      ).toEqual(['list.page.categoryNone', '']);
     });
 
     it('says a raised weight line in its unit: 1.25 kg, not 1250 (velista 0182)', async () => {
@@ -3063,6 +3291,7 @@ describe('ListPage', () => {
       ).toEqual([
         expect.stringMatching(/0 g\s*→\s*25 g/),
         expect.stringMatching(/0\s*→\s*1/),
+        // A new line waits for the categories, and has no amount.
         undefined,
       ]);
     });
@@ -3134,6 +3363,7 @@ describe('ListPage', () => {
       const { fixture, lines, itemNames } = await render({
         lines: MILKS,
         items: [ITEM_A],
+        categories: SHELVES(),
       });
       lines.answerAddWith({ state: 'failed', error: refusal() });
 
@@ -3152,18 +3382,12 @@ describe('ListPage', () => {
       expect(first.querySelector('.product')).not.toBeNull();
       // A product this page does not hold has no product line yet.
       expect(choiceRows()[1].querySelector('.product')).toBeNull();
-      // Above zero: already on the list, its amount alone, and words that say so
-      // (the ruling of 2026-11-16).
-      expect(first.querySelector('.count')?.textContent?.trim()).toBe('2');
-      expect(first.querySelector('.state')?.textContent?.trim()).toBe(
-        'list.addChoice.onList'
-      );
-      expect(first.getAttribute('aria-label')).toBe('list.addChoice.rowOnList');
-      // A bought line counts, from 0 (D2), and is raised.
+      // Each row says what a choice makes of it, a wanted line too (velista 0230).
+      expect(first.querySelector('.count')?.textContent).toMatch(/2\s*→\s*3/);
+      expect(first.getAttribute('aria-label')).toBe('list.addChoice.row');
       expect(choiceRows()[1].querySelector('.count')?.textContent).toMatch(
         /0\s*→\s*1/
       );
-      expect(choiceRows()[1].querySelector('.state')).toBeNull();
       expect(choiceRows()[2].classList.contains('new')).toBe(true);
       // Focus moves to the first row, and the words wait in the field.
       expect(document.activeElement).toBe(first);
@@ -3254,7 +3478,7 @@ describe('ListPage', () => {
       }
     });
 
-    it('sends the chosen line as intoLineId, and a new line as newLine', async () => {
+    it('sends the chosen line as intoLineId', async () => {
       const { fixture, lines } = await render({
         lines: MILKS,
         items: [ITEM_A],
@@ -3273,17 +3497,367 @@ describe('ListPage', () => {
         options: { intoLineId: 'ln-other', reportExtra: true },
       });
       expect(choiceRows()).toHaveLength(0);
+    });
 
+    it('shuts the question and says that the list can only be read, when access went while it was open (velista 0230)', async () => {
+      const { fixture, lines } = await render({
+        lines: MILKS,
+        items: [ITEM_A],
+      });
       lines.answerAddWith({ state: 'failed', error: refusal() });
       await typeAndAdd(fixture, 'Leche entera');
-      choiceRows()[2]?.click();
-      await fixture.whenStable();
-
-      expect(lines.calls.at(-1)).toEqual({
-        kind: 'add',
-        content: 'Leche entera',
-        options: { newLine: true },
+      lines.answerAddWith({
+        state: 'failed',
+        error: new GatewayError({
+          code: 'forbidden',
+          status: 403,
+          correlationId: 'ref',
+        }),
       });
+
+      choiceRows()[0]?.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(document.querySelector('.pop')).toBeNull();
+      expect(fixture.componentInstance.tookLines().size).toBe(0);
+      expect(query(fixture, 'lib-line-composer')?.textContent).toContain(
+        'list.error.readOnly'
+      );
+      expect(field(fixture).value).toBe('Leche entera');
+      // The row that was pressed went with the focus.
+      expect(document.activeElement).toBe(plus(fixture));
+    });
+
+    describe('a new line goes in a category (velista 0230)', () => {
+      const radios = () => [
+        ...document.querySelectorAll<HTMLInputElement>(
+          '.pop [role="radiogroup"] input'
+        ),
+      ];
+      const note = () =>
+        document.querySelector('.pop [role="status"]')?.textContent?.trim();
+      const failed = (
+        code: GatewayError['code'],
+        status: number,
+        details?: object
+      ) =>
+        ({
+          state: 'failed',
+          error: new GatewayError({
+            code,
+            status,
+            correlationId: 'ref',
+            details: details as never,
+          }),
+        }) as const;
+
+      async function onStep(categories = SHELVES()) {
+        const rendered = await render({
+          lines: MILKS,
+          items: [ITEM_A],
+          categories,
+        });
+        rendered.lines.answerAddWith({ state: 'failed', error: refusal() });
+        await typeAndAdd(rendered.fixture, 'Leche entera');
+        choiceRows()[2]?.click();
+        rendered.fixture.detectChanges();
+        return { ...rendered, categories };
+      }
+      async function press(fixture: ComponentFixture<ListPage>, at: number) {
+        radios()[at]?.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+      }
+
+      it('reads the tree when the question opens, and opens the step with nothing sent', async () => {
+        const { lines, categories } = await onStep();
+
+        // Once by the view of the list, which every page opens with, and once here.
+        expect(categories.ensured()).toBe(2);
+        // "No category" and the two of the tree.
+        expect(radios()).toHaveLength(3);
+        expect(lines.calls.filter((call) => call.kind === 'add')).toHaveLength(
+          1
+        );
+      });
+
+      it.each([
+        [0, null],
+        [2, 'c-rice'],
+      ])(
+        'sends option %s as newLine in category %s, then closes and clears the field',
+        async (at, categoryId) => {
+          const { fixture, lines } = await onStep();
+
+          await press(fixture, at);
+
+          expect(lines.calls.at(-1)).toEqual({
+            kind: 'add',
+            content: 'Leche entera',
+            options: { newLine: true, categoryId },
+          });
+          expect(document.querySelector('.pop')).toBeNull();
+          expect(field(fixture).value).toBe('');
+        }
+      );
+
+      it('stays open while it is sent, and sends once', async () => {
+        const { fixture, lines } = await onStep();
+        lines.holdAdds();
+
+        radios()[1]?.click();
+        fixture.detectChanges();
+        radios()[2]?.click();
+        fixture.detectChanges();
+
+        expect(radios()).toHaveLength(3);
+        expect(lines.calls.filter((call) => call.kind === 'add')).toHaveLength(
+          2
+        );
+        lines.releaseAdds();
+        await new Promise((resolve) => setTimeout(resolve));
+        fixture.detectChanges();
+        expect(document.querySelector('.pop')).toBeNull();
+      });
+
+      it('stays on the step and marks a category taken meanwhile', async () => {
+        const { fixture, lines } = await onStep();
+        lines.answerAddWith(
+          failed('line_category_taken', 409, {
+            lineId: 'ln-new',
+            categoryId: 'c-dish',
+          })
+        );
+
+        await press(fixture, 1);
+
+        expect(note()).toBe('list.addChoice.step.categoryTaken');
+        expect(radios()[1].getAttribute('aria-disabled')).toBe('true');
+        expect(radios()[2].getAttribute('aria-disabled')).toBeNull();
+        expect(field(fixture).value).toBe('Leche entera');
+
+        // Another one still answers.
+        await press(fixture, 2);
+        expect(document.querySelector('.pop')).toBeNull();
+      });
+
+      it.each([
+        ['catalog_unavailable', 503],
+        ['validation_failed', 400],
+      ] as const)(
+        'stays on the step when the category cannot be checked: %s',
+        async (code, status) => {
+          const { fixture, lines } = await onStep();
+          lines.answerAddWith(failed(code, status));
+
+          await press(fixture, 1);
+
+          expect(note()).toBe('list.addChoice.step.noCatalog');
+          // Only "No category" still answers, and it does.
+          expect(
+            radios().map((each) => each.getAttribute('aria-disabled'))
+          ).toEqual([null, 'true', 'true']);
+          await press(fixture, 0);
+          expect(lines.calls.at(-1)).toMatchObject({
+            options: { newLine: true, categoryId: null },
+          });
+          expect(document.querySelector('.pop')).toBeNull();
+        }
+      );
+
+      it.each([
+        ['a 500', failed('internal', 500), 'list.addChoice.step.failed'],
+        // A refusal says why, in the page's own words for it (plan 0228).
+        ['a 403', failed('forbidden', 403), 'list.error.readOnly'],
+        ['a 409', failed('conflict', 409), 'list.error.refused'],
+        [
+          'no answer',
+          { state: 'failed', error: new NetworkError('ref', 'add') } as const,
+          'list.addChoice.step.failed',
+        ],
+      ])('stays on the step and says so for %s', async (_, answer, words) => {
+        const { fixture, lines } = await onStep();
+        lines.answerAddWith(answer);
+
+        await press(fixture, 1);
+
+        expect(note()).toBe(words);
+        expect(radios()[1].getAttribute('aria-disabled')).toBeNull();
+        expect(field(fixture).value).toBe('Leche entera');
+
+        await press(fixture, 1);
+        expect(document.querySelector('.pop')).toBeNull();
+      });
+
+      it('says the sentence of the server for a refusal with no words here (plan 0228)', async () => {
+        const { fixture, lines } = await onStep();
+        lines.answerAddWith({
+          state: 'failed',
+          error: new GatewayError({
+            code: 'conflict',
+            status: 409,
+            correlationId: 'ref',
+            serverMessage: 'Otra persona lo ha cambiado.',
+          }),
+        });
+
+        await press(fixture, 1);
+
+        expect(note()).toBe('Otra persona lo ha cambiado.');
+      });
+
+      it('says a second refusal again, and none after the step was left', async () => {
+        const { fixture, lines } = await onStep();
+        lines.answerAddWith(failed('internal', 500));
+        await press(fixture, 1);
+        lines.answerAddWith(failed('internal', 500));
+        lines.holdAdds();
+        radios()[1]?.click();
+        fixture.detectChanges();
+        // Empty while it is out, so the same words are said again.
+        expect(note()).toBe('');
+
+        lines.releaseAdds();
+        await new Promise((resolve) => setTimeout(resolve));
+        fixture.detectChanges();
+        expect(note()).toBe('list.addChoice.step.failed');
+
+        document.querySelector<HTMLButtonElement>('.pop .back')?.click();
+        fixture.detectChanges();
+        choiceRows()[2]?.click();
+        fixture.detectChanges();
+        expect(radios()).toHaveLength(3);
+        expect(note()).toBe('');
+      });
+
+      it('holds the question open against Escape while a new line is sent', async () => {
+        const { fixture, lines } = await onStep();
+        lines.answerAddWith(failed('line_category_taken', 409));
+        lines.holdAdds();
+        radios()[1]?.click();
+        fixture.detectChanges();
+
+        for (const from of [radios()[1], document.body]) {
+          from.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: 'Escape',
+              keyCode: 27,
+              bubbles: true,
+            })
+          );
+        }
+        fixture.detectChanges();
+        lines.releaseAdds();
+        await new Promise((resolve) => setTimeout(resolve));
+        fixture.detectChanges();
+
+        expect(note()).toBe('list.addChoice.step.categoryTaken');
+      });
+
+      it('says a refusal under the field when the question was waved away before it', async () => {
+        const { fixture, lines } = await onStep();
+        lines.answerAddWith(failed('line_category_taken', 409));
+        lines.holdAdds();
+        radios()[1]?.click();
+        fixture.detectChanges();
+
+        fixture.componentInstance.closeChoice('outside');
+        fixture.detectChanges();
+        lines.releaseAdds();
+        await new Promise((resolve) => setTimeout(resolve));
+        fixture.detectChanges();
+
+        expect(document.querySelector('.pop')).toBeNull();
+        expect(query(fixture, 'lib-line-composer')?.textContent).toContain(
+          'list.addChoice.step.categoryTaken'
+        );
+      });
+
+      it('offers "No category" alone when the tree cannot be read, and sends it (D7)', async () => {
+        const { fixture, lines, categories } =
+          await onStep(fakeCategoryStore());
+        // On its way: the row is there and answers nothing.
+        expect(radios()).toHaveLength(0);
+        expect(choiceRows()[2].getAttribute('aria-disabled')).toBe('true');
+
+        categories.fail();
+        fixture.detectChanges();
+        choiceRows()[2]?.click();
+        fixture.detectChanges();
+
+        expect(radios()).toHaveLength(1);
+        expect(note()).toBe('list.addChoice.step.noCatalog');
+        await press(fixture, 0);
+        expect(lines.calls.at(-1)).toEqual({
+          kind: 'add',
+          content: 'Leche entera',
+          options: { newLine: true, categoryId: null },
+        });
+        expect(document.querySelector('.pop')).toBeNull();
+      });
+    });
+
+    it('reads the tree for the rows only when two lines of one name hold no product (velista 0230, target 18)', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({ lines: MILKS, categories });
+      // The view of the list asks once, for its grouping. The rows ask for nothing.
+      expect(categories.ensured()).toBe(1);
+      expect(query(fixture, 'lib-line-row .category')).toBeNull();
+      TestBed.resetTestingModule();
+
+      const other = fakeCategoryStore();
+      const pair = await render({
+        lines: [
+          line('ln-none', { content: 'Soup', categoryId: null, position: 1 }),
+          line('ln-dish', {
+            content: 'soup',
+            categoryId: 'c-dish',
+            position: 2,
+          }),
+        ],
+        categories: other,
+      });
+      expect(other.ensured()).toBe(2);
+      expect(query(pair.fixture, 'lib-line-row .category')).toBeNull();
+
+      other.land([categoryRoot('c-dish', 'Prepared meals')]);
+      pair.fixture.detectChanges();
+      expect(
+        [
+          ...(pair.fixture.nativeElement as HTMLElement).querySelectorAll(
+            'lib-line-row .category'
+          ),
+        ].map((each) => each.textContent)
+      ).toEqual(['list.page.categoryNone', 'Prepared meals']);
+    });
+
+    it('asks for the tree once more after a failed read, not once for every line that changes', async () => {
+      const categories = fakeCategoryStore();
+      const soup = (id: string, position: number) =>
+        line(id, {
+          content: 'Soup',
+          categoryId: position === 1 ? null : 'c-dish',
+          position,
+        });
+      const { fixture, lines } = await render({
+        lines: [soup('ln-1', 1), soup('ln-2', 2)],
+        categories,
+      });
+      const before = categories.ensured();
+
+      categories.fail();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(categories.ensured()).toBe(before + 1);
+
+      categories.fail();
+      for (let each = 0; each < 3; each += 1) {
+        await lines.addQuantity('ln-1', 1);
+        fixture.detectChanges();
+        await fixture.whenStable();
+      }
+      expect(categories.ensured()).toBe(before + 1);
     });
 
     it('closes on Escape, hands focus back to the plus and keeps the words', async () => {
@@ -3317,7 +3891,7 @@ describe('ListPage', () => {
       expect(fixture.componentInstance.choiceName()).toBe('Leche entera');
     });
 
-    it('closes the question and says the add failed when the chosen line went (the ruling of 2026-11-16)', async () => {
+    it('closes the question and says that the chosen line went (the ruling of 2026-11-16)', async () => {
       const { fixture, lines } = await render({
         lines: MILKS,
         items: [ITEM_A],
@@ -3345,16 +3919,17 @@ describe('ListPage', () => {
         options: { intoLineId: 'ln-other', reportExtra: true },
       });
       expect(choiceRows()).toHaveLength(0);
-      // The add's own failure, never the list being gone, drawn under the field
-      // where a refused add says why, and said once by that region alone.
+      // A sentence of its own, never the list being gone and never "try again", drawn
+      // under the field where a refused add says why, and said once by that region.
       expect(fixture.componentInstance.composerNotice()).toBe(
-        'list.error.failed'
+        'list.addChoice.lineGone'
       );
+      expect(document.activeElement).toBe(plus(fixture));
       expect(
         query(fixture, 'lib-line-composer .notice-text')?.textContent
-      ).toContain('list.error.failed');
+      ).toContain('list.addChoice.lineGone');
       expect(fixture.componentInstance.announcement()).not.toBe(
-        'list.error.failed'
+        'list.addChoice.lineGone'
       );
       expect(field(fixture).value).toBe('Leche entera');
     });
@@ -3443,6 +4018,50 @@ describe('ListPage', () => {
       fixture.componentInstance.chooseNewLine();
       await fixture.whenStable();
       expect(lines.calls).toHaveLength(before);
+    });
+
+    it('says why a chosen line in another unit was refused, marks it, and gives the focus back (backend 0299)', async () => {
+      const { fixture, lines } = await render({
+        lines: MILKS,
+        items: [ITEM_A],
+      });
+      const before = lines.linesIn();
+      lines.answerAddWith({ state: 'failed', error: refusal() });
+      const card = document.createElement('button');
+      document.body.append(card);
+      await fixture.componentInstance.add({
+        content: 'Leche entera',
+        quantity: 1,
+        unit: 'UNIT',
+        itemIds: ['item-a'],
+        named: false,
+        anchor: card,
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      lines.answerAddWith({ state: 'failed', error: unitRefusal() });
+      const row = choiceRows()[0];
+      row?.focus();
+      row?.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(lines.calls.at(-1)).toMatchObject({
+        options: { intoLineId: 'ln-whole' },
+      });
+      expect(choiceRows()).toHaveLength(0);
+      const notice = query(fixture, 'lib-line-composer .notice');
+      expect(notice?.textContent).toContain(
+        'list.error.addUnitDiffers.MILLILITER'
+      );
+      expect(
+        notice?.querySelectorAll('button:not(.notice-dismiss)')
+      ).toHaveLength(0);
+      expect([...fixture.componentInstance.tookLines()]).toEqual(['ln-whole']);
+      expect(lines.linesIn()).toEqual(before);
+      expect(document.activeElement).toBe(card);
+      card.remove();
     });
 
     it('closes the question when the page moves to another list', async () => {
@@ -4774,6 +5393,63 @@ describe('ListPage: searching and viewing one category', () => {
 });
 
 /** Velista `0088`: the zone list grouped by trip. */
+describe('ListPage: a search keeps its rows still (velista 0223, test 10)', () => {
+  const LINES = [
+    line('apples', { content: 'Apples', position: 1 }),
+    line('avocado', { content: 'Avocado', position: 2 }),
+    line('almonds', { content: 'Almonds', position: 3 }),
+    line('milk', { content: 'Milk', position: 4 }),
+  ];
+  const ids = (fixture: ComponentFixture<ListPage>) =>
+    rows(fixture).map((row) => row.id);
+
+  /** Almonds joins the list again, as a step from 0 or an event would make it. */
+  function almondsJoins(lines: FakeLineStore): void {
+    lines.set(
+      lines
+        .linesIn(LIST_ID)
+        .map((held) =>
+          held.id === 'almonds'
+            ? { ...held, joinedAt: new Date(Date.UTC(2026, 0, 2)), version: 2 }
+            : held
+        )
+    );
+  }
+
+  it('takes the snapshot when the words change, keeps it while they stay, and drops it when the field empties', async () => {
+    const { fixture, lines, view } = await render({ lines: LINES });
+
+    expect(fixture.componentInstance.searchRanks()).toBeUndefined();
+
+    view.search('a');
+    fixture.detectChanges();
+    const taken = fixture.componentInstance.searchRanks();
+
+    expect(taken).toBeDefined();
+    expect(ids(fixture)).toEqual(['apples', 'avocado', 'almonds']);
+
+    almondsJoins(lines);
+    fixture.detectChanges();
+
+    // The result that joined keeps its place, and the snapshot is the same one.
+    expect(fixture.componentInstance.searchRanks()).toBe(taken);
+    expect(ids(fixture)).toEqual(['apples', 'avocado', 'almonds']);
+
+    view.search('');
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.searchRanks()).toBeUndefined();
+    expect(ids(fixture)).toEqual(['almonds', 'apples', 'avocado', 'milk']);
+
+    // New words take the order again.
+    view.search('a');
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.searchRanks()).not.toBe(taken);
+    expect(ids(fixture)).toEqual(['almonds', 'apples', 'avocado']);
+  });
+});
+
 describe('ListPage: the zone list grouped by trip', () => {
   function trip(id: string, overrides: Partial<Trip> = {}): Trip {
     return {
@@ -4899,16 +5575,45 @@ describe('ListPage: the zone list grouped by trip', () => {
     expect(groups(fixture)).toEqual([]);
   });
 
-  it('opens the line when a trip row is tapped', async () => {
+  // velista 0222, target 1: a trip row opens the sheet of that buy, not the line's.
+  it('opens the sheet of the buy when a trip row is tapped', async () => {
     const { fixture, router } = await grouped();
 
     fixture.debugElement
       .query(By.directive(TripGroup))
-      .triggerEventHandler('opened', 'rice');
+      .triggerEventHandler('opened', {
+        kind: 'BASKET',
+        tripId: 'b-past',
+        lineId: 'rice',
+      });
 
     expect(router.navigate).toHaveBeenCalledWith(
-      ['sheet', 'lines', 'rice', 'detail'],
+      ['sheet', 'trips', 'basket', 'b-past', 'lines', 'rice'],
       expect.anything()
+    );
+  });
+
+  // velista 0222, target 15: the sheet closes before its write answers, so the page
+  // says what came of it.
+  it('says how many are on the list after the sheet of a buy raised a line', async () => {
+    const { fixture } = await grouped();
+
+    TestBed.inject(TripBuySheetEvents).added('rice');
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.announcement()).toBe(
+      'list.tripBuy.announced'
+    );
+  });
+
+  it('says on the page that the raise from the sheet of a buy failed', async () => {
+    const { fixture } = await grouped();
+
+    TestBed.inject(TripBuySheetEvents).failed('rice');
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'list.error'
     );
   });
 
@@ -6801,7 +7506,7 @@ describe('ListPage: a raise asks whether the extra already bought counts (velist
       expect(stored(lines, 'ln-eggs')).toBe(3);
       expect(drawn(fixture, 'ln-eggs')).toBe('3');
       expect(fixture.componentInstance.announcement()).toBe('list.extra.stale');
-      expect(fixture.componentInstance.extraNotice()?.key).toBe(
+      expect(fixture.componentInstance.extraNotice()?.copy.key).toBe(
         'list.extra.stale'
       );
       const shown = popover(fixture);
@@ -6871,7 +7576,7 @@ describe('ListPage: a raise asks whether the extra already bought counts (velist
       expect(fixture.componentInstance.announcement()).toBe(
         'list.extra.countFailed'
       );
-      expect(fixture.componentInstance.extraNotice()?.key).toBe(
+      expect(fixture.componentInstance.extraNotice()?.copy.key).toBe(
         'list.extra.countFailed'
       );
     });
@@ -7388,6 +8093,7 @@ describe('ListPage: a raise asks whether the extra already bought counts (velist
         entry: { content: 'Leche', quantity: undefined } as never,
         anchor: field(fixture),
         choice: { lines: [] } as never,
+        step: ADD_CHOICE_STEP_FRESH,
       });
       fixture.componentInstance.chooseLine('ln-milk');
       await settle(fixture);
@@ -7505,6 +8211,7 @@ describe('ListPage: a raise asks whether the extra already bought counts (velist
         entry: { content: 'Leche', quantity: undefined } as never,
         anchor: field(fixture),
         choice: { lines: [] } as never,
+        step: ADD_CHOICE_STEP_FRESH,
       });
       void fixture.componentInstance.chooseLine('ln-milk');
       await turns();

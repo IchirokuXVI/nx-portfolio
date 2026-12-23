@@ -16,6 +16,7 @@ import type {
   Membership,
   MembershipStatus,
   MyZone,
+  PieceEstimate,
   PresenceEditor,
   PresenceUser,
   ProductGroup,
@@ -41,9 +42,11 @@ import {
   addMayMeetLine,
   addMayMeetProduct,
   buildCategoryTree,
+  compareLineOrder,
   EMPTY_CATEGORY_TREE,
   isOpenBasket,
   itemShopPrices,
+  joinedNow,
   type AddOutcome,
   type CategoryNode,
   type LineProductPriceRead,
@@ -75,6 +78,7 @@ import {
 } from '../catalog/group-members';
 import { GroupNames } from '../catalog/group-names';
 import { ItemNames } from '../catalog/item-names';
+import { NetworkError } from '../errors';
 import { LineStore, type LineLoadState } from '../lines/line-store';
 import { ListStore, type ListLoadState } from '../lists/list-store';
 import { MemberNames } from '../memberships/member-names';
@@ -82,6 +86,7 @@ import {
   MEMBERSHIP_SERVICE,
   type MembershipServiceI,
 } from '../memberships/membership-service';
+import type { WriteOutcome } from '../mutations';
 import { PresenceStore } from '../presence/presence-store';
 import {
   ShoppingProfileStore,
@@ -865,6 +870,14 @@ export type LineWriteCall =
       readonly confirmMerge?: boolean;
       /** Whether the edit asked for the report of the extra (velista `0208`). */
       readonly reportExtra?: boolean;
+      /** Whether the rename keeps a taken name (velista `0221`, backend `0293`). */
+      readonly allowSameName?: boolean;
+    }
+  /** Two lines merged by id (velista `0221`, backend `0293`). */
+  | {
+      readonly kind: 'merge';
+      readonly lineId: string;
+      readonly otherLineId: string;
     }
   | { readonly kind: 'delete'; readonly lineId: string }
   /**
@@ -900,6 +913,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       string,
       {
         readonly outcome: 'pending' | 'failed' | 'overwritten';
+        readonly error: unknown;
         readonly byUserId: string | null;
       }
     >
@@ -941,6 +955,14 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
 
   const calls: LineWriteCall[] = [];
   let outcome = options.writeOutcome ?? 'succeeded';
+  /**
+   * What a failed write failed with (plan 0228). A write that never reached the server
+   * unless a spec stages a refusal, so the ordinary failure is one a person can retry.
+   */
+  let writeError: unknown = new NetworkError('c-fake', 'lines.write');
+  /** The shape every plain write of the real store answers with. */
+  const written = (state: typeof outcome) =>
+    state === 'failed' ? { state, error: writeError } : { state };
   /** What an add answers with. APPROVED here makes rule L3's second call unnecessary. */
   let addedApproval: LineApprovalStatus = 'PENDING';
   /**
@@ -1003,7 +1025,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
   const countAnswers: (
     | { readonly state: 'counted' }
     | { readonly state: 'stale'; readonly quantity: number }
-    | { readonly state: 'failed' }
+    | { readonly state: 'failed'; readonly error?: unknown }
   )[] = [];
   /** Holds every count until released. */
   let countHeld: Promise<void> | null = null;
@@ -1011,6 +1033,20 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
   /** Holds every raise that reports the extra until released. */
   let raiseHeld: Promise<void> | null = null;
   let releaseRaise: (() => void) | null = null;
+  /** Holds every plain delta until released (velista `0221`). */
+  let quantityHeld: Promise<void> | null = null;
+  let releaseQuantity: (() => void) | null = null;
+  /** The refusals the next merges by id answer, in order (velista `0221`). */
+  const mergeAnswers: { readonly error: unknown }[] = [];
+  /** Quantity writes still to fail, one each, whatever `outcome` says (velista `0221`). */
+  let quantityFailures = 0;
+  /**
+   * Writes the store has out that no caller of this double made, by line, each with
+   * its release: a row of the list writing its run as it opens a sheet (velista
+   * `0221`). The double's own writes answer by themselves and are not counted.
+   */
+  const outside = new Map<string, number>();
+  const outsideWaiters = new Map<string, (() => void)[]>();
 
   return {
     loadCount: loads.asReadonly(),
@@ -1021,6 +1057,48 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
     errorOf: () => error(),
     isComplete: () => complete(),
     writeNoteOf: (lineId: string) => writes().get(lineId) ?? null,
+    isWriting: (lineId: string) => (outside.get(lineId) ?? 0) > 0,
+    whenWritten: (lineId: string): Promise<void> =>
+      (outside.get(lineId) ?? 0) === 0
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            outsideWaiters.set(lineId, [
+              ...(outsideWaiters.get(lineId) ?? []),
+              resolve,
+            ]);
+          }),
+    /**
+     * A write of the line the store has out that nobody here made (velista `0221`),
+     * moving the line to `quantity` at once as the real store patches it. The
+     * function it returns answers it, with the line at `answered` when given.
+     */
+    holdOutsideWrite: (
+      lineId: string,
+      quantity?: number
+    ): ((answered?: number) => void) => {
+      outside.set(lineId, (outside.get(lineId) ?? 0) + 1);
+      const set = (to: number) =>
+        lines.update((current) =>
+          current.map((l) => (l.id === lineId ? { ...l, quantity: to } : l))
+        );
+      if (quantity !== undefined) {
+        set(quantity);
+      }
+      return (answered?: number) => {
+        if (answered !== undefined) {
+          set(answered);
+        }
+        const left = (outside.get(lineId) ?? 0) - 1;
+        if (left > 0) {
+          outside.set(lineId, left);
+          return;
+        }
+        outside.delete(lineId);
+        const waiting = outsideWaiters.get(lineId) ?? [];
+        outsideWaiters.delete(lineId);
+        waiting.forEach((resolve) => resolve());
+      };
+    },
     commentCountOf: (lineId: string) => commentCounts().get(lineId),
     commentsOf: (lineId: string) => comments().get(lineId),
     forList: () =>
@@ -1137,7 +1215,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       }
 
       if (outcome === 'failed') {
-        return { state: 'failed' as const, error: new Error('add failed') };
+        return { state: 'failed' as const, error: writeError };
       }
 
       const added: Line = {
@@ -1155,7 +1233,11 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         groupItemIds: [],
         favoriteItemId: null,
         preferredSupermarketId: null,
+        pieceEstimate: null,
+        categoryId: null,
         position: lines().length + 1,
+        // Joined now, so it draws first (velista `0223`).
+        joinedAt: joinedNow(lines()),
         approvalStatus: addedApproval,
         boughtCount: 0,
         lastSettlementOutcome: null,
@@ -1189,6 +1271,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       itemIds !== undefined && itemIds.length > 0
         ? !addMayMeetProduct(lines(), itemIds)
         : options?.intoLineId === undefined &&
+          options?.newLine !== true &&
           !addMayMeetLine(lines(), content),
 
     /** The next add answers this, before any add makes a line (velista `0170`). */
@@ -1241,8 +1324,11 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         adoptItemIds?: readonly string[];
         favoriteItemId?: string | null;
         preferredSupermarketId?: string | null;
+        pieceEstimate?: PieceEstimate | null;
+        categoryId?: string | null;
         confirmMerge?: boolean;
         reportExtra?: boolean;
+        allowSameName?: boolean;
       }
     ) => {
       calls.push({ kind: 'update', lineId, ...patch });
@@ -1297,7 +1383,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       }
 
       if (outcome === 'failed') {
-        return { state: 'failed' as const, error: new Error('update failed') };
+        return { state: 'failed' as const, error: writeError };
       }
 
       if (patch !== undefined) {
@@ -1332,6 +1418,12 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
                   ...(patch.preferredSupermarketId === undefined
                     ? {}
                     : { preferredSupermarketId: patch.preferredSupermarketId }),
+                  ...(patch.pieceEstimate === undefined
+                    ? {}
+                    : { pieceEstimate: patch.pieceEstimate }),
+                  ...(patch.categoryId === undefined
+                    ? {}
+                    : { categoryId: patch.categoryId }),
                   // Provenance moves one way (backend plan 0070, section 3), and the
                   // double has to move it: the feedback for `Keep` is the chip
                   // changing cluster, so a double that left this alone would let a
@@ -1359,16 +1451,66 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
 
     addQuantity: async (lineId: string, delta: number) => {
       calls.push({ kind: 'quantity', lineId, delta });
-      if (outcome === 'succeeded') {
+      const before = lines().find((l) => l.id === lineId);
+      // Patched as the request leaves, as the real store does, and put back on a
+      // failure, so a page that draws the store sees the number it would see.
+      lines.update((current) =>
+        current.map((l) =>
+          l.id === lineId
+            ? { ...l, quantity: Math.max(0, l.quantity + delta) }
+            : l
+        )
+      );
+      const fails = outcome === 'failed' || quantityFailures > 0;
+      quantityFailures = Math.max(0, quantityFailures - 1);
+      if (quantityHeld !== null) {
+        await quantityHeld;
+      }
+      if (fails && before !== undefined) {
         lines.update((current) =>
-          current.map((l) =>
-            l.id === lineId
-              ? { ...l, quantity: Math.max(0, l.quantity + delta) }
-              : l
-          )
+          current.map((l) => (l.id === lineId ? before : l))
         );
       }
-      return outcome;
+      return written(fails ? 'failed' : outcome);
+    },
+
+    /**
+     * A merge by id (velista `0221`): recorded, held with the edits, and answered
+     * from what is staged, or else as the server answers it: the line above on the
+     * list survives with the sum, and the other leaves, marked as this client's.
+     */
+    mergeLines: async (lineId: string, otherLineId: string) => {
+      calls.push({ kind: 'merge', lineId, otherLineId });
+      if (updateHeld !== null) {
+        await updateHeld;
+      }
+      const staged = mergeAnswers.shift();
+      if (staged !== undefined) {
+        return { state: 'failed' as const, error: staged.error };
+      }
+      const one = lines().find((l) => l.id === lineId);
+      const other = lines().find((l) => l.id === otherLineId);
+      if (outcome === 'failed' || one === undefined || other === undefined) {
+        return { state: 'failed' as const, error: writeError };
+      }
+      const [survivor, absorbed] =
+        compareLineOrder(one, other) <= 0 ? [one, other] : [other, one];
+      const merged: Line = {
+        ...survivor,
+        quantity: survivor.quantity + absorbed.quantity,
+        itemIds: [...new Set([...survivor.itemIds, ...absorbed.itemIds])],
+      };
+      deletions.update((current) => new Map(current).set(absorbed.id, 'mine'));
+      lines.update((current) =>
+        current
+          .filter((l) => l.id !== absorbed.id)
+          .map((l) => (l.id === merged.id ? merged : l))
+      );
+      return {
+        state: 'succeeded' as const,
+        line: merged,
+        absorbedLineId: absorbed.id,
+      };
     },
 
     /**
@@ -1388,14 +1530,16 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       const answer = raiseAnswers.shift() ?? {
         extra: { above: 0, countable: 0, buyers: [] },
       };
+      const fails = outcome === 'failed' || quantityFailures > 0;
+      quantityFailures = Math.max(0, quantityFailures - 1);
       // The answer comes back after the request went out, as the network's does,
       // never in the task that sent it.
       await (raiseHeld ?? Promise.resolve());
-      if (outcome === 'failed' || before === undefined) {
+      if (fails || before === undefined) {
         lines.update((current) =>
           current.map((l) => (l.id === lineId && before ? before : l))
         );
-        return { state: 'failed' as const, extra: null, quantity: null };
+        return { ...written('failed'), extra: null, quantity: null };
       }
       // The line holds what it holds now, plus the delta, unless the answer names
       // another amount (somebody else's write that landed in between).
@@ -1406,7 +1550,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         );
       }
       const held = lines().find((l) => l.id === lineId)?.quantity ?? null;
-      return { state: outcome, extra: answer.extra, quantity: held };
+      return { ...written(outcome), extra: answer.extra, quantity: held };
     },
 
     /**
@@ -1419,7 +1563,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       calls.push({ kind: 'countExtra', lineId, amount, expect });
       const before = lines().find((l) => l.id === lineId);
       if (before === undefined) {
-        return 'failed' as const;
+        return { state: 'failed' as const, error: null };
       }
       const set = (quantity: number) =>
         lines.update((current) =>
@@ -1430,13 +1574,16 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       await (countHeld ?? Promise.resolve());
       if (answer.state === 'stale') {
         set(answer.quantity);
-        return 'stale' as const;
+        return { state: 'stale' as const };
       }
       if (answer.state === 'failed') {
         set(before.quantity);
-        return 'failed' as const;
+        return {
+          state: 'failed' as const,
+          error: answer.error ?? writeError,
+        };
       }
-      return 'counted' as const;
+      return { state: 'counted' as const };
     },
 
     settle: async (
@@ -1454,7 +1601,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         await updateHeld;
       }
       if (outcome === 'failed') {
-        return { state: 'failed' as const, error: new Error('settle failed') };
+        return { state: 'failed' as const, error: writeError };
       }
 
       const bought =
@@ -1536,13 +1683,13 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
 
     setApproval: async (lineId: string, status: LineApprovalStatus) => {
       calls.push({ kind: 'approval', lineId, status });
-      return outcome;
+      return written(outcome);
     },
 
     deleteLine: async (lineId: string) => {
       calls.push({ kind: 'delete', lineId });
       if (outcome === 'failed') {
-        return { state: 'failed' as const, error: new Error('delete failed') };
+        return { state: 'failed' as const, error: writeError };
       }
       deletions.update((current) => new Map(current).set(lineId, 'mine'));
       lines.update((current) => current.filter((l) => l.id !== lineId));
@@ -1591,8 +1738,18 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       error.set(cause);
     },
     setComplete: (next: boolean) => complete.set(next),
-    setWriteOutcome: (next: 'succeeded' | 'failed' | 'overwritten') => {
+    setWriteOutcome: (
+      next: 'succeeded' | 'failed' | 'overwritten',
+      error?: unknown
+    ) => {
       outcome = next;
+      if (error !== undefined) {
+        writeError = error;
+      }
+    },
+    /** What the next failures fail with, for a spec of a refusal (plan 0228). */
+    setWriteError: (error: unknown) => {
+      writeError = error;
     },
     /** Stage what the next edit answers. See `updateAnswers`. */
     answerNextUpdate: (answer: (typeof updateAnswers)[number]) => {
@@ -1627,6 +1784,25 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       releaseCount?.();
       releaseCount = null;
     },
+    /** Keep every plain delta in flight until `releaseQuantities` (velista `0221`). */
+    holdQuantities: () => {
+      quantityHeld = new Promise<void>((resolve) => {
+        releaseQuantity = resolve;
+      });
+    },
+    releaseQuantities: () => {
+      quantityHeld = null;
+      releaseQuantity?.();
+      releaseQuantity = null;
+    },
+    /** Fail the next delta only, plain or raising (velista `0221`). */
+    failNextQuantity: () => {
+      quantityFailures++;
+    },
+    /** Stage a refusal of the next merge by id (velista `0221`). */
+    refuseNextMerge: (error: unknown) => {
+      mergeAnswers.push({ error });
+    },
     /** Keep every raise that reports the extra in flight until `releaseRaises`. */
     holdRaises: () => {
       raiseHeld = new Promise<void>((resolve) => {
@@ -1646,9 +1822,16 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       lineId: string,
       note: {
         readonly outcome: 'pending' | 'failed' | 'overwritten';
+        readonly error?: unknown;
         readonly byUserId: string | null;
       }
-    ) => writes.update((current) => new Map(current).set(lineId, note)),
+    ) =>
+      writes.update((current) =>
+        new Map(current).set(lineId, {
+          ...note,
+          error: note.error ?? (note.outcome === 'failed' ? writeError : null),
+        })
+      ),
   };
 }
 
@@ -2410,6 +2593,8 @@ export interface FakeShoppingProfileOptions {
   readonly unserved?: readonly string[];
   /** Which controls answer `failed` rather than saving. */
   readonly failing?: readonly ProfileField[];
+  /** What a failed save or delete fails with. A lost request unless stated. */
+  readonly failsWith?: unknown;
   /** Whether `create` fails rather than minting a profile. */
   readonly createFails?: boolean;
   /** Whether `remove` fails rather than deleting. */
@@ -2568,6 +2753,11 @@ export function fakeShoppingProfileStore(
     saveState: (profileId: string, field: ProfileField): FieldSaveState =>
       saves().get(`${profileId}:${field}`) ?? 'idle',
 
+    saveError: (profileId: string, field: ProfileField): unknown =>
+      saves().get(`${profileId}:${field}`) === 'failed'
+        ? (options.failsWith ?? new NetworkError('c-fake', 'profiles.save'))
+        : null,
+
     isUnserved: (postalCode: string): boolean => unserved.has(postalCode),
 
     nearbyAdded: nearbyAdded.asReadonly(),
@@ -2713,7 +2903,7 @@ export function fakeShoppingProfileStore(
       calls.push({ method: 'resolvePostalCode', latitude, longitude });
 
       if (options.resolvesTo === undefined) {
-        throw new Error('the lookup could not be made');
+        throw new NetworkError('c-fake', 'profiles.locate');
       }
 
       return { country: 'es', postalCode: options.resolvesTo };
@@ -2775,10 +2965,14 @@ export function fakeShoppingProfileStore(
       return 'saved';
     },
 
-    remove: async (profileId: string): Promise<'deleted' | 'failed'> => {
+    remove: async (profileId: string): Promise<WriteOutcome> => {
       calls.push({ method: 'remove', profileId });
       if (options.removeFails === true) {
-        return 'failed';
+        return {
+          state: 'failed',
+          error:
+            options.failsWith ?? new NetworkError('c-fake', 'profiles.remove'),
+        };
       }
 
       const successor = successorOf(profileId);
@@ -2796,7 +2990,7 @@ export function fakeShoppingProfileStore(
       if (selectedId() === profileId) {
         selectedId.set(null);
       }
-      return 'deleted';
+      return { state: 'succeeded' };
     },
 
     clear: () => {

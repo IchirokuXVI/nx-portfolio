@@ -258,6 +258,34 @@ describe('selectTripGroups (velista 0088)', () => {
       expect(vm.rows?.map((row) => row.buyer)).toEqual(['Dani', null]);
     });
 
+    // velista 0222, decision 2 of the build: since backend 0295 a session row can be
+    // bought in part, and it keeps its buyer's name.
+    it('names the buyer of a session row bought in part', () => {
+      const [vm] = select([
+        group({ kind: 'SESSION', id: 's-1' }, [
+          {
+            row: tripRow('bread', {
+              asked: 3,
+              bought: 1,
+              left: 2,
+              outcome: 'PARTLY',
+              settledByUserId: 'u-dani',
+            }),
+            line: lineRow('bread'),
+          },
+        ]),
+      ]);
+
+      expect(vm.rows?.[0]).toMatchObject({ mark: 'partly', buyer: 'Dani' });
+    });
+
+    // velista 0222, target 1: a row opens the sheet of its trip, named by id.
+    it('carries the trip id, which addresses the sheet a row opens', () => {
+      const [vm] = select([group({ kind: 'SESSION', id: 's-1' })]);
+
+      expect(vm.tripId).toBe('s-1');
+    });
+
     it('holds one skeleton row per line until the rows arrive', () => {
       const [vm] = select([group({ lineCount: 4 })]);
 

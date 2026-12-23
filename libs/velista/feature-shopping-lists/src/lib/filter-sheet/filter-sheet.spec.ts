@@ -62,6 +62,7 @@ function line(
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: (lists.length === 0 ? [null] : lists).map((listId) => ({
       lineId: `zl-${rowKey}-${listId ?? 'none'}`,
       listId,
@@ -72,6 +73,7 @@ function line(
       state: 'WANTED' as const,
       awaitingApproval: false,
       demandEditable: true,
+      categoryId: null,
       version: 1,
     })),
   };
@@ -160,6 +162,8 @@ function render(options: {
     // How a sheet addresses its own basket since velista `0091`: off the store,
     // never off `paramMap`, which has no id under `shopping-lists/live`.
     address: signal({ basketId: BASKET_ID }),
+    categoryNames: signal(new Map()),
+    namesakes: signal(new Map()),
     products: signal(options.products ?? new Map()),
     me: signal({ kind: options.meKind ?? 'OWNER' }),
     basket: computed(() => ({

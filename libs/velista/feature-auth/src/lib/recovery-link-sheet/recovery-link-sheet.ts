@@ -23,7 +23,7 @@ import {
   BrowserFacade,
   SheetNavigation,
 } from '@portfolio/velista/platform';
-import { SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import { FailureMessage, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
 import { authErrorCopy, type AuthErrorCopy } from '../auth-error-copy';
 
 /** The subject of the sheet, under home's `sheet` segment. */
@@ -50,7 +50,7 @@ export const RECOVERY_LINK_SHEET = 'recovery-link';
  */
 @Component({
   selector: 'lib-recovery-link-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, SpinnerIcon],
+  imports: [FailureMessage, RokuTranslatorPipe, SheetShell, SpinnerIcon],
   templateUrl: './recovery-link-sheet.html',
   styleUrl: './recovery-link-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

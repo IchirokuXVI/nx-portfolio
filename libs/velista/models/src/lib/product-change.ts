@@ -1,16 +1,14 @@
 import type { ProductOffer } from './domain';
+import { lineAmountProductOf, type LineAmount } from './line-amount';
 import {
-  lineAmount,
-  lineAmountProductOf,
-  type LineAmount,
-} from './line-amount';
-import {
+  askAmount,
   cheaperForLineInGroup,
   lineMemberCost,
+  servesAsk,
   type LineAsk,
   type LineMember,
 } from './line-products';
-import { servesLineUnit, type LineUnitProductRead } from './line-unit';
+import type { LineUnitProductRead } from './line-unit';
 
 /**
  * What the change sheet knows about the price of one product it offers (velista
@@ -141,15 +139,12 @@ export function productChoices(
           { id: itemId, ...member },
         ]),
       serves:
-        member.product === null
-          ? null
-          : servesLineUnit(member.product, input.line.unit),
+        member.product === null ? null : servesAsk(input.line, member.product),
       amount:
         cost === null || input.line.quantity <= 0 || member.product === null
           ? null
-          : lineAmount(
-              input.line.quantity,
-              input.line.unit,
+          : askAmount(
+              input.line,
               lineAmountProductOf(member.product),
               member.offer ?? { price: null, piecePrice: null }
             ),

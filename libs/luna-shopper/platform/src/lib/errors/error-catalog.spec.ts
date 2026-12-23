@@ -93,3 +93,21 @@ describe('the two sentences of line_unit_differs (plan 0260)', () => {
     );
   });
 });
+
+describe('the two sentences of an add of a typed name (plan 0300, rule 14)', () => {
+  it.each([
+    [
+      ERROR_CODES.LINE_ADD_NEEDS_CHOICE,
+      'This list already has a line called "Sopa". Choose the line to add to, or add a new line.',
+      'Esta lista ya tiene una línea llamada "Sopa". Elige la línea a la que sumar, o añade una línea nueva.',
+    ],
+    [
+      ERROR_CODES.LINE_CATEGORY_TAKEN,
+      'This list already has a line called "Sopa" in that category.',
+      'Esta lista ya tiene una línea llamada "Sopa" en esa categoría.',
+    ],
+  ])('says what is true of %s in both languages', (code, en, es) => {
+    expect(resolveErrorMessage(code, 'en', { content: 'Sopa' })).toBe(en);
+    expect(resolveErrorMessage(code, 'es', { content: 'Sopa' })).toBe(es);
+  });
+});

@@ -1,0 +1,35 @@
+:host {
+  display: block;
+}
+
+// A full touch target across the row, in the amber of a quiet action.
+.question {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-3);
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: var(--app-touch-target);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--app-radius-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  text-align: start;
+  color: var(--app-action-quiet-fg);
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: calc(var(--app-focus-ring-width) * -1);
+  }
+}
+
+.chevron {
+  flex: none;
+  font-size: var(--app-icon-md);
+}

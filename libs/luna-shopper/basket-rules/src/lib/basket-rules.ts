@@ -3,6 +3,7 @@ import {
   priceOfOne,
   type LineAmountProduct,
   type LineUnit,
+  type PieceEstimate,
   type ProductKind,
 } from '@portfolio/luna-shopper/contracts/line-units';
 
@@ -22,7 +23,7 @@ import {
  *
  * **One import from the contracts library, of plain values** (plan 0246,
  * section 4.3): `lineAmountOf` and `priceOfOne`, the two pure functions of the
- * amount of a line, and the three plain types they take. They come through
+ * amount of a line, and the plain types they take. They come through
  * the deep entry `contracts/line-units`, never the main barrel, which would
  * compile ajv and every schema into velista. A second copy of the table here
  * would be the one copy of the two that drifts.
@@ -300,6 +301,11 @@ export interface BasketRuleAmount {
   unit: LineUnit;
   /** In {@link unit}, an integer. Zero is a line that asks for nothing now. */
   quantity: number;
+  /**
+   * What the line says one piece weighs or holds (plan 0299), or none. It
+   * makes a product a candidate where the catalog has no conversion.
+   */
+  pieceEstimate?: PieceEstimate | null;
 }
 
 /**
@@ -310,7 +316,8 @@ export interface BasketRuleAmount {
  * product shows** (owner, W3). The candidates are the products that can serve
  * the line's unit at all: `lineAmountOf(max(quantity, 1), …)` is not null. A
  * loose product cannot serve a count line and a counted pack cannot serve a
- * weight line, and a missing figure is a missing amount. They are ordered by
+ * weight line unless the line states what one piece weighs or holds (plan
+ * 0299), and a missing figure is a missing amount. They are ordered by
  * `lineAmountOf(quantity, …).cents` when the line has an amount, and by
  * `priceOfOne` when it is at zero. So a pick can change when the amount does,
  * which is right: 500 g of bananas is cheapest loose, and a whole melon is
@@ -357,14 +364,16 @@ function costOf(
     Math.max(line.quantity, 1),
     line.unit,
     product,
-    offer
+    offer,
+    line.pieceEstimate
   );
   if (serves === null) {
     return null;
   }
   if (line.quantity > 0) {
     return (
-      lineAmountOf(line.quantity, line.unit, product, offer)?.cents ?? null
+      lineAmountOf(line.quantity, line.unit, product, offer, line.pieceEstimate)
+        ?.cents ?? null
     );
   }
   return priceOfOne(product, offer);

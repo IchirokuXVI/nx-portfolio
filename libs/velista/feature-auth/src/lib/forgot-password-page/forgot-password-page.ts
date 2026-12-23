@@ -21,6 +21,7 @@ import { appPath, PageNavigation } from '@portfolio/velista/platform';
 import {
   AuthScreen,
   EmailField,
+  FailureTextPipe,
   FormError,
   ResendSentence,
   SpinnerIcon,
@@ -58,6 +59,7 @@ const ERROR_ID = 'forgot-password-error';
     RokuTranslatorPipe,
     AuthScreen,
     EmailField,
+    FailureTextPipe,
     FormError,
     ResendSentence,
     SpinnerIcon,
@@ -91,11 +93,8 @@ export class ForgotPasswordPage {
   readonly resendState = signal<ResendState>('sent');
   readonly resendWaitSeconds = signal<number | null>(null);
 
-  /** A key and its values, never a string from the server. */
-  readonly error = signal<{
-    readonly copy: AuthErrorCopy;
-    readonly wait: string | null;
-  } | null>(null);
+  /** The rejection, or null. */
+  readonly error = signal<AuthErrorCopy | null>(null);
 
   readonly canSubmit = computed(
     () => this.email().trim() !== '' && !this.submitting()
@@ -134,22 +133,19 @@ export class ForgotPasswordPage {
         // Nothing was sent, so the page stays on the form and says why, with the
         // server's wait and never an invented one.
         this.error.set({
-          copy: {
-            key:
-              outcome.waitSeconds === null
-                ? 'auth.resend.refusedNoWait'
-                : 'auth.resend.refused',
-            placement: 'email',
-          },
-          wait: clock(outcome.waitSeconds),
+          key:
+            outcome.waitSeconds === null
+              ? 'auth.resend.refusedNoWait'
+              : 'auth.resend.refused',
+          args: { wait: clock(outcome.waitSeconds) },
+          text: null,
+          kind: 'retry',
+          placement: 'email',
         });
         return;
 
       case 'failed':
-        this.error.set({
-          copy: authErrorCopy(outcome.error, 'auth.forgotPassword'),
-          wait: null,
-        });
+        this.error.set(authErrorCopy(outcome.error, 'auth.forgotPassword'));
         this._focusField();
         return;
     }

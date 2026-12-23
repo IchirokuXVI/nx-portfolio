@@ -1,17 +1,29 @@
 import {
+  listErrorKey,
+  type ListOperation,
+} from '@portfolio/velista/data-access';
+import {
   catalogName,
+  estimatedPiecePrice,
+  inLineOrder,
   lineAmount,
   lineAmountProductOf,
   lineShownProduct,
   lineStepOf,
   listCost,
+  pieceQuestionOf,
+  pricedBy,
+  pricedByEstimate,
+  serverFold,
   soldAsOf,
+  withRetryWords,
   type CatalogItem,
   type Line,
   type LineAction,
   type LineAmountProduct,
   type LineEditScope,
   type LineIndicator,
+  type LineMember,
   type LineName,
   type LineProductPrice,
   type LineProductPriceRead,
@@ -28,7 +40,11 @@ import {
   type ProductOffer,
   type ShoppingListSummary,
 } from '@portfolio/velista/models';
-import { priceWords, type CatalogTranslate } from '@portfolio/velista/ui';
+import {
+  pieceEstimateText,
+  priceWords,
+  type CatalogTranslate,
+} from '@portfolio/velista/ui';
 
 /**
  * What the caller may do on this list, as the server answered it.
@@ -68,6 +84,10 @@ export interface ListStateInput {
     {
       readonly outcome: 'pending' | 'failed' | 'overwritten';
       readonly byUserId: string | null;
+      /** What a failed write failed with, for the row's words (plan 0228). */
+      readonly error: unknown;
+      /** What the write was doing. Absent is `lines.write`. */
+      readonly operation?: ListOperation;
     }
   >;
   readonly commentCounts: ReadonlyMap<string, number>;
@@ -112,6 +132,11 @@ export interface ListStateInput {
    * for its `content`. A line with no name of its own draws its product's name.
    */
   readonly nameOfLine?: (line: Line) => Pick<LineName, 'text' | 'own'>;
+  /**
+   * The words for the category a line stores, null for none (velista `0230`, target
+   * 17). Absent while the tree is not read, and no row then says a category.
+   */
+  readonly categoryNameOf?: (categoryId: string | null) => string | null;
   /**
    * The products of the lines and their prices (velista `0145`), or absent for rows
    * drawn without a catalog. Resolved by the container, which holds the catalog,
@@ -187,8 +212,9 @@ export function selectListState(input: ListStateInput): ListPageState {
   }
 
   const abilities = selectAbilities(input.caller.permissions);
+  const namesakes = plainNamesakes(input.lines);
   const lines = sortLines(input.lines).map((line) =>
-    toRow(line, input, abilities)
+    toRow(line, input, abilities, namesakes)
   );
 
   return {
@@ -280,7 +306,8 @@ export function selectAbilities(
 }
 
 /**
- * Position order, with turned down lines last.
+ * The list order (velista `0223`): turned down lines last, then the line that joined
+ * most recently first. `compareLineOrder` is the rule, shared with the store.
  *
  * A rejected line **stays on the list**: removing it would make somebody's line vanish
  * with no explanation, and the person who wrote it is the one least likely to be
@@ -288,18 +315,35 @@ export function selectAbilities(
  * the same argument `0010` made for a rejected membership (section 3.4).
  */
 function sortLines(lines: readonly Line[]): readonly Line[] {
-  return [...lines].sort((a, b) => {
-    const rejected =
-      Number(a.approvalStatus === 'REJECTED') -
-      Number(b.approvalStatus === 'REJECTED');
-    return rejected !== 0 ? rejected : a.position - b.position;
-  });
+  return inLineOrder(lines);
+}
+
+/**
+ * The lines with no product whose name another line with no product has, by id
+ * (velista `0230`, target 17). Their rows say their category.
+ */
+export function plainNamesakes(lines: readonly Line[]): ReadonlySet<string> {
+  const byName = new Map<string, string[]>();
+  for (const line of lines) {
+    if (line.itemIds.length > 0) {
+      continue;
+    }
+    const name = serverFold(line.content);
+    const held = byName.get(name);
+    if (held === undefined) {
+      byName.set(name, [line.id]);
+    } else {
+      held.push(line.id);
+    }
+  }
+  return new Set([...byName.values()].filter((held) => held.length > 1).flat());
 }
 
 function toRow(
   line: Line,
   input: ListStateInput,
-  abilities: ListAbilitiesVm
+  abilities: ListAbilitiesVm,
+  namesakes: ReadonlySet<string>
 ): LineRowVm {
   const note = input.writes.get(line.id) ?? null;
   const write: LineWriteState = note?.outcome ?? 'none';
@@ -316,13 +360,21 @@ function toRow(
     product:
       input.catalog === undefined
         ? undefined
-        : rowProduct(line, input.catalog, canChooseProduct(abilities)),
+        : rowProduct(line, input.catalog, {
+            choose: canChooseProduct(abilities),
+            // The field that answers the question is the line sheet's, and it is
+            // drawn for the same readers.
+            estimate: canSetPieceEstimate(line, abilities),
+          }),
     // One product is the only case with one format and one brand to state. It is
     // what tells two lines of the same name apart.
     detail:
       line.itemIds.length === 1
         ? (input.detailOf?.(line.itemIds[0]) ?? null)
         : null,
+    category: namesakes.has(line.id)
+      ? (input.categoryNameOf?.(line.categoryId) ?? null)
+      : null,
     quantity: line.quantity,
     unit: line.unit,
     // The product's step (velista `0186`, decision A), over the records the page
@@ -338,6 +390,13 @@ function toRow(
     claimedBy: claimedBy === null ? null : input.nameOf(claimedBy),
     captionKey: captionKeyFor(awaiting, rejected),
     write,
+    failure:
+      note?.outcome === 'failed'
+        ? withRetryWords(
+            listErrorKey(note.error, note.operation ?? 'lines.write'),
+            'list.line.failed'
+          )
+        : null,
     overwrittenBy:
       note?.byUserId === null || note?.byUserId === undefined
         ? null
@@ -371,11 +430,11 @@ function toRow(
 function rowProduct(
   line: Line,
   catalog: ListStateCatalog,
-  canChoose: boolean
+  can: { readonly choose: boolean; readonly estimate: boolean }
 ): LineRowProduct {
   const shown = shownProductOf(line, catalog);
   if (shown === null) {
-    return { kind: 'none', canChoose };
+    return { kind: 'none', canChoose: can.choose };
   }
   if (!catalog.settled(shown.itemId)) {
     return { kind: 'loading' };
@@ -387,6 +446,13 @@ function rowProduct(
   }
 
   const offer = shown.kind === 'priced' ? shown.offer : null;
+  const member: LineMember = { product: item, offer };
+  // A product the line's amount cannot be priced with draws no price at all
+  // (velista `0227`, target state 5): "9,95 € / kg" beside three pieces reads as
+  // the price of one. A record nobody could read says nothing about it.
+  const priced = item === null || pricedBy(line, member) === 'amount';
+  const one = estimatedPiecePrice(line, member);
+  const estimate = item === null ? null : pricedByEstimate(line, item);
   return {
     kind: 'shown',
     itemId: shown.itemId,
@@ -399,14 +465,32 @@ function rowProduct(
     // Priced by the product's kind (velista `0179`): the piece price of a kilo
     // piece, and no price without one, a price per kilo with its "/ kg", or the
     // price. A product the catalog has not named is priced by its offer alone.
-    price: perUnitOf(
-      priceWords(offer, item, catalog.locale, catalog.translate),
-      catalog
-    ),
+    price: priced
+      ? perUnitOf(
+          priceWords(offer, item, catalog.locale, catalog.translate),
+          catalog
+        )
+      : null,
+    pieceEstimatePrice:
+      one === null
+        ? null
+        : {
+            amount: catalog.formatMoney(one / 100, offer?.currency ?? null),
+            per: catalog.translate('list.row.perUnit'),
+          },
+    question: can.estimate ? pieceQuestionOf(line, member) : null,
     // The compact row's facts (velista `0191`, section 2.1). Built here and
     // nowhere else, so both layouts read one product. Its unit price is `price`.
     brand: item === null ? null : nonEmpty(item.brand ?? ''),
-    size: item === null ? null : catalog.sizeOf(item),
+    // What one piece weighs, as the shopper said it, on a product with no size of
+    // its own. A pack keeps the size it prints.
+    size:
+      item === null
+        ? null
+        : (catalog.sizeOf(item) ??
+          (estimate === null
+            ? null
+            : pieceEstimateText(estimate, catalog.locale, catalog.translate))),
     total: totalOf(line, item, offer, catalog),
   };
 }
@@ -450,7 +534,8 @@ function totalOf(
     line.quantity,
     line.unit,
     amountProductOf(offer, item),
-    offer
+    offer,
+    line.pieceEstimate
   );
   return cost === null
     ? null
@@ -514,6 +599,7 @@ function costOf(
       return {
         quantity: line.quantity,
         unit: line.unit,
+        pieceEstimate: line.pieceEstimate ?? null,
         offer,
         product: amountProductOf(offer, item),
       };
@@ -669,6 +755,25 @@ export function editScopeFor(
   }
 
   return 'full';
+}
+
+/**
+ * Whether this caller may say what one piece of the line weighs or holds (velista
+ * `0227`): whoever may change its amount (backend `0299` F6), as `authorizeEdit`
+ * decides it for a request that names the estimate alone.
+ *
+ * Wider than a `full` {@link editScopeFor} by one case: **`DECIDE` alone on an
+ * approved line**, which moves the number and edits nothing else. On a line that is
+ * not approved the server asks that caller for `WRITE`.
+ */
+export function canSetPieceEstimate(
+  line: Line,
+  abilities: ListAbilitiesVm
+): boolean {
+  return (
+    editScopeFor(line, abilities) === 'full' ||
+    (abilities.canDecide && line.approvalStatus === 'APPROVED')
+  );
 }
 
 /**

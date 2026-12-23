@@ -34,18 +34,26 @@ import { ShoppingList } from './shopping-list.entity';
  *
  * A write that moves several things is one row, and {@link kind} names the most
  * significant of them in the order `MERGED`, `DELETED`, `RENAMED`,
- * `QUANTITY_CHANGED`, `APPROVAL_CHANGED`. The three column pairs carry
- * everything that moved and a pair is null when that thing did not, so an edit
- * that renames a line, sets its quantity and sends it back to `PENDING` is one
- * `RENAMED` row with all six filled.
+ * `QUANTITY_CHANGED`, `APPROVAL_CHANGED`, `CATEGORY_CHANGED`. The column pairs
+ * carry everything that moved and a pair is null when that thing did not, so an
+ * edit that renames a line, sets its quantity and sends it back to `PENDING` is
+ * one `RENAMED` row with those three pairs filled.
  *
  * ## Why it is not `core_audit` (plan 0077)
  *
  * They answer different people. The audit trail is written by an operator's edit
  * alone, holds the whole row before as a document, lives for ever and is read by
  * the back office. This is written by every change of demand by anybody, holds
- * three typed pairs because a screen draws them, is swept after thirty days and
- * is read by a shopper, a guest included. An operator's edit writes both.
+ * three typed pairs because a screen draws them, and is read by a shopper, a
+ * guest included. An operator's edit writes both.
+ *
+ * ## A row that set an amount is kept (plan 0294)
+ *
+ * The sweep deletes a row past the retention only when its
+ * {@link quantityAfter} is null: a `DELETED`, an `APPROVAL_CHANGED`, a
+ * `CATEGORY_CHANGED` and a `RENAMED` that moved no amount. Every row that set or moved an amount stays
+ * for as long as its list does, because it is the one record of who asked for
+ * an amount, and when. The basket reads still show nothing past the retention.
  *
  * It does not extend `BaseEntity`, for {@link LineSettlement}'s reason: a change
  * is written once and never edited, so an `updatedAt` here would be a column that
@@ -54,8 +62,20 @@ import { ShoppingList } from './shopping-list.entity';
 @Entity({ name: 'list_line_changes' })
 /** Every read is "the changes of these lists since a moment", in this order. */
 @Index('ix_list_line_changes_list', ['listId', 'createdAt', 'id'])
-/** The retention sweep, which walks the oldest rows of the whole table. */
-@Index('ix_list_line_changes_created', ['createdAt'])
+/**
+ * The retention sweep, which walks the oldest rows of the whole table that it
+ * may delete. Partial on the sweep's own condition (plan 0294), so the batch
+ * never walks past a kept row.
+ */
+@Index('ix_list_line_changes_sweep', ['createdAt'], {
+  where: '"quantityAfter" IS NULL',
+})
+/** The changes of one line in order, for the read of plan 0295. */
+@Index('ix_list_line_changes_line', ['lineId', 'createdAt', 'id'])
+/** The lines merged into a line, which name it in no other column. */
+@Index('ix_list_line_changes_merged_into', ['mergedIntoLineId'], {
+  where: '"mergedIntoLineId" IS NOT NULL',
+})
 export class ListLineChange {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -149,9 +169,64 @@ export class ListLineChange {
   @Column({ type: 'varchar', nullable: true })
   approvalAfter!: LineApprovalStatus | null;
 
+  /**
+   * The category the line stored before and after (backend plan 0297, D3), as
+   * opaque catalog ids with no foreign key.
+   *
+   * Null is also "no category", so one side alone can be null on a move: a
+   * category set for the first time has no before, and a cleared one no after.
+   * Both are null when the write moved no category.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  categoryIdBefore!: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  categoryIdAfter!: string | null;
+
   /** The surviving line, set exactly when {@link kind} is `MERGED`. */
   @Column({ type: 'uuid', nullable: true })
   mergedIntoLineId!: string | null;
+
+  /**
+   * What the surviving line was just before the merge (backend plan 0297, D9).
+   *
+   * The `before` values above are those of the line that went and the `after`
+   * values are the survivor's, so these six are the only record of the row the
+   * survivor stood in. The amount and the approval say whether it was in the
+   * basket at all: neither can be worked out, because an amount set by the same
+   * write and the ceiling of a sum both hide it.
+   *
+   * All are null on every other kind and on a merge written before the columns
+   * existed. {@link survivorContentBefore} tells the two apart from a survivor
+   * with no category, because a line always has a name.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  survivorContentBefore!: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  survivorQuantityBefore!: number | null;
+
+  @Column({
+    type: 'enum',
+    enum: LINE_UNITS,
+    enumName: 'line_unit',
+    nullable: true,
+  })
+  survivorUnitBefore!: LineUnit | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  survivorApprovalBefore!: LineApprovalStatus | null;
+
+  /** Null is also "no category", as in {@link categoryIdBefore}. */
+  @Column({ type: 'uuid', nullable: true })
+  survivorCategoryIdBefore!: string | null;
+
+  /**
+   * Whether it held a product. A line that held none stood in the row of its
+   * name, also when the merge then gave it the products of the other line.
+   */
+  @Column({ type: 'boolean', nullable: true })
+  survivorHeldProductBefore!: boolean | null;
 
   /**
    * The account behind the change, the operator included, and null for a guest.

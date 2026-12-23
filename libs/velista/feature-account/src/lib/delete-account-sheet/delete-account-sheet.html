@@ -58,7 +58,7 @@
 
     @if (failure(); as problem) {
       <p class="error" role="alert">
-        <span>{{ problem.key | rokuT: { wait: problem.wait } }}</span>
+        <span><lib-failure-message [copy]="problem" /></span>
         @if (correlationId(); as reference) {
           <span class="reference">{{ reference }}</span>
         }

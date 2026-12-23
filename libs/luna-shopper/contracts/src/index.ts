@@ -23,6 +23,8 @@ export * from './lib/units/comparable-price';
 // What a line's quantity counts, the amount of a line and the price of one
 // (plan 0246). Browser reachable too: velista mirrors both functions.
 export * from './lib/units/line-amount';
+export * from './lib/units/line-convert';
+export * from './lib/units/line-paid';
 export * from './lib/units/line-unit';
 // The step a curator gives a product sold by the kilo (plan 0261). Browser
 // reachable too: velista steps a line by it.

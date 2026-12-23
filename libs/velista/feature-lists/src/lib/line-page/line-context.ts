@@ -1,11 +1,11 @@
 import { effect, inject, untracked, type Signal } from '@angular/core';
 import {
   LineStore,
+  listErrorEffect,
   ListStore,
   MemberNames,
   ZoneStore,
 } from '@portfolio/velista/data-access';
-import { listErrorEffect } from '../list-error-copy';
 
 /**
  * Read what a page about one line needs, when nothing has read it yet (velista

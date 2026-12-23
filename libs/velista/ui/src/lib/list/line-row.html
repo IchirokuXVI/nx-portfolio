@@ -23,6 +23,7 @@
   [class.flash]="flashing()"
   [class.in-flight]="line().write === 'pending'"
   [class.inert]="!line().interactive"
+  [class.questioned]="question() !== null"
   [class.settled]="line().settled"
   [class.turned-down]="line().approvalStatus === 'REJECTED'"
   class="row"
@@ -186,7 +187,14 @@
       }
       @case ('none') {
         @if (mayChoose()) {
+          <!--
+            The category of a line whose name another line has (velista 0230), over
+            the choice: it says which of the two this is.
+          -->
           <span class="facts free">
+            @if (line().category; as category) {
+              <span class="fact category">{{ category }}</span>
+            }
             <button
               (click)="onChoose($event)"
               (keydown)="$event.stopPropagation()"
@@ -194,11 +202,16 @@
               class="facts-choose"
               type="button"
             >
-              {{ 'list.row.choose' | rokuT }}
+              <span class="facts-choose-words">{{
+                'list.row.choose' | rokuT
+              }}</span>
             </button>
           </span>
         } @else {
           <span class="facts">
+            @if (line().category; as category) {
+              <span class="fact category">{{ category }}</span>
+            }
             <span class="fact no-product">{{
               'list.row.noProduct' | rokuT
             }}</span>
@@ -283,9 +296,13 @@
         </span>
 
         @if (shown(); as product) {
-          @if (product.price; as price) {
+          @if (compactPrice(); as price) {
             <span class="price"
-              ><span>{{ price.amount }}</span>
+              ><span>{{
+                compactAbout()
+                  ? ('line.estimate.about' | rokuT: { price: price.amount })
+                  : price.amount
+              }}</span>
               @if (price.per; as per) {
                 <span class="per">{{ per }}</span>
               }
@@ -339,6 +356,9 @@
             <span aria-hidden="true" class="bone line-bone"></span>
           }
           @case ('none') {
+            @if (line().category; as category) {
+              <span class="category">{{ category }}</span>
+            }
             @if (mayChoose()) {
               <button
                 (click)="onChoose($event)"
@@ -440,6 +460,18 @@
   }
 
   <!--
+    The row has no price until the shopper says what one piece weighs or holds
+    (velista 0227, Row C): the question, on its own line across the row.
+  -->
+  @if (question(); as asked) {
+    <lib-piece-question
+      (pressed)="pieceAsked.emit(line().id)"
+      [name]="line().content"
+      [question]="asked"
+    />
+  }
+
+  <!--
     The lock of a row being cleared (velista 0199): a spinner in the middle of the
     row, over both layouts, and over the layer drawn under the decisions. Hidden
     from a screen reader, which hears aria-busy and the word the row is described by.
@@ -489,11 +521,12 @@
 
 <!--
   Inline, under the row it is about, and never a toast: a toast about a row is read
-  after the row has scrolled away (`0012`, section 3.3). Tapping it retries.
+  after the row has scrolled away (`0012`, section 3.3). It says why, and a tap
+  opens the line (plan 0228).
 -->
-@if (line().write === 'failed') {
+@if (line().failure; as copy) {
   <button (click)="retry.emit(line().id)" class="notice failed" type="button">
-    {{ 'list.line.failed' | rokuT }}
+    <lib-failure-message [copy]="copy" />
   </button>
 }
 

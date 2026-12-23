@@ -8,6 +8,7 @@ import {
   isLineUnit,
   LineApprovalStatus,
   LineChangeKind,
+  PURCHASE_SESSION_GAP_MS,
   type LineUnit,
 } from '@portfolio/luna-shopper/contracts';
 import { Repository } from 'typeorm';
@@ -20,6 +21,8 @@ import {
   UNSEEN_CHANGE_COUNT_SQL,
   type ChangeLineRow,
   type ChangeRow,
+  type LineIdentity,
+  type MarkedChangeRow,
   type RemovingChangeRow,
   type UnseenCountRow,
 } from './basket-changes.sql';
@@ -92,20 +95,25 @@ export class BasketMarksReader {
     if (coveredListIds.length === 0) {
       return NO_BASKET_CHANGES;
     }
+    const coveredLineIds = covered.map((line) => line.id);
 
     const [marked, counted, removing] = await Promise.all([
-      this.changes.query<ChangeRow[]>(MARKED_CHANGES_SQL, [
+      this.changes.query<MarkedChangeRow[]>(MARKED_CHANGES_SQL, [
         participantId,
         [...coveredListIds],
         this.retentionMs,
         this.markWindowMs,
         BASKET_CHANGE_LIMITS.marksCap,
+        coveredLineIds,
+        PURCHASE_SESSION_GAP_MS,
       ]),
       this.changes.query<UnseenCountRow[]>(UNSEEN_CHANGE_COUNT_SQL, [
         participantId,
         [...coveredListIds],
         this.retentionMs,
         BASKET_CHANGE_LIMITS.countCap + 1,
+        coveredLineIds,
+        PURCHASE_SESSION_GAP_MS,
       ]),
       removedWindowMs === null
         ? Promise.resolve<RemovingChangeRow[]>([])
@@ -143,11 +151,13 @@ export class BasketMarksReader {
    * How many changes this viewer has not seen, on its own.
    *
    * The acknowledgement answers the count as it now stands, and it has no rows to
-   * fold: one statement rather than the three above.
+   * fold: one statement rather than the three above. `covered` is the covered
+   * lines, as in {@link changesFor}.
    */
   async countFor(
     participantId: string,
-    coveredListIds: readonly string[]
+    coveredListIds: readonly string[],
+    covered: readonly Pick<ChangeLineRow, 'id'>[]
   ): Promise<number> {
     if (coveredListIds.length === 0) {
       return 0;
@@ -159,6 +169,8 @@ export class BasketMarksReader {
         [...coveredListIds],
         this.retentionMs,
         BASKET_CHANGE_LIMITS.countCap + 1,
+        covered.map((line) => line.id),
+        PURCHASE_SESSION_GAP_MS,
       ]
     );
     return Math.min(Number(counted?.count ?? 0), BASKET_CHANGE_LIMITS.countCap);
@@ -182,14 +194,18 @@ export class BasketMarksReader {
    * one case a change can outlive its row entirely.
    */
   private async linesOf(
-    marked: readonly Pick<ChangeRow, 'lineId'>[],
+    marked: readonly Pick<ChangeRow, 'lineId' | 'mergedIntoLineId'>[],
     covered: readonly ChangeLineRow[]
   ): Promise<Map<string, ChangeLineRow>> {
     const known = new Map(covered.map((line) => [line.id, line]));
     const wanted = new Set<string>();
     for (const change of marked) {
-      if (!known.has(change.lineId)) {
-        wanted.add(change.lineId);
+      // The survivor too: the row an absorbed line left is keyed through it,
+      // also when the survivor has left the coverage since.
+      for (const id of [change.lineId, change.mergedIntoLineId]) {
+        if (id && !known.has(id)) {
+          wanted.add(id);
+        }
       }
     }
     if (wanted.size === 0) {
@@ -207,7 +223,7 @@ export class BasketMarksReader {
 
 /** What {@link BasketMarksReader.changesFor} read, before any key is known. */
 export interface BasketChangesRead {
-  marked: readonly ChangeRow[];
+  marked: readonly MarkedChangeRow[];
   removing: readonly RemovingChangeRow[];
   /** Every line a change names, the covered ones and the ones that left. */
   lines: ReadonlyMap<string, ChangeLineRow>;
@@ -232,6 +248,9 @@ export const NO_BASKET_CHANGES: BasketChangesRead = {
  */
 export type LineKeyOf = (line: ChangeLineRow) => string;
 
+/** The key of the row a line stood in under what a change says it was. */
+export type LineKeyAs = (line: ChangeLineRow, as: LineIdentity) => string;
+
 /**
  * The lines that left the coverage among those a read names: the ones a caller
  * has to key before it can fold.
@@ -248,10 +267,11 @@ export function departedLinesOf(
 export function foldBasketMarks(
   read: BasketChangesRead,
   covered: readonly ChangeLineRow[],
-  keyOf: LineKeyOf
+  keyOf: LineKeyOf,
+  keyAs: LineKeyAs
 ): BasketMarks {
   return {
-    byKey: foldMarks(read.marked, covered, read.lines, keyOf).byKey,
+    byKey: foldMarks(read.marked, covered, read.lines, keyOf, keyAs).byKey,
     removed: foldRemoved(read.removing, covered, read.lines, keyOf),
     unseenChangeCount: read.unseenChangeCount,
     newestUnseenChangeId: read.newestUnseenChangeId,
@@ -316,19 +336,39 @@ export const NO_BASKET_MARKS: BasketMarks = {
  *   a row that changed, whatever state it now reads as;
  * - it is a `MERGED`, so the **survivor's** key gets `CHANGED` and the absorbed
  *   line is never drawn: its id names no row, and a chain of merges inside one
- *   window marks the last survivor and loses the first hop, which is accepted;
+ *   window marks the last survivor and loses the first hop, which is accepted.
+ *   The row the absorbed line stood in is marked too, as below;
  * - its line has left the coverage, and a covered row still carries its name,
  *   so that row gets `CHANGED`: one of its entries went and its `left` fell;
  * - nothing can be said about it on a row that is drawn, and it is dropped. Its
  *   line is gone from the database, or it left the coverage with its name. The
  *   second is a removed row, and {@link foldRemoved} builds those from a read
  *   of their own since plan 0203.
+ *
+ * **A rename or a category edit that moved a line to another row also marks the
+ * row it left** (the owner, 2026-12-23), when a covered row still has that key. It is `CHANGED`,
+ * which is what a delete of the line gives that row: one of its entries went
+ * and its `left` fell. With no such row nothing is drawn for it. A removed row
+ * is a line that is not covered, and this one is covered under its new name
+ * or category.
+ *
+ * **A merge moves the absorbed line to the row of the survivor**, so the row it
+ * left is marked by the same rule. It can move the survivor too, by giving it a
+ * name, a category or its first product, and then the row the survivor left is
+ * marked as well. The product of the absorbed line is recorded nowhere, and
+ * every product it held is on the survivor. So with a survivor that counts as a
+ * product the row the absorbed line left cannot be told, and is not marked.
+ *
+ * A rename or a category edit of a line that was in the basket on neither side
+ * of it, and is not covered now, never arrives here: `MARKED_CHANGES_SQL`
+ * leaves it out (plans 0297 and 0298).
  */
 export function foldMarks(
-  marked: readonly ChangeRow[],
+  marked: readonly MarkedChangeRow[],
   covered: readonly ChangeLineRow[],
   lines: ReadonlyMap<string, ChangeLineRow>,
-  keyOf: LineKeyOf
+  keyOf: LineKeyOf,
+  keyAs: LineKeyAs
 ): { byKey: Map<string, BasketRowMark> } {
   const coveredIds = new Set(covered.map((line) => line.id));
   const coveredKeys = new Set(covered.map((line) => keyOf(line)));
@@ -338,6 +378,21 @@ export function foldMarks(
     byKey.set(key, strongest(byKey.get(key), value));
   };
 
+  /** Mark the row a change took a line from, if a covered line is there. */
+  const markLeft = (
+    line: ChangeLineRow,
+    stoodAs: LineIdentity | null,
+    becameAs: LineIdentity | null
+  ): void => {
+    if (!stoodAs || !becameAs) {
+      return;
+    }
+    const left = keyAs(line, stoodAs);
+    if (left !== keyAs(line, becameAs) && coveredKeys.has(left)) {
+      mark(left, BasketRowMark.CHANGED);
+    }
+  };
+
   // Oldest first, so that the strongest mark of a row is decided in the order the
   // changes happened and `ADDED` wins however late the raise was.
   for (const change of [...marked].reverse()) {
@@ -345,10 +400,16 @@ export function foldMarks(
       const survivor = change.mergedIntoLineId
         ? lines.get(change.mergedIntoLineId)
         : undefined;
-      if (survivor && coveredIds.has(survivor.id)) {
+      if (!survivor) {
+        // A later merge took the survivor away, and its product with it.
+        continue;
+      }
+      markLeft(survivor, change.stoodAs, change.becameAs);
+      markLeft(survivor, change.survivorStoodAs, change.becameAs);
+      if (coveredIds.has(survivor.id)) {
         mark(keyOf(survivor), BasketRowMark.CHANGED);
       }
-      // A survivor that is not covered either says nothing a row can carry.
+      // A survivor that is not covered has no row of its own to mark.
       continue;
     }
 
@@ -359,6 +420,8 @@ export function foldMarks(
       // guessed at.
       continue;
     }
+
+    markLeft(line, change.stoodAs, change.becameAs);
 
     if (coveredIds.has(line.id)) {
       mark(

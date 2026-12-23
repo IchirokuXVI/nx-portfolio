@@ -191,9 +191,8 @@
         </div>
 
         <!--
-          Which line takes it? An add that two or more lines of the list meet, typed
-          or a chosen product (velista 0170, alternative D; the owner's ruling of
-          2026-11-16), held against the plus that was pressed. Below
+          Which line takes it? A typed name that is already on the list (velista
+          0230), or a chosen product that two or more lines hold, held against the plus that was pressed. Below
           the composer's plus, which sits at the top of the page, and above a card's
           button in the results (velista 0189).
         -->
@@ -203,6 +202,7 @@
             [labelledBy]="choiceTitleId"
             [open]="true"
             [origin]="asked.anchor"
+            [push]="true"
             [side]="choiceSide()"
             align="end"
             frame="choice"
@@ -210,10 +210,12 @@
             <lib-add-choice
               (chose)="chooseLine($event)"
               (dismissed)="closeChoice('escape')"
-              (newLine)="chooseNewLine()"
+              (newLine)="chooseNewLine($event)"
+              (stepClosed)="leaveChoiceStep()"
+              [busy]="asked.busy"
               [name]="choiceName()"
-              [offerNewLine]="choiceOffersNewLine()"
               [rows]="choiceRows()"
+              [step]="choiceStep()"
               [titleId]="choiceTitleId"
               scope="list"
             />
@@ -368,6 +370,7 @@
             (chooseProduct)="chooseProduct($event)"
             (dismiss)="dismissNote($event)"
             (opened)="openLine($event)"
+            (pieceAsked)="answerPiece($event)"
             (quantityReeled)="reelQuantity($event)"
             (quantityStepped)="stepQuantity($event)"
             (reelOpened)="onReelOpened($event)"
@@ -460,6 +463,7 @@
             (chooseProduct)="chooseProduct($event)"
             (dismiss)="dismissNote($event)"
             (opened)="openLine($event)"
+            (pieceAsked)="answerPiece($event)"
             (quantityReeled)="reelQuantity($event)"
             (quantityStepped)="stepQuantity($event)"
             (reelOpened)="onReelOpened($event)"
@@ -510,6 +514,7 @@
               (chooseProduct)="chooseProduct($event)"
               (dismiss)="dismissNote($event)"
               (opened)="openLine($event)"
+              (pieceAsked)="answerPiece($event)"
               (quantityReeled)="reelQuantity($event)"
               (quantityStepped)="stepQuantity($event)"
               (reelOpened)="onReelOpened($event)"
@@ -531,6 +536,7 @@
             (chooseProduct)="chooseProduct($event)"
             (dismiss)="dismissNote($event)"
             (opened)="openLine($event)"
+            (pieceAsked)="answerPiece($event)"
             (quantityReeled)="reelQuantity($event)"
             (quantityStepped)="stepQuantity($event)"
             (reelOpened)="onReelOpened($event)"
@@ -565,7 +571,7 @@
             <div class="trips">
               @for (group of tripGroups(); track group.key) {
                 <lib-trip-group
-                  (opened)="openLine($event)"
+                  (opened)="openTripLine($event)"
                   (toggled)="toggleTrip($event)"
                   [group]="group"
                 />

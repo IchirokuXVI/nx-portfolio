@@ -80,6 +80,7 @@ describe('the basket room, off the wire', () => {
             lineId: 'zl-1',
             version: 4,
             unit: 'UNIT',
+            pieceEstimate: null,
             left: 1,
             bought: 1,
             // No `asked` on this patch: a server before backend 0274 meant the sum.
@@ -94,6 +95,20 @@ describe('the basket room, off the wire', () => {
           },
         ],
         marksMoved: true,
+      });
+    });
+
+    it('reads the estimate, and refuses one it cannot read (velista 0227)', () => {
+      const event = (pieceEstimate: unknown) =>
+        toRealtimeEvent('basket.linesChanged', {
+          lineIds: ['zl-1'],
+          entries: [{ ...PATCH, pieceEstimate }],
+        });
+      expect(event({ amount: 125, unit: 'GRAM' })).toMatchObject({
+        entries: [{ pieceEstimate: { amount: 125, unit: 'GRAM' } }],
+      });
+      expect(event({ amount: 1.5, unit: 'GRAM' })).not.toMatchObject({
+        entries: [{ lineId: 'zl-1' }],
       });
     });
 

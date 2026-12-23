@@ -1,3 +1,4 @@
+import { basketCategoryName } from './basket-row-category';
 import { foldForSearch, matchesBasketRow } from './basket-search';
 import type {
   BasketListRef,
@@ -13,7 +14,7 @@ import type {
 import { basketRowPick, basketShelfMark, isCrossedOutRow } from './basket-view';
 import { catalogName } from './catalog-browse';
 import type { BasketRowState } from './enums';
-import type { ShopSection } from './shop-section';
+import { aisleOfCategory, type ShopSection } from './shop-section';
 import { inLocale, type LocalizedName } from './shopping-profile';
 
 /**
@@ -163,6 +164,18 @@ export interface BasketViewContext {
    * lands, so a page never draws leaf headings first and parent headings after.
    */
   readonly parents: ReadonlyMap<string, LocalizedName> | null;
+  /**
+   * The root of every leaf of the tree, by the leaf's id, empty while the tree has not
+   * been read (velista `0226`). It says which aisles cover the root that a line with
+   * no product stores.
+   */
+  readonly roots: ReadonlyMap<string, string>;
+  /**
+   * The name of the category of each row, as the read answered it (backend
+   * `0298`; velista `0226`). What heads a category that {@link parents} does not
+   * know.
+   */
+  readonly categories: ReadonlyMap<string, string>;
 }
 
 /**
@@ -380,8 +393,8 @@ const ALL_SECTION_KEY = 'all';
 const OTHER_LISTS_SECTION_KEY = 'other-lists';
 
 /**
- * The sink holding every row with no category to go under (`0077`): no product, or a
- * product whose categories none could be read (`0118`).
+ * The sink holding every row with no category to go under (`0077`): a row with no
+ * product and no category, or one whose categories none could be read (`0118`).
  */
 const NO_CATEGORY_SECTION_KEY = 'no-category';
 
@@ -863,13 +876,14 @@ function ungrouped(
  *
  * ## "No category" is last, always
  *
- * It holds every row with no resolved product: something somebody typed in an
- * aisle, and a row whose product the catalog can no longer name because the basket
- * has outlived it. Both are things to buy and neither has an aisle, so the heading
- * says why rather than inventing one. A product none of whose roots the tree knows
- * joins them: no category could be read, or each names a root the tree no longer
- * holds. A product with one known root and one stale root is drawn under the known
- * one only.
+ * A row with no product goes under the category its lines store (velista `0226`),
+ * named by the tree, or by the read when the tree does not hold it. What is left is
+ * a row nobody put in a category, a row whose category no source can name, and a
+ * row whose product the catalog can no longer name because the basket has outlived
+ * it. They are things to buy with nowhere to go, so the heading says why rather than
+ * inventing one. A product none of whose roots the tree knows joins them: no
+ * category could be read, or each names a root the tree no longer holds. A product
+ * with one known root and one stale root is drawn under the known one only.
  */
 function byCategory(
   rows: readonly BasketRow[],
@@ -882,23 +896,33 @@ function byCategory(
   // place. A `Map` guarantees that; an object keyed on the same strings would not.
   const roots = new Map<
     string,
-    { readonly name: LocalizedName; readonly rows: BasketRow[] }
+    { readonly name: string; readonly rows: BasketRow[] }
   >();
   const noCategory: BasketRow[] = [];
 
   for (const row of rows) {
     const product = basketRowPick(row, context.products);
     let placed = false;
-    for (const category of product?.categories ?? []) {
-      const name = parents.get(category.parentId);
-      if (name === undefined) {
-        // A root the tree does not hold: a stale id, which names nothing.
+    const ids =
+      row.productId === null && row.categoryId !== null
+        ? [row.categoryId]
+        : (product?.categories ?? []).map((category) => category.parentId);
+    for (const id of ids) {
+      const root = parents.get(id);
+      const name =
+        row.productId === null
+          ? basketCategoryName(id, context)
+          : root === undefined
+            ? null
+            : catalogName(root, context.locale);
+      if (name === null) {
+        // A root nothing names: a stale id.
         continue;
       }
       placed = true;
-      const held = roots.get(category.parentId);
+      const held = roots.get(id);
       if (held === undefined) {
-        roots.set(category.parentId, { name, rows: [row] });
+        roots.set(id, { name, rows: [row] });
       } else if (!held.rows.includes(row)) {
         // Two leaves of one root, or one leaf listed twice: one row under it.
         held.rows.push(row);
@@ -917,7 +941,7 @@ function byCategory(
     sections.push(
       section(
         `category:${id}`,
-        { kind: 'text', text: catalogName(held.name, context.locale) },
+        { kind: 'text', text: held.name },
         null,
         rowsOf(held.rows, notes),
         true
@@ -979,19 +1003,24 @@ export function basketGroupsByAisle(
 /**
  * The aisle view of a shop somebody configured (velista `0120`, target 2).
  *
- * Three parts, in this order:
+ * Four parts, in this order:
  *
  * 1. **The shop's aisles**, one section per shop section that holds a row, in the
  *    order the shop is walked, headed by the section's name. A row goes under every
  *    section its product names, so a frozen pizza in Pizzas and in Frozen is drawn
  *    in both and is still one line: settling either copy settles the row, and
- *    `basketViewRows` counts it once.
- * 2. **The parent categories of the products no section holds**, built by
+ *    `basketViewRows` counts it once. A line with no product goes in the one aisle
+ *    that covers the category it stores ({@link aisleOfCategory}; the owner,
+ *    2026-12-22), among the rows there in the same order as they are.
+ * 2. **The categories that only lines with no product are in** (velista `0226`), for
+ *    the lines whose category no aisle covers. They carry no band, which is about
+ *    products the shop was asked for.
+ * 3. **The parent categories of the products no section holds**, built by
  *    {@link byCategory} exactly as it builds them without a shop, first row's
  *    place and data names. The first of them carries the band. A parent heading
  *    here holds only the rows the sections left out, also when a sibling leaf of
  *    the same parent is in a section (velista `0138`, section 2).
- * 3. **"No category"**, last, as ever.
+ * 4. **"No category"**, last, as ever.
  *
  * A section id the shop's list does not name is ignored, and a product left with no
  * known section is one no aisle holds: a list read earlier than the basket is not a
@@ -1017,7 +1046,7 @@ function byAisle(
   const uncovered: BasketRow[] = [];
 
   for (const row of rows) {
-    const named = basketRowPick(row, context.products)?.sectionIds ?? [];
+    const named = aislesOf(row, context, shopSections);
     // In the shop's order, so the one aisle a search keeps is the first one walked.
     const ids = once
       ? [...held.keys()].filter((id) => named.includes(id)).slice(0, 1)
@@ -1058,15 +1087,42 @@ function byAisle(
   }
 
   const rest = byCategory(uncovered, context, parents, notes, once);
-  const first = rest[0];
-  if (
-    sections.length > 0 &&
-    first !== undefined &&
-    first.key !== NO_CATEGORY_SECTION_KEY
-  ) {
-    return [...sections, { ...first, uncoveredBand: true }, ...rest.slice(1)];
+  // The band says that the shop has no aisle for what is under it, which only a
+  // product can show.
+  const named = rest.filter((one) => one.key !== NO_CATEGORY_SECTION_KEY);
+  const typed = named.filter((one) =>
+    one.rows.every((drawn) => drawn.row.productId === null)
+  );
+  const [first, ...others] = named.filter((one) => !typed.includes(one));
+  return [
+    ...sections,
+    ...typed,
+    ...(first === undefined
+      ? []
+      : [
+          sections.length === 0
+            ? first
+            : { ...first, uncoveredBand: true as const },
+        ]),
+    ...others,
+    ...rest.filter((one) => one.key === NO_CATEGORY_SECTION_KEY),
+  ];
+}
+
+/** The ids of the aisles a row is in: its product's, or its category's one. */
+function aislesOf(
+  row: BasketRow,
+  context: BasketViewContext,
+  shopSections: readonly ShopSection[]
+): readonly string[] {
+  if (row.productId !== null) {
+    return basketRowPick(row, context.products)?.sectionIds ?? [];
   }
-  return [...sections, ...rest];
+  const aisle =
+    row.categoryId === null
+      ? null
+      : aisleOfCategory(row.categoryId, shopSections, context.roots);
+  return aisle === null ? [] : [aisle.id];
 }
 
 /**

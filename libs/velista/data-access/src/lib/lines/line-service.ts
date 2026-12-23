@@ -12,6 +12,7 @@ import type {
   LineSettlement,
   LineUnit,
   Page,
+  PieceEstimate,
   SettleLineOptions,
   SettlementOutcome,
 } from '@portfolio/velista/models';
@@ -164,6 +165,9 @@ export interface LineServiceI {
    *
    * `unit` is sent with `quantity` and never alone (velista `0182`): every
    * absolute write states what its number counts.
+   *
+   * `categoryId` is the id of a root of the category tree, null to clear it, and
+   * absent to leave it (backend `0297`). Alone it does not ask for approval again.
    */
   updateLine(
     lineId: string,
@@ -176,6 +180,9 @@ export interface LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      /** What one piece weighs or holds (backend `0299`), or null to clear it. */
+      pieceEstimate?: PieceEstimate | null;
+      categoryId?: string | null;
       confirmMerge?: boolean;
       /**
        * Ask the answer to report the extra a raise of the quantity took into the
@@ -183,8 +190,26 @@ export interface LineServiceI {
        * amount. Never with `confirmMerge` or a unit change.
        */
       reportExtra?: boolean;
+      /**
+       * Keep both lines on a rename onto a taken name (backend `0293`): the rename
+       * is saved as one onto a free name, and nothing merges. Never with
+       * `confirmMerge`. Sent only when the caller knows the name is taken, because
+       * a gateway one release older refuses the field (velista `0221`).
+       */
+      allowSameName?: boolean;
     }
   ): Promise<LineUpdateResult>;
+
+  /**
+   * Merge two lines of one list (`POST /v1/lines/:id/merge`, backend `0293`).
+   *
+   * Answers as a confirmed merge does: `line` is the one that remains, which is the
+   * line above on the list and so can be either of the two, and `absorbedLineId` names
+   * the other. The names are not compared. Refused with `line_unit_differs`,
+   * `line_merge_needs_approval` or `line_merge_too_many_products` as a rename merge is,
+   * and with `not_found` when either line is gone, rejected or on another list.
+   */
+  mergeLines(lineId: string, otherLineId: string): Promise<LineUpdateResult>;
 
   /**
    * Move a line's quantity by a signed delta (`POST /v1/lines/:id/quantity`).

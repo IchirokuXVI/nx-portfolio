@@ -15,11 +15,12 @@ import {
   TokenStore,
   ZoneStore,
 } from '@portfolio/velista/data-access';
-import { APP_BASE_PATH } from '@portfolio/velista/models';
+import { APP_BASE_PATH, type FailureCopy } from '@portfolio/velista/models';
 import { appPath, SheetNavigation } from '@portfolio/velista/platform';
 import {
   AccountLostPanel,
   AlertIcon,
+  FailureTextPipe,
   InfoIcon,
   LinkedText,
   SheetShell,
@@ -49,6 +50,7 @@ const NAME_MAX_LENGTH = 80;
 @Component({
   selector: 'lib-create-group-sheet',
   imports: [
+    FailureTextPipe,
     RokuTranslatorPipe,
     AccountLostPanel,
     AlertIcon,
@@ -81,8 +83,8 @@ export class CreateGroupSheet {
   readonly name = signal('');
   readonly submitting = signal(false);
 
-  /** The key of the message under the field, or null. Copy, never a server string. */
-  readonly errorKey = signal<string | null>(null);
+  /** What the failure under the field says, or null. */
+  readonly failure = signal<FailureCopy | null>(null);
 
   /** Rule D3 refused to send. Covers the sheet entirely (section 3.4). */
   readonly accountLost = signal(false);
@@ -112,7 +114,7 @@ export class CreateGroupSheet {
     }
 
     this.submitting.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     // The version the notice names, read at the press. `ZoneApi` sends it only if this
     // call makes an account.
@@ -140,11 +142,11 @@ export class CreateGroupSheet {
     }
 
     if (outcome.state === 'failed') {
-      const key = entryErrorKey(outcome.error, 'zones.create');
-      if (isTermsSentence(key)) {
+      const copy = entryErrorKey(outcome.error, 'zones.create');
+      if (isTermsSentence(copy)) {
         this._terms.reload();
       }
-      this.errorKey.set(key);
+      this.failure.set(copy);
     }
   }
 

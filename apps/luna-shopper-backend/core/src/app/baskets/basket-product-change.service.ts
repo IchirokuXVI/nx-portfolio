@@ -31,7 +31,7 @@ import { ListAccessService } from '../lists/list-access.service';
 import {
   defaultPaidFor,
   itemSnapshotColumn,
-  paidColumns,
+  paidColumnsByLine,
   paidColumnsFor,
   type SettlementPaidColumns,
 } from '../lists/settlement-paid';
@@ -131,8 +131,8 @@ export class BasketProductChangeService {
     const row = await opened.row(lineIds[0] ?? '', lineIds);
     // In the row's unit, the one the gateway priced (plan 0259): a price with
     // no `paidFor` is refused here, before the transaction opens.
-    const unscoped = paidColumns(
-      req.paid,
+    const unscopedOn = paidColumnsByLine(
+      req,
       SettlementOutcome.BOUGHT,
       rowUnitOf(row)
     );
@@ -175,7 +175,7 @@ export class BasketProductChangeService {
           itemId: req.itemId,
           itemSnapshot: snapshot,
           participantId: opened.participant.id,
-          paid: priceOf(settlement, prices, unscoped),
+          paid: priceOf(settlement, prices, unscopedOn(line.id)),
         });
         rewritten.set(line.id, line.listId);
       }
@@ -368,8 +368,14 @@ interface ListAccess {
   permissions: ReadonlySet<ListPermission>;
 }
 
+/** A price for every line of the change, or for the one it names (plan 0299). */
+function scopeKey(priceScopeId: string, lineId?: string): string {
+  return `${priceScopeId}|${lineId ?? ''}`;
+}
+
 /**
- * The prices the gateway read, by scope, with their shape checked.
+ * The prices the gateway read, by scope, with their shape checked. One that
+ * names a line is that line's alone.
  *
  * Refused and not dropped when malformed, for the reason `paidColumns` gives:
  * it is a bug in whoever built the message.
@@ -392,7 +398,7 @@ function pricesByScope(
         messageArgs: { field: 'prices' },
       });
     }
-    byScope.set(price.priceScopeId, price);
+    byScope.set(scopeKey(price.priceScopeId, price.lineId), price);
   }
   return byScope;
 }
@@ -415,7 +421,9 @@ function priceOf(
   if (old.priceScopeId === null) {
     return unscoped;
   }
-  const price = prices.get(old.priceScopeId);
+  const price =
+    prices.get(scopeKey(old.priceScopeId, old.lineId)) ??
+    prices.get(scopeKey(old.priceScopeId));
   return {
     priceScopeId: old.priceScopeId,
     supermarketLocationId: old.supermarketLocationId,

@@ -1,11 +1,14 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   DOCUMENT,
+  effect,
   ElementRef,
   inject,
+  Injector,
   input,
   output,
   signal,
@@ -20,15 +23,18 @@ import { ListRowsStore } from '@portfolio/velista/data-access';
 import {
   QUANTITY_SNAP_POINTS,
   type BasketListRef,
+  type BasketListsEmptyReason,
   type BasketProductList,
   type BasketRow,
   type BasketRowEntry,
+  type PieceFieldVm,
   type QuantityStep,
 } from '@portfolio/velista/models';
 import { exactAmount } from '@portfolio/velista/platform';
 import {
   AmountFigure,
   ChevronDownIcon,
+  PieceField,
   QuantityReel,
   QuantityStepper,
 } from '@portfolio/velista/ui';
@@ -86,13 +92,25 @@ interface DrawnOther {
 }
 
 /**
- * The read of the lists that could take the row's product (backend `0201`,
- * section 5), as the sheet holds it.
+ * The read of the lists that could take the row (backend `0201`, section 5, and
+ * backend `0280`), as the sheet holds it. `reason` is the server's account of an
+ * empty answer, absent when the read names a list or the sheet emptied it.
  */
 export type OtherListsState =
   | { readonly state: 'loading' }
   | { readonly state: 'failed' }
-  | { readonly state: 'ready'; readonly lists: readonly BasketProductList[] };
+  | {
+      readonly state: 'ready';
+      readonly lists: readonly BasketProductList[];
+      readonly reason?: BasketListsEmptyReason;
+    };
+
+/** The note of an open section with no list, by the server's reason (velista `0210`). */
+const EMPTY_NOTES: Readonly<Record<BasketListsEmptyReason, string>> = {
+  NO_OTHER_LIST: 'basket.sheet.othersNoOther',
+  NO_WRITABLE_LIST: 'basket.sheet.othersNoWritable',
+  ON_EVERY_LIST: 'basket.sheet.othersOnEvery',
+};
 
 /**
  * What this basket bought for each list of a row, and for the lists that did not
@@ -118,7 +136,7 @@ export type OtherListsState =
  * ## In the compact view it is the reel (velista `0204`)
  *
  * The view comes from `ListRowsStore`. In the compact view each buy control, here
- * and in "Bought for another list", is the reel of velista `0203` with the same
+ * and in "Buy for another list", is the reel of velista `0203` with the same
  * value, unit, step and snap points, and no typing. With the list's ask as its
  * target it colours every number by where it stands, on the pill and on the tape.
  * A reel reports once, when it closes, and that step is marked `closed` so the
@@ -138,13 +156,13 @@ export type OtherListsState =
  * is drawn when one entry or more is changeable or has an ask the reader may
  * change, so a guest who can change nothing does not see it.
  *
- * ## Bought for another list
+ * ## Buy for another list
  *
- * Last, closed, and drawn only when the sheet hands it a read: never for a guest,
- * never for a row with no product, and not once the read answered no list. Open,
- * it draws the read's loading row, its failed row with a retry, or one row per
- * list at 0, each with a stepper that has no ask and no snap point but the default
- * one. Stepping one above zero is a buy the sheet sends; after its answer the list
+ * Last, closed, and drawn whenever the sheet hands it a read: never for a guest or
+ * on a finished trip, and on a row with no product too (velista `0210`). Open, it
+ * draws the read's loading row, its failed row with a retry, one line that says why
+ * no list can take the row, or one row per list at 0, each with a stepper that has
+ * no ask and no snap point but the default one. Stepping one above zero is a buy the sheet sends; after its answer the list
  * is one of the row's lists, at an ask of 0.
  */
 @Component({
@@ -152,6 +170,7 @@ export type OtherListsState =
   imports: [
     AmountFigure,
     ChevronDownIcon,
+    PieceField,
     QuantityReel,
     QuantityStepper,
     RokuTranslatorPipe,
@@ -212,8 +231,8 @@ export class RowEntries {
   readonly busy = input(false);
 
   /**
-   * The lists that could take the product, or null when the disclosure is not
-   * drawn at all: a guest, a row with no product, a finished trip.
+   * The lists that could take the row, or null when the disclosure is not drawn
+   * at all: a guest, a finished trip, a `BOUGHT_ELSEWHERE` row.
    */
   readonly others = input<OtherListsState | null>(null);
 
@@ -223,6 +242,24 @@ export class RowEntries {
    * drawn.
    */
   readonly changeable = input<ReadonlySet<string>>(new Set());
+
+  /**
+   * The field that says what one piece of a list's line weighs or holds, by line id
+   * (velista `0227`, section 4). Only the lines that need it or hold it, and only
+   * those this reader may write.
+   */
+  readonly pieces = input<ReadonlyMap<string, PieceFieldVm>>(new Map());
+
+  /** The sheet was opened by a row's question, so its field takes the caret. */
+  readonly pieceAsked = input(false);
+
+  /** One step of that field. A typed amount says so, and the sheet sends it at once. */
+  readonly pieceStepped = output<{
+    readonly lineId: string;
+    readonly step: QuantityStep;
+  }>();
+
+  private readonly _pieceFields = viewChildren(PieceField);
 
   /** "Lists and amounts" (velista `0200`). */
   readonly listsOpened = output<void>();
@@ -248,7 +285,7 @@ export class RowEntries {
   /** The read failed and the reader asked again. */
   readonly retry = output<void>();
 
-  /** Whether "Bought for another list" is open. Closed on every sheet. */
+  /** Whether "Buy for another list" is open. Closed on every sheet. */
   protected readonly open = signal(false);
 
   protected readonly entries = computed<readonly DrawnEntry[]>(() =>
@@ -263,14 +300,25 @@ export class RowEntries {
     this.entries().some((entry) => entry.askEditable || entry.changeable)
   );
 
-  /** Whether the disclosure is drawn: there is a read, and it did not answer none. */
-  protected readonly showsOthers = computed(() => {
+  /**
+   * Whether the disclosure is drawn: there is a read. An answer with no list is
+   * drawn too, and says why (velista `0210`, target state 4).
+   */
+  protected readonly showsOthers = computed(
+    () => this.others() !== null && !this.finished()
+  );
+
+  /**
+   * The key of the line an open section with no list draws, or null while it has
+   * lists or no answer. An absent reason reads as `ON_EVERY_LIST`: the sheet left
+   * out the lists the row already draws.
+   */
+  protected readonly emptyNote = computed(() => {
     const others = this.others();
-    return (
-      others !== null &&
-      !this.finished() &&
-      !(others.state === 'ready' && others.lists.length === 0)
-    );
+    if (others?.state !== 'ready' || others.lists.length > 0) {
+      return null;
+    }
+    return EMPTY_NOTES[others.reason ?? 'ON_EVERY_LIST'];
   });
 
   protected readonly otherRows = computed<readonly DrawnOther[]>(() => {
@@ -329,6 +377,20 @@ export class RowEntries {
   private readonly _reelEls = viewChildren(QuantityReel, { read: ElementRef });
 
   constructor() {
+    const injector = inject(Injector);
+    let focused = false;
+    effect(() => {
+      const fields = this._pieceFields();
+      if (focused || !this.pieceAsked() || fields.length === 0) {
+        return;
+      }
+      focused = true;
+      // The list that still has nothing to say, else the first. After the sheet put
+      // focus on its panel, which it does in the same render.
+      const target = fields.find((each) => each.field().noPrice) ?? fields[0];
+      afterNextRender(() => target.focusField(), { injector });
+    });
+
     // A press anywhere outside an open reel closes it first: see the class's
     // compact view section. On the document, because the settle actions, the scrim
     // and the other lists' reels are all outside the reel that is open, and in the

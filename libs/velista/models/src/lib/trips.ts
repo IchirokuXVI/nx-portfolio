@@ -125,6 +125,8 @@ export interface TripRowVm {
 export interface TripGroupVm {
   readonly key: string;
   readonly kind: TripKind;
+  /** The trip's id, which a row's sheet is addressed by (velista `0222`). */
+  readonly tripId: string;
   readonly live: boolean;
   /** A basket's name, or null to label the trip with its date alone. */
   readonly name: string | null;
@@ -148,4 +150,11 @@ export interface TripGroupVm {
 /** The `:kind` segment of the rows route, which is lower case. */
 export function tripPathKind(kind: TripKind): 'basket' | 'session' {
   return kind === 'BASKET' ? 'basket' : 'session';
+}
+
+/** A row of a trip was tapped, which opens the sheet of that buy (velista `0222`). */
+export interface TripRowOpened {
+  readonly kind: TripKind;
+  readonly tripId: string;
+  readonly lineId: string;
 }

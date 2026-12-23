@@ -40,6 +40,7 @@ function entry(
     act: null,
     version: 3,
     unit: 'UNIT',
+    pieceEstimate: null,
     left,
     bought,
     asked: left + bought,
@@ -47,6 +48,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     ...overrides,
   };
 }
@@ -79,6 +81,7 @@ function row(
     touchedAt: null,
     entries,
     usual: { state: 'HERE', bought: 3, of: 6 },
+    categoryId: null,
     ...overrides,
   };
 }
@@ -97,6 +100,7 @@ function basket(rows: readonly BasketRow[]): Basket {
     me: ME,
     products: new Map(),
     scopes: new Map(),
+    categories: new Map(),
     shop: null,
     lockedShopId: null,
     readAt: null,
@@ -116,6 +120,7 @@ function patch(
     lineId: held.lineId,
     version: held.version,
     unit: held.unit,
+    pieceEstimate: held.pieceEstimate,
     left: held.left,
     bought: held.bought,
     // What a server before backend `0274` meant, unless the case states it.
@@ -155,6 +160,33 @@ describe('applyBasketPatch', () => {
         [patch(milkA, { version: 4, unit: 'GRAM', left: 1000 })]
       )
     ).toBe(BASKET_PATCH_READ);
+  });
+
+  describe('the estimate of one piece (velista 0227)', () => {
+    const said = { amount: 125, unit: 'GRAM' } as const;
+
+    it('puts it on the entry of a line with one product', () => {
+      const next = applied(
+        applyBasketPatch(
+          held,
+          ['a'],
+          [patch(milkA, { version: 4, pieceEstimate: said })]
+        )
+      );
+      expect(next.rows[0].entries[0].pieceEstimate).toEqual(said);
+      expect(next.rows[0].entries[1]).toBe(milkB);
+    });
+
+    it('reads when it moves on a line the server picks a product for by price', () => {
+      const several = entry('a', { itemIds: ['p-milk', 'p-oat'] });
+      expect(
+        applyBasketPatch(
+          basket([row('a', [several])]),
+          ['a'],
+          [patch(several, { version: 4, pieceEstimate: said })]
+        )
+      ).toBe(BASKET_PATCH_READ);
+    });
   });
 
   describe('the table of section 2', () => {
@@ -675,5 +707,40 @@ describe('applyBasketMarks', () => {
       lines: new Map([['d', 'CHANGED']]),
     });
     expect(next.rows[2]).toBe(start.rows[2]);
+  });
+});
+
+/** Velista `0226`, target 2: no line that leaves moves another row. */
+describe('applyBasketPatch: rows of one name in several categories', () => {
+  const soup = (rowKey: string, categoryId: string | null) =>
+    row(rowKey, [entry(rowKey, { content: 'Soup', itemIds: [], categoryId })], {
+      productId: null,
+      categoryId,
+    });
+  const DISH = soup('dish', 'c-dish');
+  const INGREDIENT = soup('ingredient', 'c-ingredient');
+  const NONE = soup('none', null);
+
+  it('takes one of them away with no read, because the others stay as they are', () => {
+    const next = applied(
+      applyBasketPatch(basket([DISH, INGREDIENT, NONE]), ['ingredient'], [])
+    );
+    expect(next.rows).toEqual([DISH, NONE]);
+  });
+
+  it('still folds a line that leaves a name no other row has', () => {
+    const next = applied(applyBasketPatch(basket([DISH]), ['dish'], []));
+    expect(next.rows).toEqual([]);
+  });
+
+  it('still folds a number that moves on one of them', () => {
+    const next = applied(
+      applyBasketPatch(
+        basket([DISH, INGREDIENT]),
+        ['dish'],
+        [patch(DISH.entries[0], { left: 1, bought: 1, version: 4 })]
+      )
+    );
+    expect(next.rows.map((held) => held.left)).toEqual([1, 2]);
   });
 });

@@ -27,21 +27,25 @@ import {
 import { parseDurationMs } from './duration';
 
 /**
- * How long after its rotation a refresh row whose successor was never used can
- * obtain a fresh pair one time (plan 0229, section 3.3, decision D1).
+ * How long after its rotation a refresh row whose successor was never
+ * presented can obtain a fresh pair one time (plan 0292, section 3.2, decision
+ * D1).
  *
- * The measured retry is 65 ms behind the lost answer. The reload that the
- * recovery probe makes, and the first request of a new gateway pod after a
- * deploy, are seconds. Two minutes covers each of them with room, and it covers
- * a phone that lost the radio in a doorway.
+ * The retry it exists for is not a lost answer, which the same page retries
+ * within seconds, but a lost write: the browser never stored the successor,
+ * and the next app open presents the spent row hours or days later. The rows
+ * say whether that is safe, not the clock. A successor that was never
+ * presented means nobody used the newer token. The bound only limits how long
+ * a stolen copy of the previous token stays usable against an idle victim.
  *
- * It does not cover a phone that was put away for ten minutes after a lost
- * answer. A window that long keeps a copied token replayable for as long after
- * the victim's rotation, against a victim whose successor sits unused because
- * they are idle. A family and reuse detection (finding F4 of the session token
- * review) is the answer to that case, not a longer window.
+ * Seven days covers a week without the app, which is what a weekly shopper
+ * does. The longest gap between two app opens of the user who was signed out
+ * on 2026-12-10 was four days. A copy of the previous token now works for as
+ * long while the victim is idle, and a later presentation of the successor
+ * that this reissue revoked is the theft signal that ends it (section 3.3).
+ * The row's own `expiresAt` stays the hard ceiling, and is judged first.
  */
-export const REFRESH_REUSE_GRACE_MS = 120_000;
+export const REFRESH_REUSE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * How soon after a rotation finished a second presentation of its row is still
@@ -58,13 +62,15 @@ export const REFRESH_REUSE_GRACE_MS = 120_000;
 export const REFRESH_RETRY_FLOOR_MS = 30;
 
 /**
- * Why a refresh was refused (plan 0229, section 3.2). Logged, and never sent:
- * the client gets one message for each of them, so that the answer does not
- * tell a caller which of their guesses was once a real token.
+ * Why a refresh was refused (plan 0229, section 3.2, and plan 0292, section
+ * 3.1). Logged, and never sent: the client gets one message for each of them,
+ * so that the answer does not tell a caller which of their guesses was once a
+ * real token.
  */
 export type RefreshRefusal =
   | 'unknown'
   | 'expired'
+  | 'superseded_presented'
   | 'revoked'
   | 'grace_over'
   | 'in_flight'
@@ -77,13 +83,35 @@ const REFRESH_REFUSED = 'Invalid or expired refresh token';
 /**
  * The row that a rotation spent. `reissued` is true when the row was spent
  * before, inside the grace, and its unused successor was revoked in its place.
+ * `supersededRowId` names that revoked successor, null on an ordinary spend:
+ * the caller records on it the row that superseded it, once that row exists
+ * ({@link TokenService.recordSuccessor}).
  */
 export interface SpentRefreshToken {
   id: string;
   userId: string;
   impersonationSessionId: string | null;
   reissued: boolean;
+  supersededRowId: string | null;
 }
+
+/**
+ * A presentation of a successor that a reissue revoked (plan 0292, section
+ * 3.3). It is a refusal, but its write must survive the 401, so it comes back
+ * as a value. The caller commits, then calls
+ * {@link TokenService.refuseSupersededPresentation}. `headId` is the live head
+ * of the chain that this presentation revoked, null when no head was live.
+ */
+export interface SupersededPresentation {
+  supersededPresented: {
+    rowId: string;
+    userId: string;
+    headId: string | null;
+  };
+}
+
+/** What a rotation found: a spent row, or a superseded row presented. */
+export type RotationOutcome = SpentRefreshToken | SupersededPresentation;
 
 /**
  * A pair, and the id of the refresh row that it wrote. A rotation records that
@@ -103,9 +131,12 @@ interface LockedRefreshRow {
   replacedById: string | null;
   replacedAt: Date | null;
   revokedAt: Date | null;
+  supersededById: string | null;
   expired: boolean;
   graceOver: boolean | null;
   inFlight: boolean | null;
+  /** Milliseconds since `revokedAt`, as `float8` so the driver gives a number. */
+  spentAgoMs: number | null;
 }
 
 /**
@@ -472,11 +503,15 @@ export class TokenService {
    * a failure after the spend rolls the spend back and leaves the presented row
    * live. The support session of the row comes back (plan 0194), null for an
    * ordinary row, so the caller issues the next pair for the same session.
+   *
+   * A presentation of a superseded row comes back as a
+   * {@link SupersededPresentation} and not as a throw (plan 0292, section
+   * 3.3): the caller commits its revocation and refuses after the commit.
    */
   async rotate(
     rawToken: string,
     manager: EntityManager
-  ): Promise<SpentRefreshToken> {
+  ): Promise<RotationOutcome> {
     const tokenHash = this.hash(rawToken);
     const result = await manager
       .createQueryBuilder()
@@ -496,6 +531,7 @@ export class TokenService {
         userId: spent.userId,
         impersonationSessionId: spent.impersonationSessionId ?? null,
         reissued: false,
+        supersededRowId: null,
       };
     }
     return this.spendWithinGrace(tokenHash, manager);
@@ -505,6 +541,12 @@ export class TokenService {
    * Points the spent row at the row that replaced it (plan 0229, section 2),
    * in the transaction of the rotation. After a reissue inside the grace this
    * moves the pointer to the newest successor.
+   *
+   * After a reissue it also points the successor that the reissue revoked,
+   * `supersededId`, at the new row (plan 0292, section 3.3). That write waits
+   * for this call because the new row did not exist when the successor was
+   * revoked, and the column is a foreign key. It is in the same transaction,
+   * so a revoked successor never lacks the row that superseded it.
    *
    * It is the last write of a rotation, and `replacedAt` takes the wall clock
    * of the database (`clock_timestamp()`, not the start of the transaction). So
@@ -516,8 +558,17 @@ export class TokenService {
   async recordSuccessor(
     spentId: string,
     successorId: string,
-    manager: EntityManager
+    manager: EntityManager,
+    supersededId: string | null = null
   ): Promise<void> {
+    if (supersededId) {
+      await manager
+        .createQueryBuilder()
+        .update(RefreshToken)
+        .set({ supersededById: successorId })
+        .where('"id" = :id', { id: supersededId })
+        .execute();
+    }
     await manager
       .createQueryBuilder()
       .update(RefreshToken)
@@ -541,11 +592,22 @@ export class TokenService {
    * reset or the end of a support session revoked has none, and is refused at
    * once, inside the grace or outside it.
    *
-   * When the successor is still unused, the answer that carried it was lost
-   * and this presentation is the retry (section 3.2.1). The successor is
-   * revoked in the same conditional way as a spend, and the caller issues a new
-   * one. A successor that was used, or that a reset revoked, is not live, the
-   * update spends nothing, and the presentation is refused.
+   * When the successor was never presented, the answer that carried it was
+   * lost, or the browser lost the write that stored it (plan 0292), and this
+   * presentation is the retry (section 3.2.1). The successor is revoked in the
+   * same conditional way as a spend, its id goes back to the caller, and the
+   * caller issues a new one and records it on the revoked successor as
+   * `supersededById`. So the chain keeps one live row. A successor that was
+   * used, or that a reset revoked, is not live, the update spends nothing, and
+   * the presentation is refused.
+   *
+   * **A superseded row presented later is a theft signal** (plan 0292, section
+   * 3.3). No honest client holds a successor that lost to a presentation of
+   * its parent, so one of the two holders is not the owner. The live head of
+   * that chain is revoked ({@link revokeHeadAfter}) and the refusal comes back
+   * as a value, so the caller commits the revocation before it answers 401.
+   * It is judged before `revoked`, because a superseded row has no successor
+   * of its own either and would read as revoked.
    *
    * Two more refusals keep the retry to what it is for:
    *
@@ -576,12 +638,14 @@ export class TokenService {
   private async spendWithinGrace(
     tokenHash: string,
     manager: EntityManager
-  ): Promise<SpentRefreshToken> {
+  ): Promise<RotationOutcome> {
     const [locked] = (await manager.query(
       `SELECT "id", "userId", "impersonationSessionId", "replacedById", "replacedAt", "revokedAt",
+              "supersededById",
               "expiresAt" <= now() AS "expired",
               "revokedAt" < now() - ($2::integer * interval '1 millisecond') AS "graceOver",
-              now() < "replacedAt" + ($3::integer * interval '1 millisecond') AS "inFlight"
+              now() < "replacedAt" + ($3::integer * interval '1 millisecond') AS "inFlight",
+              round(extract(epoch FROM now() - "revokedAt") * 1000)::float8 AS "spentAgoMs"
          FROM "refresh_tokens"
         WHERE "tokenHash" = $1
         FOR UPDATE`,
@@ -593,6 +657,14 @@ export class TokenService {
     const row = { rowId: locked.id, userId: locked.userId };
     if (locked.expired) {
       return this.refuse('expired', row);
+    }
+    if (locked.supersededById) {
+      return {
+        supersededPresented: {
+          ...row,
+          headId: await this.revokeHeadAfter(locked.supersededById, manager),
+        },
+      };
     }
     // A live row has no successor either. It cannot reach this line, because
     // the spend before it would have spent it. A pointer without its moment
@@ -626,17 +698,90 @@ export class TokenService {
     if (!successor.affected) {
       return this.refuse('successor_spent', row);
     }
+    // How long after its rotation the row came back, so that the owner can
+    // read how long real retries take and move the window with evidence
+    // (plan 0292, section 3.4).
     this.logger.log({
       msg: 'Refresh reissued inside the grace',
       reason: 'reissued',
       ...row,
+      spentAgoMs: locked.spentAgoMs === null ? null : Number(locked.spentAgoMs),
     });
     return {
       id: locked.id,
       userId: locked.userId,
       impersonationSessionId: locked.impersonationSessionId ?? null,
       reissued: true,
+      supersededRowId: locked.replacedById,
     };
+  }
+
+  /**
+   * Revokes the live head of the chain that continues from `fromId`, and
+   * returns its id, or null when no row of the chain is live (plan 0292,
+   * section 3.3).
+   *
+   * The chain runs forward by `replacedById`, the rotation of a row, or by
+   * `supersededById`, the reissue that replaced it. A recursive read finds
+   * the head that the snapshot of that statement sees, which is one step in
+   * the ordinary case. It is not trusted alone: a rotation of that head may
+   * commit between the read and the revoke, and its child would stay live.
+   * So the revoke is the conditional update of a spend, and when it updates
+   * nothing the walk reads the row again in a new statement and steps on.
+   * Each statement of this transaction takes a new snapshot (READ COMMITTED),
+   * so a step sees every rotation and reissue that committed before it, and
+   * an update that waited on the lock of a rotation in flight sees its
+   * outcome. The walk ends at a row it revoked, or at a revoked row with no
+   * next row.
+   */
+  private async revokeHeadAfter(
+    fromId: string,
+    manager: EntityManager
+  ): Promise<string | null> {
+    const [candidate] = (await manager.query(
+      `WITH RECURSIVE "chain" AS (
+         SELECT "id", COALESCE("replacedById", "supersededById") AS "next", 0 AS "depth"
+           FROM "refresh_tokens" WHERE "id" = $1
+         UNION ALL
+         SELECT t."id", COALESCE(t."replacedById", t."supersededById"), c."depth" + 1
+           FROM "refresh_tokens" t
+           JOIN "chain" c ON t."id" = c."next"
+       )
+       SELECT "id" FROM "chain" ORDER BY "depth" DESC LIMIT 1`,
+      [fromId]
+    )) as Array<{ id: string }>;
+    let current: string | null = candidate?.id ?? fromId;
+    while (current) {
+      const revoked = await manager
+        .createQueryBuilder()
+        .update(RefreshToken)
+        .set({ revokedAt: () => 'now()' })
+        .where('"id" = :id AND "revokedAt" IS NULL', { id: current })
+        .execute();
+      if (revoked.affected) {
+        return current;
+      }
+      const [step] = (await manager.query(
+        `SELECT COALESCE("replacedById", "supersededById") AS "next"
+           FROM "refresh_tokens" WHERE "id" = $1`,
+        [current]
+      )) as Array<{ next: string | null }>;
+      current = step?.next ?? null;
+    }
+    return null;
+  }
+
+  /**
+   * Logs and throws the refusal of a superseded row presented later (plan
+   * 0292, section 3.3), after the caller committed the revocation of its
+   * head. So the line never claims a revocation that rolled back. It names
+   * the presented row, the head that was revoked and the user, and the answer
+   * is the one message of every refusal.
+   */
+  refuseSupersededPresentation({
+    supersededPresented,
+  }: SupersededPresentation): never {
+    return this.refuse('superseded_presented', supersededPresented);
   }
 
   /**
@@ -647,7 +792,7 @@ export class TokenService {
    */
   private refuse(
     reason: RefreshRefusal,
-    row?: { rowId: string; userId: string }
+    row?: { rowId: string; userId: string; headId?: string | null }
   ): never {
     this.logger.warn({ msg: 'Refresh refused', reason, ...row });
     throw new UnauthorizedException(REFRESH_REFUSED);

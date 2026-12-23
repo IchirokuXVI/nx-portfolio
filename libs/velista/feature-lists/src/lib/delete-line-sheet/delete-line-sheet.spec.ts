@@ -40,9 +40,11 @@ function line(): Line {
     productGroupId: null,
     groupItemIds: [],
     favoriteItemId: null,
+    categoryId: null,
     named: true,
     preferredSupermarketId: null,
     position: 1,
+    joinedAt: new Date(Date.UTC(2026, 0, 1) - 1 * 60_000),
     approvalStatus: 'PENDING',
     boughtCount: 0,
     lastSettlementOutcome: null,
@@ -144,7 +146,7 @@ describe('DeleteLineSheet', () => {
     await settle(fixture);
 
     expect(sheets.dismiss).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.errorKey()).not.toBeNull();
+    expect(fixture.componentInstance.failure()).not.toBeNull();
   });
 
   it('says another user deleted the line, in place of the question', async () => {

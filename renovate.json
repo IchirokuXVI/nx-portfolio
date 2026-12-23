@@ -65,6 +65,11 @@
       "automerge": true
     },
     {
+      "description": "A digest update has no release date that Renovate can trust: a GitHub Actions tag gives none, and an image tag that is pushed again every few days starts the wait again. With an age, none of them ever merged",
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "minimumReleaseAge": null
+    },
+    {
       "description": "Below 1.0 a minor can break, so it is reviewed like a major",
       "matchCurrentVersion": "/^v?0\\./",
       "matchUpdateTypes": ["minor"],
@@ -120,10 +125,21 @@
       "groupName": "postgres images"
     },
     {
-      "description": "Data services hold state, so even a minor is read before it merges",
+      "description": "Data services run as one pod each, so any change of their image, a digest too, stops them for a moment on the next deploy. A person picks the moment, so none of them merges itself",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["postgres", "redis", "valkey/valkey", "nats"],
-      "matchUpdateTypes": ["minor"],
+      "automerge": false
+    },
+    {
+      "description": "Redis and NATS digests leave the shared pin and digest branches, which would otherwise wait for a person with them",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["redis", "valkey/valkey", "nats"],
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "groupName": "redis and nats images"
+    },
+    {
+      "description": "Every image named in a Helm chart reaches the clusters on the next deploy, so a person merges it",
+      "matchFileNames": ["k8s/helm/**"],
       "automerge": false
     },
     {

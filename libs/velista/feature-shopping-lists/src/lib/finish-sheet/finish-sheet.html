@@ -27,8 +27,8 @@
     </p>
   }
 
-  @if (failed()) {
-    <p class="failed" role="alert">{{ 'basket.finish.failed' | rokuT }}</p>
+  @if (failure(); as copy) {
+    <p class="failed" role="alert"><lib-failure-message [copy]="copy" /></p>
   }
 
   <!--

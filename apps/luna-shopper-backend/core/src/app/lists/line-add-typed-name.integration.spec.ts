@@ -1,10 +1,15 @@
 import {
+  LINE_QUANTITY_MAX,
+  LineApprovalStatus,
+  ListPermission,
   MembershipStatus,
+  UnitOfMeasure,
   ZoneRole,
   ZoneStatus,
   type LineAddNeedsChoiceDetails,
 } from '@portfolio/luna-shopper/contracts';
 import {
+  ForbiddenException,
   LineAddNeedsChoiceException,
   LineUnitDiffersException,
   NotFoundException,
@@ -67,7 +72,16 @@ describeIntegration(
     let dataSource: DataSource;
     let lines: LineService;
 
-    const ids = { zone: '', list: '', other: '', owner: randomUUID() };
+    const ids = {
+      zone: '',
+      list: '',
+      other: '',
+      owner: randomUUID(),
+      /** WRITE and neither DECIDE nor MANAGE (plan 0300, rule 5). */
+      writer: randomUUID(),
+      /** WRITE and DECIDE. */
+      decider: randomUUID(),
+    };
     const WHOLE = randomUUID();
     const OAT = randomUUID();
 
@@ -145,6 +159,30 @@ describeIntegration(
           })
         )
       ).id;
+
+      const write = [ListPermission.READ, ListPermission.WRITE];
+      for (const [userId, username, permissions] of [
+        [ids.writer, 'Writer', write],
+        [ids.decider, 'Decider', [...write, ListPermission.DECIDE]],
+      ] as const) {
+        const member = await membershipRepo.save(
+          membershipRepo.create({
+            zoneId: zone.id,
+            userId,
+            username,
+            role: ZoneRole.MEMBER,
+            status: MembershipStatus.APPROVED,
+          })
+        );
+        const access = dataSource.getRepository(ListAccess);
+        await access.save(
+          access.create({
+            listId: ids.list,
+            membershipId: member.id,
+            permissions: [...permissions],
+          })
+        );
+      }
     });
 
     afterAll(async () => {
@@ -174,6 +212,23 @@ describeIntegration(
         quantity: 1,
       });
       return line.id;
+    }
+
+    /**
+     * Makes these lines read in this order, the first at the top of the list,
+     * whatever millisecond their adds fell in. A line made later joins above
+     * one made earlier (backend plan 0296, target 2), and two adds of one
+     * millisecond would otherwise read by id.
+     */
+    async function readInOrder(...lineIds: string[]): Promise<void> {
+      for (const [index, id] of lineIds.entries()) {
+        await dataSource
+          .getRepository(ListLine)
+          .update(
+            { id },
+            { joinedAt: new Date(Date.UTC(2026, 0, 1) - index * 1000) }
+          );
+      }
     }
 
     /** Lowers a line to zero by hand, as a buy or an edit to 0 leaves it. */
@@ -314,6 +369,8 @@ describeIntegration(
       // Both at zero, so the add would write a raise (plan 0260 R3).
       await keep(whole);
       await keep(oat);
+      // Oat was made last, so it is first on the list.
+      await readInOrder(oat, whole);
 
       const refused = await lines
         .add({
@@ -327,9 +384,10 @@ describeIntegration(
       expect(refused).toBeInstanceOf(LineAddNeedsChoiceException);
       const details = (refused as LineAddNeedsChoiceException)
         .details as unknown as LineAddNeedsChoiceDetails;
+      // In list order, the line made last first (backend plan 0296).
       expect(details.lines.map((line) => [line.lineId, line.itemIds])).toEqual([
-        [whole, [WHOLE]],
         [oat, [OAT]],
+        [whole, [WHOLE]],
       ]);
       // The refusal wrote nothing.
       expect((await stored()).map((row) => row.quantity)).toEqual([0, 0]);
@@ -432,6 +490,7 @@ describeIntegration(
         const whole = await productLine('Leche entera', WHOLE);
         const oat = await productLine('Leche entera', OAT);
         await keep(whole);
+        await readInOrder(oat, whole);
         const before = await stored();
 
         const refused = await lines
@@ -456,7 +515,16 @@ describeIntegration(
             outcome: line.outcome,
             resultingQuantity: line.resultingQuantity,
           }))
+          // In list order, the line made last first (backend plan 0296).
         ).toEqual([
+          {
+            lineId: oat,
+            itemIds: [OAT],
+            quantity: 1,
+            unit: 'UNIT',
+            outcome: 'RAISED',
+            resultingQuantity: 3,
+          },
           {
             lineId: whole,
             itemIds: [WHOLE],
@@ -464,14 +532,6 @@ describeIntegration(
             unit: 'UNIT',
             outcome: 'RAISED',
             resultingQuantity: 2,
-          },
-          {
-            lineId: oat,
-            itemIds: [OAT],
-            quantity: 1,
-            unit: 'UNIT',
-            outcome: 'ALREADY_ON_LIST',
-            resultingQuantity: 1,
           },
         ]);
         const after = await stored();
@@ -482,12 +542,12 @@ describeIntegration(
         expect(await changesOf(oat)).toBe(1);
       });
 
-      it('answers every kept match of a batch item and raises none (rule 5)', async () => {
+      it('raises the first kept match of a batch item and leaves the other (plan 0300, rule 10)', async () => {
         const whole = await productLine('Leche entera', WHOLE);
         const oat = await productLine('Leche entera', OAT);
         await keep(whole);
         await keep(oat);
-        const before = await stored();
+        await readInOrder(oat, whole);
 
         const [result] = await lines.addMany({
           userId: ids.owner,
@@ -497,25 +557,19 @@ describeIntegration(
 
         expect(result).toMatchObject({
           merged: true,
-          outcome: 'ALREADY_ON_LIST',
-          line: { id: whole, quantity: 0 },
+          outcome: 'RAISED',
+          // The first line met, in list order (backend plan 0296).
+          line: { id: oat, quantity: 3 },
+          alreadyOnList: [],
         });
-        expect(
-          result.alreadyOnList.map((line) => [line.id, line.quantity])
-        ).toEqual([
-          [whole, 0],
-          [oat, 0],
-        ]);
         const after = await stored();
         expect(after).toHaveLength(2);
-        expect(after.map((row) => [row.quantity, row.version])).toEqual(
-          before.map((row) => [row.quantity, row.version])
-        );
+        expect(after.find((row) => row.id === whole)?.quantity).toBe(0);
         expect(await changesOf(whole)).toBe(1);
-        expect(await changesOf(oat)).toBe(1);
+        expect(await changesOf(oat)).toBe(2);
       });
 
-      it('takes intoLineId on a product add: raises the kept match chosen, meets the wanted one (rule 6)', async () => {
+      it('takes intoLineId on a product add: the amount it states goes onto the match chosen, kept or wanted (plan 0300, rule 13)', async () => {
         const { line: leche } = await lines.add({
           userId: ids.owner,
           listId: ids.list,
@@ -533,6 +587,7 @@ describeIntegration(
           quantity: 300,
         });
         await keep(leche.id);
+        await readInOrder(desayuno.id, leche.id);
         const milk = {
           userId: ids.owner,
           listId: ids.list,
@@ -550,24 +605,156 @@ describeIntegration(
           (
             (asked as LineAddNeedsChoiceException)
               .details as unknown as LineAddNeedsChoiceDetails
-          ).lines.map((line) => [line.lineId, line.outcome])
+          ).lines.map((line) => [
+            line.lineId,
+            line.outcome,
+            line.resultingQuantity,
+          ])
+          // In list order, the line made last first (backend plan 0296).
         ).toEqual([
-          [leche.id, 'RAISED'],
-          [desayuno.id, 'ALREADY_ON_LIST'],
+          [desayuno.id, 'RAISED', 500],
+          [leche.id, 'RAISED', 200],
         ]);
 
-        const met = await lines.add({ ...milk, intoLineId: desayuno.id });
+        const wanted = await lines.add({ ...milk, intoLineId: desayuno.id });
         const raised = await lines.add({ ...milk, intoLineId: leche.id });
 
-        expect(met).toMatchObject({
-          outcome: 'ALREADY_ON_LIST',
-          line: { id: desayuno.id, quantity: 300, version: desayuno.version },
+        expect(wanted).toMatchObject({
+          outcome: 'RAISED',
+          line: {
+            id: desayuno.id,
+            quantity: 500,
+            version: desayuno.version + 1,
+          },
         });
         expect(raised).toMatchObject({
           outcome: 'RAISED',
           line: { id: leche.id, quantity: 200, unit: 'MILLILITER' },
         });
-        expect((await stored()).map((row) => row.quantity)).toEqual([200, 300]);
+        expect((await stored()).map((row) => row.quantity)).toEqual([200, 500]);
+      });
+
+      describe('onto a line of pieces that converts (plan 0299, sections 5.2 and 5.3)', () => {
+        /** Two pieces of 125 g of a product sold by the kilo. */
+        async function pieces(content = 'Jamón serrano'): Promise<string> {
+          const id = await productLine(content, WHOLE);
+          await dataSource
+            .getRepository(ListLine)
+            .update(
+              { id },
+              { quantity: 2, pieceEstimate: 125, pieceEstimateUnit: 'GRAM' }
+            );
+          return id;
+        }
+        const inGrams = (intoLineId: string, quantity?: number) =>
+          lines.add({
+            userId: ids.owner,
+            listId: ids.list,
+            content: 'Jamón',
+            itemIds: [WHOLE],
+            unit: 'GRAM',
+            quantity,
+            sizing: {
+              [WHOLE]: {
+                defaultUnit: UnitOfMeasure.KILOGRAM,
+                unitSize: null,
+                approxWeight: null,
+              },
+            },
+            intoLineId,
+          });
+
+        /**
+         * Clears the estimate in a transaction that commits once the add waits
+         * for the lock of the line, so the add has read the old estimate.
+         */
+        async function whileTheEstimateIsCleared<T>(
+          lineId: string,
+          run: () => Promise<T>
+        ): Promise<T> {
+          const runner = dataSource.createQueryRunner();
+          await runner.connect();
+          await runner.startTransaction();
+          try {
+            const [{ pid }] = await runner.query(
+              'SELECT pg_backend_pid() AS pid'
+            );
+            await runner.query(
+              'UPDATE list_lines SET "pieceEstimate" = NULL, "pieceEstimateUnit" = NULL WHERE id = $1',
+              [lineId]
+            );
+            const running = run();
+            // Handled here too, so a refusal before the wait below ends is not
+            // an unhandled rejection.
+            running.catch(() => undefined);
+            let waits = false;
+            for (let tries = 0; !waits && tries < 100; tries += 1) {
+              await new Promise((resolve) => setTimeout(resolve, 50));
+              const [row] = await dataSource.query(
+                'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))) AS waits',
+                [pid]
+              );
+              waits = row.waits;
+            }
+            expect(waits).toBe(true);
+            await runner.commitTransaction();
+            return await running;
+          } finally {
+            if (runner.isTransactionActive) {
+              await runner.rollbackTransaction();
+            }
+            await runner.release();
+          }
+        }
+
+        it('adds 0 for a quantity of 0, and writes nothing', async () => {
+          const ham = await pieces();
+          const [before] = await stored();
+
+          expect(await inGrams(ham, 0)).toMatchObject({
+            outcome: 'ALREADY_ON_LIST',
+            line: { id: ham, quantity: 2, version: before.version },
+          });
+          expect(await stored()).toEqual([before]);
+        });
+
+        // A line of the add's own name is locked by the read that finds it,
+        // and a line of another name only once it is chosen.
+        it.each(['Jamón', 'Jamón serrano'])(
+          'refuses a stated amount when the estimate of "%s" is cleared before the lock, and writes nothing',
+          async (content) => {
+            const ham = await pieces(content);
+            const changes = await changesOf(ham);
+            const [before] = await stored();
+
+            const refused = await whileTheEstimateIsCleared(ham, () =>
+              inGrams(ham, 500)
+            ).catch((error: unknown) => error);
+
+            expect(refused).toBeInstanceOf(LineUnitDiffersException);
+            expect(refused).toMatchObject({
+              details: { line: { lineId: ham, quantity: 2 }, unit: 'GRAM' },
+            });
+            const [after] = await stored();
+            expect(after).toMatchObject({
+              quantity: 2,
+              version: before.version,
+              pieceEstimate: null,
+            });
+            expect(await changesOf(ham)).toBe(changes);
+          }
+        );
+
+        it('adds one step in the same race when the add states no amount', async () => {
+          const ham = await pieces();
+
+          expect(
+            await whileTheEstimateIsCleared(ham, () => inGrams(ham))
+          ).toMatchObject({
+            outcome: 'RAISED',
+            line: { id: ham, unit: 'UNIT', quantity: 3 },
+          });
+        });
       });
 
       it('refuses newLine on a product add under newLine, and writes nothing (rule 7)', async () => {
@@ -587,6 +774,395 @@ describeIntegration(
         expect(refused).toMatchObject({ messageArgs: { field: 'newLine' } });
         expect((await stored()).map((row) => row.quantity)).toEqual([1]);
       });
+    });
+
+    describe('a typed name asks, and a choice adds (plan 0300)', () => {
+      const DISH = randomUUID();
+      const INGREDIENT = randomUUID();
+      const THIRD = randomUUID();
+
+      /** A line with no product, whatever else the list holds of the name. */
+      async function textLine(
+        categoryId: string | null,
+        quantity = 1
+      ): Promise<string> {
+        const repo = dataSource.getRepository(ListLine);
+        const saved = await repo.save(
+          repo.create({
+            listId: ids.list,
+            content: 'Sopa',
+            quantity,
+            position: 0,
+            createdByUserId: ids.owner,
+            approvalStatus: LineApprovalStatus.APPROVED,
+            categoryId,
+          })
+        );
+        return saved.id;
+      }
+      const add = (fields: Partial<Parameters<LineService['add']>[0]> = {}) =>
+        lines.add({
+          userId: ids.owner,
+          listId: ids.list,
+          content: 'sopa',
+          ...fields,
+        });
+      const askedOf = async (
+        fields: Partial<Parameters<LineService['add']>[0]>
+      ): Promise<LineAddNeedsChoiceDetails> => {
+        const refused = await add(fields).catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(LineAddNeedsChoiceException);
+        return (refused as LineAddNeedsChoiceException)
+          .details as unknown as LineAddNeedsChoiceDetails;
+      };
+      const rowOf = (id: string) =>
+        dataSource.getRepository(ListLine).findOneByOrFail({ id });
+
+      /** What the list held before, to prove a refusal wrote nothing. */
+      const snapshot = async () =>
+        (await stored()).map((row) => [
+          row.id,
+          row.quantity,
+          row.categoryId,
+          row.version,
+        ]);
+
+      it('asks about one line, with its category and what a choice makes of it, and writes nothing', async () => {
+        const dish = await textLine(DISH);
+        const before = await snapshot();
+
+        const asked = await askedOf({ askIfAmbiguous: true });
+
+        expect(asked.lines).toHaveLength(1);
+        expect(asked.lines[0]).toMatchObject({
+          lineId: dish,
+          categoryId: DISH,
+          quantity: 1,
+          outcome: 'RAISED',
+          resultingQuantity: 2,
+        });
+        expect(asked.newLineOffered).toBe(true);
+        expect(await snapshot()).toEqual(before);
+        expect(await changesOf(dish)).toBe(0);
+      });
+
+      it('asks nothing about one line that holds a product', async () => {
+        const product = await productLine('Sopa', WHOLE);
+        expect(await add({ askIfAmbiguous: true })).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          line: { id: product, quantity: 1 },
+        });
+        await keep(product);
+        expect(await add({ askIfAmbiguous: true })).toMatchObject({
+          outcome: 'RAISED',
+          line: { id: product, quantity: 1 },
+        });
+      });
+
+      it('asks about a product line and plain ones, in list order', async () => {
+        const dish = await textLine(DISH);
+        const raw = await textLine(INGREDIENT, 0);
+        const product = await productLine('Sopa', WHOLE);
+        await readInOrder(product, dish, raw);
+
+        const asked = await askedOf({
+          askIfAmbiguous: true,
+          categoryId: THIRD,
+        });
+
+        expect(
+          asked.lines.map((one) => [
+            one.lineId,
+            one.categoryId,
+            one.outcome,
+            one.resultingQuantity,
+          ])
+        ).toEqual([
+          [product, null, 'RAISED', 2],
+          [dish, DISH, 'RAISED', 2],
+          [raw, INGREDIENT, 'RAISED', 1],
+        ]);
+        expect(asked.newLineOffered).toBe(true);
+      });
+
+      it('raises a chosen line, and leaves its category whatever the add states', async () => {
+        const dish = await textLine(DISH);
+        announcer.reset();
+
+        expect(
+          await add({ intoLineId: dish, categoryId: INGREDIENT })
+        ).toMatchObject({
+          outcome: 'RAISED',
+          merged: true,
+          line: { id: dish, quantity: 2, categoryId: DISH },
+        });
+        expect(await rowOf(dish)).toMatchObject({
+          quantity: 2,
+          categoryId: DISH,
+          version: 2,
+          approvalStatus: LineApprovalStatus.APPROVED,
+        });
+        expect(await changesOf(dish)).toBe(1);
+        expect(announcer.calls.linesChanged).toEqual([
+          { listId: ids.list, lineIds: [dish] },
+        ]);
+      });
+
+      it('raises a chosen product line and a chosen line at zero, and leaves a full one', async () => {
+        const product = await productLine('Sopa', WHOLE);
+        const kept = await textLine(DISH, 0);
+        const full = await textLine(null, LINE_QUANTITY_MAX);
+
+        expect(await add({ intoLineId: product })).toMatchObject({
+          outcome: 'RAISED',
+          line: { id: product, quantity: 2, itemIds: [WHOLE] },
+        });
+        expect(await add({ intoLineId: kept })).toMatchObject({
+          outcome: 'RAISED',
+          line: { id: kept, quantity: 1 },
+        });
+        expect(await add({ intoLineId: full })).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          line: { id: full, quantity: LINE_QUANTITY_MAX, version: 1 },
+        });
+        expect(await changesOf(full)).toBe(0);
+      });
+
+      it('writes nothing for a writer who chooses an approved line, as the quantity route refuses them (rule 5)', async () => {
+        const dish = await textLine(DISH);
+        const before = await snapshot();
+        announcer.reset();
+
+        const asked = await askedOf({
+          userId: ids.writer,
+          askIfAmbiguous: true,
+        });
+        expect(asked.lines[0]).toMatchObject({
+          lineId: dish,
+          approvalStatus: LineApprovalStatus.APPROVED,
+          quantity: 1,
+          outcome: 'ALREADY_ON_LIST',
+          resultingQuantity: 1,
+        });
+        expect(
+          await add({ userId: ids.writer, intoLineId: dish, quantity: 500 })
+        ).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          merged: true,
+          line: { id: dish, quantity: 1, version: 1 },
+        });
+        await expect(
+          lines.addQuantity({
+            userId: ids.writer,
+            lineId: dish,
+            delta: 1,
+            unit: 'UNIT',
+          })
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(await snapshot()).toEqual(before);
+        expect(await changesOf(dish)).toBe(0);
+        expect(announcer.calls.linesChanged).toEqual([]);
+      });
+
+      it.each([
+        ['a DECIDE holder, on an approved line', 'decider', 'APPROVED'],
+        ['a writer, on a pending line', 'writer', 'PENDING'],
+      ] as const)(
+        'raises the chosen line for %s, and its approval stays (rule 5)',
+        async (_, who, status) => {
+          const approvalStatus = LineApprovalStatus[status];
+          const dish = await textLine(DISH);
+          await dataSource
+            .getRepository(ListLine)
+            .update({ id: dish }, { approvalStatus });
+          const userId = ids[who];
+
+          const asked = await askedOf({ userId, askIfAmbiguous: true });
+          expect(asked.lines[0]).toMatchObject({
+            outcome: 'RAISED',
+            resultingQuantity: 2,
+          });
+          expect(await add({ userId, intoLineId: dish })).toMatchObject({
+            outcome: 'RAISED',
+            line: { id: dish, quantity: 2, approvalStatus },
+          });
+          expect(await rowOf(dish)).toMatchObject({
+            quantity: 2,
+            approvalStatus,
+          });
+          expect(await changesOf(dish)).toBe(1);
+        }
+      );
+
+      it('raises an approved line at zero for a writer, asked and chosen (rule 5)', async () => {
+        const kept = await textLine(DISH, 0);
+        const userId = ids.writer;
+
+        const asked = await askedOf({ userId, askIfAmbiguous: true });
+        expect(asked.lines[0]).toMatchObject({
+          outcome: 'RAISED',
+          resultingQuantity: 1,
+        });
+        expect(await add({ userId, intoLineId: kept })).toMatchObject({
+          outcome: 'RAISED',
+          line: { quantity: 1, approvalStatus: LineApprovalStatus.APPROVED },
+        });
+      });
+
+      it('writes nothing for a choice of quantity 0', async () => {
+        const dish = await textLine(DISH);
+        const before = await snapshot();
+        announcer.reset();
+
+        expect(await add({ intoLineId: dish, quantity: 0 })).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          line: { id: dish, quantity: 1, version: 1 },
+        });
+        expect(await snapshot()).toEqual(before);
+        expect(await changesOf(dish)).toBe(0);
+        expect(announcer.calls.linesChanged).toEqual([]);
+      });
+
+      it.each([
+        ['a category beside a line with none', null, 'DISH'],
+        ['none beside a line in a category', 'DISH', null],
+      ])('makes a new line in %s', async (_, stored0, stated0) => {
+        const idOf = (name: string | null) => (name === null ? null : DISH);
+        await textLine(idOf(stored0));
+
+        expect(
+          await add({ newLine: true, categoryId: idOf(stated0) })
+        ).toMatchObject({
+          outcome: 'CREATED',
+          line: { categoryId: idOf(stated0), quantity: 1 },
+        });
+        expect(await stored()).toHaveLength(2);
+      });
+
+      it('refuses a new line in a category the name already stores, none included, and writes nothing', async () => {
+        const dish = await textLine(DISH);
+        const none = await textLine(null, 0);
+        const before = await snapshot();
+
+        for (const [categoryId, lineId] of [
+          [DISH, dish],
+          [null, none],
+        ] as const) {
+          await expect(
+            add({ newLine: true, categoryId })
+          ).rejects.toMatchObject({
+            code: 'line_category_taken',
+            details: { lineId, categoryId },
+          });
+        }
+        expect(await snapshot()).toEqual(before);
+      });
+
+      it('never refuses a new line that states no category field', async () => {
+        await textLine(DISH);
+        await productLine('Sopa', WHOLE);
+
+        const made = await add({ newLine: true });
+        expect(made).toMatchObject({
+          outcome: 'CREATED',
+          line: { categoryId: null, itemIds: [] },
+        });
+        expect(await add({ newLine: true })).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          line: { id: made.line.id, quantity: 1 },
+        });
+        await keep(made.line.id);
+        expect(await add({ newLine: true })).toMatchObject({
+          outcome: 'RAISED',
+          line: { id: made.line.id, quantity: 1 },
+        });
+        expect(await stored()).toHaveLength(3);
+      });
+
+      it('makes one line of two racing new lines in one category, and refuses the other', async () => {
+        await textLine(null);
+
+        const answers = await whileTheListIsHeld(() =>
+          Promise.allSettled([
+            add({ newLine: true, categoryId: DISH }),
+            add({ newLine: true, categoryId: DISH }),
+          ])
+        );
+
+        expect(answers.map((answer) => answer.status).sort()).toEqual([
+          'fulfilled',
+          'rejected',
+        ]);
+        expect(
+          answers.find((answer) => answer.status === 'rejected')
+        ).toMatchObject({ reason: { code: 'line_category_taken' } });
+        expect(
+          (await stored()).filter((row) => row.categoryId === DISH)
+        ).toHaveLength(1);
+      });
+
+      it.each(['single', 'batch'])(
+        'lands on one line when nobody can be asked, and never writes a category (%s)',
+        async (kind) => {
+          const send = async (categoryId?: string) =>
+            kind === 'single'
+              ? add({ categoryId })
+              : (
+                  await lines.addMany({
+                    userId: ids.owner,
+                    listId: ids.list,
+                    items: [{ content: 'sopa', categoryId }],
+                  })
+                )[0];
+          const dish = await textLine(DISH);
+          const raw = await textLine(INGREDIENT);
+          await readInOrder(dish, raw);
+
+          // Every line stores a category: the first in list order.
+          expect(await send()).toMatchObject({
+            outcome: 'ALREADY_ON_LIST',
+            line: { id: dish },
+          });
+          // The stated category picks the line.
+          expect(await send(INGREDIENT)).toMatchObject({
+            outcome: 'ALREADY_ON_LIST',
+            line: { id: raw },
+          });
+          // The first at zero is raised.
+          await keep(dish);
+          expect(await send()).toMatchObject({
+            outcome: 'RAISED',
+            line: { id: dish, quantity: 1, categoryId: DISH },
+          });
+          // The same add sent again meets it and writes nothing.
+          const raised = await snapshot();
+          expect(await send()).toMatchObject({
+            outcome: 'ALREADY_ON_LIST',
+            line: { id: dish, quantity: 1 },
+          });
+          expect(await snapshot()).toEqual(raised);
+          expect(await changesOf(dish)).toBe(1);
+
+          // The line with no category comes first once there is one.
+          const none = await textLine(null);
+          await readInOrder(dish, raw, none);
+          const met = await send(THIRD);
+          expect(met).toMatchObject({
+            outcome: 'ALREADY_ON_LIST',
+            line: { id: none, categoryId: null },
+          });
+          expect(met.alreadyOnList.map((line) => line.id)).toEqual([
+            dish,
+            raw,
+            none,
+          ]);
+          expect(await rowOf(none)).toMatchObject({
+            categoryId: null,
+            version: 1,
+          });
+          expect(await stored()).toHaveLength(3);
+        }
+      );
     });
 
     it('refuses a batch that would create one product in two units under two names, as two single adds refuse the second', async () => {

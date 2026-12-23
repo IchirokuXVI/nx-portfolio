@@ -1,3 +1,6 @@
+import type { PieceEstimate } from '@portfolio/velista/models';
+import { formatQuantity } from '@portfolio/velista/platform';
+
 /** A translator call, so this stays a plain function a spec can run. */
 export type SizeTranslate = (
   key: string,
@@ -209,6 +212,25 @@ function weightText(
   const key = `list.add.weight.${inKilos ? 'KILOGRAM' : 'GRAM'}`;
   const text = translate(key, { size: number });
   return text === key ? null : text;
+}
+
+/**
+ * What one piece weighs or holds as the shopper said it (velista `0227`): "~125 g",
+ * "~1,5 kg", "~250 ml". The tilde of a weight that varies, because it is one.
+ */
+export function pieceEstimateText(
+  estimate: PieceEstimate,
+  locale: string,
+  translate: SizeTranslate
+): string {
+  return (
+    (estimate.unit === 'GRAM'
+      ? weightText(estimate.amount, locale, translate)
+      : null) ??
+    translate('list.add.size.about', {
+      size: formatQuantity(estimate.amount, estimate.unit, locale),
+    })
+  );
 }
 
 /** What the joined texts read of a product: its size, its counts and its brand. */

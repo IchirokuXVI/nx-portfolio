@@ -119,10 +119,11 @@ test.describe('a typed amount and a free text line in grams (2026-11-17)', () =>
       await expect(symbol).toHaveText('g');
     }
 
+    // Enter ends the edit, and a typed amount is written at once: the sheet has
+    // no Save since velista 0221.
     await field.press('Enter');
     await expect(field).toHaveValue('25');
     await expect(symbol).toHaveText('kg');
-    await dialog.getByRole('button', { name: 'Save' }).click();
 
     await expect
       .poll(

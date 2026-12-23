@@ -2,6 +2,7 @@ import {
   BASKET_CHANGE_MARKS,
   BASKET_KIND_FALLBACK,
   BASKET_KINDS,
+  BASKET_LISTS_EMPTY_REASONS,
   BASKET_ROW_NOTES,
   BASKET_ROW_STATE_FALLBACK,
   BASKET_ROW_STATES,
@@ -29,6 +30,7 @@ import {
   type BasketProduct,
   type BasketProductAtShop,
   type BasketProductList,
+  type BasketProductLists,
   type BasketProgress,
   type BasketRow,
   type BasketRowEntry,
@@ -44,7 +46,7 @@ import {
 import { toAbsorbedExtra, toCounted } from './absorbed-extra-mapper';
 import { toAddOutcome } from './add-choice-mappers';
 import { toProductCategories } from './category-mappers';
-import { toLocalizedName, toProductOffer } from './mappers';
+import { toLocalizedName, toPieceEstimate, toProductOffer } from './mappers';
 import {
   countOf,
   date,
@@ -222,6 +224,7 @@ function toBasketRowEntry(
     // an entry counts in its row's. A write answer has no row, and the store
     // puts each entry back into the row that holds it.
     unit: oneOf(raw['unit'], LINE_UNITS, rowUnit),
+    pieceEstimate: toPieceEstimate(raw['pieceEstimate']),
     left,
     bought,
     // Zero when absent, which is a gateway without backend `0188` behind it, and
@@ -254,6 +257,8 @@ function toBasketRowEntry(
     // Backend `0283`. Only an explicit true lets the reader choose, for
     // `demandEditable`'s reason.
     canChooseSupermarket: raw['canChooseSupermarket'] === true,
+    // Backend `0298`. What the line stores; null for none and for an older server.
+    categoryId: str(raw['categoryId']),
   };
 }
 
@@ -347,6 +352,9 @@ export function toBasketRow(raw: unknown): BasketRow | null {
     // (backend `0201`). A server before that plan sent `optionIds` instead, and
     // its rows read as rows with no product, which draw their own words.
     productId: str(raw['productId']),
+    // Backend `0298`. Null for a row with a product, for a row nobody put in a
+    // category, and for an older server.
+    categoryId: str(raw['categoryId']),
     touchedBy: nullableStr(raw['touchedBy']),
     touchedAt: date(raw['touchedAt']),
     entries,
@@ -537,20 +545,27 @@ export function toBasketRowResult(raw: unknown): BasketRowResult | null {
 
 /**
  * From `BasketProductListsView` (`GET /v1/baskets/:id/products/:itemId/lists`,
- * backend `0201`, section 5): the covered lists that could take a product.
+ * backend `0201`, section 5, and `GET /v1/baskets/:id/rows/:rowKey/lists`,
+ * backend `0280`): the covered lists that could take a row.
  *
  * Null for a body with no `lists` array, which the sheet draws as a read that
  * failed. A list without its ids or names is dropped, because a row naming no list
  * is a control that says nothing. The line fields go together: a line with no id
  * cannot be raised, so it reads as no line, and the list then adds one.
+ *
+ * `reason` is kept when it is one of the codes this build knows, and dropped
+ * otherwise (velista `0210`, target state 4): the sheet reads an absent reason as
+ * `ON_EVERY_LIST`.
  */
-export function toBasketProductLists(
-  raw: unknown
-): readonly BasketProductList[] | null {
+export function toBasketProductLists(raw: unknown): BasketProductLists | null {
   if (!isRecord(raw) || !Array.isArray(raw['lists'])) {
     return null;
   }
-  return mapArray(raw['lists'], toBasketProductList);
+  const reason = oneOfOrNull(raw['reason'], BASKET_LISTS_EMPTY_REASONS);
+  return {
+    lists: mapArray(raw['lists'], toBasketProductList),
+    ...(reason === null ? {} : { reason }),
+  };
 }
 
 function toBasketProductList(raw: unknown): BasketProductList | null {
@@ -867,6 +882,14 @@ export function toBasket(raw: unknown): Basket | null {
     }),
     lists,
     commentLists,
+    // Empty when absent, which is a server before backend `0298`. An entry with no
+    // id or no name is dropped: it names nothing.
+    categories: new Map(
+      mapArray(raw['categories'], toBasketCategoryName).map((category) => [
+        category.id,
+        category.name,
+      ])
+    ),
     participants: mapArray(raw['participants'], toBasketParticipant),
     me,
     products: new Map(
@@ -909,6 +932,18 @@ export function toBasket(raw: unknown): Basket | null {
     // is nothing unseen. An id and never a time (velista `0093`, section 7).
     newestUnseenChangeId: nullableStr(raw['newestUnseenChangeId']),
   };
+}
+
+/** From `BasketCategoryRef` (backend `0298`): one category and its name. */
+function toBasketCategoryName(
+  raw: unknown
+): { readonly id: string; readonly name: string } | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  const id = str(raw['id']);
+  const name = str(raw['name']);
+  return id === null || name === null || name === '' ? null : { id, name };
 }
 
 /**
@@ -1070,6 +1105,9 @@ export function toBasketEntryPatch(raw: unknown): BasketEntryPatch | null {
   const closed = raw['closed'];
   const tripItemId = raw['tripItemId'];
   const act = raw['act'] === null ? null : toBasketEntryAct(raw['act']);
+  // Missing is a server before backend `0299`, which knew no estimate. One that is
+  // there and unreadable refuses the patch, as every other field.
+  const pieceEstimate = toPieceEstimate(raw['pieceEstimate']);
   if (
     lineId === null ||
     version === null ||
@@ -1087,7 +1125,8 @@ export function toBasketEntryPatch(raw: unknown): BasketEntryPatch | null {
     typeof skipped !== 'boolean' ||
     typeof closed !== 'boolean' ||
     (tripItemId !== null && typeof tripItemId !== 'string') ||
-    (raw['act'] !== null && act === null)
+    (raw['act'] !== null && act === null) ||
+    ((raw['pieceEstimate'] ?? null) !== null && pieceEstimate === null)
   ) {
     return null;
   }
@@ -1095,6 +1134,7 @@ export function toBasketEntryPatch(raw: unknown): BasketEntryPatch | null {
     lineId,
     version,
     unit,
+    pieceEstimate,
     left,
     bought,
     asked,

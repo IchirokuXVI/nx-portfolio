@@ -10,13 +10,19 @@ import type { DataSource } from 'typeorm';
 import type { LineClaimService } from '../../baskets/line-claim.service';
 import type { ListAccessService } from '../list-access.service';
 import { announceTripsChanged } from './trips.announce';
-import { toTripRowView, toTripView } from './trips.mappers';
+import {
+  ASK_CHANGE_FOLD_MS,
+  foldAskChanges,
+  toTripRowView,
+  toTripView,
+} from './trips.mappers';
 import { TripsService } from './trips.service';
 import {
   BASKET_TRIP_ROWS_SQL,
   ENDED_TRIPS_SQL,
   LIVE_TRIPS_SQL,
   LOOSE_TRIP_ROWS_SQL,
+  type TripLineChangeRow,
 } from './trips.sql';
 
 /**
@@ -121,6 +127,47 @@ describe('what a trip did to a line (section 4)', () => {
     ).toBe(TripRowOutcome.NOT_AVAILABLE);
   });
 
+  it('reads what a session asked off the line, by the rule of an open basket (plan 0295)', () => {
+    const session = (
+      sessionLeft: number | null,
+      bought: number,
+      applied: number,
+      lastOutcome: string
+    ) =>
+      toTripRowView(TripKind.SESSION, {
+        lineId: LINE,
+        bought,
+        applied,
+        sessionLeft,
+        lastOutcome,
+        settledByUserId: USER,
+      });
+
+    expect(session(2, 1, 1, 'BOUGHT')).toMatchObject({
+      asked: 3,
+      left: 2,
+      outcome: TripRowOutcome.PARTLY,
+    });
+    // Bought above the ask: only what met it is asked.
+    expect(session(0, 5, 3, 'BOUGHT')).toMatchObject({
+      asked: 3,
+      left: 0,
+      outcome: TripRowOutcome.BOUGHT,
+    });
+    // 0 is a fact, and stays apart from null.
+    expect(session(0, 3, 0, 'BOUGHT')).toMatchObject({ asked: 0, left: 0 });
+    expect(session(2, 0, 0, 'NOT_AVAILABLE')).toMatchObject({
+      asked: 2,
+      left: 2,
+      outcome: TripRowOutcome.NOT_AVAILABLE,
+    });
+    expect(session(null, 2, 2, 'BOUGHT')).toMatchObject({
+      asked: null,
+      left: null,
+      outcome: TripRowOutcome.BOUGHT,
+    });
+  });
+
   it('serializes a head, whatever the driver handed back for its numbers', () => {
     expect(
       toTripView({
@@ -143,6 +190,179 @@ describe('what a trip did to a line (section 4)', () => {
       // The old name, with the same value, for one release (plan 0159).
       boughtLineCount: 1,
     });
+  });
+});
+
+describe('the changes that led to an amount (plan 0295, targets 9 to 12)', () => {
+  const start = Date.UTC(2026, 2, 1, 9);
+  let n = 0;
+  const change = (
+    seconds: number,
+    before: number | null,
+    after: number,
+    actor: string | null,
+    extra: Partial<TripLineChangeRow> = {}
+  ): TripLineChangeRow => ({
+    id: `c${(n += 1)}`,
+    at: new Date(start + seconds * 1000),
+    lineId: LINE,
+    kind: before === null ? 'ADDED' : 'QUANTITY_CHANGED',
+    merged: false,
+    absorbed: false,
+    quantityBefore: before,
+    quantityAfter: after,
+    unitBefore: before === null ? null : 'UNIT',
+    unit: 'UNIT',
+    actorUserId: actor,
+    actorParticipantId: null,
+    byUserId: actor,
+    ...extra,
+  });
+  const pairs = (rows: TripLineChangeRow[], limit = 20) =>
+    foldAskChanges(rows, limit).changes.map((c) => [
+      c.byUserId,
+      c.before,
+      c.after,
+    ]);
+
+  it('folds a run by one person within ten minutes of its first change', () => {
+    expect(
+      pairs([
+        change(0, null, 1, 'ana'),
+        change(20, 1, 2, 'ana'),
+        change(ASK_CHANGE_FOLD_MS / 1000, 2, 3, 'ana'),
+        change(ASK_CHANGE_FOLD_MS / 1000 + 1, 3, 4, 'ana'),
+      ])
+    ).toEqual([
+      ['ana', null, 3],
+      ['ana', 3, 4],
+    ]);
+  });
+
+  it('ends a run at somebody else’s change, and never folds a change with no actor', () => {
+    expect(
+      pairs([
+        change(0, 1, 2, 'ana'),
+        change(10, 2, 3, 'luis'),
+        change(20, 3, 4, 'ana'),
+        change(30, 4, 5, null),
+        change(40, 5, 6, null),
+      ])
+    ).toEqual([
+      ['ana', 1, 2],
+      ['luis', 2, 3],
+      ['ana', 3, 4],
+      [null, 4, 5],
+      [null, 5, 6],
+    ]);
+  });
+
+  it('leaves out a change, or a run, that ends where it started', () => {
+    expect(
+      pairs([
+        change(0, 2, 2, 'ana'),
+        change(60, 2, 3, 'luis'),
+        change(70, 3, 2, 'luis'),
+      ])
+    ).toEqual([]);
+  });
+
+  it('serves a merge from what the line held without the absorbed one', () => {
+    const [merge] = foldAskChanges(
+      [change(0, 1, 3, 'ana', { kind: 'MERGED', merged: true })],
+      20
+    ).changes;
+    expect(merge).toMatchObject({
+      before: 2,
+      unitBefore: 'UNIT',
+      after: 3,
+      unit: 'UNIT',
+      merged: true,
+      absorbed: false,
+    });
+  });
+
+  it('says the unit before counts in: null for an added line, the old one when the unit moved', () => {
+    const served = foldAskChanges(
+      [
+        change(0, null, 2, 'ana'),
+        change(3600, 2, 500, 'luis', { unitBefore: 'UNIT', unit: 'GRAM' }),
+        change(7200, 500, 750, 'ana', { unitBefore: 'GRAM', unit: 'GRAM' }),
+      ],
+      20
+    ).changes;
+    expect(
+      served.map((c) => [c.before, c.unitBefore, c.after, c.unit])
+    ).toEqual([
+      [null, null, 2, 'UNIT'],
+      [2, 'UNIT', 500, 'GRAM'],
+      [500, 'GRAM', 750, 'GRAM'],
+    ]);
+  });
+
+  it('gives a folded run the unit of its first before, across a change of unit', () => {
+    const served = foldAskChanges(
+      [
+        change(0, 2, 3, 'ana'),
+        change(30, 3, 500, 'ana', { unitBefore: 'UNIT', unit: 'GRAM' }),
+        change(60, 500, 600, 'ana', { unitBefore: 'GRAM', unit: 'GRAM' }),
+      ],
+      20
+    ).changes;
+    expect(served).toEqual([
+      expect.objectContaining({
+        before: 2,
+        unitBefore: 'UNIT',
+        after: 600,
+        unit: 'GRAM',
+      }),
+    ]);
+  });
+
+  it('keeps a run that ends on its first amount in another unit', () => {
+    const served = foldAskChanges(
+      [
+        change(0, 2, 500, 'ana', { unitBefore: 'UNIT', unit: 'GRAM' }),
+        change(30, 500, 2, 'ana', { unitBefore: 'GRAM', unit: 'GRAM' }),
+      ],
+      20
+    ).changes;
+    expect(served).toEqual([
+      expect.objectContaining({
+        before: 2,
+        unitBefore: 'UNIT',
+        after: 2,
+        unit: 'GRAM',
+      }),
+    ]);
+  });
+
+  it('marks a change of the absorbed line, and never folds it with this one', () => {
+    const served = foldAskChanges(
+      [
+        change(0, null, 4, 'ana'),
+        change(30, 1, 2, 'ana', { lineId: 'absorbed', absorbed: true }),
+        change(60, 2, 6, 'luis', { kind: 'MERGED', merged: true }),
+      ],
+      20
+    ).changes;
+    expect(
+      served.map((c) => [c.before, c.after, c.merged, c.absorbed])
+    ).toEqual([
+      [null, 4, false, false],
+      [1, 2, false, true],
+      [4, 6, true, false],
+    ]);
+  });
+
+  it('keeps the newest and says when it left some out', () => {
+    const rows = [0, 1, 2].map((i) => change(i * 3600, i, i + 1, 'ana'));
+    expect(foldAskChanges(rows, 2)).toMatchObject({
+      changes: [{ after: 2 }, { after: 3 }],
+      truncated: true,
+    });
+    expect(foldAskChanges(rows, 3).truncated).toBe(false);
+    expect(foldAskChanges(rows, 3, true).truncated).toBe(true);
   });
 });
 

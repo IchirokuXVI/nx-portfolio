@@ -15,7 +15,12 @@ import type {
   WriteShoppingProfileRequest,
 } from '@portfolio/velista/models';
 import { ConnectionState, onEdge } from '@portfolio/velista/platform';
-import { Mutations, overlayKey, type Overlay } from '../mutations';
+import {
+  Mutations,
+  overlayKey,
+  type Overlay,
+  type WriteOutcome,
+} from '../mutations';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -87,6 +92,11 @@ export class ShoppingProfileStore {
   private readonly _selectedId = signal<string | null>(null);
   private readonly _chains = signal<readonly Supermarket[]>([]);
   private readonly _saves = signal<ReadonlyMap<string, FieldSaveState>>(
+    new Map()
+  );
+
+  /** What each `failed` save in {@link _saves} failed with, by the same key. */
+  private readonly _saveErrors = signal<ReadonlyMap<string, unknown>>(
     new Map()
   );
 
@@ -218,6 +228,14 @@ export class ShoppingProfileStore {
   /** How the last write to one control of one profile went. */
   saveState(profileId: string, field: ProfileField): FieldSaveState {
     return this._saves().get(overlayKey(profileId, field)) ?? 'idle';
+  }
+
+  /**
+   * What the last write to one control of one profile failed with (plan 0228), for the
+   * words under it. Null unless {@link saveState} is `failed`.
+   */
+  saveError(profileId: string, field: ProfileField): unknown {
+    return this._saveErrors().get(overlayKey(profileId, field)) ?? null;
   }
 
   /** Whether the catalog says nobody we know serves this postal code. */
@@ -393,7 +411,7 @@ export class ShoppingProfileStore {
     );
 
     if (outcome.state === 'failed') {
-      this._setSave(key, 'failed');
+      this._setSave(key, 'failed', outcome.error);
       return 'failed';
     }
 
@@ -599,7 +617,7 @@ export class ShoppingProfileStore {
    * draw the new default on the frame the sheet closes rather than after a round trip.
    * `profiles.changed` arrives moments later and agrees.
    */
-  async remove(profileId: string): Promise<'deleted' | 'failed'> {
+  async remove(profileId: string): Promise<WriteOutcome> {
     const successor = this.successorOf(profileId);
 
     const outcome = await this._mutations.run(null, () =>
@@ -607,7 +625,7 @@ export class ShoppingProfileStore {
     );
 
     if (outcome.state === 'failed') {
-      return 'failed';
+      return { state: 'failed', error: outcome.error };
     }
 
     this._raw.update((profiles) =>
@@ -626,7 +644,7 @@ export class ShoppingProfileStore {
       this._selectedId.set(null);
     }
 
-    return 'deleted';
+    return { state: 'succeeded' };
   }
 
   /** Drop what is held. Called on sign out and after an account delete. */
@@ -639,6 +657,7 @@ export class ShoppingProfileStore {
     this._unserved.set(new Set());
     this._nearbyAdded.set(0);
     this._saves.set(new Map());
+    this._saveErrors.set(new Map());
     this._chainsAsked = false;
   }
 
@@ -747,7 +766,7 @@ export class ShoppingProfileStore {
     const outcome = await this._mutations.run(overlay, send);
 
     if (outcome.state === 'failed') {
-      this._setSave(key, 'failed');
+      this._setSave(key, 'failed', outcome.error);
       return null;
     }
 
@@ -767,7 +786,20 @@ export class ShoppingProfileStore {
     );
   }
 
-  private _setSave(key: string, state: FieldSaveState): void {
+  private _setSave(
+    key: string,
+    state: FieldSaveState,
+    error: unknown = null
+  ): void {
+    this._saveErrors.update((current) => {
+      const next = new Map(current);
+      if (state === 'failed') {
+        next.set(key, error);
+      } else {
+        next.delete(key);
+      }
+      return next;
+    });
     this._saves.update((current) => {
       const next = new Map(current);
       if (state === 'idle') {

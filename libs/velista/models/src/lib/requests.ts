@@ -4,7 +4,7 @@ import type {
   SettlementOutcome,
   ZoneRole,
 } from './enums';
-import type { LineUnit } from './line-unit';
+import type { LineUnit, PieceEstimate } from './line-unit';
 
 /**
  * Request bodies, declared explicitly rather than derived from a model.
@@ -138,6 +138,11 @@ export interface AddLineRequest {
    */
   readonly named?: false;
   /**
+   * The root category of the line the add makes, or null for none (backend `0297`).
+   * Sent beside {@link newLine} alone (velista `0230`, target 20).
+   */
+  readonly categoryId?: string | null;
+  /**
    * The three answers of a free text add to a name the list already holds (backend
    * `0228`), each sent only as itself and never with products. See `AddLineOptions`.
    */
@@ -195,11 +200,32 @@ export interface UpdateLineRequest {
   /** The supermarket of the line, a chain, or null for any (backend `0199`). */
   readonly preferredSupermarketId?: string | null;
   /**
+   * What one piece weighs or holds, or null to clear it (backend `0299`, velista
+   * `0227`). Sent only when it changes.
+   */
+  readonly pieceEstimate?: PieceEstimate | null;
+  /**
+   * The root category of the line, or null to clear it (backend `0297`). Absent
+   * leaves it alone. The gateway refuses an id that is not a root of the tree.
+   */
+  readonly categoryId?: string | null;
+  /**
    * Ask a save that raises the quantity to say what the raise took into the ask
    * (backend `0276`, velista `0208`). Only ever `true` on the wire, and only with a
    * raised `quantity`: a merge or a unit change takes nothing in.
    */
   readonly reportExtra?: boolean;
+  /**
+   * Keep both lines on a rename onto a name another line of the list holds (backend
+   * `0293`, velista `0221`). Only ever `true` on the wire, and only when the client
+   * holds such a line: a gateway one release older refuses the unknown field.
+   */
+  readonly allowSameName?: boolean;
+}
+
+/** Merge two lines of one list by id (backend `0293`, `POST /v1/lines/:id/merge`). */
+export interface MergeLinesRequest {
+  readonly otherLineId: string;
 }
 
 /**
@@ -412,8 +438,16 @@ export interface PageRequest {
 export const MY_ZONE_ORDERS = ['name', 'joined', 'recent'] as const;
 export type MyZoneOrder = (typeof MY_ZONE_ORDERS)[number];
 
-/** Orders `GET /v1/lists/:id/lines` accepts. */
-export const LINE_ORDERS = ['position', 'created', 'updated'] as const;
+/**
+ * Orders `GET /v1/lists/:id/lines` accepts. `joined` is the list's order since backend
+ * `0296` and the one velista reads in; `position` stays for older bundles.
+ */
+export const LINE_ORDERS = [
+  'joined',
+  'position',
+  'created',
+  'updated',
+] as const;
 export type LineOrder = (typeof LINE_ORDERS)[number];
 
 /** Orders the list endpoints accept. */

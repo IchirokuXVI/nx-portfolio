@@ -913,6 +913,28 @@ export class QuantityStepper {
     return true;
   }
 
+  /**
+   * The amount a commit of the typed text would emit, without committing it:
+   * undefined with nothing typed, null for text that does not parse (velista
+   * `0219`). A sheet that closes reads it, because a destroyed field does not
+   * reliably blur.
+   */
+  draftAmount(): number | null | undefined {
+    const draft = this.draft();
+    if (draft === null) {
+      return undefined;
+    }
+    const from = this._draftFrom ?? this.words();
+    const shown = { ...from, symbol: this._draftSymbol() ?? from.symbol };
+    return parseTypedAmount(
+      draft,
+      shown,
+      this.unit(),
+      this.typedMin() ?? this.min(),
+      this.ceiling()
+    );
+  }
+
   /** Commits typed text, and answers whether there was any. */
   private _commitDraft(): boolean {
     const draft = this.draft();

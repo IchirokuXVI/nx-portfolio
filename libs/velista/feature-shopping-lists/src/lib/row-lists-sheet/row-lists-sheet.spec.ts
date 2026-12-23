@@ -26,8 +26,10 @@ import {
   BasketStore,
   BasketViewStore,
   ChangeLandingStore,
+  GatewayError,
   ItemNames,
   MemberNames,
+  NetworkError,
   type ChangeLanding,
 } from '@portfolio/velista/data-access';
 import {
@@ -120,6 +122,7 @@ function entry(over: Partial<BasketRowEntry> = {}): BasketRowEntry {
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -143,6 +146,7 @@ function row(entries: readonly BasketRowEntry[]): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries,
   };
 }
@@ -179,6 +183,7 @@ const THREE = () =>
       listId: null,
       canWrite: false,
       demandEditable: false,
+      categoryId: null,
       left: 1,
       bought: 1,
       asked: 2,
@@ -247,7 +252,7 @@ function storeDouble(world: World) {
     lineLeft: jest.fn(() => false),
     handOver: jest.fn(),
     setDemand: jest.fn().mockResolvedValue({ entries: [], skippedCount: 0 }),
-    countExtra: jest.fn().mockResolvedValue('counted'),
+    countExtra: jest.fn().mockResolvedValue({ state: 'counted' }),
   };
 }
 
@@ -713,6 +718,7 @@ describe('RowListsSheet (velista 0200)', () => {
             listId: null,
             unit: 'GRAM',
             demandEditable: false,
+            categoryId: null,
             asked: 250,
             left: 250,
             bought: 0,
@@ -1861,7 +1867,7 @@ describe('RowListsSheet: a rising ask asks about the extra (velista 0208)', () =
     const { fixture, store, release } = await ownExtra();
     store.countExtra.mockImplementation(async () => {
       store.rows.set([row([entry({ left: 0, bought: 5, asked: 5 })])]);
-      return 'counted';
+      return { state: 'counted' };
     });
     plusTwice(fixture);
     await answer(release);
@@ -1898,7 +1904,18 @@ describe('RowListsSheet: a rising ask asks about the extra (velista 0208)', () =
     'a count answered %s says %s on the stepper',
     async (outcome, key) => {
       const { fixture, store, release } = await ownExtra();
-      store.countExtra.mockResolvedValue(outcome);
+      store.countExtra.mockResolvedValue({
+        state: outcome,
+        error: new NetworkError('c1', 'baskets.extra'),
+      });
+      // An older write's refusal, which is not this count's (plan 0228).
+      store.error.set(
+        new GatewayError({
+          code: 'forbidden',
+          status: 403,
+          correlationId: 'c0',
+        })
+      );
       plusTwice(fixture);
       await answer(release);
       fixture.detectChanges();
@@ -1909,7 +1926,7 @@ describe('RowListsSheet: a rising ask asks about the extra (velista 0208)', () =
       await settle();
       fixture.detectChanges();
 
-      expect(hostOf(fixture).notice()?.key).toBe(key);
+      expect(hostOf(fixture).notice()?.copy.key).toBe(key);
       expect(hostOf(fixture).notice()?.anchor).toBe(
         rowsOf(fixture)[0].querySelector('lib-quantity-stepper')
       );
@@ -1960,7 +1977,7 @@ describe('RowListsSheet: a rising ask asks about the extra (velista 0208)', () =
         new Promise((resolve) => {
           counted = () => {
             store.rows.set([row([entry({ left: 0, bought: 5, asked: 5 })])]);
-            resolve('counted');
+            resolve({ state: 'counted' });
           };
         })
     );

@@ -27,6 +27,7 @@ function row(rowKey: string, state: BasketRow['state'], asked = 1): BasketRow {
     touchedAt: null,
     entries: [],
     usual: null,
+    categoryId: null,
   };
 }
 

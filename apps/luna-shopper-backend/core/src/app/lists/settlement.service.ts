@@ -35,6 +35,7 @@ import {
   toLineSettlementView,
   toLineView,
 } from './list.mappers';
+import { pieceEstimateOf } from './piece-estimate';
 import {
   itemSnapshotColumn,
   paidColumns,
@@ -160,6 +161,9 @@ export class SettlementService {
     return {
       pickedItemId: this.resolveItemId(undefined, itemIds),
       optionCount: itemIds.length,
+      // The price of one piece of a product sold by weight is read with it
+      // (plan 0299, section 4).
+      pieceEstimate: pieceEstimateOf(found),
     };
   }
 

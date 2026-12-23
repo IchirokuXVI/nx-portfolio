@@ -9,6 +9,7 @@ import {
   LINE_QUANTITY_MIN,
   LIST_PATTERNS,
 } from '../../lib/messages/list.messages';
+import { PIECE_ESTIMATE_UNITS } from '../../lib/units/line-amount';
 import {
   array,
   boolean,
@@ -67,11 +68,14 @@ export const LIST_SCHEMA_IDS = {
   addLineQuantityRequest: schemaId('msg/line.addQuantity/request'),
   countLineExtraRequest: schemaId('msg/line.countExtra/request'),
   updateLineRequest: schemaId('msg/line.update/request'),
+  mergeLinesRequest: schemaId('msg/line.merge/request'),
   setApprovalRequest: schemaId('msg/line.setApproval/request'),
   settleLineRequest: schemaId('msg/line.settle/request'),
   settlePickRequest: schemaId('msg/line.settlePick/request'),
-  unitBasisRequest: schemaId('msg/line.unitBasis/request'),
-  unitBasis: schemaId('list/LineUnitBasis'),
+  // What one piece weighs or holds, and the size fields an add converts with
+  // (plan 0299).
+  pieceEstimate: schemaId('list/PieceEstimate'),
+  productSizing: schemaId('list/ProductSizing'),
   lineSettlementsRequest: schemaId('msg/line.settlements/request'),
   itemSettlementsRequest: schemaId('msg/line.itemSettlements/request'),
   listHoldingItemView: schemaId('list/ListHoldingItemView'),
@@ -88,6 +92,12 @@ export const LIST_SCHEMA_IDS = {
   listTripsChangedEvent: schemaId('list/ListTripsChangedEvent'),
   listTripsRequest: schemaId('msg/list.trips/request'),
   listTripRowsRequest: schemaId('msg/list.tripRows/request'),
+  // Everything one trip did to one line (plan 0295).
+  tripBuyShopView: schemaId('list/TripBuyShopView'),
+  tripBuyView: schemaId('list/TripBuyView'),
+  tripAskChangeView: schemaId('list/TripAskChangeView'),
+  tripLineView: schemaId('list/TripLineView'),
+  getTripLineRequest: schemaId('msg/list.tripLine/request'),
   lineSuggestionView: schemaId('list/LineSuggestionView'),
   lineSuggestionPage: schemaId('list/LineSuggestionPage'),
   listSuggestionsRequest: schemaId('msg/list.suggestions/request'),
@@ -166,6 +176,40 @@ const listAccessView = object(
   ['listId', 'entries']
 );
 
+// What one piece weighs or holds, as the shopper of a line estimates it (plan
+// 0299). A weight or a volume, never a count.
+const pieceEstimate = object(
+  LIST_SCHEMA_IDS.pieceEstimate,
+  {
+    amount: integer({ minimum: 1, maximum: LINE_QUANTITY_MAX }),
+    unit: { type: 'string', enum: [...PIECE_ESTIMATE_UNITS] },
+  },
+  ['amount', 'unit']
+);
+
+/** An estimate, or null for a line that states none (plan 0299). */
+export const nullablePieceEstimate = (): JsonSchema => ({
+  anyOf: [ref(LIST_SCHEMA_IDS.pieceEstimate), { type: 'null' }],
+});
+
+// The size fields of one product, as the gateway read them from catalog (plan
+// 0299, section 5.2). Only messages to core carry it, never an HTTP body.
+const productSizing = object(
+  LIST_SCHEMA_IDS.productSizing,
+  {
+    defaultUnit: ref(CATALOG_SCHEMA_IDS.unitOfMeasure),
+    unitSize: { type: ['number', 'null'] },
+    approxWeight: { type: ['number', 'null'] },
+  },
+  ['defaultUnit', 'unitSize', 'approxWeight']
+);
+
+/** Size fields by item id (plan 0299, section 5.2). */
+export const sizingByItem = (): JsonSchema => ({
+  type: 'object',
+  additionalProperties: ref(LIST_SCHEMA_IDS.productSizing),
+});
+
 // Named on their own so the update's answer can state the same fields plus one
 // (plan 0112, section 6), rather than a second copy that drifts from this one.
 const lineViewProperties: Record<string, JsonSchema> = {
@@ -176,6 +220,9 @@ const lineViewProperties: Record<string, JsonSchema> = {
   // What `quantity` counts, in base units (plan 0246, section 3.1). Required:
   // an absent unit would read as pieces on one client and as nothing on another.
   unit: ref(ENUM_IDS.lineUnit),
+  // What one piece weighs or holds, as a shopper estimates it (plan 0299).
+  // Required and null on a line that states none.
+  pieceEstimate: nullablePieceEstimate(),
   // The product set and its digest (plan 0048, section 1.1). Both required and
   // both honest when empty: `[]` and `null` say "this is a free text line".
   itemIds: array(nonEmptyString()),
@@ -192,6 +239,8 @@ const lineViewProperties: Record<string, JsonSchema> = {
   // the fields around them are.
   favoriteItemId: nullableString(),
   preferredSupermarketId: nullableString(),
+  // The root category (backend plan 0297). Required and null when there is none.
+  categoryId: nullableString(),
   // Whether a person typed the name (plan 0207, section 1.5). Required: an
   // absent flag would read as "named" on one client and "not named" on another.
   named: boolean(),
@@ -221,6 +270,9 @@ const lineViewProperties: Record<string, JsonSchema> = {
   // nullable: a number on the lines read, null on events and on the answer of
   // a write, where null means "unknown" and never "none".
   commentCount: { type: ['integer', 'null'], minimum: 0 },
+  // When the line last joined its list, the list's order newest first
+  // (backend plan 0296, target 8). Required, as every timestamp here is.
+  joinedAt: string({ format: 'date-time' }),
   ...timestamps,
 };
 const lineViewRequired = [
@@ -229,12 +281,14 @@ const lineViewRequired = [
   'content',
   'quantity',
   'unit',
+  'pieceEstimate',
   'itemIds',
   'itemSetHash',
   'productGroupId',
   'groupItemIds',
   'favoriteItemId',
   'preferredSupermarketId',
+  'categoryId',
   'named',
   'position',
   'approvalStatus',
@@ -246,6 +300,7 @@ const lineViewRequired = [
   'claimed',
   'claimedByUserId',
   'commentCount',
+  'joinedAt',
   ...timestampKeys,
 ];
 const lineView = object(
@@ -350,6 +405,8 @@ const settlePick = object(
   {
     pickedItemId: nullableString(),
     optionCount: integer({ minimum: 0 }),
+    // On the answer about one line (plan 0299, section 4). Optional.
+    pieceEstimate: nullablePieceEstimate(),
   },
   ['pickedItemId', 'optionCount']
 );
@@ -530,9 +587,8 @@ const commentAudioView = object(
 
 // What an add did: the line as it now stands, whether it landed on a line that
 // was already there (plan 0091, section 4), which of the three things happened
-// and every line it met and left as it was (plan 0260, section 2): one wanted
-// line, or two or more lines of any amount it could not choose between (the
-// owner, 2026-11-16).
+// and every line it met and left as it was (plan 0260, section 2), of which
+// `line` is the one it landed on (plan 0300, rule 9).
 const addLineResult = object(
   LIST_SCHEMA_IDS.addLineResult,
   {
@@ -645,13 +701,20 @@ const addLineRequest = object(
     // The cap is the right one here and stays: a new line starts empty, so
     // `max(LINE_ITEM_SET_MAX, 0)` is the cap itself (plan 0070, section 7.2).
     itemIds: { ...array(nonEmptyString()), maxItems: LINE_ITEM_SET_MAX },
+    // The size fields of those products by id (plan 0299, section 5.2).
+    // Written by the gateway. A client body has no field for it.
+    sizing: sizingByItem(),
     // Which group the set came from, subscribing the new line to it (plan 0070,
     // section 9). The set is taken as sent and never re-derived from the group.
     productGroupId: nonEmptyString(),
     // Whether a person typed the name (plan 0207, section 1.3). Absent is true.
     named: boolean(),
-    // The question a typed name can raise, and its two answers (plan 0228).
-    // Read on a free text add alone.
+    // The root category (backend plan 0297). Beside `newLine: true` an absent
+    // one and a null one are two requests (plan 0300, rules 6 and 7), so a hop
+    // may not turn one into the other.
+    categoryId: nullableString(),
+    // The question an add can raise, and its two answers (plan 0228; plan
+    // 0300). `newLine` is an answer for a typed name alone.
     askIfAmbiguous: boolean(),
     intoLineId: nonEmptyString(),
     newLine: boolean(),
@@ -671,7 +734,10 @@ const addLinesItem = object(
     // Absent is `UNIT`, and two items fold only in one unit (plan 0246).
     unit: ref(ENUM_IDS.lineUnit),
     itemIds: { ...array(nonEmptyString()), maxItems: LINE_ITEM_SET_MAX },
+    // As on the single add (plan 0299): written by the gateway.
+    sizing: sizingByItem(),
     named: boolean(),
+    categoryId: nullableString(),
   },
   ['content']
 );
@@ -739,6 +805,9 @@ const updateLineRequest = object(
     // `quantity` too. That rule is stated by the DTO and by core and not here,
     // for the reason the settle's `quantity` rule is not (plan 0047, section 4).
     unit: ref(ENUM_IDS.lineUnit),
+    // What one piece weighs or holds (plan 0299 E4). Null clears it, and an
+    // absent key leaves it alone.
+    pieceEstimate: nullablePieceEstimate(),
     // The quantity the client saw (plan 0209, section 2.2). Optional: absent,
     // the edit writes what it was given. What the line holds, and not a write,
     // so it has no ceiling, as the basket's `from` has none: a line stored
@@ -764,17 +833,34 @@ const updateLineRequest = object(
     // neither is required.
     favoriteItemId: nullableString(),
     preferredSupermarketId: nullableString(),
+    // The root category (backend plan 0297), nullable for the same reason.
+    categoryId: nullableString(),
     // Whether a person typed the name (plan 0207, section 1.3). Absent with a
     // `content` names the line, and absent with none leaves the flag alone.
     named: boolean(),
     // Merge onto the line that already holds the new name (plan 0112, section
-    // 2). Anything but `true` refuses such a rename and writes nothing.
+    // 2). Anything but `true` refuses such a rename and writes nothing. Between
+    // two lines with no product, only a line of the same category holds it
+    // (plan 0297, D7).
     confirmMerge: boolean(),
+    // Keep both lines on a rename onto a taken name (backend plan 0293).
+    // Only `true` counts, and beside `confirmMerge: true` it is refused.
+    allowSameName: boolean(),
     // Ask for the report of what a raise of the quantity took into the ask
     // (plan 0276).
     reportExtra: boolean(),
   },
   ['userId', 'lineId']
+);
+// Merge two lines of one list by their ids (backend plan 0293, target 5).
+const mergeLinesRequest = object(
+  LIST_SCHEMA_IDS.mergeLinesRequest,
+  {
+    userId: nonEmptyString(),
+    lineId: nonEmptyString(),
+    otherLineId: nonEmptyString(),
+  },
+  ['userId', 'lineId', 'otherLineId']
 );
 const setApprovalRequest = object(
   LIST_SCHEMA_IDS.setApprovalRequest,
@@ -817,24 +903,6 @@ const settlePickRequest = object(
     lineId: nonEmptyString(),
   },
   ['userId', 'lineId']
-);
-// What a line counts in and holds, for the gateway's unit check (plan 0246,
-// section 4.2).
-const unitBasisRequest = object(
-  LIST_SCHEMA_IDS.unitBasisRequest,
-  {
-    userId: nonEmptyString(),
-    lineId: nonEmptyString(),
-  },
-  ['userId', 'lineId']
-);
-const unitBasis = object(
-  LIST_SCHEMA_IDS.unitBasis,
-  {
-    unit: ref(ENUM_IDS.lineUnit),
-    itemIds: array(nonEmptyString()),
-  },
-  ['unit', 'itemIds']
 );
 const lineSettlementsRequest = object(
   LIST_SCHEMA_IDS.lineSettlementsRequest,
@@ -994,8 +1062,9 @@ const tripPage = object(
   ['live', 'items', 'nextCursor']
 );
 
-// What one trip did to one zone line (section 4). `asked` and `left` are null
-// for a session, which asked for nothing: it is a record of purchases alone.
+// What one trip did to one zone line (section 4). On a session `asked` and
+// `left` are worked out from the line's changes (plan 0295, target 13), and
+// null when those cannot say.
 const tripRowView = object(
   LIST_SCHEMA_IDS.tripRowView,
   {
@@ -1012,6 +1081,134 @@ const tripRowView = object(
 const tripRowPage = paginated(
   LIST_SCHEMA_IDS.tripRowPage,
   LIST_SCHEMA_IDS.tripRowView
+);
+
+// Everything one trip did to one line (plan 0295). The shop's names are the
+// gateway's, read from catalog, and null when catalog did not answer.
+const tripBuyShopView = object(
+  LIST_SCHEMA_IDS.tripBuyShopView,
+  {
+    id: nonEmptyString(),
+    name: {
+      anyOf: [ref(CATALOG_SCHEMA_IDS.localizedText), { type: 'null' }],
+    },
+    address: nullableString(),
+    supermarketName: {
+      anyOf: [ref(CATALOG_SCHEMA_IDS.localizedText), { type: 'null' }],
+    },
+    supermarketLogoUrl: nullableString(),
+  },
+  ['id', 'name', 'address', 'supermarketName', 'supermarketLogoUrl']
+);
+
+// One standing settlement of the line on the trip. A taken back buy is not
+// here; a `NOT_AVAILABLE` is, with no amount.
+const tripBuyView = object(
+  LIST_SCHEMA_IDS.tripBuyView,
+  {
+    id: nonEmptyString(),
+    outcome: ref(ENUM_IDS.settlementOutcome),
+    quantity: integer({ minimum: 0 }),
+    unit: ref(ENUM_IDS.lineUnit),
+    settledAt: string({ format: 'date-time' }),
+    buyerUserId: nullableString(),
+    itemId: nullableString(),
+    itemSnapshot: {
+      anyOf: [ref(CATALOG_SCHEMA_IDS.itemSnapshot), { type: 'null' }],
+    },
+    imageUrl: nullableString(),
+    pricePaidCents: { type: ['integer', 'null'], minimum: 0 },
+    paidFor: integer({ minimum: 1 }),
+    pricePaidCurrency: { type: ['string', 'null'], maxLength: 3 },
+    priceScopeId: nullableString(),
+    estimated: boolean(),
+    shop: {
+      anyOf: [ref(LIST_SCHEMA_IDS.tripBuyShopView), { type: 'null' }],
+    },
+  },
+  [
+    'id',
+    'outcome',
+    'quantity',
+    'unit',
+    'settledAt',
+    'buyerUserId',
+    'itemId',
+    'itemSnapshot',
+    'imageUrl',
+    'pricePaidCents',
+    'paidFor',
+    'pricePaidCurrency',
+    'priceScopeId',
+    'estimated',
+    'shop',
+  ]
+);
+
+// One change that led to the amount asked for. `before` is null for a line
+// that was added, and `unitBefore` is the unit it is counted in (null with
+// it); `after` counts in `unit`. `merged` marks another line folded into this
+// one, and `absorbed` a change made on that other line before the merge.
+const tripAskChangeView = object(
+  LIST_SCHEMA_IDS.tripAskChangeView,
+  {
+    at: string({ format: 'date-time' }),
+    byUserId: nullableString(),
+    before: { type: ['integer', 'null'], minimum: 0 },
+    unitBefore: { anyOf: [ref(ENUM_IDS.lineUnit), { type: 'null' }] },
+    after: integer({ minimum: 0 }),
+    unit: ref(ENUM_IDS.lineUnit),
+    merged: boolean(),
+    absorbed: boolean(),
+  },
+  [
+    'at',
+    'byUserId',
+    'before',
+    'unitBefore',
+    'after',
+    'unit',
+    'merged',
+    'absorbed',
+  ]
+);
+
+const tripLineView = object(
+  LIST_SCHEMA_IDS.tripLineView,
+  {
+    tripId: nonEmptyString(),
+    kind: ref(ENUM_IDS.tripKind),
+    startedAt: string({ format: 'date-time' }),
+    live: boolean(),
+    row: ref(LIST_SCHEMA_IDS.tripRowView),
+    unit: ref(ENUM_IDS.lineUnit),
+    buys: array(ref(LIST_SCHEMA_IDS.tripBuyView)),
+    askChanges: array(ref(LIST_SCHEMA_IDS.tripAskChangeView)),
+    askChangesTruncated: boolean(),
+  },
+  [
+    'tripId',
+    'kind',
+    'startedAt',
+    'live',
+    'row',
+    'unit',
+    'buys',
+    'askChanges',
+    'askChangesTruncated',
+  ]
+);
+
+const getTripLineRequest = object(
+  LIST_SCHEMA_IDS.getTripLineRequest,
+  {
+    userId: nonEmptyString(),
+    listId: nonEmptyString(),
+    kind: ref(ENUM_IDS.tripKind),
+    tripId: nonEmptyString(),
+    lineId: nonEmptyString(),
+  },
+  ['userId', 'listId', 'kind', 'tripId', 'lineId']
 );
 
 // The list room's "read the trips again" (section 6). One field, so it cannot
@@ -1202,11 +1399,12 @@ export const listSchemas: JsonSchema[] = [
   addLineQuantityRequest,
   countLineExtraRequest,
   updateLineRequest,
+  mergeLinesRequest,
   setApprovalRequest,
   settleLineRequest,
   settlePickRequest,
-  unitBasisRequest,
-  unitBasis,
+  pieceEstimate,
+  productSizing,
   lineSettlementsRequest,
   itemSettlementsRequest,
   listHoldingItemView,
@@ -1223,6 +1421,11 @@ export const listSchemas: JsonSchema[] = [
   listTripsChangedEvent,
   listTripsRequest,
   listTripRowsRequest,
+  tripBuyShopView,
+  tripBuyView,
+  tripAskChangeView,
+  tripLineView,
+  getTripLineRequest,
   lineSuggestionView,
   lineSuggestionPage,
   listSuggestionsRequest,
@@ -1280,6 +1483,10 @@ export const listMessageContracts: Record<
     request: LIST_SCHEMA_IDS.listTripRowsRequest,
     response: LIST_SCHEMA_IDS.tripRowPage,
   },
+  [LIST_PATTERNS.tripLine]: {
+    request: LIST_SCHEMA_IDS.getTripLineRequest,
+    response: LIST_SCHEMA_IDS.tripLineView,
+  },
   [LIST_PATTERNS.suggestions]: {
     request: LIST_SCHEMA_IDS.listSuggestionsRequest,
     response: LIST_SCHEMA_IDS.lineSuggestionPage,
@@ -1294,6 +1501,10 @@ export const listMessageContracts: Record<
   },
   [LINE_PATTERNS.update]: {
     request: LIST_SCHEMA_IDS.updateLineRequest,
+    response: LIST_SCHEMA_IDS.updateLineResult,
+  },
+  [LINE_PATTERNS.merge]: {
+    request: LIST_SCHEMA_IDS.mergeLinesRequest,
     response: LIST_SCHEMA_IDS.updateLineResult,
   },
   [LINE_PATTERNS.addQuantity]: {
@@ -1315,10 +1526,6 @@ export const listMessageContracts: Record<
   [LINE_PATTERNS.settlePick]: {
     request: LIST_SCHEMA_IDS.settlePickRequest,
     response: LIST_SCHEMA_IDS.settlePick,
-  },
-  [LINE_PATTERNS.unitBasis]: {
-    request: LIST_SCHEMA_IDS.unitBasisRequest,
-    response: LIST_SCHEMA_IDS.unitBasis,
   },
   [LINE_PATTERNS.settlements]: {
     request: LIST_SCHEMA_IDS.lineSettlementsRequest,

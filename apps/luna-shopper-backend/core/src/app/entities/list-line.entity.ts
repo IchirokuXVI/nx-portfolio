@@ -52,6 +52,9 @@ import { ShoppingList } from './shopping-list.entity';
 @Index('ix_lines_list_quantity', ['listId', 'quantity'], {
   where: '"deletedAt" IS NULL',
 })
+// `ix_lines_list_joined` on ("listId", "joinedAt" DESC, id DESC) serves the
+// list's order (backend plan 0296, target 1). The migration alone declares it,
+// because the decorator cannot state a descending key.
 export class ListLine extends BaseEntity {
   @Column({ type: 'uuid' })
   listId!: string;
@@ -78,10 +81,8 @@ export class ListLine extends BaseEntity {
    * What {@link quantity} counts (plan 0246, section 3.1): pieces or packs,
    * grams or millilitres. Base units only, so every amount is an integer.
    *
-   * A line with one product counts in that product's unit (W2) and a free
-   * text line counts pieces. Only a line several products can serve lets the
-   * shopper choose (W1). Core stores what it is told; the gateway checks that
-   * the line's products offer it (M3).
+   * Any of the three on any line, whatever products it holds (plan 0299 E2).
+   * Core stores what it is told, and nothing checks the products.
    */
   @Column({
     type: 'enum',
@@ -90,6 +91,29 @@ export class ListLine extends BaseEntity {
     default: 'UNIT',
   })
   unit!: LineUnit;
+
+  /**
+   * What one piece of the line weighs or holds, as a shopper estimates it, in
+   * {@link pieceEstimateUnit}, or null (plan 0299 E4). Read only where the
+   * catalog has no conversion between {@link unit} and the product (F4).
+   *
+   * One number for the line and not for a product. A change of products or of
+   * unit leaves it, and only an edit that says null clears it (F5).
+   */
+  @Column({ type: 'int', nullable: true })
+  pieceEstimate!: number | null;
+
+  /**
+   * `GRAM` or `MILLILITER`, and null exactly when {@link pieceEstimate} is:
+   * `CHK_list_lines_piece_estimate` holds both.
+   */
+  @Column({
+    type: 'enum',
+    enum: LINE_UNITS,
+    enumName: 'line_unit',
+    nullable: true,
+  })
+  pieceEstimateUnit!: LineUnit | null;
 
   /**
    * A digest of the sorted distinct ids in this line's product set, or null while
@@ -142,6 +166,18 @@ export class ListLine extends BaseEntity {
   preferredSupermarketId!: string | null;
 
   /**
+   * The root category of the catalog a person put the line in, or null (backend
+   * plan 0297).
+   *
+   * Opaque and with no foreign key: the gateway checks that it is a root before
+   * the write, and core never reads the catalog. It is stored on any line and
+   * has an effect only on one with no product. Only an update clears it, so it
+   * outlives a product, a rename and the category itself.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  categoryId!: string | null;
+
+  /**
    * Whether a person typed {@link content} (plan 0207, section 1.1).
    *
    * False means the name is the name a product had when the line was made.
@@ -152,8 +188,28 @@ export class ListLine extends BaseEntity {
   @Column({ type: 'boolean', default: true })
   named!: boolean;
 
+  /**
+   * The order of bundles older than velista `0223`, frozen (backend plan 0296,
+   * target 9). A new line still takes `MAX(position) + 1` and `reorder` still
+   * writes it, but nothing new reads it.
+   */
   @Column({ type: 'double precision', default: 0 })
   position!: number;
+
+  /**
+   * When the line last joined its list (backend plan 0296, target 1). The
+   * list's order is this, newest first, then `id` descending.
+   *
+   * A line joins when it is created, or when a write that asks for it raises
+   * its quantity from 0 or less to above 0 (`joinsList` in `line-joins.ts`).
+   * A buy, the undo of a buy, a decrease, a rename and every other edit leave
+   * it alone, so an undone buy puts the line back where it was.
+   *
+   * Three digits of precision, so the stored value is exactly what a JS
+   * `Date`, the wire and a page cursor can hold.
+   */
+  @Column({ type: 'timestamptz', precision: 3, default: () => 'now()' })
+  joinedAt!: Date;
 
   @Column({
     type: 'enum',

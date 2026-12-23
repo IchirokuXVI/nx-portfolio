@@ -47,6 +47,7 @@ import { LineRow, type LineRowAction } from './line-row';
             (chooseProduct)="chooseProduct.emit($event)"
             (dismiss)="dismiss.emit($event)"
             (opened)="opened.emit($event)"
+            (pieceAsked)="pieceAsked.emit($event)"
             (quantityReeled)="quantityReeled.emit($event)"
             (quantityStepped)="quantityStepped.emit($event)"
             (reelOpened)="reelOpened.emit($event)"
@@ -152,6 +153,9 @@ export class LineList {
   readonly act = output<{ action: LineRowAction; lineId: string }>();
   readonly retry = output<string>();
   readonly dismiss = output<string>();
+
+  /** A row with no price asks what one piece weighs (velista `0227`), passed up. */
+  readonly pieceAsked = output<string>();
 
   /** A row with no product asked to choose one (velista `0145`, section 5). */
   readonly chooseProduct = output<string>();

@@ -15,36 +15,40 @@ import {
 import {
   BasketStore,
   BasketViewStore,
+  fakeCategoryStore,
   fakeGroupMembers,
   GatewayError,
   ItemNames,
   LINE_SERVICE,
   ListRowsStore,
+  NetworkError,
   provideFakeCategoryStore,
   provideFakeGroupMembers,
   provideFakeShopSectionsStore,
   SessionStore,
+  type FakeCategoryStore,
   type FakeGroupMembers,
 } from '@portfolio/velista/data-access';
-import type {
-  Basket,
-  BasketListRef,
-  BasketParticipant,
-  BasketPriceScope,
-  BasketProduct,
-  BasketProductList,
-  BasketRow,
-  BasketRowEntry,
-  BasketRowResult,
-  CatalogItem,
-  LineSettlement,
-  Page,
-  ParticipantKind,
-} from '@portfolio/velista/models';
 import {
+  basketRowNamesakes,
   QUANTITY_REEL_IDLE_MS,
   QUANTITY_REEL_PX_PER_UNIT,
   QUANTITY_STEP_QUIET_MS,
+  type Basket,
+  type BasketListRef,
+  type BasketListsEmptyReason,
+  type BasketParticipant,
+  type BasketPriceScope,
+  type BasketProduct,
+  type BasketProductList,
+  type BasketProductLists,
+  type BasketRow,
+  type BasketRowEntry,
+  type BasketRowResult,
+  type CatalogItem,
+  type LineSettlement,
+  type Page,
+  type ParticipantKind,
 } from '@portfolio/velista/models';
 import {
   provideFakeBrowserFacade,
@@ -52,9 +56,10 @@ import {
   SheetNavigation,
   StorageKeys,
 } from '@portfolio/velista/platform';
-import { QuantityStepper } from '@portfolio/velista/ui';
+import { PieceField, QuantityStepper } from '@portfolio/velista/ui';
 import { of } from 'rxjs';
 import { HeldBuy } from '../held-buy';
+import { RowJump } from '../row-jump';
 import { SettleSheet } from './settle-sheet';
 
 /**
@@ -113,6 +118,7 @@ function line(overrides: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [entry('l1', 'zl1', 3), entry('l2', 'zl2', 1)],
     ...overrides,
   };
@@ -142,6 +148,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -217,6 +224,13 @@ interface World {
    */
   readonly productLists?: readonly BasketProductList[] | null;
   /**
+   * What the read of the lists that could take a row with no product answers
+   * (velista `0210`, backend `0280`), as {@link productLists} does.
+   */
+  readonly rowLists?: readonly BasketProductList[] | null;
+  /** The server's reason for an empty answer of either read (backend `0280`). */
+  readonly listsReason?: BasketListsEmptyReason;
+  /**
    * Whether a buy here asks where the person is first (velista `0141`). Off by
    * default, as on a device that answered "Don't ask again", so every other test
    * here writes its buy at once.
@@ -235,6 +249,24 @@ interface World {
   readonly groupMembers?: FakeGroupMembers;
   /** Whether the page's list search is open under the sheet (`?search=1`). */
   readonly search?: boolean;
+  /** The category names the basket read carried (velista `0226`). */
+  readonly categoryNames?: ReadonlyMap<string, string>;
+  /** The category tree, not read by default. */
+  readonly categories?: FakeCategoryStore;
+}
+
+/** A read of the lists that could take a row, as the store answers it. */
+function listsAnswer(
+  lists: readonly BasketProductList[] | null | undefined,
+  reason?: BasketListsEmptyReason
+): BasketProductLists | null {
+  if (lists === null) {
+    return null;
+  }
+  const held = lists ?? [];
+  return held.length === 0 && reason !== undefined
+    ? { lists: held, reason }
+    : { lists: held };
 }
 
 /** Every settlement read the sheet made, so a test can assert it asked both origins. */
@@ -318,14 +350,20 @@ function storeDouble(world: World) {
       return Promise.resolve();
     }),
     itemIdFor,
-    productLists: jest.fn(async () =>
-      world.productLists === undefined ? [] : world.productLists
+    productLists: jest.fn(
+      async (): Promise<BasketProductLists | null> =>
+        listsAnswer(world.productLists, world.listsReason)
+    ),
+    rowLists: jest.fn(
+      async (): Promise<BasketProductLists | null> =>
+        listsAnswer(world.rowLists, world.listsReason)
     ),
     lineLeft: (result: BasketRowResult, lineId: string) =>
       !result.entries.some((held) => held.lineId === lineId),
     skip: jest.fn().mockResolvedValue(null),
     unskip: jest.fn().mockResolvedValue(null),
     setDemand: jest.fn().mockResolvedValue(null),
+    setPieceEstimate: jest.fn().mockResolvedValue({ state: 'saved' }),
     addLine: jest.fn().mockResolvedValue(null),
     buyForList: jest.fn().mockResolvedValue(null),
     adding: signal(false),
@@ -345,6 +383,12 @@ function storeDouble(world: World) {
     participants: signal(world.participants ?? [me]),
     me: signal(me),
     participantsById: signal(new Map([[me.id, me]])),
+    categoryNames: signal<ReadonlyMap<string, string>>(
+      world.categoryNames ?? new Map()
+    ),
+    namesakes() {
+      return basketRowNamesakes(this.rows());
+    },
     products: signal(world.products ?? new Map()),
     progress: signal({ done: 0, unavailable: 0, total: 1 }),
     pending: signal(1),
@@ -451,7 +495,8 @@ async function render(world: World = {}) {
       ListRowsStore,
       // The buy the shop question holds, which the basket page provides.
       HeldBuy,
-      provideFakeCategoryStore(),
+      RowJump,
+      provideFakeCategoryStore(world.categories),
       provideFakeShopSectionsStore(),
       provideFakeGroupMembers(world.groupMembers ?? fakeGroupMembers()),
       {
@@ -1080,7 +1125,7 @@ describe('SettleSheet: the trip is finished', () => {
 /**
  * Plan 0052, section 7.2: the failure gets a sentence.
  *
- * One `basket.settle.failed` used to be drawn for every failure the screen can suffer,
+ * One sentence used to be drawn for every failure the screen can suffer,
  * so the backend said something specific and the screen said "That did not save."
  */
 describe('SettleSheet: what a failure says', () => {
@@ -2229,7 +2274,7 @@ describe('SettleSheet: renaming the line', () => {
       );
 
       expect(said(fixture)).toContain('basket.error.mergeNeedsApproval');
-      expect(fixture.componentInstance['renameErrorArgs']()).toEqual({
+      expect(fixture.componentInstance['renameFailure']()?.args).toEqual({
         list: 'Weekly shop',
       });
     });
@@ -2258,7 +2303,7 @@ describe('SettleSheet: renaming the line', () => {
       );
 
       expect(said(fixture)).toContain('basket.error.mergeTooManyProducts');
-      expect(fixture.componentInstance['renameErrorArgs']()).toEqual({
+      expect(fixture.componentInstance['renameFailure']()?.args).toEqual({
         list: 'Weekly shop',
         max: 20,
       });
@@ -2430,6 +2475,12 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
     await fixture.whenStable();
     fixture.detectChanges();
   }
+
+  /** The notes the open section draws. */
+  const others = (fixture: ComponentFixture<SettleSheet>) =>
+    [...el(fixture).querySelectorAll('.others .others-note')].map((node) =>
+      node.textContent?.trim()
+    );
 
   const PANTRY: BasketProductList = {
     listId: 'l-pantry',
@@ -2636,6 +2687,28 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       });
     }
 
+    it('counts the packs of the row, not of each of its lines', async () => {
+      const { fixture } = await render({
+        lines: [
+          weighed(PACK, {
+            left: 1500,
+            asked: 1500,
+            entries: [
+              entry('l1', 'zl1', 700, { unit: 'GRAM', asked: 700 }),
+              entry('l2', 'zl2', 800, { unit: 'GRAM', asked: 800 }),
+            ],
+          }),
+        ],
+        products: new Map([[PACK.id, PACK]]),
+        echoValues: true,
+        locale: 'en',
+      });
+
+      const said = words(fixture);
+      expect(said).toContain('"price":"€2.78"');
+      expect(said).toContain('line.unit.pieces:{\\"count\\":\\"2\\"');
+    });
+
     for (const [locale, amount, money] of [
       ['en', '1 kg', '€1.99'],
       ['es', '1 kg', '1,99 €'],
@@ -2777,6 +2850,176 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
     });
   });
 
+  describe('what one piece weighs (velista 0227)', () => {
+    const HAM: BasketProduct = {
+      ...MILK,
+      size: null,
+      unit: 'KILOGRAM',
+      approxWeight: null,
+      offer:
+        MILK.offer === null
+          ? null
+          : { ...MILK.offer, price: 9.95, unitPrice: 9.95, piecePrice: null },
+    };
+    const own = (over: Partial<BasketRowEntry> = {}) =>
+      entry('l1', LINE_ID, 3, {
+        unit: 'UNIT',
+        pieceEstimate: null,
+        canChooseSupermarket: true,
+        ...over,
+      });
+    const ham = (
+      entries: readonly BasketRowEntry[] = [own()],
+      world: World = {}
+    ) =>
+      render({
+        lines: [milkRow({ unit: 'UNIT', left: 3, asked: 3, entries })],
+        products: new Map([[MILK.id, HAM]]),
+        echoValues: true,
+        ...world,
+      });
+    const fields = (fixture: ComponentFixture<SettleSheet>) =>
+      fixture.debugElement.queryAll(By.directive(PieceField));
+    const type = async (
+      fixture: ComponentFixture<SettleSheet>,
+      from: number,
+      to: number
+    ) => {
+      fields(fixture)[0].triggerEventHandler('stepped', {
+        from,
+        to,
+        repeat: false,
+        typed: true,
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('says the price of a kilo as the price of a kilo, never "each"', async () => {
+      const { fixture } = await ham();
+      const subtitle = el(fixture).querySelector('.subtitle')?.textContent;
+
+      expect(subtitle).toContain('€9.95 catalog.per.KILOGRAM');
+      expect(subtitle).toContain('basket.sheet.toGet');
+      expect(subtitle).not.toContain('basket.sheet.each');
+    });
+
+    it('says what was got at the estimate, and with no price without one', async () => {
+      const row = (pieceEstimate: BasketRowEntry['pieceEstimate']) =>
+        render({
+          lines: [
+            milkRow({
+              unit: 'UNIT',
+              bought: 1,
+              left: 2,
+              asked: 3,
+              state: 'PARTLY',
+              entries: [own({ bought: 1, left: 2, asked: 3, pieceEstimate })],
+            }),
+          ],
+          products: new Map([[MILK.id, HAM]]),
+          echoValues: true,
+        }).then(({ fixture }) => text(fixture));
+
+      expect(await row(null)).toContain('basket.sheet.got:{"count":1');
+      expect(await row({ amount: 125, unit: 'GRAM' })).toContain('€1.24');
+    });
+
+    it('draws a field for each list this reader may write, and none for the others', async () => {
+      const { fixture } = await ham([
+        own(),
+        entry('l2', 'zl2', 1, {
+          unit: 'UNIT',
+          pieceEstimate: null,
+          canChooseSupermarket: false,
+        }),
+      ]);
+      expect(fields(fixture)).toHaveLength(1);
+      expect(
+        await ham(undefined, { meKind: 'GUEST' }).then((guest) =>
+          fields(guest.fixture)
+        )
+      ).toHaveLength(0);
+      expect(
+        await ham(undefined, { basketFinished: true }).then((over) =>
+          fields(over.fixture)
+        )
+      ).toHaveLength(0);
+    });
+
+    it('writes the estimate of the line, and null for 0', async () => {
+      const { fixture, store } = await ham();
+      await type(fixture, 0, 125);
+      expect(store.setPieceEstimate).toHaveBeenLastCalledWith(
+        LINE_ID,
+        LINE_ID,
+        { amount: 125, unit: 'GRAM' },
+        expect.anything()
+      );
+
+      const held = await ham([
+        own({ pieceEstimate: { amount: 125, unit: 'GRAM' } }),
+      ]);
+      expect(text(held.fixture)).toContain('€3.73');
+      await type(held.fixture, 125, 0);
+      expect(held.store.setPieceEstimate).toHaveBeenLastCalledWith(
+        LINE_ID,
+        LINE_ID,
+        null,
+        expect.anything()
+      );
+    });
+
+    it('clears an estimate no product reads, and says so when that fails', async () => {
+      // The product is a pack now: the field is there only because the line holds one.
+      const pack: BasketProduct = { ...HAM, size: 6, unit: 'UNIT' };
+      const { fixture, store } = await ham(
+        [own({ pieceEstimate: { amount: 125, unit: 'GRAM' } })],
+        { products: new Map([[MILK.id, pack]]) }
+      );
+      const drawn = () =>
+        (fields(fixture)[0].componentInstance as PieceField).field();
+      expect(drawn()).toMatchObject({ value: 125, unit: 'GRAM' });
+
+      // A step waits for the quiet beat, and the field waits with it.
+      fields(fixture)[0].triggerEventHandler('stepped', {
+        from: 125,
+        to: 0,
+        repeat: false,
+      });
+      fixture.detectChanges();
+      expect(drawn()).toMatchObject({ value: 0, unit: 'GRAM' });
+
+      store.setPieceEstimate.mockResolvedValue({
+        state: 'failed',
+        error: new NetworkError(),
+      });
+      await type(fixture, 0, 0);
+      expect(store.setPieceEstimate).toHaveBeenLastCalledWith(
+        LINE_ID,
+        LINE_ID,
+        null,
+        expect.anything()
+      );
+      expect(text(fixture)).toContain('line.estimate.notSaved');
+      expect(drawn()).toMatchObject({ value: 125 });
+    });
+
+    it('says a write that failed, with the old value drawn', async () => {
+      const { fixture, store } = await ham();
+      store.setPieceEstimate.mockResolvedValue({
+        state: 'failed',
+        error: new NetworkError(),
+      });
+      await type(fixture, 0, 125);
+
+      expect(text(fixture)).toContain('line.estimate.notSaved');
+      expect(
+        (fields(fixture)[0].componentInstance as PieceField).field().value
+      ).toBe(0);
+    });
+  });
+
   it('draws no price for a row with no product, and says how many are left', async () => {
     const { fixture } = await render();
 
@@ -2902,7 +3145,7 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
 
       expect(text(fixture)).toContain('basket.sheet.othersFailed');
 
-      store.productLists.mockResolvedValue([PANTRY]);
+      store.productLists.mockResolvedValue({ lists: [PANTRY] });
       el(fixture).querySelector<HTMLButtonElement>('.retry')?.click();
       await fixture.whenStable();
       fixture.detectChanges();
@@ -2932,27 +3175,81 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       ).toEqual(['Office']);
     });
 
-    it('is not drawn when every list it answers is already drawn', async () => {
+    it('says it is on every list when every list it answers is already drawn (velista 0210, spec 4)', async () => {
       const { fixture } = await render({
         lines: [milkRow()],
         products,
         productLists: [{ ...PANTRY, listId: 'l1' }],
       });
+      await openOthers(fixture);
 
-      expect(disclosure(fixture)).toBeNull();
+      expect(others(fixture)).toEqual(['basket.sheet.othersOnEvery']);
+      expect(el(fixture).querySelector('.others .rows')).toBeNull();
     });
 
-    it('is not drawn when the read answers no list', async () => {
+    it('says it is on every list when the read answers no list and no reason (velista 0210, spec 4)', async () => {
       const { fixture } = await render({
         lines: [milkRow()],
         products,
         productLists: [],
       });
+      await openOthers(fixture);
 
-      expect(disclosure(fixture)).toBeNull();
+      expect(others(fixture)).toEqual(['basket.sheet.othersOnEvery']);
     });
 
-    it('is headed "Bought for another list"', async () => {
+    it.each([
+      ['NO_OTHER_LIST', 'basket.sheet.othersNoOther'],
+      ['NO_WRITABLE_LIST', 'basket.sheet.othersNoWritable'],
+      ['ON_EVERY_LIST', 'basket.sheet.othersOnEvery'],
+    ] as const)(
+      'draws the note of the server reason %s (velista 0210, spec 4)',
+      async (reason, key) => {
+        const { fixture } = await render({
+          lines: [milkRow()],
+          products,
+          productLists: [],
+          listsReason: reason,
+        });
+        await openOthers(fixture);
+
+        expect(others(fixture)).toEqual([key]);
+        // The section's content as it opens, not an announcement.
+        expect(
+          el(fixture)
+            .querySelector('.others .others-note')
+            ?.getAttribute('role')
+        ).toBeNull();
+      }
+    );
+
+    it('draws the section for a reader served no list, with the server NO_WRITABLE_LIST note (velista 0210, spec 3)', async () => {
+      const { fixture, store } = await render({
+        lines: [milkRow()],
+        products,
+        served: [],
+        productLists: [],
+        listsReason: 'NO_WRITABLE_LIST',
+      });
+
+      expect(store.productLists).toHaveBeenCalledWith(MILK.id);
+      await openOthers(fixture);
+      expect(others(fixture)).toEqual(['basket.sheet.othersNoWritable']);
+    });
+
+    it('is not drawn on a finished trip, which is not read for (velista 0210, spec 2)', async () => {
+      const { fixture, store } = await render({
+        lines: [milkRow()],
+        products,
+        basketFinished: true,
+        productLists: [PANTRY],
+      });
+
+      expect(disclosure(fixture)).toBeNull();
+      expect(store.productLists).not.toHaveBeenCalled();
+    });
+
+    it('is headed "Buy for another list"', async () => {
       const { fixture } = await render({
         lines: [milkRow()],
         products,
@@ -3029,7 +3326,8 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
         lineId: null,
         quantity: 1,
       });
-      expect(disclosure(fixture)).toBeNull();
+      // The section stays, and says no other list is left (velista 0210).
+      expect(others(fixture)).toEqual(['basket.sheet.othersOnEvery']);
     });
 
     it('reads the lists again when a list made by a buy gives its last buy back, so it is back at 0', async () => {
@@ -3055,11 +3353,13 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       });
       await openOthers(fixture);
       await raise(fixture, 1);
-      expect(disclosure(fixture)).toBeNull();
+      expect(others(fixture)).toEqual(['basket.sheet.othersOnEvery']);
       expect(store.productLists).toHaveBeenCalledTimes(1);
 
       // The server now holds the list's line at an ask of 0.
-      store.productLists.mockResolvedValue([{ ...BREAKFAST, lineId: 'zl10' }]);
+      store.productLists.mockResolvedValue({
+        lists: [{ ...BREAKFAST, lineId: 'zl10' }],
+      });
       await commitAmount(fixture, '', { from: 1, to: 0 }, 2);
       await fixture.whenStable();
       fixture.detectChanges();
@@ -3216,12 +3516,57 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       expect(store.productLists).not.toHaveBeenCalled();
     });
 
-    it('is not offered on a row with no product, which keeps its rename', async () => {
-      const { fixture, store } = await render({ productLists: [PANTRY] });
+    it('is offered on a row with no product, which reads the row read and keeps its rename (velista 0210, spec 1)', async () => {
+      const { fixture, store } = await render({ rowLists: [PANTRY] });
 
-      expect(disclosure(fixture)).toBeNull();
+      expect(disclosure(fixture)).not.toBeNull();
+      expect(store.rowLists).toHaveBeenCalledTimes(1);
+      expect(store.rowLists).toHaveBeenCalledWith(LINE_ID);
       expect(store.productLists).not.toHaveBeenCalled();
       expect(el(fixture).querySelector('#settle-name')).not.toBeNull();
+    });
+
+    it('buys a row with no product for a named list with the row key and no shop (velista 0210, spec 1)', async () => {
+      const { fixture, store } = await render({
+        rowLists: [BREAKFAST],
+        readAt: 'loc-1',
+      });
+      store.buyForList.mockResolvedValue({
+        entries: [entry('l-breakfast', 'zl10', 0, { bought: 2, asked: 0 })],
+        skippedCount: 0,
+      });
+      await openOthers(fixture);
+
+      await raise(fixture, 2);
+
+      expect(store.buyForList).toHaveBeenCalledWith(LINE_ID, {
+        targetListId: 'l-breakfast',
+        lineId: null,
+        quantity: 2,
+      });
+    });
+
+    it('reads the product read once a row with no product gains a product while open (velista 0210, spec 6)', async () => {
+      const { fixture, store } = await render({
+        products,
+        rowLists: [BREAKFAST],
+        productLists: [PANTRY],
+      });
+      expect(store.rowLists).toHaveBeenCalledTimes(1);
+      expect(store.productLists).not.toHaveBeenCalled();
+
+      store.rows.set([milkRow()]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      await openOthers(fixture);
+
+      expect(store.productLists).toHaveBeenCalledWith(MILK.id);
+      expect(
+        [...el(fixture).querySelectorAll('.others .row-name')].map((node) =>
+          node.textContent?.trim()
+        )
+      ).toEqual(['Pantry']);
     });
 
     it('offers no rename on a product row, which the catalog names', async () => {
@@ -3516,6 +3861,7 @@ describe('SettleSheet: a row bought outside this shopping list (velista 0142)', 
           boughtElsewhere: 2,
           state: 'BOUGHT_ELSEWHERE',
           demandEditable,
+          categoryId: null,
         }),
       ],
     });
@@ -3699,7 +4045,7 @@ describe('SettleSheet: a buy somebody else moved first (velista 0151, 0201)', ()
       (fixture.nativeElement as HTMLElement).querySelector('.failed')
         ?.textContent ?? '';
     expect(failed()).toContain('basket.error.staleLine');
-    expect(fixture.componentInstance['errorArgs']()).toEqual({ count: 2 });
+    expect(fixture.componentInstance['failure']()?.args).toEqual({ count: 2 });
 
     // The quiet read the other person's change causes clears the store's error.
     store.error.set(null);
@@ -3707,7 +4053,7 @@ describe('SettleSheet: a buy somebody else moved first (velista 0151, 0201)', ()
 
     expect(failed()).toContain('basket.error.staleLine');
     expect(failed()).not.toContain('basket.error.failed');
-    expect(fixture.componentInstance['errorArgs']()).toEqual({ count: 2 });
+    expect(fixture.componentInstance['failure']()?.args).toEqual({ count: 2 });
   });
 });
 
@@ -3956,7 +4302,7 @@ describe('SettleSheet: the reels of the compact view (velista 0204)', () => {
     expect(steppers()).toHaveLength(0);
   });
 
-  describe('Bought for another list', () => {
+  describe('Buy for another list', () => {
     const MILK: BasketProduct = {
       id: 'i-whole',
       packCount: null,
@@ -4277,5 +4623,153 @@ describe('SettleSheet: the default row’s sheet (velista 0211, spec 10)', () =>
       products: new Map([['i-milk', GROUPED]]),
     });
     expect(el(guest.fixture).querySelector('a.product-page')).toBeNull();
+  });
+});
+
+/** Velista `0226`, target 20. */
+describe('SettleSheet: rows of one name in other categories (velista 0226)', () => {
+  const NAMESAKE = line({
+    rowKey: 'row-rice',
+    productId: null,
+    categoryId: 'c-rice',
+    left: 1,
+  });
+  const section = (fixture: ComponentFixture<SettleSheet>) =>
+    (fixture.nativeElement as HTMLElement).querySelector('.namesakes');
+
+  it('lists them before the actions, and a press closes the sheet and asks for the row', async () => {
+    const { fixture, sheets } = await render({
+      lines: [line({ productId: null, categoryId: 'c-dish' }), NAMESAKE],
+      categoryNames: new Map([
+        ['c-dish', 'Prepared meals'],
+        ['c-rice', 'Rice, pasta and pulses'],
+      ]),
+    });
+    const drawn = section(fixture);
+    expect(drawn?.querySelector('h3')?.textContent?.trim()).toBe(
+      'basket.category.also'
+    );
+    expect(drawn?.querySelector('.namesake-category')?.textContent).toBe(
+      'Rice, pasta and pulses'
+    );
+    expect(drawn?.querySelector('.namesake-amount')?.textContent).toContain(
+      '1'
+    );
+    const actions = (fixture.nativeElement as HTMLElement).querySelector(
+      '.actions'
+    );
+    expect(
+      (drawn as Element).compareDocumentPosition(actions as Element) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(text(fixture)).toContain('Prepared meals');
+
+    drawn?.querySelector<HTMLElement>('button')?.click();
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(RowJump).take()).toMatchObject({
+      rowKey: 'row-rice',
+      lineId: null,
+    });
+  });
+
+  it('says "Unknown category" for one that left the tree, on the row and on its namesake', async () => {
+    const orphan = { ...NAMESAKE, categoryId: 'c-gone' };
+    const none = line({ productId: null, categoryId: null });
+    const other = await render({
+      lines: [none, orphan],
+      categories: fakeCategoryStore([]),
+    });
+    expect(
+      section(other.fixture)?.querySelector('.namesake-category')?.textContent
+    ).toBe('basket.category.unknown');
+
+    const own = await render({
+      lines: [
+        { ...none, categoryId: 'c-gone' },
+        { ...NAMESAKE, categoryId: null },
+      ],
+      categories: fakeCategoryStore([]),
+    });
+    expect(
+      section(own.fixture)?.querySelector('.namesake-category')?.textContent
+    ).toBe('basket.category.none');
+    expect(text(own.fixture)).toContain('basket.category.unknown');
+  });
+
+  it('says nothing of a category while the tree is not read, on the row and on its namesake', async () => {
+    const { fixture } = await render({
+      lines: [
+        line({ productId: null, categoryId: 'c-gone' }),
+        { ...NAMESAKE, categoryId: 'c-lost' },
+      ],
+      categories: fakeCategoryStore(),
+    });
+    expect(text(fixture)).not.toContain('basket.category.none');
+    expect(text(fixture)).not.toContain('basket.category.unknown');
+    expect(section(fixture)?.querySelector('.namesake-category')).toBeNull();
+    expect(
+      section(fixture)?.querySelector('.namesake-amount')?.textContent?.trim()
+    ).toBe('1');
+  });
+
+  it('grouped by list, lists each plain row with its own amount, and a press goes to that one', async () => {
+    const soup = (
+      over: Partial<BasketRow>,
+      ...lines: readonly BasketRowEntry[]
+    ) =>
+      line({
+        content: 'Sopa',
+        entries: lines.map((each) => ({ ...each, content: 'Sopa' })),
+        ...over,
+      });
+    // The two plain lines are one row of the basket, which the page draws once
+    // under each list.
+    const { fixture, sheets } = await render({
+      lines: [
+        soup({ categoryId: 'c-dish', left: 1 }, entry('l1', 'zl1', 1)),
+        soup(
+          { rowKey: 'row-plain', left: 5, asked: 5 },
+          entry('l1', 'zl-two', 2),
+          entry('l2', 'zl-three', 3)
+        ),
+      ],
+      categoryNames: new Map([['c-dish', 'Prepared meals']]),
+    });
+    TestBed.inject(BasketViewStore).setGrouping('list');
+    fixture.detectChanges();
+
+    const drawn = [
+      ...(section(fixture)?.querySelectorAll<HTMLElement>('.namesake') ?? []),
+    ];
+    const wordsOf = (selector: string) =>
+      drawn.map((each) =>
+        each
+          .querySelector(selector)
+          ?.textContent?.replace(/[\s\u00b7]+/g, ' ')
+          .trim()
+      );
+    expect(wordsOf('.namesake-amount')).toEqual(['2', '3']);
+    expect(wordsOf('.namesake-where')).toEqual([
+      'Weekly shop Home',
+      'Flat Home',
+    ]);
+    expect(wordsOf('.namesake-category')).toEqual([
+      'basket.category.none',
+      'basket.category.none',
+    ]);
+
+    drawn[1].click();
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(RowJump).take()).toMatchObject({
+      rowKey: 'row-plain',
+      lineId: 'zl-three',
+    });
+  });
+
+  it('has no section on a row with no namesake', async () => {
+    const { fixture } = await render({
+      lines: [line({ productId: null, categoryId: 'c-dish' })],
+    });
+    expect(section(fixture)).toBeNull();
   });
 });

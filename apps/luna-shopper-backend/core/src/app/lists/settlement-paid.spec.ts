@@ -1,9 +1,15 @@
-import { SettlementOutcome } from '@portfolio/luna-shopper/contracts';
+import {
+  SettlementOutcome,
+  UnitOfMeasure,
+} from '@portfolio/luna-shopper/contracts';
 import { ValidationException } from '@portfolio/luna-shopper/platform';
 import {
+  buyInUnit,
+  buyOnLine,
   estimatedFor,
   itemSnapshotColumn,
   paidColumns,
+  paidColumnsByLine,
   paidColumnsFor,
 } from './settlement-paid';
 
@@ -271,6 +277,218 @@ describe('estimatedFor: the second half of M3 (plan 0259)', () => {
     );
     expect(paidColumnsFor(columns, 1500).estimated).toBe(false);
     expect(paidColumnsFor(columns, 1000).estimated).toBe(true);
+  });
+});
+
+describe('paidColumnsByLine: one price per line of a row (plan 0299 F7)', () => {
+  const BOUGHT = SettlementOutcome.BOUGHT;
+
+  it('gives every line the price of the row when none is named apart', () => {
+    const paidOn = paidColumnsByLine({ paid }, BOUGHT, 'UNIT');
+    expect(paidOn('l-1')).toEqual(paidColumns(paid, BOUGHT, 'UNIT'));
+    expect(paidOn('l-2')).toEqual(paidOn('l-1'));
+  });
+
+  it('gives each named line its own, and none to one with no price or not named', () => {
+    const paidOn = paidColumnsByLine(
+      {
+        paid,
+        paidByLine: [
+          { lineId: 'l-1', paid: { ...paid, pricePaidCents: 124 } },
+          { lineId: 'l-2', paid: null },
+        ],
+      },
+      BOUGHT,
+      'UNIT'
+    );
+    expect(paidOn('l-1').pricePaidCents).toBe(124);
+    expect(paidOn('l-2')).toEqual(paidColumns(undefined, BOUGHT, 'UNIT'));
+    expect(paidOn('l-3').pricePaidCents).toBeNull();
+  });
+});
+
+describe('buyInUnit: a buy on a line that counts in another unit (plan 0299, section 5.2)', () => {
+  const RICE = {
+    defaultUnit: UnitOfMeasure.GRAM,
+    unitSize: 500,
+    approxWeight: null,
+  };
+  const ONIONS = {
+    defaultUnit: UnitOfMeasure.KILOGRAM,
+    unitSize: null,
+    approxWeight: null,
+  };
+  const priced = (
+    pricePaidCents: number | null,
+    paidFor: number,
+    estimated = false
+  ) => ({
+    ...paidColumns(paid, SettlementOutcome.BOUGHT, 'UNIT'),
+    pricePaidCents,
+    paidFor,
+    estimated,
+  });
+
+  it('two packs at 1,29 on a line of grams are 1000 g at 1,29 for 500', () => {
+    expect(
+      buyInUnit(
+        { quantity: 2, unit: 'UNIT', paid: priced(129, 1) },
+        'GRAM',
+        RICE,
+        null
+      )
+    ).toMatchObject({
+      quantity: 1000,
+      paid: { pricePaidCents: 129, paidFor: 500, estimated: false },
+    });
+  });
+
+  it('500 g at 9,95 the kilo on a line of 125 g pieces are 4 at 1,24', () => {
+    expect(
+      buyInUnit(
+        { quantity: 500, unit: 'GRAM', paid: priced(995, 1000, true) },
+        'UNIT',
+        ONIONS,
+        { amount: 125, unit: 'GRAM' }
+      )
+    ).toMatchObject({
+      quantity: 4,
+      paid: { pricePaidCents: 124, paidFor: 1, estimated: true },
+    });
+  });
+
+  it('500 g at 9,95 the kilo on a line of 300 g pieces are 2 that cost what the till charged', () => {
+    // 4,98 in all, and not two whole pieces of 300 g at 2,99.
+    expect(
+      buyInUnit(
+        { quantity: 500, unit: 'GRAM', paid: priced(995, 1000, true) },
+        'UNIT',
+        ONIONS,
+        { amount: 300, unit: 'GRAM' }
+      )
+    ).toMatchObject({
+      quantity: 2,
+      paid: { pricePaidCents: 249, paidFor: 1, estimated: true },
+    });
+  });
+
+  it('whole packs bought by weight keep the price of a pack', () => {
+    expect(
+      buyInUnit(
+        { quantity: 1000, unit: 'GRAM', paid: priced(129, 500) },
+        'UNIT',
+        RICE,
+        null
+      )
+    ).toMatchObject({
+      quantity: 2,
+      paid: { pricePaidCents: 129, paidFor: 1 },
+    });
+  });
+
+  it('keeps no price as no price, and never an estimate of it', () => {
+    expect(
+      buyInUnit(
+        { quantity: 2, unit: 'UNIT', paid: priced(null, 1) },
+        'GRAM',
+        RICE,
+        null
+      )?.paid
+    ).toMatchObject({ pricePaidCents: null, estimated: false });
+  });
+
+  it('is null when nothing converts', () => {
+    expect(
+      buyInUnit(
+        { quantity: 2, unit: 'UNIT', paid: priced(129, 1) },
+        'GRAM',
+        ONIONS,
+        null
+      )
+    ).toBeNull();
+  });
+});
+
+describe('buyOnLine: a price the row could not give comes from the line (plan 0299, section 4)', () => {
+  const EGGS = {
+    defaultUnit: 'UNIT' as never,
+    unitSize: 6,
+    approxWeight: null,
+  };
+  const KILO = {
+    defaultUnit: 'KILOGRAM' as never,
+    unitSize: null,
+    approxWeight: null,
+  };
+  const offer = (price: number | null) => ({
+    priceScopeId: SCOPE,
+    supermarketLocationId: null,
+    supermarketId: null,
+    pricePaidCurrency: 'EUR',
+    price,
+    piecePrice: null,
+    sizing: KILO,
+  });
+  const unpriced = paidColumns(undefined, SettlementOutcome.BOUGHT, 'UNIT');
+  const grams = (amount: number) => ({ amount, unit: 'GRAM' as const });
+
+  it.each([
+    [
+      '2 pieces on a line of grams are priced by the kilo',
+      { quantity: 2, unit: 'UNIT' as const },
+      { unit: 'GRAM' as const, estimate: grams(125) },
+      KILO,
+      { quantity: 250, cents: 995, paidFor: 1000, estimated: true },
+    ],
+    [
+      '700 g of a box with no weight are 2 boxes on a line of pieces',
+      { quantity: 700, unit: 'GRAM' as const },
+      { unit: 'UNIT' as const, estimate: grams(400) },
+      EGGS,
+      { quantity: 2, cents: 995, paidFor: 1, estimated: true },
+    ],
+    [
+      '2 pieces on a line of pieces read its estimate',
+      { quantity: 2, unit: 'UNIT' as const },
+      { unit: 'UNIT' as const, estimate: grams(125) },
+      KILO,
+      { quantity: 2, cents: 124, paidFor: 1, estimated: true },
+    ],
+    [
+      '700 g of a box on a line of grams round up to whole boxes',
+      { quantity: 700, unit: 'GRAM' as const },
+      { unit: 'GRAM' as const, estimate: grams(400) },
+      EGGS,
+      { quantity: 800, cents: 995, paidFor: 400, estimated: true },
+    ],
+  ])('%s', (_what, said, line, product, expected) => {
+    const { quantity, cents, ...rest } = expected;
+    expect(
+      buyOnLine({ ...said, paid: unpriced }, line, product, offer(9.95))
+    ).toMatchObject({
+      quantity,
+      paid: {
+        ...rest,
+        pricePaidCents: cents,
+        pricePaidCurrency: 'EUR',
+        priceScopeId: SCOPE,
+      },
+    });
+  });
+
+  it.each([
+    ['no offer', undefined, grams(125)],
+    ['an offer with no price', offer(null), grams(125)],
+    ['a line with no estimate', offer(9.95), null],
+  ])('records no price with %s', (_what, sent, estimate) => {
+    expect(
+      buyOnLine(
+        { quantity: 2, unit: 'UNIT', paid: unpriced },
+        { unit: 'UNIT', estimate },
+        KILO,
+        sent
+      )
+    ).toMatchObject({ quantity: 2, paid: { pricePaidCents: null } });
   });
 });
 

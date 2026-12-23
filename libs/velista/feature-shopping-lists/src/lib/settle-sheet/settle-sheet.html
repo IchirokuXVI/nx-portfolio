@@ -88,9 +88,9 @@
             }}</span>
           </button>
 
-          @if (renameErrorKey(); as key) {
+          @if (renameFailure(); as copy) {
             <p class="failed" role="alert">
-              {{ key | rokuT: renameErrorArgs() }}
+              <lib-failure-message [copy]="copy" />
               @if (renameReference(); as reference) {
                 <span class="reference">
                   {{
@@ -151,6 +151,7 @@
           (bought)="stepBuy($event)"
           (boughtOther)="stepOther($event)"
           (listsOpened)="openLists()"
+          (pieceStepped)="stepPiece($event)"
           (retry)="retryOthers()"
           [busy]="busy()"
           [buying]="canBuy()"
@@ -160,10 +161,53 @@
           [others]="others()"
           [pending]="shownBuys()"
           [pendingOthers]="shownOthers()"
+          [pieceAsked]="pieceAsked"
+          [pieces]="pieces()"
           [row]="held"
           [step]="step()"
           [steps]="lineSteps()"
         />
+      }
+
+      <!--
+        The rows of this name in other categories (velista 0226, target 20). A
+        press closes the sheet, and the page goes to the row.
+      -->
+      @if (namesakes().length > 0) {
+        <section aria-labelledby="settle-namesakes" class="namesakes">
+          <h3 class="namesakes-title" id="settle-namesakes">
+            {{ 'basket.category.also' | rokuT }}
+          </h3>
+          <ul class="namesakes-rows" role="list">
+            @for (
+              namesake of namesakes();
+              track namesake.lineId ?? namesake.rowKey
+            ) {
+              <li>
+                <button (click)="goTo(namesake)" class="namesake" type="button">
+                  <span class="namesake-words">
+                    <span class="namesake-name">
+                      @if (namesake.category; as category) {
+                        <span class="namesake-category">{{ category }}</span>
+                        <span class="namesake-amount"
+                          >&nbsp;&middot; {{ namesake.amount }}</span
+                        >
+                      } @else {
+                        <span class="namesake-amount">{{
+                          namesake.amount
+                        }}</span>
+                      }
+                    </span>
+                    @if (namesake.where; as where) {
+                      <span class="namesake-where">{{ where }}</span>
+                    }
+                  </span>
+                  <lib-chevron-right-icon class="namesake-chevron" />
+                </button>
+              </li>
+            }
+          </ul>
+        </section>
       }
 
       <!--
@@ -439,7 +483,7 @@
   <!--
     What actually went wrong (plan 0052, section 7.2).
 
-    This drew one sentence, `basket.settle.failed`, for every failure the screen can
+    This drew one sentence for every failure the screen can
     suffer: the backend said something specific and the screen said "That did not
     save." `basket-error-copy.ts` keys the copy on the code **and** the operation,
     because `forbidden` and `conflict` each mean several things here.
@@ -447,9 +491,9 @@
     The correlation id rides along on the generic sentence only, since that is the one
     a person may have to quote to somebody: the named sentences are already the answer.
   -->
-  @if (errorKey(); as key) {
+  @if (failure(); as copy) {
     <p aria-live="assertive" class="failed" role="alert">
-      {{ key | rokuT: errorArgs() }}
+      <lib-failure-message [copy]="copy" />
       @if (correlationId(); as reference) {
         <span class="reference">
           {{ 'basket.error.reference' | rokuT: { correlationId: reference } }}

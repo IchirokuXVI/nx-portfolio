@@ -12,6 +12,7 @@ import {
   type BasketRowEntry,
   type BasketSession,
   type BasketSettleRequest,
+  type Line,
 } from '@portfolio/velista/models';
 import {
   AppResumed,
@@ -22,6 +23,8 @@ import { Subject } from 'rxjs';
 import { SessionStore } from '../auth/session-store';
 import { MEMORY_CATEGORIES, memoryCategory } from '../catalog/category-memory';
 import { GatewayError } from '../errors';
+import { failureCopy } from '../failure-copy';
+import type { LineUpdateResult } from '../lines/line-service';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { toRealtimeEvent } from '../realtime/realtime-event-mapper';
 import type { RealtimeEvent } from '../realtime/realtime-events';
@@ -213,6 +216,7 @@ function build(
     countExtra: (id, body) => memory.countExtra(id, body),
     changeProduct: (id, body) => memory.changeProduct(id, body),
     productLists: (id, itemId) => memory.productLists(id, itemId),
+    rowLists: (id, rowKey) => memory.rowLists(id, rowKey),
     addLine: (id, body) => memory.addLine(id, body),
     buyForList: (id, rowKey, body) => memory.buyForList(id, rowKey, body),
     suggest: (id, query) => memory.suggest(id, query),
@@ -239,6 +243,7 @@ function build(
           ...(await read(id, at)),
           products: new Map(),
           scopes: new Map(),
+          categories: new Map(),
           shop: null,
         };
       }),
@@ -2460,18 +2465,23 @@ describe('BasketStore: sharing with people', () => {
     await store.open('basket-saturday');
     const reads = getBasket.mock.calls.length;
 
-    await expect(store.addParticipant('u-marta')).resolves.toBe(true);
+    await expect(store.addParticipant('u-marta')).resolves.toEqual({
+      state: 'succeeded',
+    });
 
     expect(getBasket.mock.calls.length).toBeGreaterThan(reads);
   });
 
-  it('answers false rather than throwing when an add is refused', async () => {
+  it('answers failed rather than throwing when an add is refused', async () => {
     const { store } = build({
       addParticipant: () => Promise.reject(new Error('refused')),
     });
     await store.open('basket-saturday');
 
-    await expect(store.addParticipant('u-marta')).resolves.toBe(false);
+    await expect(store.addParticipant('u-marta')).resolves.toMatchObject({
+      state: 'failed',
+      error: expect.any(Error),
+    });
   });
 
   it('leaves, forgets the session, and does not draw itself revoked on the way out', async () => {
@@ -2481,7 +2491,7 @@ describe('BasketStore: sharing with people', () => {
     const { store } = build({ leaveBasket }, sessions);
     await store.open('basket-saturday');
 
-    await expect(store.leaveBasket()).resolves.toBe(true);
+    await expect(store.leaveBasket()).resolves.toEqual({ state: 'succeeded' });
     TestBed.inject(RealtimeMemory).emit('basket.unshared', {
       basketId: 'basket-saturday',
     });
@@ -2491,13 +2501,44 @@ describe('BasketStore: sharing with people', () => {
     expect(store.state()).toBe('ready');
   });
 
-  it('answers false when leaving is refused', async () => {
+  it('hands out why an add or a leave was refused (plan 0228)', async () => {
+    const refused = new GatewayError({
+      code: 'forbidden',
+      status: 403,
+      correlationId: 'c-1',
+      serverMessage: 'Esta persona no comparte ningún grupo contigo.',
+    });
+    const { store } = build({
+      addParticipant: () => Promise.reject(refused),
+      leaveBasket: () => Promise.reject(refused),
+    });
+    await store.open('basket-saturday');
+
+    for (const outcome of [
+      await store.addParticipant('u-marta'),
+      await store.leaveBasket(),
+    ]) {
+      expect(outcome).toEqual({ state: 'failed', error: refused });
+      expect(
+        outcome.state === 'failed' &&
+          failureCopy(outcome.error, null, {
+            retry: 'basket.error.failed',
+            refused: 'basket.error.refused',
+          }).text
+      ).toBe('Esta persona no comparte ningún grupo contigo.');
+    }
+  });
+
+  it('answers failed when leaving is refused', async () => {
     const { store } = build({
       leaveBasket: () => Promise.reject(new Error('forbidden')),
     });
     await store.open('basket-saturday');
 
-    await expect(store.leaveBasket()).resolves.toBe(false);
+    await expect(store.leaveBasket()).resolves.toMatchObject({
+      state: 'failed',
+      error: expect.any(Error),
+    });
   });
 
   /**
@@ -3084,8 +3125,52 @@ describe('BasketStore: skip, demand and the add', () => {
     await store.open('basket-saturday');
 
     expect(
-      (await store.productLists('item-eggs'))?.map((list) => list.lineId)
+      (await store.productLists('item-eggs'))?.lists.map((list) => list.lineId)
     ).toEqual(['zl-8']);
+  });
+
+  it('reads the lists that can take a row with no product from the row read (velista 0210)', async () => {
+    const asked: string[] = [];
+    const memory = new BasketMemory();
+    const { store } = build({
+      getBasket: () => memory.getBasket(),
+      rowLists: (id, rowKey) => {
+        asked.push(rowKey);
+        return memory.rowLists(id, rowKey);
+      },
+    });
+    await store.open('basket-saturday');
+    const loaf = rowOf(store, 'Sourdough loaf');
+
+    const read = await store.rowLists(loaf.rowKey);
+
+    expect(asked).toEqual([loaf.rowKey]);
+    expect(read?.lists.map((list) => list.listId)).toEqual(['list-groceries']);
+  });
+
+  it('reads the basket again when the row read answers conflict, and answers null (velista 0210)', async () => {
+    const memory = new BasketMemory();
+    const getBasket = jest.fn(() => memory.getBasket());
+    const { store } = build({
+      getBasket,
+      rowLists: () =>
+        Promise.reject(
+          new GatewayError({
+            code: 'conflict',
+            status: 409,
+            correlationId: 'c-1',
+            detail: 'This row holds a product',
+          })
+        ),
+    });
+    await store.open('basket-saturday');
+    const reads = getBasket.mock.calls.length;
+
+    expect(
+      await store.rowLists(rowOf(store, 'Sourdough loaf').rowKey)
+    ).toBeNull();
+    expect(getBasket.mock.calls.length).toBeGreaterThan(reads);
+    expect(store.state()).toBe('ready');
   });
 
   it('answers null for lists it could not read, and keeps the basket ready', async () => {
@@ -3536,6 +3621,137 @@ describe('BasketStore: a buy reaches the other phone at once (velista 0143)', ()
     expect(reads.full + reads.rows).toBe(0);
     // The settle moved the marks, which are read once, 300 ms later.
     expect(reads.marks).toBe(1);
+  });
+
+  /** Velista `0226`, target 2. The rows of one name, by category and by line. */
+  const soups = (store: BasketStore) =>
+    store
+      .rows()
+      .filter((row) => row.content === 'Soup')
+      .map((row) => [
+        row.categoryId,
+        row.entries.map((entry) => entry.lineId).length,
+      ]);
+
+  /** Three lines "Soup": in DISH, in INGREDIENT and in none. */
+  function threeSoups(twin: BasketMemory): readonly string[] {
+    return [
+      twin.holdTyped('list-weekly', 'Soup', 'c-dish'),
+      twin.holdTyped('list-groceries', 'Soup', 'c-ingredient'),
+      twin.holdTyped('list-weekly', 'Soup', null),
+    ];
+  }
+
+  it('takes a line of one name and another category away with no read (velista 0226)', async () => {
+    const { store, socket, twin, reads } = await live();
+    const [, ingredient] = threeSoups(twin);
+    await store.refresh();
+    expect(soups(store)).toEqual([
+      ['c-dish', 1],
+      ['c-ingredient', 1],
+      [null, 1],
+    ]);
+    reads.full = 0;
+    reads.rows = 0;
+    wire(twin, socket);
+
+    await twin.setDemand('b', { lineId: ingredient, quantity: 0, from: 1 });
+    await flush();
+
+    // The line with none stays a row of its own.
+    expect(reads.full + reads.rows).toBe(0);
+    expect(soups(store)).toEqual([
+      ['c-dish', 1],
+      [null, 1],
+    ]);
+  });
+
+  it('reads again when a line changes its category (velista 0226)', async () => {
+    const { store, socket, twin } = await live();
+    const [, ingredient] = threeSoups(twin);
+    await store.refresh();
+    wire(twin, socket);
+
+    twin.categorize(ingredient, 'c-dish');
+    await flush();
+
+    expect(soups(store)).toEqual([
+      ['c-dish', 2],
+      [null, 1],
+    ]);
+    expect(store.namesakes().size).toBe(2);
+  });
+
+  it('draws a buy on one of them with no read, because no line moves (velista 0226)', async () => {
+    jest.useFakeTimers();
+    const { store, socket, twin, reads } = await live();
+    const [dish] = threeSoups(twin);
+    await store.refresh();
+    reads.full = 0;
+    reads.rows = 0;
+    wire(twin, socket);
+    const row = store
+      .rows()
+      .find((held) => held.entries.some((one) => one.lineId === dish));
+
+    await twin.settle('b', store.targetOf(row?.rowKey ?? '') as never, {
+      outcome: 'BOUGHT',
+      quantity: 1,
+      from: 1,
+    });
+    expect(
+      store.rows().find((held) => held.rowKey === row?.rowKey)
+    ).toMatchObject({ bought: 1, left: 0 });
+    jest.advanceTimersByTime(10_000);
+    await flush();
+    expect(reads.full + reads.rows).toBe(0);
+  });
+
+  it('asks for no read for a plus on a row of a shared name, on either phone (velista 0226)', async () => {
+    jest.useFakeTimers();
+    const { store, socket, twin, reads } = await live();
+    const [dish, ingredient] = threeSoups(twin);
+    await store.refresh();
+    reads.full = 0;
+    reads.rows = 0;
+    wire(twin, socket);
+
+    // This phone's own write, whose answer and event both arrive.
+    await store.setDemand({ lineId: dish, quantity: 2, from: 1 });
+    // The other phone's.
+    await twin.setDemand('b', { lineId: ingredient, quantity: 3, from: 1 });
+    jest.advanceTimersByTime(10_000);
+    await flush();
+
+    expect(store.rowFor(dish)?.left).toBe(2);
+    expect(store.rowFor(ingredient)?.left).toBe(3);
+    expect(reads.full + reads.rows).toBe(0);
+  });
+
+  it('reads again when a line of a shared name joins (velista 0226)', async () => {
+    const { store, socket, twin, reads } = await live();
+    const [, ingredient] = threeSoups(twin);
+    await twin.setDemand('b', { lineId: ingredient, quantity: 0, from: 1 });
+    await store.refresh();
+    expect(soups(store)).toEqual([
+      ['c-dish', 1],
+      [null, 1],
+    ]);
+    reads.full = 0;
+    reads.rows = 0;
+    wire(twin, socket);
+
+    await twin.setDemand('b', { lineId: ingredient, quantity: 1, from: 0 });
+    await flush();
+
+    expect(reads.full + reads.rows).toBe(1);
+    expect(soups(store)).toEqual(
+      expect.arrayContaining([
+        ['c-dish', 1],
+        ['c-ingredient', 1],
+        [null, 1],
+      ])
+    );
   });
 
   it('keeps the rows on screen as they were for a row nothing touched', async () => {
@@ -3997,7 +4213,7 @@ describe('BasketStore: one list of a row steps what was bought (velista 0201)', 
     });
     await store.open('basket-saturday');
     const eggs = rowOf(store, 'Eggs');
-    const lists = (await store.productLists(eggs.productId ?? '')) ?? [];
+    const lists = (await store.productLists(eggs.productId ?? ''))?.lists ?? [];
     const other = lists[0];
     expect(other).toBeDefined();
 
@@ -4120,7 +4336,9 @@ describe('BasketStore: the extra already bought (velista 0208)', () => {
   it('counts, and the entry takes the answered line', async () => {
     const { store, lineId, rowKey, over } = await raisedOverExtra();
 
-    expect(await store.countExtra(rowKey, lineId, 2, 2)).toBe('counted');
+    expect(await store.countExtra(rowKey, lineId, 2, 2)).toEqual({
+      state: 'counted',
+    });
     expect(entryOf(store, lineId)).toMatchObject({
       left: 0,
       asked: over.asked + 2,
@@ -4147,13 +4365,15 @@ describe('BasketStore: the extra already bought (velista 0208)', () => {
       asked: built.over.asked + 2,
     });
     answer();
-    expect(await counting).toBe('counted');
+    expect(await counting).toEqual({ state: 'counted' });
   });
 
   it('answers stale for a line that moved, and shows the server line', async () => {
     const { store, lineId, rowKey, over } = await raisedOverExtra();
 
-    expect(await store.countExtra(rowKey, lineId, 1, 1)).toBe('stale');
+    expect(await store.countExtra(rowKey, lineId, 1, 1)).toEqual({
+      state: 'stale',
+    });
     await flush();
     expect(entryOf(store, lineId)).toMatchObject({
       left: 2,
@@ -4177,9 +4397,9 @@ describe('BasketStore: the extra already bought (velista 0208)', () => {
       },
     });
 
-    expect(await built.store.countExtra(built.rowKey, built.lineId, 2, 2)).toBe(
-      'stale'
-    );
+    expect(
+      await built.store.countExtra(built.rowKey, built.lineId, 2, 2)
+    ).toEqual({ state: 'stale' });
     await flush();
     expect(entryOf(built.store, built.lineId)).toMatchObject({
       left: 2,
@@ -4201,12 +4421,132 @@ describe('BasketStore: the extra already bought (velista 0208)', () => {
       },
     });
 
-    expect(await store.countExtra(rowKey, lineId, 2, 2)).toBe('failed');
+    expect(await store.countExtra(rowKey, lineId, 2, 2)).toMatchObject({
+      state: 'failed',
+      error: { code: 'forbidden' },
+    });
     await flush();
     expect(entryOf(store, lineId)).toMatchObject({
       left: 2,
       asked: over.asked + 4,
     });
     expect(sent).toHaveLength(1);
+  });
+
+  it('answers no error for a line that is gone, whatever an older write left (plan 0228)', async () => {
+    const { store, lineId, rowKey } = await raisedOverExtra({
+      countExtra: async () => {
+        throw new GatewayError({
+          code: 'forbidden',
+          status: 403,
+          correlationId: 'spec',
+        });
+      },
+    });
+    await store.countExtra(rowKey, lineId, 2, 2);
+    expect(store.error()).toMatchObject({ code: 'forbidden' });
+
+    expect(await store.countExtra('row-gone', 'zl-gone', 1, 1)).toEqual({
+      state: 'failed',
+      error: null,
+    });
+  });
+});
+
+/**
+ * What one piece weighs, from the sheet of a row (velista `0227`): drawn at once,
+ * and the old value back when the write fails.
+ */
+describe('BasketStore: the estimate of a line (velista 0227)', () => {
+  const GRAMS = { amount: 125, unit: 'GRAM' as const };
+
+  /** A line of one product: no price decides which row it belongs to. */
+  async function singleProduct() {
+    const { store } = build();
+    await store.open('basket-saturday');
+    const entries = () =>
+      (store.basket()?.rows ?? []).flatMap((r) => r.entries);
+    const entry = entries().find((one) => one.itemIds.length === 1);
+    if (entry === undefined) {
+      throw new Error('the fixture basket lost its lines of one product');
+    }
+    const { lineId } = entry;
+    const held = () => entries().find((one) => one.lineId === lineId);
+    return { store, rowKey: lineId, lineId, held };
+  }
+
+  it('draws it before the answer, and holds the version the line came back at', async () => {
+    const { store, rowKey, lineId, held } = await singleProduct();
+    const version = (held()?.version ?? 0) + 1;
+    let answer: () => void = () => undefined;
+    const updateLine = jest.fn(
+      () =>
+        new Promise<LineUpdateResult>((resolve) => {
+          answer = () =>
+            resolve({
+              line: { version, pieceEstimate: GRAMS } as Line,
+              absorbedLineId: null,
+            });
+        })
+    );
+
+    const saving = store.setPieceEstimate(rowKey, lineId, GRAMS, {
+      updateLine,
+    });
+    expect(held()?.pieceEstimate).toEqual(GRAMS);
+    expect(updateLine).toHaveBeenCalledWith(lineId, { pieceEstimate: GRAMS });
+
+    answer();
+    expect(await saving).toEqual({ state: 'saved' });
+    expect(held()).toMatchObject({ pieceEstimate: GRAMS, version });
+  });
+
+  it('waits for a read where the server picks the product by its cost', async () => {
+    // Three products and no favourite: the pick can move with the estimate.
+    const { store, memory } = build();
+    await store.open('basket-saturday');
+    const read = jest.spyOn(memory, 'getBasket');
+    const held = () =>
+      store
+        .rows()
+        .flatMap((r) => r.entries)
+        .find((one) => one.lineId === 'zl-1');
+    const before = held();
+    expect(before?.itemIds).toHaveLength(3);
+    let answer: () => void = () => undefined;
+
+    const saving = store.setPieceEstimate('zl-1', 'zl-1', GRAMS, {
+      updateLine: () =>
+        new Promise<LineUpdateResult>((resolve) => {
+          answer = () =>
+            resolve({
+              line: {
+                version: (before?.version ?? 0) + 1,
+                pieceEstimate: GRAMS,
+              } as Line,
+              absorbedLineId: null,
+            });
+        }),
+    });
+    await flush();
+    expect(held()).toEqual(before);
+    expect(read).not.toHaveBeenCalled();
+
+    answer();
+    expect(await saving).toEqual({ state: 'saved' });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the old value back on a failure, and hands its error over', async () => {
+    const { store, rowKey, lineId, held } = await singleProduct();
+    const before = held()?.pieceEstimate ?? null;
+    const error = new Error('offline');
+
+    expect(
+      await store.setPieceEstimate(rowKey, lineId, GRAMS, {
+        updateLine: () => Promise.reject(error),
+      })
+    ).toEqual({ state: 'failed', error });
+    expect(held()?.pieceEstimate ?? null).toEqual(before);
   });
 });

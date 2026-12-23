@@ -1,0 +1,192 @@
+{
+ "_note": "2026-12-11. measured: POST temporary-delivery-destinations, GET v4/delivery-addresses/<id>, PUT sessions/active, then session.metadata of the home HTML. inferred: not sent (each 3rd or 4th POST of a run was challenged); the region is that of the nearest click and collect point (collection-points.json), a rule that held for all 5 measured served codes. 44200 is NOT_DELIVERABLE and still answers the default region uuid.",
+ "rows": [
+  {
+   "postalCode": "28029",
+   "how": "measured",
+   "deliverability": "default session",
+   "deliveryType": null,
+   "resolvedRegionId": "ac90d761-9d58-4918-a37d-dd14e1ce384a",
+   "retailerRegionId": "5",
+   "regionName": "Vaguada",
+   "nearestCollectionPoint": {
+    "nearest": "Vaguada Hipermercado",
+    "km": 0.7,
+    "region": "ac90d761-9d58-4918-a37d-dd14e1ce384a",
+    "regionHyper": "Vaguada Hipermercado",
+    "pointsInRegion": 8
+   }
+  },
+  {
+   "postalCode": "28001",
+   "how": "measured",
+   "deliverability": "DELIVERABLE",
+   "deliveryType": "BRANDED_VAN",
+   "resolvedRegionId": "4ccafbad-0ed4-4271-a4d0-37ade6710304",
+   "retailerRegionId": "11",
+   "regionName": "Moratalaz",
+   "nearestCollectionPoint": {
+    "nearest": "Lagasca Supermercado",
+    "km": 0.2,
+    "region": "4ccafbad-0ed4-4271-a4d0-37ade6710304",
+    "regionHyper": "Moratalaz Hipermercado",
+    "pointsInRegion": 27
+   }
+  },
+  {
+   "postalCode": "08001",
+   "how": "measured",
+   "deliverability": "DELIVERABLE",
+   "deliveryType": "BRANDED_VAN",
+   "resolvedRegionId": "0e859bc4-dfe7-413c-a25b-715154498548",
+   "retailerRegionId": "43",
+   "regionName": "Diagonal Mar",
+   "nearestCollectionPoint": {
+    "nearest": "Diagonal Mar Hipermercado",
+    "km": 5,
+    "region": "0e859bc4-dfe7-413c-a25b-715154498548",
+    "regionHyper": "Diagonal Mar Hipermercado",
+    "pointsInRegion": 3
+   }
+  },
+  {
+   "postalCode": "41001",
+   "how": "measured",
+   "deliverability": "DELIVERABLE",
+   "deliveryType": "BRANDED_VAN",
+   "resolvedRegionId": "67d39f35-f062-47ac-b415-c77e7e2dffa7",
+   "retailerRegionId": "16",
+   "regionName": "Sevilla",
+   "nearestCollectionPoint": {
+    "nearest": "Sevilla Hipermercado",
+    "km": 3.4,
+    "region": "67d39f35-f062-47ac-b415-c77e7e2dffa7",
+    "regionHyper": "Sevilla Hipermercado",
+    "pointsInRegion": 1
+   }
+  },
+  {
+   "postalCode": "35001",
+   "how": "measured",
+   "deliverability": "DELIVERABLE",
+   "deliveryType": "BRANDED_VAN",
+   "resolvedRegionId": "c98744f2-ca04-4583-bbfc-c52f24548329",
+   "retailerRegionId": "32",
+   "regionName": "Telde",
+   "nearestCollectionPoint": {
+    "nearest": "Telde Hipermercado",
+    "km": 10.2,
+    "region": "c98744f2-ca04-4583-bbfc-c52f24548329",
+    "regionHyper": "Telde Hipermercado",
+    "pointsInRegion": 1
+   }
+  },
+  {
+   "postalCode": "44200",
+   "how": "measured",
+   "deliverability": "NOT_DELIVERABLE",
+   "deliveryType": "BRANDED_VAN",
+   "resolvedRegionId": "ac90d761-9d58-4918-a37d-dd14e1ce384a",
+   "retailerRegionId": "5",
+   "regionName": "Vaguada",
+   "nearestCollectionPoint": {
+    "nearest": "Calatayud Supermercado",
+    "km": 55.9,
+    "region": "8d2be8b1-1b62-44a4-b5f8-bf67920a0568",
+    "regionHyper": null,
+    "pointsInRegion": 3
+   }
+  },
+  {
+   "postalCode": "46001",
+   "how": "inferred",
+   "resolvedRegionId": "88bb6d99-ce14-4f2c-9310-657e9cc48526",
+   "regionHypermarket": "Alboraya Hipermercado",
+   "nearestCollectionPoint": {
+    "nearest": "Alboraya Hipermercado",
+    "km": 6,
+    "region": "88bb6d99-ce14-4f2c-9310-657e9cc48526",
+    "regionHyper": "Alboraya Hipermercado",
+    "pointsInRegion": 1
+   }
+  },
+  {
+   "postalCode": "50001",
+   "how": "inferred",
+   "resolvedRegionId": "96ad34dc-8555-4013-b6d7-91cd5bdca3fb",
+   "regionHypermarket": "Utebo Hipermercado",
+   "nearestCollectionPoint": {
+    "nearest": "Cesáreo Alierta Supermercado",
+    "km": 0.5,
+    "region": "96ad34dc-8555-4013-b6d7-91cd5bdca3fb",
+    "regionHyper": "Utebo Hipermercado",
+    "pointsInRegion": 51
+   }
+  },
+  {
+   "postalCode": "15001",
+   "how": "inferred",
+   "resolvedRegionId": "ad9f95d9-6fad-4c42-b55e-5c958163ad6a",
+   "regionHypermarket": "A Coruña Hipermercado",
+   "nearestCollectionPoint": {
+    "nearest": "A Coruña Hipermercado",
+    "km": 4.6,
+    "region": "ad9f95d9-6fad-4c42-b55e-5c958163ad6a",
+    "regionHyper": "A Coruña Hipermercado",
+    "pointsInRegion": 2
+   }
+  },
+  {
+   "postalCode": "33001",
+   "how": "inferred",
+   "resolvedRegionId": "d69bb1ed-0954-4f8e-8cbc-2e46ca3678f2",
+   "regionHypermarket": "Nalón Hipermercado",
+   "nearestCollectionPoint": {
+    "nearest": "Gil de Jaz Supermercado",
+    "km": 0.4,
+    "region": "d69bb1ed-0954-4f8e-8cbc-2e46ca3678f2",
+    "regionHyper": "Nalón Hipermercado",
+    "pointsInRegion": 12
+   }
+  },
+  {
+   "postalCode": "07001",
+   "how": "inferred",
+   "resolvedRegionId": "e5a30b4b-9f1c-468c-9e9f-95ce1b303693",
+   "regionHypermarket": "Palma de Mallorca Hipermercado",
+   "nearestCollectionPoint": {
+    "nearest": "Palma de Mallorca Hipermercado",
+    "km": 6.9,
+    "region": "e5a30b4b-9f1c-468c-9e9f-95ce1b303693",
+    "regionHyper": "Palma de Mallorca Hipermercado",
+    "pointsInRegion": 1
+   }
+  },
+  {
+   "postalCode": "48001",
+   "how": "inferred",
+   "resolvedRegionId": "62cbcd74-5a48-42cc-8ae2-4efcd8421e5e",
+   "regionHypermarket": "Munguía Hipermercado",
+   "nearestCollectionPoint": {
+    "nearest": "Arrankudiaga Supermercado",
+    "km": 12.2,
+    "region": "62cbcd74-5a48-42cc-8ae2-4efcd8421e5e",
+    "regionHyper": "Munguía Hipermercado",
+    "pointsInRegion": 3
+   }
+  },
+  {
+   "postalCode": "29001",
+   "how": "inferred",
+   "resolvedRegionId": "e1a1c54a-72df-49e8-9823-39e0c908718c",
+   "regionHypermarket": "Marbella Hipermercado",
+   "nearestCollectionPoint": {
+    "nearest": "Higuerón Supermercado Taquillas",
+    "km": 21.2,
+    "region": "e1a1c54a-72df-49e8-9823-39e0c908718c",
+    "regionHyper": "Marbella Hipermercado",
+    "pointsInRegion": 2
+   }
+  }
+ ]
+}

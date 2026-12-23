@@ -4,9 +4,10 @@ import { LINE_QUANTITY_MAX } from '@portfolio/velista/models';
 /**
  * What a refused rename asks and says (velista plan 0083, section 5).
  *
- * One piece for the two places a line is renamed: the detail sheet over the list
- * and the name sheet over the line page (velista `0135`, section 6). Both send the
- * same write and have to read the same refusal the same way.
+ * The name sheet over the line page (velista `0135`, section 6) reads a refused rename
+ * with it. The detail sheet over the list no longer meets the refusal: since velista
+ * `0221` its rename keeps a taken name, and its merge question is opened from the
+ * offer under the field, with the same {@link MergeQuestion} and the same words.
  */
 
 /**
@@ -53,16 +54,4 @@ export function mergeQuestionOf(
     otherQuantity,
     total: Math.min(LINE_QUANTITY_MAX, amount + otherQuantity),
   };
-}
-
-/** The bound a `line_merge_too_many_products` refusal names, or null. */
-export function mergeProductsMaxOf(error: unknown): number | null {
-  if (
-    !(error instanceof GatewayError) ||
-    error.code !== 'line_merge_too_many_products'
-  ) {
-    return null;
-  }
-  const max = error.details?.['max'];
-  return typeof max === 'number' && Number.isFinite(max) ? max : null;
 }

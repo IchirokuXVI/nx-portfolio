@@ -4,8 +4,10 @@ import {
   ERROR_CODES,
   type BasketAccessEnded,
   type ErrorCode,
+  type FailureKind,
   type ProblemDetails,
 } from '@portfolio/velista/models';
+import { TimeoutError } from 'rxjs';
 
 /**
  * The only two failures that leave `data-access`.
@@ -188,6 +190,40 @@ export function endedReasonOf(error: unknown): BasketAccessEnded {
     default:
       return BASKET_ACCESS_ENDED_FALLBACK;
   }
+}
+
+/**
+ * The statuses below 500 that say "not now" rather than "no": a timeout, a request sent
+ * too early, and the rate limit.
+ */
+const RETRY_LATER_STATUSES: readonly number[] = [408, 425, 429];
+
+/**
+ * Whether the same request can pass later (plan 0228, section 1).
+ *
+ * The one place in velista that decides it. It reads `status` and never the code this
+ * build guessed from it: an unknown 422 reads `internal` as a code and is still a
+ * refusal. The two named exceptions are answers a wait of seconds does not change: the
+ * assistant's daily allowance, which is a 429, and a route the deployment has not
+ * configured, which is a 501.
+ *
+ * Anything that is neither an answer of the server nor a lost connection (a mapper that
+ * could not read an answer, a bug) is refused: sending it again does not help.
+ */
+export function failureOf(error: unknown): FailureKind {
+  if (error instanceof NetworkError || error instanceof TimeoutError) {
+    return 'retry';
+  }
+  if (!(error instanceof GatewayError)) {
+    return 'refused';
+  }
+  if (error.code === 'assistant_allowance_reached' || error.status === 501) {
+    return 'refused';
+  }
+  if (error.status >= 400 && error.status < 500) {
+    return RETRY_LATER_STATUSES.includes(error.status) ? 'retry' : 'refused';
+  }
+  return 'retry';
 }
 
 /** The HTTP status a failure carried, or null when it carried none. */

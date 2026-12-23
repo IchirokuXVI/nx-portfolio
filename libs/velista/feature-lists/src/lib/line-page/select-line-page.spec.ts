@@ -11,51 +11,29 @@ import {
   type LinePageInput,
 } from './select-line-page';
 
-describe('offeredUnits (velista 0183; backend 0246 W1 and W2)', () => {
+describe('offeredUnits (velista 0227, target state 3; backend 0299 E2)', () => {
+  const ALL = ['UNIT', 'GRAM', 'MILLILITER'];
   const LOOSE = { unit: 'KILOGRAM', size: null, approxWeight: null };
-  const PIECE = { unit: 'KILOGRAM', size: null, approxWeight: 700 };
 
-  it('offers pieces and weight on a line of a loose product and a kilo piece', () => {
+  it.each([
+    ['a product by the kilo', LOOSE],
+    ['a product by the litre', { ...LOOSE, unit: 'LITER' }],
+    ['a kilo piece', { ...LOOSE, approxWeight: 700 }],
+    ['a counted pack', { unit: 'UNIT', size: 6, approxWeight: null }],
+    ['a product the catalog no longer has', null],
+  ])('offers all three on a line of %s', (_name, product) => {
     expect(
-      offeredUnits({ itemIds: ['loose', 'piece'], unit: 'UNIT' }, (itemId) =>
-        itemId === 'loose' ? LOOSE : PIECE
-      )
-    ).toEqual(['UNIT', 'GRAM']);
+      offeredUnits({ itemIds: ['one'], unit: 'UNIT' }, () => product)
+    ).toEqual(ALL);
   });
 
-  it('offers no choice on a line of one product, even a kilo piece', () => {
-    expect(
-      offeredUnits({ itemIds: ['piece'], unit: 'UNIT' }, () => PIECE)
-    ).toEqual(['UNIT']);
-  });
-
-  it('keeps a free text line in its own unit, grams or millilitres too (the owner, 2026-11-17)', () => {
+  it('keeps a free text line in its own unit, so it draws no chip (the owner, 2026-11-17)', () => {
     expect(offeredUnits({ itemIds: [], unit: 'GRAM' }, () => null)).toEqual([
       'GRAM',
     ]);
     expect(
       offeredUnits({ itemIds: [], unit: 'MILLILITER' }, () => null)
     ).toEqual(['MILLILITER']);
-  });
-
-  it('keeps the stored unit on offer when no product serves it, so the chip has a way out', () => {
-    // A legacy line stored in pieces whose readable products are all loose.
-    expect(
-      offeredUnits(
-        { itemIds: ['loose-a', 'loose-b'], unit: 'UNIT' },
-        () => LOOSE
-      )
-    ).toEqual(['UNIT', 'GRAM']);
-  });
-
-  it('reads a gone record as answered, not as still loading', () => {
-    expect(
-      offeredUnits(
-        { itemIds: ['gone', 'loose', 'piece'], unit: 'UNIT' },
-        (itemId) =>
-          itemId === 'gone' ? null : itemId === 'loose' ? LOOSE : PIECE
-      )
-    ).toEqual(['UNIT', 'GRAM']);
   });
 
   it('offers the line unit alone while a record is still being read', () => {
@@ -89,7 +67,13 @@ function line(overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
+    // One minute older per position, so a spec that orders by position reads
+    // the same in the list order (velista `0223`).
+    joinedAt: new Date(
+      Date.UTC(2026, 0, 1) - (overrides.position ?? 1) * 60_000
+    ),
     approvalStatus: 'APPROVED',
     boughtCount: 12,
     lastSettlementOutcome: null,
@@ -183,9 +167,11 @@ function input(overrides: Partial<LinePageInput> = {}): LinePageInput {
     locale: 'en',
     priceOf: (itemId) => PRICES[itemId],
     supermarketNameOf: (id) => (id === CARREFOUR ? 'Carrefour' : null),
+    categoryLabelOf: () => ({ kind: 'none' }),
     alsoOn: null,
     commentCount: null,
     canEdit: true,
+    canSetCategory: true,
     canStep: true,
     // The key and its arguments, so a spec reads what was asked for.
     translate: (key, args) =>

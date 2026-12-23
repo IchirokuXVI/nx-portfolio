@@ -115,7 +115,8 @@
       "roleChanged": "Tu papel en este grupo ha cambiado",
       "alreadyClaimed": "Otra persona ya se ha hecho cargo del grupo",
       "tooManyRenames": "Demasiados cambios de nombre. Podrás cambiarlo otra vez en {{wait}}",
-      "failed": "No se ha podido. Inténtalo otra vez"
+      "failed": "No se ha podido. Inténtalo otra vez",
+      "refused": "No se ha podido hacer."
     }
   },
   "line": {
@@ -131,15 +132,35 @@
       "UNIT": "unidades",
       "GRAM": "peso",
       "MILLILITER": "volumen",
-      "cannot": {
-        "UNIT": "no se vende por unidades",
-        "GRAM": "no se vende a peso",
-        "MILLILITER": "no se vende por volumen"
-      },
+      "noPrice": "sin precio para esta línea",
       "pieces": "{{count}} × {{size}}",
       "cost": "{{amount}} · {{price}}",
-      "costAbout": "{{amount}} · ≈ {{price}}",
-      "notOffered": "Ninguno de sus productos se vende así, así que la línea sigue contando igual."
+      "costAbout": "{{amount}} · ≈ {{price}}"
+    },
+    "estimate": {
+      "question": {
+        "piece": {
+          "GRAM": "¿Cuánto pesa una unidad?",
+          "MILLILITER": "¿Cuánto contiene una unidad?"
+        },
+        "pack": {
+          "GRAM": "¿Cuánto pesa un paquete?",
+          "MILLILITER": "¿Cuánto contiene un paquete?"
+        }
+      },
+      "label": {
+        "piece": {
+          "GRAM": "Cada una pesa",
+          "MILLILITER": "Cada una contiene"
+        },
+        "pack": {
+          "GRAM": "Cada paquete pesa",
+          "MILLILITER": "Cada paquete contiene"
+        }
+      },
+      "of": "{{- words}}, {{- name}}",
+      "about": "≈ {{price}}",
+      "notSaved": "No se ha guardado el cambio en “{{- words}}”."
     }
   },
   "connection": {
@@ -250,7 +271,7 @@
       "refusedNoWait": "Demasiadas peticiones. Inténtalo dentro de un rato"
     },
     "error": {
-      "badCredentials": "Ese correo y esa contraseña no coinciden. Revisa los dos e inténtalo de nuevo",
+      "badCredentials": "Ese correo y esa contraseña no coinciden. Revisa los dos",
       "emailTaken": "Ese correo ya tiene una cuenta",
       "emailTakenAction": "Entrar en su lugar",
       "badEmail": "Eso no parece un correo",
@@ -496,9 +517,10 @@
       "alreadyAsked": "Ya has pedido entrar en este grupo",
       "notAllowed": "No puedes entrar en este grupo. Habla con quien lo lleva",
       "tooMany": "Demasiados intentos. Espera un minuto e inténtalo de nuevo",
-      "createClash": "Algo ha chocado por nuestra parte. Inténtalo otra vez",
-      "signedOut": "Se ha cerrado tu sesión. Vuelve a intentarlo para seguir",
-      "failed": "No se ha podido enviar. Inténtalo de nuevo"
+      "createClash": "No se ha creado el grupo. Algo ha chocado por nuestra parte",
+      "signedOut": "Se ha cerrado tu sesión. Entra otra vez para seguir",
+      "failed": "No se ha podido enviar. Inténtalo de nuevo",
+      "refused": "No se ha podido enviar."
     },
     "accountLost": {
       "title": "Hemos perdido la cuenta de este teléfono",
@@ -990,9 +1012,19 @@
       "newLine": "Una línea nueva",
       "row": "Añadir {{added}} a {{name}}, {{product}}: de {{from}} a {{to}}",
       "rowNoProduct": "Añadir {{added}} a {{name}}: de {{from}} a {{to}}",
-      "onList": "Ya está en la lista. Elígela para verla.",
-      "rowOnList": "{{name}}, {{product}}: ya está en la lista con {{amount}}. Elígela para verla en la lista",
-      "rowOnListNoProduct": "{{name}}: ya está en la lista con {{amount}}. Elígela para verla en la lista",
+      "rowShown": "{{name}}, {{product}}: en la lista con {{from}}. Elígela para verla en la lista",
+      "rowShownNoProduct": "{{name}}: en la lista con {{from}}. Elígela para verla en la lista",
+      "lineGone": "Esa línea ya no está en la lista.",
+      "step": {
+        "title": "Una línea nueva de {{name}} en",
+        "back": "Volver a las líneas llamadas {{name}}",
+        "taken": "En tu lista",
+        "takenLabel": "{{category}}: {{name}} ya está en tu lista en esta categoría",
+        "categoryTaken": "{{name}} ya está en tu lista en esa categoría.",
+        "noCatalog": "Ahora no se pueden cargar las categorías. Puedes añadir la línea sin categoría.",
+        "noCatalogTaken": "Ahora no se pueden cargar las categorías, y {{name}} sin categoría ya está en tu lista. Puedes añadir a esa línea.",
+        "failed": "No se ha podido guardar la línea nueva de {{name}}."
+      },
       "merged": "{{name}}, {{quantity}}"
     },
     "empty": {
@@ -1014,13 +1046,13 @@
       "comments": "Comentarios",
       "overwritten": "{{name}} cambió esto mientras lo editabas",
       "overwrittenBySomeone": "Otra persona cambió esto mientras lo editabas",
-      "failed": "No se ha guardado. Toca para reintentar",
+      "failed": "No se ha guardado. Toca para abrirla",
       "hiddenAtZero": "{{name}} está a 0 y se oculta. Busca la línea para recuperarla."
     },
     "view": {
       "order": {
         "legend": "Orden",
-        "list": "Orden de la lista",
+        "list": "Más recientes primero",
         "alpha": "De la A a la Z"
       },
       "view": "Ver",
@@ -1126,6 +1158,7 @@
       "roleChanged": "Tu papel en este grupo ha cambiado",
       "tooFast": "Ve un poco más despacio e inténtalo de nuevo",
       "failed": "No ha funcionado. Inténtalo de nuevo en un momento",
+      "refused": "No se ha guardado porque el cambio no se puede hacer.",
       "mergeNeedsApproval": "Ese nombre es de una línea aprobada, y esta línea aún no lo está.",
       "mergeTooManyProducts": "Juntas tienen más de {{max}} productos.",
       "unitDiffers": "Estas dos líneas se cuentan en unidades distintas, así que siguen separadas.",
@@ -1169,12 +1202,19 @@
       "whichOne": "¿Cuál has cogido?",
       "record": "Guárdalo",
       "cancel": "Cancelar",
-      "failed": "No se ha guardado. Inténtalo otra vez",
+      "notSavedOnClose": "Tu cambio en {{name}} no se ha guardado. Inténtalo otra vez.",
       "name": "Nombre",
-      "askedFor": "Pedido",
+      "askedFor": "Por comprar",
       "saved": "Guardado",
       "commentsLabel": "Comentarios, {{count}}",
-      "delete": "Borrar línea"
+      "delete": "Borrar línea",
+      "saving": "Guardando",
+      "amountNotSaved": "No se ha guardado el cambio a {{amount}}.",
+      "nameNotSaved": "No se ha guardado el nombre.",
+      "retry": "Reintentar",
+      "unapproves": "Al cambiar el nombre, la línea vuelve a estar pendiente de aprobación.",
+      "sameName": "Otra línea se llama «{{name}}» y pide {{amount}}.",
+      "merge": "Juntar"
     },
     "page": {
       "where": "En {{list}}, en {{zone}}",
@@ -1205,6 +1245,9 @@
       },
       "supermarket": "Supermercado",
       "supermarketAny": "Cualquiera",
+      "category": "Categoría",
+      "categoryNone": "Sin categoría",
+      "categoryUnknown": "Categoría desconocida",
       "history": "Historial de compras",
       "historyTimes_one": "{{count}} vez",
       "historyTimes_other": "{{count}} veces",
@@ -1249,8 +1292,13 @@
       "other": "Otro supermercado",
       "loading": "Buscando los supermercados que tienes cerca",
       "noContext": "No se han podido cargar los supermercados que tienes cerca.",
-      "firstProducts": "Contado con los primeros {{count}} productos.",
-      "failed": "No se ha guardado. Inténtalo otra vez."
+      "firstProducts": "Contado con los primeros {{count}} productos."
+    },
+    "category": {
+      "title": "¿En qué categoría está {{line}}?",
+      "loading": "Cargando las categorías",
+      "unavailable": "No se han podido cargar las categorías.",
+      "retry": "Reintentar"
     },
     "history": {
       "title": "Historial de compras",
@@ -1310,14 +1358,50 @@
       "failed": "No se han cargado las compras anteriores.",
       "retry": "Reintentar",
       "row": {
-        "boughtOf": "{{bought}} de {{asked}} comprados",
-        "bought": "{{bought}} comprados",
-        "left": "quedan {{count}}",
+        "amounts": "{{bought}} comprados, {{asked}} pedidos",
         "partly": "Comprado en parte",
         "notAvailable": "No había en la tienda",
         "notBought": "Estaba en la lista y nadie lo compró",
-        "boughtBy": "Comprado · {{name}}"
+        "boughtBy": "Comprado · {{name}}",
+        "partlyBy": "Comprado en parte · {{name}}"
       }
+    },
+    "tripBuy": {
+      "seeLine": "Ver la línea",
+      "approx": "precio aproximado",
+      "each": "{{count}} x {{price}}",
+      "perKilo": "{{amount}} a {{price}}/kg",
+      "perLiter": "{{amount}} a {{price}}/L",
+      "tally": "{{bought}} / {{asked}}",
+      "productPrice": "{{product}}, {{price}}",
+      "approxPrice": "{{price}}, precio aproximado",
+      "someone": "Alguien",
+      "you": "Tú",
+      "asked": "{{name}} pidió {{amount}}",
+      "askedYou": "Tú pediste {{amount}}",
+      "raisedFrom": "{{name}} lo subió de {{from}} a {{amount}}",
+      "raisedFromYou": "Tú lo subiste de {{from}} a {{amount}}",
+      "lowered": "{{name}} lo bajó a {{amount}}",
+      "loweredYou": "Tú lo bajaste a {{amount}}",
+      "merged": "{{name}} juntó otra línea",
+      "mergedYou": "Tú juntaste otra línea",
+      "mergedNow": "ahora pide {{amount}}",
+      "bought": "{{name}} compró {{amount}}",
+      "boughtYou": "Tú compraste {{amount}}",
+      "none": "{{name}} no lo encontró",
+      "noneYou": "Tú no lo encontraste",
+      "nobody": "Nadie lo compró",
+      "more_one": "y {{count}} cambio más",
+      "more_other": "y {{count}} cambios más",
+      "moreUncounted": "y más cambios",
+      "failed": "No se han podido cargar los detalles.",
+      "retry": "Reintentar",
+      "onList": "Ya hay {{amount}} en la lista",
+      "add": "Añadir a la lista",
+      "addLabel": "Añadir {{amount}} a la lista",
+      "addMore": "Añadir {{amount}} más",
+      "added": "Añadido",
+      "announced": "{{name}}: {{amount}} en la lista"
     },
     "due": {
       "label": "Sueles comprar esto por ahora",
@@ -1443,6 +1527,7 @@
       "badName": "Los nombres tienen de 2 a 40 caracteres y admiten letras, números, espacios y . _ ' -",
       "gone": "Esa cuenta ya no existe",
       "failed": "No se pudo completar. Inténtalo de nuevo",
+      "refused": "No se pudo completar.",
       "nameLength": "Un nombre necesita de 2 a 40 caracteres",
       "nameCharacters": "Un nombre solo admite letras, números, espacios y . _ ' -",
       "nameLetter": "Un nombre necesita al menos una letra",
@@ -1918,7 +2003,7 @@
     },
     "group": {
       "noCategory": "Sin categoría",
-      "noCategoryHint": "líneas sin producto",
+      "noCategoryHint": "todo lo que no tiene categoría",
       "uncovered": "Categorías que no encontramos en esta tienda",
       "uncoveredInfo": "Sobre estas categorías",
       "uncoveredWhy": "Estos productos están agrupados por su categoría.",
@@ -1934,7 +2019,6 @@
       "cancel": "Cancelar",
       "more": "Uno más",
       "fewer": "Uno menos",
-      "failed": "No se ha guardado. Inténtalo de nuevo.",
       "missed_one": "No se ha podido actualizar una casa de esta línea.",
       "missed_other": "No se han podido actualizar {{count}} casas de esta línea.",
       "missedNamed": "Sin actualizar: {{lists}}"
@@ -2089,6 +2173,7 @@
       "gone": "Esta lista ya no está",
       "tooFast": "Demasiado rápido. Inténtalo dentro de un momento",
       "failed": "No se ha guardado. Inténtalo de nuevo",
+      "refused": "No se ha guardado porque el cambio no se puede hacer.",
       "staleLine_one": "Otra persona ha cambiado esta línea. Ahora pone {{count}}",
       "staleLine_other": "Otra persona ha cambiado esta línea. Ahora pone {{count}}",
       "belowSettled_one": "Ya se ha comprado uno para esta lista",
@@ -2116,7 +2201,7 @@
       "otherList": "Otra lista",
       "asks": "pide {{amount}}",
       "heading": "Lo que has comprado",
-      "otherHeading": "Comprado para otra lista",
+      "otherHeading": "Comprar para otra lista",
       "boughtLabel": "{{name}}, comprado",
       "boughtPlain": "Comprado",
       "bought": "comprado {{amount}}",
@@ -2124,7 +2209,7 @@
       "buyNoProduct": "Esta fila no tiene producto, así que no se puede comprar para otra lista.",
       "buyNoName": "Este producto aún no tiene nombre, así que no se puede añadir a esa lista.",
       "buyCatalogDown": "No se ha guardado. Inténtalo de nuevo en un momento.",
-      "buyChanged": "Alguien acaba de cambiar este producto. Míralo otra vez y vuelve a intentarlo."
+      "buyChanged": "Alguien acaba de cambiar este producto. Revísalo antes de guardar."
     },
     "row": {
       "boughtOf": "{{bought}} de {{asked}}",
@@ -2224,6 +2309,9 @@
         "bought": "Se compró «{{name}}». Ahora necesitas {{after}}",
         "boughtAll": "Se compró «{{name}}». Ya no lo necesitas",
         "buyReverted": "Se deshizo una compra de «{{name}}». Ahora necesitas {{after}}",
+        "category": "«{{name}}» ha pasado de la categoría «{{before}}» a «{{after}}»",
+        "categoryNow": "«{{name}}» ahora está en la categoría «{{after}}»",
+        "categoryUnnamed": "«{{name}}» ha cambiado de categoría",
         "inList": "en {{list}}"
       },
       "origin": {
@@ -2282,6 +2370,9 @@
       "othersLoading": "Mirando tus otras listas",
       "othersFailed": "No se han podido cargar tus otras listas.",
       "othersRetry": "Volver a intentarlo",
+      "othersNoOther": "Esta compra no lleva otras listas.",
+      "othersNoWritable": "No puedes añadir a las otras listas de esta compra.",
+      "othersOnEvery": "Ya está en todas tus listas de esta compra.",
       "gotAll_one": "Ya lo tengo",
       "gotAll_other": "Ya tengo los {{count}}",
       "gotOther_one": "Ya tengo el que falta",
@@ -2306,8 +2397,16 @@
       "ownGroup": "Lo que pide esta lista no se puede cambiar desde esta lista de la compra. Cámbialo en la propia lista.",
       "changeProduct": "Cambiar producto"
     },
+    "category": {
+      "also": "También en otras categorías",
+      "none": "Sin categoría",
+      "unknown": "Categoría desconocida",
+      "label": "{{- category}}. Otra línea llamada {{- name}} está en otra categoría",
+      "labelUnnamed": "Otra línea llamada {{- name}} está en otra categoría"
+    },
     "defaultRow": {
       "noPriceAt": "Sin precio en {{- chain}}",
+      "noPriceLine": "Sin precio · {{- chain}}",
       "selected": "Elegido",
       "cheapest": "Más barato",
       "forCount": "{{- total}} por {{count}}",

@@ -12,6 +12,7 @@ import {
   RokuTranslatorService,
 } from '@portfolio/localization/rokutranslator-angular';
 import { ShopWalksStore } from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
 import {
   APP_BASE_PATH,
   SHOP_WALK_NAME_MAX_LENGTH,
@@ -22,7 +23,8 @@ import {
   shopWalkPath,
   shopWalksPath,
 } from '@portfolio/velista/platform';
-import { SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import { FailureMessage, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import { walkFailure } from './walk-failure';
 import { dateText } from './walk-text';
 
 /**
@@ -35,7 +37,7 @@ import { dateText } from './walk-text';
  */
 @Component({
   selector: 'lib-new-walk-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, SpinnerIcon],
+  imports: [FailureMessage, RokuTranslatorPipe, SheetShell, SpinnerIcon],
   templateUrl: './new-walk-sheet.html',
   styleUrl: './walk-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -61,7 +63,7 @@ export class NewWalkSheet {
   );
 
   protected readonly busy = signal(false);
-  protected readonly failed = signal(false);
+  protected readonly failure = signal<FailureCopy | null>(null);
 
   protected readonly canStart = computed(() => {
     const length = this.typed().trim().length;
@@ -70,7 +72,7 @@ export class NewWalkSheet {
 
   protected onTyped(event: Event): void {
     this.typed.set((event.target as HTMLInputElement).value);
-    this.failed.set(false);
+    this.failure.set(null);
   }
 
   protected onSubmit(event: Event): void {
@@ -83,11 +85,11 @@ export class NewWalkSheet {
       return;
     }
     this.busy.set(true);
-    this.failed.set(false);
+    this.failure.set(null);
     try {
       const outcome = await this._walks.create(this.locationId(), this.typed());
       if (outcome.state === 'failed') {
-        this.failed.set(true);
+        this.failure.set(walkFailure(outcome.error, 'shopWalks.new.failed'));
         return;
       }
       await this._sheet.leaveTo(

@@ -16,26 +16,27 @@ import {
   RokuTranslatorPipe,
   RokuTranslatorService,
 } from '@portfolio/localization/rokutranslator-angular';
-import { ItemNames, LineStore } from '@portfolio/velista/data-access';
+import {
+  ItemNames,
+  LineStore,
+  listErrorKey,
+} from '@portfolio/velista/data-access';
 import {
   LINE_CONTENT_MAX_LENGTH,
   lineNameChange,
+  type FailureCopy,
 } from '@portfolio/velista/models';
 import { SheetNavigation } from '@portfolio/velista/platform';
 import {
+  FailureMessage,
   productDetailText,
   SheetShell,
   SpinnerIcon,
 } from '@portfolio/velista/ui';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
-import {
-  mergeProductsMaxOf,
-  mergeQuestionOf,
-  type MergeQuestion,
-} from '../line-merge-question';
+import { mergeQuestionOf, type MergeQuestion } from '../line-merge-question';
 import { watchLineName } from '../line-page/line-name';
 import { lineUrls } from '../line-page/line-urls';
-import { listErrorKey } from '../list-error-copy';
 
 /**
  * Give a line a name, change it, or take it away (velista `0144`, section 4), from
@@ -58,12 +59,19 @@ import { listErrorKey } from '../list-error-copy';
  * save with `confirmMerge`. The earlier line survives, so a merge can leave this
  * line's id behind. The sheet then goes to the page of the line that remains.
  *
- * The refusal is read by `mergeQuestionOf`, the same function the detail sheet
- * over the list uses, so the two cannot read it differently.
+ * The refusal is read by `mergeQuestionOf`. The detail sheet over the list keeps a
+ * taken name instead and offers the merge under its field (velista `0221`), which is
+ * out of this sheet's scope: it keeps its button and its question.
  */
 @Component({
   selector: 'lib-rename-line-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, SpinnerIcon, LineGoneNotice],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    SheetShell,
+    SpinnerIcon,
+    LineGoneNotice,
+  ],
   templateUrl: './rename-line-sheet.html',
   styleUrl: './rename-line-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -83,8 +91,7 @@ export class RenameLineSheet {
   readonly name = signal('');
 
   readonly saving = signal(false);
-  readonly errorKey = signal<string | null>(null);
-  readonly errorArgs = signal<Record<string, number> | undefined>(undefined);
+  readonly failure = signal<FailureCopy | null>(null);
 
   /** The merge question, while it is being asked. */
   readonly merge = signal<MergeQuestion | null>(null);
@@ -173,7 +180,7 @@ export class RenameLineSheet {
 
   onInput(event: Event): void {
     this.name.set((event.target as HTMLInputElement).value);
-    this.errorKey.set(null);
+    this.failure.set(null);
   }
 
   async save(event?: Event): Promise<void> {
@@ -208,8 +215,7 @@ export class RenameLineSheet {
     }
 
     this.saving.set(true);
-    this.errorKey.set(null);
-    this.errorArgs.set(undefined);
+    this.failure.set(null);
 
     // Text names the line; an empty field takes the name away, and the merge
     // question answers either (velista `0144`, section 4).
@@ -249,11 +255,7 @@ export class RenameLineSheet {
     }
 
     this.merge.set(null);
-    this.errorKey.set(
-      listErrorKey(error, 'lines.write') ?? 'list.detail.failed'
-    );
-    const max = mergeProductsMaxOf(error);
-    this.errorArgs.set(max === null ? undefined : { max });
+    this.failure.set(listErrorKey(error, 'lines.write'));
   }
 
   /** Cancel, Escape, the scrim, and the back button all arrive here. */

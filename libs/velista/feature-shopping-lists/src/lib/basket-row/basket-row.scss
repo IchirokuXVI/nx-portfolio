@@ -27,6 +27,18 @@
   border-block-end: 1px solid var(--app-border-subtle);
 }
 
+// The question of a row with no price takes a line of its own under the row, inside
+// the row's hairline (velista 0227, Row C).
+.row.is-questioned {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding-block-end: 0;
+
+  > .question {
+    flex: 0 0 100%;
+  }
+}
+
 // The state, at the leading edge, on the side a thumb reaches. Square at the
 // touch target so the shape sits in the middle of a real 44px of it, and `flex:
 // none` so a long line of content never squeezes the one thing a person is
@@ -171,6 +183,72 @@
     outline-offset: var(--app-focus-ring-offset);
     border-radius: var(--app-radius-sm);
   }
+}
+
+// The body, and the category under it on a row that shares its name.
+.words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-inline-size: 0;
+
+  > .body {
+    flex: none;
+    align-self: stretch;
+  }
+}
+
+// The category of a row that shares its name, and its mark (velista 0226): one
+// button, as tall as its line, with a 44 px target around it like the price button.
+.category {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--app-radius-sm);
+  background: transparent;
+  color: var(--app-text-secondary);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block: calc((var(--app-touch-target) - 100%) / -2);
+  }
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: var(--app-focus-ring-offset);
+  }
+}
+
+.words > .category {
+  font-size: var(--app-text-xs);
+  line-height: var(--app-leading-body);
+}
+
+.category-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// Amber on purpose, and not the violet of `.is-cheaper`: the owner asked for a
+// warning, the design system has no warning role, and on this row violet already
+// means "cheaper elsewhere". The exception is recorded where the token is.
+.category-mark {
+  flex: none;
+  font-size: var(--app-icon-sm);
+  color: var(--app-row-namesake-mark-fg);
 }
 
 // The hover moves to the row, so pointing at the words or at the amount lights the
@@ -726,9 +804,22 @@
   border-radius: var(--app-radius-md);
 }
 
-.amount-text.took {
+.amount-text.took,
+.is-default .category.took::before {
   box-shadow: inset 0 0 0 var(--app-stepper-took-ring) var(--app-action-bg);
+}
+
+.amount-text.took,
+.is-default .category.took {
   color: var(--app-action-quiet-fg);
+}
+
+// The ring of a category stands clear of its words, and moves nothing.
+.is-default .category.took::before {
+  content: '';
+  position: absolute;
+  inset: 0 calc(var(--app-space-2) * -1);
+  border-radius: var(--app-radius-sm);
 }
 
 // Its visible box is the column under the amount; its 44 px target reaches 4 px

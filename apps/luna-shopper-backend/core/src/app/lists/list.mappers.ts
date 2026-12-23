@@ -16,6 +16,7 @@ import type {
   ShoppingList,
 } from '../entities';
 import type { LineItemSet } from './line-item-set';
+import { pieceEstimateOf } from './piece-estimate';
 import { defaultPaidFor } from './settlement-paid';
 
 /** A list with no lines yet, which is every list at the moment it is created. */
@@ -123,6 +124,7 @@ export function toLineView(
     // `UNIT` and never absent (plan 0246, section 3.1), which is what the column
     // defaults to. The `??` is for a line that was built by hand.
     unit: line.unit ?? 'UNIT',
+    pieceEstimate: pieceEstimateOf(line),
     itemIds: [...items.itemIds],
     itemSetHash: line.itemSetHash,
     // The subscription and the part of the set it still accounts for (plan 0070,
@@ -134,6 +136,9 @@ export function toLineView(
     // was built by hand and not read from the table, which has no such property.
     favoriteItemId: line.favoriteItemId ?? null,
     preferredSupermarketId: line.preferredSupermarketId ?? null,
+    // As it is stored, also when the catalog deleted the category since (backend
+    // plan 0297, D5).
+    categoryId: line.categoryId ?? null,
     // True and never absent (plan 0207, section 1.5), which is what the column
     // defaults to. The `??` is for a line that was built by hand.
     named: line.named ?? true,
@@ -147,6 +152,9 @@ export function toLineView(
     claimed: claim.claimed,
     claimedByUserId: claim.claimedByUserId,
     commentCount,
+    // When the line last joined its list (backend plan 0296, target 8). The
+    // `??` is for a line that was built by hand: it joined when it was made.
+    joinedAt: (line.joinedAt ?? line.createdAt).toISOString(),
     createdAt: line.createdAt.toISOString(),
     updatedAt: line.updatedAt.toISOString(),
   };

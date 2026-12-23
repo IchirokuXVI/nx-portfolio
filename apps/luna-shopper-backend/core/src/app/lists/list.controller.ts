@@ -24,8 +24,6 @@ import {
   type LineSettlementPage,
   type LineSettlementResult,
   type LineSettlePickRequest,
-  type LineUnitBasis,
-  type LineUnitBasisRequest,
   type LineView,
   type ListAccessView,
   type ListCommentsRequest,
@@ -40,6 +38,7 @@ import {
   type ListsWithItemLinesRequest,
   type ListsWithItemLinesResult,
   type ListView,
+  type MergeLinesRequest,
   type ReorderLinesRequest,
   type SetCommentTranscriptionRequest,
   type SetLineApprovalRequest,
@@ -128,6 +127,12 @@ export class ListController {
     return this.lines.update(req);
   }
 
+  /** Merge two lines of one list by their ids (backend plan 0293). */
+  @MessagePattern(LINE_PATTERNS.merge)
+  mergeLines(@Payload() req: MergeLinesRequest): Promise<UpdateLineResult> {
+    return this.lines.merge(req);
+  }
+
   @MessagePattern(LINE_PATTERNS.addQuantity)
   addLineQuantity(
     @Payload() req: AddLineQuantityRequest
@@ -156,11 +161,6 @@ export class ListController {
   @MessagePattern(LINE_PATTERNS.settlePick)
   settlePick(@Payload() req: LineSettlePickRequest): Promise<SettlePick> {
     return this.history.settlePick(req);
-  }
-
-  @MessagePattern(LINE_PATTERNS.unitBasis)
-  unitBasis(@Payload() req: LineUnitBasisRequest): Promise<LineUnitBasis> {
-    return this.lines.unitBasis(req);
   }
 
   @MessagePattern(LINE_PATTERNS.settlements)

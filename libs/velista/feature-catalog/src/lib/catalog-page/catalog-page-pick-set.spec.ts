@@ -17,6 +17,7 @@ import {
   fakeCategoryStore,
   fakeItemNames,
   fakeLineStore,
+  GatewayError,
   MEMORY_CATEGORIES,
   ProductPickStore,
   provideFakeCategoryStore,
@@ -86,7 +87,13 @@ function line(overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
+    // One minute older per position, so a spec that orders by position reads
+    // the same in the list order (velista `0223`).
+    joinedAt: new Date(
+      Date.UTC(2026, 0, 1) - (overrides.position ?? 1) * 60_000
+    ),
     approvalStatus: 'PENDING',
     boughtCount: 0,
     lastSettlementOutcome: null,
@@ -524,7 +531,14 @@ describe('CatalogPage, opened to choose the products of a line (velista 0146)', 
 
     it('keeps the page and the ticks after a failed save, and says so with a second try', async () => {
       const { fixture, lines, backTo, pick, before } = await render();
-      lines.answerNextUpdate({ state: 'failed', error: new Error('down') });
+      lines.answerNextUpdate({
+        state: 'failed',
+        error: new GatewayError({
+          code: 'internal',
+          status: 503,
+          correlationId: 'c1',
+        }),
+      });
 
       tickOf(fixture, catalog[2])[0].click();
       save(fixture);
@@ -535,10 +549,40 @@ describe('CatalogPage, opened to choose the products of a line (velista 0146)', 
       const alert = host(fixture).querySelector('[role="alert"]');
       expect(alert?.textContent).toContain('catalog.pick.saveFailed');
 
-      alert?.querySelector('button')?.click();
+      const again = alert?.querySelector('button');
+      expect(again?.textContent?.trim()).toBe('catalog.error.retry');
+
+      again?.click();
       await settle(fixture);
+      const [first, second] = updates(lines);
+      expect(second).toEqual(first);
       expect(updates(lines)).toHaveLength(2);
       expect(backTo).toHaveBeenCalledWith(3, LINE_PAGE);
+    });
+
+    it('says why a refused save was refused, offers no second try, and keeps the ticks (plan 0228)', async () => {
+      const { fixture, lines, backTo, pick, before } = await render();
+      lines.answerNextUpdate({
+        state: 'failed',
+        error: new GatewayError({
+          code: 'conflict',
+          status: 409,
+          correlationId: 'c1',
+          serverMessage: 'Este producto ya está en otra línea.',
+        }),
+      });
+
+      tickOf(fixture, catalog[2])[0].click();
+      save(fixture);
+      await settle(fixture);
+
+      expect(backTo).not.toHaveBeenCalled();
+      expect(pick.ticked()).toEqual([...before, catalog[2].id]);
+      const alert = host(fixture).querySelector('[role="alert"]');
+      expect(alert?.textContent?.trim()).toBe(
+        'Este producto ya está en otra línea.'
+      );
+      expect(alert?.querySelector('button')).toBeNull();
     });
   });
 

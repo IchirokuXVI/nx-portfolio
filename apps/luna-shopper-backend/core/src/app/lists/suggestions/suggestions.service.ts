@@ -35,7 +35,8 @@ import {
 interface Ranked {
   view: LineSuggestionView;
   overdueDays: number;
-  position: number;
+  /** When the line joined its list, in milliseconds (backend plan 0296). */
+  joinedAt: number;
 }
 
 /**
@@ -214,14 +215,15 @@ function suggest(
       ),
     },
     overdueDays: byPeriod ? period.overdueDays : 0,
-    position: Number(candidate.position),
+    joinedAt: new Date(candidate.joinedAt).getTime(),
   };
 }
 
 /**
  * Section 5's order: `PERIOD` first, most overdue first, then `STAPLE` by how
- * many trips asked for it, then the line's own position, then its id so equal
- * rows still have one answer.
+ * many trips asked for it, then the line's place on the list (newest join
+ * first, backend plan 0296), then its id descending as the list orders it, so
+ * equal rows still have one answer.
  */
 function bySuggestionOrder(a: Ranked, b: Ranked): number {
   const periodA = a.view.reason === LineSuggestionReason.PERIOD;
@@ -235,12 +237,12 @@ function bySuggestionOrder(a: Ranked, b: Ranked): number {
   if (primary !== 0) {
     return primary;
   }
-  if (a.position !== b.position) {
-    return a.position - b.position;
+  if (a.joinedAt !== b.joinedAt) {
+    return b.joinedAt - a.joinedAt;
   }
-  return a.view.lineId < b.view.lineId
+  return a.view.lineId > b.view.lineId
     ? -1
-    : a.view.lineId > b.view.lineId
+    : a.view.lineId < b.view.lineId
       ? 1
       : 0;
 }

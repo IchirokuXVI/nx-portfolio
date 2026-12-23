@@ -835,8 +835,9 @@ export class ListService {
           LISTS_WITH_ITEM_LINES_LIMITS.maxLinesPerList,
         ]
       );
-      // The statement orders by list and then by position, so each list's
-      // lines arrive in the order the answer holds them.
+      // The statement orders by list and then by the list's own order (backend
+      // plan 0296), so each list's lines arrive in the order the answer holds
+      // them.
       for (const row of rows) {
         const line: ItemLineView = {
           id: row.id,

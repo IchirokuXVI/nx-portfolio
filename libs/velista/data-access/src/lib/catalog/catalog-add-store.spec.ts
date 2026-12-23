@@ -20,6 +20,7 @@ import { BrowserFacade, StorageKeys } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import { GatewayError } from '../errors';
 import { LINE_SERVICE, type LineServiceI } from '../lines/line-service';
+import { listErrorKey } from '../lists/list-error-copy';
 import { LIST_SERVICE, type ListServiceI } from '../lists/list-service';
 import { ZONE_SERVICE, type ZoneServiceI } from '../zones/zone-service';
 import { CatalogAddStore } from './catalog-add-store';
@@ -75,7 +76,13 @@ function line(id: string, listId: string, overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
+    // One minute older per position, so a spec that orders by position reads
+    // the same in the list order (velista `0223`).
+    joinedAt: new Date(
+      Date.UTC(2026, 0, 1) - (overrides.position ?? 1) * 60_000
+    ),
     approvalStatus: 'APPROVED',
     boughtCount: 0,
     lastSettlementOutcome: null,
@@ -98,7 +105,7 @@ interface World {
   readonly lastList?: string;
   /** How many lines one page of a list answers. A hundred, as the store asks. */
   readonly linePageSize?: number;
-  /** The products' records the session read, for a legacy line (backend 0246 M2). */
+  /** The products' records the session read, for the step of its lines (velista 0186). */
   readonly items?: Readonly<
     Record<
       string,
@@ -947,81 +954,28 @@ describe('CatalogAddStore', () => {
       expect(store.visit()).toEqual([]);
     });
 
-    describe('a line the migration left in UNIT (backend 0246 M2)', () => {
-      const LOOSE = { unit: 'KILOGRAM', size: null, approxWeight: null };
-      const legacy = (quantity: number): World => ({
+    it('steps a line that counts pieces by one piece, and leaves it in pieces (velista 0227)', async () => {
+      const { store, calls } = setup({
         ...HOME,
-        items: { bananas: LOOSE },
+        items: {
+          bananas: { unit: 'KILOGRAM', size: null, approxWeight: null },
+        },
         lines: [
           line('old', 'weekly', {
             content: 'Plátanos',
-            quantity,
+            quantity: 3,
             unit: 'UNIT',
             itemIds: ['bananas'],
           }),
         ],
       });
+      await store.ensure();
 
-      it('draws it as the list page does: as stored above nothing, in grams at nothing', async () => {
-        const above = setup(legacy(3));
-        await above.store.ensure();
-        expect(above.store.held()[0]).toMatchObject({
-          quantity: 3,
-          unit: 'UNIT',
-        });
+      await stepped(store, on('weekly', BANANAS), 'old', 1);
 
-        TestBed.resetTestingModule();
-        const empty = setup(legacy(0));
-        await empty.store.ensure();
-        expect(empty.store.held()[0]).toMatchObject({
-          quantity: 0,
-          unit: 'GRAM',
-        });
-      });
-
-      it('asks for a kilo on its first plus, with an absolute update that states the unit', async () => {
-        const { store, calls } = setup(legacy(3));
-        await store.ensure();
-
-        await stepped(store, on('weekly', BANANAS), 'old', 1);
-
-        expect(calls).toContain('update:old:1000:GRAM');
-        expect(calls.some((call) => call.startsWith('quantity:'))).toBe(false);
-        expect(store.held()[0]).toMatchObject({ quantity: 1000, unit: 'GRAM' });
-      });
-
-      it('steps in grams once corrected, a second press waiting for the first', async () => {
-        const { store, calls, holdWrites, releaseNext } = setup(legacy(0));
-        await store.ensure();
-        holdWrites();
-
-        // The correction is drawn at once, so the second press steps from it.
-        press(store, on('weekly', BANANAS), 'old', 1);
-        press(store, on('weekly', BANANAS), 'old', 1);
-        jest.advanceTimersByTime(QUANTITY_STEP_QUIET_MS);
-        await settled();
-        expect(calls.filter((call) => call.startsWith('quantity:'))).toEqual(
-          []
-        );
-
-        releaseNext();
-        await settled();
-        releaseNext();
-        await settled();
-
-        expect(calls).toContain('update:old:1000:GRAM');
-        expect(calls).toContain('quantity:old:50');
-      });
-
-      it('sends nothing for a minus at nothing', async () => {
-        const { store, calls } = setup(legacy(0));
-        await store.ensure();
-
-        await stepped(store, on('weekly', BANANAS), 'old', -1);
-
-        expect(calls.some((call) => call.startsWith('update:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('quantity:'))).toBe(false);
-      });
+      expect(calls).toContain('quantity:old:1');
+      expect(calls.some((call) => call.startsWith('update:'))).toBe(false);
+      expect(store.held()[0]).toMatchObject({ quantity: 4, unit: 'UNIT' });
     });
 
     describe('a product with a step of its own (velista 0186)', () => {
@@ -1576,6 +1530,27 @@ describe('CatalogAddStore', () => {
       expect(store.held()).toEqual([]);
       expect(store.count()).toBe(0);
       expect(store.failures()).toBe(1);
+    });
+
+    it('hands out what any add failed with (plan 0228)', async () => {
+      const refused = new GatewayError({
+        code: 'forbidden',
+        status: 403,
+        correlationId: 'ref',
+      });
+      const { store, failNext } = setup(HOME);
+      await store.ensure();
+      failNext(refused);
+
+      await store.add(MILK);
+
+      expect(store.refusal()).toBeNull();
+      expect(store.error()).toBe(refused);
+      expect(listErrorKey(store.error(), 'lines.write')).toEqual({
+        key: 'list.error.readOnly',
+        text: null,
+        kind: 'refused',
+      });
     });
 
     it('says why when the list counts the product in another unit (velista 0185)', async () => {

@@ -25,6 +25,7 @@ import {
 } from '@portfolio/velista/data-access';
 import {
   APP_BASE_PATH,
+  type FailureCopy,
   type GroupState,
   type PresenceUser,
 } from '@portfolio/velista/models';
@@ -110,8 +111,8 @@ export class GroupPage {
   /** From the `:zoneId` segment. See the class comment on why it is a signal. */
   readonly zoneId = zoneIdOf(this._route);
 
-  /** A failure from claiming an ownerless group, as a key. Null when there is none. */
-  readonly claimErrorKey = signal<string | null>(null);
+  /** What a failed claim of an ownerless group says. Null when there is none. */
+  readonly claimFailure = signal<FailureCopy | null>(null);
   readonly claiming = signal(false);
 
   readonly state = computed<GroupState>(() => {
@@ -424,13 +425,13 @@ export class GroupPage {
     }
 
     this.claiming.set(true);
-    this.claimErrorKey.set(null);
+    this.claimFailure.set(null);
 
     const outcome = await this._zones.claimOwnership(this.zoneId());
     this.claiming.set(false);
 
     if (outcome.state === 'failed') {
-      this.claimErrorKey.set(zoneErrorKey(outcome.error, 'zone.claim'));
+      this.claimFailure.set(zoneErrorKey(outcome.error, 'zone.claim'));
       return;
     }
 

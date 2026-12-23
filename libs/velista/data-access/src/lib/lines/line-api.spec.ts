@@ -1,4 +1,12 @@
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import {
+  HttpBackend,
+  HttpErrorResponse,
+  HttpResponse,
+  provideHttpClient,
+  withInterceptors,
+  type HttpEvent,
+  type HttpRequest,
+} from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -10,10 +18,150 @@ import { APP_API_CONFIG, APP_VERSION } from '@portfolio/velista/models';
 import {
   AppUpdates,
   provideFakeBrowserFacade,
+  provideVelistaTesting,
 } from '@portfolio/velista/platform';
+import { from, type Observable } from 'rxjs';
+import { ApiUrl } from '../api-url';
+import { TokenStore } from '../auth/token-store';
+import { CatalogMemory } from '../catalog/catalog-memory';
+import { CATALOG_SERVICE } from '../catalog/catalog-service';
 import { VELISTA_DATA_ACCESS_PROVIDERS } from '../data-access-providers';
+import { GatewayError } from '../errors';
 import { gatewayInterceptor } from '../gateway-interceptor';
+import { ListMemory } from '../lists/list-memory';
+import { MembershipMemory } from '../memberships/membership-memory';
+import { ZoneMemory } from '../zones/zone-memory';
 import { addLineOptionsRequest, LineApi } from './line-api';
+import { LineMemory } from './line-memory';
+import {
+  describeLineCategoryContract,
+  describeLineOrderContract,
+  describeLineProductChoiceContract,
+  describeLineSameNameContract,
+  describeLineTypedAddContract,
+} from './line-service.shared-spec';
+
+/**
+ * The line routes the order contract uses, answered by `LineMemory` and written to the
+ * wire as the gateway writes them: dates as ISO strings, a refusal as a problem body.
+ * So the API class is held to the contract through its real URLs, bodies and mapper,
+ * `toLine` reading `joinedAt` included (velista `0223`, test 11).
+ */
+class LineGatewayStandIn implements HttpBackend {
+  constructor(private readonly _memory: () => LineMemory) {}
+
+  handle(request: HttpRequest<unknown>): Observable<HttpEvent<unknown>> {
+    return from(this._answer(request));
+  }
+
+  private async _answer(
+    request: HttpRequest<unknown>
+  ): Promise<HttpEvent<unknown>> {
+    const memory = this._memory();
+    const path = new URL(request.url).pathname;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const body = (request.body ?? {}) as any;
+    const onList = /^\/v1\/lists\/([^/]+)\/lines$/.exec(path);
+    const onLine = /^\/v1\/lines\/([^/]+)(?:\/(quantity|settle|merge))?$/.exec(
+      path
+    );
+
+    try {
+      let answer: unknown;
+      if (onList !== null && request.method === 'GET') {
+        const limit = request.params.get('limit');
+        answer = await memory.listLines(onList[1], {
+          order: (request.params.get('order') ?? undefined) as never,
+          ...(limit === null ? {} : { limit: Number(limit) }),
+        });
+      } else if (onList !== null && request.method === 'POST') {
+        const added = await memory.addLineResult(
+          onList[1],
+          body.content,
+          body.quantity,
+          body.itemIds,
+          body.named,
+          {
+            askIfAmbiguous: body.askIfAmbiguous,
+            intoLineId: body.intoLineId,
+            newLine: body.newLine,
+            categoryId: body.categoryId,
+          },
+          body.unit
+        );
+        // In the words of the wire, which are not the model's (rule D4).
+        const outcome = {
+          created: 'CREATED',
+          raised: 'RAISED',
+          alreadyOnList: 'ALREADY_ON_LIST',
+        }[added.outcome];
+        answer = { ...added, outcome };
+      } else if (onLine !== null && onLine[2] === undefined) {
+        const result = await memory.updateLine(onLine[1], body);
+        answer = { ...result.line, absorbedLineId: result.absorbedLineId };
+      } else if (onLine !== null && onLine[2] === 'quantity') {
+        answer = await memory.addQuantity(onLine[1], body.delta, body.unit);
+      } else if (onLine !== null && onLine[2] === 'merge') {
+        const result = await memory.mergeLines(onLine[1], body.otherLineId);
+        answer = { ...result.line, absorbedLineId: result.absorbedLineId };
+      } else if (onLine !== null && onLine[2] === 'settle') {
+        answer = await memory.settle(onLine[1], body.outcome, body);
+      } else {
+        throw new HttpErrorResponse({ status: 404, url: request.url });
+      }
+      return new HttpResponse({
+        status: request.method === 'POST' ? 201 : 200,
+        // Through JSON, as the wire carries it: every `Date` becomes an ISO string.
+        body: JSON.parse(JSON.stringify(answer)),
+        url: request.url,
+      });
+    } catch (error) {
+      if (error instanceof GatewayError) {
+        throw new HttpErrorResponse({
+          status: error.status,
+          error: {
+            code: error.code,
+            correlationId: 'stand-in',
+            details: error.details,
+          },
+          url: request.url,
+        });
+      }
+      throw error;
+    }
+  }
+}
+
+async function apiHarness() {
+  TestBed.resetTestingModule();
+  await TestBed.configureTestingModule({
+    providers: [
+      provideVelistaTesting({ basePath: '/velista' }),
+      provideHttpClient(),
+      {
+        provide: HttpBackend,
+        useValue: new LineGatewayStandIn(() => TestBed.inject(LineMemory)),
+      },
+      ApiUrl,
+      TokenStore,
+      ZoneMemory,
+      MembershipMemory,
+      CatalogMemory,
+      { provide: CATALOG_SERVICE, useExisting: CatalogMemory },
+      ListMemory,
+      LineMemory,
+      LineApi,
+    ],
+  }).compileComponents();
+
+  return { service: TestBed.inject(LineApi), listId: 'list-weekly' };
+}
+
+describeLineOrderContract('LineApi', apiHarness);
+describeLineSameNameContract('LineApi', apiHarness);
+describeLineCategoryContract('LineApi', apiHarness);
+describeLineTypedAddContract('LineApi', apiHarness);
+describeLineProductChoiceContract('LineApi', apiHarness);
 
 /**
  * What a typed add says about a name the list holds, as the request carries it
@@ -21,6 +169,26 @@ import { addLineOptionsRequest, LineApi } from './line-api';
  * or an empty id is never sent, so an absent field keeps the server's default.
  */
 describe('addLineOptionsRequest', () => {
+  it('sends the category of a new line, a null as a null, and beside nothing else (velista 0230)', () => {
+    expect(
+      addLineOptionsRequest({ newLine: true, categoryId: 'cat-1' })
+    ).toEqual({ newLine: true, categoryId: 'cat-1' });
+    // Absent and null are two answers to the server (backend `0300`, rule 8).
+    expect(addLineOptionsRequest({ newLine: true, categoryId: null })).toEqual({
+      newLine: true,
+      categoryId: null,
+    });
+    expect('categoryId' in addLineOptionsRequest({ newLine: true })).toBe(
+      false
+    );
+    expect(
+      addLineOptionsRequest({ intoLineId: 'line-a', categoryId: 'cat-1' })
+    ).toEqual({ intoLineId: 'line-a' });
+    expect(
+      addLineOptionsRequest({ askIfAmbiguous: true, categoryId: 'cat-1' })
+    ).toEqual({ askIfAmbiguous: true });
+  });
+
   it('sends nothing for no options', () => {
     expect(addLineOptionsRequest(undefined)).toEqual({});
     expect(addLineOptionsRequest({})).toEqual({});
@@ -53,6 +221,9 @@ describe('addLineOptionsRequest', () => {
       intoLineId: 'line-a',
     });
     expect(addLineOptionsRequest({ newLine: true }, true)).toEqual({});
+    expect(
+      addLineOptionsRequest({ newLine: true, categoryId: 'cat-1' }, true)
+    ).toEqual({});
   });
 });
 
@@ -114,6 +285,20 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
     return req;
   }
 
+  it('sends no order unless asked, so a gateway older than backend 0296 still answers (velista 0223)', async () => {
+    const plain = api.listLines('list-1', { limit: 100 });
+    const first = next();
+    expect(first.request.params.has('order')).toBe(false);
+    first.flush({ items: [LINE], nextCursor: null });
+    await plain;
+
+    const named = api.listLines('list-1', { order: 'position' });
+    const second = next();
+    expect(second.request.params.get('order')).toBe('position');
+    second.flush({ items: [LINE], nextCursor: null });
+    await named;
+  });
+
   it('sends the unit of a product added by weight, and none for typed text', async () => {
     const weighed = api.addLineResult(
       'list-1',
@@ -165,6 +350,7 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
       { askIfAmbiguous: true as const },
       { intoLineId: 'ln-1' },
       { newLine: true as const },
+      { newLine: true as const, categoryId: null },
     ]) {
       const typed = api.addLineResult(
         'list-1',
@@ -249,6 +435,107 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
     expect(second.request.body).toEqual({ content: 'Bananas' });
     second.flush(LINE);
     await alone;
+  });
+
+  it('sends what one piece weighs, null to clear it, and nothing when it is not named (velista 0227)', async () => {
+    const said = api.updateLine('ln-1', {
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    const first = next();
+    expect(first.request.body).toEqual({
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    first.flush({ ...LINE, pieceEstimate: { amount: 125, unit: 'GRAM' } });
+    expect((await said).line.pieceEstimate).toEqual({
+      amount: 125,
+      unit: 'GRAM',
+    });
+
+    const cleared = api.updateLine('ln-1', { pieceEstimate: null });
+    const second = next();
+    expect(second.request.body).toEqual({ pieceEstimate: null });
+    second.flush(LINE);
+    await cleared;
+
+    const other = api.updateLine('ln-1', { quantity: 3, unit: 'UNIT' });
+    const third = next();
+    expect(third.request.body).toEqual({ quantity: 3, unit: 'UNIT' });
+    third.flush(LINE);
+    await other;
+  });
+
+  it('sends a null category on a clear, and no key when it is not stated (velista 0225)', async () => {
+    const cleared = api.updateLine('ln-1', { categoryId: null });
+    const first = next();
+    expect(first.request.body).toEqual({ categoryId: null });
+    first.flush(LINE);
+    await cleared;
+
+    const set = api.updateLine('ln-1', { categoryId: 'cat-1' });
+    const second = next();
+    expect(second.request.body).toEqual({ categoryId: 'cat-1' });
+    second.flush({ ...LINE, categoryId: 'cat-1' });
+    expect((await set).line.categoryId).toBe('cat-1');
+
+    const other = api.updateLine('ln-1', { content: 'Leche' });
+    const third = next();
+    expect('categoryId' in third.request.body).toBe(false);
+    third.flush(LINE);
+    await other;
+  });
+
+  describe('a taken name and a merge by id (velista 0221, backend 0293)', () => {
+    it('sends allowSameName only as true, and never beside confirmMerge', async () => {
+      const kept = api.updateLine('ln-1', {
+        content: 'Leche',
+        allowSameName: true,
+      });
+      const first = next();
+      expect(first.request.body).toEqual({
+        content: 'Leche',
+        allowSameName: true,
+      });
+      first.flush(LINE);
+      await kept;
+
+      const plain = api.updateLine('ln-1', {
+        content: 'Leche',
+        allowSameName: false,
+      });
+      const second = next();
+      expect(second.request.body).toEqual({ content: 'Leche' });
+      second.flush(LINE);
+      await plain;
+
+      const merge = api.updateLine('ln-1', {
+        content: 'Leche',
+        confirmMerge: true,
+        allowSameName: true,
+      });
+      const third = next();
+      expect(third.request.body).toEqual({
+        content: 'Leche',
+        confirmMerge: true,
+      });
+      third.flush(LINE);
+      await merge;
+    });
+
+    it('posts the other line to the merge route and reads the survivor and the absorbed id', async () => {
+      const merged = api.mergeLines('ln-1', 'ln-2');
+      const req = next();
+      expect(req.request.method).toBe('POST');
+      expect(req.request.url).toBe(`${GATEWAY}/v1/lines/ln-1/merge`);
+      expect(req.request.body).toEqual({ otherLineId: 'ln-2' });
+      req.flush(
+        { ...LINE, absorbedLineId: 'ln-2' },
+        { status: 201, statusText: 'Created' }
+      );
+
+      const result = await merged;
+      expect(result.line.id).toBe('ln-1');
+      expect(result.absorbedLineId).toBe('ln-2');
+    });
   });
 
   it('sends the unit on a delta', async () => {

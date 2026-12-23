@@ -574,6 +574,30 @@ describe('cheapestOf, the cost of the amount of the line (plan 0246, section 4.3
     expect(cheapestOf([loose('loose', 0.5)], pieces(2))).toBeNull();
   });
 
+  // Plan 0299, section 2: the line says what one piece weighs.
+  it('orders a loose product by the pieces of a line that says what one weighs', () => {
+    const line = (perPiece: number) => ({
+      ...pieces(2),
+      pieceEstimate: { amount: perPiece, unit: 'GRAM' as const },
+    });
+    // Two pieces of 125 g at 9,95 the kilo are 2,49, against 2,60 for two
+    // packs at 1,30, and against 2,40 at 1,20.
+    expect(
+      cheapestOf([loose('loose', 9.95), pack('pack', 1.3)], line(125))
+    ).toBe('loose');
+    expect(
+      cheapestOf([loose('loose', 9.95), pack('pack', 1.2)], line(125))
+    ).toBe('pack');
+    expect(cheapestOf([loose('loose', 9.95)], pieces(2))).toBeNull();
+    // Said in millilitres it says nothing of a product by the kilo.
+    expect(
+      cheapestOf([loose('loose', 9.95)], {
+        ...pieces(2),
+        pieceEstimate: { amount: 125, unit: 'MILLILITER' },
+      })
+    ).toBeNull();
+  });
+
   it('drops a counted pack from a line that counts grams', () => {
     // Six eggs weigh nothing the catalog knows, so they cannot serve 500 g.
     expect(

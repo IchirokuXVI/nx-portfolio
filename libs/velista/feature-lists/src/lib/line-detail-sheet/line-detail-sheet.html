@@ -1,10 +1,10 @@
 <!--
-  Not dismissible while a save or a settle is out (velista plan 0083, section 7): nobody
-  leaves the sheet with a write still in flight.
+  Not dismissible while a buy, a unit change or a merge is out (velista 0221, target
+  10). A write of the name or the amount holds nothing: it goes on after the sheet.
 -->
 <lib-sheet-shell
   (dismiss)="dismiss()"
-  [dismissible]="!submitting()"
+  [dismissible]="!holding()"
   labelledBy="line-detail-title"
 >
   @if (gone.reason(); as reason) {
@@ -15,14 +15,16 @@
       titleId="line-detail-title"
     />
   } @else if (detail(); as line) {
-    @if (merge(); as question) {
+    @if (mergeAsk(); as asked) {
       <!--
-        The merge question, in place of the sheet's content (section 5). The fact first
-        and the question second, each on its own line, because the fact is what the
-        reader did not know. The third line answers the worry the question raises.
+        The merge question, in place of the sheet's content (section 5), opened from
+        "Merge" in the offer under the name field (velista 0221, target 16). The fact
+        first and the question second, each on its own line, because the fact is what
+        the reader did not know. The third line answers the worry the question raises.
 
         The dialog stays labelled by the saved name, which is why the title is here too.
       -->
+      @let merge = asked.question;
       <h2 class="visually-hidden" id="line-detail-title">{{ line.content }}</h2>
 
       <div class="merge">
@@ -31,25 +33,31 @@
             'list.merge.taken'
               | rokuT
                 : {
-                    other: question.other,
-                    otherQuantity: question.otherQuantity,
+                    other: merge.other,
+                    otherQuantity: merge.otherQuantity,
                   }
           }}
         </p>
         <p class="merge-question">
-          {{ 'list.merge.question' | rokuT: { total: question.total } }}
+          {{ 'list.merge.question' | rokuT: { total: merge.total } }}
         </p>
         <p class="merge-keeps">{{ 'list.merge.keeps' | rokuT }}</p>
+
+        @if (mergeFailure(); as copy) {
+          <p class="error" role="alert">
+            <lib-failure-message [copy]="copy" />
+          </p>
+        }
 
         <!-- The solid button here, because in this pane merging is the only thing to do. -->
         <button
           (click)="confirmMerge()"
-          [attr.aria-busy]="saving()"
-          [disabled]="saving()"
+          [attr.aria-busy]="merging()"
+          [disabled]="merging()"
           class="primary"
           type="button"
         >
-          @if (saving()) {
+          @if (merging()) {
             <lib-spinner-icon class="spinning" />
           }
           <span>{{ 'list.merge.confirm' | rokuT }}</span>
@@ -57,7 +65,7 @@
 
         <button
           (click)="keepEditing()"
-          [disabled]="saving()"
+          [disabled]="merging()"
           class="cancel"
           type="button"
         >
@@ -65,6 +73,40 @@
         </button>
       </div>
     } @else if (step() === 'summary') {
+      <!-- What one piece weighs, while the price rests on it (velista 0227). -->
+      <ng-template #pieceOfLine>
+        @if (pieceField(); as field) {
+          <lib-piece-field
+            (stepped)="stepEstimate($event)"
+            (typing)="onEstimateTyping($event)"
+            [caps]="true"
+            [disabled]="unitPending()"
+            [field]="field"
+            [name]="line.content"
+            class="piece"
+          />
+        }
+      </ng-template>
+
+      <!--
+        A write of the fields that failed (target 12): which change was lost, and
+        "Try again", which sends it again. One that cannot pass says why, and has no
+        button (plan 0228).
+      -->
+      <ng-template #writeFailure>
+        @if (writeError(); as failed) {
+          <div class="write-error" role="alert">
+            <p class="write-error-text">
+              <lib-failure-message
+                (action)="retryWrite()"
+                [actionLabel]="'list.detail.retry' | rokuT"
+                [copy]="failed.copy"
+              />
+            </p>
+          </div>
+        }
+      </ng-template>
+
       @if (scope(); as editScope) {
         <!--
           A reader who may edit gets the name and the amount where the header was
@@ -77,48 +119,127 @@
         </h2>
 
         <div (focusout)="onFieldsFocusOut($event)" class="fields">
-          <label class="label" for="line-detail-name">
-            {{ 'list.detail.name' | rokuT }}
-          </label>
+          <!--
+            "Saved" at the end of the label's line (velista 0221, target 11), after an
+            accepted write until the next change, and "Saving" after a second with no
+            answer. The sheet's one polite region for saving: the words change inside
+            it, so each is said once.
+          -->
+          <div class="label-row">
+            <label class="label" for="line-detail-name">
+              {{ 'list.detail.name' | rokuT }}
+            </label>
+            <p aria-live="polite" class="save-state" role="status">
+              @switch (saveState()) {
+                @case ('saving') {
+                  <lib-spinner-icon aria-hidden="true" class="spinning" />
+                  <span>{{ 'list.detail.saving' | rokuT }}</span>
+                }
+                @case ('saved') {
+                  <lib-check-icon aria-hidden="true" class="saved-glyph" />
+                  <span>{{ 'list.detail.saved' | rokuT }}</span>
+                }
+              }
+            </p>
+          </div>
           <input
+            (blur)="onNameBlur()"
+            (compositionend)="onNameCompositionEnd($event)"
+            (compositionstart)="onNameCompositionStart()"
             (focus)="startEditing()"
             (input)="onNameInput($event)"
+            (keydown.enter)="onNameEnter($event)"
+            [attr.aria-describedby]="
+              warnsAboutUnapproval() ? 'line-detail-unapproves' : null
+            "
             [attr.maxlength]="maxLength"
             [attr.placeholder]="productName()"
-            [readOnly]="saving()"
             [value]="name()"
+            #nameField
             autocomplete="off"
             class="field"
+            enterkeyhint="done"
             id="line-detail-name"
             type="text"
           />
+
+          <!--
+            Said from the first key (target 7), in the caution tone: nothing has gone
+            wrong, and the reader is doing this on purpose.
+          -->
+          @if (warnsAboutUnapproval()) {
+            <p class="notice" id="line-detail-unapproves">
+              {{ 'list.detail.unapproves' | rokuT }}
+            </p>
+          }
+
+          <!--
+            The other lines with this saved name (target 13), under the field, covering
+            nothing and taking no focus. "Merge" opens the question; nothing merges
+            without its button (target 17).
+          -->
+          @if (sameName().length > 0) {
+            <ul class="same-name">
+              @for (offer of sameName(); track offer.id) {
+                <li class="same-name-row">
+                  <p [id]="'same-name-' + offer.id" class="same-name-text">
+                    <span>{{
+                      'list.detail.sameName'
+                        | rokuT: { name: offer.name, amount: offer.amount }
+                    }}</span>
+                    <span class="same-name-product">{{
+                      offer.product ?? ('list.detail.products.none' | rokuT)
+                    }}</span>
+                  </p>
+                  <button
+                    (click)="offerMerge(offer.id)"
+                    [attr.aria-describedby]="'same-name-' + offer.id"
+                    [disabled]="holding()"
+                    class="link same-name-merge"
+                    type="button"
+                    data-flush-quietly
+                  >
+                    {{ 'list.detail.merge' | rokuT }}
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+
+          <!--
+            What the line counts in, on a line with a product (velista 0227), above
+            the row of the amount and outside its label: "To buy" is the number alone
+            (the owner, 2026-12-22).
+          -->
+          @if (editScope === 'full' && line.units.length > 1) {
+            <lib-line-unit-chip
+              (chosen)="chooseUnit($event)"
+              [disabled]="unitPending()"
+              [units]="line.units"
+              [value]="unit()"
+              class="unit"
+              data-flush-quietly
+            />
+          }
 
           <div class="amount">
             <span class="label">{{ 'list.detail.askedFor' | rokuT }}</span>
             @if (editScope === 'full') {
               <!--
-                What the line counts in, beside the stepper, on a line whose products
-                offer more than one unit (velista 0183). Draws nothing otherwise.
+                Never disabled by a write of the amount (velista 0197): it steps on
+                while the last run is out, as a row's stepper does.
               -->
-              <div class="amount-controls">
-                <lib-line-unit-chip
-                  (chosen)="chooseUnit($event)"
-                  [disabled]="saving() || unitPending()"
-                  [units]="line.units"
-                  [value]="unit()"
-                />
-                <lib-quantity-stepper
-                  (focusout)="amountTyping.set(false)"
-                  (input)="onAmountTyping()"
-                  (valueChange)="onAmountChanged($event)"
-                  [disabled]="saving() || unitPending()"
-                  [name]="line.content"
-                  [step]="productStep()"
-                  [unit]="unit()"
-                  [value]="amount()"
-                  variant="sheet"
-                />
-              </div>
+              <lib-quantity-stepper
+                (input)="onAmountTyping(amountStepper)"
+                (stepped)="stepAmount($event)"
+                [disabled]="unitPending()"
+                [name]="line.content"
+                [step]="productStep()"
+                [unit]="unit()"
+                [value]="amount()"
+                #amountStepper
+                variant="sheet"
+              />
             } @else {
               <!--
                 The number as text, where the stepper would be, so the sheet does not
@@ -127,45 +248,44 @@
               <p class="shown">{{ wordsOf(amount()) }}</p>
             }
           </div>
+
+          <ng-container [ngTemplateOutlet]="pieceOfLine" />
+
+          <!--
+            The category of a line with no product (velista 0225), as a label with its
+            value at the end of the row, like the amount. The value is left out while
+            nobody can name it.
+          -->
+          @if (category(); as category) {
+            <button
+              (click)="openCategory()"
+              [disabled]="holding()"
+              class="category"
+              type="button"
+            >
+              <span class="label">{{ 'list.page.category' | rokuT }}</span>
+              <span class="category-value">
+                @if (category.name; as name) {
+                  <span>{{ name }}</span>
+                }
+                <lib-chevron-right-icon
+                  aria-hidden="true"
+                  class="category-chevron"
+                />
+              </span>
+            </button>
+          }
         </div>
 
-        <!-- `status` and not `alert`: this is what is about to happen, not a failure. -->
-        @if (warnsAboutUnapproval()) {
-          <p class="notice" role="status">
-            {{ 'list.edit.unapproves' | rokuT }}
+        <ng-container [ngTemplateOutlet]="writeFailure" />
+
+        @if (saveFailure(); as copy) {
+          <p class="error" role="alert">
+            <lib-failure-message [copy]="copy" />
           </p>
         }
 
-        <!--
-          Save, in the quiet accent. The solid amber stays on "I bought this", which is
-          what a reader opened the sheet to press. After a save the button itself says
-          so, and is the polite live region, so the announcement happens once.
-        -->
-        <button
-          (click)="save()"
-          [attr.aria-busy]="saving()"
-          [class.saved]="saved()"
-          [disabled]="!canSave()"
-          #saveButton
-          aria-live="polite"
-          class="save"
-          type="button"
-        >
-          @if (saving()) {
-            <lib-spinner-icon class="spinning" />
-          } @else if (saved()) {
-            <lib-check-icon aria-hidden="true" class="saved-glyph" />
-          }
-          <span>{{
-            (saved() ? 'list.detail.saved' : 'list.edit.save') | rokuT
-          }}</span>
-        </button>
-
-        @if (saveErrorKey(); as key) {
-          <p class="error" role="alert">{{ key | rokuT: saveErrorArgs() }}</p>
-        }
-
-        <!-- The rule is what says that Save writes the fields above it and nothing below. -->
+        <!-- The rule between what this sheet changes and what it says about the line. -->
         <div class="about">
           <p class="products">
             {{ line.productsKey | rokuT: line.productsArgs }}
@@ -259,6 +379,17 @@
             wordsOf(line.quantity)
           }}</span>
         </div>
+
+        <!--
+          A reader who only approves edits no field of the line, and may still say what
+          one piece weighs, as they may move its amount (velista 0227).
+        -->
+        @if (pieceField() !== null) {
+          <div (focusout)="onFieldsFocusOut($event)" class="fields">
+            <ng-container [ngTemplateOutlet]="pieceOfLine" />
+          </div>
+        }
+        <ng-container [ngTemplateOutlet]="writeFailure" />
       }
 
       <!--
@@ -303,8 +434,8 @@
         }
       </dl>
 
-      @if (errorKey(); as key) {
-        <p class="error" role="alert">{{ key | rokuT }}</p>
+      @if (failure(); as copy) {
+        <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
       }
 
       <!--
@@ -312,26 +443,42 @@
         same reason (section 5.2). Absent rather than disabled for a caller who may not
         decide: a disabled pair at the bottom of a sheet is an invitation that does not
         work, and the reader still gets the history above it, which is what they came
-        for. Disabled while a save is out, so two writes to one line never race.
+        for.
+
+        A press writes a pending amount first and goes on once it is saved (velista
+        0221, the owner's rule of 2026-12-18): the pressed button spins meanwhile, and
+        is busy rather than disabled, so it keeps focus and a second press does nothing.
       -->
       @if (line.canSettle) {
         <div class="actions">
           <button
             (click)="startBought()"
+            [attr.aria-busy]="waitingFor() === 'bought'"
+            [class.waiting]="waitingFor() === 'bought'"
             [disabled]="line.busy"
             class="primary"
             type="button"
+            data-flush-quietly
           >
-            {{ 'list.detail.bought' | rokuT }}
+            @if (waitingFor() === 'bought') {
+              <lib-spinner-icon aria-hidden="true" class="spinning" />
+            }
+            <span>{{ 'list.detail.bought' | rokuT }}</span>
           </button>
 
           <button
             (click)="recordNotAvailable()"
+            [attr.aria-busy]="waitingFor() === 'notAvailable'"
+            [class.waiting]="waitingFor() === 'notAvailable'"
             [disabled]="line.busy"
             class="secondary"
             type="button"
+            data-flush-quietly
           >
-            {{ 'list.detail.notAvailable' | rokuT }}
+            @if (waitingFor() === 'notAvailable') {
+              <lib-spinner-icon aria-hidden="true" class="spinning" />
+            }
+            <span>{{ 'list.detail.notAvailable' | rokuT }}</span>
           </button>
         </div>
       }
@@ -350,7 +497,7 @@
               ? ('list.detail.commentsLabel' | rokuT: { count: commentCount() })
               : null
           "
-          [disabled]="saving()"
+          [disabled]="merging()"
           class="more-button"
           type="button"
         >
@@ -366,7 +513,7 @@
         @if (canDelete()) {
           <button
             (click)="openDelete()"
-            [disabled]="saving()"
+            [disabled]="merging()"
             class="more-button more-danger"
             type="button"
           >
@@ -378,7 +525,7 @@
       <div class="through">
         <button
           (click)="openPage()"
-          [disabled]="saving()"
+          [disabled]="merging()"
           class="link"
           type="button"
         >
@@ -516,8 +663,8 @@
         </div>
       </div>
 
-      @if (errorKey(); as key) {
-        <p class="error" role="alert">{{ key | rokuT }}</p>
+      @if (failure(); as copy) {
+        <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
       }
 
       <div class="actions">
@@ -541,8 +688,8 @@
 
   <!--
     Does the extra already bought count? (velista 0208, target state 11.) Asked after
-    a Save that raised the amount, above the amount row so "Saved" stays in sight,
-    its pointer on the stepper. Only "Count the extra" writes.
+    a run of the stepper that raised the amount, above the amount row so "Saved" stays
+    in sight, its pointer on the stepper. Only "Count the extra" writes.
   -->
   <lib-extra-ask-popover />
 </lib-sheet-shell>

@@ -25,6 +25,7 @@ function group(overrides: Partial<TripGroupVm> = {}): TripGroupVm {
   return {
     key: 'BASKET:b-1',
     kind: 'BASKET',
+    tripId: 'b-1',
     live: false,
     name: 'Weekend shop',
     date: 'Sat 12 Sep',
@@ -174,6 +175,28 @@ describe('TripGroup (velista 0088)', () => {
       expect(fixture.debugElement.queryAll(By.directive(TripRow))).toHaveLength(
         2
       );
+    });
+
+    // velista 0222, target 1: a row opens the sheet of its buy, named by the trip.
+    it('says which trip and which line a tapped row is', async () => {
+      const fixture = await render(
+        group({
+          open: true,
+          rows: [row(), row({ lineId: 'l-2', content: 'Eggs' })],
+        })
+      );
+      const opened = jest.fn();
+      fixture.componentInstance.opened.subscribe(opened);
+
+      host(fixture)
+        .querySelector<HTMLButtonElement>('[data-line-id="l-2"]')
+        ?.click();
+
+      expect(opened).toHaveBeenCalledWith({
+        kind: 'BASKET',
+        tripId: 'b-1',
+        lineId: 'l-2',
+      });
     });
   });
 });

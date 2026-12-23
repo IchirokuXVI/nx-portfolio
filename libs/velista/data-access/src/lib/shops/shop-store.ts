@@ -55,14 +55,14 @@ export class ShopStore {
   private readonly _shopState = signal<ShopListState>('idle');
 
   /**
-   * Shops whose last toggle did not save.
+   * Shops whose last toggle did not save, and what each failed with (plan 0228).
    *
-   * A set rather than a flag on the row: the rows come from the server and are replaced
+   * A map rather than a flag on the row: the rows come from the server and are replaced
    * by the next read, so a failure written into one would be lost the moment anything
    * else refreshed. It is cleared when the shop is toggled again, which is the only
    * gesture that can answer it.
    */
-  private readonly _failed = signal<ReadonlySet<string>>(new Set());
+  private readonly _failed = signal<ReadonlyMap<string, unknown>>(new Map());
 
   /**
    * The read the rows came from, so an answer that arrives after somebody has moved on
@@ -170,6 +170,11 @@ export class ShopStore {
   /** Whether one shop's last toggle failed. */
   failed(shopId: string): boolean {
     return this._failed().has(shopId);
+  }
+
+  /** What one shop's last toggle failed with, for its words. Null unless {@link failed}. */
+  errorOf(shopId: string): unknown {
+    return this._failed().get(shopId) ?? null;
   }
 
   /**
@@ -311,9 +316,9 @@ export class ShopStore {
       await this._service.setLocationPreferences(profileId, [
         { supermarketLocationId: shopId, excluded },
       ]);
-    } catch {
+    } catch (error) {
       this._applyExclusion(shopId, shop.supermarketId, !excluded);
-      this._failed.update((failed) => new Set(failed).add(shopId));
+      this._failed.update((failed) => new Map(failed).set(shopId, error));
     }
   }
 
@@ -467,7 +472,7 @@ export class ShopStore {
       if (!failed.has(shopId)) {
         return failed;
       }
-      const next = new Set(failed);
+      const next = new Map(failed);
       next.delete(shopId);
       return next;
     });

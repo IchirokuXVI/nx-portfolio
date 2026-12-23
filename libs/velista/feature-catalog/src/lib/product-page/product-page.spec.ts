@@ -22,6 +22,7 @@ import {
   ItemNames,
   ListRowsStore,
   MEMORY_CATEGORIES,
+  NetworkError,
   provideFakeCategoryStore,
   toItemLists,
   type FakeCategoryStore,
@@ -1389,7 +1390,9 @@ describe('ProductPage', () => {
       const { fixture, lines, store } = await render();
       expect(addFailed(fixture)).toBe('');
 
-      lines.addLineResult.mockRejectedValueOnce(new Error('offline'));
+      lines.addLineResult.mockRejectedValueOnce(
+        new NetworkError('c1', 'lines.write')
+      );
       listRow(fixture, 'list-weekly').main?.plus?.click();
       await settle(fixture);
 

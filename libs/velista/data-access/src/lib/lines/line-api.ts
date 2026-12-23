@@ -13,7 +13,9 @@ import type {
   LineOrder,
   LineSettlement,
   LineUnit,
+  MergeLinesRequest,
   Page,
+  PieceEstimate,
   SetLineApprovalRequest,
   SettleLineOptions,
   SettleLineRequest,
@@ -49,11 +51,17 @@ import type {
  * `products` says the add carries products. `newLine` is then never sent: it is an
  * answer for typed words alone, and the gateway refuses it beside products (backend
  * `0260`, rule 7). The other two go with a product add as with typed words.
+ *
+ * `categoryId` goes beside `newLine` alone (velista `0230`), a null as a null: absent
+ * and null are two answers to the server (backend `0300`, rules 6 and 8).
  */
 export function addLineOptionsRequest(
   options: AddLineOptions | undefined,
   products = false
-): Pick<AddLineRequest, 'askIfAmbiguous' | 'intoLineId' | 'newLine'> {
+): Pick<
+  AddLineRequest,
+  'askIfAmbiguous' | 'intoLineId' | 'newLine' | 'categoryId'
+> {
   if (options === undefined) {
     return {};
   }
@@ -61,7 +69,12 @@ export function addLineOptionsRequest(
     return { intoLineId: options.intoLineId };
   }
   if (options.newLine === true) {
-    return products ? {} : { newLine: true };
+    if (products) {
+      return {};
+    }
+    return options.categoryId === undefined
+      ? { newLine: true }
+      : { newLine: true, categoryId: options.categoryId };
   }
   return options.askIfAmbiguous === true ? { askIfAmbiguous: true } : {};
 }
@@ -95,7 +108,13 @@ export class LineApi implements LineServiceI {
       // Validated to [1, 100], and out of range is a 400 rather than a clamp.
       params = params.set('limit', clampLimit(options.limit));
     }
-    params = params.set('order', options?.order ?? 'position');
+    // No order unless one is asked for. The server's default is newest join first since
+    // backend `0296` (velista `0223`). A gateway older than `0296` answers 400 to
+    // `joined` but reads a request with no order in position order, so a rollback or a
+    // bundle ahead of its server draws the list instead of failing it.
+    if (options?.order !== undefined) {
+      params = params.set('order', options.order);
+    }
 
     const body = await firstValueFrom(
       this._http.get<unknown>(`${this._list(listId)}/lines`, {
@@ -208,8 +227,11 @@ export class LineApi implements LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      pieceEstimate?: PieceEstimate | null;
+      categoryId?: string | null;
       confirmMerge?: boolean;
       reportExtra?: boolean;
+      allowSameName?: boolean;
     }
   ): Promise<LineUpdateResult> {
     const request: UpdateLineRequest = {};
@@ -253,6 +275,14 @@ export class LineApi implements LineServiceI {
         request as { preferredSupermarketId?: string | null }
       ).preferredSupermarketId = changes.preferredSupermarketId;
     }
+    if (changes.pieceEstimate !== undefined) {
+      (request as { pieceEstimate?: PieceEstimate | null }).pieceEstimate =
+        changes.pieceEstimate;
+    }
+    if (changes.categoryId !== undefined) {
+      (request as { categoryId?: string | null }).categoryId =
+        changes.categoryId;
+    }
     // Only ever `true` on the wire. A rename that has not been confirmed says nothing,
     // so the server refuses the collision and names the other line (plan 0112).
     if (changes.confirmMerge === true) {
@@ -263,6 +293,12 @@ export class LineApi implements LineServiceI {
     if (changes.reportExtra === true && changes.quantity !== undefined) {
       (request as { reportExtra?: boolean }).reportExtra = true;
     }
+    // Only ever `true`, and never beside `confirmMerge`, which the gateway refuses
+    // (backend `0293`). Absent on every rename that does not need it: a gateway one
+    // release older refuses the field as unknown (velista `0221`).
+    if (changes.allowSameName === true && changes.confirmMerge !== true) {
+      (request as { allowSameName?: boolean }).allowSameName = true;
+    }
 
     const body = await firstValueFrom(
       this._http.patch<unknown>(this._line(lineId), request, {
@@ -270,10 +306,32 @@ export class LineApi implements LineServiceI {
       })
     );
 
-    // The answer is a line view with one optional field beside it, so the line maps
-    // as any other and the extra id is read on its own, from `unknown` (rule D4).
+    return this._updateResult(body, 'lines.update');
+  }
+
+  async mergeLines(
+    lineId: string,
+    otherLineId: string
+  ): Promise<LineUpdateResult> {
+    const request: MergeLinesRequest = { otherLineId };
+    const body = await firstValueFrom(
+      this._http.post<unknown>(`${this._line(lineId)}/merge`, request, {
+        context: operation('lines.merge'),
+      })
+    );
+    // The body of a confirmed rename (backend `0293`): the line that remains, and
+    // the one it absorbed. No report of an extra: a merge takes nothing in.
+    const result = this._updateResult(body, 'lines.merge');
+    return { line: result.line, absorbedLineId: result.absorbedLineId };
+  }
+
+  /**
+   * An edit's answer: a line view with optional fields beside it, so the line maps
+   * as any other and each field beside it is read on its own, from `unknown` (rule D4).
+   */
+  private _updateResult(body: unknown, op: string): LineUpdateResult {
     return {
-      line: required(toLine(body), 'lines.update'),
+      line: required(toLine(body), op),
       absorbedLineId: isRecord(body) ? str(body['absorbedLineId']) : null,
       // Beside the line too (backend `0276`), read from `unknown` (rule D4).
       extra: isRecord(body) ? toAbsorbedExtra(body['extra']) : null,

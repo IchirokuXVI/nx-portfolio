@@ -14,6 +14,7 @@ import {
   type BasketRow,
   type BasketRowEntry,
   type BasketRowState,
+  type LineCategoryLabel,
   type LineUnit,
 } from '@portfolio/velista/models';
 import { formatAmount, formatQuantity } from '@portfolio/velista/platform';
@@ -596,6 +597,117 @@ export function listsCaption(
         names: named,
         count: others,
       });
+}
+
+/**
+ * The amount a row draws (velista `0190`, decision B): what is still to get, and
+ * what was asked on a row that is bought or that the shop had none of. Of a row, or
+ * of one of its entries under a list heading.
+ */
+export function drawnAmount(
+  of: Pick<BasketRowEntry, 'state' | 'left' | 'asked'>
+): number {
+  return of.state === 'DONE' || of.state === 'NOT_AVAILABLE'
+    ? of.asked
+    : of.left;
+}
+
+/**
+ * One drawn row of the page: the row, and the line of it that is drawn when the page
+ * is grouped by list, which draws a row once for each of its lines. Null otherwise.
+ */
+export interface DrawnRowRef {
+  readonly rowKey: string;
+  readonly lineId: string | null;
+}
+
+/** One row of the same name in another category, as the popover and the sheet say it. */
+export interface RowNamesake extends DrawnRowRef {
+  /** The category in words, or null while nobody can say it ({@link rowCategoryText}). */
+  readonly category: string | null;
+  /** "Mum's list · Mum's flat", or null when no list can be said. */
+  readonly where: string | null;
+  /** The amount its own row draws ({@link drawnAmount}): "2", or "750 g". */
+  readonly amount: string;
+}
+
+/** What {@link rowNamesakes} reads of the page. */
+export interface RowNamesakeFacts {
+  readonly lists: ReadonlyMap<string, BasketListRef>;
+  readonly categoryLabelOf: (categoryId: string | null) => LineCategoryLabel;
+  /** Whether the page is grouped by list, so each line of a row is drawn alone. */
+  readonly byList: boolean;
+  readonly translator: RokuTranslatorService;
+  readonly locale: string;
+}
+
+/**
+ * The category of a row in words (velista `0226`): its name, "No category" when it
+ * has none, and "Unknown category" when it stores one that left the tree (the owner,
+ * 2026-12-22). Null for one that nobody can name while the tree is not read: it has a
+ * category, so "No category" would be false, and it may still exist.
+ */
+export function rowCategoryText(
+  categoryId: string | null,
+  facts: Pick<RowNamesakeFacts, 'categoryLabelOf' | 'translator' | 'locale'>
+): string | null {
+  const label = facts.categoryLabelOf(categoryId);
+  switch (label.kind) {
+    case 'named':
+      return label.name;
+    case 'unread':
+      return null;
+    case 'unknown':
+      return facts.translator.t(
+        'basket.category.unknown',
+        undefined,
+        facts.locale
+      );
+    case 'none':
+      return facts.translator.t(
+        'basket.category.none',
+        undefined,
+        facts.locale
+      );
+  }
+}
+
+/**
+ * The rows of one name in other categories, in words (velista `0226`, targets 15
+ * and 20), one for each row the page draws. One list says its group too; several are
+ * named as the row names them.
+ */
+export function rowNamesakes(
+  rows: readonly BasketRow[],
+  facts: RowNamesakeFacts
+): readonly RowNamesake[] {
+  const drawn = facts.byList
+    ? rows.flatMap((row) => row.entries.map((entry) => ({ row, entry })))
+    : rows.map((row) => ({ row, entry: null }));
+  return drawn.map(({ row, entry: line }) => {
+    const entries = line === null ? row.entries : [line];
+    const served = new Set(
+      entries.map((entry) =>
+        entry.listId === null ? undefined : facts.lists.get(entry.listId)
+      )
+    );
+    const only = served.size === 1 ? [...served][0] : undefined;
+    return {
+      rowKey: row.rowKey,
+      lineId: line?.lineId ?? null,
+      category: rowCategoryText(row.categoryId, facts),
+      where:
+        only === undefined
+          ? listsCaption(
+              { ...row, entries },
+              facts.lists,
+              facts.translator,
+              facts.locale
+            )
+          : `${only.name} · ${only.zoneName}`,
+      amount: formatAmount(drawnAmount(line ?? row), row.unit, facts.locale),
+    };
+  });
 }
 
 /** `Intl.ListFormat`, which the TypeScript library of this workspace does not declare. */

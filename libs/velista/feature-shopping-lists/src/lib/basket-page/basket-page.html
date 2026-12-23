@@ -252,15 +252,16 @@
         results (velista 0189).
       -->
       <!--
-        After a pick, a typed name already on two or more lines of that list turns the
-        same popover into the question of which line (velista 0170).
+        After a pick, a name that list already holds turns the same popover into the
+        question of which line takes it (velista 0170, 0230).
       -->
       <lib-list-picker
         (backToLists)="backToLists()"
         (choseLine)="chooseLine($event)"
         (chosen)="pickList($event)"
-        (choseNewLine)="chooseNewLine()"
+        (choseNewLine)="chooseNewLine($event)"
         (dismissed)="dismissPicker()"
+        (stepClosed)="leaveChoiceStep()"
         [anchor]="pickerAnchor()"
         [choice]="pickerChoice()"
         [rows]="pickerRows()"
@@ -354,9 +355,9 @@
         </button>
       }
 
-      @if (reopenFailed()) {
+      @if (reopenFailure(); as copy) {
         <p class="finished-failed" role="alert">
-          {{ 'basket.finish.failed' | rokuT }}
+          <lib-failure-message [copy]="copy" />
         </p>
       }
     </div>
@@ -478,18 +479,22 @@
                 <li [attr.data-line-ids]="lineIdsOf(row)">
                   <lib-basket-row
                     (changeProduct)="openChange(row.row)"
+                    (goTo)="goToRow($event)"
                     (open)="openRow(row.row)"
+                    (pieceAsked)="openRow(row.row, true)"
                     (revert)="revertRow(row.row)"
                     (settle)="settleRow(row.row)"
                     [atShop]="readAtShop()"
                     [busy]="isBusy(row.row)"
                     [canChange]="canChange(row.row)"
+                    [category]="categoryOf(row.row)"
                     [entry]="row.entry"
                     [finished]="finished()"
                     [groupCheaper]="groupCheaper(row.row)"
                     [highlight]="highlight()"
                     [lists]="lists()"
                     [meId]="meId()"
+                    [namesakes]="namesakesOf(row.row)"
                     [notice]="noticeFor(row.row)"
                     [ownName]="ownName()"
                     [people]="participantsById()"
@@ -500,7 +505,7 @@
                     [section]="rowSection(row.row)"
                     [shelf]="row.shelf"
                     [shopChosen]="shopChosen()"
-                    [took]="tookIn(row.row)"
+                    [took]="tookIn(row)"
                     [usual]="row.usual"
                     layout="compact"
                   />
@@ -737,8 +742,10 @@
                       <lib-basket-row
                         (changeProduct)="openChange(row.row)"
                         (chooseSupermarket)="chooseSupermarket(row.row, $event)"
+                        (goTo)="goToRow($event)"
                         (open)="openRow(row.row)"
                         (openComments)="openComments(row.row)"
+                        (pieceAsked)="openRow(row.row, true)"
                         (revert)="revertRow(row.row)"
                         (settle)="settleRow(row.row)"
                         (skip)="skipRow(row.row)"
@@ -748,6 +755,7 @@
                         [atShop]="readAtShop()"
                         [busy]="isBusy(row.row)"
                         [canChange]="canChange(row.row)"
+                        [category]="categoryOf(row.row)"
                         [entry]="row.entry"
                         [finished]="finished()"
                         [groupCheaper]="groupCheaper(row.row)"
@@ -756,6 +764,7 @@
                         [layout]="listRows.layout()"
                         [lists]="lists()"
                         [meId]="meId()"
+                        [namesakes]="namesakesOf(row.row)"
                         [notice]="noticeFor(row.row)"
                         [ownName]="ownName()"
                         [people]="participantsById()"
@@ -768,7 +777,7 @@
                         [shopChain]="shopChain()"
                         [shopChosen]="shopChosen()"
                         [supermarketNotice]="supermarketNoticeFor(row.row)"
-                        [took]="tookIn(row.row)"
+                        [took]="tookIn(row)"
                         [usual]="row.usual"
                       />
                     </li>
@@ -804,4 +813,4 @@
   The sheets, as children of the page they cover (rule E1, plan 0008): the page
   keeps its scroll underneath and Android's back button dismisses them.
 -->
-<router-outlet (activate)="onSheetOpened()" />
+<router-outlet (activate)="onSheetOpened()" (deactivate)="onSheetClosed()" />

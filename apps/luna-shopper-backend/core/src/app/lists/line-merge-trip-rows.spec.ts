@@ -35,6 +35,8 @@ function lineFor(id: string, position: number): ListLine {
     content: id,
     quantity: 1,
     position,
+    // Its place on the list (backend plan 0296), which the merge reads.
+    joinedAt: new Date(Date.UTC(2026, 11, 18) - position * 1000),
     version: 1,
     approvalStatus: 'APPROVED',
     approvedByUserId: null,

@@ -216,6 +216,90 @@
   text-wrap: pretty;
 }
 
+// The rows of this name in other categories (velista 0226), in the vocabulary of
+// the lists above it: a small heading on a hairline, then rows ruled off.
+.namesakes {
+  margin-block-start: var(--app-space-4);
+}
+
+.namesakes-title {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--app-touch-target);
+  margin: 0;
+  border-block-end: 1px solid var(--app-border-subtle);
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--app-text-secondary);
+}
+
+.namesakes-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.namesake {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-4);
+  inline-size: 100%;
+  min-block-size: var(--app-line-row-height);
+  padding: var(--app-space-2) 0;
+  border: none;
+  border-block-end: 1px solid var(--app-border-subtle);
+  background: transparent;
+  font: inherit;
+  line-height: var(--app-leading-body);
+  color: var(--app-text-primary);
+  text-align: start;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: calc(var(--app-focus-ring-width) * -1);
+  }
+}
+
+.namesake-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.namesake-name {
+  display: flex;
+  min-inline-size: 0;
+  font-size: var(--app-text-base);
+  white-space: nowrap;
+}
+
+.namesake-category,
+.namesake-where {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.namesake-amount {
+  flex: none;
+  color: var(--app-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.namesake-where {
+  font-size: var(--app-text-xs);
+  color: var(--app-text-secondary);
+  white-space: nowrap;
+}
+
+.namesake-chevron {
+  flex: none;
+  font-size: var(--app-icon-md);
+  color: var(--app-text-secondary);
+}
+
 .actions {
   display: flex;
   flex-direction: column;

@@ -8,15 +8,12 @@ import {
 import {
   addAmount,
   addedToLine,
-  defaultQuantity,
   firstAddTarget,
   isCatalogUrl,
   isMeasured,
   isUnsavedLine,
-  legacyLineUnit,
   lineStepOf,
   sameLineName,
-  shownLineUnit,
   unsavedLineId,
   visitAddition,
   visitAfterAdd,
@@ -106,7 +103,11 @@ export interface CatalogRaiseOptions {
 }
 
 /** What "Count the extra" on a card came to (velista `0208`, target state 4). */
-export type CatalogCountOutcome = 'counted' | 'stale' | 'failed';
+export interface CatalogCountOutcome {
+  readonly state: 'counted' | 'stale' | 'failed';
+  /** What the count failed with (plan 0228). Set only on a failure. */
+  readonly error?: unknown;
+}
 
 /** What one add asks for: its own amount, or one step of the product. */
 function addedAmount(product: CatalogAddProduct): number {
@@ -186,8 +187,8 @@ export class CatalogAddStore {
   private readonly _session = inject(SessionStore);
   private readonly _browser = inject(BrowserFacade);
   /**
-   * The products' records, to read a held line the migration left in `UNIT`
-   * the way `LineStore` reads it (backend `0246` M2). Optional, like there.
+   * The products' records, for the step of a held line (velista `0186`).
+   * Optional, so a store with no catalog steps every line by its unit's default.
    */
   private readonly _items = inject(ItemNames, { optional: true });
 
@@ -198,6 +199,7 @@ export class CatalogAddStore {
   private readonly _failures = signal(0);
   private readonly _refusal = signal<AddUnitRefusal | null>(null);
   private readonly _met = signal<CatalogAddMet | null>(null);
+  private readonly _error = signal<unknown>(null);
   private readonly _held = signal<readonly HeldLine[]>([]);
   private readonly _lineReads = signal<ReadonlyMap<string, CatalogAddStatus>>(
     new Map()
@@ -285,8 +287,7 @@ export class CatalogAddStore {
 
   /**
    * Every line the store knows to hold a product, over every list, in the unit
-   * a list page draws it in: a legacy line at nothing in its product's unit
-   * (backend `0246` M2, {@link shownLineUnit}).
+   * the line stores (velista `0227`) and with the step its products give it.
    */
   readonly held = computed<readonly HeldLine[]>(() => {
     const held = this._held();
@@ -298,13 +299,12 @@ export class CatalogAddStore {
     let changed = false;
     const shown = held.map((line, at) => {
       const productOf = (itemId: string) => items.nameOf(itemId);
-      const unit = shownLineUnit(line, productOf);
       // The product's step (velista `0186`, decision A). A record not read yet
       // says nothing (decision B), so null is only known to be the default once
       // every product of the line has answered; until then the step is absent,
       // or the step a first add of its one product was sent at, and a screen
       // that knows a product's step may step by it meanwhile.
-      const found = lineStepOf({ ...line, unit }, productOf);
+      const found = lineStepOf(line, productOf);
       const step =
         found !== null ||
         line.itemIds.every((itemId) => items.sizingOf(itemId) !== undefined)
@@ -312,7 +312,7 @@ export class CatalogAddStore {
           : line.itemIds.length === 1
             ? this._addStep.get(line.itemIds[0])
             : undefined;
-      if (unit === line.unit && step === line.step) {
+      if (step === line.step) {
         return line;
       }
       changed = true;
@@ -320,9 +320,9 @@ export class CatalogAddStore {
       // a recompute that changed nothing redraws no row (a raw line has no
       // `step`, and a known default is null).
       const last = before?.lines[at] === line ? before.shown[at] : undefined;
-      return last !== undefined && last.unit === unit && last.step === step
+      return last !== undefined && last.step === step
         ? last
-        : { ...line, unit, step };
+        : { ...line, step };
     });
     if (!changed) {
       this._shownHeld = null;
@@ -375,6 +375,13 @@ export class CatalogAddStore {
    * in place of the generic one. Null after any other failure.
    */
   readonly refusal = this._refusal.asReadonly();
+
+  /**
+   * What the last failed write failed with, whatever it was (plan 0228): an add, a
+   * step, or a take back. Null when it was no failure of a request but a plus that
+   * did nothing, which {@link met} explains.
+   */
+  readonly error = this._error.asReadonly();
 
   /**
    * Why the last plus that counted in {@link failures} did nothing, when the
@@ -542,15 +549,6 @@ export class CatalogAddStore {
     const key = keyOf(product.listId, product.itemId);
     const open = this._runs.pending().has(lineId);
     const down = step.to < step.from;
-    if (!open && this._legacyUnit(line) !== null) {
-      // A legacy line is corrected before any run starts on it (backend `0246`
-      // section 3.2). The correction reads the line in its turn, so a second
-      // press that comes while it waits corrects nothing twice.
-      void this._queued(key, (generation) =>
-        this._correctLegacy(product, lineId, down ? -1 : 1, generation)
-      );
-      return;
-    }
     const entry = visitAddition(this._visit(), lineId);
     // The minus at the floor takes a product the visit added back: at nothing,
     // as a count always did, or exactly at the amount a weight line the visit
@@ -633,9 +631,9 @@ export class CatalogAddStore {
       amount < 1 ||
       amount > expect
     ) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
-    let outcome: CatalogCountOutcome = 'failed';
+    let outcome: CatalogCountOutcome = { state: 'failed', error: null };
     await this._queued(keyOf(product.listId, product.itemId), (generation) =>
       this._count(product, lineId, amount, expect, generation).then(
         (answered) => {
@@ -797,6 +795,7 @@ export class CatalogAddStore {
         // is held now, which redraws the card, and the reason is said once, or the
         // press would visibly do nothing.
         this._refusal.set(null);
+        this._error.set(null);
         this._met.set({
           kind: result.alreadyOnList.some((line) => line.quantity > 0)
             ? 'onList'
@@ -866,6 +865,7 @@ export class CatalogAddStore {
         );
       }
       this._refusal.set(toAddUnitRefusal(error, product.name));
+      this._error.set(error);
       this._met.set(null);
       this._failures.update((count) => count + 1);
     }
@@ -937,8 +937,9 @@ export class CatalogAddStore {
       if (reporting && (this._adding.get(key) ?? 0) === 0) {
         this._heard(key, answer, extra, options);
       }
-    } catch {
+    } catch (error) {
       if (generation === this._generation) {
+        this._error.set(error);
         this._move(lineId, -delta);
         this._refusal.set(null);
         this._met.set(null);
@@ -996,7 +997,7 @@ export class CatalogAddStore {
   ): Promise<CatalogCountOutcome> {
     const line = this._held().find((held) => held.lineId === lineId);
     if (line === undefined) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
     const key = keyOf(product.listId, product.itemId);
     const patched = line.quantity === expect;
@@ -1011,7 +1012,7 @@ export class CatalogAddStore {
         line.unit
       );
       if (generation !== this._generation) {
-        return 'counted';
+        return { state: 'counted' };
       }
       const held = heldOf(
         answer.line,
@@ -1029,10 +1030,10 @@ export class CatalogAddStore {
       this._visit.update((visit) =>
         visitAfterStep(visit, product, stateOf(answer.line), expect)
       );
-      return 'counted';
+      return { state: 'counted' };
     } catch (error) {
       if (generation !== this._generation) {
-        return 'failed';
+        return { state: 'failed', error };
       }
       if (patched) {
         this._move(lineId, amount);
@@ -1042,9 +1043,9 @@ export class CatalogAddStore {
         (error.code === 'stale_quantity' || error.code === 'line_unit_mismatch')
       ) {
         await this._reread(product.itemId, lineId, generation);
-        return 'stale';
+        return { state: 'stale' };
       }
-      return 'failed';
+      return { state: 'failed', error };
     }
   }
 
@@ -1093,84 +1094,6 @@ export class CatalogAddStore {
     return to === undefined || from === undefined ? 0 : to - from;
   }
 
-  /** A legacy line, read in its turn of the queue, corrected once. */
-  private async _correctLegacy(
-    product: VisitProduct,
-    lineId: string,
-    by: 1 | -1,
-    generation: number
-  ): Promise<void> {
-    const line = this._held().find((held) => held.lineId === lineId);
-    const legacy = line === undefined ? null : this._legacyUnit(line);
-    if (line === undefined || legacy === null) {
-      return;
-    }
-    await this._correctUnit(product, line, legacy, by, generation);
-  }
-
-  /**
-   * A step on a legacy line, as `LineStore` corrects one on the list page
-   * (backend `0246` section 3.2): an absolute update to the default amount in
-   * the product's unit, whatever the step, and nothing for a minus at nothing.
-   * The next press waits for it in {@link _queued}, so it reads the corrected
-   * line and is a delta again.
-   */
-  private async _correctUnit(
-    product: VisitProduct,
-    line: HeldLine,
-    unit: LineUnit,
-    by: 1 | -1,
-    generation: number
-  ): Promise<void> {
-    if (by === -1 && line.quantity === 0) {
-      return;
-    }
-    const quantity = defaultQuantity(unit);
-    const replace = (to: HeldLine) =>
-      this._held.update((held) =>
-        held.map((one) => (one.lineId === line.lineId ? to : one))
-      );
-    replace({ ...line, quantity, unit });
-    try {
-      const answer = await this._lines.updateLine(line.lineId, {
-        quantity,
-        unit,
-      });
-      if (generation !== this._generation) {
-        return;
-      }
-      const key = keyOf(product.listId, product.itemId);
-      this._held.update((held) =>
-        upsert(
-          held,
-          heldOf(
-            answer.line,
-            this._adding.get(key) ?? 0,
-            this._addEach.get(key)
-          )
-        )
-      );
-      // From nothing the visit added the kilo, which taking back lowers again.
-      // Over pieces there is no amount in the new unit to go back to, so the
-      // correction joins no record.
-      this._visit.update((visit) =>
-        visitAfterStep(
-          visit,
-          product,
-          stateOf(answer.line),
-          line.quantity === 0 ? 0 : answer.line.quantity
-        )
-      );
-    } catch {
-      if (generation === this._generation) {
-        replace(line);
-        this._refusal.set(null);
-        this._met.set(null);
-        this._failures.update((count) => count + 1);
-      }
-    }
-  }
-
   /**
    * Read the products of the weight and volume lines just read, so {@link held}
    * can name each line's step (velista `0186`, decision A): a line of a whole
@@ -1188,14 +1111,6 @@ export class CatalogAddStore {
     if (itemIds.length > 0) {
       void items.ensure(itemIds);
     }
-  }
-
-  /** {@link legacyLineUnit} of a held line, over the products this session read. */
-  private _legacyUnit(line: HeldLine): LineUnit | null {
-    const items = this._items;
-    return items === null
-      ? null
-      : legacyLineUnit(line, (itemId) => items.nameOf(itemId));
   }
 
   private async _takeBack(lineId: string): Promise<void> {
@@ -1231,8 +1146,9 @@ export class CatalogAddStore {
           this._held.update((held) => upsert(held, heldOf(answer, 0)));
         }
       }
-    } catch {
+    } catch (error) {
       if (generation === this._generation) {
+        this._error.set(error);
         // Back where it was in the record, so the sheet still offers the undo.
         this._visit.update((visit) => [
           ...visit.slice(0, at),

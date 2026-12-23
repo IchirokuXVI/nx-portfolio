@@ -11,6 +11,7 @@ import { AccountDeletions1773200000000 } from './1773200000000-AccountDeletions'
 import { RetentionIndexes1773300000000 } from './1773300000000-RetentionIndexes';
 import { OAuthNonces1773400000000 } from './1773400000000-OAuthNonces';
 import { UserLastSeen1773500000000 } from './1773500000000-UserLastSeen';
+import { RefreshTokenSupersededBy1773600000000 } from './1773600000000-RefreshTokenSupersededBy';
 
 /**
  * Every auth migration, in the order TypeORM must apply them (plan 0027,
@@ -65,4 +66,8 @@ export const AUTH_MIGRATIONS = [
   // One nullable column on `users`, when the account was last used (plan
   // 0290). It only adds, and every existing row is judged by `createdAt`.
   UserLastSeen1773500000000,
+  // One nullable column on `refresh_tokens`, the row that superseded a
+  // successor nobody presented (plan 0292). It only adds, and every existing
+  // revoked row reads as before.
+  RefreshTokenSupersededBy1773600000000,
 ];

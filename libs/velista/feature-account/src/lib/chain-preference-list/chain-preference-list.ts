@@ -13,8 +13,10 @@ import {
 import {
   inLocale,
   type ChainPreference,
+  type FailureCopy,
   type Supermarket,
 } from '@portfolio/velista/models';
+import { FailureMessage } from '@portfolio/velista/ui';
 
 /** One chain as this list draws it: its name, and whether it is in or out. */
 interface ChainRow {
@@ -51,7 +53,7 @@ interface ChainRow {
  */
 @Component({
   selector: 'lib-chain-preference-list',
-  imports: [RokuTranslatorPipe],
+  imports: [FailureMessage, RokuTranslatorPipe],
   templateUrl: './chain-preference-list.html',
   styleUrl: './chain-preference-list.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -60,8 +62,8 @@ export class ChainPreferenceList {
   readonly chains = input.required<readonly Supermarket[]>();
   readonly preferences = input.required<readonly ChainPreference[]>();
 
-  /** Whether the last write to this control failed, for the failed treatment. */
-  readonly failed = input(false);
+  /** The words of the last write to this control when it failed, or null. */
+  readonly failure = input<FailureCopy | null>(null);
 
   /** The chain whose row was pressed. What it means is the page's business. */
   readonly toggleChain = output<string>();

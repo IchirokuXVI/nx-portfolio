@@ -18,6 +18,13 @@ describe('rowInView', () => {
     expect(rowInView(boxed(80, 140), frame)).toBe(false);
     expect(rowInView(boxed(560, 620), frame)).toBe(false);
   });
+
+  it('is false for a row behind a field pinned over the top of the column (velista 0226)', () => {
+    const frame = boxed(100, 600);
+
+    expect(rowInView(boxed(120, 180), frame, 64)).toBe(false);
+    expect(rowInView(boxed(164, 224), frame, 64)).toBe(true);
+  });
 });
 
 /**

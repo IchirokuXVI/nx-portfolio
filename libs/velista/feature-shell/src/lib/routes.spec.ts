@@ -606,7 +606,7 @@ describe('AppShellRoutes', () => {
         ).toContain('sheet/lists/new');
       });
 
-      it('offers the five sheets over it, as routes rather than flags', () => {
+      it('offers the seven sheets over it, as routes rather than flags', () => {
         // Rule E1: each covers the page without losing it, and Android's back button
         // has to dismiss it. Ticking a line off is deliberately not among them.
         expect(routeAt(listPath)?.children?.map((route) => route.path)).toEqual(
@@ -616,7 +616,11 @@ describe('AppShellRoutes', () => {
             // `lines/:lineId` any more.
             // The edit sheet is gone: the detail sheet edits the line (velista 0083).
             'sheet/lines/:lineId/detail',
+            // What a row of a trip opens (velista 0222).
+            'sheet/trips/:kind/:tripId/lines/:lineId',
             'sheet/lines/:lineId/comments',
+            // The category of a line with no product (velista `0225`).
+            'sheet/lines/:lineId/category',
             'sheet/lines/:lineId/confirm/delete',
             'sheet/settings',
             // The order and the category view (velista `0082`, section 4).
@@ -640,7 +644,7 @@ describe('AppShellRoutes', () => {
         // allowed, on every request.
         const sheets = routeAt(listPath)?.children ?? [];
 
-        expect(sheets).toHaveLength(5);
+        expect(sheets).toHaveLength(7);
         for (const sheet of sheets) {
           expect(sheet.canActivate).toBeUndefined();
         }
@@ -701,10 +705,24 @@ describe('AppShellRoutes', () => {
             'sheet/name',
             'sheet/about-products',
             'sheet/supermarket',
+            // Which root category a line with no product is in (velista `0225`).
+            'sheet/category',
             'sheet/comments',
             'sheet/confirm/delete',
           ]
         );
+      });
+
+      it('tells the category sheet which of its two pages it covers (velista 0225)', () => {
+        const over = (page: string, path: string) =>
+          routeAt(page)?.children?.find((route) => route.path === path)?.data;
+
+        expect(over(linePath, 'sheet/category')).toEqual({
+          overLinePage: true,
+        });
+        expect(
+          over(coveredPath, 'sheet/lines/:lineId/category')
+        ).toBeUndefined();
       });
 
       it('has its history as a page of its own, declared before it', () => {
@@ -1554,7 +1572,9 @@ describe('the sheets and their exit animation', () => {
     // its history are panes of that sheet, not sheets of their own.
     //
     // `0216` took away the join code sheet, over the front door and home: two fewer.
-    expect(sheets).toHaveLength(76);
+    // `0222` added the sheet of an old buy, over the list page: one more.
+    // `0225` added the category of a line, over the line page and the list: two more.
+    expect(sheets).toHaveLength(79);
   });
 
   it('holds the navigation off every sheet until the panel has fallen', () => {

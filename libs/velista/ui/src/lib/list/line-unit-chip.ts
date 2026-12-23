@@ -10,11 +10,11 @@ import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angul
 import type { LineUnit } from '@portfolio/velista/models';
 
 /**
- * What a line with several kinds of product counts in (velista `0183`,
- * section 2): "pieces", "weight", "volume", as one segmented control.
+ * What a line with a product counts in (velista `0183`, section 2; `0227`):
+ * "pieces", "weight", "volume", as one segmented control.
  *
- * Drawn only when the line's products offer two units or more, so a line with
- * one unit draws nothing at all (backend `0246` W1). Each segment is a radio of
+ * Drawn only for two units or more, so a line of free text, which offers its own
+ * alone, draws nothing at all. Each segment is a radio of
  * one group. The arrow keys move the choice, as a radio group's do, and Home
  * and End go to the ends. The group is one tab stop, on the chosen segment.
  *
@@ -60,7 +60,7 @@ import type { LineUnit } from '@portfolio/velista/models';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LineUnitChip {
-  /** The units the line's products offer, in the order they are drawn. */
+  /** The units the line can count in, in the order they are drawn. */
   readonly units = input.required<readonly LineUnit[]>();
 
   /** The unit the line counts in now. */

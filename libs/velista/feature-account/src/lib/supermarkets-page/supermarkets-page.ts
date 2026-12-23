@@ -13,6 +13,7 @@ import {
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
 import {
+  profileErrorKey,
   ShoppingProfileStore,
   ShopStore,
 } from '@portfolio/velista/data-access';
@@ -162,7 +163,9 @@ export class SupermarketsPage {
       postalCode: shop.postalCode,
       excluded: shop.excluded,
       excludedChain: shop.excludedChain,
-      failed: this._shops.failed(shop.id),
+      failure: this._shops.failed(shop.id)
+        ? profileErrorKey(this._shops.errorOf(shop.id), 'shops.error.save')
+        : null,
     }));
   });
 

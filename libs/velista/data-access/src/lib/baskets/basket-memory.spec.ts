@@ -1,6 +1,7 @@
 import type { BasketRow, BasketRowTarget } from '@portfolio/velista/models';
 import { GatewayError } from '../errors';
 import { BasketMemory } from './basket-memory';
+import { describeBasketCategories } from './basket-service.shared-spec';
 
 /**
  * The fake that stands in for the server (velista `0090`, section 5.4).
@@ -1070,8 +1071,8 @@ describe('BasketMemory: adding a line', () => {
         refusal as { details: { lines: { lineId: string; unit: string }[] } }
       ).details.lines.map(({ lineId, unit }) => ({ lineId, unit }))
     ).toEqual([
-      { lineId: 'zl-1', unit: 'UNIT' },
       { lineId: secondId, unit: 'UNIT' },
+      { lineId: 'zl-1', unit: 'UNIT' },
     ]);
 
     const into = await memory.addLine(BASKET, {
@@ -1089,7 +1090,7 @@ describe('BasketMemory: adding a line', () => {
     expect(['zl-1', secondId]).not.toContain(fresh.entries[0].lineId);
   });
 
-  it('names every match that is a basket row when the add cannot ask, a line at zero that was bought included (backend 0260, rule 5)', async () => {
+  it('names every match that is a basket row when the add cannot ask, a line at zero that was bought included (backend 0300, rule 9)', async () => {
     const memory = new BasketMemory();
     // Milk is bought down to zero here, so its line stays a row of this basket.
     const milk = rowOf(await rowsOf(memory), 'Milk');
@@ -1106,6 +1107,13 @@ describe('BasketMemory: adding a line', () => {
       itemIds: ['item-milk-oat'],
     });
     const secondId = second.entries[0].lineId;
+    // The wanted line is first on the list, so the add lands on it.
+    const stored = (
+      memory as unknown as { _lines: { id: string; position?: number }[] }
+    )._lines;
+    for (const held of stored) {
+      held.position = held.id === secondId ? 0 : 10;
+    }
 
     const shown = await memory.addLine(BASKET, {
       targetListId: 'list-weekly',
@@ -1126,6 +1134,9 @@ describe('BasketMemory: adding a line', () => {
       quantity: 1,
       itemIds: ['item-milk-goat'],
     });
+    for (const held of stored) {
+      held.position = held.id === third.entries[0].lineId ? 0 : 10;
+    }
     const after = await memory.addLine(BASKET, {
       targetListId: 'list-weekly',
       content: 'Milk',
@@ -1136,7 +1147,7 @@ describe('BasketMemory: adding a line', () => {
     );
   });
 
-  it('asks about the lines of a typed name in the order the list draws them (backend 0260)', async () => {
+  it('asks about the lines of a typed name in the order the list draws them (backend 0296)', async () => {
     const memory = new BasketMemory();
     const second = await memory.addLine(BASKET, {
       targetListId: 'list-weekly',
@@ -1145,31 +1156,36 @@ describe('BasketMemory: adding a line', () => {
       itemIds: ['item-milk-oat'],
     });
     const secondId = second.entries[0].lineId;
-    // The later line was moved above the first one on the list.
-    const stored = (
-      memory as unknown as {
-        _lines: { id: string; position?: number }[];
+    const asked = async () => {
+      let refusal: unknown = null;
+      try {
+        await memory.addLine(BASKET, {
+          targetListId: 'list-weekly',
+          content: 'Milk',
+          askIfAmbiguous: true,
+        });
+      } catch (error) {
+        refusal = error;
       }
-    )._lines;
-    for (const held of stored) {
-      held.position = held.id === secondId ? 0 : 10;
-    }
-
-    let refusal: unknown = null;
-    try {
-      await memory.addLine(BASKET, {
-        targetListId: 'list-weekly',
-        content: 'Milk',
-        askIfAmbiguous: true,
-      });
-    } catch (error) {
-      refusal = error;
-    }
-    expect(
-      (
+      return (
         refusal as { details: { lines: { lineId: string }[] } }
-      ).details.lines.map(({ lineId }) => lineId)
-    ).toEqual([secondId, 'zl-1']);
+      ).details.lines.map(({ lineId }) => lineId);
+    };
+
+    // The newest join first, as core and `LineMemory` order them (backend 0296).
+    expect(await asked()).toEqual([secondId, 'zl-1']);
+
+    // A line that was at 0 joins again when it is asked for, and is first then.
+    const first = (await memory.getBasket(BASKET)).rows
+      .flatMap((row) => row.entries)
+      .find((entry) => entry.lineId === 'zl-1');
+    await memory.setDemand(BASKET, {
+      lineId: 'zl-1',
+      quantity: 0,
+      from: first?.left ?? 0,
+    });
+    await memory.setDemand(BASKET, { lineId: 'zl-1', quantity: 1, from: 0 });
+    expect(await asked()).toEqual(['zl-1', secondId]);
   });
 
   it('asks about a chosen product two lines hold, above zero too, and refuses a new line beside it (the ruling of 2026-11-16)', async () => {
@@ -1209,13 +1225,14 @@ describe('BasketMemory: adding a line', () => {
     ).details.lines;
     expect(lines).toEqual([
       expect.objectContaining({
-        lineId: 'zl-1',
-        outcome: 'ALREADY_ON_LIST',
-      }),
-      expect.objectContaining({
         lineId: secondId,
         outcome: 'RAISED',
         resultingQuantity: 1,
+      }),
+      expect.objectContaining({
+        lineId: 'zl-1',
+        outcome: 'RAISED',
+        resultingQuantity: 3,
       }),
     ]);
 
@@ -1238,7 +1255,8 @@ describe('BasketMemory: adding a line', () => {
       itemIds: ['item-milk-hacendado'],
       intoLineId: 'zl-1',
     });
-    expect(shown.addOutcome).toBe('alreadyOnList');
+    expect(shown.addOutcome).toBe('raised');
+    expect(shown.entries[0]).toMatchObject({ lineId: 'zl-1', left: 3 });
   });
 
   it('refuses an add on a finished trip', async () => {
@@ -1377,7 +1395,7 @@ describe('BasketMemory: a buy made outside this basket is a change', () => {
     });
     const milk = rowOf(await rowsOf(memory), 'Milk');
     expect(milk.mark).toBe('CHANGED');
-    expect((await memory.getBasket(BASKET)).unseenChangeCount).toBe(6);
+    expect((await memory.getBasket(BASKET)).unseenChangeCount).toBe(7);
   });
 
   it('closes a line bought on the list page with its own note and origin', async () => {
@@ -1442,6 +1460,472 @@ describe('BasketMemory: a buy made outside this basket is a change', () => {
       actor: null,
       origin: { kind: 'ANOTHER_BASKET', owner: null },
     });
+  });
+});
+
+/**
+ * A rename on a list page (backend `0297`; the owner, 2026-12-23).
+ *
+ * `zl-4` is the Sourdough loaf, which holds no product. The viewer has seen the
+ * seeded changes, so every mark here is of the rename under test.
+ */
+describe('BasketMemory: a rename on a list page is a change', () => {
+  function seen(): BasketMemory {
+    const memory = new BasketMemory();
+    memory.seenThrough = 'chg-5';
+    return memory;
+  }
+
+  /** The Sourdough loaf and a line of the groceries under one name, seen. */
+  async function twoOfOneName(): Promise<{ memory: BasketMemory; id: string }> {
+    const memory = seen();
+    const added = await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: 'Sourdough loaf',
+      quantity: 1,
+    });
+    return { memory, id: added.entries[0].lineId };
+  }
+
+  const markOf = async (memory: BasketMemory, content: string) =>
+    rowOf(await rowsOf(memory), content).mark;
+
+  it('says nothing when the line is outside the basket on both sides', async () => {
+    const { memory, id } = await twoOfOneName();
+    memory.renameOnList(id, 'Rye loaf', 0);
+    memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+    memory.renameOnList(id, 'Sourdough loaf');
+
+    const basket = await memory.getBasket(BASKET);
+    expect(basket.rows.every((row) => row.mark === null)).toBe(true);
+    expect(basket.unseenChangeCount).toBe(0);
+    expect(basket.newestUnseenChangeId).toBeNull();
+    expect(await memory.getMarks()).toEqual({
+      unseenChangeCount: 0,
+      newestUnseenChangeId: null,
+      lines: new Map(),
+    });
+    // The changes page still lists it.
+    const page = await memory.changes(BASKET, {
+      nameFor: () => null,
+      listFor: () => null,
+      contentFor: () => null,
+    });
+    expect(page.items[0]).toMatchObject({ kind: 'RENAMED', unseen: true });
+  });
+
+  it('marks the row the line went to and the row it left', async () => {
+    const { memory, id } = await twoOfOneName();
+    memory.renameOnList(id, 'Rye loaf');
+
+    expect(await markOf(memory, 'Rye loaf')).toBe('CHANGED');
+    expect(await markOf(memory, 'Sourdough loaf')).toBe('CHANGED');
+    expect((await memory.getBasket(BASKET)).unseenChangeCount).toBe(1);
+    expect((await memory.getMarks()).lines).toEqual(
+      new Map([
+        [id, 'CHANGED'],
+        ['zl-4', 'CHANGED'],
+      ])
+    );
+  });
+
+  it('marks no old row when no line is left in it', async () => {
+    const memory = seen();
+    memory.renameOnList('zl-4', 'Rye loaf');
+
+    const marked = (await rowsOf(memory)).filter((row) => row.mark !== null);
+    expect(marked.map((row) => row.content)).toEqual(['Rye loaf']);
+  });
+
+  it('marks both rows when the line left the basket in the same edit', async () => {
+    const memory = seen();
+    const other = await memory.addLine(BASKET, {
+      targetListId: 'list-weekly',
+      content: 'Rye loaf',
+      quantity: 1,
+    });
+    const third = await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: 'Sourdough loaf',
+      quantity: 1,
+    });
+    memory.renameOnList(third.entries[0].lineId, 'Rye loaf', 0);
+
+    expect((await memory.getMarks()).lines).toEqual(
+      new Map([
+        ['zl-4', 'CHANGED'],
+        [other.entries[0].lineId, 'CHANGED'],
+      ])
+    );
+    expect((await memory.getBasket(BASKET)).unseenChangeCount).toBe(1);
+  });
+
+  it('reads a value a later change moved from that change', async () => {
+    const { memory, id } = await twoOfOneName();
+    memory.renameOnList(id, 'Rye loaf');
+    // The second edit takes it off the basket, so the first is judged by the
+    // amount the line had then and not by the zero it has now.
+    memory.renameOnList(id, 'Brown loaf', 0);
+
+    expect((await memory.getBasket(BASKET)).unseenChangeCount).toBe(2);
+    expect(await markOf(memory, 'Sourdough loaf')).toBe('CHANGED');
+  });
+
+  it('leaves ADDED on a row that also lost a line', async () => {
+    const { memory, id } = await twoOfOneName();
+    // Before the add of the Sourdough loaf in the log.
+    memory.seenThrough = 'chg-4';
+    memory.renameOnList(id, 'Rye loaf');
+
+    expect(await markOf(memory, 'Sourdough loaf')).toBe('ADDED');
+  });
+
+  describe('onto the name of another line of its list', () => {
+    /** Two lines of the groceries, and the Sourdough loaf of the other list. */
+    async function twoOnOneList() {
+      const memory = seen();
+      const add = async (content: string) =>
+        (
+          await memory.addLine(BASKET, {
+            targetListId: 'list-groceries',
+            content,
+            quantity: 1,
+          })
+        ).entries.find((entry) => entry.listId === 'list-groceries')
+          ?.lineId as string;
+      return {
+        memory,
+        loaf: await add('Sourdough loaf'),
+        rye: await add('Rye loaf'),
+      };
+    }
+
+    it('marks the row of the line that stays and the row the other left', async () => {
+      const { memory, loaf, rye } = await twoOnOneList();
+      memory.renameOnList(loaf, 'rye  LOAF');
+
+      const row = rowOf(await rowsOf(memory), 'Rye loaf');
+      expect(row.entries.map((entry) => entry.lineId)).toEqual([rye]);
+      expect(row.left).toBe(2);
+      const marks = await memory.getMarks();
+      expect(marks.lines).toEqual(
+        new Map([
+          [rye, 'CHANGED'],
+          ['zl-4', 'CHANGED'],
+        ])
+      );
+      expect(marks.unseenChangeCount).toBe(1);
+      // The changes page names the row of the line that stayed.
+      const page = await memory.changes(BASKET, {
+        nameFor: () => null,
+        listFor: () => null,
+        contentFor: () => null,
+      });
+      expect(page.items[0]).toMatchObject({
+        kind: 'MERGED',
+        rowKey: row.rowKey,
+        contentBefore: 'Sourdough loaf',
+        contentAfter: 'Rye loaf',
+        quantityBefore: 1,
+        quantityAfter: 2,
+      });
+    });
+
+    it('says nothing when the line that went was outside the basket', async () => {
+      const { memory, loaf } = await twoOnOneList();
+      memory.renameOnList(loaf, 'Brown loaf', 0);
+      memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+      memory.renameOnList(loaf, 'Rye loaf');
+
+      expect(await memory.getMarks()).toEqual({
+        unseenChangeCount: 0,
+        newestUnseenChangeId: null,
+        lines: new Map(),
+      });
+    });
+
+    it('counts nothing for two lines at zero when the renamed one stays', async () => {
+      const { memory, loaf, rye } = await twoOnOneList();
+      memory.renameOnList(loaf, 'Brown loaf', 0);
+      memory.renameOnList(rye, 'Oat loaf', 0);
+      memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+      memory.renameOnList(rye, 'Brown loaf');
+
+      expect(await memory.getMarks()).toEqual({
+        unseenChangeCount: 0,
+        newestUnseenChangeId: null,
+        lines: new Map(),
+      });
+    });
+
+    it('marks two lines at zero when a buy keeps the one that stays in the basket', async () => {
+      const { memory, loaf, rye } = await twoOnOneList();
+      memory.renameOnList(loaf, 'Brown loaf', 0);
+      memory.buyElsewhere(rye, 1);
+      memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+      memory.renameOnList(rye, 'Brown loaf');
+
+      const marks = await memory.getMarks();
+      expect(marks.lines).toEqual(new Map([[rye, 'CHANGED']]));
+      expect(marks.unseenChangeCount).toBe(1);
+    });
+
+    it('marks both rows for a line at zero that was bought in the last hours', async () => {
+      const { memory, loaf, rye } = await twoOnOneList();
+      memory.buyElsewhere(loaf, 1);
+      memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+      memory.renameOnList(loaf, 'Rye loaf');
+
+      expect((await memory.getMarks()).lines).toEqual(
+        new Map([
+          [rye, 'CHANGED'],
+          ['zl-4', 'CHANGED'],
+        ])
+      );
+      // The buy went to the line that stayed.
+      expect(rowOf(await rowsOf(memory), 'Rye loaf').boughtElsewhere).toBe(1);
+    });
+
+    it('marks the row it left when the renamed line is the one that stays', async () => {
+      const { memory, loaf, rye } = await twoOnOneList();
+      const newest = await memory.addLine(BASKET, {
+        targetListId: 'list-weekly',
+        content: 'Rye loaf',
+        quantity: 1,
+      });
+      const kept = newest.entries.find((entry) => entry.lineId !== rye)
+        ?.lineId as string;
+      memory.renameOnList(rye, 'Sourdough loaf');
+
+      const marks = await memory.getMarks();
+      expect(marks.lines.get(rye)).toBe('CHANGED');
+      expect(marks.lines.has(loaf)).toBe(false);
+      expect(marks.lines.get(kept)).toBe('CHANGED');
+      expect(marks.unseenChangeCount).toBe(1);
+    });
+
+    it('marks the row of the name when the renamed line that stays got its product from the other', async () => {
+      const memory = seen();
+      const lineOf = async (content: string, itemIds: string[]) =>
+        (
+          await memory.addLine(BASKET, {
+            targetListId: 'list-groceries',
+            content,
+            itemIds,
+            quantity: 1,
+          })
+        ).entries.find((entry) => entry.listId === 'list-groceries')
+          ?.lineId as string;
+      const oat = await lineOf('Oat loaf', ['item-oat-loaf']);
+      const loaf = await lineOf('Sourdough loaf', []);
+      memory.renameOnList(loaf, 'Oat loaf');
+
+      const marks = await memory.getMarks();
+      expect(marks.lines.has(oat)).toBe(false);
+      expect(marks.lines).toEqual(
+        new Map([
+          [loaf, 'CHANGED'],
+          ['zl-4', 'CHANGED'],
+        ])
+      );
+      expect(marks.unseenChangeCount).toBe(1);
+    });
+
+    it('counts a renamed line that stays at zero only when the row it left is still there', async () => {
+      const { memory, loaf, rye } = await twoOnOneList();
+      memory.renameOnList(loaf, 'Brown loaf', 0);
+      memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+      memory.renameOnList(rye, 'Brown loaf', 0);
+
+      expect(await memory.getMarks()).toEqual({
+        unseenChangeCount: 0,
+        newestUnseenChangeId: null,
+        lines: new Map(),
+      });
+
+      const other = await memory.addLine(BASKET, {
+        targetListId: 'list-weekly',
+        content: 'Rye loaf',
+        quantity: 1,
+      });
+      const marks = await memory.getMarks();
+      expect(marks.lines).toEqual(
+        new Map([[other.entries[0].lineId, 'CHANGED']])
+      );
+      expect(marks.unseenChangeCount).toBe(1);
+    });
+
+    it('marks no row it left when the renamed line that stays was at zero', async () => {
+      const { memory, rye } = await twoOnOneList();
+      memory.renameOnList(rye, 'Oat loaf', 0);
+      const newest = await memory.addLine(BASKET, {
+        targetListId: 'list-weekly',
+        content: 'Oat loaf',
+        quantity: 1,
+      });
+      memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+      memory.renameOnList(rye, 'Sourdough loaf', 1);
+
+      const marks = await memory.getMarks();
+      expect(marks.lines.get(rye)).toBe('CHANGED');
+      expect(marks.lines.has(newest.entries[0].lineId)).toBe(false);
+    });
+
+    it('marks the row the line left when the line that stayed is off the basket since', async () => {
+      const { memory, loaf, rye } = await twoOnOneList();
+      memory.renameOnList(loaf, 'Rye loaf');
+      memory.renameOnList(rye, 'Brown loaf', 0);
+
+      expect((await memory.getMarks()).lines).toEqual(
+        new Map([['zl-4', 'CHANGED']])
+      );
+    });
+
+    it('still counts a rename of a line a later merge took away', async () => {
+      const { memory, loaf } = await twoOnOneList();
+      memory.renameOnList(loaf, 'Brown loaf');
+      memory.renameOnList(loaf, 'Rye loaf');
+
+      const marks = await memory.getMarks();
+      expect(marks.unseenChangeCount).toBe(2);
+      // Nothing says if that line held a product, so its first row is not marked.
+      expect(marks.lines.has('zl-4')).toBe(false);
+    });
+  });
+});
+
+/** A category edit on a line page (backend `0298`; the owner, 2026-12-23). */
+describe('BasketMemory: a category edit on a line page is a change', () => {
+  /** Two lines "Soup" with no category, on two lists: one row, seen. */
+  function twoSoups() {
+    const memory = new BasketMemory();
+    const kept = memory.holdTyped('list-weekly', 'Soup', null);
+    const moved = memory.holdTyped('list-groceries', 'Soup', null);
+    memory.seenThrough = 'chg-5';
+    return { memory, kept, moved };
+  }
+
+  it('marks the row the line went to and the row it left', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.categorize(moved, 'c-dish');
+
+    const soups = (await rowsOf(memory)).filter(
+      (row) => row.content === 'Soup'
+    );
+    expect(soups.map((row) => [row.categoryId, row.mark])).toEqual([
+      [null, 'CHANGED'],
+      ['c-dish', 'CHANGED'],
+    ]);
+    const marks = await memory.getMarks();
+    expect(marks.lines).toEqual(
+      new Map([
+        [kept, 'CHANGED'],
+        [moved, 'CHANGED'],
+      ])
+    );
+    expect(marks.unseenChangeCount).toBe(1);
+  });
+
+  it('says nothing when the line is outside the basket on both sides', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.categorize(kept, 'c-dish');
+    memory.renameOnList(moved, 'Broth', 0);
+    memory.renameOnList(moved, 'Soup');
+    memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+    memory.categorize(moved, 'c-dish');
+
+    // The rename to "Soup" was of a line at zero, so it is not the newest one.
+    expect((await memory.getMarks()).unseenChangeCount).toBe(0);
+    expect((await rowsOf(memory)).every((row) => row.mark === null)).toBe(true);
+  });
+
+  it('counts nothing for a merge at zero when the old name is left under another category alone', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.categorize(kept, 'c-dish');
+    const broth = memory.holdTyped('list-groceries', 'Broth', null);
+    memory.renameOnList(broth, 'Stock', 0);
+    const last = memory.holdTyped('list-groceries', 'Soup', null);
+    memory.renameOnList(moved, 'Bread soup');
+    memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+    memory.renameOnList(last, 'Stock', 0);
+
+    // "Soup" is still a row, and it is the one under the dish category.
+    expect((await memory.getMarks()).unseenChangeCount).toBe(0);
+    memory.categorize(kept, null);
+    expect((await memory.getMarks()).lines.get(kept)).toBe('CHANGED');
+    expect((await memory.getMarks()).unseenChangeCount).toBe(2);
+  });
+
+  it('judges a rename by the category the line had then', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.renameOnList(moved, 'Broth');
+    memory.categorize(moved, 'c-dish');
+
+    // It left the "Soup" with no category, whatever it was put in after.
+    const marked = (await memory.getMarks()).lines;
+    expect(marked.get(kept)).toBe('CHANGED');
+    expect(marked.get(moved)).toBe('CHANGED');
+  });
+
+  it('marks the row the line left when the same edit moved the amount', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.categorize(moved, 'c-dish', 3);
+
+    const marks = await memory.getMarks();
+    expect(marks.lines).toEqual(
+      new Map([
+        [kept, 'CHANGED'],
+        [moved, 'CHANGED'],
+      ])
+    );
+    expect(marks.unseenChangeCount).toBe(1);
+  });
+
+  it('marks the row the line left when the same edit took it off the basket', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.categorize(moved, 'c-dish', 0);
+
+    const marks = await memory.getMarks();
+    expect(marks.lines).toEqual(new Map([[kept, 'CHANGED']]));
+    expect(marks.unseenChangeCount).toBe(1);
+  });
+
+  it('merges a rename only onto a line of its own category, and keys by it', async () => {
+    const memory = new BasketMemory();
+    const soup = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+    const bare = memory.holdTyped('list-weekly', 'Soup', null);
+    const broth = memory.holdTyped('list-groceries', 'Broth', 'c-dish');
+    const stays = memory.holdTyped('list-groceries', 'Soup', 'c-dish');
+    memory.seenThrough = 'chg-5';
+    memory.renameOnList(bare, 'Broth');
+    memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+
+    // The "Broth" with no category is another row, so nothing is left to mark there.
+    memory.renameOnList(broth, 'Soup');
+    expect((await memory.getMarks()).lines).toEqual(
+      new Map([
+        [soup, 'CHANGED'],
+        [stays, 'CHANGED'],
+      ])
+    );
+  });
+
+  it('keys the row a line that stays left by its category', async () => {
+    const memory = new BasketMemory();
+    const dish = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+    memory.holdTyped('list-weekly', 'Soup', null);
+    memory.holdTyped('list-groceries', 'Broth', 'c-dish');
+    const renamed = memory.holdTyped('list-groceries', 'Soup', 'c-dish');
+    memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+    memory.renameOnList(renamed, 'Broth');
+
+    // The "Soup" with no category lost nothing.
+    expect((await memory.getMarks()).lines).toEqual(
+      new Map([
+        [dish, 'CHANGED'],
+        [renamed, 'CHANGED'],
+      ])
+    );
   });
 });
 
@@ -1520,7 +2004,10 @@ describe('BasketMemory: a row is a product (backend 0201)', () => {
   });
 
   it('answers the lists that can take a product, with the line a list holds at zero', async () => {
-    const lists = await new BasketMemory().productLists(BASKET, 'item-eggs');
+    const { lists } = await new BasketMemory().productLists(
+      BASKET,
+      'item-eggs'
+    );
 
     expect(lists).toEqual([
       expect.objectContaining({
@@ -1533,7 +2020,10 @@ describe('BasketMemory: a row is a product (backend 0201)', () => {
   });
 
   it('answers a list that holds no line of the product with three nulls', async () => {
-    const lists = await new BasketMemory().productLists(BASKET, 'item-unknown');
+    const { lists } = await new BasketMemory().productLists(
+      BASKET,
+      'item-unknown'
+    );
 
     expect(
       lists.map((list) => [
@@ -1555,6 +2045,173 @@ describe('BasketMemory: a row is a product (backend 0201)', () => {
     expect(await codeOf(memory.productLists(BASKET, 'item-eggs'))).toBe(
       'forbidden'
     );
+  });
+
+  it('says why when the reader is served no list (backend 0280)', async () => {
+    const memory = new BasketMemory();
+    memory.servesLists = false;
+
+    expect(await memory.productLists(BASKET, 'item-eggs')).toEqual({
+      lists: [],
+      reason: 'NO_WRITABLE_LIST',
+    });
+  });
+});
+
+describe('BasketMemory: a row with no product (backend 0280, velista 0210)', () => {
+  /** Sourdough loaf: a typed row on the weekly shop alone. */
+  const LOAF = 'Sourdough loaf';
+
+  it('names a list with no line of the row name, with three nulls', async () => {
+    const memory = new BasketMemory();
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+
+    expect(await memory.rowLists(BASKET, loaf.rowKey)).toEqual({
+      lists: [
+        expect.objectContaining({
+          listId: 'list-groceries',
+          lineId: null,
+          lineName: null,
+          quantity: null,
+        }),
+      ],
+    });
+  });
+
+  it('names the line a list holds at 0 in the row unit, and leaves out one in another unit', async () => {
+    const memory = new BasketMemory();
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+    const added = await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: 'sourdough loaf',
+      quantity: 1,
+    });
+    const lineId = added.entries.find(
+      (entry) => entry.listId === 'list-groceries'
+    )?.lineId;
+    await memory.setDemand(BASKET, {
+      lineId: lineId ?? '',
+      quantity: 0,
+      from: 1,
+    });
+
+    const [named] = (await memory.rowLists(BASKET, loaf.rowKey)).lists;
+    expect(named).toMatchObject({ lineId, quantity: 0 });
+
+    const grams = new BasketMemory();
+    const gramLine = await grams.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: LOAF,
+      quantity: 500,
+      unit: 'GRAM',
+    });
+    const gramId = gramLine.entries.find(
+      (entry) => entry.listId === 'list-groceries'
+    )?.lineId;
+    await grams.setDemand(BASKET, {
+      lineId: gramId ?? '',
+      quantity: 0,
+      from: 500,
+      unit: 'GRAM',
+    });
+    const gramLoaf = rowOf(await rowsOf(grams), LOAF);
+
+    expect(await grams.rowLists(BASKET, gramLoaf.rowKey)).toEqual({
+      lists: [],
+      reason: 'ON_EVERY_LIST',
+    });
+  });
+
+  it('answers NO_OTHER_LIST when every covered list is one of the row lists', async () => {
+    const memory = new BasketMemory();
+    await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: LOAF,
+      quantity: 1,
+    });
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+
+    expect(await memory.rowLists(BASKET, loaf.rowKey)).toEqual({
+      lists: [],
+      reason: 'NO_OTHER_LIST',
+    });
+  });
+
+  it('answers NO_WRITABLE_LIST to a reader served no list', async () => {
+    const memory = new BasketMemory();
+    memory.servesLists = false;
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+
+    expect(await memory.rowLists(BASKET, loaf.rowKey)).toEqual({
+      lists: [],
+      reason: 'NO_WRITABLE_LIST',
+    });
+  });
+
+  it('refuses a guest, and answers conflict for a row that holds a product', async () => {
+    const memory = new BasketMemory();
+    const rows = await rowsOf(memory);
+
+    expect(
+      await codeOf(memory.rowLists(BASKET, rowOf(rows, 'Eggs').rowKey))
+    ).toBe('conflict');
+    memory.me = { ...memory.me, kind: 'GUEST', userId: null };
+    expect(
+      await codeOf(memory.rowLists(BASKET, rowOf(rows, LOAF).rowKey))
+    ).toBe('forbidden');
+  });
+
+  it('buys for another list by making a line of the row name with no product, asking 0', async () => {
+    const memory = new BasketMemory();
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+
+    const answer = await memory.buyForList(BASKET, loaf.rowKey, {
+      targetListId: 'list-groceries',
+      lineId: null,
+      quantity: 2,
+      unit: loaf.unit,
+    });
+
+    const joined = answer.entries.find(
+      (entry) => entry.listId === 'list-groceries'
+    );
+    expect(joined).toMatchObject({ bought: 2, asked: 0, content: LOAF });
+    const after = rowOf(await rowsOf(memory), LOAF);
+    expect(after.productId).toBeNull();
+    expect(after.entries.map((entry) => entry.listId)).toContain(
+      'list-groceries'
+    );
+  });
+
+  it('answers conflict when the list holds the name in another unit since the read', async () => {
+    const memory = new BasketMemory();
+    const gramLine = await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: LOAF,
+      quantity: 500,
+      unit: 'GRAM',
+    });
+    const gramId = gramLine.entries.find(
+      (entry) => entry.listId === 'list-groceries'
+    )?.lineId;
+    await memory.setDemand(BASKET, {
+      lineId: gramId ?? '',
+      quantity: 0,
+      from: 500,
+      unit: 'GRAM',
+    });
+    const loaf = rowOf(await rowsOf(memory), LOAF);
+
+    expect(
+      await codeOf(
+        memory.buyForList(BASKET, loaf.rowKey, {
+          targetListId: 'list-groceries',
+          lineId: null,
+          quantity: 1,
+          unit: loaf.unit,
+        })
+      )
+    ).toBe('conflict');
   });
 });
 
@@ -1604,7 +2261,9 @@ describe('BasketMemory: a buy keeps the ask it met (backend 0274, velista 0201)'
   it('buys for a list that did not ask, which joins the row at an ask of 0', async () => {
     const memory = new BasketMemory();
     const eggs = rowOf(await rowsOf(memory), 'Eggs');
-    const [other] = await memory.productLists(BASKET, eggs.productId ?? '');
+    const {
+      lists: [other],
+    } = await memory.productLists(BASKET, eggs.productId ?? '');
 
     const answer = await memory.buyForList(BASKET, eggs.rowKey, {
       targetListId: other.listId,
@@ -1767,5 +2426,294 @@ describe('BasketMemory: a raise takes the extra into the ask (backend 0276, veli
         })
       )
     ).toBe('validation_failed');
+  });
+});
+
+describe('BasketMemory: the category of a row (velista 0226)', () => {
+  const soupsOf = async (memory: BasketMemory) =>
+    (await memory.getBasket()).rows
+      .filter((row) => row.content === 'Soup')
+      .map((row) => [row.categoryId, row.entries.map((entry) => entry.lineId)]);
+
+  const buy = (memory: BasketMemory, rowKey: string, lineId: string | null) =>
+    memory.buyForList(BASKET, rowKey, {
+      targetListId: 'list-groceries',
+      lineId,
+      quantity: 1,
+      unit: 'UNIT',
+    });
+
+  it.each([
+    ['a category', 'none', 'c-dish', null],
+    ['a category', 'another one', 'c-dish', 'c-ingredient'],
+    ['none', 'a category', null, 'c-dish'],
+  ])(
+    'buys a row with %s for a list that has the name with %s on a new line (backend 0298)',
+    async (_row, _list, bought, held) => {
+      const memory = new BasketMemory();
+      const row = memory.holdTyped('list-weekly', 'Soup', bought);
+      const other = memory.holdTyped('list-groceries', 'Soup', held);
+
+      expect((await memory.rowLists(BASKET, row)).lists).toContainEqual(
+        expect.objectContaining({
+          listId: 'list-groceries',
+          lineId: null,
+          lineName: null,
+          quantity: null,
+        })
+      );
+      await buy(memory, row, null);
+
+      expect(await soupsOf(memory)).toEqual([
+        [bought, [row, expect.any(String)]],
+        [held, [other]],
+      ]);
+    }
+  );
+
+  it.each([
+    ['c-dish', null],
+    ['c-dish', 'c-ingredient'],
+    [null, 'c-dish'],
+  ])(
+    'refuses a buy of a row in %s on a line in %s as a conflict (backend 0298)',
+    async (bought, held) => {
+      const memory = new BasketMemory();
+      const row = memory.holdTyped('list-weekly', 'Soup', bought);
+      const other = memory.holdTyped('list-groceries', 'Soup', held);
+
+      expect(await codeOf(buy(memory, row, other))).toBe('conflict');
+      expect(await soupsOf(memory)).toEqual([
+        [bought, [row]],
+        [held, [other]],
+      ]);
+    }
+  );
+
+  it('buys on the line of the list that has the category', async () => {
+    const memory = new BasketMemory();
+    const row = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+    // In the basket through another basket's row alone: at zero it is in no row.
+    const zero = memory.holdTyped('list-groceries', 'Soup', 'c-dish');
+    await memory.setDemand(BASKET, {
+      lineId: zero,
+      quantity: 0,
+      from: 1,
+      unit: 'UNIT',
+    });
+
+    expect((await memory.rowLists(BASKET, row)).lists).toContainEqual(
+      expect.objectContaining({ listId: 'list-groceries', lineId: zero })
+    );
+    await buy(memory, row, zero);
+    expect(await soupsOf(memory)).toEqual([['c-dish', [row, zero]]]);
+  });
+
+  describe('a typed add of a name the list holds (backend 0300)', () => {
+    const add = (memory: BasketMemory, over: object = {}) =>
+      memory.addLine(BASKET, {
+        targetListId: 'list-weekly',
+        content: 'Soup',
+        ...over,
+      });
+
+    it.each([null, 'c-dish'])(
+      'asks about the one line of the name, stored in %s, and a choice adds to it',
+      async (stored) => {
+        const memory = new BasketMemory();
+        const held = memory.holdTyped('list-weekly', 'Soup', stored);
+        const before = await soupsOf(memory);
+
+        await expect(
+          add(memory, { askIfAmbiguous: true })
+        ).rejects.toMatchObject({
+          code: 'line_add_needs_choice',
+          details: {
+            newLineOffered: true,
+            lines: [
+              {
+                lineId: held,
+                categoryId: stored,
+                outcome: 'RAISED',
+                quantity: 1,
+                resultingQuantity: 2,
+              },
+            ],
+          },
+        });
+        expect(await soupsOf(memory)).toEqual(before);
+
+        const into = await add(memory, { intoLineId: held });
+        expect(into.addOutcome).toBe('raised');
+        expect(into.entries[0]).toMatchObject({ lineId: held, left: 2 });
+      }
+    );
+
+    it('adds nothing to an approved line a plain writer chooses, and the question says so', async () => {
+      const memory = new BasketMemory();
+      const held = memory.holdTyped('list-weekly', 'Soup', null);
+      const before = await soupsOf(memory);
+      const candidate = () =>
+        add(memory, { askIfAmbiguous: true }).catch(
+          (error: GatewayError) =>
+            (error.details as { lines: unknown[] }).lines[0]
+        );
+      expect(await candidate()).toMatchObject({ outcome: 'RAISED' });
+
+      memory.managesLists = false;
+      expect(await candidate()).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        quantity: 1,
+        resultingQuantity: 1,
+      });
+      const chose = await add(memory, { intoLineId: held });
+      expect(chose.addOutcome).toBe('alreadyOnList');
+      expect(chose.entries[0]).toMatchObject({ lineId: held, left: 1 });
+      expect(await soupsOf(memory)).toEqual(before);
+    });
+
+    // The case of `describeLineTypedAddContract`, on this memory.
+    it('names ten of more than ten lines, newest first, and always the one with no category', async () => {
+      const memory = new BasketMemory();
+      const none = memory.holdTyped('list-weekly', 'Soup', null);
+      const made = Array.from({ length: 11 }, (_, each) =>
+        memory.holdTyped('list-weekly', 'Soup', `c-${each}`)
+      );
+
+      await expect(add(memory, { askIfAmbiguous: true })).rejects.toMatchObject(
+        {
+          details: {
+            lines: [...made.reverse().slice(0, 9), none].map((lineId) => ({
+              lineId,
+            })),
+          },
+        }
+      );
+    });
+
+    it('makes a new line in a free category, and refuses a taken one', async () => {
+      const memory = new BasketMemory();
+      const dish = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+
+      const made = await add(memory, { newLine: true, categoryId: null });
+      expect(made.addOutcome).toBe('created');
+      await expect(
+        add(memory, { newLine: true, categoryId: 'c-dish' })
+      ).rejects.toMatchObject({
+        code: 'line_category_taken',
+        status: 409,
+        details: { lineId: dish, categoryId: 'c-dish' },
+      });
+      const other = await add(memory, {
+        newLine: true,
+        categoryId: 'c-ingredient',
+      });
+      expect(await soupsOf(memory)).toEqual(
+        expect.arrayContaining([
+          ['c-dish', [dish]],
+          [null, [made.entries[0].lineId]],
+          ['c-ingredient', [other.entries[0].lineId]],
+        ])
+      );
+    });
+
+    it('lands an add nobody can be asked about on the line with no category', async () => {
+      const memory = new BasketMemory();
+      memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+      const none = memory.holdTyped('list-weekly', 'Soup', null);
+      const before = await soupsOf(memory);
+
+      const met = await add(memory);
+      expect(met.addOutcome).toBe('alreadyOnList');
+      expect(met.entries.map((entry) => entry.lineId)).toContain(none);
+      expect(await soupsOf(memory)).toEqual(before);
+    });
+  });
+
+  // The owner, 2026-12-22 (backend `0297`, D7).
+  it.each([
+    [null, 'c-dish'],
+    ['c-dish', null],
+    ['c-dish', 'c-ingredient'],
+  ])(
+    'renames a row in %s onto a name its own list holds in %s with no question, and two rows stay',
+    async (mine, theirs) => {
+      const memory = new BasketMemory();
+      const other = memory.holdTyped('list-weekly', 'Soup', theirs);
+      const soups = memory.holdTyped('list-weekly', 'Soups', mine);
+
+      await memory.renameRow(BASKET, await targetOf(memory, soups), {
+        content: 'Soup',
+      });
+      expect(await soupsOf(memory)).toEqual([
+        [theirs, [other]],
+        [mine, [soups]],
+      ]);
+
+      // The confirmation changes nothing where there is nothing to merge.
+      const third = memory.holdTyped('list-weekly', 'Broth', mine);
+      memory.categorize(soups, theirs);
+      await memory.renameRow(BASKET, await targetOf(memory, third), {
+        content: 'Soup',
+        confirmMerge: true,
+      });
+      expect(
+        (await soupsOf(memory)).find(([categoryId]) => categoryId === mine)
+      ).toEqual([mine, [third]]);
+    }
+  );
+
+  it.each([[null], ['c-dish']])(
+    'asks before a rename onto a name its own list holds in the same category, %s, and makes one row of the two',
+    async (categoryId) => {
+      const memory = new BasketMemory();
+      const other = memory.holdTyped('list-weekly', 'Soup', categoryId);
+      const soups = memory.holdTyped('list-weekly', 'Soups', categoryId);
+      const target = await targetOf(memory, soups);
+
+      expect(
+        await codeOf(memory.renameRow(BASKET, target, { content: 'Soup' }))
+      ).toBe('line_merge_required');
+      await memory.renameRow(BASKET, target, {
+        content: 'Soup',
+        confirmMerge: true,
+      });
+      expect(await soupsOf(memory)).toEqual([[categoryId, [other, soups]]]);
+    }
+  );
+
+  it('asks nothing for the name on another list, where the two are one row with nothing to merge', async () => {
+    const memory = new BasketMemory();
+    const other = memory.holdTyped('list-groceries', 'Soup', 'c-dish');
+    const soups = memory.holdTyped('list-weekly', 'Soups', 'c-dish');
+
+    await memory.renameRow(BASKET, await targetOf(memory, soups), {
+      content: 'Soup',
+    });
+    expect(await soupsOf(memory)).toEqual([['c-dish', [other, soups]]]);
+  });
+
+  it('asks before a rename onto the name of a line with a product, whatever category it stores', async () => {
+    const memory = new BasketMemory();
+    const milk = rowOf(await rowsOf(memory), 'Milk');
+    memory.categorize(milk.entries[0].lineId, 'c-ingredient');
+    const soups = memory.holdTyped('list-weekly', 'Soups', 'c-dish');
+    const target = await targetOf(memory, soups);
+
+    expect(
+      await codeOf(memory.renameRow(BASKET, target, { content: 'Milk' }))
+    ).toBe('line_merge_required');
+    await memory.renameRow(BASKET, target, {
+      content: 'Milk',
+      confirmMerge: true,
+    });
+    expect(
+      rowOf(await rowsOf(memory), 'Milk').entries.map((entry) => entry.lineId)
+    ).toContain(soups);
+  });
+
+  describeBasketCategories(() => {
+    const memory = new BasketMemory();
+    return { memory, read: () => memory.getBasket() };
   });
 });

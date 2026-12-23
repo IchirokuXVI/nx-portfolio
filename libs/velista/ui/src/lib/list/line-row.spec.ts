@@ -8,6 +8,7 @@ import {
   type LineRowVm,
   type QuantityStep,
 } from '@portfolio/velista/models';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compile } from 'sass';
 import { LineRow } from './line-row';
@@ -52,9 +53,18 @@ function vm(overrides: Partial<LineRowVm> = {}): LineRowVm {
     decidable: false,
     restorable: false,
     editor: null,
+    // A failed write always says something: the retry words unless a spec states them.
+    ...(overrides.write === 'failed' ? { failure: retryLater } : {}),
     ...overrides,
   };
 }
+
+/** The words of a write that can pass later, as the page's state builds them. */
+const retryLater = {
+  key: 'list.line.failed',
+  text: null,
+  kind: 'retry',
+} as const;
 
 const render = renderRow;
 
@@ -1011,6 +1021,51 @@ describe('LineRow', () => {
       expect(retried).toEqual(['ln-1']);
     });
 
+    it('says why a refused write was refused, and never the retry words (plan 0228)', async () => {
+      const notice = (fixture: ComponentFixture<LineRow>) =>
+        (fixture.nativeElement as HTMLElement)
+          .querySelector('.notice.failed')
+          ?.textContent?.trim();
+
+      const named = await render(
+        vm({
+          write: 'failed',
+          failure: { key: 'list.error.readOnly', text: null, kind: 'refused' },
+        })
+      );
+      expect(notice(named)).toBe('list.error.readOnly');
+
+      const said = await render(
+        vm({
+          write: 'failed',
+          failure: {
+            key: null,
+            text: 'Esta línea ya no admite cambios.',
+            kind: 'refused',
+          },
+        })
+      );
+      expect(notice(said)).toBe('Esta línea ya no admite cambios.');
+    });
+
+    it('says "Reintentar" for neither: a tap opens the line, in both languages', () => {
+      for (const [locale, retry] of [
+        ['es', /reintentar|int[ée]ntalo/i],
+        ['en', /try again|retry/i],
+      ] as const) {
+        const copy = JSON.parse(
+          readFileSync(
+            join(__dirname, `../../../assets/i18n/${locale}.json`),
+            'utf8'
+          )
+        ) as {
+          list: { line: Record<string, string>; error: Record<string, string> };
+        };
+        expect(copy.list.line['failed']).not.toMatch(retry);
+        expect(copy.list.error['refused']).not.toMatch(retry);
+      }
+    });
+
     it('names whoever overwrote the row, or says somebody did', async () => {
       const named = await render(
         vm({ write: 'overwritten', overwrittenBy: 'Marc' })
@@ -1900,4 +1955,103 @@ describe('LineRow: the question about the extra already bought (velista 0207)', 
     );
     expect(peaks?.body).toMatch(/opacity:\s*1;/);
   });
+});
+
+describe('LineRow: a line with no price until one is weighed (velista 0227, Row C)', () => {
+  const waiting = (over: Partial<LineRowShownProduct> = {}) =>
+    vm({
+      content: 'Ham',
+      quantity: 3,
+      named: true,
+      product: shown({
+        price: null,
+        question: { unit: 'GRAM', of: 'piece' },
+        ...over,
+      }),
+    });
+
+  it.each(['default', 'compact'] as const)(
+    'says "No price" and asks, in the %s layout, and a press opens nothing else',
+    async (layout) => {
+      const fixture = await render(waiting(), { layout });
+      const asked: string[] = [];
+      const opened = jest.fn();
+      fixture.componentInstance.pieceAsked.subscribe((id) => asked.push(id));
+      fixture.componentInstance.opened.subscribe(opened);
+
+      expect(fixture.nativeElement.textContent).toContain('list.row.noPrice');
+      const button = query(
+        fixture,
+        'lib-piece-question button'
+      ) as HTMLButtonElement;
+      button.click();
+      expect(asked).toEqual(['ln-1']);
+      expect(opened).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['default', 'compact'] as const)(
+    'asks nothing where no weight would help, in the %s layout',
+    async (layout) => {
+      const fixture = await render(waiting({ question: null }), { layout });
+
+      expect(query(fixture, 'lib-piece-question')).toBeNull();
+      expect(fixture.nativeElement.textContent).toContain('list.row.noPrice');
+    }
+  );
+
+  it('draws the compact price of one at the estimate, marked', async () => {
+    const fixture = await render(
+      waiting({
+        question: null,
+        price: { amount: '9,95 €', per: '/ kg' },
+        pieceEstimatePrice: { amount: '1,24 €', per: '/ u' },
+      })
+    );
+
+    expect(text(fixture, '.price').replace(/\s+/g, ' ')).toBe(
+      'line.estimate.about/ u'
+    );
+  });
+});
+
+/** Velista `0230`, target 17: two lines of one name and no product say their category. */
+describe('LineRow: the category of a line with no product', () => {
+  it.each([
+    ['default', true, '.facts.free'],
+    ['default', false, '.facts'],
+    ['compact', true, '.line-2'],
+    ['compact', false, '.line-2'],
+  ] as const)(
+    'draws it in the %s view, may choose %s, and says it after the name',
+    async (layout, canChoose, place) => {
+      const fixture = await render(
+        vm({
+          category: 'Prepared meals',
+          product: { kind: 'none', canChoose },
+        }),
+        { layout }
+      );
+
+      expect(text(fixture, `${place} .category`)).toBe('Prepared meals');
+      expect(fixture.componentInstance.accessibleName()).toMatch(
+        /^Sourdough loaf, Prepared meals/
+      );
+    }
+  );
+
+  it.each(['default', 'compact'] as const)(
+    'draws nothing for a line with no namesake, %s',
+    async (layout) => {
+      const fixture = await render(
+        vm({ category: null, product: { kind: 'none', canChoose: true } }),
+        { layout }
+      );
+
+      expect(query(fixture, '.category')).toBeNull();
+      expect(fixture.componentInstance.accessibleName()).toMatch(
+        /^Sourdough loaf(, (?!null)|$)/
+      );
+    }
+  );
 });

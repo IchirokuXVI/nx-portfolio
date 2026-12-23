@@ -100,9 +100,16 @@ export class BasketLineAddService {
       // What the quantity counts, as the list's own add takes it (plan 0246).
       unit: req.unit,
       itemIds: req.itemIds,
+      // What an add converts with when it meets a line of another unit (plan
+      // 0299 E5), as the gateway read it.
+      sizing: req.sizing,
       // Whether a person typed the name, as it arrived (plan 0207, section
       // 1.3). `LineService.add` keeps the two rules about it.
       named: req.named,
+      // The category of a line this add creates (backend plan 0297). Handed on
+      // as it arrived: beside `newLine`, absent and null are two requests (plan
+      // 0300, rules 6 and 7).
+      categoryId: req.categoryId,
       // The answer to the question a typed name can raise (plan 0228), as it
       // arrived. The rule is the list's own, so the basket asks the same
       // question the list page does and reads the same refusal.
@@ -123,14 +130,15 @@ export class BasketLineAddService {
     // No announcement of its own (plan 0139, section 3). The add went through
     // `LineService.add`, which announces to every basket covering the list, and
     // this basket is one of them: it had to cover the list to add to it. An add
-    // that met a wanted line wrote nothing and announced nothing (plan 0260).
+    // that met a wanted line nobody chose wrote nothing and announced nothing
+    // (plan 0260).
     //
     // The entries name every line the add met when it met wanted ones, so the
     // shopping list can find the rows to mark, and `addOutcome` says which of
-    // the three things happened (plan 0260, section 2). An add that meets two
-    // or more lines asks with `askIfAmbiguous` as the list's add does, and
-    // without it names them all, lines at zero included (the owner,
-    // 2026-11-16); one with no buy that keeps it a row has no entry.
+    // the three things happened (plan 0260, section 2). An add asks with
+    // `askIfAmbiguous` as the list's add does (plan 0300). Without it an add
+    // that wrote nothing names every line it met, lines at zero included (the
+    // owner, 2026-11-16); one with no buy that keeps it a row has no entry.
     const lineIds =
       added.outcome === 'ALREADY_ON_LIST' && added.alreadyOnList.length > 0
         ? added.alreadyOnList.map((line) => line.id)
@@ -196,6 +204,13 @@ export class BasketLineAddService {
               pickedItemId: picked,
               optionCount: picked === null ? 0 : 1,
             },
+            // What each line says one piece weighs or holds, which the price
+            // of one piece is read with (plan 0299, section 4). By line,
+            // because the lines of a row can state different ones (F7).
+            lineEstimates: row.entries.map((entry) => ({
+              lineId: entry.lineId,
+              pieceEstimate: entry.pieceEstimate ?? null,
+            })),
           }),
       // Where the buys a change of product will rewrite were priced (plan
       // 0202, section 3). The gateway reads a price at each of those scopes

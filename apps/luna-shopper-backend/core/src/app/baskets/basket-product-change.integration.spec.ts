@@ -966,6 +966,29 @@ describeIntegration(
     // Plan 0259, section 3.5 and M8: a change of product keeps the grams and
     // what met the ask, takes the new product's price of one and what one is,
     // and is an estimate exactly when the grams are not its whole packs.
+    it('prices the buy of each line by what that line says one piece is (plan 0299 F7)', async () => {
+      const { listId, a } = await world();
+      const onions = await line(listId, a.userId, 'Onions', 1);
+      const garlic = await line(listId, a.userId, 'Garlic', 1);
+      await buy(a, onions, 1, 1, { paid: AT_SHOP });
+      await buy(a, garlic, 1, 1, { paid: AT_SHOP });
+
+      const at = (lineId: string, pricePaidCents: number) => ({
+        lineId,
+        priceScopeId: SCOPE,
+        pricePaidCents,
+        paidFor: 1,
+        pricePaidCurrency: 'EUR',
+        estimated: true,
+      });
+      await change(a, [onions, garlic], OAT_MILK, false, {
+        prices: [at(onions.id, 124), at(garlic.id, 50)],
+      });
+
+      expect((await standingOf(onions.id))[0].pricePaidCents).toBe(124);
+      expect((await standingOf(garlic.id))[0].pricePaidCents).toBe(50);
+    });
+
     describe('a weighed buy of whole packs (plan 0259)', () => {
       async function boughtTwoPacks() {
         const { listId, a } = await world();

@@ -492,7 +492,7 @@ describe('toBasketProductLists', () => {
   };
 
   it('reads a list with its line at zero', () => {
-    expect(toBasketProductLists({ lists: [LIST] })).toEqual([LIST]);
+    expect(toBasketProductLists({ lists: [LIST] })).toEqual({ lists: [LIST] });
   });
 
   it('reads a list with no line as three nulls', () => {
@@ -500,21 +500,46 @@ describe('toBasketProductLists', () => {
       toBasketProductLists({
         lists: [{ ...LIST, lineId: null, lineName: null, quantity: null }],
       })
-    ).toEqual([{ ...LIST, lineId: null, lineName: null, quantity: null }]);
+    ).toEqual({
+      lists: [{ ...LIST, lineId: null, lineName: null, quantity: null }],
+    });
   });
 
   it('drops the line fields together when the line has no id', () => {
     expect(
-      toBasketProductLists({ lists: [{ ...LIST, lineId: null }] })?.[0]
+      toBasketProductLists({ lists: [{ ...LIST, lineId: null }] })?.lists[0]
     ).toMatchObject({ lineId: null, lineName: null, quantity: null });
   });
 
   it('drops a list it cannot name, and refuses a body with no lists', () => {
     expect(
       toBasketProductLists({ lists: [LIST, { ...LIST, listName: null }] })
+        ?.lists
     ).toHaveLength(1);
     expect(toBasketProductLists({})).toBeNull();
     expect(toBasketProductLists(null)).toBeNull();
+  });
+
+  it('reads each empty reason it knows (velista 0210, spec 7)', () => {
+    for (const reason of [
+      'NO_OTHER_LIST',
+      'NO_WRITABLE_LIST',
+      'ON_EVERY_LIST',
+    ] as const) {
+      expect(toBasketProductLists({ lists: [], reason })).toEqual({
+        lists: [],
+        reason,
+      });
+    }
+  });
+
+  it('drops an unknown reason, and one that is not a string (velista 0210, spec 7)', () => {
+    expect(
+      toBasketProductLists({ lists: [], reason: 'NO_SUCH_REASON' })
+    ).toEqual({ lists: [] });
+    expect(toBasketProductLists({ lists: [], reason: 3 })).toEqual({
+      lists: [],
+    });
   });
 });
 

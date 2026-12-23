@@ -105,7 +105,7 @@ describe('ForgotPasswordPage', () => {
     await send(fixture);
 
     expect(fixture.componentInstance.askedFor()).toBeNull();
-    expect(fixture.componentInstance.error()?.wait).toBe('0:47');
+    expect(fixture.componentInstance.error()?.args?.['wait']).toBe('0:47');
     expect(host(fixture).textContent).toContain('auth.resend.refused');
   });
 

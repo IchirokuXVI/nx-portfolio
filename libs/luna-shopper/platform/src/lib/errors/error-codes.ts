@@ -196,14 +196,25 @@ export const ERROR_CODES = {
    */
   LINE_MERGE_TOO_MANY_PRODUCTS: 'line_merge_too_many_products',
   /**
-   * A typed name is the name of two or more lines of the list that hold a
-   * product, and the add said it can ask which one (plan 0228, section 3).
+   * A typed name is already on the list, or an add of a product meets two or
+   * more lines, and the add said it can ask which one (plan 0228, section 3;
+   * plan 0300, rule 2).
    *
    * Its own code rather than a plain {@link CONFLICT}, because the client asks
    * the person and sends the add again with `intoLineId` or with `newLine`.
    * The envelope's `details` list the lines, so the question can draw them.
    */
   LINE_ADD_NEEDS_CHOICE: 'line_add_needs_choice',
+  /**
+   * The person asked for a new line of a name in a category, or in none, and a
+   * line of that name with no product already stores that one (plan 0300, rule
+   * 6).
+   *
+   * Its own code rather than a plain {@link CONFLICT}, because the client can
+   * name the line and offer the other categories. The envelope's `details`
+   * carry the line and the category. Nothing was written.
+   */
+  LINE_CATEGORY_TAKEN: 'line_category_taken',
   /**
    * A delta, a settle or a demand named a unit that is not the line's (plan
    * 0246, section 3.2).
@@ -223,15 +234,6 @@ export const ERROR_CODES = {
    * they count in different units.
    */
   LINE_UNIT_DIFFERS: 'line_unit_differs',
-  /**
-   * The unit named is not one the line's products can serve (plan 0246,
-   * section 4.2 and M3).
-   *
-   * `details.offered` lists the units `lineUnitsOf` answers for the line, so
-   * the client can draw the choice it does allow. A free text line is never
-   * refused: it counts in any of the three units (the owner, 2026-11-17).
-   */
-  LINE_UNIT_NOT_OFFERED: 'line_unit_not_offered',
   /**
    * The brand label has no letters and no digits, so it makes no key (plan
    * 0115, section 5.3).
@@ -797,15 +799,11 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   // it is lines the list already holds, which only the person can choose
   // between (plan 0228).
   [ERROR_CODES.LINE_ADD_NEEDS_CHOICE]: HttpStatus.CONFLICT,
+  [ERROR_CODES.LINE_CATEGORY_TAKEN]: HttpStatus.CONFLICT,
   // 409 for both, as `stale_quantity` is: the request is well formed, and what
   // refuses it is the unit the line already counts in (plan 0246).
   [ERROR_CODES.LINE_UNIT_MISMATCH]: HttpStatus.CONFLICT,
   [ERROR_CODES.LINE_UNIT_DIFFERS]: HttpStatus.CONFLICT,
-  // 422 rather than 409 or 400. The body is valid against every schema, and
-  // no state of the line will ever accept it: the unit is one its products
-  // cannot be counted in, which is a semantic refusal of the value (plan 0246,
-  // section 4.2).
-  [ERROR_CODES.LINE_UNIT_NOT_OFFERED]: HttpStatus.UNPROCESSABLE_ENTITY,
   // 400, because what is wrong is a value in the body: a label of punctuation
   // makes no key, so there is nothing to register (plan 0115, section 5.3).
   [ERROR_CODES.BRAND_LABEL_EMPTY]: HttpStatus.BAD_REQUEST,

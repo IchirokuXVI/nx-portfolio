@@ -42,12 +42,18 @@ export function mergedItemIds(
   return [...new Set([...survivor, ...absorbed])];
 }
 
-/** The two fields of a line that plan 0199 adds, as a merge reads them. */
-type LineChoices = Pick<ListLine, 'favoriteItemId' | 'preferredSupermarketId'>;
+/**
+ * What a person chose about a line, as a merge reads it: the two fields of plan
+ * 0199 and the category of backend plan 0297.
+ */
+type LineChoices = Pick<
+  ListLine,
+  'favoriteItemId' | 'preferredSupermarketId' | 'categoryId'
+>;
 
 /**
- * The favourite product and the chain of a merged line (plan 0199, section 2,
- * rule 6).
+ * The favourite product, the chain and the category of a merged line (plan
+ * 0199, section 2, rule 6; backend plan 0297, target 10).
  *
  * The survivor keeps its own. Where it has none, it takes the field of the line
  * that goes away. Each field is decided by itself, so a survivor with a chain
@@ -71,6 +77,7 @@ export function mergedChoices(
       survivor.preferredSupermarketId ??
       absorbed.preferredSupermarketId ??
       null,
+    categoryId: survivor.categoryId ?? absorbed.categoryId ?? null,
   };
 }
 
@@ -105,22 +112,44 @@ export function assertMergeFits(
 }
 
 /**
- * Whether `a` is the earlier of two lines of one list: by `position`, then by
- * `id` (plan 0112, section 3; plan 0091, section 3.1).
+ * Whether `a` is above `b` on their list, the first of the two a reader draws:
+ * the newer `joinedAt` first, then the greater `id` (backend plan 0296,
+ * target 7). It was `position` then `id` ascending until that plan.
  *
  * The id comparison is a plain string one on purpose. Postgres orders a `uuid`
  * by its bytes, which is the order of the lowercase hex text, and a locale aware
- * comparison would disagree with the `ORDER BY position, id` every other reader
- * of the list uses.
+ * comparison would disagree with the `ORDER BY "joinedAt" DESC, id DESC` every
+ * other reader of the list uses.
  */
-export function isEarlierLine(
-  a: Pick<ListLine, 'position' | 'id'>,
-  b: Pick<ListLine, 'position' | 'id'>
+export function isAboveLine(
+  a: Pick<ListLine, 'joinedAt' | 'id'>,
+  b: Pick<ListLine, 'joinedAt' | 'id'>
 ): boolean {
-  if (a.position !== b.position) {
-    return a.position < b.position;
+  const at = a.joinedAt.getTime();
+  const bt = b.joinedAt.getTime();
+  if (at !== bt) {
+    return at > bt;
   }
-  return a.id < b.id;
+  return a.id > b.id;
+}
+
+/**
+ * The `joinedAt` a merge leaves on its survivor (backend plan 0296, target 5):
+ * the newest among the two lines that were above 0 before the merge, or the
+ * survivor's own when neither was. A merge keeps the place of the line a person
+ * could see, and it is never a join, even onto a survivor at 0.
+ */
+export function mergedJoinedAt(
+  survivor: Pick<ListLine, 'joinedAt' | 'quantity'>,
+  absorbed: Pick<ListLine, 'joinedAt' | 'quantity'>
+): Date {
+  const visible = [survivor, absorbed].filter((line) => line.quantity > 0);
+  if (visible.length === 0) {
+    return survivor.joinedAt;
+  }
+  return visible.reduce((newest, line) =>
+    line.joinedAt.getTime() > newest.joinedAt.getTime() ? line : newest
+  ).joinedAt;
 }
 
 /** What a merge needs in order to record itself (plan 0138, section 4). */
@@ -138,6 +167,13 @@ export interface MergeRecord {
    * Absent for a merge that no edit preceded, where the object is the answer.
    */
   absorbedBefore?: LineSnapshot;
+  /**
+   * The surviving line as it stood before that edit, for the same reason: when
+   * the renamed line is the one that stays, its old name is on no object here.
+   *
+   * Absent when no caller touched the survivor, where the object is the answer.
+   */
+  survivorBefore?: LineSnapshot;
 }
 
 /**
@@ -208,6 +244,9 @@ export class LineMergeService {
       id: absorbed.id,
       ...(record.absorbedBefore ?? snapshotOf(absorbed)),
     };
+    // And what the line that stays was, before anything below changes it: the
+    // basket row it stood in is told from this alone (plan 0297, D9).
+    const stood = record.survivorBefore ?? snapshotOf(survivor);
     const items = manager.getRepository(ListLineItem);
     const order = { position: 'ASC', id: 'ASC' } as const;
     const survivorRows = await items.find({
@@ -262,6 +301,9 @@ export class LineMergeService {
       .getRepository(BasketLineSkip)
       .update({ lineId: absorbed.id }, { lineId: survivor.id });
 
+    // Before the sum, so it reads which line was above 0 (backend plan 0296,
+    // target 5).
+    survivor.joinedAt = mergedJoinedAt(survivor, absorbed);
     survivor.quantity = Math.min(
       survivor.quantity + absorbed.quantity,
       LINE_QUANTITY_MAX
@@ -281,6 +323,7 @@ export class LineMergeService {
       record.list,
       went,
       survivor,
+      stood,
       record.actor
     );
 

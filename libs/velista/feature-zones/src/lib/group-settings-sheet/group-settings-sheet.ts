@@ -11,13 +11,22 @@ import {
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
 import { ZoneStore } from '@portfolio/velista/data-access';
-import { APP_BASE_PATH, ZONE_NAME_MAX_LENGTH } from '@portfolio/velista/models';
+import {
+  APP_BASE_PATH,
+  ZONE_NAME_MAX_LENGTH,
+  type FailureCopy,
+} from '@portfolio/velista/models';
 import {
   appPath,
   SheetNavigation,
   zoneIdOf,
 } from '@portfolio/velista/platform';
-import { ConfirmSheet, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import {
+  ConfirmSheet,
+  FailureMessage,
+  SheetShell,
+  SpinnerIcon,
+} from '@portfolio/velista/ui';
 import { shouldRefetch, zoneErrorKey } from '../zone-error-copy';
 
 /** Which confirm, if any, is covering the settings sheet. */
@@ -47,7 +56,13 @@ type Pending = 'delete' | null;
  */
 @Component({
   selector: 'lib-group-settings-sheet',
-  imports: [RokuTranslatorPipe, ConfirmSheet, SheetShell, SpinnerIcon],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    ConfirmSheet,
+    SheetShell,
+    SpinnerIcon,
+  ],
   templateUrl: './group-settings-sheet.html',
   styleUrl: './group-settings-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -77,7 +92,7 @@ export class GroupSettingsSheet {
 
   readonly pending = signal<Pending>(null);
   readonly busy = signal(false);
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   readonly canSave = computed(() => {
     const next = this.name().trim();
@@ -93,7 +108,7 @@ export class GroupSettingsSheet {
       this._zones.renameZone(this.zoneId(), this.name().trim())
     );
 
-    if (this.errorKey() === null) {
+    if (this.failure() === null) {
       // The store already holds the new name, so the header behind this sheet is
       // correct the instant it closes.
       await this.dismiss();
@@ -104,7 +119,7 @@ export class GroupSettingsSheet {
   async remove(): Promise<void> {
     await this._run(() => this._zones.deleteZone(this.zoneId()));
 
-    if (this.errorKey() === null) {
+    if (this.failure() === null) {
       // A replace and not a push: the group this sheet was opened over is gone, so
       // its URL and this one both have to leave the stack (plan 0031).
       await this._sheet.leaveTo(
@@ -124,7 +139,7 @@ export class GroupSettingsSheet {
   cancelPending(): void {
     if (!this.busy()) {
       this.pending.set(null);
-      this.errorKey.set(null);
+      this.failure.set(null);
     }
   }
 
@@ -137,13 +152,13 @@ export class GroupSettingsSheet {
     send: () => Promise<{ state: 'succeeded' | 'failed'; error?: unknown }>
   ): Promise<void> {
     this.busy.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     const outcome = await send();
     this.busy.set(false);
 
     if (outcome.state === 'failed') {
-      this.errorKey.set(zoneErrorKey(outcome.error, 'zone.governance'));
+      this.failure.set(zoneErrorKey(outcome.error, 'zone.governance'));
 
       if (shouldRefetch(outcome.error, 'zone.governance')) {
         // The caller's role changed underneath the control they pressed, so every

@@ -1,4 +1,5 @@
 import { UrlSegment, type ActivatedRouteSnapshot } from '@angular/router';
+import { GatewayError, NetworkError } from '@portfolio/velista/data-access';
 import {
   unsavedLineId,
   type AddTargetList,
@@ -327,11 +328,21 @@ describe('coveredPageUrl', () => {
 });
 
 describe('addFailedCopy (velista 0185, section 4)', () => {
-  it('says the generic sentence for any failure but a unit refusal', () => {
-    expect(addFailedCopy(null)).toEqual({
-      key: 'catalog.add.failed',
-      args: {},
-    });
+  it('says "try again" only for a failure that can pass later (plan 0228)', () => {
+    expect(
+      addFailedCopy(null, null, new NetworkError('c1', 'lines.write'))
+    ).toEqual({ key: 'catalog.add.failed', text: null, kind: 'retry' });
+    expect(
+      addFailedCopy(
+        null,
+        null,
+        new GatewayError({
+          code: 'forbidden',
+          status: 403,
+          correlationId: 'c1',
+        })
+      )
+    ).toEqual({ key: 'list.error.readOnly', text: null, kind: 'refused' });
   });
 
   it('says why for a product the list counts in another unit', () => {
@@ -340,6 +351,8 @@ describe('addFailedCopy (velista 0185, section 4)', () => {
     ).toEqual({
       key: 'list.error.addUnitDiffers.MILLILITER',
       args: { name: 'Leche entera' },
+      text: null,
+      kind: 'refused',
     });
     expect(addFailedCopy({ lineId: null, name: 'Leche', unit: null }).key).toBe(
       'list.error.addUnitDiffers.unknown'
@@ -352,12 +365,16 @@ describe('addFailedCopy (velista 0185, section 4)', () => {
     ).toEqual({
       key: 'catalog.held.atZero',
       args: { list: 'Weekly shop' },
+      text: null,
+      kind: 'refused',
     });
     expect(
       addFailedCopy(null, { kind: 'onList', list: 'Weekly shop' })
     ).toEqual({
       key: 'catalog.held.alreadyOn',
       args: { list: 'Weekly shop' },
+      text: null,
+      kind: 'refused',
     });
   });
 });

@@ -39,6 +39,7 @@ export type AddBasketLineDto = {
   unit?: 'UNIT' | 'GRAM' | 'MILLILITER';
   itemIds?: string[];
   named?: boolean;
+  categoryId?: string | null;
   askIfAmbiguous?: boolean;
   intoLineId?: string;
   newLine?: boolean;
@@ -98,6 +99,7 @@ export type AddLineDto = {
   unit?: 'UNIT' | 'GRAM' | 'MILLILITER';
   itemIds?: string[];
   named?: boolean;
+  categoryId?: string | null;
   productGroupId?: string;
   askIfAmbiguous?: boolean;
   intoLineId?: string;
@@ -130,6 +132,7 @@ export type AddLinesItemDto = {
   unit?: 'UNIT' | 'GRAM' | 'MILLILITER';
   itemIds?: string[];
   named?: boolean;
+  categoryId?: string | null;
 };
 
 /**
@@ -689,6 +692,13 @@ export type MergeItemDto = {
 };
 
 /**
+ * `MergeLinesDto` in the gateway's OpenAPI document.
+ */
+export type MergeLinesDto = {
+  otherLineId: string;
+};
+
+/**
  * `MintGoogleNonceDto` in the gateway's OpenAPI document.
  */
 export type MintGoogleNonceDto = {
@@ -722,6 +732,14 @@ export type NearbyShopsDto = {
 export type NewChainDto = {
   name: string;
   locale: 'en' | 'es';
+};
+
+/**
+ * `PieceEstimateDto` in the gateway's OpenAPI document.
+ */
+export type PieceEstimateDto = {
+  amount: number;
+  unit: 'GRAM' | 'MILLILITER';
 };
 
 /**
@@ -759,9 +777,9 @@ export type ProblemDetails = {
     | 'line_merge_needs_approval'
     | 'line_merge_too_many_products'
     | 'line_add_needs_choice'
+    | 'line_category_taken'
     | 'line_unit_mismatch'
     | 'line_unit_differs'
-    | 'line_unit_not_offered'
     | 'brand_label_empty'
     | 'brand_key_taken'
     | 'brand_link_to_self'
@@ -1420,13 +1438,16 @@ export type UpdateLineDto = {
   content?: string;
   quantity?: number;
   unit?: 'UNIT' | 'GRAM' | 'MILLILITER';
+  pieceEstimate?: PieceEstimateDto | null;
   from?: number;
   itemIds?: string[];
   adoptItemIds?: string[];
   favoriteItemId?: string | null;
   preferredSupermarketId?: string | null;
+  categoryId?: string | null;
   named?: boolean;
   confirmMerge?: boolean;
+  allowSameName?: boolean;
   reportExtra?: boolean;
 };
 
@@ -1857,6 +1878,14 @@ export type AdminCoreAdminZoneRowView = {
   createdAt: string;
   updatedAt: string;
   ownerName: string | null;
+};
+
+/**
+ * `admin-core.CategoryUsageView` in the gateway's OpenAPI document.
+ */
+export type AdminCoreCategoryUsageView = {
+  categoryId: string;
+  listLineCount: number;
 };
 
 /**
@@ -2339,6 +2368,14 @@ export type BasketSharingShareLinkView = {
 };
 
 /**
+ * `basket.BasketCategoryRef` in the gateway's OpenAPI document.
+ */
+export type BasketBasketCategoryRef = {
+  id: string;
+  name: string;
+};
+
+/**
  * `basket.BasketChangeActorView` in the gateway's OpenAPI document.
  */
 export type BasketBasketChangeActorView =
@@ -2386,6 +2423,8 @@ export type BasketBasketChangeView = {
   quantityAfter: number | null;
   approvalBefore: EnumsLineApprovalStatus | null;
   approvalAfter: EnumsLineApprovalStatus | null;
+  categoryIdBefore: string | null;
+  categoryIdAfter: string | null;
   listId?: string;
   actor: BasketBasketChangeActorView | null;
   origin: BasketBasketChangeOrigin | null;
@@ -2533,6 +2572,7 @@ export type BasketBasketProductListView = {
  */
 export type BasketBasketProductListsView = {
   lists: BasketBasketProductListView[];
+  reason?: EnumsBasketListsEmptyReason;
 };
 
 /**
@@ -2586,6 +2626,7 @@ export type BasketBasketResult = {
   status: EnumsBasketStatus;
   createdAt: string;
   rows: BasketBasketRowView[];
+  categories: BasketBasketCategoryRef[];
   lists: BasketBasketListRef[];
   commentLists: BasketBasketCommentListRef[];
   participants: BasketSharingParticipantView[];
@@ -2618,6 +2659,7 @@ export type BasketBasketRowEntryView = {
   closed: boolean;
   act: BasketBasketEntryAct | null;
   tripItemId: string | null;
+  pieceEstimate: ListPieceEstimate | null;
   listId?: string;
   content: string;
   itemIds: string[];
@@ -2628,6 +2670,7 @@ export type BasketBasketRowEntryView = {
   commentListId?: string;
   preferredSupermarketId: string | null;
   canChooseSupermarket: boolean;
+  categoryId: string | null;
 };
 
 /**
@@ -2658,6 +2701,7 @@ export type BasketBasketRowView = {
   rowKey: string;
   content: string;
   productId: string | null;
+  categoryId: string | null;
   unit: EnumsLineUnit;
   left: number;
   bought: number;
@@ -2737,6 +2781,7 @@ export type BasketBasketView = {
   status: EnumsBasketStatus;
   createdAt: string;
   rows: BasketBasketRowView[];
+  categories: BasketBasketCategoryRef[];
   lists: BasketBasketListRef[];
   commentLists: BasketBasketCommentListRef[];
   participants: BasketSharingParticipantView[];
@@ -4063,6 +4108,14 @@ export type EnumsBasketEntryActOutcome = 'BOUGHT' | 'NOT_AVAILABLE' | 'SKIPPED';
 export type EnumsBasketKind = 'LIVE' | 'GENERATED';
 
 /**
+ * `enums.BasketListsEmptyReason` in the gateway's OpenAPI document.
+ */
+export type EnumsBasketListsEmptyReason =
+  | 'NO_OTHER_LIST'
+  | 'NO_WRITABLE_LIST'
+  | 'ON_EVERY_LIST';
+
+/**
  * `enums.BasketRowMark` in the gateway's OpenAPI document.
  */
 export type EnumsBasketRowMark = 'ADDED' | 'CHANGED' | 'REMOVED';
@@ -4300,7 +4353,8 @@ export type EnumsLineChangeKind =
   | 'DELETED'
   | 'APPROVAL_CHANGED'
   | 'BOUGHT'
-  | 'BUY_REVERTED';
+  | 'BUY_REVERTED'
+  | 'CATEGORY_CHANGED';
 
 /**
  * `enums.LineSuggestionReason` in the gateway's OpenAPI document.
@@ -5689,12 +5743,14 @@ export type ListAddLineQuantityResult = {
   content: string;
   quantity: number;
   unit: EnumsLineUnit;
+  pieceEstimate: ListPieceEstimate | null;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;
   groupItemIds: string[];
   favoriteItemId: string | null;
   preferredSupermarketId: string | null;
+  categoryId: string | null;
   named: boolean;
   position: number;
   approvalStatus: EnumsLineApprovalStatus;
@@ -5706,6 +5762,7 @@ export type ListAddLineQuantityResult = {
   claimed: boolean;
   claimedByUserId: string | null;
   commentCount: number | null;
+  joinedAt: string;
   createdAt: string;
   updatedAt: string;
   extra?: ListAbsorbedExtra;
@@ -5768,12 +5825,14 @@ export type ListCountLineExtraResult = {
   content: string;
   quantity: number;
   unit: EnumsLineUnit;
+  pieceEstimate: ListPieceEstimate | null;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;
   groupItemIds: string[];
   favoriteItemId: string | null;
   preferredSupermarketId: string | null;
+  categoryId: string | null;
   named: boolean;
   position: number;
   approvalStatus: EnumsLineApprovalStatus;
@@ -5785,6 +5844,7 @@ export type ListCountLineExtraResult = {
   claimed: boolean;
   claimedByUserId: string | null;
   commentCount: number | null;
+  joinedAt: string;
   createdAt: string;
   updatedAt: string;
   counted: number;
@@ -5914,12 +5974,14 @@ export type ListLineView = {
   content: string;
   quantity: number;
   unit: EnumsLineUnit;
+  pieceEstimate: ListPieceEstimate | null;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;
   groupItemIds: string[];
   favoriteItemId: string | null;
   preferredSupermarketId: string | null;
+  categoryId: string | null;
   named: boolean;
   position: number;
   approvalStatus: EnumsLineApprovalStatus;
@@ -5931,6 +5993,7 @@ export type ListLineView = {
   claimed: boolean;
   claimedByUserId: string | null;
   commentCount: number | null;
+  joinedAt: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -6010,6 +6073,75 @@ export type ListListWithItemLinesView = {
 };
 
 /**
+ * `list.PieceEstimate` in the gateway's OpenAPI document.
+ */
+export type ListPieceEstimate = {
+  amount: number;
+  unit: 'GRAM' | 'MILLILITER';
+};
+
+/**
+ * `list.TripAskChangeView` in the gateway's OpenAPI document.
+ */
+export type ListTripAskChangeView = {
+  at: string;
+  byUserId: string | null;
+  before: number | null;
+  unitBefore: EnumsLineUnit | null;
+  after: number;
+  unit: EnumsLineUnit;
+  merged: boolean;
+  absorbed: boolean;
+};
+
+/**
+ * `list.TripBuyShopView` in the gateway's OpenAPI document.
+ */
+export type ListTripBuyShopView = {
+  id: string;
+  name: CatalogLocalizedText | null;
+  address: string | null;
+  supermarketName: CatalogLocalizedText | null;
+  supermarketLogoUrl: string | null;
+};
+
+/**
+ * `list.TripBuyView` in the gateway's OpenAPI document.
+ */
+export type ListTripBuyView = {
+  id: string;
+  outcome: EnumsSettlementOutcome;
+  quantity: number;
+  unit: EnumsLineUnit;
+  settledAt: string;
+  buyerUserId: string | null;
+  itemId: string | null;
+  itemSnapshot: CatalogItemSnapshot | null;
+  imageUrl: string | null;
+  pricePaidCents: number | null;
+  paidFor: number;
+  pricePaidCurrency: string | null;
+  priceScopeId: string | null;
+  estimated: boolean;
+  shop: ListTripBuyShopView | null;
+};
+
+/**
+ * `list.TripLineView` in the gateway's OpenAPI document.
+ */
+export type ListTripLineView = {
+  tripId: string;
+  kind: EnumsTripKind;
+  startedAt: string;
+  live: boolean;
+  row: ListTripRowView;
+  unit: EnumsLineUnit;
+  buys: ListTripBuyView[];
+  askChanges: ListTripAskChangeView[];
+  askChangesTruncated: boolean;
+};
+
+/**
  * `list.TripPage` in the gateway's OpenAPI document.
  */
 export type ListTripPage = {
@@ -6063,12 +6195,14 @@ export type ListUpdateLineResult = {
   content: string;
   quantity: number;
   unit: EnumsLineUnit;
+  pieceEstimate: ListPieceEstimate | null;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;
   groupItemIds: string[];
   favoriteItemId: string | null;
   preferredSupermarketId: string | null;
+  categoryId: string | null;
   named: boolean;
   position: number;
   approvalStatus: EnumsLineApprovalStatus;
@@ -6080,6 +6214,7 @@ export type ListUpdateLineResult = {
   claimed: boolean;
   claimedByUserId: string | null;
   commentCount: number | null;
+  joinedAt: string;
   createdAt: string;
   updatedAt: string;
   absorbedLineId?: string;

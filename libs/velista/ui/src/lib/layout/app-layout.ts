@@ -242,6 +242,8 @@ export class AppLayout {
 
   readonly termsState = this._terms.state;
 
+  readonly termsFailure = this._terms.failure;
+
   readonly termsAcceptedBefore = this._terms.acceptedBefore;
 
   readonly termsCanSignOut = this._terms.canSignOut;

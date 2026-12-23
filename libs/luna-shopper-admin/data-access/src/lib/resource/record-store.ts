@@ -15,6 +15,7 @@ import {
   type ResourceDescriptor,
   type ResourceDraft,
   type ResourceGateway,
+  type ResourceInput,
   type ResourceRow,
   type SaveBarState,
 } from '@portfolio/luna-shopper-admin/models';
@@ -363,8 +364,15 @@ export class RecordStore<T extends ResourceRow> {
    * Send it. Answers the saved row, or `null` when nothing was saved.
    *
    * A refused save keeps everything that was typed.
+   *
+   * `mayGo` is asked before a change of an existing row is sent, with the row
+   * and what would be sent. A no sends nothing and leaves the form as it is.
+   * It is asked while the save is already busy, so what it was asked about is
+   * what goes out.
    */
-  async submit(): Promise<T | null> {
+  async submit(
+    mayGo?: (row: T, input: ResourceInput) => Promise<boolean>
+  ): Promise<T | null> {
     const mode = this._mode();
     if (mode === 'read' || this._busy()) {
       return null;
@@ -391,6 +399,15 @@ export class RecordStore<T extends ResourceRow> {
     );
 
     try {
+      const row = this._row();
+      if (
+        mayGo !== undefined &&
+        mode === 'edit' &&
+        row !== null &&
+        !(await mayGo(row, input))
+      ) {
+        return null;
+      }
       const saved =
         this._id === null
           ? await this._gateway.create(input)

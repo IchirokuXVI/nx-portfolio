@@ -6,14 +6,15 @@ import type {
   Line,
   Page,
 } from '@portfolio/velista/models';
+import { inLineOrder } from '@portfolio/velista/models';
 import {
   ConnectionState,
   provideFakeBrowserFacade,
   provideVelistaTesting,
 } from '@portfolio/velista/platform';
 import { TimeoutError } from 'rxjs';
-import { ItemNames } from '../catalog/item-names';
 import { GatewayError, NetworkError } from '../errors';
+import { listErrorKey } from '../lists/list-error-copy';
 import { DroppedWrites, Mutations } from '../mutations';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
@@ -41,7 +42,13 @@ function line(id: string, overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
+    // One minute older per position, so a spec that orders by position reads
+    // the same in the list order (velista `0223`).
+    joinedAt: new Date(
+      Date.UTC(2026, 0, 1) - (overrides.position ?? 1) * 60_000
+    ),
     approvalStatus: 'APPROVED',
     boughtCount: 0,
     lastSettlementOutcome: null,
@@ -113,6 +120,8 @@ function service(seed: readonly Line[]) {
   let extraNext: AbsorbedExtra | null = null;
   /** What the next add answers it took in, on any outcome (velista `0208`). */
   let addExtraNext: AbsorbedExtra | null = null;
+  /** Every merge by id, in order (velista `0221`). */
+  const merges: { lineId: string; otherLineId: string }[] = [];
   /** Every count sent, in order (velista `0208`). */
   const counts: { amount: number; expect: number; unit: string }[] = [];
 
@@ -198,6 +207,8 @@ function service(seed: readonly Line[]) {
             listId,
             content,
             quantity: quantity ?? 1,
+            // A made line joins now, on the server's clock (backend `0296`).
+            joinedAt: new Date(),
             version: 1,
           })
         ),
@@ -214,6 +225,15 @@ function service(seed: readonly Line[]) {
       absorbNext = null;
       return {
         line: await answer(line(lineId, { ...changes, version: 2 })),
+        absorbedLineId,
+      };
+    },
+    mergeLines: async (lineId, otherLineId) => {
+      merges.push({ lineId, otherLineId });
+      const absorbedLineId = absorbNext ?? otherLineId;
+      absorbNext = null;
+      return {
+        line: await answer(line(lineId, { quantity: 2, version: 2 })),
         absorbedLineId,
       };
     },
@@ -330,6 +350,7 @@ function service(seed: readonly Line[]) {
     updates,
     deltas,
     counts,
+    merges,
     /** The rest of a long list stays out until `releaseFollowUps`. */
     holdFollowUps: () => {
       followUps = new Promise<void>((resolve) => {
@@ -853,7 +874,8 @@ describe('LineStore', () => {
 
       const adding = store.addLine(LIST, 'Huevos', undefined, ME, ASKS_FIRST);
 
-      expect(store.linesIn(LIST)[1]).toEqual(
+      // First, where a new line is drawn (velista `0223`).
+      expect(store.linesIn(LIST)[0]).toEqual(
         expect.objectContaining({ quantity: 1, unit: 'UNIT' })
       );
       await adding;
@@ -942,7 +964,7 @@ describe('LineStore', () => {
       expect(store.linesIn(LIST)[1].quantity).toBe(3);
     });
 
-    it('puts a new line at the end when no row was drawn for it', async () => {
+    it('puts a new line at the top when no row was drawn for it (velista 0223)', async () => {
       const { store } = await build([milk(), line('bread', { position: 2 })]);
       await store.load(LIST);
 
@@ -962,9 +984,9 @@ describe('LineStore', () => {
         expect.objectContaining({ state: 'added', merged: false })
       );
       expect(store.linesIn(LIST).map((l) => l.id)).toEqual([
+        'server-id',
         'milk',
         'bread',
-        'server-id',
       ]);
     });
 
@@ -1029,7 +1051,7 @@ describe('LineStore', () => {
 
       const outcome = await store.addQuantity('a', 1);
 
-      expect(outcome).toBe('succeeded');
+      expect(outcome.state).toBe('succeeded');
       expect(store.writeNoteOf('a')).toBeNull();
     });
 
@@ -1039,8 +1061,81 @@ describe('LineStore', () => {
       const { store } = await build([line('a')]);
       await store.load(LIST);
 
-      expect(await store.addQuantity('a', 0)).toBe('failed');
+      expect((await store.addQuantity('a', 0)).state).toBe('failed');
       expect(store.writeNoteOf('a')).toBeNull();
+    });
+
+    /**
+     * Plan 0228: every write hands out what it failed with, and the note holds it, so
+     * the row and the page that waits say why the server refused.
+     */
+    describe('hands out the refusal (plan 0228)', () => {
+      const refused = new GatewayError({
+        code: 'conflict',
+        status: 409,
+        correlationId: 'c-228',
+        serverMessage: 'Esta línea ya no admite cambios.',
+      });
+      const said = {
+        key: null,
+        text: 'Esta línea ya no admite cambios.',
+        kind: 'refused',
+      };
+
+      it.each([
+        ['addQuantity', (store: LineStore) => store.addQuantity('a', 1)],
+        [
+          'raiseReportingExtra',
+          (store: LineStore) => store.raiseReportingExtra('a', 1),
+        ],
+        [
+          'setApproval',
+          (store: LineStore) => store.setApproval('a', 'REJECTED'),
+        ],
+        [
+          'updateLine',
+          (store: LineStore) => store.updateLine('a', { content: 'b' }),
+        ],
+        [
+          'settle',
+          (store: LineStore) => store.settle('a', 'BOUGHT', { quantity: 2 }),
+        ],
+      ] as const)('%s, and its note holds it', async (_name, write) => {
+        const { store, lines } = await build([line('a', { quantity: 4 })]);
+        await store.load(LIST);
+        lines.failNext(refused);
+
+        const result = await write(store);
+
+        expect(result).toMatchObject({ state: 'failed', error: refused });
+        const note = store.writeNoteOf('a');
+        expect(note).toMatchObject({ outcome: 'failed', error: refused });
+        expect(listErrorKey(note?.error, 'lines.write')).toEqual(said);
+      });
+
+      it('says on the note whether the write was a decision', async () => {
+        const { store, lines } = await build([line('a', { quantity: 4 })]);
+        await store.load(LIST);
+
+        lines.failNext(refused);
+        await store.setApproval('a', 'APPROVED');
+        expect(store.writeNoteOf('a')?.operation).toBe('lines.decide');
+
+        lines.failNext(refused);
+        await store.addQuantity('a', 1);
+        expect(store.writeNoteOf('a')?.operation).toBe('lines.write');
+      });
+
+      it('countExtra', async () => {
+        const { store, lines } = await build([line('a', { quantity: 4 })]);
+        await store.load(LIST);
+        lines.failNext(refused);
+
+        expect(await store.countExtra('a', 3, 4)).toEqual({
+          state: 'failed',
+          error: refused,
+        });
+      });
     });
 
     it('snaps the row back and leaves an inline note when it fails', async () => {
@@ -1050,7 +1145,7 @@ describe('LineStore', () => {
 
       const outcome = await store.addQuantity('a', 3);
 
-      expect(outcome).toBe('failed');
+      expect(outcome.state).toBe('failed');
       // Back to what it was **before this adjustment**, and not the negation of the
       // delta: somebody else's may have landed while ours was out.
       expect(store.linesIn(LIST)[0].quantity).toBe(2);
@@ -1069,9 +1164,9 @@ describe('LineStore', () => {
       await store.load(LIST);
       lines.failNext(new NetworkError('c1', 'lines.quantity', true));
 
-      expect(await store.addQuantity('a', 1, { reportDropped: true })).toBe(
-        'failed'
-      );
+      expect(
+        (await store.addQuantity('a', 1, { reportDropped: true })).state
+      ).toBe('failed');
 
       expect(TestBed.inject(DroppedWrites).take(`list:${LIST}`)).toEqual([
         expect.objectContaining({
@@ -1138,6 +1233,7 @@ describe('LineStore', () => {
 
         expect(await store.raiseReportingExtra('a', 1)).toEqual({
           state: 'failed',
+          error: new Error('offline'),
           extra: null,
           quantity: null,
         });
@@ -1185,7 +1281,7 @@ describe('LineStore', () => {
         expect(store.linesIn(LIST)[0].quantity).toBe(1);
         lines.releaseWrites();
 
-        expect(await counted).toBe('counted');
+        expect((await counted).state).toBe('counted');
         expect(lines.counts).toEqual([{ amount: 3, expect: 4, unit: 'UNIT' }]);
         expect(store.linesIn(LIST)[0]).toEqual(
           expect.objectContaining({ quantity: 1, version: 3 })
@@ -1200,7 +1296,7 @@ describe('LineStore', () => {
         lines.setServed([line('a', { quantity: 2, version: 5 })]);
         lines.failNext(refusal('stale_quantity'));
 
-        expect(await store.countExtra('a', 3, 4)).toBe('stale');
+        expect((await store.countExtra('a', 3, 4)).state).toBe('stale');
         expect(store.linesIn(LIST)[0].quantity).toBe(2);
         expect(store.writeNoteOf('a')).toBeNull();
       });
@@ -1213,7 +1309,7 @@ describe('LineStore', () => {
         await store.load(LIST);
         lines.failNext(error());
 
-        expect(await store.countExtra('a', 3, 4)).toBe('failed');
+        expect((await store.countExtra('a', 3, 4)).state).toBe('failed');
         expect(store.linesIn(LIST)[0].quantity).toBe(4);
       });
 
@@ -1225,7 +1321,7 @@ describe('LineStore', () => {
         await store.load(LIST);
         lines.failNext(new NetworkError('c1', 'lines.extra', true));
 
-        expect(await store.countExtra('a', 3, 4)).toBe('failed');
+        expect((await store.countExtra('a', 3, 4)).state).toBe('failed');
         expect(TestBed.inject(DroppedWrites).take(`list:${LIST}`)).toEqual([]);
       });
 
@@ -1247,7 +1343,7 @@ describe('LineStore', () => {
         lines.setServed([line('a', { quantity: 5, version: 2 })]);
         lines.releaseWrites();
 
-        expect(await counted).toBe('stale');
+        expect((await counted).state).toBe('stale');
         expect(store.linesIn(LIST)[0].quantity).toBe(5);
       });
 
@@ -1265,7 +1361,7 @@ describe('LineStore', () => {
         expect(store.linesIn(LIST)[0].quantity).toBe(1);
         lines.releaseWrites();
 
-        expect(await counted).toBe('counted');
+        expect((await counted).state).toBe('counted');
         expect(store.linesIn(LIST)[0]).toEqual(
           expect.objectContaining({ quantity: 1, version: 3 })
         );
@@ -1301,9 +1397,9 @@ describe('LineStore', () => {
         const { store, lines } = await build([line('a', { quantity: 4 })]);
         await store.load(LIST);
 
-        expect(await store.countExtra('a', 0, 4)).toBe('failed');
-        expect(await store.countExtra('a', 5, 4)).toBe('failed');
-        expect(await store.countExtra('gone', 1, 4)).toBe('failed');
+        expect((await store.countExtra('a', 0, 4)).state).toBe('failed');
+        expect((await store.countExtra('a', 5, 4)).state).toBe('failed');
+        expect((await store.countExtra('gone', 1, 4)).state).toBe('failed');
         expect(lines.counts).toEqual([]);
         expect(store.linesIn(LIST)[0].quantity).toBe(4);
       });
@@ -1336,7 +1432,7 @@ describe('LineStore', () => {
       await store.load(LIST);
       lines.failNext(new NetworkError('c1', 'lines.quantity', true));
 
-      expect(await store.addQuantity('a', 1)).toBe('failed');
+      expect((await store.addQuantity('a', 1)).state).toBe('failed');
 
       expect(TestBed.inject(DroppedWrites).take(`list:${LIST}`)).toEqual([]);
     });
@@ -1349,7 +1445,7 @@ describe('LineStore', () => {
 
       const outcome = await store.addQuantity('a', 1);
 
-      expect(outcome).toBe('overwritten');
+      expect(outcome.state).toBe('overwritten');
       expect(store.writeNoteOf('a')?.outcome).toBe('overwritten');
     });
 
@@ -1410,7 +1506,7 @@ describe('LineStore', () => {
 
         const outcome = await store.addQuantity('a', 1);
 
-        expect(outcome).toBe('overwritten');
+        expect(outcome.state).toBe('overwritten');
         expect(store.writeNoteOf('a')).toBeNull();
         expect(store.linesIn(LIST)[0]).toMatchObject({
           quantity: 750,
@@ -1420,201 +1516,201 @@ describe('LineStore', () => {
       });
     });
 
-    /**
-     * The rows backend `0246` M2 left: a one product line for a loose product,
-     * stored in `UNIT`. velista draws it in grams and its first write states the
-     * unit, which corrects the row (section 3.2).
-     */
-    describe('a line the migration left in UNIT (backend 0246 M2)', () => {
-      const LOOSE = { unit: 'KILOGRAM', size: null, approxWeight: null };
-      const PACK = { unit: 'LITER', size: 1, approxWeight: null };
-      const items = (records: Record<string, object>): Provider => ({
-        provide: ItemNames,
-        useValue: { nameOf: (itemId: string) => records[itemId] ?? null },
+    /** The shopper picks the unit, and no code picks it for them (velista `0227`). */
+    describe('a line that counts pieces of a product sold by the kilo', () => {
+      const loose = (quantity: number) =>
+        line('a', { quantity, unit: 'UNIT', itemIds: ['bananas'] });
+
+      it('reads and steps in pieces, from three and from nothing', async () => {
+        for (const quantity of [3, 0]) {
+          const { store, lines } = await build([loose(quantity)]);
+          await store.load(LIST);
+
+          expect(store.linesIn(LIST)[0]).toMatchObject({
+            quantity,
+            unit: 'UNIT',
+          });
+          expect(store.forList(LIST)().lines[0].unit).toBe('UNIT');
+          await store.addQuantity('a', 1);
+
+          expect(lines.updates).toEqual([]);
+          expect(lines.deltas).toEqual([{ delta: 1, unit: 'UNIT' }]);
+        }
       });
 
-      it('reads and steps in grams', async () => {
-        const { store } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        expect(store.linesIn(LIST)[0]).toMatchObject({
-          quantity: 0,
-          unit: 'GRAM',
-        });
-        expect(store.forList(LIST)().lines[0].unit).toBe('GRAM');
-      });
-
-      it('raises from nothing to a kilo with one absolute update that states the unit', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        const writing = store.addQuantity('a', 25);
-
-        expect(store.linesIn(LIST)[0].quantity).toBe(1000);
-        expect(await writing).toBe('succeeded');
-        expect(lines.updates).toEqual([{ quantity: 1000, unit: 'GRAM' }]);
-        expect(lines.deltas).toEqual([]);
-      });
-
-      it('takes the delta path again once the server answers the line in GRAM', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-        await store.addQuantity('a', 25);
-
-        await store.addQuantity('a', 250);
-
-        expect(lines.updates).toHaveLength(1);
-        expect(lines.deltas).toEqual([{ delta: 250, unit: 'GRAM' }]);
-      });
-
-      it('sends a set from the detail sheet in the product’s unit', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        await store.updateLine('a', { quantity: 750 });
-
-        expect(lines.updates).toEqual([{ quantity: 750, unit: 'GRAM' }]);
-      });
-
-      it('leaves a line with several products, and a pack, in their stored unit', async () => {
-        const { store, lines } = await build(
-          [
-            line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas', 'b'] }),
-            line('b', { quantity: 1, unit: 'UNIT', itemIds: ['milk'] }),
-          ],
-          [items({ bananas: LOOSE, b: LOOSE, milk: PACK })]
-        );
-        await store.load(LIST);
-
-        expect(store.linesIn(LIST).map((one) => one.unit)).toEqual([
-          'UNIT',
-          'UNIT',
-        ]);
-        await store.addQuantity('a', 1);
-        await store.addQuantity('b', 1);
-
-        expect(lines.updates).toEqual([]);
-        expect(lines.deltas).toEqual([
-          { delta: 1, unit: 'UNIT' },
-          { delta: 1, unit: 'UNIT' },
-        ]);
-      });
-
-      it('keeps GRAM on a line whose product a curator made a pack, and steps 25 g', async () => {
-        // 750 g read as 750 pieces would turn the next plus into 751 pieces.
-        const { store, lines } = await build(
-          [line('a', { quantity: 750, unit: 'GRAM', itemIds: ['bananas'] })],
-          [
-            items({
-              bananas: { unit: 'KILOGRAM', size: 1, approxWeight: null },
-            }),
-          ]
-        );
-        await store.load(LIST);
-
-        expect(store.linesIn(LIST)[0]).toMatchObject({
-          quantity: 750,
-          unit: 'GRAM',
-        });
-        await store.addQuantity('a', 25);
-
-        expect(lines.updates).toEqual([]);
-        expect(lines.deltas).toEqual([{ delta: 25, unit: 'GRAM' }]);
-      });
-
-      it('draws three pieces as stored, and its first plus asks for a kilo', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 3, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        expect(store.linesIn(LIST)[0]).toMatchObject({
-          quantity: 3,
-          unit: 'UNIT',
-        });
-        await store.addQuantity('a', 1);
-
-        expect(lines.updates).toEqual([{ quantity: 1000, unit: 'GRAM' }]);
-        expect(lines.deltas).toEqual([]);
-      });
-
-      it('asks for a kilo from a turn of several steps, never the summed grams', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        await store.addQuantity('a', 75);
-
-        expect(lines.updates).toEqual([{ quantity: 1000, unit: 'GRAM' }]);
-      });
-
-      it('sends nothing for a minus at nothing', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 0, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
-        await store.load(LIST);
-
-        await store.addQuantity('a', -25);
-
-        expect(lines.updates).toEqual([]);
-        expect(lines.deltas).toEqual([]);
-      });
-
-      it('saves a kilo from the detail sheet above nothing, and zero as zero', async () => {
-        const { store, lines } = await build(
-          [
-            line('a', { quantity: 3, unit: 'UNIT', itemIds: ['bananas'] }),
-            line('b', { quantity: 2, unit: 'UNIT', itemIds: ['pears'] }),
-          ],
-          [items({ bananas: LOOSE, pears: LOOSE })]
-        );
+      it('saves an amount of the detail sheet in pieces', async () => {
+        const { store, lines } = await build([loose(3)]);
         await store.load(LIST);
 
         await store.updateLine('a', { quantity: 5 });
-        await store.updateLine('b', { quantity: 0 });
 
-        expect(lines.updates).toEqual([
-          { quantity: 1000, unit: 'GRAM' },
-          { quantity: 0, unit: 'GRAM' },
-        ]);
+        expect(lines.updates).toEqual([{ quantity: 5, unit: 'UNIT' }]);
       });
 
-      it('holds a second tap until the correction answers', async () => {
-        const { store, lines } = await build(
-          [line('a', { quantity: 3, unit: 'UNIT', itemIds: ['bananas'] })],
-          [items({ bananas: LOOSE })]
-        );
+      it('sends what one piece weighs only when it changes', async () => {
+        const said = { amount: 125, unit: 'GRAM' } as const;
+        const { store, lines } = await build([
+          { ...loose(3), pieceEstimate: said },
+        ]);
         await store.load(LIST);
+
+        const same = await store.updateLine('a', {
+          pieceEstimate: { ...said },
+        });
+        expect(same.state).toBe('succeeded');
+        expect(lines.updates).toEqual([]);
+
+        const writing = store.updateLine('a', { pieceEstimate: null });
+        expect(store.linesIn(LIST)[0].pieceEstimate).toBeNull();
+        await writing;
+        expect(lines.updates).toEqual([{ pieceEstimate: null }]);
+      });
+    });
+
+    describe('what one piece weighs, with writes that overlap (velista 0227)', () => {
+      const grams = (amount: number) => ({ amount, unit: 'GRAM' }) as const;
+      const ham = (amount: number, version = 1) =>
+        line('a', { quantity: 2, pieceEstimate: grams(amount), version });
+
+      /** The store with 125 held, and each write answered by the spec. */
+      const opened = async () => {
+        const built = await build([ham(125)]);
+        const { store, lines } = built;
+        await store.load(LIST);
+        const out: { land: (answer: Line) => void; fail: () => void }[] = [];
+        lines.updateLine = (_lineId, changes) => {
+          lines.updates.push({ ...changes });
+          return new Promise((resolve, reject) =>
+            out.push({
+              land: (answer) => resolve({ line: answer, absorbedLineId: null }),
+              fail: () => reject(new Error('offline')),
+            })
+          );
+        };
+        return {
+          ...built,
+          out,
+          write: (amount: number) =>
+            store.updateLine('a', { pieceEstimate: grams(amount) }),
+          shown: () => store.linesIn(LIST)[0].pieceEstimate,
+        };
+      };
+
+      it('puts the old value back when the write fails', async () => {
+        const { out, write, shown } = await opened();
+        const writing = write(200);
+        expect(shown()).toEqual(grams(200));
+        out[0].fail();
+
+        expect((await writing).state).toBe('failed');
+        expect(shown()).toEqual(grams(125));
+      });
+
+      it('sends a change back while the first write is out', async () => {
+        const { lines, out, write, shown } = await opened();
+        const first = write(200);
+        const back = write(125);
+        expect(lines.updates).toEqual([
+          { pieceEstimate: grams(200) },
+          { pieceEstimate: grams(125) },
+        ]);
+
+        out[0].land(ham(200, 2));
+        await first;
+        // The first answer does not draw over the newer write.
+        expect(shown()).toEqual(grams(125));
+        out[1].land(ham(125, 3));
+        await back;
+        expect(shown()).toEqual(grams(125));
+      });
+
+      it('sends the same value again while the first write can still fail', async () => {
+        const { lines, out, write, shown } = await opened();
+        const first = write(200);
+        const again = write(200);
+        expect(lines.updates).toHaveLength(2);
+
+        out[0].fail();
+        await first;
+        expect(shown()).toEqual(grams(200));
+        out[1].land(ham(200, 2));
+        expect((await again).state).toBe('succeeded');
+        expect(shown()).toEqual(grams(200));
+      });
+
+      it.each([
+        ['in order', [0, 1]],
+        ['the newest first', [1, 0]],
+      ])(
+        'ends on what the server holds when both fail, %s',
+        async (_, order) => {
+          const { lines, out, write, shown } = await opened();
+          const both = [write(200), write(250)];
+          for (const at of order) {
+            out[at].fail();
+            await both[at];
+          }
+          expect(shown()).toEqual(grams(125));
+
+          // And 200 is a change again, so it is sent.
+          const retry = write(200);
+          expect(lines.updates).toHaveLength(3);
+          out[2].land(ham(200, 2));
+          await retry;
+          expect(shown()).toEqual(grams(200));
+        }
+      );
+
+      it('goes back to the first write when only the second fails', async () => {
+        const { out, write, shown } = await opened();
+        const both = [write(200), write(250)];
+        out[0].land(ham(200, 2));
+        await both[0];
+        expect(shown()).toEqual(grams(250));
+        out[1].fail();
+        await both[1];
+        expect(shown()).toEqual(grams(200));
+      });
+
+      it('keeps a pending value over an echo, and goes back to the echo', async () => {
+        const { realtime, out, write, shown } = await opened();
+        const both = [write(200), write(250)];
+        out[0].fail();
+        await both[0];
+        // The first write is over and the second still claims the estimate.
+        realtime.emit('line.updated', ham(140, 2));
+        expect(shown()).toEqual(grams(250));
+        out[1].fail();
+        await both[1];
+        expect(shown()).toEqual(grams(140));
+      });
+
+      it('keeps it over an echo when the write carries another field too', async () => {
+        const { store, realtime, out, shown } = await opened();
+        const writing = store.updateLine('a', {
+          pieceEstimate: grams(200),
+          favoriteItemId: null,
+        });
+        realtime.emit('line.updated', ham(125, 2));
+        expect(shown()).toEqual(grams(200));
+        out[0].land(ham(200, 3));
+        await writing;
+        expect(shown()).toEqual(grams(200));
+      });
+
+      it('is not put back to a guess by another write that fails', async () => {
+        const { store, lines, out, write, shown } = await opened();
+        const estimate = write(200);
         lines.holdWrites();
-
-        const first = store.addQuantity('a', 1);
-        const second = store.addQuantity('a', 250);
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(lines.updates).toEqual([{ quantity: 1000, unit: 'GRAM' }]);
-        expect(lines.deltas).toEqual([]);
-
+        lines.failNext(new Error('offline'));
+        const step = store.addQuantity('a', 1);
+        out[0].fail();
+        await estimate;
         lines.releaseWrites();
-        expect(await first).toBe('succeeded');
-        expect(await second).toBe('succeeded');
-        expect(lines.deltas).toEqual([{ delta: 250, unit: 'GRAM' }]);
+        await step;
+
+        expect(store.linesIn(LIST)[0]).toMatchObject({ quantity: 2 });
+        expect(shown()).toEqual(grams(125));
       });
     });
 
@@ -1775,6 +1871,161 @@ describe('LineStore', () => {
         'Milk',
         'Bread',
       ]);
+    });
+  });
+
+  describe('a merge by id and a taken name (velista 0221, backend 0293)', () => {
+    it('passes allowSameName through with the rename', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Milk' }),
+        line('b', { content: 'Bread', position: 2 }),
+      ]);
+      await store.load(LIST);
+
+      const outcome = await store.updateLine('b', {
+        content: 'Milk',
+        allowSameName: true,
+      });
+
+      expect(outcome.state).toBe('succeeded');
+      expect(lines.updates).toEqual([{ content: 'Milk', allowSameName: true }]);
+      expect(store.linesIn(LIST).map((l) => l.id)).toEqual(['a', 'b']);
+    });
+
+    it('sends both ids, keeps the survivor the answer names and marks the other as mine', async () => {
+      const { store, lines, realtime } = await build([
+        line('a', { content: 'Milk', quantity: 2, position: 1 }),
+        line('b', { content: 'Milk', quantity: 3, position: 2 }),
+      ]);
+      await store.load(LIST);
+      // The line above survives, which is not the line the sheet was about.
+      lines.answerNext(line('a', { content: 'Milk', quantity: 5, version: 2 }));
+      lines.absorbNext('b');
+
+      const outcome = await store.mergeLines('b', 'a');
+
+      expect(lines.merges).toEqual([{ lineId: 'b', otherLineId: 'a' }]);
+      expect(outcome).toEqual(
+        expect.objectContaining({
+          state: 'succeeded',
+          absorbedLineId: 'b',
+          line: expect.objectContaining({ id: 'a', quantity: 5 }),
+        })
+      );
+      expect(store.linesIn(LIST).map((l) => [l.id, l.quantity])).toEqual([
+        ['a', 5],
+      ]);
+      expect(store.deletionOf('b')).toBe('mine');
+      realtime.emit('line.deleted', { id: 'b', listId: LIST });
+      expect(store.deletionOf('b')).toBe('mine');
+    });
+
+    it('changes nothing on a refusal and hands the error out', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Milk' }),
+        line('b', { content: 'Milk', position: 2 }),
+      ]);
+      await store.load(LIST);
+      const refusal = new GatewayError({
+        code: 'line_unit_differs',
+        status: 409,
+        correlationId: 'c',
+      });
+      lines.failNext(refusal);
+
+      const outcome = await store.mergeLines('a', 'b');
+
+      expect(outcome).toEqual({ state: 'failed', error: refusal });
+      expect(store.linesIn(LIST).map((l) => l.id)).toEqual(['a', 'b']);
+      expect(store.writeNoteOf('a')).toBeNull();
+    });
+
+    // The plan's tests 3 and 4 are the sheet's: they need the sheet's queue, and
+    // `line-detail-sheet.writes.spec.ts` runs them over this store.
+  });
+
+  describe('which writes of a line are out (velista 0221)', () => {
+    it('answers at once for a line with no write out', async () => {
+      const { store } = await build([line('a')]);
+      await store.load(LIST);
+
+      expect(store.isWriting('a')).toBe(false);
+      await expect(store.whenWritten('a')).resolves.toBeUndefined();
+    });
+
+    it('waits for every write of the line, whoever made it, and runs after the answer is in', async () => {
+      const { store, lines } = await build([
+        line('a', { quantity: 1, version: 1 }),
+      ]);
+      await store.load(LIST);
+      lines.holdWrites();
+      lines.answerNext(line('a', { quantity: 4, version: 2 }));
+
+      const writing = store.addQuantity('a', 1);
+      expect(store.isWriting('a')).toBe(true);
+      expect(store.isWriting('b')).toBe(false);
+      let seen: number | null = null;
+      const waited = store.whenWritten('a').then(() => {
+        seen = store.linesIn(LIST)[0]?.quantity ?? null;
+      });
+      await Promise.resolve();
+      expect(seen).toBeNull();
+
+      lines.releaseWrites();
+      await writing;
+      await waited;
+
+      // The answer, not the optimistic 2: the waiter reads the line as it was left.
+      expect(seen).toBe(4);
+      expect(store.isWriting('a')).toBe(false);
+    });
+
+    it('lets the waiter go after a write that failed', async () => {
+      const { store, lines } = await build([line('a', { quantity: 1 })]);
+      await store.load(LIST);
+      lines.holdWrites();
+      lines.failNext(new Error('offline'));
+
+      const writing = store.settle('a', 'NOT_AVAILABLE');
+      expect(store.isWriting('a')).toBe(true);
+      lines.releaseWrites();
+      await writing;
+
+      await expect(store.whenWritten('a')).resolves.toBeUndefined();
+      expect(store.isWriting('a')).toBe(false);
+    });
+  });
+
+  describe('the category of a line (velista 0225)', () => {
+    it('shows a category at once, and an echo does not undo it', async () => {
+      const { store, lines, realtime } = await build([line('a')]);
+      await store.load(LIST);
+
+      lines.holdWrites();
+      const writing = store.updateLine('a', { categoryId: 'cat-1' });
+      expect(store.linesIn(LIST)[0].categoryId).toBe('cat-1');
+
+      realtime.emit('line.updated', line('a', { quantity: 9, version: 2 }));
+      expect(store.linesIn(LIST)[0]).toMatchObject({
+        categoryId: 'cat-1',
+        quantity: 9,
+      });
+
+      lines.releaseWrites();
+      await writing;
+    });
+
+    it('puts the old category back when the write fails', async () => {
+      const { store, lines } = await build([
+        line('a', { categoryId: 'cat-old' }),
+      ]);
+      await store.load(LIST);
+
+      lines.failNext(new Error('offline'));
+      const outcome = await store.updateLine('a', { categoryId: 'cat-1' });
+
+      expect(outcome.state).toBe('failed');
+      expect(store.linesIn(LIST)[0].categoryId).toBe('cat-old');
     });
   });
 
@@ -2417,6 +2668,187 @@ describe('LineStore', () => {
       expect(store.stateOf(HELD)).toBe('loaded');
       expect(store.linesIn(HELD)).toHaveLength(1);
       expect(store.stateOf(LOOSE)).toBe('failed');
+    });
+  });
+
+  /**
+   * A line that joins the list is drawn first (velista `0223`, tests 3 to 8). "Drawn"
+   * is the list order the page sorts by, `inLineOrder`; the store also holds a line
+   * it places itself in that order.
+   */
+  describe('a line that joins the list is drawn first (velista 0223)', () => {
+    const drawn = (lines: readonly Line[]) =>
+      inLineOrder(lines).map((held) => held.id);
+    /** A line as an event carries it: the time as an ISO string (`LineView`). */
+    const onWire = (held: Line) => ({
+      ...held,
+      joinedAt: held.joinedAt.toISOString(),
+    });
+
+    it('draws the optimistic row of an add first, and the server row takes its place', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        line('b', { content: 'Huevos', position: 2 }),
+        line('c', { content: 'Leche', position: 3 }),
+      ]);
+      await store.load(LIST);
+      lines.holdWrites();
+
+      const adding = store.addLine(LIST, 'Café', 1, ME, ASKS_FIRST);
+
+      const pending = store.linesIn(LIST)[0];
+      expect(pending.content).toBe('Café');
+      expect(drawn(store.linesIn(LIST))).toEqual([pending.id, 'a', 'b', 'c']);
+
+      lines.releaseWrites();
+      await adding;
+
+      expect(store.linesIn(LIST).map((held) => held.id)).toEqual([
+        'server-id',
+        'a',
+        'b',
+        'c',
+      ]);
+      expect(drawn(store.linesIn(LIST))).toEqual(['server-id', 'a', 'b', 'c']);
+    });
+
+    it('draws an add first when the newest line is a minute ahead of this clock', async () => {
+      const ahead = new Date(Date.now() + 60_000);
+      const { store, lines } = await build([
+        line('a', { content: 'Pan', joinedAt: ahead }),
+        line('b', { content: 'Huevos', position: 2 }),
+      ]);
+      await store.load(LIST);
+      lines.holdWrites();
+
+      const adding = store.addLine(LIST, 'Café', 1, ME, ASKS_FIRST);
+
+      const pending = store.linesIn(LIST)[0];
+      expect(pending.content).toBe('Café');
+      expect(pending.joinedAt.getTime()).toBe(ahead.getTime() + 1);
+      expect(drawn(store.linesIn(LIST))[0]).toBe(pending.id);
+
+      lines.releaseWrites();
+      await adding;
+    });
+
+    it('draws another person’s new line first when its event comes before any answer', async () => {
+      const { store, realtime } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        line('b', { content: 'Huevos', position: 2 }),
+      ]);
+      await store.load(LIST);
+
+      realtime.emit(
+        'line.added',
+        onWire(line('theirs', { content: 'Café', joinedAt: new Date() }))
+      );
+
+      expect(store.linesIn(LIST).map((held) => held.id)).toEqual([
+        'theirs',
+        'a',
+        'b',
+      ]);
+      expect(drawn(store.linesIn(LIST))).toEqual(['theirs', 'a', 'b']);
+    });
+
+    it('patches the join time on a step from 0 to 1, and puts it back when the write fails', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        line('z', { content: 'Sal', quantity: 0, position: 2 }),
+      ]);
+      await store.load(LIST);
+      const before = store.linesIn(LIST)[1].joinedAt;
+      lines.holdWrites();
+      lines.failNext(new Error('offline'));
+
+      const writing = store.addQuantity('z', 1);
+
+      const raised = store.linesIn(LIST).find((held) => held.id === 'z');
+      expect(raised?.quantity).toBe(1);
+      expect(raised?.joinedAt.getTime()).toBeGreaterThan(before.getTime());
+      expect(drawn(store.linesIn(LIST))).toEqual(['z', 'a']);
+
+      lines.releaseWrites();
+      expect((await writing).state).toBe('failed');
+
+      const back = store.linesIn(LIST).find((held) => held.id === 'z');
+      expect(back?.quantity).toBe(0);
+      expect(back?.joinedAt).toEqual(before);
+      expect(drawn(store.linesIn(LIST))).toEqual(['a', 'z']);
+    });
+
+    it('patches the join time on an amount set from 0 too', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        line('z', { content: 'Sal', quantity: 0, position: 2 }),
+      ]);
+      await store.load(LIST);
+      lines.holdWrites();
+
+      const writing = store.updateLine('z', { quantity: 3 });
+
+      expect(drawn(store.linesIn(LIST))).toEqual(['z', 'a']);
+      // The time is the store's own: no request carries it.
+      expect(lines.updates[0]).not.toHaveProperty('joinedAt');
+
+      lines.releaseWrites();
+      await writing;
+    });
+
+    it('patches no join time on a step from 1 to 2', async () => {
+      const { store, lines } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        line('b', { content: 'Huevos', quantity: 1, position: 2 }),
+      ]);
+      await store.load(LIST);
+      const before = store.linesIn(LIST)[1].joinedAt;
+      lines.holdWrites();
+
+      const writing = store.addQuantity('b', 1);
+
+      const stepped = store.linesIn(LIST).find((held) => held.id === 'b');
+      expect(stepped?.quantity).toBe(2);
+      expect(stepped?.joinedAt).toEqual(before);
+      expect(drawn(store.linesIn(LIST))).toEqual(['a', 'b']);
+
+      lines.releaseWrites();
+      await writing;
+    });
+
+    it('patches no join time when the undo of a buy brings a line from 0 to 1', async () => {
+      const bought = line('b', {
+        content: 'Huevos',
+        quantity: 0,
+        boughtCount: 1,
+        lastSettlementOutcome: 'BOUGHT',
+        position: 2,
+      });
+      const { store, realtime } = await build([
+        line('a', { content: 'Pan', position: 1 }),
+        bought,
+      ]);
+      await store.load(LIST);
+
+      // The undo is a basket act; this store hears of it as the line's update, which
+      // carries the time the server left as it was (backend `0296`, target 4).
+      realtime.emit(
+        'line.updated',
+        onWire(
+          line('b', {
+            content: 'Huevos',
+            quantity: 1,
+            boughtCount: 0,
+            position: 2,
+            version: 2,
+          })
+        )
+      );
+
+      const undone = store.linesIn(LIST).find((held) => held.id === 'b');
+      expect(undone?.quantity).toBe(1);
+      expect(undone?.joinedAt).toEqual(bought.joinedAt);
+      expect(drawn(store.linesIn(LIST))).toEqual(['a', 'b']);
     });
   });
 });

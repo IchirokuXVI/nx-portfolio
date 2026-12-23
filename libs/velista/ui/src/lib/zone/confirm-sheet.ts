@@ -7,7 +7,9 @@ import {
   signal,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
+import type { FailureCopy } from '@portfolio/velista/models';
 import { SheetShell } from '../entry/sheet-shell';
+import { FailureMessage } from '../failure/failure-message';
 import { SpinnerIcon } from '../icons/icons';
 
 /**
@@ -37,7 +39,7 @@ import { SpinnerIcon } from '../icons/icons';
  */
 @Component({
   selector: 'lib-confirm-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, SpinnerIcon],
+  imports: [FailureMessage, RokuTranslatorPipe, SheetShell, SpinnerIcon],
   templateUrl: './confirm-sheet.html',
   styleUrl: './confirm-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -62,13 +64,13 @@ export class ConfirmSheet {
   readonly confirmWithLabel = input<string>('');
 
   /**
-   * The **key** of a message under the body when the write failed, or null.
+   * The words under the body when the write failed, or null.
    *
-   * A key rather than a resolved string, so the caller picks the sentence its own
-   * operation deserves (section 5.6) and nothing here ever renders the server's
-   * `message`, which is one line per code and unusable as copy.
+   * The caller's mapper picks them, so each operation gets the sentence it deserves
+   * (section 5.6). The answer above is the way to send it again, so no second control
+   * is drawn (plan 0228).
    */
-  readonly errorKey = input<string | null>(null);
+  readonly failure = input<FailureCopy | null>(null);
 
   readonly busy = input(false);
 

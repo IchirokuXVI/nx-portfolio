@@ -23,8 +23,10 @@
       {{ leaveQuestionKey() | rokuT: { name: basketName() } }}
     </h2>
 
-    @if (leaveError(); as key) {
-      <p class="leave-error" role="alert">{{ key | rokuT }}</p>
+    @if (leaveFailure(); as copy) {
+      <p class="leave-error" role="alert">
+        <lib-failure-message [copy]="copy" />
+      </p>
     }
 
     <button
@@ -117,8 +119,10 @@
         {{ 'basket.people.keep' | rokuT }}
       </button>
 
-      @if (keepError(); as key) {
-        <p class="keep-error" role="alert">{{ key | rokuT }}</p>
+      @if (keepFailure(); as copy) {
+        <p class="keep-error" role="alert">
+          <lib-failure-message [copy]="copy" />
+        </p>
       }
     }
 

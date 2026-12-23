@@ -22,7 +22,9 @@ const preset = nxE2EPreset(__filename, { testDir: './src' });
  *
  * There is no `webServer`. Locally the two come from a dev slot (see the
  * verification section of the plan), in CI from the two compose stacks the
- * `e2e-velista-luna` job stands up. Neither is something this file could start.
+ * gate `k8s/e2e/velista-luna/gate.sh` stands up, which the staging pipeline of
+ * the velista unit runs on a push to `main` (k8s plan 0016). A pull request
+ * never runs it. Neither is something this file could start.
  *
  * **A missing URL is refused in global-setup, not here.** The Nx Playwright
  * plugin loads this file to build the project graph, so a config that threw on
@@ -34,6 +36,25 @@ export const VELISTA_BASE_URL =
   process.env['VELISTA_BASE_URL'] || 'http://velista-base-url.unset.invalid';
 export const GATEWAY_URL =
   process.env['E2E_GATEWAY_URL'] || 'http://e2e-gateway-url.unset.invalid';
+
+/**
+ * How long a visit through a share link lasts on the backend under test, in
+ * seconds, from `E2E_LINK_VISIT_TTL_SECONDS`, or undefined when it is not set
+ * (velista plan 0224, section 5).
+ *
+ * **The backend must run with the same lifetime.** This number does not set
+ * it: core reads `BASKET_LINK_SESSION_TTL` (`20s` for twenty seconds) and
+ * sweeps on `BASKET_ACCESS_SWEEP_INTERVAL`, and the variable here only tells
+ * `expiry.spec.ts` what core was started with. Unset, that spec skips itself,
+ * because against the real twelve hours it would wait twelve hours. Set, every
+ * other spec with a visitor in it breaks, because the visit ends under it, so
+ * the expiry pass is a second start of core with that spec alone.
+ */
+export const LINK_VISIT_TTL_SECONDS: number | undefined = (() => {
+  const raw = process.env['E2E_LINK_VISIT_TTL_SECONDS'];
+  const seconds = raw ? Number(raw) : NaN;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+})();
 
 /**
  * A device that answered "Don't ask again" to the shop question at the first buy
@@ -94,7 +115,9 @@ export default defineConfig({
      * apps/damoclesSword-e2e/playwright.config.ts for the full account. */
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
-    trace: 'on-first-retry',
+    /* A local run has no retry, so 'on-first-retry' would keep no trace of a
+     * failure. CI has one, and keeps the trace of that retry. */
+    trace: process.env['CI'] ? 'on-first-retry' : 'retain-on-failure',
   },
   projects: [
     // Chromium alone, in CI and locally. Each spec here is one long trip through

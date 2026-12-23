@@ -34,6 +34,7 @@ import { LineService } from '../line.service';
 import { ListAccessService } from '../list-access.service';
 import { SettlementService } from '../settlement.service';
 import { LineChangeRecorder } from './line-change.recorder';
+import { ListLineChangeSweepService } from './list-line-change-sweep.service';
 
 /**
  * Plan 0139 gave this service a basket announcer. Every write here is asserted
@@ -59,6 +60,7 @@ describeIntegration('what every write records (real Postgres)', () => {
   let lines: LineService;
   let settlements: SettlementService;
   let recorder: LineChangeRecorder;
+  let listAccess: ListAccessService;
 
   const ids = {
     zone: '',
@@ -77,7 +79,7 @@ describeIntegration('what every write records (real Postgres)', () => {
     await dataSource.initialize();
 
     const memberships = dataSource.getRepository(ZoneMembership);
-    const listAccess = new ListAccessService(
+    listAccess = new ListAccessService(
       dataSource.getRepository(ShoppingList),
       dataSource.getRepository(ListAccess),
       dataSource.getRepository(ListLine),
@@ -160,6 +162,9 @@ describeIntegration('what every write records (real Postgres)', () => {
         content,
         quantity,
         position,
+        // Its place on the list follows `position`, 1 at the top, so the
+        // line first by position is first on the list (backend plan 0296).
+        joinedAt: new Date(Date.UTC(2026, 0, 1) - position * 1000),
         createdByUserId: ids.owner,
         approvalStatus,
       })
@@ -543,6 +548,12 @@ describeIntegration('what every write records (real Postgres)', () => {
         contentAfter: 'Milk',
         quantityBefore: 1,
         quantityAfter: 3,
+        // The survivor as it was, which its `after` values no longer say.
+        survivorContentBefore: 'Milk',
+        survivorQuantityBefore: 2,
+        survivorUnitBefore: 'UNIT',
+        survivorCategoryIdBefore: null,
+        survivorHeldProductBefore: false,
       });
     });
 
@@ -567,6 +578,39 @@ describeIntegration('what every write records (real Postgres)', () => {
         lineId: milk.id,
         mergedIntoLineId: leche.id,
         contentAfter: 'Milk',
+        survivorContentBefore: 'Leche',
+        survivorQuantityBefore: 1,
+        survivorApprovalBefore: leche.approvalStatus,
+      });
+    });
+
+    it('records the old name of a survivor that a basket row rename gave a new one', async () => {
+      const listId = await list('Merges from a basket row');
+      const leche = await line(listId, 'Leche', 1);
+      const milk = await line(listId, 'Milk', 2);
+
+      await dataSource.transaction(async (manager) => {
+        const locked = await lines.lockListsForRename(manager, [listId]);
+        const plan = await lines.planListRename(
+          manager,
+          locked.get(listId) as ShoppingList,
+          [leche.id],
+          'Milk',
+          new Set([ListPermission.MANAGE]),
+          { userId: ids.owner, participantId: null, basketId: null }
+        );
+        await lines.writeListRename(manager, plan);
+      });
+
+      const written = await changesOf(listId);
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatchObject({
+        kind: LineChangeKind.MERGED,
+        lineId: milk.id,
+        mergedIntoLineId: leche.id,
+        contentAfter: 'Milk',
+        survivorContentBefore: 'Leche',
+        survivorQuantityBefore: 1,
       });
     });
 
@@ -609,6 +653,228 @@ describeIntegration('what every write records (real Postgres)', () => {
       // start: acknowledging any one of these acknowledges all three.
       const stamps = new Set(written.map((row) => row.createdAt.getTime()));
       expect(stamps.size).toBe(1);
+    });
+  });
+
+  // --- who asked for an amount is kept (plan 0294, verification 2) ----------
+
+  describe('who asked for an amount, kept past the retention (plan 0294)', () => {
+    /** A second person who may change any amount on the zone's lists. */
+    const admin = randomUUID();
+
+    beforeAll(async () => {
+      const memberships = dataSource.getRepository(ZoneMembership);
+      await memberships.save(
+        memberships.create({
+          zoneId: ids.zone,
+          userId: admin,
+          username: 'Admin',
+          role: ZoneRole.ADMIN,
+          status: MembershipStatus.APPROVED,
+        })
+      );
+    });
+
+    /**
+     * Move every change of a list 31 days back, by the database's clock, and
+     * run the sweep with its default retention until it deletes nothing.
+     */
+    async function ageAndSweep(listId: string): Promise<void> {
+      await dataSource.query(
+        `UPDATE "list_line_changes"
+            SET "createdAt" = "createdAt" - interval '31 days'
+          WHERE "listId" = $1`,
+        [listId]
+      );
+      const sweep = new ListLineChangeSweepService(
+        dataSource.getRepository(ListLineChange),
+        { error: () => undefined, log: () => undefined } as never,
+        {
+          getOrThrow: () => ({
+            listLineChange: {
+              retentionMs: 30 * 24 * 60 * 60 * 1000,
+              sweep: { enabled: false, intervalMs: 3600_000, batchSize: 5000 },
+            },
+          }),
+        } as never
+      );
+      for (let tick = 0; tick < 100; tick++) {
+        if ((await sweep.sweep()) === 0) {
+          return;
+        }
+      }
+      throw new Error('the sweep never ran dry');
+    }
+
+    it('keeps a raise by one person and a lowering by another, each with its person and both amounts', async () => {
+      const listId = await list('Raised and lowered');
+      const milk = await line(listId, 'Milk', 2);
+
+      await lines.update({ userId: ids.owner, lineId: milk.id, quantity: 5 });
+      await lines.addQuantity({
+        userId: admin,
+        lineId: milk.id,
+        delta: -2,
+        unit: 'UNIT',
+      });
+      await ageAndSweep(listId);
+
+      const written = await changesOf(listId);
+      expect(written).toHaveLength(2);
+      expect(written[0]).toMatchObject({
+        kind: LineChangeKind.QUANTITY_CHANGED,
+        lineId: milk.id,
+        quantityBefore: 2,
+        quantityAfter: 5,
+        actorUserId: ids.owner,
+        actorParticipantId: null,
+        basketId: null,
+      });
+      expect(written[1]).toMatchObject({
+        kind: LineChangeKind.QUANTITY_CHANGED,
+        lineId: milk.id,
+        quantityBefore: 5,
+        quantityAfter: 3,
+        actorUserId: admin,
+        actorParticipantId: null,
+        basketId: null,
+      });
+    });
+
+    it('keeps the same through a basket, by a participant with an account and by a guest', async () => {
+      const listId = await list('Raised and lowered in a basket');
+      const milk = await line(listId, 'Milk', 2);
+      const basketId = randomUUID();
+      const member = { participantId: randomUUID(), userId: admin };
+      const guest = { participantId: randomUUID(), userId: null };
+
+      // As the basket's demand write makes it: authorized against the owner,
+      // recorded against the person who moved it (plan 0138, section 4).
+      await lines.addQuantity({
+        userId: ids.owner,
+        lineId: milk.id,
+        delta: 3,
+        unit: 'UNIT',
+        expect: 2,
+        via: { basketId, ...member },
+      });
+      await lines.addQuantity({
+        userId: ids.owner,
+        lineId: milk.id,
+        delta: -2,
+        unit: 'UNIT',
+        expect: 5,
+        via: { basketId, ...guest },
+      });
+      await ageAndSweep(listId);
+
+      const written = await changesOf(listId);
+      expect(written).toHaveLength(2);
+      expect(written[0]).toMatchObject({
+        kind: LineChangeKind.QUANTITY_CHANGED,
+        quantityBefore: 2,
+        quantityAfter: 5,
+        actorUserId: admin,
+        actorParticipantId: member.participantId,
+        basketId,
+      });
+      expect(written[1]).toMatchObject({
+        kind: LineChangeKind.QUANTITY_CHANGED,
+        quantityBefore: 5,
+        quantityAfter: 3,
+        actorUserId: null,
+        actorParticipantId: guest.participantId,
+        basketId,
+      });
+    });
+  });
+
+  // --- plan 0294: a write that does not move the amount never writes one -----
+
+  describe('a write that reads the line early writes no stale amount (plan 0294)', () => {
+    /**
+     * Somebody else's quantity change, committed between the read a write
+     * makes outside its transaction and the write itself. A `save` of the
+     * object read first would put the old amount back, with no change row.
+     */
+    async function raiseInBetween(lineId: string, to: number): Promise<void> {
+      await dataSource.query(
+        `UPDATE "list_lines"
+            SET "quantity" = $2, "version" = "version" + 1
+          WHERE "id" = $1`,
+        [lineId, to]
+      );
+    }
+
+    it('a reorder keeps a quantity changed after it read the lines', async () => {
+      const listId = await list('Reordered while raised');
+      const milk = await line(listId, 'Milk', 2);
+      const bread = await line(listId, 'Bread', 1);
+      const repo = dataSource.getRepository(ListLine);
+      const find = repo.find.bind(repo);
+      const spy = jest
+        .spyOn(repo, 'find')
+        .mockImplementationOnce(async (options) => {
+          const read = await find(options);
+          await raiseInBetween(milk.id, 7);
+          return read;
+        });
+
+      await lines
+        .reorder({
+          userId: ids.owner,
+          listId,
+          orderedLineIds: [bread.id, milk.id],
+        })
+        .finally(() => spy.mockRestore());
+
+      const after = await repo.findOneByOrFail({ id: milk.id });
+      expect(after.quantity).toBe(7);
+      expect(after.position).toBe(2);
+      // Its own bump on top of the raise's, not a version read before it.
+      expect(after.version).toBe(milk.version + 2);
+      const breadAfter = await repo.findOneByOrFail({ id: bread.id });
+      expect(breadAfter.position).toBe(1);
+      expect(breadAfter.version).toBe(bread.version + 1);
+      expect(await changesOf(listId)).toEqual([]);
+    });
+
+    it('an approval change keeps a quantity changed after it read the line', async () => {
+      const listId = await list('Approved while raised');
+      const milk = await line(listId, 'Milk', 2, LineApprovalStatus.PENDING);
+      const getLine = listAccess.getLine.bind(listAccess);
+      const spy = jest
+        .spyOn(listAccess, 'getLine')
+        .mockImplementationOnce(async (lineId) => {
+          const read = await getLine(lineId);
+          await raiseInBetween(milk.id, 7);
+          return read;
+        });
+
+      const view = await lines
+        .setApproval({
+          userId: ids.owner,
+          lineId: milk.id,
+          approvalStatus: LineApprovalStatus.APPROVED,
+        })
+        .finally(() => spy.mockRestore());
+
+      const after = await dataSource
+        .getRepository(ListLine)
+        .findOneByOrFail({ id: milk.id });
+      expect(after.quantity).toBe(7);
+      expect(after.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+      expect(after.version).toBe(milk.version + 2);
+      expect(view).toMatchObject({ quantity: 7, version: after.version });
+      const written = await changesOf(listId);
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatchObject({
+        kind: LineChangeKind.APPROVAL_CHANGED,
+        lineId: milk.id,
+        approvalBefore: LineApprovalStatus.PENDING,
+        approvalAfter: LineApprovalStatus.APPROVED,
+        quantityAfter: null,
+      });
     });
   });
 });

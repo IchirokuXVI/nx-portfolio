@@ -595,11 +595,29 @@ function listSheetRoutes(): Route[] {
         ),
     }),
     sheet({
+      // What a row of a trip opens (velista 0222): what that trip did to the line,
+      // reached at `…/lists/:listId/sheet/trips/:kind/:tripId/lines/:lineId`, with
+      // `kind` as the gateway spells it, `basket` or `session`.
+      path: 'trips/:kind/:tripId/lines/:lineId',
+      loadComponent: () =>
+        import('@portfolio/velista/feature-lists').then((m) => m.TripBuySheet),
+    }),
+    sheet({
       // Approved member, readers included: `comment.add` requires only
       // `requireApproved` on the zone, not write access on the list.
       path: 'lines/:lineId/comments',
       loadComponent: () =>
         import('@portfolio/velista/feature-lists').then((m) => m.CommentsSheet),
+    }),
+    sheet({
+      // Which root category a line with no product is in (velista `0225`), opened by
+      // the detail sheet. No guard, like the others here: the sheet closes by itself
+      // for a line with a product and for a reader who may not write the list.
+      path: 'lines/:lineId/category',
+      loadComponent: () =>
+        import('@portfolio/velista/feature-lists').then(
+          (m) => m.LineCategorySheet
+        ),
     }),
     sheet({
       path: 'lines/:lineId/confirm/delete',
@@ -1037,6 +1055,17 @@ export const AppShellRoutes: Route[] = [
                 loadComponent: () =>
                   import('@portfolio/velista/feature-lists').then(
                     (m) => m.LineSupermarketSheet
+                  ),
+              }),
+              sheet({
+                // Which root category a line with no product is in (velista `0225`).
+                // The sheet the line sheet of the list opens too: the flag tells it
+                // which page it covers. It refuses by itself, so it has no guard.
+                path: 'category',
+                data: { overLinePage: true },
+                loadComponent: () =>
+                  import('@portfolio/velista/feature-lists').then(
+                    (m) => m.LineCategorySheet
                   ),
               }),
               sheet({

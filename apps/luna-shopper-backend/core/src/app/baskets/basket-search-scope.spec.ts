@@ -198,6 +198,26 @@ describe('basket.searchScope (plan 0151)', () => {
     expect(scope.pick).toEqual({ pickedItemId: null, optionCount: 0 });
   });
 
+  // Plan 0299, section 4: the gateway prices a piece with it, per line (F7).
+  it('answers what each named line says one piece is', async () => {
+    const pieceEstimate = { amount: 125, unit: 'GRAM' } as const;
+    const w = build({
+      'l-1': entry('l-1', [MILK], { pieceEstimate }),
+      'l-2': entry('l-2', [MILK], { pieceEstimate: null }),
+    });
+
+    const scope = await w.service.searchScope({
+      basketId: BASKET,
+      participantId: PARTICIPANT,
+      lineIds: ['l-1', 'l-2'],
+    });
+
+    expect(scope.lineEstimates).toEqual([
+      { lineId: 'l-1', pieceEstimate },
+      { lineId: 'l-2', pieceEstimate: null },
+    ]);
+  });
+
   it('refuses a line outside the basket rather than answering for it', async () => {
     const w = build({ 'l-1': entry('l-1', [MILK]) });
 

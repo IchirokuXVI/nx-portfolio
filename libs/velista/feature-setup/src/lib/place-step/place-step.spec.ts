@@ -259,6 +259,18 @@ describe('PlaceStep', () => {
     });
   });
 
+  it('says to try again while the profile is not read, and sends nothing (plan 0228)', async () => {
+    const { fixture, store, flow } = await render();
+    flow.shoppingProfile.set(null);
+
+    await type(fixture, '14001');
+    await press(fixture, '.foot .primary');
+
+    expect(adds(store)).toEqual([]);
+    expect(text(fixture)).toContain('profiles.error.save');
+    expect(text(fixture)).not.toContain('account.error.refused');
+  });
+
   it('counts what the code reaches before it is written', async () => {
     const { fixture, summarize, store } = await render();
 

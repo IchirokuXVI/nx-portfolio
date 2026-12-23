@@ -124,12 +124,6 @@ export const ERROR_CODES = [
    */
   'line_unit_differs',
   /**
-   * The unit named is not one the line's products can serve (backend `0246`,
-   * section 4.2), as a 422. `details.offered` lists the units it allows; velista
-   * `0183` draws the choice.
-   */
-  'line_unit_not_offered',
-  /**
    * A contribution was set below what this basket has already bought against it
    * (backend plan 0057, section 5.2), as a 409.
    *
@@ -156,12 +150,17 @@ export const ERROR_CODES = [
    */
   'line_merge_too_many_products',
   /**
-   * A typed name is the name of two or more lines of the list that hold a product,
-   * and the add said it can ask (backend `0228`, section 3), as a 409. Nothing was
-   * written. `details.lines` names them, and the page asks which one (velista
-   * `0170`).
+   * A typed name is on the list already, and the add said it can ask (backend `0228`,
+   * section 3; backend `0300`, rule 2), as a 409. Nothing was written.
+   * `details.lines` names the lines, and the page asks which one (velista `0230`).
    */
   'line_add_needs_choice',
+  /**
+   * A new line was asked for in a category that a line of its name with no product
+   * already stores (backend `0300`, rule 6), as a 409, with `details.lineId` and
+   * `details.categoryId`. Nothing was written.
+   */
+  'line_category_taken',
   /**
    * The walk moved on since this phone read it (backend `0168`), as a 409, with
    * `details.lastSeq`. Nothing was written. The rewind screen answers it by
