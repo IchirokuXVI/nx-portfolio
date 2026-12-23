@@ -52,14 +52,14 @@ change either one, give either one back to the app, and switch the reminder off.
 - **The client estimates the time by itself.** `estimateFrom`
   (`line-detail-sheet/select-line-detail.ts:317`) repeats the server's median with
   `ESTIMATE_MIN_PURCHASES` and `ESTIMATE_ROUGH_TO` (`models/src/lib/line-detail-view.ts`).
-  The line sheet draws it as a fact (`line-detail-sheet.html:355`, keys `list.detail.rate`,
-  `rateValue`, `rateRough`). The history page draws it too (`line-history-page.html:61`,
+  The line sheet draws it as a fact (`line-detail-sheet.html:417`, keys `list.detail.rate`,
+  `rateValue`, `rateRough`). The history page draws it too (`line-history-page.html:65`,
   `select-line-history.ts:152`).
-- **The line page has rows that open things.** `line-page.html:232` is a `<ul class="rows">`
+- **The line page has rows that open things.** `line-page.html:269` is a `<ul class="rows">`
   with the supermarket, the history (`:259`) and the comments (`:276`), each a
   `button.row` with `row-name`, `row-value` and a chevron.
 - **The line sheet saves by itself** since `0221`, and a stepper writes after
-  `QUANTITY_STEP_QUIET_MS`. `LineStore.updateLine` (`line-store.ts:879`) is the one write of
+  `QUANTITY_STEP_QUIET_MS`. `LineStore.updateLine` (`line-store.ts:901`) is the one write of
   a line.
 - **A switch exists once.** `lib-account-switch` (`ui/src/lib/account/account-switch.ts`)
   uses the `switch` mixin of `ui/src/lib/styles/_choice.scss`.

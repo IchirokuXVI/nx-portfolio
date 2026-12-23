@@ -45,29 +45,29 @@ Answer, for one line, what the app calculated.
 
 ### Context
 
-- The read is `SuggestionsService.list` (`suggestions.service.ts:82`). It runs four
+- The read is `SuggestionsService.list` (`suggestions.service.ts:80`). It runs four
   statements: the candidates (`SUGGESTION_CANDIDATES_SQL`), their purchases, the recent trips
   of the list and what the last basket asked. Nothing is stored.
 - Two pure rules decide. `periodOf` (`suggestion-rules.ts:120`) answers the median gap
   between merged purchases, null below `SUGGESTION_MIN_PURCHASES` (3), and `due` once the
   elapsed days reach the period less `windowOf(period)` (a quarter of it, rounded).
   `isStaple` (`:171`) reads the recent trips. A line is suggested when either says so
-  (`suggestions.service.ts:193`).
+  (`suggestions.service.ts:192`).
 - The staple rule owns `SUGGESTION_RECENT_TRIPS_SQL`, the constants `STAPLE_TRIPS`,
   `STAPLE_MIN_TRIPS` and `STAPLE_SESSION_MIN_LINES`, and the wire fields `tripsWith` and
   `tripsSeen`. Nothing else reads them.
 - The amount of a suggestion is what the newest ended basket asked while that still stands,
-  else the amount of the last merged purchase, at least 1 (`suggestions.service.ts:199`).
+  else the amount of the last merged purchase, at least 1 (`suggestions.service.ts:212`).
 - The order is `bySuggestionOrder` (`:226`): `PERIOD` rows by `overdueDays`, then `STAPLE`
   rows, then `joinedAt`, then the id.
-- `LineSuggestionView` (`list.messages.ts:2161`) carries `reason`, `periodDays`,
+- `LineSuggestionView` (`list.messages.ts:2267`) carries `reason`, `periodDays`,
   `daysSinceBought`, `tripsWith`, `tripsSeen` and `quantity`. The route is
-  `GET /v1/lists/:id/suggestions` (`list.controller.ts:462`). There is no event for it. A
+  `GET /v1/lists/:id/suggestions` (`list.controller.ts:466`). There is no event for it. A
   client reads again on `list.tripsChanged`, `line.settled` and `line.claimChanged`.
 - `list_lines` has no column for any of this. `quantity` is an `int` in the base unit of the
-  line (`list-line.entity.ts:77`). The newest core migration is `1756004800000-LineJoinedAt`
+  line (`list-line.entity.ts:78`). The newest core migration is `1756005200000-LinePieceEstimate`
   in `core/src/app/db/migrations`.
-- Every edit of a line goes through `authorizeEdit` (`line.service.ts:5087`) and
+- Every edit of a line goes through `authorizeEdit` (`line.service.ts:5773`) and
   `reopenAfterEdit`. `authorizeEdit` lists the fields a person with `DECIDE` and no `WRITE`
   may not send on an approved line. `reopenAfterEdit` puts an approved line back to pending
   after an edit by a person who cannot approve, with two exemptions.
