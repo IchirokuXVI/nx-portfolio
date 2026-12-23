@@ -1505,6 +1505,52 @@ describeIntegration(
             unseen: 1,
           });
         });
+
+        it('counts nothing for a merge of two lines at 0, whichever of them stays', async () => {
+          const home = await household();
+          await home.ours('Milk');
+          await home.theirs('Milk', { quantity: 0 });
+          const renamedLine = await home.theirs('Leche', { quantity: 0 });
+          const merged = await home.write(renamedLine, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          // The change then says "Milk" on both sides, and no row moved.
+          expect(merged).toMatchObject({ id: renamedLine.id, quantity: 0 });
+
+          expect(await home.read()).toEqual(NOTHING_TOLD);
+          expect(await home.read(home.guest)).toEqual(NOTHING_TOLD);
+        });
+
+        it('still marks a merge of two lines at 0 whose survivor a buy keeps in the basket', async () => {
+          const home = await household();
+          await home.theirs('Milk', { quantity: 0 });
+          const renamedLine = await home.theirs('Leche');
+          const other = await basket([renamedLine.listId]);
+          await settleService.settle({
+            basketId: other.basket.id,
+            participantId: other.participantId,
+            rowKey: renamedLine.id,
+            lineIds: [renamedLine.id],
+            outcome: SettlementOutcome.BOUGHT,
+            unit: 'UNIT',
+            quantity: 2,
+            from: 2,
+          });
+          await dataSource
+            .getRepository(ListLineChange)
+            .delete({ kind: LineChangeKind.BOUGHT, lineId: renamedLine.id });
+          const merged = await home.write(renamedLine, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          expect(merged).toMatchObject({ id: renamedLine.id, quantity: 0 });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [renamedLine.id]: CHANGED },
+            unseen: 1,
+          });
+        });
       });
     });
 
