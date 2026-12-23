@@ -3804,6 +3804,54 @@ describe('the composer and the list it adds to', () => {
         expect(said()[0]).toContain('basket.category.none');
       });
 
+      it('offers "No category" alone when the tree cannot be read, taken by the line that has none (velista 0230, D7)', async () => {
+        const { fixture, store, categories } = await askedAboutSoups();
+        categories.fail();
+        fixture.detectChanges();
+
+        expect(said()[3]).toContain('list.addChoice.newLine');
+        choiceRows()[3]?.click();
+        fixture.detectChanges();
+
+        const options = document.querySelectorAll<HTMLInputElement>(
+          '.pop [role="radiogroup"] input'
+        );
+        expect(options).toHaveLength(1);
+        expect(options[0].getAttribute('aria-disabled')).toBe('true');
+        expect(
+          document.querySelector('.pop [role="status"]')?.textContent?.trim()
+        ).toBe('list.addChoice.step.noCatalogTaken');
+        options[0].click();
+        await fixture.whenStable();
+        expect(store.addLine).toHaveBeenCalledTimes(1);
+      });
+
+      it('shows a chosen line the add could not raise, and says no error (velista 0230, target 6)', async () => {
+        const { fixture, store } = await askedAboutSoups();
+        expect(choiceRows()[0].getAttribute('aria-label')).toBe(
+          'list.addChoice.rowShown'
+        );
+        store.addLine.mockResolvedValueOnce({
+          entries: [entry(null, 'zl-2', 1, { content: 'Soup' })],
+          skippedCount: 0,
+          addOutcome: 'alreadyOnList',
+        });
+
+        choiceRows()[0]?.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        expect(store.addLine).toHaveBeenLastCalledWith(
+          expect.objectContaining({ intoLineId: 'zl-2' })
+        );
+        expect(document.querySelector('.pop')).toBeNull();
+        // No row of this basket draws the line, so it is said under the field.
+        const under = query(fixture, 'lib-line-composer')?.textContent;
+        expect(under).toContain('basket.add.alreadyOn');
+        expect(under).not.toContain('basket.error');
+        expect(field(fixture).value).toBe('');
+      });
+
       it('sends the chosen line, then closes and clears the field', async () => {
         const { fixture, store } = await asked();
 
@@ -3911,7 +3959,14 @@ describe('the composer and the list it adds to', () => {
 
           await press(1, fixture);
 
-          expect(note()).toBe('list.addChoice.noCatalog');
+          expect(note()).toBe('list.addChoice.step.noCatalog');
+          expect(radios()[0].getAttribute('aria-disabled')).toBeNull();
+          expect(radios()[1].getAttribute('aria-disabled')).toBe('true');
+          await press(0, fixture);
+          expect(store.addLine).toHaveBeenLastCalledWith(
+            expect.objectContaining({ newLine: true, categoryId: null })
+          );
+          expect(document.querySelector('.pop')).toBeNull();
         });
 
         it('stays on the step for any other failure, and says the next one again', async () => {
@@ -3963,7 +4018,7 @@ describe('the composer and the list it adds to', () => {
         });
       });
 
-      it('closes the question and says the refusal of a changed line when a choice is not allowed (velista 0230)', async () => {
+      it('closes the question and says that access changed, when it went while the question was open (velista 0230)', async () => {
         const { fixture, store } = await asked();
         store.addLine.mockImplementationOnce(() => {
           store.error.set(
@@ -3982,7 +4037,7 @@ describe('the composer and the list it adds to', () => {
 
         expect(document.querySelector('.pop')).toBeNull();
         expect(query(fixture, 'lib-line-composer')?.textContent).toContain(
-          'basket.demand.refused'
+          'basket.error.accessChanged'
         );
         expect(query(fixture, '.is-took')).toBeNull();
         expect(field(fixture).value).toBe('Leche entera');

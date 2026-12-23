@@ -271,7 +271,15 @@ describe('toAddChoiceProblem', () => {
     [failed('internal', 500), 'failed'],
     [new Error('offline'), 'failed'],
   ])('reads %s as %s', (error, problem) => {
-    expect(toAddChoiceProblem(error)).toBe(problem);
+    expect(toAddChoiceProblem(error, 'c-1')).toBe(problem);
+  });
+
+  it('never blames the catalog for a refusal of "No category", which does not need it', () => {
+    for (const status of [400, 503]) {
+      expect(
+        toAddChoiceProblem(failed('catalog_unavailable', status), null)
+      ).toBe('failed');
+    }
   });
 });
 

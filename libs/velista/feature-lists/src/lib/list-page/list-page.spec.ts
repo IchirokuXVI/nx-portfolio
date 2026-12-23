@@ -3498,7 +3498,7 @@ describe('ListPage', () => {
       expect(choiceRows()).toHaveLength(0);
     });
 
-    it('shuts the question and says the refusal of a changed line when a choice is not allowed (velista 0230)', async () => {
+    it('shuts the question and says that the list can only be read, when access went while it was open (velista 0230)', async () => {
       const { fixture, lines } = await render({
         lines: MILKS,
         items: [ITEM_A],
@@ -3652,8 +3652,16 @@ describe('ListPage', () => {
 
           await press(fixture, 1);
 
-          expect(note()).toBe('list.addChoice.noCatalog');
-          expect(radios()[1].getAttribute('aria-disabled')).toBeNull();
+          expect(note()).toBe('list.addChoice.step.noCatalog');
+          // Only "No category" still answers, and it does.
+          expect(
+            radios().map((each) => each.getAttribute('aria-disabled'))
+          ).toEqual([null, 'true', 'true']);
+          await press(fixture, 0);
+          expect(lines.calls.at(-1)).toMatchObject({
+            options: { newLine: true, categoryId: null },
+          });
+          expect(document.querySelector('.pop')).toBeNull();
         }
       );
 
@@ -3745,17 +3753,27 @@ describe('ListPage', () => {
         );
       });
 
-      it('offers no new line when the tree cannot be read, and says why (D7)', async () => {
-        const { fixture, categories } = await onStep(fakeCategoryStore());
+      it('offers "No category" alone when the tree cannot be read, and sends it (D7)', async () => {
+        const { fixture, lines, categories } =
+          await onStep(fakeCategoryStore());
         // On its way: the row is there and answers nothing.
         expect(radios()).toHaveLength(0);
         expect(choiceRows()[2].getAttribute('aria-disabled')).toBe('true');
 
         categories.fail();
         fixture.detectChanges();
+        choiceRows()[2]?.click();
+        fixture.detectChanges();
 
-        expect(choiceRows()).toHaveLength(2);
-        expect(note()).toBe('list.addChoice.noCatalog');
+        expect(radios()).toHaveLength(1);
+        expect(note()).toBe('list.addChoice.step.noCatalog');
+        await press(fixture, 0);
+        expect(lines.calls.at(-1)).toEqual({
+          kind: 'add',
+          content: 'Leche entera',
+          options: { newLine: true, categoryId: null },
+        });
+        expect(document.querySelector('.pop')).toBeNull();
       });
     });
 

@@ -61,17 +61,23 @@ export function toAddChoice(error: unknown): AddChoice | null {
  *
  * `noCatalog` is a 503 or a 400: a catalog that fails after the tree was read, or an
  * older gateway that knows no category on an add, during a rollback. `failed` is any
- * other failure, one with no answer included. Asked only about an add that states a
- * category.
+ * other failure, one with no answer included. "No category" needs no catalog, so a
+ * refusal of it is never `noCatalog`. Asked only about an add that states a category or
+ * null.
  */
-export function toAddChoiceProblem(error: unknown): AddChoiceProblem {
+export function toAddChoiceProblem(
+  error: unknown,
+  categoryId: string | null
+): AddChoiceProblem {
   if (!(error instanceof GatewayError)) {
     return 'failed';
   }
   if (error.code === 'line_category_taken') {
     return 'taken';
   }
-  return error.status === 503 || error.status === 400 ? 'noCatalog' : 'failed';
+  return categoryId !== null && (error.status === 503 || error.status === 400)
+    ? 'noCatalog'
+    : 'failed';
 }
 
 /**

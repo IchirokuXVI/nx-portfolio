@@ -65,7 +65,9 @@ import {
   addChoiceRows,
   addChoiceStep,
   type AddChoiceStep,
+  addChoiceStepLeft,
   addChoiceStepRefused,
+  addChoiceStepSent,
   type AddChoiceStepState,
   type AddLineOptions,
   addUnitRefusalKey,
@@ -2635,9 +2637,10 @@ export class ListPage {
         outcome.error instanceof GatewayError &&
         outcome.error.code === 'forbidden'
       ) {
-        // The server would not let this person add onto the line they chose. The
-        // question is shut and the words stay; the sentence of a refused change of a
-        // line is drawn under the field, where a refused add says why.
+        // This person can no longer write on the list. A line whose amount is not
+        // theirs to change answers `alreadyOnList` instead (backend `0300`, the owner
+        // on 2026-12-23). The question is shut and the words stay; the sentence of a
+        // refused write is drawn under the field, where a refused add says why.
         if (listId === this.listId()) {
           this._focusAnchor(entry);
           this._setNotice(
@@ -2959,7 +2962,7 @@ export class ListPage {
     this.addChoice.set({
       ...asked,
       busy: true,
-      step: { ...asked.step, problem: null },
+      step: addChoiceStepSent(asked.step),
     });
     // A new line raises nothing, so it asks for no report.
     void this._send(asked.entry, { newLine: true, categoryId }, asked.listId);
@@ -2968,9 +2971,7 @@ export class ListPage {
   /** Back from the category step to the question: what the step said last is over. */
   leaveChoiceStep(): void {
     this.addChoice.update((asked) =>
-      asked === null
-        ? null
-        : { ...asked, step: { ...asked.step, problem: null } }
+      asked === null ? null : { ...asked, step: addChoiceStepLeft(asked.step) }
     );
   }
 
@@ -2986,7 +2987,7 @@ export class ListPage {
     error: unknown
   ): void {
     const asked = this.addChoice();
-    const problem = toAddChoiceProblem(error);
+    const problem = toAddChoiceProblem(error, categoryId);
     if (asked !== null && asked.entry === entry) {
       this.addChoice.set({
         ...asked,

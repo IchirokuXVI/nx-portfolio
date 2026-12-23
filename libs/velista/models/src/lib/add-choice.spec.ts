@@ -3,6 +3,10 @@ import {
   addChoiceName,
   addChoiceRows,
   addChoiceStep,
+  addChoiceStepLeft,
+  addChoiceStepNoteKey,
+  addChoiceStepRefused,
+  addChoiceStepSent,
   addMayMeetLine,
   addMayMeetProduct,
   type AddChoice,
@@ -127,11 +131,22 @@ describe('addChoiceRows', () => {
     it('offers no category and every root, in the order of the tree, and marks what the name has', () => {
       expect(addChoiceStep(SOUPS, ADD_CHOICE_STEP_FRESH, read)).toEqual({
         state: 'ready',
+        catalogDown: false,
         problem: null,
         categories: [
-          { categoryId: null, name: 'No category', taken: true },
-          { categoryId: 'fruit', name: 'Fruits', taken: false },
-          { categoryId: 'dish', name: 'Prepared meals', taken: true },
+          {
+            categoryId: null,
+            name: 'No category',
+            taken: true,
+            closed: false,
+          },
+          { categoryId: 'fruit', name: 'Fruits', taken: false, closed: false },
+          {
+            categoryId: 'dish',
+            name: 'Prepared meals',
+            taken: true,
+            closed: false,
+          },
         ],
       });
     });
@@ -151,7 +166,7 @@ describe('addChoiceRows', () => {
     it('marks what the server said is taken since', () => {
       const step = addChoiceStep(
         SOUPS,
-        { taken: ['fruit'], problem: 'taken' },
+        { taken: ['fruit'], catalogDown: false, problem: 'taken' },
         read
       );
       expect(step?.categories.every((each) => each.taken)).toBe(true);
@@ -161,12 +176,63 @@ describe('addChoiceRows', () => {
     it.each([
       ['idle', 'waiting'],
       ['loading', 'waiting'],
-      ['failed', 'failed'],
+      ['failed', 'ready'],
       ['loaded', 'ready'],
     ] as const)('says a tree that is %s as %s', (tree, state) => {
       expect(
         addChoiceStep(SOUPS, ADD_CHOICE_STEP_FRESH, { ...read, tree })?.state
       ).toBe(state);
+    });
+
+    /** The same name with no line that has no category, so "No category" is free. */
+    const FILED: AddChoice = {
+      newLineOffered: true,
+      lines: SOUPS.lines.filter((line) => line.categoryId !== null),
+    };
+
+    it.each([
+      ['free', FILED, false, 'list.addChoice.step.noCatalog'],
+      ['taken', SOUPS, true, 'list.addChoice.step.noCatalogTaken'],
+    ] as const)(
+      'offers "No category" alone when the tree cannot be read, %s (D7)',
+      (_, choice, taken, note) => {
+        const step = addChoiceStep(choice, ADD_CHOICE_STEP_FRESH, {
+          ...read,
+          tree: 'failed',
+        });
+        expect(step?.categories).toEqual([
+          { categoryId: null, name: 'No category', taken, closed: false },
+        ]);
+        expect(step && addChoiceStepNoteKey(step)).toBe(note);
+      }
+    );
+
+    it('closes every root once a category could not be checked, until the step is left (target 16)', () => {
+      const down = addChoiceStepRefused(
+        ADD_CHOICE_STEP_FRESH,
+        'noCatalog',
+        'fruit'
+      );
+      const closed = (held: typeof down) =>
+        addChoiceStep(FILED, held, read)?.categories.map((each) => each.closed);
+      const note = (held: typeof down) => {
+        const step = addChoiceStep(FILED, held, read);
+        return step && addChoiceStepNoteKey(step);
+      };
+
+      expect(closed(down)).toEqual([false, true, true]);
+      expect(note(down)).toBe('list.addChoice.step.noCatalog');
+      // A press on "No category" does not open them again, and its own refusal wins.
+      expect(closed(addChoiceStepSent(down))).toEqual([false, true, true]);
+      const failed = addChoiceStepRefused(down, 'failed', null);
+      expect(closed(failed)).toEqual([false, true, true]);
+      expect(note(failed)).toBe('list.addChoice.step.failed');
+      expect(note(addChoiceStepRefused(down, 'taken', null))).toBe(
+        'list.addChoice.step.noCatalogTaken'
+      );
+
+      expect(closed(addChoiceStepLeft(down))).toEqual([false, false, false]);
+      expect(note(addChoiceStepLeft(down))).toBeNull();
     });
 
     it('is null for a question a new line is no answer to', () => {

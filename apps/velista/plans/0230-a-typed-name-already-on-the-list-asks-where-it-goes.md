@@ -91,8 +91,11 @@ The question (boards `One`, `OneCategory`, `Two`):
    clears the field, scrolls to the row, marks it, and says "{{name}}, {{quantity}}" to the live
    region, as a raise does today. The words "Already on the list. Choose it to see it." and
    their two row labels go, for a chosen product's question too.
-6. A row whose line is at the cap shows its amount with no arrow. A press shows the line as
-   today.
+6. A row whose line the add cannot raise shows its amount with no arrow. That is a line at the
+   cap, and a line whose amount this person may not change (the owner changed this on
+   2026-12-23, D9). A press writes nothing and shows the line: the page scrolls to it, marks it
+   and says that it is already on the list. No error is shown. The row's label says what the
+   press does.
 
 The category step (boards `Step`, `StepEnd`):
 
@@ -127,10 +130,14 @@ When the catalog cannot be read:
 
 15. The page calls `CategoryStore.ensure()` when the question opens. While the state is
     `loading`, "A new line" waits with the row drawn and not pressable. When it is `failed`, "A
-    new line" is not offered and the popover says under the rows: "A new line needs the
-    categories, and they could not be loaded." The rows of the lines still work.
+    new line" is offered (the owner changed this on 2026-12-23, D7). Its step has one option, "No
+    category", and says under it: "Categories can't be loaded right now. You can still add the
+    line with no category." A press sends `{ newLine: true, categoryId: null }`. When a line of
+    the name with no category is on the list, the option is shown as taken, and the sentence
+    points to that line. The rows of the lines work, and a line that stores a category names none.
 16. A 503 or a 400 from an add that states a category (a catalog that fails later, or an older
-    gateway during a rollback) leaves the popover on the step with the same sentence.
+    gateway during a rollback) leaves the popover on the step with the same sentence. The roots
+    stay drawn and cannot be pressed until the step is left. "No category" still can.
 
 The list row (the owner's fourth point):
 
@@ -149,7 +156,9 @@ Data access and models:
 20. `AddLineOptions` gets `categoryId?: string | null`, read only beside `newLine`. `LineApi`
     and `BasketApi` send it. `LineStore`, `BasketStore` and the doubles pass it.
 21. The mapper reads the candidates as the server sends them: `RAISED` with
-    `resultingQuantity` for a wanted line. An `ALREADY_ON_LIST` candidate is a line at the cap.
+    `resultingQuantity` for a line the add raises. An `ALREADY_ON_LIST` candidate is a line the
+    add cannot raise: it is at the cap, or its amount is not this person's to change. The answer
+    does not say which.
 22. `LineMemory` and `BasketMemory` follow backend `0300`, rules 1 to 13, with the same
     outcomes, the refusal `line_category_taken` included. A shared spec proves the memory and
     the API classes agree where one exists today.
@@ -158,14 +167,23 @@ Data access and models:
 
 Words, in every locale file the app ships:
 
-| Key                                 | English                                                         | Spanish                                                             |
-| ----------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `list.addChoice.step.title`         | A new {{name}} line in                                          | Una línea nueva de {{name}} en                                      |
-| `list.addChoice.step.back`          | Back to the lines called {{name}}                               | Volver a las líneas llamadas {{name}}                               |
-| `list.addChoice.step.taken`         | On your list                                                    | En tu lista                                                         |
-| `list.addChoice.step.takenLabel`    | {{category}}: {{name}} is already on your list in this category | {{category}}: {{name}} ya está en tu lista en esta categoría        |
-| `list.addChoice.step.categoryTaken` | {{name}} is already on your list in that category.              | {{name}} ya está en tu lista en esa categoría.                      |
-| `list.addChoice.noCatalog`          | A new line needs the categories, and they could not be loaded.  | Una línea nueva necesita las categorías, y no se han podido cargar. |
+| Key                                 | English                                                         | Spanish                                                      |
+| ----------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
+| `list.addChoice.step.title`         | A new {{name}} line in                                          | Una línea nueva de {{name}} en                               |
+| `list.addChoice.step.back`          | Back to the lines called {{name}}                               | Volver a las líneas llamadas {{name}}                        |
+| `list.addChoice.step.taken`         | On your list                                                    | En tu lista                                                  |
+| `list.addChoice.step.takenLabel`    | {{category}}: {{name}} is already on your list in this category | {{category}}: {{name}} ya está en tu lista en esta categoría |
+| `list.addChoice.step.categoryTaken` | {{name}} is already on your list in that category.              | {{name}} ya está en tu lista en esa categoría.               |
+
+Added on 2026-12-23, after the owner's answers of that day. `list.addChoice.noCatalog` ("A new line
+needs the categories, and they could not be loaded.") is removed.
+
+| Key                                  | English                                                                                                                | Spanish                                                                                                            |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `list.addChoice.step.noCatalog`      | Categories can't be loaded right now. You can still add the line with no category.                                     | Ahora no se pueden cargar las categorías. Puedes añadir la línea sin categoría.                                    |
+| `list.addChoice.step.noCatalogTaken` | Categories can't be loaded right now, and {{name}} with no category is already on your list. You can add to that line. | Ahora no se pueden cargar las categorías, y {{name}} sin categoría ya está en tu lista. Puedes añadir a esa línea. |
+| `list.addChoice.rowShown`            | {{name}}, {{product}}: on the list with {{from}}. Choose it to see it on the list                                      | {{name}}, {{product}}: en la lista con {{from}}. Elígela para verla en la lista                                    |
+| `list.addChoice.rowShownNoProduct`   | {{name}}: on the list with {{from}}. Choose it to see it on the list                                                   | {{name}}: en la lista con {{from}}. Elígela para verla en la lista                                                 |
 
 The shopping list uses the same keys unless a sentence names "this list". `list.addChoice.onList`,
 `rowOnList` and `rowOnListNoProduct` are removed.
@@ -229,7 +247,10 @@ The shopping list uses the same keys unless a sentence names "this list". `list.
 7. The option of a category that the name has says "On your list" and takes no press.
 8. The step with more roots than five rows shows the fade and the arrow, and neither at the end.
 9. Escape on the step shows the question again. Escape there closes and focus is on the plus.
-10. The catalog fails: the rows work, "A new line" is not offered, the sentence shows.
+10. The catalog fails: the rows work, and "A new line" opens a step with "No category" alone and
+    the sentence. A press makes the line. With a line of the name that has no category, the
+    option is taken and the sentence points to that line. The catalog fails after the step
+    opened: the sentence shows, the roots take no press, and "No category" makes the line.
 11. A second person makes the same line first: the option turns taken and the sentence shows.
 12. The shopping list: pick a list, the same question, the step, back to the question, back to
     the lists.
@@ -248,18 +269,35 @@ The shopping list uses the same keys unless a sentence names "this list". `list.
   to a screen reader.
 - **D6. A taken option is reachable by keys and not pressable.** The planner's choice, so that
   the reason is heard.
-- **D7. With the catalog down, "A new line" is not offered at all**, also when "No category" is
-  free. The reviewer's brief. The simpler rule was taken over the complete one.
+- **D7. With the catalog down, "A new line" is offered with "No category" alone.** The owner
+  changed this on 2026-12-23. Before that, "A new line" was not offered at all. His words: "No, it
+  should show the popover anyway. The app knows they have a category, but because the catalog is
+  down, it doesn't know which categories. The lines will show up but the user won't be able to
+  tell which category each line has. He is still able to increase the amount of an existing line
+  or create a new one. [...] Add "No category" option to the list of categories, they will always
+  be able to save a line without category. If the catalog is down, show a message in the popover
+  (something a user can understand) and give only the "No category" option".
+  - **When a line of the name with no category is already on the list**, "A new line" is still
+    offered. Its step shows the one option as taken, and the sentence points to the line that
+    exists. This is the planner's choice and not the owner's words. The alternative was not to
+    offer "A new line" there. Backend `0300` refuses a second line of one name with no category,
+    because nobody could tell the two rows apart.
 - **D8. The list row's category is plain text with no mark and no popover.** The owner's fourth
   point names the category only. The basket row's mark answers "where are the others", and on a
   list the others are on the same screen.
+- **D9. A choice obeys the rule of a changed amount.** A member who can write and not approve
+  cannot raise an approved line through the question, because the amount control refuses them
+  too. The row shows the amount with no arrow, and a press only shows the line. The owner,
+  2026-12-23, on this proposal: "Go with the proposal". Backend `0300` decides it.
 
 ## 3. Questions for the owner
 
-1. With the catalog down and no line without a category, should "A new line" make a line with
-   no category at once (D7 says no)?
+Both are answered (the owner, 2026-12-23).
+
+1. With the catalog down, should "A new line" still make a line with no category? Yes. "A new
+   line" opens its step with "No category" alone (D7 has his words).
 2. Should the list row's category also show on a line that holds a product, when a line with no
-   product shares its name? This plan says no: a product row shows its brand and size there.
+   product shares its name? "No". The plan stands: a product row shows its brand and size there.
 
 ## 4. The other branches
 
@@ -285,21 +323,22 @@ Built on 2026-12-23. Each point below is a choice of the build, unless it names 
 - **`ChoiceKeys` moved to `libs/velista/ui` without `_choice-rows.scss`.** A Sass mixin does not
   cross a library boundary here (`_sheet-form.scss` says why), and the boards draw the options of
   the step differently from the rows of the two sheets, so the step could not use it.
-- **The two sentences of targets 12, 15 and 16 stand under the rows**, small, in a live region.
+- **The sentences of targets 12, 15 and 16 stand under the options**, small, in a live region.
   On the step the list of options gives up the height of the sentence, however long the name in
   it is, so the popover does not grow.
 - **"A new line" also waits while the tree was never asked for** (`idle`), as while it loads.
-- **The rows of a line at the cap have no label of their own.** The table gives no words for one, so
-  a screen reader reads the row: the name, the category and the amount.
+- **The row of a line the add cannot raise has a label of its own** since 2026-12-23. One label
+  serves a full line and a line whose amount is not this person's to change, because the answer
+  does not say which it is. It says the amount and what a press does.
 - **The list page keeps the question open only for "A new line".** A press on a line still closes
   it first, as before.
 - **A question waved away while its new line is sent** gets the sentence of a refusal under the
   field. If the line was made, the page does what a new line does.
-- **A chosen line that the server answers with 403** closes the question and marks nothing. The list page
-  says `list.error.readOnly`, which a refused change of an amount says there. The shopping list
-  says `basket.demand.refused`, for the same reason. Whether a member who may write and not
-  decide can add onto an approved line is still open with the owner. The first sentence would be
-  wrong for that member, who can change the list.
+- **A chosen line that the server answers with 403** closes the question and marks nothing. Since
+  D9 this only means that the person lost their access while the question was open. The list page
+  says `list.error.readOnly`, which is true then. The shopping list says
+  `basket.error.accessChanged`, as for every refused add there. It said `basket.demand.refused`
+  before, which speaks of who approves lines and is no longer the reason.
 - **The list row draws the category over "Choose a product" in the default view and before it in
   the compact view.** It gives way with an ellipsis. No row is taller than before. It is part of
   the row's accessible name, right after the name of the line. No board shows this. The four
@@ -333,8 +372,7 @@ Built on 2026-12-23. Each point below is a choice of the build, unless it names 
 - **A chosen line that is gone has its own sentence**, "That line is no longer on the list."
   (`list.addChoice.lineGone`), under the field on both pages.
 - **Focus goes back to the plus** on the list page when a chosen line is refused, but only when
-  nothing else took it. When the category tree cannot be read while "A new line" has the focus, the
-  focus moves to the first row, because "A new line" goes.
+  nothing else took it.
 - **The list page asks for a failed category tree once more on each visit**, not at each event of a
   line.
 - **The popover is placed again when its size changes**, and it is pushed onto the screen when no
@@ -354,6 +392,18 @@ Built on 2026-12-23. Each point below is a choice of the build, unless it names 
 - **Two holes in the hold of the step are known and left.** The hold starts at the next render, so
   an Escape within one frame of the press can get through. A press outside still closes the
   popover, and after that a refusal is said under the field.
+- **The step reads its sentence out when it opens with the catalog down.** A live region says nothing
+  about words that are there from the first moment, so the sentence also describes the group of
+  options.
+- **"No category" is never refused because of the catalog.** A 503 or a 400 for it says "The new Cream
+  line could not be saved."
+- **A refusal that arrives after the popover was closed with a press outside** says the same
+  sentence when the reason was the catalog. No option is on the screen then, so the words about
+  "No category" would point to nothing.
+- **The step stays open while the page reads the tree again.** Another part of the list page can ask
+  for it. The roots appear in the open step when that read succeeds.
+- **The catalog down stays with specs and browser checks, and has no e2e.** The seeded stack cannot
+  be put there from outside.
 - **An observation, not a task.** The row of a line that holds two products shows one name and then
   another when the product lookups answer. Step 7 of `generated.spec.ts` compared that name and now
   compares the numbers.

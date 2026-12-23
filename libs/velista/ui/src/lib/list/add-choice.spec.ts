@@ -49,13 +49,21 @@ const ON_LIST: AddChoiceRow = {
 /** The categories behind "A new line" (velista `0230`), "No category" taken. */
 const STEP: AddChoiceStep = {
   state: 'ready',
+  catalogDown: false,
   problem: null,
   categories: [
-    { categoryId: null, name: 'No category', taken: true },
-    { categoryId: 'fruit', name: 'Fruits', taken: false },
-    { categoryId: 'dish', name: 'Prepared meals', taken: false },
+    { categoryId: null, name: 'No category', taken: true, closed: false },
+    { categoryId: 'fruit', name: 'Fruits', taken: false, closed: false },
+    { categoryId: 'dish', name: 'Prepared meals', taken: false, closed: false },
   ],
 };
+
+/** The same with the categories out of reach: "No category" alone (D7). */
+const DOWN = (taken: boolean): AddChoiceStep => ({
+  ...STEP,
+  catalogDown: true,
+  categories: [{ ...STEP.categories[0], taken }],
+});
 
 async function render(
   inputs: Partial<{
@@ -135,7 +143,7 @@ describe('AddChoice', () => {
     expect(row.getAttribute('aria-label')).toBe('list.addChoice.row');
   });
 
-  it('draws a line that can take no more with its amount, no arrow and no words about it (velista 0230, target 5)', async () => {
+  it('draws a line the add cannot raise with its amount and no arrow, and says what a press does (velista 0230, target 6)', async () => {
     const fixture = await render({ rows: [ON_LIST, ROWS[1]] });
 
     const [onList, raised] = rows(fixture);
@@ -143,12 +151,27 @@ describe('AddChoice', () => {
     expect(onList.querySelector('.count')?.textContent?.trim()).toBe('750 g');
     expect(onList.querySelector('.count')?.textContent).not.toContain('→');
     expect(onList.querySelector('.state')).toBeNull();
-    // Its own words name it: a label would say an add that the choice does not make.
-    expect(onList.getAttribute('aria-label')).toBeNull();
-    expect(
-      onList.querySelector('.count')?.getAttribute('aria-hidden')
-    ).toBeNull();
+    expect(onList.getAttribute('aria-label')).toBe('list.addChoice.rowShown');
+    expect(onList.querySelector('.count')?.getAttribute('aria-hidden')).toBe(
+      'true'
+    );
     expect(raised.querySelector('.count')?.textContent).toMatch(/0\s*→\s*1/);
+  });
+
+  it('answers a press on a line the add cannot raise, which the page then shows', async () => {
+    const fixture = await render({
+      rows: [{ ...ON_LIST, product: null }, ROWS[1]],
+    });
+    const chose: string[] = [];
+    fixture.componentInstance.chose.subscribe((id) => chose.push(id));
+
+    const row = rows(fixture)[0];
+    expect(row.getAttribute('aria-label')).toBe(
+      'list.addChoice.rowShownNoProduct'
+    );
+    row.click();
+
+    expect(chose).toEqual(['line-w']);
   });
 
   it('keeps the line of a category nobody can name yet, and reads no hole', async () => {
@@ -313,17 +336,17 @@ describe('AddChoice', () => {
     });
 
     it.each([
-      ['taken', 'list.addChoice.step.categoryTaken'],
-      ['noCatalog', 'list.addChoice.noCatalog'],
-      ['failed', 'list.addChoice.step.failed'],
+      [{ problem: 'taken' }, 'list.addChoice.step.categoryTaken'],
+      [{ catalogDown: true }, 'list.addChoice.step.noCatalogTaken'],
+      [{ problem: 'failed' }, 'list.addChoice.step.failed'],
     ] as const)(
-      'says %s under the options, in a live region',
-      async (problem, key) => {
+      'says %j under the options, in a live region',
+      async (change, key) => {
         const { fixture } = await opened();
         const note = one(fixture, '[role="status"]');
         expect(note?.textContent?.trim()).toBe('');
 
-        fixture.componentRef.setInput('step', { ...STEP, problem });
+        fixture.componentRef.setInput('step', { ...STEP, ...change });
         await settle(fixture);
 
         expect(one(fixture, '[role="status"]')).toBe(note);
@@ -444,29 +467,6 @@ describe('AddChoice', () => {
       expect(sent()).toEqual([false, false, true]);
     });
 
-    it('moves focus from "A new line" to the first row when the categories cannot be read', async () => {
-      const waiting = { ...STEP, state: 'waiting' as const };
-      const fixture = await render({ step: waiting });
-      rows(fixture)[2].focus();
-
-      fixture.componentRef.setInput('step', { ...STEP, state: 'failed' });
-      await settle(fixture);
-
-      expect(rows(fixture)).toHaveLength(2);
-      expect(document.activeElement).toBe(rows(fixture)[0]);
-    });
-
-    it('leaves focus where it is when it was not on "A new line"', async () => {
-      const waiting = { ...STEP, state: 'waiting' as const };
-      const fixture = await render({ step: waiting });
-      rows(fixture)[1].focus();
-
-      fixture.componentRef.setInput('step', { ...STEP, state: 'failed' });
-      await settle(fixture);
-
-      expect(document.activeElement).toBe(rows(fixture)[1]);
-    });
-
     it('waits for categories that are on their way', async () => {
       const waiting = { ...STEP, state: 'waiting' as const };
       const fixture = await render({ step: waiting });
@@ -477,13 +477,84 @@ describe('AddChoice', () => {
       expect(rows(fixture)).toHaveLength(3);
     });
 
-    it('offers no new line when the categories could not be read, and says why (D7)', async () => {
-      const fixture = await render({ step: { ...STEP, state: 'failed' } });
+    it('offers "No category" alone when the categories cannot be read, and says so (D7)', async () => {
+      const { fixture, answers } = await opened(DOWN(false));
 
-      expect(rows(fixture)).toHaveLength(2);
-      expect(one(fixture, '[role="status"]')?.textContent?.trim()).toBe(
-        'list.addChoice.noCatalog'
+      const [none, ...others] = radios(fixture);
+      expect(others).toHaveLength(0);
+      expect(document.activeElement).toBe(none);
+      const note = one(fixture, '[role="status"]');
+      expect(note?.textContent?.trim()).toBe('list.addChoice.step.noCatalog');
+      // There from the first moment, so it describes the group for whoever arrives.
+      expect(
+        one(fixture, '[role="radiogroup"]')?.getAttribute('aria-describedby')
+      ).toBe(note?.id);
+
+      none.click();
+      expect(answers).toEqual([null]);
+      fixture.componentRef.setInput('busy', true);
+      await settle(fixture);
+      expect(one(fixture, '.option')?.classList.contains('sent')).toBe(true);
+    });
+
+    it('shows "No category" as taken when a line has it, and still leaves (D7)', async () => {
+      const { fixture, answers } = await opened(DOWN(true));
+
+      const [none] = radios(fixture);
+      expect(document.activeElement).toBe(none);
+      expect(none.getAttribute('aria-disabled')).toBe('true');
+      expect(one(fixture, '.mark')?.textContent).toContain(
+        'list.addChoice.step.taken'
       );
+      expect(one(fixture, '[role="status"]')?.textContent?.trim()).toBe(
+        'list.addChoice.step.noCatalogTaken'
+      );
+      none.click();
+      expect(answers).toEqual([]);
+
+      none.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+      await settle(fixture);
+      expect(document.activeElement).toBe(rows(fixture)[2]);
+    });
+
+    it('takes no press on a root that nobody can check now, and keeps the focus (target 16)', async () => {
+      const free = STEP.categories.map((each) => ({ ...each, taken: false }));
+      const { fixture, answers } = await opened({ ...STEP, categories: free });
+      radios(fixture)[1].focus();
+
+      fixture.componentRef.setInput('step', {
+        ...STEP,
+        catalogDown: true,
+        categories: free.map((each) => ({
+          ...each,
+          closed: each.categoryId !== null,
+        })),
+      });
+      await settle(fixture);
+
+      expect(
+        radios(fixture).map((each) => each.getAttribute('aria-disabled'))
+      ).toEqual([null, 'true', 'true']);
+      expect(document.activeElement).toBe(radios(fixture)[1]);
+      expect(one(fixture, '.mark')).toBeNull();
+      radios(fixture)[1].click();
+      radios(fixture)[0].click();
+      expect(answers).toEqual([null]);
+    });
+
+    it('stays open while the categories are asked for again', async () => {
+      const { fixture } = await opened(DOWN(false));
+
+      fixture.componentRef.setInput('step', {
+        ...DOWN(false),
+        state: 'waiting',
+        catalogDown: false,
+      });
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(radios(fixture)[0]);
     });
   });
 

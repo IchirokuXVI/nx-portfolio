@@ -15,7 +15,7 @@ import {
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
 import {
-  addChoiceProblemKey,
+  addChoiceStepNoteKey,
   type AddChoiceCategory,
   type AddChoiceStep as AddChoiceStepVm,
 } from '@portfolio/velista/models';
@@ -36,6 +36,13 @@ let stepCount = 0;
  * It is drawn, says "On your list", and is reachable by the arrow keys so that a
  * screen reader hears why it is no answer. So it is `aria-disabled` and not
  * `disabled`, which would take it out of reach.
+ *
+ * ## The categories cannot be loaded
+ *
+ * "No category" is then the one option, and the sentence under it says why (D7). A
+ * catalog that goes down while the step is open leaves the roots drawn, and only "No
+ * category" can be pressed (target 16). The sentence can be there from the first
+ * moment, when a live region says nothing, so it describes the group too.
  *
  * ## There is more below
  *
@@ -80,6 +87,7 @@ let stepCount = 0;
         <div
           (scroll)="measure()"
           [attr.aria-busy]="busy()"
+          [attr.aria-describedby]="noteKey() === null ? null : noteId"
           [attr.aria-labelledby]="titleId()"
           #options
           class="options"
@@ -89,13 +97,15 @@ let stepCount = 0;
           @for (category of step().categories; track category.categoryId) {
             <label
               [class.is-waiting]="busy()"
+              [class.off]="category.taken || category.closed"
               [class.sent]="busy() && sent() === category.categoryId"
-              [class.taken]="category.taken"
               class="option"
             >
               <input
                 (click)="press($event, category)"
-                [attr.aria-disabled]="category.taken || busy() ? 'true' : null"
+                [attr.aria-disabled]="
+                  category.taken || category.closed || busy() ? 'true' : null
+                "
                 [attr.aria-label]="
                   category.taken
                     ? ('list.addChoice.step.takenLabel'
@@ -123,7 +133,7 @@ let stepCount = 0;
         }
       </div>
       <!-- In the page before it has words, or a screen reader may miss them. -->
-      <p class="note" role="status">
+      <p [id]="noteId" class="note" role="status">
         @if (noteKey(); as key) {
           {{ key | rokuT: { name: name() } }}
         }
@@ -161,10 +171,11 @@ export class AddChoiceStep {
   /** Whether options are hidden under the foot of the list. */
   protected readonly more = signal(false);
 
-  protected readonly noteKey = computed(() => {
-    const { problem } = this.step();
-    return problem === null ? null : addChoiceProblemKey(problem);
-  });
+  protected readonly noteKey = computed(() =>
+    addChoiceStepNoteKey(this.step())
+  );
+
+  protected readonly noteId = `${this.group}-note`;
 
   private readonly _options =
     viewChild.required<ElementRef<HTMLElement>>('options');
@@ -174,7 +185,9 @@ export class AddChoiceStep {
 
   constructor() {
     afterNextRender(() => {
-      const free = this.step().categories.findIndex(({ taken }) => !taken);
+      const free = this.step().categories.findIndex(
+        ({ taken, closed }) => !taken && !closed
+      );
       this._controls()[Math.max(0, free)]?.nativeElement.focus();
     });
     // The options and the sentence under them decide how much of the list is hidden.
@@ -213,7 +226,7 @@ export class AddChoiceStep {
    */
   protected press(event: Event, category: AddChoiceCategory): void {
     event.preventDefault();
-    if (!category.taken && !this.busy()) {
+    if (!category.taken && !category.closed && !this.busy()) {
       this.sent.set(category.categoryId);
       this.chose.emit(category.categoryId);
     }

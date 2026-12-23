@@ -48,7 +48,9 @@ import {
   addChoiceProblemKey,
   addChoiceRows,
   addChoiceStep,
+  addChoiceStepLeft,
   addChoiceStepRefused,
+  addChoiceStepSent,
   type AddChoiceStepState,
   type AddLineOptions,
   addUnitRefusalKey,
@@ -2742,7 +2744,7 @@ export class BasketPage {
     }
     // What the last press said is over, and a second refusal of the same kind is said
     // again.
-    this.leaveChoiceStep();
+    this._choice.set({ ...asked, step: addChoiceStepSent(asked.step) });
     await this._addTo(
       asked.listId,
       asked.entry,
@@ -2754,9 +2756,7 @@ export class BasketPage {
   /** Back from the category step to the question: what the step said last is over. */
   protected leaveChoiceStep(): void {
     this._choice.update((asked) =>
-      asked === null
-        ? null
-        : { ...asked, step: { ...asked.step, problem: null } }
+      asked === null ? null : { ...asked, step: addChoiceStepLeft(asked.step) }
     );
   }
 
@@ -3487,7 +3487,7 @@ export class BasketPage {
         // (velista `0230`, targets 12 and 16), and under the field when the picker
         // was waved away before the answer. A trip that is over takes the field and
         // the picker with it, and is said below.
-        const problem = toAddChoiceProblem(failure);
+        const problem = toAddChoiceProblem(failure, options.categoryId);
         const asked = this._choice();
         if (asking && asked !== null) {
           this._choice.set({
@@ -3532,12 +3532,13 @@ export class BasketPage {
         failure instanceof GatewayError &&
         failure.code === 'forbidden'
       ) {
-        // The server would not let this person add onto the line they chose: the
-        // sentence of a refused change of what a list asks for, under the field.
+        // This person can no longer write on that list: the sentence every refused add
+        // gets, under the field. A line whose amount is not theirs to change answers
+        // `alreadyOnList` instead (backend `0300`, the owner on 2026-12-23).
         if (stillHere()) {
           this.composerNotice.set(
             this._translator.t(
-              basketErrorKey(failure, 'basket.demand'),
+              basketErrorKey(failure, 'basket.addLine'),
               undefined,
               this._locale()
             )

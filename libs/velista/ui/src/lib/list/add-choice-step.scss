@@ -54,7 +54,7 @@
   color: var(--app-text-primary);
   cursor: pointer;
 
-  &:active:not(.taken, .is-waiting) {
+  &:active:not(.off, .is-waiting) {
     background: var(--app-surface-sunken);
   }
 
@@ -75,7 +75,8 @@
     cursor: progress;
   }
 
-  &.taken {
+  // Taken, or a root that nobody can check now.
+  &.off {
     color: var(--app-text-muted);
     cursor: default;
   }
@@ -123,4 +124,18 @@
   color: var(--app-text-secondary);
   font-size: var(--app-icon-sm);
   pointer-events: none;
+}
+
+// What the step could not do, under the options.
+.note {
+  flex: none;
+  margin: 0;
+  color: var(--app-text-secondary);
+  font-size: var(--app-text-xs);
+  line-height: 1.35;
+
+  &:not(:empty) {
+    padding: var(--app-space-3) var(--app-space-4) var(--app-space-2);
+    border-block-start: 1px solid var(--app-border-subtle);
+  }
 }

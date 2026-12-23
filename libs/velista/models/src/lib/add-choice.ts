@@ -222,6 +222,11 @@ export interface AddChoiceCategory {
    * be the same thing twice. Drawn and reachable, and not an answer (D6).
    */
   readonly taken: boolean;
+  /**
+   * The server cannot check a category now, so this root is drawn and is not an answer
+   * (velista `0230`, target 16). Never true of "No category", which needs no check.
+   */
+  readonly closed: boolean;
 }
 
 /**
@@ -237,26 +242,50 @@ export type AddChoiceProblem = 'taken' | 'noCatalog' | 'failed';
  */
 export interface AddChoiceStep {
   /**
-   * `ready` offers a new line. `waiting` draws the row and takes no press, while the
-   * tree is read. `failed` offers none and says why.
+   * `ready` offers a new line, also when the tree could not be read. `waiting` draws
+   * the row and takes no press, while the tree is read.
    */
-  readonly state: 'ready' | 'waiting' | 'failed';
+  readonly state: 'ready' | 'waiting';
+  /** "No category" alone while the tree is not read (D7). */
   readonly categories: readonly AddChoiceCategory[];
-  readonly problem: AddChoiceProblem | null;
+  /** The categories cannot be loaded, so only "No category" can be the answer. */
+  readonly catalogDown: boolean;
+  /** Never `noCatalog`, which {@link catalogDown} says. */
+  readonly problem: Exclude<AddChoiceProblem, 'noCatalog'> | null;
 }
 
 /** What a page holds of an open category step, beside the question itself. */
 export interface AddChoiceStepState {
   /** The categories the server said are taken since the question was asked. */
   readonly taken: readonly (string | null)[];
-  readonly problem: AddChoiceProblem | null;
+  /** The server could not check a category since the step was opened (target 16). */
+  readonly catalogDown: boolean;
+  readonly problem: AddChoiceStep['problem'];
 }
 
 /** The step of a question nobody has pressed "A new line" in yet. */
 export const ADD_CHOICE_STEP_FRESH: AddChoiceStepState = {
   taken: [],
+  catalogDown: false,
   problem: null,
 };
+
+/** The step as a press on it is sent: what the last answer said is over. */
+export function addChoiceStepSent(
+  held: AddChoiceStepState
+): AddChoiceStepState {
+  return { ...held, problem: null };
+}
+
+/**
+ * The step once it is left for the question. Which categories are taken stays known.
+ * The roots can be pressed again, because the catalog may answer by the next visit.
+ */
+export function addChoiceStepLeft(
+  held: AddChoiceStepState
+): AddChoiceStepState {
+  return { ...held, catalogDown: false, problem: null };
+}
 
 /** The step after a new line in `categoryId` was refused (velista `0230`). */
 export function addChoiceStepRefused(
@@ -265,21 +294,40 @@ export function addChoiceStepRefused(
   categoryId: string | null
 ): AddChoiceStepState {
   return {
-    problem,
+    catalogDown: held.catalogDown || problem === 'noCatalog',
+    problem: problem === 'noCatalog' ? null : problem,
     taken: problem === 'taken' ? [...held.taken, categoryId] : held.taken,
   };
 }
 
-/** The sentence of a problem, which takes `{{name}}`. */
+/**
+ * The sentence for a refusal that arrives after the step was waved away, which takes
+ * `{{name}}`. No option is on the screen, so a category that could not be checked is
+ * said as a line that was not saved.
+ */
 export function addChoiceProblemKey(problem: AddChoiceProblem): string {
-  switch (problem) {
-    case 'taken':
-      return 'list.addChoice.step.categoryTaken';
-    case 'noCatalog':
-      return 'list.addChoice.noCatalog';
-    case 'failed':
-      return 'list.addChoice.step.failed';
+  return problem === 'taken'
+    ? 'list.addChoice.step.categoryTaken'
+    : 'list.addChoice.step.failed';
+}
+
+/**
+ * The sentence under the options of the step, which takes `{{name}}`, or null for
+ * none. A catalog that is down goes before a category that was taken: with only "No
+ * category" to press, its sentence says that too.
+ */
+export function addChoiceStepNoteKey(step: AddChoiceStep): string | null {
+  if (step.problem === 'failed') {
+    return addChoiceProblemKey('failed');
   }
+  if (step.catalogDown) {
+    return step.categories.some(
+      ({ categoryId, taken }) => categoryId === null && taken
+    )
+      ? 'list.addChoice.step.noCatalogTaken'
+      : 'list.addChoice.step.noCatalog';
+  }
+  return step.problem === null ? null : addChoiceProblemKey(step.problem);
 }
 
 /** What {@link addChoiceStep} reads of the catalog. */
@@ -295,7 +343,8 @@ export interface AddChoiceStepFacts {
 /**
  * The step of a question, or null when a new line is no answer to it. The page asks
  * the tree as the question opens, so a tree not asked for yet waits as one being
- * read does.
+ * read does. A tree that could not be read leaves "No category" as the one option,
+ * so a line can always be saved without one (D7, the owner on 2026-12-23).
  */
 export function addChoiceStep(
   choice: AddChoice,
@@ -309,21 +358,25 @@ export function addChoiceStep(
     ...choice.lines.filter(isPlain).map((line) => line.categoryId),
     ...held.taken,
   ]);
+  const catalogDown = facts.tree === 'failed' || held.catalogDown;
   return {
     state:
-      facts.tree === 'loaded'
-        ? 'ready'
-        : facts.tree === 'failed'
-          ? 'failed'
-          : 'waiting',
+      facts.tree === 'loaded' || facts.tree === 'failed' ? 'ready' : 'waiting',
     categories: [
-      { categoryId: null, name: facts.none, taken: taken.has(null) },
-      ...facts.roots.map(({ id, name }) => ({
+      {
+        categoryId: null,
+        name: facts.none,
+        taken: taken.has(null),
+        closed: false,
+      },
+      ...(facts.tree === 'loaded' ? facts.roots : []).map(({ id, name }) => ({
         categoryId: id,
         name,
         taken: taken.has(id),
+        closed: catalogDown,
       })),
     ],
+    catalogDown,
     problem: held.problem,
   };
 }

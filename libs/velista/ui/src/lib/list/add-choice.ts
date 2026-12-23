@@ -3,14 +3,12 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  effect,
   type ElementRef,
   inject,
   Injector,
   input,
   output,
   signal,
-  untracked,
   viewChild,
   viewChildren,
 } from '@angular/core';
@@ -49,7 +47,7 @@ let choiceCount = 0;
  * "A new line" swaps the content for {@link AddChoiceStep}, and one press there makes
  * the line. Whether the step is open is this component's own: the page hears only the
  * answer, and hands in what the step draws. With no way to read the categories a new
- * line is not offered, and a sentence under the rows says so (D7).
+ * line is still offered, and the step says so (D7).
  *
  * ## The title wraps and the count does not shrink
  *
@@ -66,8 +64,7 @@ let choiceCount = 0;
  * and a press outside are the popover's to report; the back gesture is this
  * component's, through the back stack, since it has no route of its own. While the
  * step is open, Escape and the back gesture are the step's, and focus comes back to
- * "A new line". When the read of the categories fails, "A new line" goes, and focus
- * that was on it moves to the first row.
+ * "A new line".
  *
  * ## While an answer is on its way
  *
@@ -126,11 +123,7 @@ let choiceCount = 0;
             <button
               (click)="pressRow(row)"
               [attr.aria-disabled]="busy() ? 'true' : null"
-              [attr.aria-label]="
-                row.outcome === 'alreadyOnList'
-                  ? null
-                  : (rowLabel(row) | rokuT: rowArgs(row))
-              "
+              [attr.aria-label]="rowLabel(row) | rokuT: rowArgs(row)"
               [class.sent]="busy() && sent() === row.lineId"
               #option
               class="row"
@@ -145,10 +138,10 @@ let choiceCount = 0;
               </span>
               @if (row.outcome === 'alreadyOnList') {
                 <!--
-                A line that can take no more: the amount it holds, which a choice
-                leaves as it is and shows. The row's own words name it.
+                A line this add cannot raise, because it is full or because its amount
+                is not this person's to change: the amount it holds. A choice shows it.
               -->
-                <span class="count"
+                <span aria-hidden="true" class="count"
                   ><b class="to">{{ amount(row.from, row) }}</b></span
                 >
               } @else {
@@ -165,37 +158,27 @@ let choiceCount = 0;
           </li>
         }
         @if (step(); as offered) {
-          @if (offered.state !== 'failed') {
-            <li>
-              <button
-                (click)="pressNewLine()"
-                [attr.aria-disabled]="
-                  busy() || offered.state === 'waiting' ? 'true' : null
-                "
-                #newRow
-                #option
-                class="row new"
-                type="button"
-              >
-                <span aria-hidden="true" class="thumb dashed">
-                  <lib-plus-icon class="dashed-glyph" />
-                </span>
-                <span class="text">
-                  <span class="name">{{
-                    'list.addChoice.newLine' | rokuT
-                  }}</span>
-                </span>
-              </button>
-            </li>
-          }
+          <li>
+            <button
+              (click)="pressNewLine()"
+              [attr.aria-disabled]="
+                busy() || offered.state === 'waiting' ? 'true' : null
+              "
+              #newRow
+              #option
+              class="row new"
+              type="button"
+            >
+              <span aria-hidden="true" class="thumb dashed">
+                <lib-plus-icon class="dashed-glyph" />
+              </span>
+              <span class="text">
+                <span class="name">{{ 'list.addChoice.newLine' | rokuT }}</span>
+              </span>
+            </button>
+          </li>
         }
       </ul>
-      <!-- In the page before it has words, or a screen reader may miss them. -->
-      <p class="note" role="status">
-        @if (step()?.state === 'failed') {
-          {{ 'list.addChoice.noCatalog' | rokuT }}
-        }
-      </p>
     }
   `,
   styleUrl: './add-choice.scss',
@@ -261,11 +244,13 @@ export class AddChoice {
 
   private readonly _stepping = signal(false);
 
-  /** The step while it is what the popover shows, or null for the question. */
-  protected readonly openStep = computed(() => {
-    const step = this.step();
-    return this._stepping() && step?.state === 'ready' ? step : null;
-  });
+  /**
+   * The step while it is what the popover shows, or null for the question. It stays
+   * open while the tree is asked for again, which another part of the page can do.
+   */
+  protected readonly openStep = computed(() =>
+    this._stepping() ? this.step() : null
+  );
 
   /** The row that was pressed last, which is the one that waits while {@link busy}. */
   protected readonly sent = signal<string | null>(null);
@@ -289,17 +274,6 @@ export class AddChoice {
         }
       }
     );
-    // Runs before the row is taken out of the page, while it can still say that it has
-    // the focus.
-    effect(() => {
-      if (this.step()?.state !== 'failed') {
-        return;
-      }
-      const row = untracked(this._newRow)?.nativeElement;
-      if (row !== undefined && row.ownerDocument.activeElement === row) {
-        untracked(this._options)[0]?.nativeElement.focus();
-      }
-    });
   }
 
   protected pressRow(row: AddChoiceRow): void {
@@ -338,9 +312,11 @@ export class AddChoice {
   }
 
   protected rowLabel(row: AddChoiceRow): string {
-    return (row.product ?? '') === ''
-      ? 'list.addChoice.rowNoProduct'
-      : 'list.addChoice.row';
+    const key =
+      row.outcome === 'alreadyOnList'
+        ? 'list.addChoice.rowShown'
+        : 'list.addChoice.row';
+    return (row.product ?? '') === '' ? `${key}NoProduct` : key;
   }
 
   protected rowArgs(row: AddChoiceRow): Record<string, unknown> {
