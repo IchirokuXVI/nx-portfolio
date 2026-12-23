@@ -43,6 +43,10 @@
   font-size: var(--app-text-xs);
   line-height: var(--app-leading-body);
   color: var(--app-text-muted);
+
+  &.is-large {
+    font-size: var(--app-text-sm);
+  }
 }
 
 .switch {

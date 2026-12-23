@@ -50,6 +50,16 @@ describe('AccountSwitch (velista 0191)', () => {
     expect(input(bare).hasAttribute('aria-describedby')).toBe(false);
   });
 
+  it('draws its hint larger only when asked', async () => {
+    const fixture = await render();
+    const hint = () => fixture.nativeElement.querySelector('.hint');
+    expect(hint().classList).not.toContain('is-large');
+
+    fixture.componentRef.setInput('largeHint', true);
+    await fixture.whenStable();
+    expect(hint().classList).toContain('is-large');
+  });
+
   it('holds the control inside its label, so the whole row is the target', async () => {
     const fixture = await render();
     const label = fixture.nativeElement.querySelector('label') as HTMLElement;

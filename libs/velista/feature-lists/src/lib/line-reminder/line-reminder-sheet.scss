@@ -2,8 +2,14 @@
 
 @include form.sheet-form;
 
-.title:focus {
-  outline: none;
+// The name in the display face, as the header of the line page writes it.
+.title {
+  font-family: var(--app-font-display);
+  font-weight: 400;
+
+  &:focus {
+    outline: none;
+  }
 }
 
 // The switch row insets its words by a hair, and here they line up with the title.

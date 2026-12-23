@@ -36,7 +36,9 @@ let nextSwitchId = 0;
       <span class="body">
         <span [id]="titleId" class="title">{{ label() }}</span>
         @if (hint() !== '') {
-          <span [id]="hintId" class="hint">{{ hint() }}</span>
+          <span [class.is-large]="largeHint()" [id]="hintId" class="hint">{{
+            hint()
+          }}</span>
         }
       </span>
       <input
@@ -60,6 +62,9 @@ export class AccountSwitch {
 
   /** The quiet sentence under it, already translated, or empty for none. */
   readonly hint = input('');
+
+  /** Whether the hint takes the size of the text around it, as in a sheet. */
+  readonly largeHint = input(false);
 
   /** Whether the switch is on. */
   readonly checked = input(false);
