@@ -54,6 +54,16 @@ export const LINE_UNIT_DOCS = {
 } as const;
 
 /**
+ * What `categoryId` means on a write of a line (backend plan 0297), written
+ * once for the list's adds, the basket's add and the edit.
+ */
+export const LINE_CATEGORY_DOCS = {
+  add: 'The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add that meets a line that is already on the list leaves the category of that line as it is.',
+  update:
+    'The root category of the catalog the line is in (backend plan 0297). Null clears it, and an absent field leaves it alone. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It needs WRITE on the list. An edit that names nothing else leaves the approval of the line as it is. It stays when a product is added, and has an effect only on a line with none.',
+} as const;
+
+/**
  * The flag of plan 0276 on the five requests that can raise a line. A JSON
  * `true` or `false` only, and absent is false: `@IsOptional` would let a null
  * through to core, whose schema refuses it with an error that is not this
@@ -246,6 +256,16 @@ export class AddLinesItemDto {
   @IsOptional()
   @IsBoolean()
   named?: boolean;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: LINE_CATEGORY_DOCS.add,
+  })
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string | null;
 }
 
 /**
@@ -582,8 +602,18 @@ export class UpdateLineDto {
   preferredSupermarketId?: string | null;
 
   @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: LINE_CATEGORY_DOCS.update,
+  })
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string | null;
+
+  @ApiPropertyOptional({
     description:
-      'Whether a person typed the name of the line (plan 0207). Absent beside a content, the line becomes named. Absent with no content, the flag stays as it is. False beside a content takes the name away, and the content is then the name of a product; a content that another line of the list holds still answers 409 line_merge_required. False alone changes the flag and leaves the name. A line that the update leaves with no product is named, whatever this says.',
+      'Whether a person typed the name of the line (plan 0207). Absent beside a content, the line becomes named. Absent with no content, the flag stays as it is. False beside a content takes the name away, and the content is then the name of a product; a content that another line of the list holds, by the rule of confirmMerge, still answers 409 line_merge_required. False alone changes the flag and leaves the name. A line that the update leaves with no product is named, whatever this says.',
   })
   // As on the add: only a JSON true or false passes.
   @Transform(({ obj }: { obj: Record<string, unknown> }) => obj?.['named'])
@@ -593,7 +623,7 @@ export class UpdateLineDto {
 
   @ApiPropertyOptional({
     description:
-      'Merge this line with the line the new content already belongs to (plan 0112, section 2). A rename onto a name another line of the list holds answers 409 line_merge_required and writes nothing unless this is true; the refusal names the other line in details. With it, the line above on the list survives with the summed quantity and both lines’ products, comments, settlements and basket origins, and the answer names the removed line in absorbedLineId. It changes nothing on a rename to a free name.',
+      'Merge this line with the line that already holds the new content (plan 0112, section 2). Another line holds the new name when it has that name and stores the same category, and no category counts as the same as no category. When either line has a product or a product group, the name decides alone (backend plan 0297, D7). Such a rename answers 409 line_merge_required and writes nothing unless this is true; the refusal names the other line in details. A line of the same name under another category is not asked about, and the list then has two lines of that name. With it, the line above on the list survives with the summed quantity and both lines’ products, comments, settlements and basket origins, and the answer names the removed line in absorbedLineId. It changes nothing on a rename to a free name.',
   })
   @IsOptional()
   @IsBoolean()
@@ -601,7 +631,7 @@ export class UpdateLineDto {
 
   @ApiPropertyOptional({
     description:
-      'Keep both lines on a rename onto a name another line of the list holds (backend plan 0293). Only a JSON true counts. With it, such a rename is written as a rename onto a free name: the same approval rule, the same change row and the same line.updated event, and the answer carries no absorbedLineId. Without it, such a rename answers 409 line_merge_required as before. True beside confirmMerge true answers 400 under allowSameName. To merge two lines later, POST /v1/lines/{id}/merge.',
+      'Keep both lines on a rename onto a name another line of the list holds, by the rule of confirmMerge (backend plan 0293). Only a JSON true counts. With it, such a rename is written as a rename onto a free name: the same approval rule, the same change row and the same line.updated event, and the answer carries no absorbedLineId. Without it, such a rename answers 409 line_merge_required as before. True beside confirmMerge true answers 400 under allowSameName. To merge two lines later, POST /v1/lines/{id}/merge.',
   })
   // As `named`: only a JSON true or false passes.
   @Transform(

@@ -331,7 +331,17 @@ interface FoldLine {
   /** What the quantity counts (plan 0246): two units never fold into one. */
   unit: LineUnit;
   approvalStatus: LineApprovalStatus;
+  /** The stored category and the products, which decide what it meets. */
+  categoryId: string | null;
+  itemSetHash: string | null;
+  productGroupId: string | null;
 }
+
+/** What a line is besides its name, as a rename compares two of them. */
+type RenameSide = Pick<
+  ListLine,
+  'categoryId' | 'itemSetHash' | 'productGroupId'
+>;
 
 /**
  * What an operator edits with (plan 0077, section 5.2).
@@ -354,7 +364,7 @@ const OPERATOR_PERMISSIONS: ReadonlySet<ListPermission> = new Set([
  * stating what an edit is **about** is what lets the two paths share a body
  * (plan 0077, section 5.2).
  */
-interface LineEdit {
+export interface LineEdit {
   content?: string;
   quantity?: number;
   itemIds?: string[];
@@ -365,6 +375,11 @@ interface LineEdit {
    */
   favoriteItemId?: string | null;
   preferredSupermarketId?: string | null;
+  /**
+   * The root category (backend plan 0297). Null clears, and absent leaves
+   * alone. The operator path does not name it.
+   */
+  categoryId?: string | null;
   /**
    * Whether a person typed the name (plan 0207, section 1.3). Absent beside a
    * `content` names the line, and absent alone leaves the flag as it is. The
@@ -474,6 +489,33 @@ function isWanted(line: Pick<ListLine, 'quantity'>): boolean {
   return line.quantity > 0;
 }
 
+/** Whether a line stands for a product or a group, and not for its name alone. */
+function holdsProduct(
+  line: Pick<ListLine, 'itemSetHash' | 'productGroupId'>
+): boolean {
+  return (
+    (line.itemSetHash ?? null) !== null ||
+    (line.productGroupId ?? null) !== null
+  );
+}
+
+/**
+ * Whether a renamed line meets a line that holds its new name (backend plan
+ * 0297, D7; the owner, 2026-12-22).
+ *
+ * Two lines with no product meet only when they store the same category, and
+ * none is the same as none. The stored category of a line with a product is
+ * hidden and says nothing, so with a product on either side the name decides
+ * alone, as it always did.
+ */
+function renameMeets(renamed: RenameSide, holder: RenameSide): boolean {
+  return (
+    holdsProduct(renamed) ||
+    holdsProduct(holder) ||
+    (renamed.categoryId ?? null) === (holder.categoryId ?? null)
+  );
+}
+
 /** What a line counts, `UNIT` for a row of before plan 0246. */
 function unitOf(line: Pick<ListLine, 'unit'>): LineUnit {
   return line.unit ?? 'UNIT';
@@ -576,17 +618,42 @@ function holdingIn(
  * Whether an edit names the quantity of a line and nothing else about it (plan
  * 0204, section 3).
  *
- * An edit that also names the text, the products, the favourite, the chain or
- * the flag of plan 0207 is not one, even when it leaves them as they were: the
- * question is what the request may have moved, and the answer has to be safe
- * without a comparison.
+ * An edit that also names the text, the products, the favourite, the chain, the
+ * category or the flag of plan 0207 is not one, even when it leaves them as they
+ * were: the question is what the request may have moved, and the answer has to
+ * be safe without a comparison.
  */
-function movesQuantityAlone(req: LineEdit): boolean {
+export function movesQuantityAlone(req: LineEdit): boolean {
   return (
     req.quantity !== undefined &&
     req.content === undefined &&
     req.itemIds === undefined &&
     (req.adoptItemIds ?? []).length === 0 &&
+    req.favoriteItemId === undefined &&
+    req.preferredSupermarketId === undefined &&
+    req.categoryId === undefined &&
+    req.named === undefined
+  );
+}
+
+/**
+ * Whether an edit names the category of a line and nothing else about it
+ * (backend plan 0297, target 8). Such an edit leaves the approval as it is: the
+ * category says where the line is drawn, and an approver agreed to what is asked
+ * for and how much.
+ *
+ * It asks what the request names, as {@link movesQuantityAlone} does. A field
+ * that changes nothing about the line (`from`, `reportExtra`, `confirmMerge`,
+ * `allowSameName`) does not count as one.
+ */
+export function movesCategoryAlone(req: LineEdit): boolean {
+  return (
+    req.categoryId !== undefined &&
+    req.content === undefined &&
+    req.quantity === undefined &&
+    req.unit === undefined &&
+    req.itemIds === undefined &&
+    req.adoptItemIds === undefined &&
     req.favoriteItemId === undefined &&
     req.preferredSupermarketId === undefined &&
     req.named === undefined
@@ -765,8 +832,8 @@ export class LineService {
   }
 
   /**
-   * Write the favourite product and the chain of an edit onto the line, in
-   * memory (plan 0199, section 2).
+   * Write the favourite product, the chain and the category of an edit onto the
+   * line, in memory (plan 0199, section 2; backend plan 0297).
    *
    * `nextItemIds` is the set this same edit replaces the products with, or
    * `undefined` when the edit leaves the set alone. An adoption leaves it alone:
@@ -788,6 +855,11 @@ export class LineService {
    * Written when the edit names it and never otherwise (rule 4). It does not
    * depend on the products, so no set, empty or not, clears it.
    *
+   * ## The category
+   *
+   * As the chain: written when the edit names it and never otherwise, on a line
+   * with products too (backend plan 0297, target 6).
+   *
    * It only assigns. Every refusal here happens before the caller writes a row,
    * and a caller that is refused discards the object.
    */
@@ -805,9 +877,13 @@ export class LineService {
       req.preferredSupermarketId,
       'preferredSupermarketId'
     );
+    const category = this.validateReference(req.categoryId, 'categoryId');
 
     if (supermarket !== undefined) {
       line.preferredSupermarketId = supermarket;
+    }
+    if (category !== undefined) {
+      line.categoryId = category;
     }
 
     if (favorite === undefined) {
@@ -830,7 +906,7 @@ export class LineService {
   }
 
   /**
-   * An optional, nullable catalog id of an edit: `undefined`, null or a UUID.
+   * An optional, nullable id of a write: `undefined`, null or a UUID.
    *
    * The gateway checks the same shape. It is checked here again because core is
    * also reached in process, and because the value is written to a `uuid`
@@ -841,6 +917,7 @@ export class LineService {
     field:
       | 'favoriteItemId'
       | 'preferredSupermarketId'
+      | 'categoryId'
       | 'intoLineId'
       | 'otherLineId'
   ): string | null | undefined {
@@ -1253,6 +1330,9 @@ export class LineService {
       ListPermission.WRITE
     );
     const itemIds = this.validateItemIds(req.itemIds ?? []);
+    // Asked before the transaction for the same reason, since an add that meets
+    // a line never builds a row to refuse it on (backend plan 0297, target 5).
+    this.validateReference(req.categoryId, 'categoryId');
     // Validated out here rather than inside {@link newLine}, because the raise
     // path needs the same number and never builds a row to put it on. The bound
     // is on what the request asked for; what a raise does to a line already near
@@ -1967,6 +2047,9 @@ export class LineService {
     const itemSets = items.map((item) =>
       this.validateItemIds(item.itemIds ?? [])
     );
+    for (const item of items) {
+      this.validateReference(item.categoryId, 'categoryId');
+    }
     // What each quantity counts (plan 0246, section 3.2). Absent is `UNIT`,
     // and an item with no quantity starts at one step of its unit (plan 0260
     // A2).
@@ -2356,6 +2439,9 @@ export class LineService {
       productGroupId,
       content: item.content,
       named: namedOnAdd(item.named, (item.itemIds ?? []).length > 0),
+      // On any line, also one with products (backend plan 0297, target 6). An
+      // add that meets a line never gets here, so it changes no category.
+      categoryId: this.validateReference(item.categoryId, 'categoryId') ?? null,
       quantity: this.validateQuantity(
         item.quantity ??
           defaultQuantityOf(this.validateUnit(item.unit) ?? 'UNIT')
@@ -2706,8 +2792,12 @@ export class LineService {
   }
 
   /**
-   * The line each of these names would merge into, locked and ready to be
-   * raised (plan 0091, sections 1 and 3.1).
+   * The line a renamed line would merge into under its new name, locked (plan
+   * 0091, sections 1 and 3.1), or undefined when the name is free.
+   *
+   * Only a line that {@link renameMeets} accepts is one, so a rename passes
+   * over a line of the name that stores another category and lands on the first
+   * one below it that is the same thing.
    *
    * ## The fold happens here rather than in the query
    *
@@ -2741,14 +2831,25 @@ export class LineService {
   private async findMergeTarget(
     manager: EntityManager,
     listId: string,
-    contents: readonly string[]
-  ): Promise<Map<string, ListLine>> {
-    return this.findFirstLines(
-      manager,
-      listId,
-      contents.map((content) => normalizeContent(content)),
-      (candidate) => [normalizeContent(candidate.content)]
-    );
+    content: string,
+    renamed: RenameSide
+  ): Promise<ListLine | undefined> {
+    const key = normalizeContent(content);
+    for (;;) {
+      const found = (
+        await this.findFirstLines(manager, listId, [key], (candidate) =>
+          renameMeets(renamed, candidate)
+            ? [normalizeContent(candidate.content)]
+            : []
+        )
+      ).get(key);
+      // Asked again of the locked row: an edit of a category takes the lock of
+      // the line and not of the list, so the match can store another one by
+      // now. The row is locked, so the next read passes over it.
+      if (!found || renameMeets(renamed, found)) {
+        return found;
+      }
+    }
   }
 
   /**
@@ -2758,8 +2859,9 @@ export class LineService {
    * {@link findMergeTarget}'s rules about which line wins, asked of
    * {@link lineIdentities} rather than of the name: an add meets a line only
    * when the two name the same thing **and** mean the same products by it. A
-   * rename still asks the name alone, because it asks a person before it merges
-   * (plan 0112), and an add asks nobody.
+   * rename compares no products, because it asks a person before it merges (plan
+   * 0112), and an add asks nobody. What a rename does compare beside the name is
+   * the category of two lines with no product ({@link renameMeets}).
    *
    * ## The first line in each unit as well (plan 0246 M5)
    *
@@ -2806,7 +2908,12 @@ export class LineService {
     keysOf: (
       candidate: Pick<
         ListLine,
-        'content' | 'named' | 'itemSetHash' | 'productGroupId' | 'unit'
+        | 'content'
+        | 'named'
+        | 'itemSetHash'
+        | 'productGroupId'
+        | 'unit'
+        | 'categoryId'
       >
     ) => readonly string[]
   ): Promise<Map<string, ListLine>> {
@@ -2827,6 +2934,8 @@ export class LineService {
         named: true,
         itemSetHash: true,
         productGroupId: true,
+        // What a rename compares between two lines with no product.
+        categoryId: true,
         // What an add asks first: a line of its own unit (plan 0246 M5).
         unit: true,
         approvalStatus: true,
@@ -3067,7 +3176,9 @@ export class LineService {
    * ## A rename onto a name the list holds merges (plan 0112)
    *
    * Plan 0091 made an add land on the line already holding its name, and a
-   * rename is the other way a second line of one name could appear. So a rename
+   * rename is the other way a second line of one name could appear. A rename
+   * collides with a line that {@link renameMeets} accepts: between two lines with
+   * no product, one of the same category (backend plan 0297, D7). A rename
    * that collides is refused with `line_merge_required` until the caller
    * confirms, and then the two lines become one. {@link applyRename} is that
    * path, and the answer then names the line that went away.
@@ -3121,10 +3232,12 @@ export class LineService {
    * The line is checked against the list it was addressed under, so an id from
    * another list is a 404 rather than an edit of somebody else's row.
    *
-   * A rename onto a name the list already holds is refused with
-   * `line_merge_required` and never merged here (plan 0112): the operator route
-   * carries no confirmation, and writing the duplicate instead would break the
-   * rule a household's own rename now keeps.
+   * A rename that meets a line of the new name, by {@link renameMeets}, is
+   * refused with `line_merge_required` and never merged here (plan 0112): the
+   * operator route carries no confirmation, and writing the duplicate instead
+   * would break the rule a household's own rename keeps. Beside a line of that
+   * name which stores another category, with no product on either side, the
+   * rename is written and the list has two lines of one name (plan 0297, D7).
    */
   async updateAsOperator(
     listId: string,
@@ -3366,13 +3479,18 @@ export class LineService {
     if (nextItemIds !== undefined) {
       line.itemSetHash = itemSetHash(nextItemIds);
     }
-    // The favourite and the chain (plan 0199). Neither is part of the hash.
+    // The favourite and the chain (plan 0199), and the category (backend plan
+    // 0297). None of them is part of the hash.
     await this.applyLineChoices(line, req, nextItemIds, manager);
     // Whether a person typed the name (plan 0207, section 1.2). The hash is
     // null exactly while the line holds no product, and it already says what
     // this edit leaves.
     line.named = namedAfterEdit(line.named, req, line.itemSetHash !== null);
-    this.reopenAfterEdit(line, list, permissions);
+    // A category alone is not a new question for the approver (backend plan
+    // 0297, target 8).
+    if (!movesCategoryAlone(req)) {
+      this.reopenAfterEdit(line, list, permissions);
+    }
     line.version += 1;
 
     return {
@@ -3526,6 +3644,9 @@ export class LineService {
    *
    * ## Under the list lock, and decided again once it is held
    *
+   * A name is taken only by a line that {@link renameMeets}: between two lines
+   * with no product, one that stores the same category (backend plan 0297, D7).
+   *
    * The collision is a fact about the whole list, so the edit takes the lock an
    * add takes (plan 0091, section 3.2) and reads the line and the list again
    * under it. Two renames onto one name then run one after the other: the first
@@ -3624,9 +3745,17 @@ export class LineService {
         const target =
           normalizeContent(line.content) === key || req.allowSameName === true
             ? undefined
-            : (await this.findMergeTarget(manager, list.id, [content])).get(
-                key
-              );
+            : await this.findMergeTarget(manager, list.id, content, {
+                // As the edit leaves the line: a category the request states
+                // is on the row already, and so decides here, and the products
+                // are the ones it will hold.
+                categoryId: line.categoryId,
+                itemSetHash:
+                  nextItemIds === undefined
+                    ? line.itemSetHash
+                    : itemSetHash(nextItemIds),
+                productGroupId: line.productGroupId,
+              });
 
         // What the quantity counts after the edit (plan 0246, section 3.2).
         const unit = this.validateUnit(req.unit);
@@ -3763,10 +3892,12 @@ export class LineService {
         // `absorbedBefore` is the renamed line as it stood before the three
         // assignments above, and it is what keeps the name that disappeared in
         // the record: the renamed line is already carrying the new one.
+        // `survivorBefore` does the same when it is the line that stays.
         await this.merges.merge(manager, survivor, absorbed, {
           list: this.listRef(locked),
           actor,
           absorbedBefore: absorbed.id === line.id ? before : undefined,
+          survivorBefore: survivor.id === line.id ? before : undefined,
         });
 
         // Read again rather than answering from the object the merge saved: the
@@ -3817,10 +3948,10 @@ export class LineService {
    * Merge two lines of one list by their ids (backend plan 0293, targets 5 to
    * 8).
    *
-   * A person chose the two lines, so the names are never compared: the same
-   * person can already merge any two by a rename (target 8). Two lines that
-   * share a name cannot be merged by a rename, because a rename to the name a
-   * line already has changes nothing, and this is the way they meet.
+   * A person chose the two lines, so neither the names nor the categories are
+   * compared (target 8, and plan 0297, D7). Two lines that share a name cannot be
+   * merged by a rename, because a rename to the name a line already has changes
+   * nothing, and this is the way they meet.
    *
    * ## Under the list lock, with both rows locked
    *
@@ -3901,12 +4032,14 @@ export class LineService {
       // The survivor keeps its own name, except when nobody typed it and
       // somebody typed the other: that is the only name a person chose
       // (target 7). The merge then names the survivor.
+      const survivorBefore = snapshotOf(survivor);
       if (!survivor.named && absorbed.named) {
         survivor.content = absorbed.content;
       }
       await this.merges.merge(manager, survivor, absorbed, {
         list: this.listRef(locked),
         actor,
+        survivorBefore,
       });
       return {
         written: await this.readWritten(manager, survivor.id),
@@ -4019,7 +4152,8 @@ export class LineService {
    * that collides merges into the first line on the list holding the name at
    * that moment. That
    * is the rule {@link applyRename} applies to one line, asked of every line
-   * without writing between them.
+   * without writing between them. A line meets only what {@link renameMeets}
+   * accepts, so one of another category keeps its name to itself.
    *
    * ## Every refusal first
    *
@@ -4054,17 +4188,21 @@ export class LineService {
       order: LIST_LINE_ORDER,
     });
     const wanted = new Set(lineIds);
-    // The first line on the list holding the name that this rename does not
-    // rename. A lower one can never be a target, because a merge keeps the line
-    // above.
-    const holder = rows.find(
-      (row) =>
-        !wanted.has(row.id) &&
-        row.approvalStatus !== LineApprovalStatus.REJECTED &&
-        normalizeContent(row.content) === key
+    // Every line holding the name that this rename does not rename. All of
+    // them and not the first alone, because which one a line meets depends on
+    // the category of both, and that is read under the lock below.
+    const holders = new Set(
+      rows
+        .filter(
+          (row) =>
+            !wanted.has(row.id) &&
+            row.approvalStatus !== LineApprovalStatus.REJECTED &&
+            normalizeContent(row.content) === key
+        )
+        .map((row) => row.id)
     );
     const ids = rows
-      .filter((row) => wanted.has(row.id) || row.id === holder?.id)
+      .filter((row) => wanted.has(row.id) || holders.has(row.id))
       .map((row) => row.id);
     // Whole and locked, in id order, since these are the rows every step below
     // decides from.
@@ -4090,6 +4228,9 @@ export class LineService {
       quantity: line.quantity,
       unit: line.unit ?? 'UNIT',
       approvalStatus: line.approvalStatus,
+      categoryId: line.categoryId ?? null,
+      itemSetHash: line.itemSetHash ?? null,
+      productGroupId: line.productGroupId ?? null,
     });
     // The approval a rename that merges nothing leaves, asked of a copy.
     const reopened = (line: ListLine): LineApprovalStatus => {
@@ -4110,11 +4251,9 @@ export class LineService {
 
     // Every line that holds the name at the moment a step is asked, as a single
     // rename would find it.
-    const pool: FoldLine[] = [];
-    const held = locked.find((line) => line.id === holder?.id);
-    if (held) {
-      pool.push(fold(held));
-    }
+    const pool: FoldLine[] = locked
+      .filter((line) => holders.has(line.id))
+      .map((line) => fold(line));
     for (const line of renamed) {
       if (
         line.approvalStatus !== LineApprovalStatus.REJECTED &&
@@ -4146,11 +4285,11 @@ export class LineService {
         continue;
       }
 
-      const target = pool.reduce<FoldLine | undefined>(
-        (first, candidate) =>
-          !first || isAboveLine(candidate, first) ? candidate : first,
-        undefined
-      );
+      const target = pool
+        .filter((candidate) => renameMeets(line, candidate))
+        .reduce<
+          FoldLine | undefined
+        >((first, candidate) => (!first || isAboveLine(candidate, first) ? candidate : first), undefined);
       if (!target) {
         steps.push({ kind: 'rename', lineId: line.id });
         pool.push({ ...fold(line), content, approvalStatus: reopened(line) });
@@ -4210,6 +4349,13 @@ export class LineService {
           target.approvalStatus === LineApprovalStatus.APPROVED
             ? LineApprovalStatus.APPROVED
             : LineApprovalStatus.PENDING,
+        // What the merge leaves on it, which the next line is compared with.
+        categoryId: survivor.categoryId ?? absorbed.categoryId,
+        itemSetHash: itemSetHash(union),
+        productGroupId:
+          survivor.productGroupId === absorbed.productGroupId
+            ? survivor.productGroupId
+            : null,
       });
       itemSets.set(survivor.id, union);
     }
@@ -4301,9 +4447,10 @@ export class LineService {
       const survivor = await load(step.survivorId);
       const absorbed = await load(step.absorbedId);
       // Read before the assignment below, for the reason `applyRename` gives:
-      // the line that goes away may be the renamed one, and the change has to
-      // keep the name it had rather than the one it is being given.
+      // either line may be the renamed one, and the change has to keep the name
+      // it had rather than the one it is being given.
       const absorbedBefore = snapshotOf(absorbed);
+      const survivorBefore = snapshotOf(survivor);
       // The renamed line carries the new spelling into the merge, which keeps it
       // only when the renamed line is the survivor (plan 0112, section 3).
       const renamed = survivor.id === step.renamedId ? survivor : absorbed;
@@ -4315,6 +4462,7 @@ export class LineService {
         list: listRef,
         actor: plan.actor,
         absorbedBefore,
+        survivorBefore,
       });
       absorbedLineIds.push(absorbed.id);
       const gone = standing.indexOf(absorbed.id);
@@ -4895,8 +5043,9 @@ export class LineService {
    * ## `REJECTED` to `PENDING`, on any edit
    *
    * ...which is what makes a rejection a conversation rather than a dead end. On
-   * **any** edit, including a quantity-only one, a delta, and one on a list that
-   * auto approves: that option decides what a **new** line starts as, and a
+   * **any** edit but one of the category alone ({@link movesCategoryAlone}, asked
+   * by {@link prepareEdit}), including a quantity-only one, a delta, and one on
+   * a list that auto approves: that option decides what a **new** line starts as, and a
    * rejection somebody made on purpose is not undone by an edit.
    *
    * ## `APPROVED` to `PENDING`, unless the caller decides or the list auto
@@ -5111,6 +5260,7 @@ export class LineService {
       // names either one drops through to the write check.
       req.favoriteItemId === undefined &&
       req.preferredSupermarketId === undefined &&
+      req.categoryId === undefined &&
       // The flag of plan 0207 is about the name, so it is guarded as the
       // content is.
       req.named === undefined

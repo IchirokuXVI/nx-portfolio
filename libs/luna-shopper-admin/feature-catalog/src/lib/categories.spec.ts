@@ -5,6 +5,7 @@ import { By } from '@angular/platform-browser';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { RokuTranslatorTestingModule } from '@portfolio/localization/rokutranslator-angular';
 import {
+  CATEGORY_USAGE_SERVICE,
   ContentLocaleStore,
   DeploymentStore,
   RESOURCE_GATEWAYS,
@@ -425,6 +426,285 @@ describe('the category tree', () => {
     ).rejects.toMatchObject({
       code: 'item_needs_a_category',
     } satisfies Partial<GatewayError>);
+  });
+});
+
+/**
+ * What the operator is told before a category goes (admin plan 0077). The lines of
+ * shopping lists that store it are core's to count, so the count is spied and
+ * the tree is the in memory one.
+ */
+describe('a category that lines of shopping lists have', () => {
+  const FROZEN = 'cat_frozen-foods-and-ice-cream';
+  const categories = () =>
+    TestBed.inject(RESOURCE_GATEWAYS).for<Wire.CatalogCategoryView>(
+      categorySource()
+    );
+
+  /** Every write of the category table goes through one of these. */
+  function counted(answer: number | Error) {
+    const usage = jest
+      .spyOn(TestBed.inject(CATEGORY_USAGE_SERVICE), 'usage')
+      .mockImplementation(async (categoryId) => {
+        if (answer instanceof Error) {
+          throw answer;
+        }
+        return { categoryId, listLineCount: answer };
+      });
+    return usage;
+  }
+
+  /** A root with nothing in it, which is the one that can go or move. */
+  async function emptyRoot(fixture: ComponentFixture<TestHost>, url = '') {
+    const row = await categories().create({
+      name: { en: 'Pets', es: 'Mascotas' },
+      slug: 'pets',
+      parentId: null,
+    });
+    await TestBed.inject(Router).navigateByUrl(
+      url === '' ? '/products/categories' : `/products/categories/${row.id}`
+    );
+    await settle(fixture);
+    return row;
+  }
+
+  const warningOf = (fixture: ComponentFixture<TestHost>) =>
+    q(fixture, '[data-delete-warning]')?.textContent?.trim() ?? null;
+
+  async function askTree(fixture: ComponentFixture<TestHost>, id: string) {
+    const row = q(fixture, `[data-category="${id}"]`)?.closest('.row');
+    (row?.querySelector('[data-category-delete]') as HTMLButtonElement).click();
+    await settle(fixture);
+  }
+
+  describe('deleted from the tree', () => {
+    it('says how many inside the question, and deletes on a yes', async () => {
+      const { fixture } = await boot('/products');
+      const usage = counted(12);
+      const row = await emptyRoot(fixture);
+
+      await askTree(fixture, row.id);
+
+      expect(usage).toHaveBeenCalledWith(row.id);
+      expect(warningOf(fixture)).toBe('catalog.categories.lines.known');
+      expect(q(fixture, 'lib-confirm-dialog')?.textContent).toContain(
+        'resource.confirm.delete.body'
+      );
+
+      await click(fixture, '[data-confirm]');
+      await expect(categories().read(row.id)).rejects.toMatchObject({
+        status: 404,
+      });
+    });
+
+    it('deletes nothing on a no', async () => {
+      const { fixture } = await boot('/products');
+      counted(12);
+      const row = await emptyRoot(fixture);
+      await askTree(fixture, row.id);
+
+      await click(fixture, '[data-dismiss]');
+
+      expect(q(fixture, 'lib-confirm-dialog')).toBeNull();
+      await expect(categories().read(row.id)).resolves.toBeDefined();
+    });
+
+    it('asks what it always asked when no line has it', async () => {
+      const { fixture } = await boot('/products/categories');
+      counted(0);
+
+      await askTree(fixture, FROZEN);
+
+      expect(q(fixture, 'lib-confirm-dialog')).not.toBeNull();
+      expect(warningOf(fixture)).toBeNull();
+    });
+
+    it('says that it could not count, and still deletes on a yes', async () => {
+      const { fixture } = await boot('/products');
+      counted(new Error('core is down'));
+      const row = await emptyRoot(fixture);
+
+      await askTree(fixture, row.id);
+      expect(warningOf(fixture)).toBe('catalog.categories.lines.unread');
+
+      await click(fixture, '[data-confirm]');
+      await expect(categories().read(row.id)).rejects.toMatchObject({
+        status: 404,
+      });
+    });
+
+    it('says it for a root that was moved inside another, whose lines kept its id', async () => {
+      const { fixture } = await boot('/products');
+      const usage = counted(12);
+      const row = await emptyRoot(fixture);
+      await categories().update(row.id, { parentId: FROZEN });
+      await TestBed.inject(Router).navigateByUrl('/products');
+      await TestBed.inject(Router).navigateByUrl('/products/categories');
+      await settle(fixture);
+      expect(
+        q(fixture, `[data-category="${row.id}"]`)?.closest('.row.child')
+      ).not.toBeNull();
+
+      await askTree(fixture, row.id);
+
+      expect(usage).toHaveBeenCalledWith(row.id);
+      expect(warningOf(fixture)).toBe('catalog.categories.lines.known');
+
+      await click(fixture, '[data-confirm]');
+      await expect(categories().read(row.id)).rejects.toMatchObject({
+        status: 404,
+      });
+    });
+
+    it('asks what it always asked for a category inside another with no line', async () => {
+      const { fixture } = await boot('/products/categories');
+      const usage = counted(0);
+
+      await askTree(fixture, 'cat_milk');
+
+      expect(usage).toHaveBeenCalledWith('cat_milk');
+      expect(q(fixture, 'lib-confirm-dialog')).not.toBeNull();
+      expect(warningOf(fixture)).toBeNull();
+    });
+  });
+
+  it('says it in the delete question of the record page as well', async () => {
+    const { fixture } = await boot('/products');
+    counted(12);
+    const row = await emptyRoot(fixture, 'record');
+    const page = fixture.debugElement.query(By.directive(RecordPage))
+      .componentInstance as RecordPage;
+
+    await page.askToDelete();
+    await settle(fixture);
+
+    expect(warningOf(fixture)).toBe('catalog.categories.lines.known');
+    await click(fixture, '[data-confirm]');
+    await expect(categories().read(row.id)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  describe('moved inside another', () => {
+    const OILS = 'cat_oils-sauces-and-spices';
+
+    /**
+     * The form of a root, with these changes made and Save pressed. With
+     * `inside` it is the form of a root that was moved there before.
+     */
+    async function saved(
+      answer: number | Error,
+      changes: Readonly<Record<string, string | null>> = { parentId: FROZEN },
+      inside?: string
+    ) {
+      const { fixture } = await boot('/products');
+      const usage = counted(answer);
+      const row = await emptyRoot(fixture, 'record');
+      if (inside !== undefined) {
+        await categories().update(row.id, { parentId: inside });
+        await TestBed.inject(Router).navigateByUrl('/products');
+        await TestBed.inject(Router).navigateByUrl(
+          `/products/categories/${row.id}`
+        );
+        await settle(fixture);
+      }
+      const page = fixture.debugElement.query(By.directive(RecordPage))
+        .componentInstance as RecordPage;
+      const view = fixture.debugElement.query(By.directive(RecordView))
+        .componentInstance as RecordView;
+      page.edit();
+      for (const [name, value] of Object.entries(changes)) {
+        page.store().set(name, value);
+      }
+      const done = view.save();
+      await settle(fixture);
+      return { fixture, usage, row, page, view, done };
+    }
+    const parentOf = async (id: string) =>
+      (await categories().read(id)).parentId;
+
+    it('asks with the number, and moves it on a yes', async () => {
+      const { fixture, view, row, done } = await saved(12);
+
+      expect(view.warning()).toEqual({
+        key: 'catalog.categories.lines.known',
+        args: { count: 12 },
+        heading: 'catalog.categories.move.heading',
+        confirm: 'catalog.categories.move.confirm',
+      });
+      expect(q(fixture, '[data-save-warning]')).not.toBeNull();
+      expect(await parentOf(row.id)).toBeNull();
+
+      await click(fixture, '[data-confirm]');
+      await done;
+      expect(await parentOf(row.id)).toBe(FROZEN);
+    });
+
+    it('sends nothing on a no, and keeps the form as it was', async () => {
+      const { fixture, page, row, done } = await saved(12);
+
+      await click(fixture, '[data-dismiss]');
+      await done;
+
+      expect(q(fixture, '[data-save-warning]')).toBeNull();
+      expect(await parentOf(row.id)).toBeNull();
+      expect(page.store().mode()).toBe('edit');
+      expect(page.store().bar()).toEqual({ kind: 'dirty', changes: 1 });
+    });
+
+    it('moves it without a question when no line has it', async () => {
+      const { view, row, done } = await saved(0);
+      await done;
+
+      expect(view.warning()).toBeNull();
+      expect(await parentOf(row.id)).toBe(FROZEN);
+    });
+
+    it('asks when it could not count, and still moves it on a yes', async () => {
+      const { fixture, view, row, done } = await saved(new Error('down'));
+      expect(view.warning()?.key).toBe('catalog.categories.lines.unread');
+
+      await click(fixture, '[data-confirm]');
+      await done;
+      expect(await parentOf(row.id)).toBe(FROZEN);
+    });
+
+    it('counts nothing for a change that leaves it a root', async () => {
+      const { usage, view, done } = await saved(12, { position: '4' });
+      await done;
+
+      expect(usage).not.toHaveBeenCalled();
+      expect(view.warning()).toBeNull();
+    });
+
+    it.each([
+      ['another root', OILS],
+      ['the top level', null],
+    ])(
+      'counts nothing for a category that goes from one root to %s',
+      async (_name, parentId) => {
+        const { usage, view, row, done } = await saved(
+          12,
+          { parentId },
+          FROZEN
+        );
+        await done;
+
+        expect(usage).not.toHaveBeenCalled();
+        expect(view.warning()).toBeNull();
+        expect(await parentOf(row.id)).toBe(parentId);
+      }
+    );
+
+    it('sends nothing when the page is left while the question is up', async () => {
+      const { fixture, row, view, done } = await saved(12);
+
+      fixture.destroy();
+      await done;
+
+      expect(view.warning()).toBeNull();
+      expect(await parentOf(row.id)).toBeNull();
+    });
   });
 });
 

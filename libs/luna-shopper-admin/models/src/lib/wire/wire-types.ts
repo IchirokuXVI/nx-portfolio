@@ -39,6 +39,7 @@ export type AddBasketLineDto = {
   unit?: 'UNIT' | 'GRAM' | 'MILLILITER';
   itemIds?: string[];
   named?: boolean;
+  categoryId?: string | null;
   askIfAmbiguous?: boolean;
   intoLineId?: string;
   newLine?: boolean;
@@ -98,6 +99,7 @@ export type AddLineDto = {
   unit?: 'UNIT' | 'GRAM' | 'MILLILITER';
   itemIds?: string[];
   named?: boolean;
+  categoryId?: string | null;
   productGroupId?: string;
   askIfAmbiguous?: boolean;
   intoLineId?: string;
@@ -130,6 +132,7 @@ export type AddLinesItemDto = {
   unit?: 'UNIT' | 'GRAM' | 'MILLILITER';
   itemIds?: string[];
   named?: boolean;
+  categoryId?: string | null;
 };
 
 /**
@@ -1432,6 +1435,7 @@ export type UpdateLineDto = {
   adoptItemIds?: string[];
   favoriteItemId?: string | null;
   preferredSupermarketId?: string | null;
+  categoryId?: string | null;
   named?: boolean;
   confirmMerge?: boolean;
   allowSameName?: boolean;
@@ -1865,6 +1869,14 @@ export type AdminCoreAdminZoneRowView = {
   createdAt: string;
   updatedAt: string;
   ownerName: string | null;
+};
+
+/**
+ * `admin-core.CategoryUsageView` in the gateway's OpenAPI document.
+ */
+export type AdminCoreCategoryUsageView = {
+  categoryId: string;
+  listLineCount: number;
 };
 
 /**
@@ -2394,6 +2406,8 @@ export type BasketBasketChangeView = {
   quantityAfter: number | null;
   approvalBefore: EnumsLineApprovalStatus | null;
   approvalAfter: EnumsLineApprovalStatus | null;
+  categoryIdBefore: string | null;
+  categoryIdAfter: string | null;
   listId?: string;
   actor: BasketBasketChangeActorView | null;
   origin: BasketBasketChangeOrigin | null;
@@ -4317,7 +4331,8 @@ export type EnumsLineChangeKind =
   | 'DELETED'
   | 'APPROVAL_CHANGED'
   | 'BOUGHT'
-  | 'BUY_REVERTED';
+  | 'BUY_REVERTED'
+  | 'CATEGORY_CHANGED';
 
 /**
  * `enums.LineSuggestionReason` in the gateway's OpenAPI document.
@@ -5712,6 +5727,7 @@ export type ListAddLineQuantityResult = {
   groupItemIds: string[];
   favoriteItemId: string | null;
   preferredSupermarketId: string | null;
+  categoryId: string | null;
   named: boolean;
   position: number;
   approvalStatus: EnumsLineApprovalStatus;
@@ -5792,6 +5808,7 @@ export type ListCountLineExtraResult = {
   groupItemIds: string[];
   favoriteItemId: string | null;
   preferredSupermarketId: string | null;
+  categoryId: string | null;
   named: boolean;
   position: number;
   approvalStatus: EnumsLineApprovalStatus;
@@ -5939,6 +5956,7 @@ export type ListLineView = {
   groupItemIds: string[];
   favoriteItemId: string | null;
   preferredSupermarketId: string | null;
+  categoryId: string | null;
   named: boolean;
   position: number;
   approvalStatus: EnumsLineApprovalStatus;
@@ -6150,6 +6168,7 @@ export type ListUpdateLineResult = {
   groupItemIds: string[];
   favoriteItemId: string | null;
   preferredSupermarketId: string | null;
+  categoryId: string | null;
   named: boolean;
   position: number;
   approvalStatus: EnumsLineApprovalStatus;

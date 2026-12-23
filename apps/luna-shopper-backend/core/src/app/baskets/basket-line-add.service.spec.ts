@@ -122,6 +122,25 @@ describe('a typed name added from a basket (plan 0228)', () => {
   });
 });
 
+describe('the category of a line added from a basket (backend plan 0297)', () => {
+  it('hands the category to the list add as it arrived', async () => {
+    const { service, sent } = build(async () => ({
+      line: { id: 'li-1' },
+      merged: false,
+    }));
+
+    await service.add(request({ categoryId: 'category-1' }));
+    await service.add(request({ categoryId: null }));
+    await service.add(request());
+
+    expect(sent.map((req) => req.categoryId)).toEqual([
+      'category-1',
+      null,
+      undefined,
+    ]);
+  });
+});
+
 describe('what a basket add answers (plan 0260, section 2)', () => {
   it('passes the outcome on as addOutcome, naming the line it wrote', async () => {
     for (const outcome of ['CREATED', 'RAISED'] as const) {

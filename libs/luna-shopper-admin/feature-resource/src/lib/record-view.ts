@@ -42,10 +42,12 @@ import {
   type FieldNote,
   type RecordValue,
   type ResourceRow,
+  type SaveWarning,
   type ScopeMarkView,
 } from '@portfolio/luna-shopper-admin/models';
 import {
   CautionLine,
+  ConfirmDialog,
   describedByOf,
   FieldControl,
   FieldRow,
@@ -112,6 +114,7 @@ const NO_MARKS: Readonly<Record<string, ScopeMarkView>> = {};
     RouterLink,
     RokuTranslatorPipe,
     CautionLine,
+    ConfirmDialog,
     FieldControl,
     FieldRow,
     FieldValue,
@@ -378,6 +381,18 @@ const NO_MARKS: Readonly<Record<string, ScopeMarkView>> = {};
         [sticky]="stickyBar()"
       />
     }
+
+    @if (warning(); as warned) {
+      <lib-confirm-dialog
+        (confirm)="answerWarning(true)"
+        (dismiss)="answerWarning(false)"
+        [bodyArgs]="warned.args ?? {}"
+        [bodyKey]="warned.key"
+        [confirmKey]="warned.confirm"
+        [headingKey]="warned.heading"
+        data-save-warning
+      />
+    }
   `,
   styles: `
     /* The view lays itself out by its own width and not by the window's, so
@@ -545,6 +560,11 @@ export class RecordView {
 
   /** Whether the view is gone. A save can answer after that. */
   private _destroyed = false;
+
+  /** What the operator is told before the save goes out (admin plan 0077). */
+  readonly warning = signal<SaveWarning | null>(null);
+  /** What the operator answers the warning with. */
+  private _answer: ((send: boolean) => void) | null = null;
 
   readonly descriptor = input.required<AnyResourceDescriptor>();
   readonly store = input.required<RecordStore<ResourceRow>>();
@@ -954,7 +974,11 @@ export class RecordView {
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => (this._destroyed = true));
+    inject(DestroyRef).onDestroy(() => {
+      this._destroyed = true;
+      // A save that waits for an answer is not sent by leaving.
+      this.answerWarning(false);
+    });
 
     // Every reference whose row carries no name is asked for once. The answer
     // is written from outside the effect, so the effect follows the values
@@ -1156,7 +1180,13 @@ export class RecordView {
    */
   async save(): Promise<void> {
     const store = this.store();
-    const row = await store.submit();
+    const warnings = runInInjectionContext(this._injector, () =>
+      this.descriptor().warnings?.()
+    );
+    const row = await store.submit(async (current, input) => {
+      const warned = (await warnings?.beforeSave?.(current, input)) ?? null;
+      return warned === null || (await this._ask(warned));
+    });
     // The view can be gone by now: the operator left while the save was on
     // its way. An output of a view that is gone throws, and so does a render
     // hook. The store has already told whoever listens for the write.
@@ -1170,6 +1200,25 @@ export class RecordView {
     if (this._viewport.compact() && store.bar().kind === 'invalid') {
       afterNextRender(() => this.goToFirst(), { injector: this._injector });
     }
+  }
+
+  answerWarning(send: boolean): void {
+    const answer = this._answer;
+    this._answer = null;
+    this.warning.set(null);
+    answer?.(send);
+  }
+
+  private _ask(warned: SaveWarning): Promise<boolean> {
+    // The view can be gone before the warning was worked out, and nobody is
+    // left to read it.
+    if (this._destroyed) {
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      this._answer = resolve;
+      this.warning.set(warned);
+    });
   }
 
   /** Put the focus on the first field that was refused, in page order. */

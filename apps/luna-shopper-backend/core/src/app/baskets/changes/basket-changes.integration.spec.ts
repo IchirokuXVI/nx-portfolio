@@ -6,6 +6,7 @@ import {
   BasketStatus,
   LineApprovalStatus,
   LineChangeKind,
+  ListPermission,
   MembershipStatus,
   ParticipantKind,
   SettlementOutcome,
@@ -18,19 +19,28 @@ import {
 } from '@portfolio/luna-shopper/test-fixtures/jest';
 import { randomUUID } from 'node:crypto';
 import { DataSource, IsNull } from 'typeorm';
+import { CoreAuditService } from '../../audit/core-audit.service';
 import {
   Basket,
   BasketParticipant,
   BasketSource,
   CORE_ENTITIES,
+  LineSettlement,
+  ListAccess,
   ListLine,
   ListLineChange,
+  ListLineGroupRemoval,
+  ListLineItem,
   ShoppingList,
   Zone,
   ZoneMembership,
 } from '../../entities';
 import { LineChangeRecorder } from '../../lists/changes/line-change.recorder';
 import { ListLineChangeSweepService } from '../../lists/changes/list-line-change-sweep.service';
+import { LineMergeService } from '../../lists/line-merge.service';
+import { LineService } from '../../lists/line.service';
+import { ListAccessService } from '../../lists/list-access.service';
+import { ZoneAuthzService } from '../../zones/zone-authz.service';
 import { fakeBasketAnnouncer } from '../basket-announcer.fake';
 import { CHANGE_MARK_WINDOW_MS, fakeCoreConfig } from '../basket-config.fake';
 import { BasketCoverageService } from '../basket-coverage.service';
@@ -42,6 +52,7 @@ import { BasketSettleService } from '../basket-settle.service';
 import { BasketSkipService } from '../basket-skip.service';
 import { BASKET_TRIP_ROWS_FREEZE_SQL } from '../basket-trip-rows.sql';
 import { BasketWriteContext } from '../basket-write.context';
+import { fakeLineClaims } from '../line-claims.fake';
 import { fakeOwnerListAccess } from '../list-access.fake';
 import { BasketChangesService } from './basket-changes.service';
 import { BasketMarksReader } from './basket-marks.reader';
@@ -66,7 +77,9 @@ const announcer = fakeBasketAnnouncer();
  * The changes are seeded with `INSERT` rather than by driving writes. What each
  * write records is `line-change.integration.spec.ts`; this file is about what a
  * reader is then told, and seeding the rows is what lets it put one three weeks in
- * the past.
+ * the past. The cases named "written by LineService" are the exception: they
+ * prove that the rows a rename, a merge and a category edit really write are the
+ * ones the marks read (plan 0297).
  */
 describeIntegration(
   'what changed, as one viewer reads it (real Postgres)',
@@ -78,8 +91,14 @@ describeIntegration(
     let settleService: BasketSettleService;
     let revertService: BasketRevertService;
     let skipService: BasketSkipService;
+    let lineService: LineService;
 
-    const ids = { zone: '', owner: randomUUID(), other: randomUUID() };
+    const ids = {
+      zone: '',
+      membership: '',
+      owner: randomUUID(),
+      other: randomUUID(),
+    };
     let position = 0;
 
     /** Which lists a reader is told about, rewritten per test. */
@@ -189,6 +208,26 @@ describeIntegration(
         new LineChangeRecorder()
       );
 
+      lineService = new LineService(
+        dataSource,
+        dataSource.getRepository(ListLine),
+        dataSource.getRepository(ListLineItem),
+        dataSource.getRepository(ListLineGroupRemoval),
+        dataSource.getRepository(LineSettlement),
+        new ListAccessService(
+          dataSource.getRepository(ShoppingList),
+          dataSource.getRepository(ListAccess),
+          dataSource.getRepository(ListLine),
+          new ZoneAuthzService(dataSource.getRepository(ZoneMembership))
+        ),
+        fakeLineClaims().service,
+        events,
+        new CoreAuditService(dataSource),
+        new LineMergeService(new LineChangeRecorder()),
+        new LineChangeRecorder(),
+        announcer
+      );
+
       const zones = dataSource.getRepository(Zone);
       const zone = await zones.save(
         zones.create({
@@ -209,6 +248,18 @@ describeIntegration(
           status: MembershipStatus.APPROVED,
         })
       );
+      // The other person of the household, who writes what the owner then reads.
+      ids.membership = (
+        await memberships.save(
+          memberships.create({
+            zoneId: zone.id,
+            userId: ids.other,
+            username: 'Other',
+            role: ZoneRole.MEMBER,
+            status: MembershipStatus.APPROVED,
+          })
+        )
+      ).id;
     });
 
     afterAll(async () => {
@@ -336,6 +387,8 @@ describeIntegration(
         quantityAfter?: number | null;
         approvalBefore?: LineApprovalStatus | null;
         approvalAfter?: LineApprovalStatus | null;
+        categoryIdBefore?: string | null;
+        categoryIdAfter?: string | null;
         mergedIntoLineId?: string | null;
         actorUserId?: string | null;
         actorParticipantId?: string | null;
@@ -347,10 +400,11 @@ describeIntegration(
          "createdAt", "zoneId", "listId", "lineId", "kind",
          "contentBefore", "contentAfter", "quantityBefore", "quantityAfter",
          "approvalBefore", "approvalAfter", "mergedIntoLineId",
-         "actorUserId", "actorParticipantId", "basketId"
+         "actorUserId", "actorParticipantId", "basketId",
+         "categoryIdBefore", "categoryIdAfter"
        ) VALUES (
          now() - ($1::text)::interval, $2, $3, $4, $5,
-         $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+         $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
        ) RETURNING "id"`,
         [
           over.ago ?? '0 seconds',
@@ -368,9 +422,137 @@ describeIntegration(
           over.actorUserId ?? null,
           over.actorParticipantId ?? null,
           over.basketId ?? null,
+          over.categoryIdBefore ?? null,
+          over.categoryIdAfter ?? null,
         ]
       )) as { id: string }[];
       return row.id;
+    }
+
+    /** Two lists of one basket, for the cases written by `LineService`. */
+    async function household() {
+      const flat = await list('Flat');
+      const parents = await list('Parents');
+      const access = dataSource.getRepository(ListAccess);
+      await access.save(
+        access.create({
+          listId: parents,
+          membershipId: ids.membership,
+          permissions: [
+            ListPermission.READ,
+            ListPermission.WRITE,
+            ListPermission.DECIDE,
+          ],
+        })
+      );
+      const { basket: held, participantId } = await basket([flat, parents]);
+      const participants = dataSource.getRepository(BasketParticipant);
+      const guest = await participants.save(
+        participants.create({
+          basketId: held.id,
+          shareLinkId: null,
+          kind: ParticipantKind.GUEST,
+          userId: null,
+          displayName: 'Dani',
+          username: null,
+          guestNumber: 1,
+          sessionSecretHash: null,
+          userAgent: null,
+          joinedAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+          lastSeenAt: new Date(),
+          revokedAt: null,
+          expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000),
+        })
+      );
+      const seed = async (
+        listId: string,
+        content: string,
+        set: Partial<
+          Pick<ListLine, 'quantity' | 'approvalStatus' | 'categoryId' | 'named'>
+        > = {}
+      ): Promise<ListLine> => {
+        const saved = await line(listId, content);
+        await dataSource.getRepository(ListLine).update({ id: saved.id }, set);
+        // Added before either reader joined, so nobody is told about it.
+        await change(listId, saved.id, {
+          kind: LineChangeKind.ADDED,
+          contentAfter: content,
+          quantityAfter: set.quantity ?? saved.quantity,
+          approvalAfter: set.approvalStatus ?? saved.approvalStatus,
+          categoryIdAfter: set.categoryId ?? null,
+          actorUserId: ids.owner,
+          ago: '2 days',
+        });
+        return saved;
+      };
+      const viewerOf = (id: string) => ({
+        basketId: held.id,
+        participantId: id,
+      });
+      return {
+        owner: participantId,
+        guest: guest.id,
+        /** A line of the list only the owner writes. A later line is above. */
+        ours: (content: string, set?: Parameters<typeof seed>[2]) =>
+          seed(flat, content, set),
+        /** A line of the list the other person writes. */
+        theirs: (content: string, set?: Parameters<typeof seed>[2]) =>
+          seed(parents, content, set),
+        /** What the other person's phone sends for a line. */
+        write: (
+          target: ListLine,
+          body: Omit<Parameters<LineService['update']>[0], 'userId' | 'lineId'>
+        ) =>
+          lineService.update({
+            userId: ids.other,
+            lineId: target.id,
+            ...body,
+          }),
+        /** The products of a line, set by the owner. It writes no change. */
+        hold: async (target: ListLine, itemIds: string[]) => {
+          await lineService.update({
+            userId: ids.owner,
+            lineId: target.id,
+            itemIds,
+          });
+        },
+        /** Two lines of the other person made one by their ids. */
+        mergeById: (target: ListLine, other: ListLine) =>
+          lineService.merge({
+            userId: ids.other,
+            lineId: target.id,
+            otherLineId: other.id,
+          }),
+        /** The marks by line, the count and what an acknowledgement sends. */
+        read: async (id = participantId) => {
+          const answered = await changes.marksOf(viewerOf(id));
+          // The full read says the same of every row.
+          const drawn = await view(held, id);
+          expect(drawn.unseenChangeCount).toBe(answered.unseenChangeCount);
+          expect(drawn.rows.filter((row) => row.mark !== null)).toHaveLength(
+            new Set(
+              answered.lines.map(
+                (marked) =>
+                  drawn.rows.find((row) =>
+                    row.entries.some((entry) => entry.lineId === marked.lineId)
+                  )?.rowKey
+              )
+            ).size
+          );
+          return {
+            marks: Object.fromEntries(
+              answered.lines.map((marked) => [marked.lineId, marked.mark])
+            ),
+            unseen: answered.unseenChangeCount,
+            newest: answered.newestUnseenChangeId,
+          };
+        },
+        /** Acknowledge what `read` answered, `ago`. */
+        acknowledge: async (id: string, through: string, ago: string) => {
+          await changes.acknowledge({ ...viewerOf(id), through });
+          await ackedAgo(id, ago);
+        },
+      };
     }
 
     /** The basket as one participant reads it, marks and all. */
@@ -786,6 +968,92 @@ describeIntegration(
         expect(withheld?.actor).toBeNull();
       });
 
+      it('serves both sides of a category change, and marks the row as changed (backend plan 0297)', async () => {
+        const listId = await list('Categories move');
+        const milk = await line(listId, 'Milk');
+        const { basket: held, participantId } = await basket([listId]);
+        const dairy = randomUUID();
+        await change(listId, milk.id, {
+          kind: LineChangeKind.CATEGORY_CHANGED,
+          categoryIdAfter: dairy,
+          actorUserId: ids.other,
+        });
+
+        const page = await changes.list({ basketId: held.id, participantId });
+
+        expect(page.items).toEqual([
+          expect.objectContaining({
+            kind: LineChangeKind.CATEGORY_CHANGED,
+            rowKey: milk.id,
+            categoryIdBefore: null,
+            categoryIdAfter: dairy,
+            actor: { userId: ids.other },
+            unseen: true,
+          }),
+        ]);
+        const [row] = (await view(held, participantId)).rows;
+        expect(row.mark).toBe(BasketRowMark.CHANGED);
+      });
+
+      it.each([
+        ['stands at quantity 0', { quantity: 0 }],
+        ['is rejected', { approvalStatus: LineApprovalStatus.REJECTED }],
+      ])(
+        'marks no row and counts nothing for the category of a line that %s (backend plan 0297)',
+        async (_label, uncovered) => {
+          const repo = dataSource.getRepository(ListLine);
+          const dairy = randomUUID();
+          const flat = await list('Flat');
+          const parents = await list('Parents');
+          const ours = await line(flat, 'Milk');
+          const theirs = await line(parents, 'Milk');
+          await repo.update({ id: ours.id }, { categoryId: dairy });
+          await repo.update({ id: theirs.id }, uncovered);
+          const { basket: held, participantId } = await basket([flat, parents]);
+          const viewer = { basketId: held.id, participantId };
+          const recategorize = async (lineId: string, ago: string) => {
+            await repo.update({ id: lineId }, { categoryId: dairy });
+            return change(lineId === ours.id ? flat : parents, lineId, {
+              kind: LineChangeKind.CATEGORY_CHANGED,
+              categoryIdAfter: dairy,
+              actorUserId: ids.other,
+              ago,
+            });
+          };
+
+          await recategorize(theirs.id, '1 minute');
+
+          const drawn = await view(held, participantId);
+          expect(drawn.rows.map((row) => [row.rowKey, row.mark])).toEqual([
+            [ours.id, null],
+          ]);
+          expect(drawn).toMatchObject({
+            unseenChangeCount: 0,
+            newestUnseenChangeId: null,
+          });
+          expect(await changes.marksOf(viewer)).toEqual({
+            unseenChangeCount: 0,
+            newestUnseenChangeId: null,
+            lines: [],
+          });
+
+          // The same edit on the line the row is made of marks the row, and it
+          // is the one change that counts.
+          const seen = await recategorize(ours.id, '2 minutes');
+          const again = await view(held, participantId);
+          expect(again.rows[0].mark).toBe(BasketRowMark.CHANGED);
+          expect(again).toMatchObject({
+            unseenChangeCount: 1,
+            newestUnseenChangeId: seen,
+          });
+          // The uncovered edit is newer than the one acknowledged, and the
+          // answer does not count it either.
+          expect(
+            await changes.acknowledge({ ...viewer, through: seen })
+          ).toMatchObject({ unseenChangeCount: 0 });
+        }
+      );
+
       it('names a participant of this basket to a guest', async () => {
         const listId = await list('Participants are public');
         const milk = await line(listId, 'Milk');
@@ -805,6 +1073,806 @@ describeIntegration(
         expect(page.items[0].actor).toEqual({
           participantId: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
         });
+      });
+    });
+
+    // --- a rename, and the row it leaves (plan 0297, 2026-12-23) ------------
+
+    describe('a rename (plan 0297)', () => {
+      /**
+       * Two lists of one basket, read by its owner. The other household's line
+       * is `theirs`; every line of `ours` is a row that stays.
+       */
+      async function world(ours: string[], theirs: string) {
+        const flat = await list('Flat');
+        const parents = await list('Parents');
+        const rows: ListLine[] = [];
+        for (const content of ours) {
+          rows.push(await line(flat, content));
+        }
+        const moved = await line(parents, theirs);
+        const { basket: held, participantId } = await basket([flat, parents]);
+        const lines = dataSource.getRepository(ListLine);
+        return {
+          ours: rows,
+          theirs: moved,
+          /** One edit of their line: the row, and the change that says it. */
+          edit: async (
+            set: Partial<
+              Pick<ListLine, 'content' | 'quantity' | 'approvalStatus'>
+            >,
+            over: Parameters<typeof change>[2]
+          ) => {
+            await lines.update({ id: moved.id }, set);
+            return change(parents, moved.id, {
+              actorUserId: ids.other,
+              ...over,
+            });
+          },
+          /** Their line deleted by the viewer, whose own change is not shown. */
+          deleteAsViewer: async (quantityBefore: number) => {
+            await lines.softDelete({ id: moved.id });
+            await change(parents, moved.id, {
+              kind: LineChangeKind.DELETED,
+              contentBefore: 'Milk',
+              quantityBefore,
+              approvalBefore: LineApprovalStatus.APPROVED,
+              actorUserId: ids.owner,
+            });
+          },
+          /** Their line bought to zero through another basket, `ago`. */
+          buyElsewhere: async (ago: string) => {
+            const other = await basket([parents]);
+            await settleService.settle({
+              basketId: other.basket.id,
+              participantId: other.participantId,
+              rowKey: moved.id,
+              lineIds: [moved.id],
+              outcome: SettlementOutcome.BOUGHT,
+              unit: 'UNIT',
+              quantity: 2,
+              from: 2,
+            });
+            for (const [table, column] of [
+              ['line_settlements', 'settledAt'],
+              ['list_line_changes', 'createdAt'],
+            ]) {
+              await dataSource.query(
+                `UPDATE "${table}" SET "${column}" = now() - ($2::text)::interval
+                 WHERE "lineId" = $1::uuid`,
+                [moved.id, ago]
+              );
+            }
+          },
+          read: async () => {
+            const drawn = await view(held, participantId);
+            const viewer = { basketId: held.id, participantId };
+            return {
+              marks: Object.fromEntries(
+                drawn.rows.map((row) => [row.content, row.mark])
+              ),
+              lines: (await changes.marksOf(viewer)).lines,
+              unseen: drawn.unseenChangeCount,
+              newest: drawn.newestUnseenChangeId,
+            };
+          },
+        };
+      }
+
+      const renamed = (from: string, to: string, ago = '1 hour') => ({
+        kind: LineChangeKind.RENAMED,
+        contentBefore: from,
+        contentAfter: to,
+        ago,
+      });
+      const { CHANGED } = BasketRowMark;
+      const NOTHING = { marks: { Milk: null }, unseen: 0, newest: null };
+
+      it.each([
+        ['stands at quantity 0', { quantity: 0 }],
+        ['is rejected', { approvalStatus: LineApprovalStatus.REJECTED }],
+      ])(
+        'marks no row and counts nothing for a line that %s',
+        async (_label, uncovered) => {
+          const { edit, read: answer } = await world(['Milk'], 'Leche');
+          await edit(
+            { content: 'Milk', ...uncovered },
+            renamed('Leche', 'Milk')
+          );
+
+          expect(await answer()).toEqual({ ...NOTHING, lines: [] });
+        }
+      );
+
+      it('marks no row for a line that was bought before the window of a purchase', async () => {
+        const {
+          edit,
+          buyElsewhere,
+          read: answer,
+        } = await world(['Milk'], 'Leche');
+        await buyElsewhere('20 hours');
+        await edit({ content: 'Milk' }, renamed('Leche', 'Milk'));
+
+        expect((await answer()).marks).toEqual({ Milk: null });
+      });
+
+      it('marks no row for a line that was outside then, came in and left', async () => {
+        const {
+          edit,
+          deleteAsViewer,
+          read: answer,
+        } = await world(['Milk'], 'Leche');
+        await edit({ content: 'Milk' }, renamed('Leche', 'Milk'));
+        // The viewer raised it off zero and then deleted it. The line reads 2
+        // now, and only the later change says that it stood at zero then.
+        await edit(
+          { quantity: 2 },
+          {
+            quantityBefore: 0,
+            quantityAfter: 2,
+            ago: '30 minutes',
+            actorUserId: ids.owner,
+          }
+        );
+        await deleteAsViewer(2);
+
+        expect(await answer()).toEqual({ ...NOTHING, lines: [] });
+      });
+
+      it.each([
+        [
+          'took it to zero',
+          { quantity: 0 },
+          { quantityBefore: 2, quantityAfter: 0 },
+        ],
+        [
+          'rejected it',
+          { approvalStatus: LineApprovalStatus.REJECTED },
+          {
+            approvalBefore: LineApprovalStatus.APPROVED,
+            approvalAfter: LineApprovalStatus.REJECTED,
+          },
+        ],
+      ])(
+        'marks the row of the new name when the rename also %s',
+        async (_label, set, moved) => {
+          const {
+            ours,
+            edit,
+            read: answer,
+          } = await world(['Milk', 'Leche'], 'Leche');
+          const change = await edit(
+            { content: 'Milk', ...set },
+            { ...renamed('Leche', 'Milk'), ...moved }
+          );
+
+          // And the row it stood in, which lost it.
+          const answered = await answer();
+          expect(answered).toMatchObject({
+            marks: { Milk: CHANGED, Leche: CHANGED },
+            unseen: 1,
+            newest: change,
+          });
+          expect(answered.lines).toEqual(
+            ours.map((row) => ({ lineId: row.id, mark: CHANGED }))
+          );
+        }
+      );
+
+      it('marks the row of the new name when the line was deleted since', async () => {
+        const {
+          edit,
+          deleteAsViewer,
+          read: answer,
+        } = await world(['Milk'], 'Leche');
+        await edit({ content: 'Milk' }, renamed('Leche', 'Milk'));
+        await deleteAsViewer(2);
+
+        // The delete is the viewer's own, so the rename alone marks the row.
+        expect(await answer()).toMatchObject({
+          marks: { Milk: CHANGED },
+          unseen: 1,
+        });
+      });
+
+      it('marks the row of the new name when the purchase that kept the line has lapsed since', async () => {
+        const {
+          edit,
+          buyElsewhere,
+          read: answer,
+        } = await world(['Milk'], 'Leche');
+        await buyElsewhere('7 hours');
+        await edit({ content: 'Milk' }, renamed('Leche', 'Milk', '5 hours'));
+
+        expect((await answer()).marks).toEqual({ Milk: CHANGED });
+      });
+
+      it('marks the row a line left for another, as a delete of the line does', async () => {
+        const moved = await world(['Leche'], 'Leche');
+        await moved.edit({ content: 'Milk' }, renamed('Leche', 'Milk'));
+
+        expect(await moved.read()).toEqual({
+          marks: { Leche: CHANGED, Milk: CHANGED },
+          lines: [
+            { lineId: moved.ours[0].id, mark: CHANGED },
+            { lineId: moved.theirs.id, mark: CHANGED },
+          ],
+          unseen: 1,
+          newest: expect.any(String),
+        });
+      });
+
+      it('draws one row and no removed row when the old name is gone', async () => {
+        const { edit, read: answer } = await world([], 'Leche');
+        await edit({ content: 'Milk' }, renamed('Leche', 'Milk'));
+
+        expect((await answer()).marks).toEqual({ Milk: CHANGED });
+      });
+
+      it('marks the row of each name the line had, and none for a name it had outside', async () => {
+        const { edit, read: answer } = await world(
+          ['Leche', 'Nata', 'Queso'],
+          'Queso'
+        );
+        // At zero: this name was never in the basket.
+        await edit(
+          { quantity: 0 },
+          { ...renamed('Queso', 'Leche', '4 hours'), actorUserId: ids.other }
+        );
+        await edit(
+          { quantity: 2 },
+          { quantityBefore: 0, quantityAfter: 2, ago: '3 hours' }
+        );
+        await edit({}, renamed('Leche', 'Nata', '2 hours'));
+        // The viewer's own, which marks nothing. The rename above is still
+        // read as one onto "Nata".
+        await edit(
+          { content: 'Milk' },
+          { ...renamed('Nata', 'Milk'), actorUserId: ids.owner }
+        );
+
+        expect((await answer()).marks).toEqual({
+          Leche: CHANGED,
+          Nata: null,
+          Queso: null,
+          Milk: BasketRowMark.ADDED,
+        });
+      });
+
+      describe('written by LineService', () => {
+        const NOTHING_TOLD = { marks: {}, unseen: 0, newest: null };
+
+        it('marks both rows for each reader until that reader acknowledged them', async () => {
+          const home = await household();
+          const stays = await home.ours('Leche');
+          const moved = await home.theirs('Leche');
+          await home.write(moved, { content: 'Milk' });
+
+          const both = { [stays.id]: CHANGED, [moved.id]: CHANGED };
+          const told = await home.read();
+          expect(told).toMatchObject({ marks: both, unseen: 1 });
+          expect(await home.read(home.guest)).toEqual(told);
+
+          // Lingering first, then both marks go together.
+          await home.acknowledge(home.owner, told.newest as string, '1 minute');
+          expect(await home.read()).toEqual({
+            marks: both,
+            unseen: 0,
+            newest: null,
+          });
+          await home.acknowledge(
+            home.owner,
+            told.newest as string,
+            '11 minutes'
+          );
+          expect(await home.read()).toEqual(NOTHING_TOLD);
+          // The guest has a cursor of their own.
+          expect(await home.read(home.guest)).toEqual(told);
+        });
+
+        it('marks nothing for a rename of a line at 0', async () => {
+          const home = await household();
+          await home.ours('Milk');
+          const outside = await home.theirs('Leche', { quantity: 0 });
+          await home.write(outside, { content: 'Milk' });
+
+          expect(await home.read()).toEqual(NOTHING_TOLD);
+        });
+
+        it('marks the row a line left by a rename that merged it, and the row it went to', async () => {
+          const home = await household();
+          const stays = await home.ours('Leche');
+          const went = await home.theirs('Leche');
+          const milk = await home.theirs('Milk');
+          const merged = await home.write(went, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          expect(merged).toMatchObject({
+            id: milk.id,
+            absorbedLineId: went.id,
+          });
+
+          const told = await home.read();
+          expect(told).toMatchObject({
+            marks: { [stays.id]: CHANGED, [milk.id]: CHANGED },
+            unseen: 1,
+          });
+          expect(await home.read(home.guest)).toEqual(told);
+
+          await home.acknowledge(
+            home.guest,
+            told.newest as string,
+            '11 minutes'
+          );
+          expect(await home.read(home.guest)).toEqual(NOTHING_TOLD);
+          expect(await home.read()).toEqual(told);
+        });
+
+        it('still marks the row it left when the survivor was deleted since', async () => {
+          const home = await household();
+          const stays = await home.ours('Leche');
+          const went = await home.theirs('Leche');
+          const milk = await home.theirs('Milk');
+          await home.write(went, { content: 'Milk', confirmMerge: true });
+          await lineService.delete({ userId: ids.owner, lineId: milk.id });
+
+          expect((await home.read()).marks).toEqual({ [stays.id]: CHANGED });
+        });
+
+        it('marks nothing for a line at 0 that a rename merged into a row', async () => {
+          const home = await household();
+          await home.ours('Leche');
+          const went = await home.theirs('Leche', { quantity: 0 });
+          const milk = await home.theirs('Milk');
+          const merged = await home.write(went, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          expect(merged).toMatchObject({ id: milk.id, quantity: 2 });
+
+          expect(await home.read()).toEqual(NOTHING_TOLD);
+          expect(await home.read(home.guest)).toEqual(NOTHING_TOLD);
+        });
+
+        it('marks the survivor alone for a rejected line, which still brings its units', async () => {
+          const home = await household();
+          await home.ours('Leche');
+          const went = await home.theirs('Leche', {
+            approvalStatus: LineApprovalStatus.REJECTED,
+          });
+          const milk = await home.theirs('Milk');
+          const merged = await home.write(went, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          expect(merged).toMatchObject({ id: milk.id, quantity: 4 });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [milk.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+
+        it('marks the row a line at 0 comes into when the same write gives it an amount', async () => {
+          const home = await household();
+          await home.ours('Leche');
+          const came = await home.theirs('Leche', { quantity: 0 });
+          await home.theirs('Milk');
+          const merged = await home.write(came, {
+            content: 'Milk',
+            quantity: 3,
+            confirmMerge: true,
+          });
+          // It joined the list anew, so it is above and it is the one that stays.
+          expect(merged).toMatchObject({ id: came.id, quantity: 5 });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [came.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+
+        it.each([
+          ['a buy still stood', '1 hour', true],
+          ['the buy was before the window of a purchase', '7 hours', false],
+        ])(
+          'reads a merged line at 0 as in the basket only while %s',
+          async (_label, ago, held) => {
+            const home = await household();
+            const stays = await home.ours('Leche');
+            const went = await home.theirs('Leche', { quantity: 0 });
+            const milk = await home.theirs('Milk');
+            // The change alone: the purchase itself moves to the survivor.
+            await change(went.listId, went.id, {
+              kind: LineChangeKind.BOUGHT,
+              quantityBefore: 2,
+              quantityAfter: 0,
+              ago,
+            });
+            await home.write(went, { content: 'Milk', confirmMerge: true });
+
+            const { marks: marked } = await home.read();
+            expect(marked).toEqual(
+              held ? { [stays.id]: CHANGED, [milk.id]: CHANGED } : {}
+            );
+          }
+        );
+
+        /** What a change written before the survivor columns holds in them. */
+        const forgetSurvivor = (changeId: string) =>
+          dataSource.getRepository(ListLineChange).update(
+            { id: changeId },
+            {
+              survivorContentBefore: null,
+              survivorQuantityBefore: null,
+              survivorUnitBefore: null,
+              survivorApprovalBefore: null,
+              survivorCategoryIdBefore: null,
+              survivorHeldProductBefore: null,
+            }
+          );
+
+        it.each([
+          ['in the basket', 2],
+          ['at 0', 0],
+        ])(
+          'marks the row the renamed line left when that line stays, with the other line %s',
+          async (_label, quantity) => {
+            const home = await household();
+            const stays = await home.ours('Leche');
+            const absorbed = await home.theirs('Mílk', { quantity });
+            const renamedLine = await home.theirs('Leche');
+            const merged = await home.write(renamedLine, {
+              content: 'milk',
+              confirmMerge: true,
+            });
+            expect(merged).toMatchObject({
+              id: renamedLine.id,
+              absorbedLineId: absorbed.id,
+            });
+
+            const told = await home.read();
+            expect(told).toMatchObject({
+              marks: { [stays.id]: CHANGED, [renamedLine.id]: CHANGED },
+              unseen: 1,
+            });
+            expect(await home.read(home.guest)).toEqual(told);
+
+            await home.acknowledge(
+              home.owner,
+              told.newest as string,
+              '11 minutes'
+            );
+            expect(await home.read()).toEqual(NOTHING_TOLD);
+            expect(await home.read(home.guest)).toEqual(told);
+
+            // A merge of before the columns: the new row alone, as it was.
+            await forgetSurvivor(told.newest as string);
+            expect(await home.read(home.guest)).toEqual({
+              ...told,
+              marks: { [renamedLine.id]: CHANGED },
+            });
+          }
+        );
+
+        it('still marks the row the survivor left when it was deleted since', async () => {
+          const home = await household();
+          const stays = await home.ours('Leche');
+          await home.theirs('Milk', { quantity: 0 });
+          const renamedLine = await home.theirs('Leche');
+          await home.write(renamedLine, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          await lineService.delete({
+            userId: ids.owner,
+            lineId: renamedLine.id,
+          });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [stays.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+
+        it('marks the row of the old unit when the same rename gave the survivor another', async () => {
+          const home = await household();
+          const stays = await home.ours('Leche');
+          const milk = await home.theirs('Milk', { quantity: 0 });
+          await dataSource
+            .getRepository(ListLine)
+            .update({ id: milk.id }, { unit: 'GRAM' });
+          const renamedLine = await home.theirs('Leche');
+          const merged = await home.write(renamedLine, {
+            content: 'Milk',
+            unit: 'GRAM',
+            quantity: 500,
+            confirmMerge: true,
+          });
+          expect(merged).toMatchObject({ id: renamedLine.id, unit: 'GRAM' });
+
+          expect((await home.read()).marks).toEqual({
+            [stays.id]: CHANGED,
+            [renamedLine.id]: CHANGED,
+          });
+        });
+
+        it('marks one row for a merge whose survivor kept its name', async () => {
+          const home = await household();
+          await home.ours('Leche');
+          const went = await home.theirs('Milk');
+          const stands = await home.theirs('Milk');
+          await lineService.merge({
+            userId: ids.other,
+            lineId: went.id,
+            otherLineId: stands.id,
+          });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [stands.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+
+        it('counts nothing for a merge of two lines at 0, whichever of them stays', async () => {
+          const home = await household();
+          await home.ours('Milk');
+          await home.theirs('Milk', { quantity: 0 });
+          const renamedLine = await home.theirs('Leche', { quantity: 0 });
+          const merged = await home.write(renamedLine, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          // The change then says "Milk" on both sides, and no row moved.
+          expect(merged).toMatchObject({ id: renamedLine.id, quantity: 0 });
+
+          expect(await home.read()).toEqual(NOTHING_TOLD);
+          expect(await home.read(home.guest)).toEqual(NOTHING_TOLD);
+        });
+
+        it('still marks a merge of two lines at 0 whose survivor a buy keeps in the basket', async () => {
+          const home = await household();
+          await home.theirs('Milk', { quantity: 0 });
+          const renamedLine = await home.theirs('Leche');
+          const other = await basket([renamedLine.listId]);
+          await settleService.settle({
+            basketId: other.basket.id,
+            participantId: other.participantId,
+            rowKey: renamedLine.id,
+            lineIds: [renamedLine.id],
+            outcome: SettlementOutcome.BOUGHT,
+            unit: 'UNIT',
+            quantity: 2,
+            from: 2,
+          });
+          await dataSource
+            .getRepository(ListLineChange)
+            .delete({ kind: LineChangeKind.BOUGHT, lineId: renamedLine.id });
+          const merged = await home.write(renamedLine, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          expect(merged).toMatchObject({ id: renamedLine.id, quantity: 0 });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [renamedLine.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+
+        describe('a merge whose survivor may hold a product', () => {
+          it('marks the row of the name that the survivor left for the row of a product', async () => {
+            const home = await household();
+            const stays = await home.ours('Leche');
+            const milk = await home.theirs('Milk', { quantity: 1 });
+            await home.hold(milk, [randomUUID()]);
+            const renamedLine = await home.theirs('Leche');
+            const merged = await home.write(renamedLine, {
+              content: 'Milk',
+              confirmMerge: true,
+            });
+            expect(merged).toMatchObject({
+              id: renamedLine.id,
+              absorbedLineId: milk.id,
+              quantity: 3,
+            });
+
+            const told = await home.read();
+            expect(told).toMatchObject({
+              marks: { [stays.id]: CHANGED, [renamedLine.id]: CHANGED },
+              unseen: 1,
+            });
+            expect(await home.read(home.guest)).toEqual(told);
+
+            await forgetSurvivor(told.newest as string);
+            expect(await home.read()).toEqual({
+              ...told,
+              marks: { [renamedLine.id]: CHANGED },
+            });
+          });
+
+          it('counts a merge by id of a line at 0 that brought the product', async () => {
+            const home = await household();
+            const stays = await home.ours('Milk');
+            const leche = await home.theirs('Leche', { quantity: 0 });
+            await home.hold(leche, [randomUUID()]);
+            const milk = await home.theirs('Milk');
+            const merged = await home.mergeById(leche, milk);
+            expect(merged).toMatchObject({ id: milk.id, quantity: 2 });
+
+            const told = await home.read();
+            expect(told).toMatchObject({
+              marks: { [stays.id]: CHANGED, [milk.id]: CHANGED },
+              unseen: 1,
+            });
+            expect(await home.read(home.guest)).toEqual(told);
+
+            await home.acknowledge(
+              home.owner,
+              told.newest as string,
+              '11 minutes'
+            );
+            expect(await home.read()).toEqual(NOTHING_TOLD);
+
+            await forgetSurvivor(told.newest as string);
+            expect(await home.read(home.guest)).toEqual(NOTHING_TOLD);
+          });
+
+          it('does not blame the merge for a product the survivor got later', async () => {
+            const home = await household();
+            await home.ours('Milk');
+            const leche = await home.theirs('Leche', { quantity: 0 });
+            const milk = await home.theirs('Milk');
+            await home.mergeById(leche, milk);
+            await home.hold(milk, [randomUUID()]);
+
+            expect(await home.read()).toEqual(NOTHING_TOLD);
+          });
+
+          it('marks no row of a name for a survivor that held a product already', async () => {
+            const home = await household();
+            await home.ours('Leche');
+            await home.theirs('Milk', { quantity: 0 });
+            const renamedLine = await home.theirs('Leche');
+            await home.hold(renamedLine, [randomUUID()]);
+            await home.write(renamedLine, {
+              content: 'Milk',
+              confirmMerge: true,
+            });
+
+            expect(await home.read()).toMatchObject({
+              marks: { [renamedLine.id]: CHANGED },
+              unseen: 1,
+            });
+          });
+        });
+
+        it.each([
+          ['nothing when no row has its old name', false],
+          ['the row of its old name', true],
+        ])(
+          'marks %s for a survivor that the same rename took to 0',
+          async (_label, another) => {
+            const home = await household();
+            const stays = another ? await home.ours('Leche') : null;
+            await home.theirs('Milk', { quantity: 0 });
+            const renamedLine = await home.theirs('Leche');
+            const merged = await home.write(renamedLine, {
+              content: 'Milk',
+              quantity: 0,
+              confirmMerge: true,
+            });
+            expect(merged).toMatchObject({ id: renamedLine.id, quantity: 0 });
+
+            const told = await home.read();
+            expect(await home.read(home.guest)).toEqual(told);
+            if (stays) {
+              expect(told).toMatchObject({
+                marks: { [stays.id]: CHANGED },
+                unseen: 1,
+              });
+            } else {
+              expect(told).toEqual(NOTHING_TOLD);
+            }
+          }
+        );
+
+        it.each([
+          ['a buy still stood', '1 hour', true],
+          ['the buy was before the window of a purchase', '7 hours', false],
+        ])(
+          'reads a survivor at 0 as in the basket only while %s',
+          async (_label, ago, held) => {
+            const home = await household();
+            const stays = await home.ours('Leche');
+            await home.theirs('Milk', { quantity: 0 });
+            const renamedLine = await home.theirs('Leche', { quantity: 0 });
+            await change(renamedLine.listId, renamedLine.id, {
+              kind: LineChangeKind.BOUGHT,
+              quantityBefore: 2,
+              quantityAfter: 0,
+              ago,
+            });
+            const merged = await home.write(renamedLine, {
+              content: 'Milk',
+              confirmMerge: true,
+            });
+            expect(merged).toMatchObject({ id: renamedLine.id, quantity: 0 });
+
+            expect((await home.read()).marks).toEqual(
+              held ? { [stays.id]: CHANGED } : {}
+            );
+          }
+        );
+
+        it('marks no row left by a survivor that was rejected', async () => {
+          const home = await household();
+          await home.ours('Leche');
+          await home.theirs('Milk');
+          const renamedLine = await home.theirs('Leche', {
+            approvalStatus: LineApprovalStatus.REJECTED,
+          });
+          const merged = await home.write(renamedLine, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          expect(merged).toMatchObject({ id: renamedLine.id, quantity: 4 });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [renamedLine.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+
+        it('marks the row a survivor left when a merge by id gave it the typed name', async () => {
+          const home = await household();
+          const stays = await home.ours('Leche');
+          const milk = await home.theirs('Milk', { quantity: 0, named: true });
+          const leche = await home.theirs('Leche', { named: false });
+          const merged = await home.mergeById(milk, leche);
+          expect(merged).toMatchObject({ id: leche.id, content: 'Milk' });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [stays.id]: CHANGED, [leche.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+
+        it.each([
+          ['the renamed line stays', true],
+          ['the other line stays', false],
+        ])(
+          'marks both rows for a rename of a basket row that merges, when %s',
+          async (_label, renamedStays) => {
+            const home = await household();
+            const stays = await home.ours('Leche');
+            const first = await home.theirs(renamedStays ? 'Milk' : 'Leche');
+            const second = await home.theirs(renamedStays ? 'Leche' : 'Milk');
+            const renamedLine = renamedStays ? second : first;
+            await dataSource.transaction(async (manager) => {
+              const locked = await lineService.lockListsForRename(manager, [
+                renamedLine.listId,
+              ]);
+              const plan = await lineService.planListRename(
+                manager,
+                locked.get(renamedLine.listId) as ShoppingList,
+                [renamedLine.id],
+                'Milk',
+                new Set([ListPermission.MANAGE]),
+                { userId: ids.other, participantId: null, basketId: null }
+              );
+              await lineService.writeListRename(manager, plan);
+            });
+
+            const told = await home.read();
+            expect(told).toMatchObject({
+              marks: { [stays.id]: CHANGED, [second.id]: CHANGED },
+              unseen: 1,
+            });
+            expect(await home.read(home.guest)).toEqual(told);
+          }
+        );
       });
     });
 

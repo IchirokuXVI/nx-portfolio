@@ -398,6 +398,8 @@ describe('toLine', () => {
       // plan 0246.
       unit: 'UNIT',
       itemSetHash: null,
+      // The category of the line, required since backend plan 0297.
+      categoryId: null,
       approvedByUserId: null,
       createdAt: '2026-01-01T00:00:00.000Z',
       // When the line last joined its list, required since backend plan 0296.
