@@ -598,6 +598,18 @@ function amountOnto(
 }
 
 /**
+ * Whether choosing this line changes nothing (plan 0300, rule 4): it is full,
+ * or the add states an amount of 0 in the line's own unit. The question and
+ * the choice both ask it, so a candidate says what its choice answers.
+ */
+function choiceAddsNothing(
+  line: Pick<ListLine, 'quantity' | 'unit'>,
+  add: { unit: LineUnit; quantity: number }
+): boolean {
+  return isAtCap(line) || amountOnto(line, add.unit, add.quantity) === 0;
+}
+
+/**
  * The refusal of a product add that met only lines of another unit (plan
  * 0260, section 3), naming the line it met, what the add counted in and the
  * batch item, or null on a single add.
@@ -1363,7 +1375,8 @@ export class LineService {
    * ({@link matchesOfName}). With none it creates. With one or more:
    *
    * - `intoLineId` names one of them, and the add's amount goes onto it,
-   *   wanted or not. So it does on a product add.
+   *   wanted or not. So it does on a product add. A choice that adds nothing
+   *   ({@link choiceAddsNothing}) writes nothing.
    * - `newLine` makes a line with no product in the category it states, null
    *   for none, and is refused with `line_category_taken` when a line of the
    *   name with no product stores that one. With no `categoryId` field, which
@@ -1537,7 +1550,9 @@ export class LineService {
           if (!matches.some((line) => line.id === chosen.id)) {
             throw new NotFoundException('Line not found');
           }
-          return isAtCap(chosen) ? met(chosen) : raise(chosen);
+          return choiceAddsNothing(chosen, { unit, quantity })
+            ? met(chosen)
+            : raise(chosen);
         }
 
         // The person asked for a new line (plan 0300, rules 6 to 8). One name
@@ -2813,13 +2828,14 @@ export class LineService {
   }
 
   /**
-   * The line a person chose for a free text add, locked (plan 0228, target 4).
+   * The line a person chose for an add, locked (plan 0228, target 4).
    *
    * A line of the same list that is not `REJECTED`, and nothing else: an id of
    * another list, a deleted line and a rejected line are all the one line not
    * found refusal, so the route says nothing about lines the list does not
-   * hold. The line need not carry the typed name, because the person picked
-   * it. A value that is not a uuid never gets here ({@link validateAddChoice}).
+   * hold. That it is one of the lines the add meets is the caller's to check:
+   * {@link add} refuses any other line the same way. A value that is not a uuid
+   * never gets here ({@link validateAddChoice}).
    */
   private async lockChosenLine(
     manager: EntityManager,
@@ -3001,7 +3017,7 @@ export class LineService {
    *
    * The first {@link LINE_ADD_CHOICE_MAX} matches, each with its products, its
    * own unit, its category and what choosing it does: it is raised by the add's
-   * amount onto it, and a line that is full stays as it is. The line with no
+   * amount onto it, or stays as it is ({@link choiceAddsNothing}). The line with no
    * product and no category is named also when it stands below the cap, because
    * it is where an add that nobody answers lands. The products are read in one
    * query. Nothing has been written when this is thrown, so the transaction
@@ -3039,8 +3055,8 @@ export class LineService {
         productGroupId: line.productGroupId ?? null,
         categoryId: line.categoryId ?? null,
         approvalStatus: line.approvalStatus,
-        outcome: isAtCap(line) ? 'ALREADY_ON_LIST' : 'RAISED',
-        resultingQuantity: isAtCap(line)
+        outcome: choiceAddsNothing(line, add) ? 'ALREADY_ON_LIST' : 'RAISED',
+        resultingQuantity: choiceAddsNothing(line, add)
           ? line.quantity
           : this.capQuantity(
               line.quantity + amountOnto(line, add.unit, add.quantity)
@@ -3247,11 +3263,16 @@ export class LineService {
    * ## It is not an edit, and deliberately does not reach the edit's machinery
    *
    * {@link authorizeEdit} is not asked, because the caller already holds `WRITE`
-   * on the list and that is what an add needs. Routing a merge through the edit
-   * check instead would refuse a plain writer adding "milk" to a list whose Milk
-   * line is approved, which is a refusal of an ordinary add for a reason no
-   * screen could explain: they did not ask to change a number, they asked for
-   * milk.
+   * on the list and that is what an add needs. For an add that lands on a line
+   * at zero, the edit check would refuse a plain writer adding "milk" to a list
+   * whose Milk line is approved, for a reason no screen could explain: they did
+   * not ask to change a number, they asked for milk.
+   *
+   * That reason does not cover a line somebody **chose** (`intoLineId`, plan
+   * 0300, rule 4). They were shown its number and asked for more of it, and a
+   * wanted line that is approved refuses the same person on the quantity route.
+   * It is not asked there either for now: plan 0300, rule 5, waits for the
+   * owner.
    *
    * {@link reopenAfterEdit} is not called either, so a pending line stays
    * pending and an approved one stays approved (plan 0047, section 7: a quantity

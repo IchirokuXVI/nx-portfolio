@@ -769,6 +769,20 @@ describeIntegration(
         expect(await changesOf(full)).toBe(0);
       });
 
+      it('writes nothing for a choice of quantity 0', async () => {
+        const dish = await textLine(DISH);
+        const before = await snapshot();
+        announcer.reset();
+
+        expect(await add({ intoLineId: dish, quantity: 0 })).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          line: { id: dish, quantity: 1, version: 1 },
+        });
+        expect(await snapshot()).toEqual(before);
+        expect(await changesOf(dish)).toBe(0);
+        expect(announcer.calls.linesChanged).toEqual([]);
+      });
+
       it.each([
         ['a category beside a line with none', null, 'DISH'],
         ['none beside a line in a category', 'DISH', null],
@@ -880,6 +894,14 @@ describeIntegration(
             outcome: 'RAISED',
             line: { id: dish, quantity: 1, categoryId: DISH },
           });
+          // The same add sent again meets it and writes nothing.
+          const raised = await snapshot();
+          expect(await send()).toMatchObject({
+            outcome: 'ALREADY_ON_LIST',
+            line: { id: dish, quantity: 1 },
+          });
+          expect(await snapshot()).toEqual(raised);
+          expect(await changesOf(dish)).toBe(1);
 
           // The line with no category comes first once there is one.
           const none = await textLine(null);

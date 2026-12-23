@@ -3330,6 +3330,80 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
       wroteNothing(w);
     });
 
+    it.each([
+      ['wanted', 1],
+      ['at zero', 0],
+    ])(
+      'of quantity 0 writes nothing on a line %s, as its candidate said',
+      async (_, quantity) => {
+        const holds = [sopa({ quantity })];
+        const asked = await detailsOf(
+          add(build({ holds }), 'sopa', { quantity: 0, askIfAmbiguous: true })
+        );
+        expect(asked.lines[0]).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          resultingQuantity: quantity,
+        });
+
+        const w = build({ holds });
+        expect(
+          await add(w, 'sopa', { quantity: 0, intoLineId: WHOLE_LINE })
+        ).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          line: { id: WHOLE_LINE, quantity, version: 4 },
+        });
+        wroteNothing(w);
+      }
+    );
+
+    it('of quantity 0 in pieces still adds one step to a line of another unit', async () => {
+      const w = build({ holds: [sopa({ quantity: 1000, unit: 'GRAM' })] });
+      expect(
+        await add(w, 'sopa', { quantity: 0, intoLineId: WHOLE_LINE })
+      ).toMatchObject({ outcome: 'RAISED', line: { quantity: 1025 } });
+    });
+
+    // What a member with WRITE and neither DECIDE nor MANAGE gets TODAY. The
+    // quantity route refuses the approved line. Flip these when the owner
+    // answers rule 5.
+    describe('RULE 5 IS OPEN, today a plain writer who chooses a wanted line', () => {
+      const plainWriter = [ListPermission.READ, ListPermission.WRITE];
+
+      it.each([
+        ['an APPROVED line', LineApprovalStatus.APPROVED],
+        ['a PENDING line', LineApprovalStatus.PENDING],
+      ])(
+        'raises %s and leaves its approval as it is',
+        async (_, approvalStatus) => {
+          const w = build({
+            holds: [sopa({ approvalStatus })],
+            permissions: plainWriter,
+          });
+
+          expect(
+            await add(w, 'sopa', { intoLineId: WHOLE_LINE })
+          ).toMatchObject({
+            outcome: 'RAISED',
+            line: { id: WHOLE_LINE, quantity: 2, version: 5, approvalStatus },
+          });
+          expect(w.recorded).toHaveLength(1);
+        }
+      );
+
+      it('raises an APPROVED line by any amount the add states', async () => {
+        const w = build({ holds: [sopa()], permissions: plainWriter });
+        expect(
+          await add(w, 'sopa', { quantity: 500, intoLineId: WHOLE_LINE })
+        ).toMatchObject({
+          outcome: 'RAISED',
+          line: {
+            quantity: 501,
+            approvalStatus: LineApprovalStatus.APPROVED,
+          },
+        });
+      });
+    });
+
     it('raises a line at zero, approved, for a writer who cannot approve', async () => {
       const w = build({ holds: [sopa({ quantity: 0 })] });
       expect(await add(w, 'sopa', { intoLineId: WHOLE_LINE })).toMatchObject({
@@ -3517,6 +3591,23 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
         alreadyOnList: [],
       });
       expect(w.saved.map((row) => row.id)).toEqual([WHOLE_LINE]);
+    });
+
+    it('meets that line and writes nothing when the same add is sent again', async () => {
+      const w = build({
+        holds: [
+          sopa({ categoryId: SOUPS, quantity: 0 }),
+          second({ categoryId: PASTA }),
+        ],
+      });
+      await send(w);
+      const again = await send(w);
+      expect(again).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        line: { id: WHOLE_LINE, quantity: 1 },
+      });
+      expect(again.alreadyOnList.map((line) => line.id)).toEqual(both);
+      expect(w.saved).toHaveLength(1);
     });
 
     it('lands on the line of the category it states', async () => {
