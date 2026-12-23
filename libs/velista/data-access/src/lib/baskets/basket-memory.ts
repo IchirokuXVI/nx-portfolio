@@ -554,6 +554,20 @@ function movedCategory(change: StoredChange): boolean {
   return (change.categoryIdBefore ?? null) !== (change.categoryIdAfter ?? null);
 }
 
+/**
+ * Whether a change renamed its line or moved its category (backend `0298`). Asked of
+ * what it recorded and not of its kind, which names only the strongest thing that
+ * moved: a category edit that also moves the amount is a `QUANTITY_CHANGED`.
+ */
+function editsIdentity(change: StoredChange): boolean {
+  return (
+    change.kind !== 'ADDED' &&
+    change.kind !== 'DELETED' &&
+    change.kind !== 'MERGED' &&
+    (change.contentBefore !== null || movedCategory(change))
+  );
+}
+
 /** What a line was on one side of a change. */
 interface LineSide extends LineIdentity {
   readonly inBasket: boolean;
@@ -920,11 +934,16 @@ export class BasketMemory implements BasketServiceI {
 
   /**
    * Somebody puts one line in a category on its line page, or takes it out (backend
-   * `0297`). A knob for {@link buyElsewhere}'s reason: it writes the
-   * `CATEGORY_CHANGED` change. The room hears the ids alone, because a patch
-   * carries no category.
+   * `0297`), and with `quantity` sets what it asks for in the same edit. A knob for
+   * {@link buyElsewhere}'s reason: it writes the `CATEGORY_CHANGED` change, or the
+   * `QUANTITY_CHANGED` that carries both. The room hears the ids alone, because a
+   * patch carries no category.
    */
-  categorize(lineId: string, categoryId: string | null): void {
+  categorize(
+    lineId: string,
+    categoryId: string | null,
+    quantity?: number
+  ): void {
     const line = this._lines.find((held) => held.id === lineId);
     if (line === undefined) {
       return;
@@ -933,16 +952,19 @@ export class BasketMemory implements BasketServiceI {
     if (before === categoryId) {
       return;
     }
+    const asked = line.quantity;
+    const raised = quantity !== undefined && quantity !== asked;
     line.categoryId = categoryId;
+    line.quantity = quantity ?? asked;
     this._moved(lineId);
     this._changes.unshift({
       id: `chg-category-${this._changes.length + 1}`,
-      kind: 'CATEGORY_CHANGED',
+      kind: raised ? 'QUANTITY_CHANGED' : 'CATEGORY_CHANGED',
       lineId,
       contentBefore: null,
       contentAfter: null,
-      quantityBefore: null,
-      quantityAfter: null,
+      quantityBefore: raised ? asked : null,
+      quantityAfter: raised ? line.quantity : null,
       approvalBefore: null,
       approvalAfter: null,
       categoryIdBefore: before,
@@ -3170,7 +3192,7 @@ export class BasketMemory implements BasketServiceI {
             normalizeContent(change.contentAfter ?? '')
         );
       }
-      if (change.kind !== 'RENAMED' && change.kind !== 'CATEGORY_CHANGED') {
+      if (!editsIdentity(change)) {
         return true;
       }
       // None when a later merge took the line away.
@@ -3211,7 +3233,7 @@ export class BasketMemory implements BasketServiceI {
         },
       };
     }
-    if (change.kind !== 'RENAMED' && change.kind !== 'CATEGORY_CHANGED') {
+    if (!editsIdentity(change)) {
       return null;
     }
     // Newest first in the log, so the first later change is the last one here.

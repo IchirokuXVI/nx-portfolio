@@ -1740,6 +1740,49 @@ describe('BasketMemory: a category edit on a line page is a change', () => {
     expect(marked.get(kept)).toBe('CHANGED');
     expect(marked.get(moved)).toBe('CHANGED');
   });
+
+  it('marks the row the line left when the same edit moved the amount', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.categorize(moved, 'c-dish', 3);
+
+    const marks = await memory.getMarks();
+    expect(marks.lines).toEqual(
+      new Map([
+        [kept, 'CHANGED'],
+        [moved, 'CHANGED'],
+      ])
+    );
+    expect(marks.unseenChangeCount).toBe(1);
+  });
+
+  it('marks the row the line left when the same edit took it off the basket', async () => {
+    const { memory, kept, moved } = twoSoups();
+    memory.categorize(moved, 'c-dish', 0);
+
+    const marks = await memory.getMarks();
+    expect(marks.lines).toEqual(new Map([[kept, 'CHANGED']]));
+    expect(marks.unseenChangeCount).toBe(1);
+  });
+
+  it('merges a rename only onto a line of its own category, and keys by it', async () => {
+    const memory = new BasketMemory();
+    const soup = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+    const bare = memory.holdTyped('list-weekly', 'Soup', null);
+    const broth = memory.holdTyped('list-groceries', 'Broth', 'c-dish');
+    const stays = memory.holdTyped('list-groceries', 'Soup', 'c-dish');
+    memory.seenThrough = 'chg-5';
+    memory.renameOnList(bare, 'Broth');
+    memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+
+    // The "Broth" with no category is another row, so nothing is left to mark there.
+    memory.renameOnList(broth, 'Soup');
+    expect((await memory.getMarks()).lines).toEqual(
+      new Map([
+        [soup, 'CHANGED'],
+        [stays, 'CHANGED'],
+      ])
+    );
+  });
 });
 
 /** Velista `0139`: the shapes of backend `0201`, served with no backend. */
