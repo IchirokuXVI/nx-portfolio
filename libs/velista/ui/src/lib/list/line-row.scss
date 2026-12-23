@@ -358,6 +358,16 @@
   color: var(--app-text-muted);
 }
 
+// The category of a line with no product (velista 0230), which gives way to the words
+// beside it.
+.category {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 // One status word at the end of line 2 (section 4). A word as well as a colour.
 .status {
   flex: none;
@@ -746,6 +756,22 @@
 .facts.free {
   display: flex;
   align-items: center;
+}
+
+// With a category over it the button keeps the two lines it may wrap onto, so the row
+// is as tall as any other. The square beside it stays the full size target.
+.facts.free:has(.category) {
+  flex-direction: column;
+  align-items: stretch;
+
+  .category {
+    flex: none;
+  }
+
+  .facts-choose {
+    flex: 1;
+    min-block-size: 0;
+  }
 }
 
 .facts-choose {

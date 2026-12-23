@@ -226,10 +226,9 @@ test.describe('rows of one name in several categories (velista 0226)', () => {
   test('grouped by list, the popover says the amount of each line and goes to that one', async ({
     page,
   }) => {
-    // One row of two lines with no category, beside one row in a category. An add
-    // that states a category would set it on a line of the name that has none, so
-    // the line of this list is in another category while the third one is made.
-    await categorize(theirs, second.id);
+    // One row of two lines with no category, beside one row in a category. An add of
+    // a name the list holds makes a line only when it asks for a new one (backend
+    // 0300, rule 8), and the category it states is free here.
     const added = await alice.post<{ line: { id: string } }>(
       `/v1/lists/${pantryId}/lines`,
       {
@@ -237,12 +236,12 @@ test.describe('rows of one name in several categories (velista 0226)', () => {
         named: true,
         quantity: 1,
         unit: 'UNIT',
+        newLine: true,
         categoryId: first.id,
       }
     );
     third = added.line.id;
     expect(third).not.toBe(theirs);
-    await categorize(theirs, null);
     await alice.patch(`/v1/lines/${ours}`, { quantity: 2, from: 1 });
     await alice.patch(`/v1/lines/${theirs}`, { quantity: 3, from: 1 });
 

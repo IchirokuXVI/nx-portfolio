@@ -9,6 +9,7 @@ import {
   type AddChoice,
   type AddChoiceLine,
   type AddChoiceOutcome,
+  type AddChoiceProblem,
   type AddOutcome,
   type AddUnitRefusal,
   type LineUnit,
@@ -49,9 +50,27 @@ export function toAddChoice(error: unknown): AddChoice | null {
     : {
         lines,
         // Only an explicit false takes the row away: a server before backend `0298`
-        // says nothing, and there a new line was always an answer.
+        // says nothing, and there a new line was always an answer to typed words.
         newLineOffered: error.details?.['newLineOffered'] !== false,
       };
+}
+
+/**
+ * Why a new line asked for in a category was not made, when the category step can say
+ * it (velista `0230`, targets 12 and 16), or null for any other failure.
+ *
+ * `noCatalog` is a 503 or a 400: a catalog that fails after the tree was read, or an
+ * older gateway that knows no category on an add, during a rollback. Asked only about
+ * an add that states a category.
+ */
+export function toAddChoiceProblem(error: unknown): AddChoiceProblem | null {
+  if (!(error instanceof GatewayError)) {
+    return null;
+  }
+  if (error.code === 'line_category_taken') {
+    return 'taken';
+  }
+  return error.status === 503 || error.status === 400 ? 'noCatalog' : null;
 }
 
 /**
@@ -88,9 +107,10 @@ export function toAddChoiceLine(raw: unknown): AddChoiceLine | null {
 
   // Backend `0246`: a line of another unit is named alone. Absent is a count.
   const unit = oneOf(raw['unit'], LINE_UNITS, LINE_UNIT_FALLBACK);
-  // What choosing it does (backend `0260`, rule 4). A server of before the ruling of
-  // 2026-11-16 names no outcome, and then a line that holds an amount is one the
-  // list already asks for, and a line at zero is raised.
+  // What choosing it does, as the server says it (backend `0300`, D9): a wanted line
+  // is raised, and one already on the list is at the cap. A server of before the
+  // ruling of 2026-11-16 names no outcome, and there a line that holds an amount is
+  // only shown, and a line at zero is raised.
   const outcome =
     toAddChoiceOutcome(raw['outcome']) ??
     (quantity > 0 ? 'alreadyOnList' : 'raised');

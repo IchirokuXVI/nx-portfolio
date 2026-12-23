@@ -152,7 +152,15 @@ describe('ListPicker', () => {
           outcome: 'raised' as const,
         },
       ],
-      offerNewLine: true,
+      step: {
+        state: 'ready' as const,
+        busy: false,
+        problem: null,
+        categories: [
+          { categoryId: null, name: 'No category', taken: true },
+          { categoryId: 'dish', name: 'Prepared meals', taken: false },
+        ],
+      },
     };
     const lines = () => [
       ...document.querySelectorAll<HTMLButtonElement>('.pop .row'),
@@ -180,21 +188,27 @@ describe('ListPicker', () => {
     it('answers with the line, a new line, or back to the lists', async () => {
       const fixture = await render();
       const picked: string[] = [];
-      let fresh = 0;
+      const fresh: (string | null)[] = [];
       let back = 0;
       fixture.componentInstance.choseLine.subscribe((id) => picked.push(id));
-      fixture.componentInstance.choseNewLine.subscribe(() => (fresh += 1));
+      fixture.componentInstance.choseNewLine.subscribe((id) => fresh.push(id));
       fixture.componentInstance.backToLists.subscribe(() => (back += 1));
       open(fixture);
       fixture.componentRef.setInput('choice', CHOICE);
       fixture.detectChanges();
 
       lines()[1]?.click();
-      lines()[2]?.click();
       (document.querySelector('.pop .back') as HTMLButtonElement).click();
+      // "A new line" asks which category first (velista `0230`).
+      lines()[2]?.click();
+      fixture.detectChanges();
+      expect(fresh).toEqual([]);
+      document
+        .querySelectorAll<HTMLInputElement>('.pop [role="radiogroup"] input')[1]
+        ?.click();
 
       expect(picked).toEqual(['line-b']);
-      expect(fresh).toBe(1);
+      expect(fresh).toEqual(['dish']);
       expect(back).toBe(1);
     });
 

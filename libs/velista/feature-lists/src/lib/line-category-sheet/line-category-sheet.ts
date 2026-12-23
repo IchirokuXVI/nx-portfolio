@@ -22,8 +22,7 @@ import {
 } from '@portfolio/velista/data-access';
 import { categoryName } from '@portfolio/velista/models';
 import { SheetNavigation } from '@portfolio/velista/platform';
-import { SheetShell } from '@portfolio/velista/ui';
-import { ChoiceKeys } from '../choice-keys';
+import { ChoiceKeys, SheetShell } from '@portfolio/velista/ui';
 import { LineWriteQueue } from '../line-detail-sheet/line-write-queue';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
 import { canSetLineCategory } from '../line-page/line-category';

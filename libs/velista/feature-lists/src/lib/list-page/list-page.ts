@@ -50,20 +50,26 @@ import {
   SessionStore,
   ShoppingProfileStore,
   toAddChoice,
+  toAddChoiceProblem,
   toAddUnitRefusal,
   TripStore,
   ZoneStore,
 } from '@portfolio/velista/data-access';
 import {
   type AbsorbedExtra,
+  ADD_CHOICE_STEP_FRESH,
   addChoiceName,
   type AddChoice as AddChoiceQuestion,
   type AddChoiceRow,
   addChoiceRows,
+  addChoiceStep,
+  type AddChoiceStep,
+  type AddChoiceStepState,
   type AddLineOptions,
   addUnitRefusalKey,
   APP_BASE_PATH,
   type CatalogSuggestion,
+  categoryName,
   categoryParents,
   DUE_LINE_ADDS_ON_STEP,
   type DueLineRowVm,
@@ -166,7 +172,11 @@ import {
   type ListOperation,
 } from '../list-error-copy';
 import { selectDueLines } from '../select-due-lines';
-import { type ListStateCatalog, selectListState } from '../select-list-state';
+import {
+  type ListStateCatalog,
+  plainNamesakes,
+  selectListState,
+} from '../select-list-state';
 import { selectTripGroups } from '../select-trip-groups';
 import { TripBuySheetEvents } from '../trip-buy-sheet/trip-buy-sheet-events';
 import { voiceFailureCopy } from '../voice-error-copy';
@@ -711,6 +721,10 @@ export class ListPage {
       // The name each row draws: a line made from a product has none of its own and
       // shows the product's (velista `0144`, section 5).
       nameOfLine: (line) => this._lineNameOf(line),
+      // Which of two lines of one name a row is (velista `0230`, target 17).
+      categoryNameOf: this._categories.loaded()
+        ? (categoryId) => this._choiceCategory(categoryId)
+        : undefined,
       // The product each row shows, its picture and its price (velista `0145`).
       // `ItemNames` is a signal, so a row gains its product the moment it resolves.
       catalog: this._catalogFacts(),
@@ -1424,6 +1438,16 @@ export class ListPage {
           this.addChoice.set(null);
         }
       });
+    });
+
+    // Two lines of one name and no product are told apart by their category, so such a
+    // pair asks for the tree again when the view's own read of it failed (velista
+    // `0230`, target 18).
+    effect(() => {
+      const lines = this._lines.forList(this.listId())().lines;
+      if (plainNamesakes(lines).size > 0) {
+        untracked(() => void this._categories.ensure());
+      }
     });
 
     // The question about the extra is about one row (velista `0207`). A row or a
@@ -2590,6 +2614,29 @@ export class ListPage {
 
     if (outcome.state === 'failed') {
       if (
+        options?.newLine === true &&
+        this._newLineRefused(listId, entry, options.categoryId, outcome.error)
+      ) {
+        return;
+      }
+      if (
+        options?.intoLineId !== undefined &&
+        outcome.error instanceof GatewayError &&
+        outcome.error.code === 'forbidden'
+      ) {
+        // The server would not let this person add onto the line they chose. The
+        // question is shut and the words stay; the sentence of a refused change of a
+        // line is drawn under the field, where a refused add says why.
+        if (listId === this.listId()) {
+          this._setNotice(
+            this._translator.t(
+              listErrorKey(outcome.error, 'lines.write') ?? 'list.error.failed'
+            )
+          );
+        }
+        return;
+      }
+      if (
         options?.intoLineId !== undefined &&
         outcome.error instanceof GatewayError &&
         outcome.error.code === 'not_found'
@@ -2670,6 +2717,12 @@ export class ListPage {
       // A held add keeps its words, so a failure costs nothing to try again.
       this._reportPageError(outcome.error, 'lines.write');
       return;
+    }
+
+    // The new line that was asked for is made, so its question goes (velista `0230`,
+    // target 10). Any other choice shut it before it was sent.
+    if (this.addChoice()?.entry === entry) {
+      this.addChoice.set(null);
     }
 
     // The list the suggestions were for has been added. Clearing here rather than in
@@ -2760,7 +2813,7 @@ export class ListPage {
   /**
    * The question a typed name already on the list asks, while it is open (velista
    * `0170`, target 5): the list it is about, what was sent, the plus it is held
-   * against, and the lines. The answer goes to that list, and the question closes
+   * against, the lines, and what the category step holds. The answer goes to that list, and the question closes
    * when the page moves to another one.
    */
   readonly addChoice = signal<{
@@ -2768,6 +2821,7 @@ export class ListPage {
     readonly entry: LineComposerSubmit;
     readonly anchor: HTMLElement;
     readonly choice: AddChoiceQuestion;
+    readonly step: AddChoiceStepState;
   } | null>(null);
 
   /** The id of the question's title, for the dialog around it. */
@@ -2784,15 +2838,25 @@ export class ListPage {
   });
 
   /**
-   * Whether the question offers "A new line": for typed words alone (the owner's
-   * ruling of 2026-11-16), and only when the server says it is an answer (backend
-   * `0298`). A chosen product never makes a second line of itself.
+   * "A new line" and the categories behind it (velista `0230`), or null for a chosen
+   * product, which never makes a second line of itself, and when the server says a
+   * new line is no answer.
    */
-  readonly choiceOffersNewLine = computed(
-    () =>
-      (this.addChoice()?.entry.itemIds ?? []).length === 0 &&
-      this.addChoice()?.choice.newLineOffered !== false
-  );
+  readonly choiceStep = computed<AddChoiceStep | null>(() => {
+    const asked = this.addChoice();
+    if (asked === null || (asked.entry.itemIds ?? []).length > 0) {
+      return null;
+    }
+    const locale = this._locale();
+    return addChoiceStep(asked.choice, asked.step, {
+      tree: this._categories.state(),
+      roots: this._categories.roots().map(({ root }) => ({
+        id: root.id,
+        name: categoryName(root, locale),
+      })),
+      none: this._translator.t('list.page.categoryNone', undefined, locale),
+    });
+  });
 
   /** The name the question's title says, as the first line stores it. */
   readonly choiceName = computed(() => {
@@ -2825,9 +2889,8 @@ export class ListPage {
   });
 
   /**
-   * The category of a line of the question, in words (velista `0226`), or null while
-   * the tree is not read: "No category" there would be false, and a person picks a
-   * line by it.
+   * The category of a line with no product, in words (velista `0226`), or null while
+   * the tree is not read and the line stores one.
    */
   private _choiceCategory(categoryId: string | null): string | null {
     const locale = this._locale();
@@ -2845,7 +2908,7 @@ export class ListPage {
   /** A line of the question was chosen: the same add, into that line. */
   chooseLine(lineId: string): void {
     const asked = this.addChoice();
-    if (asked === null) {
+    if (asked === null || asked.step.busy) {
       return;
     }
     this.addChoice.set(null);
@@ -2856,17 +2919,76 @@ export class ListPage {
     );
   }
 
-  /** "A new line" was chosen: the same add, as a line of its own. */
-  chooseNewLine(): void {
+  /**
+   * A category of "A new line" was chosen: the same add, as a line of its own there.
+   * The question stays open until the answer (velista `0230`, D5), because the step
+   * is where a refusal can be read and answered.
+   */
+  chooseNewLine(categoryId: string | null): void {
     const asked = this.addChoice();
-    if (asked === null || (asked.entry.itemIds ?? []).length > 0) {
+    if (
+      asked === null ||
+      asked.step.busy ||
+      (asked.entry.itemIds ?? []).length > 0
+    ) {
       // Offered for typed words alone; the gateway refuses `newLine` beside
       // products.
       return;
     }
-    this.addChoice.set(null);
+    this.addChoice.set({
+      ...asked,
+      step: { ...asked.step, busy: true, problem: null },
+    });
     // A new line raises nothing, so it asks for no report.
-    void this._send(asked.entry, { newLine: true }, asked.listId);
+    void this._send(asked.entry, { newLine: true, categoryId }, asked.listId);
+  }
+
+  /**
+   * A new line was refused. True when that is said here: on the category step for a
+   * category taken meanwhile and for a catalog that cannot answer (velista `0230`,
+   * targets 12 and 16), and under the field when the question was waved away before
+   * the answer. Any other failure shuts the question and is the page's to say.
+   */
+  private _newLineRefused(
+    listId: string,
+    entry: LineComposerSubmit,
+    categoryId: string | null | undefined,
+    error: unknown
+  ): boolean {
+    const asked = this.addChoice();
+    const open = asked !== null && asked.entry === entry;
+    const problem = toAddChoiceProblem(error);
+    if (problem === null || categoryId === undefined) {
+      if (open) {
+        this.addChoice.set(null);
+      }
+      return false;
+    }
+    if (open) {
+      this.addChoice.set({
+        ...asked,
+        step: {
+          busy: false,
+          problem,
+          taken:
+            problem === 'taken'
+              ? [...asked.step.taken, categoryId]
+              : asked.step.taken,
+        },
+      });
+    } else if (listId === this.listId()) {
+      this._setNotice(
+        this._translator.t(
+          problem === 'taken'
+            ? 'list.addChoice.step.categoryTaken'
+            : 'list.addChoice.noCatalog',
+          undefined,
+          this._locale(),
+          { name: entry.content }
+        )
+      );
+    }
+    return true;
   }
 
   /**
@@ -2893,11 +3015,16 @@ export class ListPage {
     // One lookup of the products this page does not hold, for the rows' brand and
     // size. Lines that are loaded already have theirs.
     void this._itemNames.ensure(choice.lines.flatMap((line) => line.itemIds));
-    // Names the categories of the lines with no product (velista `0226`).
-    if (choice.lines.some((line) => line.categoryId !== null)) {
-      void this._categories.ensure();
-    }
-    this.addChoice.set({ listId, entry, anchor, choice });
+    // Names the category of each row, and a new line goes in one (velista `0230`,
+    // target 15). A tree that could not be read before is asked for again.
+    void this._categories.ensure();
+    this.addChoice.set({
+      listId,
+      entry,
+      anchor,
+      choice,
+      step: ADD_CHOICE_STEP_FRESH,
+    });
   }
 
   /**

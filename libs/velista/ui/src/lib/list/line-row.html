@@ -186,7 +186,14 @@
       }
       @case ('none') {
         @if (mayChoose()) {
+          <!--
+            The category of a line whose name another line has (velista 0230), over
+            the choice: it says which of the two this is.
+          -->
           <span class="facts free">
+            @if (line().category; as category) {
+              <span class="fact category">{{ category }}</span>
+            }
             <button
               (click)="onChoose($event)"
               (keydown)="$event.stopPropagation()"
@@ -199,6 +206,9 @@
           </span>
         } @else {
           <span class="facts">
+            @if (line().category; as category) {
+              <span class="fact category">{{ category }}</span>
+            }
             <span class="fact no-product">{{
               'list.row.noProduct' | rokuT
             }}</span>
@@ -339,6 +349,9 @@
             <span aria-hidden="true" class="bone line-bone"></span>
           }
           @case ('none') {
+            @if (line().category; as category) {
+              <span class="category">{{ category }}</span>
+            }
             @if (mayChoose()) {
               <button
                 (click)="onChoose($event)"

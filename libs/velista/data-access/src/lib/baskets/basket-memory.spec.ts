@@ -1090,7 +1090,7 @@ describe('BasketMemory: adding a line', () => {
     expect(['zl-1', secondId]).not.toContain(fresh.entries[0].lineId);
   });
 
-  it('names every match that is a basket row when the add cannot ask, a line at zero that was bought included (backend 0260, rule 5)', async () => {
+  it('names every match that is a basket row when the add cannot ask, a line at zero that was bought included (backend 0300, rule 9)', async () => {
     const memory = new BasketMemory();
     // Milk is bought down to zero here, so its line stays a row of this basket.
     const milk = rowOf(await rowsOf(memory), 'Milk');
@@ -1107,6 +1107,13 @@ describe('BasketMemory: adding a line', () => {
       itemIds: ['item-milk-oat'],
     });
     const secondId = second.entries[0].lineId;
+    // The wanted line is first on the list, so the add lands on it.
+    const stored = (
+      memory as unknown as { _lines: { id: string; position?: number }[] }
+    )._lines;
+    for (const held of stored) {
+      held.position = held.id === secondId ? 0 : 10;
+    }
 
     const shown = await memory.addLine(BASKET, {
       targetListId: 'list-weekly',
@@ -1127,6 +1134,9 @@ describe('BasketMemory: adding a line', () => {
       quantity: 1,
       itemIds: ['item-milk-goat'],
     });
+    for (const held of stored) {
+      held.position = held.id === third.entries[0].lineId ? 0 : 10;
+    }
     const after = await memory.addLine(BASKET, {
       targetListId: 'list-weekly',
       content: 'Milk',
@@ -1211,7 +1221,8 @@ describe('BasketMemory: adding a line', () => {
     expect(lines).toEqual([
       expect.objectContaining({
         lineId: 'zl-1',
-        outcome: 'ALREADY_ON_LIST',
+        outcome: 'RAISED',
+        resultingQuantity: 3,
       }),
       expect.objectContaining({
         lineId: secondId,
@@ -1239,7 +1250,8 @@ describe('BasketMemory: adding a line', () => {
       itemIds: ['item-milk-hacendado'],
       intoLineId: 'zl-1',
     });
-    expect(shown.addOutcome).toBe('alreadyOnList');
+    expect(shown.addOutcome).toBe('raised');
+    expect(shown.entries[0]).toMatchObject({ lineId: 'zl-1', left: 3 });
   });
 
   it('refuses an add on a finished trip', async () => {
@@ -2201,7 +2213,7 @@ describe('BasketMemory: the category of a row (velista 0226)', () => {
     expect(await soupsOf(memory)).toEqual([['c-dish', [row, zero]]]);
   });
 
-  describe('a typed add of a name the list holds (backend 0298)', () => {
+  describe('a typed add of a name the list holds (backend 0300)', () => {
     const add = (memory: BasketMemory, over: object = {}) =>
       memory.addLine(BASKET, {
         targetListId: 'list-weekly',
@@ -2209,51 +2221,74 @@ describe('BasketMemory: the category of a row (velista 0226)', () => {
         ...over,
       });
 
-    it.each([[[null]], [['c-dish']], [['c-other']]])(
-      'meets the one line of the name, stored in %j, and writes nothing',
+    it.each([null, 'c-dish'])(
+      'asks about the one line of the name, stored in %s, and a choice adds to it',
       async (stored) => {
         const memory = new BasketMemory();
-        const held = memory.holdTyped('list-weekly', 'Soup', stored[0]);
+        const held = memory.holdTyped('list-weekly', 'Soup', stored);
         const before = await soupsOf(memory);
 
-        const met = await add(memory, { askIfAmbiguous: true });
-        expect(met.addOutcome).toBe('alreadyOnList');
-        expect(met.entries.map((entry) => entry.lineId)).toEqual([held]);
+        await expect(
+          add(memory, { askIfAmbiguous: true })
+        ).rejects.toMatchObject({
+          code: 'line_add_needs_choice',
+          details: {
+            newLineOffered: true,
+            lines: [
+              {
+                lineId: held,
+                categoryId: stored,
+                outcome: 'RAISED',
+                quantity: 1,
+                resultingQuantity: 2,
+              },
+            ],
+          },
+        });
         expect(await soupsOf(memory)).toEqual(before);
+
+        const into = await add(memory, { intoLineId: held });
+        expect(into.addOutcome).toBe('raised');
+        expect(into.entries[0]).toMatchObject({ lineId: held, left: 2 });
       }
     );
 
-    it.each([
-      [['c-dish', 'c-ingredient']],
-      [['c-ingredient', 'c-other']],
-      [[null, null]],
-      [['c-dish', 'c-dish']],
-      [[null, 'c-dish']],
-      [[null, 'c-other']],
-    ])('asks over lines in %j, with no new line on offer', async (stored) => {
+    it('makes a new line in a free category, and refuses a taken one', async () => {
       const memory = new BasketMemory();
-      for (const categoryId of stored) {
-        memory.holdTyped('list-weekly', 'Soup', categoryId);
-      }
-      await expect(add(memory, { askIfAmbiguous: true })).rejects.toMatchObject(
-        {
-          code: 'line_add_needs_choice',
-          details: {
-            newLineOffered: false,
-            lines: stored.map((categoryId) =>
-              expect.objectContaining({ categoryId })
-            ),
-          },
-        }
+      const dish = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+
+      const made = await add(memory, { newLine: true, categoryId: null });
+      expect(made.addOutcome).toBe('created');
+      await expect(
+        add(memory, { newLine: true, categoryId: 'c-dish' })
+      ).rejects.toMatchObject({
+        code: 'line_category_taken',
+        status: 409,
+        details: { lineId: dish, categoryId: 'c-dish' },
+      });
+      const other = await add(memory, {
+        newLine: true,
+        categoryId: 'c-ingredient',
+      });
+      expect(await soupsOf(memory)).toEqual(
+        expect.arrayContaining([
+          ['c-dish', [dish]],
+          [null, [made.entries[0].lineId]],
+          ['c-ingredient', [other.entries[0].lineId]],
+        ])
       );
     });
 
-    it('makes no second line for "A new line" beside one with a category', async () => {
+    it('lands an add nobody can be asked about on the line with no category', async () => {
       const memory = new BasketMemory();
-      const dish = memory.holdTyped('list-weekly', 'Soup', 'c-dish');
-      const met = await add(memory, { newLine: true });
+      memory.holdTyped('list-weekly', 'Soup', 'c-dish');
+      const none = memory.holdTyped('list-weekly', 'Soup', null);
+      const before = await soupsOf(memory);
+
+      const met = await add(memory);
       expect(met.addOutcome).toBe('alreadyOnList');
-      expect(await soupsOf(memory)).toEqual([['c-dish', [dish]]]);
+      expect(met.entries.map((entry) => entry.lineId)).toContain(none);
+      expect(await soupsOf(memory)).toEqual(before);
     });
   });
 

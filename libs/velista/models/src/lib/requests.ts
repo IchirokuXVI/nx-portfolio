@@ -139,7 +139,7 @@ export interface AddLineRequest {
   readonly named?: false;
   /**
    * The root category of the line the add makes, or null for none (backend `0297`).
-   * No screen sends one (velista `0225`, decision D4).
+   * Sent beside {@link newLine} alone (velista `0230`, target 20).
    */
   readonly categoryId?: string | null;
   /**

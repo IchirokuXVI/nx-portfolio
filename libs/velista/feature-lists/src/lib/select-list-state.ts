@@ -6,6 +6,7 @@ import {
   lineShownProduct,
   lineStepOf,
   listCost,
+  sameRowName,
   soldAsOf,
   type CatalogItem,
   type Line,
@@ -114,6 +115,11 @@ export interface ListStateInput {
    */
   readonly nameOfLine?: (line: Line) => Pick<LineName, 'text' | 'own'>;
   /**
+   * The words for the category a line stores, null for none (velista `0230`, target
+   * 17). Absent while the tree is not read, and no row then says a category.
+   */
+  readonly categoryNameOf?: (categoryId: string | null) => string | null;
+  /**
    * The products of the lines and their prices (velista `0145`), or absent for rows
    * drawn without a catalog. Resolved by the container, which holds the catalog,
    * the reader's language and the translator.
@@ -188,8 +194,9 @@ export function selectListState(input: ListStateInput): ListPageState {
   }
 
   const abilities = selectAbilities(input.caller.permissions);
+  const namesakes = plainNamesakes(input.lines);
   const lines = sortLines(input.lines).map((line) =>
-    toRow(line, input, abilities)
+    toRow(line, input, abilities, namesakes)
   );
 
   return {
@@ -293,10 +300,29 @@ function sortLines(lines: readonly Line[]): readonly Line[] {
   return inLineOrder(lines);
 }
 
+/**
+ * The lines with no product whose name another line with no product has, by id
+ * (velista `0230`, target 17). Their rows say their category.
+ */
+export function plainNamesakes(lines: readonly Line[]): ReadonlySet<string> {
+  const plain = lines.filter((line) => line.itemIds.length === 0);
+  return new Set(
+    plain
+      .filter((line) =>
+        plain.some(
+          (other) =>
+            other.id !== line.id && sameRowName(other.content, line.content)
+        )
+      )
+      .map((line) => line.id)
+  );
+}
+
 function toRow(
   line: Line,
   input: ListStateInput,
-  abilities: ListAbilitiesVm
+  abilities: ListAbilitiesVm,
+  namesakes: ReadonlySet<string>
 ): LineRowVm {
   const note = input.writes.get(line.id) ?? null;
   const write: LineWriteState = note?.outcome ?? 'none';
@@ -320,6 +346,9 @@ function toRow(
       line.itemIds.length === 1
         ? (input.detailOf?.(line.itemIds[0]) ?? null)
         : null,
+    category: namesakes.has(line.id)
+      ? (input.categoryNameOf?.(line.categoryId) ?? null)
+      : null,
     quantity: line.quantity,
     unit: line.unit,
     // The product's step (velista `0186`, decision A), over the records the page

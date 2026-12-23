@@ -1,4 +1,5 @@
-import type { Line } from '@portfolio/velista/models';
+import type { AddLineOptions, Line } from '@portfolio/velista/models';
+import { LINE_QUANTITY_MAX } from '@portfolio/velista/models';
 import type { LineServiceI } from './line-service';
 
 /**
@@ -414,6 +415,230 @@ export function describeLineSameNameContract(
       expect(await refusalOf(service.mergeLines(pieces.id, grams.id))).toBe(
         'line_unit_differs'
       );
+    });
+  });
+}
+
+/** The details a refused call carries, read as {@link refusalOf} reads its code. */
+async function detailsOf(
+  call: Promise<unknown>
+): Promise<Record<string, unknown>> {
+  try {
+    await call;
+  } catch (error) {
+    const record = error as { details?: object; error?: { details?: object } };
+    return { ...(record.details ?? record.error?.details) };
+  }
+  throw new Error('the call was not refused');
+}
+
+/**
+ * What both line implementations must do about a typed name the list holds (backend
+ * `0300`, velista `0230` target 22): it asks, a choice adds, and a new line goes in a
+ * category the name does not have.
+ */
+export function describeLineTypedAddContract(
+  name: string,
+  make: () => LineOrderContract | Promise<LineOrderContract>
+): void {
+  describe(`${name}: the typed add contract (velista 0230)`, () => {
+    let service: LineServiceI;
+    let listId: string;
+
+    beforeEach(async () => {
+      const harness = await make();
+      service = harness.service;
+      listId = harness.listId;
+    });
+
+    async function soup(
+      categoryId: string | null,
+      quantity = 1,
+      itemIds: readonly string[] = []
+    ): Promise<string> {
+      const made = await service.addLine(
+        listId,
+        'Soup',
+        quantity,
+        itemIds,
+        undefined,
+        itemIds.length > 0 ? undefined : { newLine: true, categoryId }
+      );
+      return made.id;
+    }
+
+    const add = (options?: AddLineOptions) =>
+      service.addLineResult(
+        listId,
+        'soup',
+        undefined,
+        undefined,
+        undefined,
+        options
+      );
+
+    async function stored(): Promise<readonly unknown[]> {
+      return (await service.listLines(listId, { limit: 100 })).items
+        .filter((line) => line.content.toLowerCase() === 'soup')
+        .map((line) => [line.id, line.categoryId, line.quantity]);
+    }
+
+    it('creates when no line has the name', async () => {
+      const made = await add({ askIfAmbiguous: true });
+      expect(made).toMatchObject({
+        outcome: 'created',
+        line: { quantity: 1, categoryId: null },
+      });
+    });
+
+    it.each([null, 'cat-1'])(
+      'asks about one line with no product, stored in %s, and writes nothing',
+      async (categoryId) => {
+        const id = await soup(categoryId);
+        const before = await stored();
+
+        const asked = await detailsOf(add({ askIfAmbiguous: true }));
+        expect(asked).toMatchObject({
+          newLineOffered: true,
+          lines: [
+            {
+              lineId: id,
+              categoryId,
+              quantity: 1,
+              outcome: 'RAISED',
+              resultingQuantity: 2,
+            },
+          ],
+        });
+        expect(await refusalOf(add({ askIfAmbiguous: true }))).toBe(
+          'line_add_needs_choice'
+        );
+        expect(await stored()).toEqual(before);
+      }
+    );
+
+    it('asks nothing about one line that holds a product: shown above 0, raised at 0', async () => {
+      const wanted = await soup(null, 1, ['item-1']);
+      expect(await add({ askIfAmbiguous: true })).toMatchObject({
+        outcome: 'alreadyOnList',
+        line: { id: wanted, quantity: 1 },
+      });
+
+      await service.updateLine(wanted, { quantity: 0, unit: 'UNIT' });
+      expect(await add({ askIfAmbiguous: true })).toMatchObject({
+        outcome: 'raised',
+        line: { id: wanted, quantity: 1 },
+      });
+    });
+
+    it('adds one step to the line that was chosen, with a product or not, and ignores a category stated', async () => {
+      const plain = await soup('cat-1');
+      const product = await soup(null, 1, ['item-1']);
+
+      expect(
+        await add({ intoLineId: plain, categoryId: 'cat-2' })
+      ).toMatchObject({
+        outcome: 'raised',
+        merged: true,
+        line: { id: plain, quantity: 2, categoryId: 'cat-1' },
+      });
+      expect(await add({ intoLineId: product })).toMatchObject({
+        outcome: 'raised',
+        line: { id: product, quantity: 2 },
+      });
+    });
+
+    it('adds a step of the line, and only shows a line at the cap', async () => {
+      const grams = await service.addLine(
+        listId,
+        'Soup',
+        1000,
+        [],
+        undefined,
+        undefined,
+        'GRAM'
+      );
+      expect(await add({ intoLineId: grams.id })).toMatchObject({
+        outcome: 'raised',
+        line: { quantity: 1025 },
+      });
+
+      const full = await soup('cat-1', LINE_QUANTITY_MAX);
+      expect(await detailsOf(add({ askIfAmbiguous: true }))).toMatchObject({
+        lines: expect.arrayContaining([
+          expect.objectContaining({
+            lineId: full,
+            outcome: 'ALREADY_ON_LIST',
+            resultingQuantity: LINE_QUANTITY_MAX,
+          }),
+        ]),
+      });
+      expect(await add({ intoLineId: full })).toMatchObject({
+        outcome: 'alreadyOnList',
+        line: { id: full, quantity: LINE_QUANTITY_MAX },
+      });
+    });
+
+    it('refuses to add into a line that is no match', async () => {
+      await soup(null);
+      const other = await service.addLine(listId, 'Contract cumin', 1);
+      expect(await refusalOf(add({ intoLineId: other.id }))).toBe('not_found');
+    });
+
+    it('makes a new line in a free category, and refuses a taken one', async () => {
+      const id = await soup(null);
+
+      expect(await add({ newLine: true, categoryId: 'cat-1' })).toMatchObject({
+        outcome: 'created',
+        line: { categoryId: 'cat-1', itemIds: [], quantity: 1 },
+      });
+      const before = await stored();
+      for (const categoryId of [null, 'cat-1']) {
+        expect(await refusalOf(add({ newLine: true, categoryId }))).toBe(
+          'line_category_taken'
+        );
+      }
+      expect(await detailsOf(add({ newLine: true, categoryId: null }))).toEqual(
+        { lineId: id, categoryId: null }
+      );
+      expect(await stored()).toEqual(before);
+    });
+
+    it('does not count a line that holds a product as taking a category', async () => {
+      await soup(null, 1, ['item-1']);
+      expect(await add({ newLine: true, categoryId: null })).toMatchObject({
+        outcome: 'created',
+      });
+    });
+
+    it('never refuses a new line that states no category', async () => {
+      await soup('cat-1');
+      const made = await add({ newLine: true });
+      expect(made).toMatchObject({
+        outcome: 'created',
+        line: { categoryId: null },
+      });
+      expect(await add({ newLine: true })).toMatchObject({
+        outcome: 'alreadyOnList',
+        line: { id: made.line.id, quantity: 1 },
+      });
+    });
+
+    it('lands an add nobody can be asked about on one line, and never creates', async () => {
+      // First on the list is the newest.
+      await soup('cat-1');
+      const other = await soup('cat-2');
+      expect(await add()).toMatchObject({
+        outcome: 'alreadyOnList',
+        line: { id: other },
+      });
+      const none = await soup(null, 0);
+      // The line with no category wins, and at zero it is raised.
+      expect(await add()).toMatchObject({
+        outcome: 'raised',
+        line: { id: none, quantity: 1, categoryId: null },
+      });
+      expect(await stored()).toHaveLength(3);
     });
   });
 }

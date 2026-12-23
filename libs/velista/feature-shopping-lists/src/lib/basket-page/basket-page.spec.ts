@@ -3624,8 +3624,8 @@ describe('the composer and the list it adds to', () => {
     });
 
     /**
-     * Velista `0170`, target 6: after a pick, a typed name already on two or more
-     * lines of that list turns the same popover into the question of which line.
+     * Velista `0170`, target 6, and `0230`: after a pick, a name that list holds turns
+     * the same popover into the question of which line.
      */
     describe('a typed name already on the picked list (velista 0170)', () => {
       const refusal = () =>
@@ -3643,8 +3643,8 @@ describe('the composer and the list it adds to', () => {
                 itemIds: ['item-a'],
                 productGroupId: null,
                 approvalStatus: 'APPROVED',
-                outcome: 'ALREADY_ON_LIST',
-                resultingQuantity: 2,
+                outcome: 'RAISED',
+                resultingQuantity: 3,
               },
               {
                 lineId: 'zl-b',
@@ -3715,11 +3715,10 @@ describe('the composer and the list it adds to', () => {
         );
         // One row per line and "A new line" last.
         expect(choiceRows()).toHaveLength(3);
-        // Above zero: already on the list, said in words (the ruling of 2026-11-16).
-        expect(
-          choiceRows()[0].querySelector('.count')?.textContent?.trim()
-        ).toBe('2');
-        expect(choiceRows()[0].querySelector('.state')).not.toBeNull();
+        // Each row says what a choice makes of it, a wanted line too (velista 0230).
+        expect(choiceRows()[0].querySelector('.count')?.textContent).toMatch(
+          /2\s*→\s*3/
+        );
         expect(choiceRows()[1].querySelector('.count')?.textContent).toMatch(
           /0\s*→\s*1/
         );
@@ -3786,23 +3785,23 @@ describe('the composer and the list it adds to', () => {
 
         expect(categories.ensured()).toBe(1);
         // Nothing can name the first yet, so it says nothing.
-        expect(said()[0]).not.toContain('basket.category.none');
-        expect(said()[1]).toContain('Other');
-        expect(said()[2]).toContain('basket.category.none');
+        expect(said()[1]).not.toContain('basket.category.none');
+        expect(said()[2]).toContain('Other');
+        expect(said()[0]).toContain('basket.category.none');
 
         categories.land(PAGE_TREE);
         fixture.detectChanges();
-        expect(said()[0]).toContain('Groceries');
+        expect(said()[1]).toContain('Groceries');
       });
 
       it('says "Unknown category" for one the tree was read without (velista 0226)', async () => {
         const { fixture, categories } = await askedAboutSoups();
         categories.land([]);
         fixture.detectChanges();
-        expect(said()[0]).toContain('basket.category.unknown');
+        expect(said()[1]).toContain('basket.category.unknown');
         // The read of the basket names this one.
-        expect(said()[1]).toContain('Other');
-        expect(said()[2]).toContain('basket.category.none');
+        expect(said()[2]).toContain('Other');
+        expect(said()[0]).toContain('basket.category.none');
       });
 
       it('sends the chosen line, then closes and clears the field', async () => {
@@ -3823,19 +3822,122 @@ describe('the composer and the list it adds to', () => {
         expect(field(fixture).value).toBe('');
       });
 
-      it('sends a new line when that is the answer', async () => {
-        const { fixture, store } = await asked();
+      describe('a new line goes in a category (velista 0230)', () => {
+        const radios = () => [
+          ...document.querySelectorAll<HTMLInputElement>(
+            '.pop [role="radiogroup"] input'
+          ),
+        ];
+        const note = () =>
+          document.querySelector('.pop [role="status"]')?.textContent?.trim();
+        async function onStep() {
+          const rendered = await asked();
+          choiceRows()[2]?.click();
+          rendered.fixture.detectChanges();
+          return rendered;
+        }
+        async function press(at: number, fixture: ComponentFixture<unknown>) {
+          radios()[at]?.click();
+          await fixture.whenStable();
+          fixture.detectChanges();
+        }
+        const refuse = (
+          store: Awaited<ReturnType<typeof asked>>['store'],
+          code: GatewayError['code'],
+          status: number
+        ) =>
+          store.addLine.mockImplementationOnce(() => {
+            store.error.set(
+              new GatewayError({ code, status, correlationId: 'ref' })
+            );
+            return Promise.resolve(null);
+          });
 
-        choiceRows()[2]?.click();
-        await fixture.whenStable();
+        it('asks which category first, in the same popover, and sends nothing', async () => {
+          const { store } = await onStep();
 
-        expect(store.addLine).toHaveBeenLastCalledWith({
-          targetListId: 'l-weekly',
-          content: 'Leche entera',
-          newLine: true,
-          // Every add asks what a raise took into the ask (velista `0208`).
-          reportExtra: true,
+          expect(document.querySelectorAll('.pop')).toHaveLength(1);
+          expect(radios().length).toBeGreaterThan(1);
+          expect(document.querySelector('.pop .title')?.textContent).toContain(
+            'list.addChoice.step.title'
+          );
+          expect(store.addLine).toHaveBeenCalledTimes(1);
         });
+
+        it('sends "No category" as a null, then closes and clears the field', async () => {
+          const { fixture, store } = await onStep();
+
+          await press(0, fixture);
+
+          expect(store.addLine).toHaveBeenLastCalledWith({
+            targetListId: 'l-weekly',
+            content: 'Leche entera',
+            newLine: true,
+            categoryId: null,
+            // Every add asks what a raise took into the ask (velista `0208`).
+            reportExtra: true,
+          });
+          expect(document.querySelector('.pop')).toBeNull();
+          expect(field(fixture).value).toBe('');
+        });
+
+        it('sends the category that was pressed', async () => {
+          const { fixture, store } = await onStep();
+
+          await press(1, fixture);
+
+          expect(store.addLine).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+              newLine: true,
+              categoryId: expect.any(String),
+            })
+          );
+        });
+
+        it('stays on the step and marks a category taken meanwhile', async () => {
+          const { fixture, store } = await onStep();
+          refuse(store, 'line_category_taken', 409);
+
+          await press(1, fixture);
+
+          expect(note()).toBe('list.addChoice.step.categoryTaken');
+          expect(radios()[1].getAttribute('aria-disabled')).toBe('true');
+          expect(field(fixture).value).toBe('Leche entera');
+        });
+
+        it('stays on the step when the category cannot be checked', async () => {
+          const { fixture, store } = await onStep();
+          refuse(store, 'catalog_unavailable', 503);
+
+          await press(1, fixture);
+
+          expect(note()).toBe('list.addChoice.noCatalog');
+        });
+      });
+
+      it('closes the question and says the refusal of a changed line when a choice is not allowed (velista 0230)', async () => {
+        const { fixture, store } = await asked();
+        store.addLine.mockImplementationOnce(() => {
+          store.error.set(
+            new GatewayError({
+              code: 'forbidden',
+              status: 403,
+              correlationId: 'ref',
+            })
+          );
+          return Promise.resolve(null);
+        });
+
+        choiceRows()[0]?.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        expect(document.querySelector('.pop')).toBeNull();
+        expect(query(fixture, 'lib-line-composer')?.textContent).toContain(
+          'basket.demand.refused'
+        );
+        expect(query(fixture, '.is-took')).toBeNull();
+        expect(field(fixture).value).toBe('Leche entera');
       });
 
       it('closes the question and says the add failed when the chosen line went', async () => {

@@ -187,6 +187,9 @@ a warning mark, and a press on that line lists the other rows.
 
 **The question of `0170`**
 
+> The owner changed this on 2026-12-22: velista `0230`
+> (`0230-a-typed-name-already-on-the-list-asks-where-it-goes.md`) replaces targets 21 to 23.
+
 21. `toAddChoiceLine` reads `categoryId`, and a candidate with no product shows its category's
     name (or "No category", or "Unknown category" as in target 9) as its second line when two
     candidates share a name. The names come from the category names the page holds.

@@ -37,13 +37,17 @@ import {
   ShopDetailStore,
   ShopSectionsStore,
   toAddChoice,
+  toAddChoiceProblem,
   toAddUnitRefusal,
 } from '@portfolio/velista/data-access';
 import {
   type AbsorbedExtra,
+  ADD_CHOICE_STEP_FRESH,
   type AddChoice,
   addChoiceName,
   addChoiceRows,
+  addChoiceStep,
+  type AddChoiceStepState,
   type AddLineOptions,
   addUnitRefusalKey,
   APP_BASE_PATH,
@@ -58,6 +62,7 @@ import {
   type BasketViewState,
   catalogName,
   type CatalogSuggestion,
+  categoryName,
   cheaperForLineInGroup,
   countableBasketRows,
   inLocale,
@@ -2483,7 +2488,7 @@ export class BasketPage {
 
   /**
    * The second question, once a list was picked and its answer was that the typed
-   * name is on two or more of its lines (velista `0170`, target 6). Null while the
+   * name is on that list already (velista `0170`, target 6). Null while the
    * picker asks for a list, and while it is shut.
    */
   private readonly _choice = signal<{
@@ -2497,6 +2502,8 @@ export class BasketPage {
      */
     readonly words: string;
     readonly choice: AddChoice;
+    /** What the category step holds (velista `0230`). The add in flight is `adding`. */
+    readonly step: AddChoiceStepState;
   } | null>(null);
 
   /** The second question as the picker draws it, rows and all. */
@@ -2513,10 +2520,23 @@ export class BasketPage {
     return {
       name: addChoiceName(asked.choice, asked.entry.content),
       listName: asked.listName,
-      // For typed words alone (the owner's ruling of 2026-11-16), and not when the
-      // server says a new line cannot be the answer (backend `0298`).
-      offerNewLine:
-        (asked.entry.itemIds ?? []).length === 0 && asked.choice.newLineOffered,
+      // For typed words alone, and not when the server says a new line cannot be the
+      // answer (backend `0298`).
+      step:
+        (asked.entry.itemIds ?? []).length > 0
+          ? null
+          : addChoiceStep(
+              asked.choice,
+              { ...asked.step, busy: this.adding() },
+              {
+                tree: this._categories.state(),
+                roots: this._categories.roots().map(({ root }) => ({
+                  id: root.id,
+                  name: categoryName(root, locale),
+                })),
+                none: translate('list.page.categoryNone'),
+              }
+            ),
       rows: addChoiceRows(asked.choice, {
         itemOf: (itemId) => this._itemNames.nameOf(itemId),
         // The basket holds no favourite, so a row shows the line's first product.
@@ -2705,8 +2725,12 @@ export class BasketPage {
     );
   }
 
-  /** "A new line" was chosen. */
-  protected async chooseNewLine(): Promise<void> {
+  /**
+   * A category of "A new line" was chosen: the same add, as a line of its own there
+   * (velista `0230`, target 11). The picker stays open until the answer, as it does
+   * for every add it sends.
+   */
+  protected async chooseNewLine(categoryId: string | null): Promise<void> {
     const asked = this._choice();
     if (
       asked === null ||
@@ -2720,7 +2744,7 @@ export class BasketPage {
     await this._addTo(
       asked.listId,
       asked.entry,
-      { newLine: true },
+      { newLine: true, categoryId },
       asked.words
     );
   }
@@ -3387,7 +3411,13 @@ export class BasketPage {
         ? {}
         : { intoLineId: options.intoLineId }),
       ...(options?.newLine === true && itemIds.length === 0
-        ? { newLine: true }
+        ? {
+            newLine: true,
+            // Null is an answer of its own: "No category" (backend `0300`).
+            ...(options.categoryId === undefined
+              ? {}
+              : { categoryId: options.categoryId }),
+          }
         : {}),
       // An add that raises a line answers what the raise took into the ask
       // (velista `0208`, target state 19).
@@ -3416,7 +3446,8 @@ export class BasketPage {
         void this._itemNames.ensure(
           choice.lines.flatMap((line) => line.itemIds)
         );
-        // Names the category of a line the basket does not hold (velista `0226`).
+        // Names the category of each row, and a new line goes in one (velista `0230`,
+        // target 15). A tree that could not be read before is asked for again.
         void this._categories.ensure();
         const listName = this._listNameOf(listId);
         this._choice.set({
@@ -3425,6 +3456,7 @@ export class BasketPage {
           entry,
           words: typed ? entry.content : words,
           choice,
+          step: ADD_CHOICE_STEP_FRESH,
         });
         return;
       }
@@ -3434,10 +3466,43 @@ export class BasketPage {
         // again.
         return;
       }
+      const failure = this._store.error();
+      const problem =
+        options?.newLine === true ? toAddChoiceProblem(failure) : null;
+      if (problem !== null && options?.categoryId !== undefined) {
+        // Said where it can be answered: on the category step for a category taken
+        // meanwhile and for a catalog that cannot answer (velista `0230`, targets 12
+        // and 16), and under the field when the picker was waved away before it.
+        const asked = this._choice();
+        if (asking && asked !== null) {
+          this._choice.set({
+            ...asked,
+            step: {
+              ...asked.step,
+              problem,
+              taken:
+                problem === 'taken'
+                  ? [...asked.step.taken, options.categoryId]
+                  : asked.step.taken,
+            },
+          });
+        } else if (stillHere()) {
+          this.composerNotice.set(
+            this._translator.t(
+              problem === 'taken'
+                ? 'list.addChoice.step.categoryTaken'
+                : 'list.addChoice.noCatalog',
+              undefined,
+              this._locale(),
+              { name: entry.content }
+            )
+          );
+        }
+        return;
+      }
       if (asking) {
         this._closePicker();
       }
-      const failure = this._store.error();
       const lineGone =
         options?.intoLineId !== undefined &&
         failure instanceof GatewayError &&
@@ -3455,6 +3520,24 @@ export class BasketPage {
           this._query.set(words);
           this._composer()?.restore(words);
         }
+      }
+      if (
+        options?.intoLineId !== undefined &&
+        failure instanceof GatewayError &&
+        failure.code === 'forbidden'
+      ) {
+        // The server would not let this person add onto the line they chose: the
+        // sentence of a refused change of what a list asks for, under the field.
+        if (stillHere()) {
+          this.composerNotice.set(
+            this._translator.t(
+              basketErrorKey(failure, 'basket.demand'),
+              undefined,
+              this._locale()
+            )
+          );
+        }
+        return;
       }
       const refusal = typed
         ? null

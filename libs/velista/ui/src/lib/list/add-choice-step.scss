@@ -1,0 +1,119 @@
+@use 'add-choice-head' as head;
+
+// The category step of the add choice (velista 0230, boards `Step` and `StepEnd` of
+// `mocks/add-asks`): where a new line of a name goes. In the popover the question was
+// in, which does not grow for it.
+:host {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  // It takes the focus of a press on its own words, so Escape still reaches it. It is
+  // no stop of its own.
+  outline: none;
+}
+
+@include head.add-choice-head;
+
+.window {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.options {
+  // A containing block, as `.rows` of the question is.
+  position: relative;
+  max-block-size: min(
+    var(--app-add-choice-step-max),
+    var(--app-add-choice-rows-max)
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  // An arrow key never leaves the option it reached under the fade.
+  scroll-padding-block-end: var(--app-add-choice-step-fade);
+}
+
+// The sentence takes the room of one option, so the popover stays as tall as it was.
+:host(.noted) .options {
+  max-block-size: calc(
+    min(var(--app-add-choice-step-max), var(--app-add-choice-rows-max)) - var(
+        --app-add-choice-row-height
+      )
+  );
+}
+
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-4);
+  box-sizing: border-box;
+  min-block-size: var(--app-add-choice-row-height);
+  padding: var(--app-space-2) var(--app-space-4);
+  border-block-start: 1px solid var(--app-border-subtle);
+  color: var(--app-text-primary);
+  cursor: pointer;
+
+  &:active:not(.taken, .is-waiting) {
+    background: var(--app-surface-sunken);
+  }
+
+  &:has(.control:focus-visible) {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: calc(var(--app-focus-ring-offset) * -1);
+  }
+
+  &.is-waiting {
+    cursor: default;
+  }
+
+  &.taken {
+    color: var(--app-text-muted);
+    cursor: default;
+  }
+}
+
+// The native radio, over the whole option and not drawn: it makes this a group to a
+// screen reader, and its size is what the browser scrolls into view.
+.control {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.name {
+  flex: 1;
+  min-inline-size: 0;
+  font-size: var(--app-add-choice-name);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.mark {
+  flex: none;
+  font-size: var(--app-text-xs);
+}
+
+// There is more below. Not a control: a press goes through it to the option.
+.fade {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  block-size: var(--app-add-choice-step-fade);
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--app-surface-raised) 60%
+  );
+  color: var(--app-text-secondary);
+  font-size: var(--app-icon-sm);
+  pointer-events: none;
+}

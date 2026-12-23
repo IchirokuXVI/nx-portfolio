@@ -1,0 +1,71 @@
+// The head of the add choice's popover: a quiet way back over a title. The question
+// and the category step behind it (velista 0230) both draw it, so the swap between
+// them moves nothing.
+@mixin add-choice-head {
+  .back {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--app-space-2);
+    align-self: flex-start;
+    max-inline-size: 100%;
+    min-block-size: var(--app-touch-target);
+    margin-block: calc(var(--app-space-3) * -1) 0;
+    padding: 0 var(--app-space-3) 0 var(--app-space-2);
+    border: 0;
+    border-radius: var(--app-radius-sm);
+    background: transparent;
+    color: var(--app-text-secondary);
+    font: inherit;
+    font-size: var(--app-text-xs);
+    cursor: pointer;
+
+    &:active {
+      background: var(--app-surface-sunken);
+    }
+
+    &:focus-visible {
+      outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+      outline-offset: calc(var(--app-focus-ring-offset) * -1);
+    }
+  }
+
+  .back-glyph {
+    flex: none;
+    font-size: var(--app-icon-sm);
+  }
+
+  .back-name {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  // The name, whole. It wraps on as many lines as it needs and is never clamped, and a
+  // word with no spaces breaks anywhere rather than pushing the frame wider.
+  .title {
+    flex: none;
+    margin: 0;
+    padding: 0 var(--app-space-4) var(--app-space-3);
+    color: var(--app-text-primary);
+    font-size: var(--app-add-choice-title);
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  // What the popover could not do, under the rows.
+  .note {
+    flex: none;
+    margin: 0;
+    color: var(--app-text-secondary);
+    font-size: var(--app-text-xs);
+    line-height: 1.35;
+
+    &:not(:empty) {
+      padding: var(--app-space-3) var(--app-space-4) var(--app-space-2);
+      border-block-start: 1px solid var(--app-border-subtle);
+    }
+  }
+}

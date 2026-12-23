@@ -35,6 +35,7 @@ import {
   describeLineCategoryContract,
   describeLineOrderContract,
   describeLineSameNameContract,
+  describeLineTypedAddContract,
 } from './line-service.shared-spec';
 
 /**
@@ -71,7 +72,7 @@ class LineGatewayStandIn implements HttpBackend {
           ...(limit === null ? {} : { limit: Number(limit) }),
         });
       } else if (onList !== null && request.method === 'POST') {
-        answer = await memory.addLineResult(
+        const added = await memory.addLineResult(
           onList[1],
           body.content,
           body.quantity,
@@ -81,9 +82,17 @@ class LineGatewayStandIn implements HttpBackend {
             askIfAmbiguous: body.askIfAmbiguous,
             intoLineId: body.intoLineId,
             newLine: body.newLine,
+            categoryId: body.categoryId,
           },
           body.unit
         );
+        // In the words of the wire, which are not the model's (rule D4).
+        const outcome = {
+          created: 'CREATED',
+          raised: 'RAISED',
+          alreadyOnList: 'ALREADY_ON_LIST',
+        }[added.outcome];
+        answer = { ...added, outcome };
       } else if (onLine !== null && onLine[2] === undefined) {
         const result = await memory.updateLine(onLine[1], body);
         answer = { ...result.line, absorbedLineId: result.absorbedLineId };
@@ -107,7 +116,11 @@ class LineGatewayStandIn implements HttpBackend {
       if (error instanceof GatewayError) {
         throw new HttpErrorResponse({
           status: error.status,
-          error: { code: error.code, correlationId: 'stand-in' },
+          error: {
+            code: error.code,
+            correlationId: 'stand-in',
+            details: error.details,
+          },
           url: request.url,
         });
       }
@@ -142,6 +155,7 @@ async function apiHarness() {
 describeLineOrderContract('LineApi', apiHarness);
 describeLineSameNameContract('LineApi', apiHarness);
 describeLineCategoryContract('LineApi', apiHarness);
+describeLineTypedAddContract('LineApi', apiHarness);
 
 /**
  * What a typed add says about a name the list holds, as the request carries it
@@ -149,6 +163,26 @@ describeLineCategoryContract('LineApi', apiHarness);
  * or an empty id is never sent, so an absent field keeps the server's default.
  */
 describe('addLineOptionsRequest', () => {
+  it('sends the category of a new line, a null as a null, and beside nothing else (velista 0230)', () => {
+    expect(
+      addLineOptionsRequest({ newLine: true, categoryId: 'cat-1' })
+    ).toEqual({ newLine: true, categoryId: 'cat-1' });
+    // Absent and null are two answers to the server (backend `0300`, rule 8).
+    expect(addLineOptionsRequest({ newLine: true, categoryId: null })).toEqual({
+      newLine: true,
+      categoryId: null,
+    });
+    expect('categoryId' in addLineOptionsRequest({ newLine: true })).toBe(
+      false
+    );
+    expect(
+      addLineOptionsRequest({ intoLineId: 'line-a', categoryId: 'cat-1' })
+    ).toEqual({ intoLineId: 'line-a' });
+    expect(
+      addLineOptionsRequest({ askIfAmbiguous: true, categoryId: 'cat-1' })
+    ).toEqual({ askIfAmbiguous: true });
+  });
+
   it('sends nothing for no options', () => {
     expect(addLineOptionsRequest(undefined)).toEqual({});
     expect(addLineOptionsRequest({})).toEqual({});
@@ -181,6 +215,9 @@ describe('addLineOptionsRequest', () => {
       intoLineId: 'line-a',
     });
     expect(addLineOptionsRequest({ newLine: true }, true)).toEqual({});
+    expect(
+      addLineOptionsRequest({ newLine: true, categoryId: 'cat-1' }, true)
+    ).toEqual({});
   });
 });
 
@@ -307,6 +344,7 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
       { askIfAmbiguous: true as const },
       { intoLineId: 'ln-1' },
       { newLine: true as const },
+      { newLine: true as const, categoryId: null },
     ]) {
       const typed = api.addLineResult(
         'list-1',

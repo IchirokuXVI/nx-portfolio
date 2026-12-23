@@ -1901,3 +1901,44 @@ describe('LineRow: the question about the extra already bought (velista 0207)', 
     expect(peaks?.body).toMatch(/opacity:\s*1;/);
   });
 });
+
+/** Velista `0230`, target 17: two lines of one name and no product say their category. */
+describe('LineRow: the category of a line with no product', () => {
+  it.each([
+    ['default', true, '.facts.free'],
+    ['default', false, '.facts'],
+    ['compact', true, '.line-2'],
+    ['compact', false, '.line-2'],
+  ] as const)(
+    'draws it in the %s view, may choose %s, and says it after the name',
+    async (layout, canChoose, place) => {
+      const fixture = await render(
+        vm({
+          category: 'Prepared meals',
+          product: { kind: 'none', canChoose },
+        }),
+        { layout }
+      );
+
+      expect(text(fixture, `${place} .category`)).toBe('Prepared meals');
+      expect(fixture.componentInstance.accessibleName()).toMatch(
+        /^Sourdough loaf, Prepared meals/
+      );
+    }
+  );
+
+  it.each(['default', 'compact'] as const)(
+    'draws nothing for a line with no namesake, %s',
+    async (layout) => {
+      const fixture = await render(
+        vm({ category: null, product: { kind: 'none', canChoose: true } }),
+        { layout }
+      );
+
+      expect(query(fixture, '.category')).toBeNull();
+      expect(fixture.componentInstance.accessibleName()).toMatch(
+        /^Sourdough loaf(, (?!null)|$)/
+      );
+    }
+  );
+});
