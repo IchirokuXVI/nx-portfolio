@@ -149,6 +149,64 @@ export function describeLineOrderContract(
 }
 
 /**
+ * What both line implementations must do about the category of a line (velista
+ * `0225`, backend `0297`): a write sets it, null clears it, and any other write, a
+ * product add too, leaves it as it is.
+ */
+export function describeLineCategoryContract(
+  name: string,
+  make: () => LineOrderContract | Promise<LineOrderContract>
+): void {
+  describe(`${name}: the category contract (velista 0225)`, () => {
+    let service: LineServiceI;
+    let listId: string;
+
+    beforeEach(async () => {
+      const harness = await make();
+      service = harness.service;
+      listId = harness.listId;
+    });
+
+    async function held(lineId: string): Promise<Line | undefined> {
+      return (await service.listLines(listId, { limit: 100 })).items.find(
+        (line) => line.id === lineId
+      );
+    }
+
+    it('makes a line with no category', async () => {
+      const line = await service.addLine(listId, 'Contract saffron', 1);
+      expect(line.categoryId).toBeNull();
+    });
+
+    it('sets it and clears it', async () => {
+      const { id } = await service.addLine(listId, 'Contract saffron', 1);
+
+      const set = await service.updateLine(id, { categoryId: 'cat-1' });
+      expect(set.line.categoryId).toBe('cat-1');
+      expect((await held(id))?.categoryId).toBe('cat-1');
+
+      const cleared = await service.updateLine(id, { categoryId: null });
+      expect(cleared.line.categoryId).toBeNull();
+      expect((await held(id))?.categoryId).toBeNull();
+    });
+
+    it('keeps it through a write that does not state it, and through a product add', async () => {
+      const { id } = await service.addLine(listId, 'Contract saffron', 1);
+      await service.updateLine(id, { categoryId: 'cat-1' });
+
+      const renamed = await service.updateLine(id, {
+        content: 'Contract cumin',
+      });
+      expect(renamed.line.categoryId).toBe('cat-1');
+
+      const chosen = await service.updateLine(id, { itemIds: ['item-1'] });
+      expect(chosen.line.itemIds).toEqual(['item-1']);
+      expect(chosen.line.categoryId).toBe('cat-1');
+    });
+  });
+}
+
+/**
  * What both line implementations must do about a taken name (backend `0293`, velista
  * `0221`): a rename with `allowSameName` keeps both lines, and two lines merge by id
  * into the one above on the list, whichever of the two the call names.
@@ -209,6 +267,119 @@ export function describeLineSameNameContract(
       expect(
         await refusalOf(
           service.updateLine(second.id, { content: 'Contract saffron' })
+        )
+      ).toBe('line_merge_required');
+    });
+
+    /** A line of this name, put in a category or left with none. */
+    async function typed(
+      content: string,
+      categoryId: string | null
+    ): Promise<Line> {
+      const { id } = await service.addLine(listId, content, 1);
+      return (await service.updateLine(id, { categoryId })).line;
+    }
+
+    // The owner, 2026-12-22 (backend `0297`, D7).
+    it.each([
+      ['no category', null, 'no category', null],
+      ['a category', 'cat-1', 'the same one', 'cat-1'],
+    ])(
+      'asks before a rename of a line with %s onto a line with %s, and merges on the answer',
+      async (_mine, mine, _theirs, theirs) => {
+        await typed('Contract saffron', theirs);
+        const renamed = await typed('Contract cumin', mine);
+
+        expect(
+          await refusalOf(
+            service.updateLine(renamed.id, { content: 'Contract saffron' })
+          )
+        ).toBe('line_merge_required');
+
+        const merged = await service.updateLine(renamed.id, {
+          content: 'Contract saffron',
+          confirmMerge: true,
+        });
+        expect(merged.absorbedLineId).not.toBeNull();
+        expect(merged.line.quantity).toBe(2);
+        expect(merged.line.categoryId).toBe(mine);
+      }
+    );
+
+    it.each([
+      ['no category', null, 'a category', 'cat-1'],
+      ['a category', 'cat-1', 'no category', null],
+      ['a category', 'cat-1', 'another one', 'cat-2'],
+    ])(
+      'asks nothing for a rename of a line with %s onto a line with %s, and both stay',
+      async (_mine, mine, _theirs, theirs) => {
+        const other = await typed('Contract saffron', theirs);
+        const renamed = await typed('Contract cumin', mine);
+
+        const saved = await service.updateLine(renamed.id, {
+          content: 'Contract saffron',
+        });
+        expect(saved.absorbedLineId).toBeNull();
+        expect(saved.line.id).toBe(renamed.id);
+        expect(saved.line.categoryId).toBe(mine);
+
+        // The confirmation changes nothing where there is nothing to merge.
+        await service.updateLine(renamed.id, { content: 'Contract cumin' });
+        const confirmed = await service.updateLine(renamed.id, {
+          content: 'Contract saffron',
+          confirmMerge: true,
+        });
+        expect(confirmed.absorbedLineId).toBeNull();
+
+        const ids = (await held())
+          .filter((line) => line.content === 'Contract saffron')
+          .map((line) => line.id);
+        expect(ids).toHaveLength(2);
+        expect(ids).toEqual(expect.arrayContaining([other.id, renamed.id]));
+      }
+    );
+
+    it('compares the line as the rename leaves it: its category and its products', async () => {
+      const other = await typed('Contract saffron', 'cat-1');
+      const renamed = await typed('Contract cumin', null);
+
+      // Put in the category of the other line by the same request.
+      expect(
+        await refusalOf(
+          service.updateLine(renamed.id, {
+            content: 'Contract saffron',
+            categoryId: 'cat-1',
+          })
+        )
+      ).toBe('line_merge_required');
+      // Given a product by the same request, so the name decides alone.
+      expect(
+        await refusalOf(
+          service.updateLine(renamed.id, {
+            content: 'Contract saffron',
+            itemIds: ['item-1'],
+          })
+        )
+      ).toBe('line_merge_required');
+
+      const merged = await service.updateLine(renamed.id, {
+        content: 'Contract saffron',
+        itemIds: ['item-1'],
+        confirmMerge: true,
+      });
+      expect([other.id, renamed.id]).toContain(merged.line.id);
+      expect(merged.line.itemIds).toEqual(['item-1']);
+      expect(merged.line.categoryId).toBe('cat-1');
+    });
+
+    it('asks for a line with a product, whatever category either stores', async () => {
+      const product = await typed('Contract saffron', 'cat-2');
+      await service.updateLine(product.id, { itemIds: ['item-1'] });
+      const renamed = await typed('Contract cumin', 'cat-1');
+
+      expect(
+        await refusalOf(
+          service.updateLine(renamed.id, { content: 'Contract saffron' })
         )
       ).toBe('line_merge_required');
     });

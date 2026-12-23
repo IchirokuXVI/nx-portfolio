@@ -28,6 +28,8 @@ function change(over: Partial<BasketChange> = {}): BasketChange {
     quantityAfter: null,
     approvalBefore: null,
     approvalAfter: null,
+    categoryIdBefore: null,
+    categoryIdAfter: null,
     rowContent: null,
     actor: null,
     origin: null,
@@ -224,6 +226,77 @@ describe('basketChangeSentence: a buy (velista 0142, section 4)', () => {
     ).toEqual({
       key: 'basket.changes.entry.buyReverted',
       args: { name: 'Milk', after: 3 },
+    });
+  });
+});
+
+describe('basketChangeSentence: a category (velista 0225)', () => {
+  const NAMES: Record<string, string> = {
+    'cat-dairy': 'Dairy',
+    'cat-pantry': 'Pantry',
+  };
+  const say = (over: Partial<BasketChange>) =>
+    basketChangeSentence(
+      change({
+        kind: 'CATEGORY_CHANGED',
+        contentAfter: null,
+        rowContent: 'Milk',
+        ...over,
+      }),
+      { nameOf: (id) => NAMES[id] ?? null, none: 'No category' }
+    );
+
+  it('says from what to what', () => {
+    expect(
+      say({ categoryIdBefore: 'cat-dairy', categoryIdAfter: 'cat-pantry' })
+    ).toEqual({
+      key: 'basket.changes.entry.category',
+      args: { name: 'Milk', before: 'Dairy', after: 'Pantry' },
+    });
+  });
+
+  it('says "No category" for the side that had none', () => {
+    expect(
+      say({ categoryIdBefore: null, categoryIdAfter: 'cat-dairy' }).args
+    ).toMatchObject({ before: 'No category', after: 'Dairy' });
+    expect(
+      say({ categoryIdBefore: 'cat-dairy', categoryIdAfter: null }).args
+    ).toMatchObject({ before: 'Dairy', after: 'No category' });
+  });
+
+  it('never says "No category" for a category it cannot name', () => {
+    expect(
+      say({ categoryIdBefore: 'cat-gone', categoryIdAfter: 'cat-dairy' })
+    ).toEqual({
+      key: 'basket.changes.entry.categoryNow',
+      args: { name: 'Milk', after: 'Dairy' },
+    });
+    for (const before of ['cat-dairy', 'cat-gone', null]) {
+      expect(
+        say({ categoryIdBefore: before, categoryIdAfter: 'cat-gone' })
+      ).toEqual({
+        key: 'basket.changes.entry.categoryUnnamed',
+        args: { name: 'Milk' },
+      });
+    }
+  });
+
+  it('names no category when neither side was readable', () => {
+    expect(say({}).key).toBe('basket.changes.entry.categoryUnnamed');
+  });
+
+  it('leaves a rename that also moved the category a rename', () => {
+    expect(
+      say({
+        kind: 'RENAMED',
+        contentBefore: 'Leche',
+        contentAfter: 'Milk',
+        categoryIdBefore: null,
+        categoryIdAfter: 'cat-dairy',
+      })
+    ).toEqual({
+      key: 'basket.changes.entry.renamed',
+      args: { name: 'Milk', before: 'Leche' },
     });
   });
 });

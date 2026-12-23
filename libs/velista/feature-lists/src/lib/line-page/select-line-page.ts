@@ -26,6 +26,7 @@ import {
   productDetailText,
   unitPriceWords,
 } from '@portfolio/velista/ui';
+import { lineCategoryRow, type CategoryLabelOf } from './line-category';
 
 /**
  * What the line page draws (velista plan `0135`, section 2).
@@ -62,10 +63,17 @@ export interface LinePageInput {
   readonly productOf: (itemId: string) => LineUnitProductRead;
   /** The name of a supermarket, in any language it has, or null if nobody can name it. */
   readonly supermarketNameOf: (supermarketId: string) => string | null;
+  /**
+   * The name of the line's category: null for none, `undefined` while nobody can
+   * say. See `lineCategoryLabel`.
+   */
+  readonly categoryLabelOf: CategoryLabelOf;
   readonly alsoOn: AlsoOnVm | null;
   readonly commentCount: number | null;
   /** Whether this caller may change the products, the favourite and the supermarket. */
   readonly canEdit: boolean;
+  /** Whether this caller may open the category sheet (velista `0225`). */
+  readonly canSetCategory: boolean;
   /** Whether this caller may move the number. `DECIDE`. */
   readonly canStep: boolean;
   /** Whether this caller may change the name of the line, as the menu decides it. */
@@ -121,6 +129,7 @@ export function selectLinePage(input: LinePageInput): LinePageVm | null {
             name: supermarketLabel(line.preferredSupermarketId, input),
             canChange: input.canEdit,
           },
+    category: line.itemIds.length === 0 ? lineCategoryRow(line, input) : null,
     boughtCount: line.boughtCount,
     commentCount: input.commentCount,
     alsoOn: input.alsoOn,

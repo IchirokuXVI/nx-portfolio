@@ -7,7 +7,14 @@ export const SAME_NAME_OFFER_MAX = 3;
 /** The fields of a line the two answers below read. */
 export type SameNameLine = Pick<
   Line,
-  'id' | 'content' | 'unit' | 'approvalStatus' | 'joinedAt'
+  | 'id'
+  | 'content'
+  | 'unit'
+  | 'approvalStatus'
+  | 'joinedAt'
+  | 'itemIds'
+  | 'productGroupId'
+  | 'categoryId'
 >;
 
 /**
@@ -20,8 +27,12 @@ export type SameNameLine = Pick<
  * The names are compared as the app draws them, `textOf` (which is `lineName().text`),
  * folded with {@link foldName}: case, accents and spaces do not count. Left out are the
  * line itself, a rejected line, and a line that counts in another unit, which the server
- * refuses to merge (`line_unit_differs`). Two lines that only show the names of their
- * products do offer the merge (the owner's ruling of 2026-12-18, which reversed
+ * refuses to merge (`line_unit_differs`). Left out too is a line that a rename to this
+ * name would not meet ({@link renameMeets}; velista `0225`, D5, the owner, 2026-12-23):
+ * between two lines with no product, one that stores another category, or one that
+ * stores none where the other stores one. The server would merge those two by id, and
+ * the sheet does not offer it. Two lines that only show the names
+ * of their products do offer the merge (the owner's ruling of 2026-12-18, which reversed
  * decision D4 of the plan).
  */
 export function linesWithSameName<T extends SameNameLine>(
@@ -40,6 +51,7 @@ export function linesWithSameName<T extends SameNameLine>(
         other.id !== line.id &&
         other.approvalStatus !== 'REJECTED' &&
         other.unit === line.unit &&
+        renameMeets(line, other) &&
         foldName(textOf(other)) === name
     )
     .sort(
@@ -48,6 +60,33 @@ export function linesWithSameName<T extends SameNameLine>(
         (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     )
     .slice(0, Math.max(0, max));
+}
+
+/** What a line is besides its name, as a rename compares two of them. */
+export type RenameSide = Pick<
+  Line,
+  'itemIds' | 'productGroupId' | 'categoryId'
+>;
+
+/**
+ * Whether a renamed line meets a line that holds its new name: core's `renameMeets`
+ * (backend `0297`, D7; the owner, 2026-12-22), for the memory fakes, for
+ * {@link nameTakenOnList} and for {@link linesWithSameName}.
+ *
+ * Two lines with no product meet only when they store the same category, and none is
+ * the same as none. With a product or a product group on either side the name decides
+ * alone. The renamed line is given as the edit leaves it.
+ */
+export function renameMeets(renamed: RenameSide, holder: RenameSide): boolean {
+  return (
+    holdsProduct(renamed) ||
+    holdsProduct(holder) ||
+    renamed.categoryId === holder.categoryId
+  );
+}
+
+function holdsProduct(side: RenameSide): boolean {
+  return side.itemIds.length > 0 || side.productGroupId !== null;
 }
 
 /**
@@ -69,7 +108,8 @@ function serverFold(content: string): string {
  * Whether a rename of `lineId` to `name` lands on a name another line of the list
  * holds, exactly as the server counts it (velista `0221`; core's `findMergeTarget`):
  * the stored `content` of any other line but a rejected one, in any unit, folded as
- * the server folds it. A rename onto the line's own stored name looks for nothing.
+ * the server folds it. A rename onto the line's own stored name looks for nothing, and
+ * a line of another category does not count ({@link renameMeets}).
  *
  * Never the name a line is drawn with: a line that only shows its product's name
  * holds other words in `content`, and the server would not count it. This decides
@@ -94,6 +134,7 @@ export function nameTakenOnList<T extends SameNameLine>(
     (other) =>
       other.id !== lineId &&
       other.approvalStatus !== 'REJECTED' &&
-      serverFold(other.content) === wanted
+      serverFold(other.content) === wanted &&
+      (own === undefined || renameMeets(own, other))
   );
 }

@@ -75,6 +75,7 @@ function line(id: string, listId: string, overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
     // One minute older per position, so a spec that orders by position reads
     // the same in the list order (velista `0223`).

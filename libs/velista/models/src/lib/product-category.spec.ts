@@ -3,6 +3,7 @@ import {
   categoryName,
   EMPTY_CATEGORY_TREE,
   inCategoryOrder,
+  lineCategoryLabel,
   type CategoryNode,
 } from './product-category';
 
@@ -139,6 +140,30 @@ describe('categoryName', () => {
       'Sin categoría'
     );
     expect(categoryName(node('x', null, 0, 'Pets', ''), 'es')).toBe('Pets');
+  });
+});
+
+describe('lineCategoryLabel', () => {
+  const parents = new Map([['cat-dairy', { en: 'Dairy', es: 'Lácteos' }]]);
+  const label = (categoryId: string | null, held: typeof parents | null) =>
+    lineCategoryLabel(categoryId, { parents: held, locale: 'es' });
+
+  it('names a root of the tree in the reader’s language', () => {
+    expect(label('cat-dairy', parents)).toEqual({
+      kind: 'named',
+      name: 'Lácteos',
+    });
+  });
+
+  it('says none for a line that stores none, with a tree or without', () => {
+    expect(label(null, parents)).toEqual({ kind: 'none' });
+    expect(label(null, null)).toEqual({ kind: 'none' });
+  });
+
+  it('says unknown only of a tree that was read and lacks the id', () => {
+    expect(label('cat-gone', parents)).toEqual({ kind: 'unknown' });
+    expect(label('cat-gone', new Map())).toEqual({ kind: 'unknown' });
+    expect(label('cat-gone', null)).toEqual({ kind: 'unread' });
   });
 });
 

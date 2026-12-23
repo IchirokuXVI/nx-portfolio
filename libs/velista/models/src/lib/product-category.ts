@@ -141,6 +141,45 @@ export function categoryParents(
 }
 
 /**
+ * What can be said about the category a line stores (velista `0225`).
+ *
+ * - `none`: the line stores none.
+ * - `named`: a root of the tree, by its name.
+ * - `unknown`: the line stores one, and the tree was read and does not hold it. The
+ *   catalog can delete a category a line still names.
+ * - `unread`: the line stores one, and the tree is not read or could not be. Nobody
+ *   can name it yet, and nobody can say that it is gone either.
+ */
+export type LineCategoryLabel =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'named'; readonly name: string }
+  | { readonly kind: 'unknown' }
+  | { readonly kind: 'unread' };
+
+/**
+ * What a screen says about the category a line stores. The one place that tells a
+ * line with no category from a line whose category is gone (the owner, 2026-12-22).
+ *
+ * `parents` is {@link categoryParents} of the tree, and null while it is not read.
+ */
+export function lineCategoryLabel(
+  categoryId: string | null,
+  from: {
+    readonly parents: ReadonlyMap<string, LocalizedName> | null;
+    readonly locale: string;
+  }
+): LineCategoryLabel {
+  if (categoryId === null) {
+    return { kind: 'none' };
+  }
+  const root = from.parents?.get(categoryId);
+  if (root !== undefined) {
+    return { kind: 'named', name: catalogName(root, from.locale) };
+  }
+  return { kind: from.parents === null ? 'unread' : 'unknown' };
+}
+
+/**
  * A category's name in the reader's language, never blank while it has one at all.
  *
  * {@link catalogName}'s rule, because a category name is catalog data and at least
