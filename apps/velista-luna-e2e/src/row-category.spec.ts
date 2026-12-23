@@ -9,7 +9,13 @@ import {
   resetAliceWorld,
   type Session,
 } from './support/api';
-import { gotButton, openFilterSheet, row, signIn } from './support/app';
+import {
+  filterTool,
+  gotButton,
+  openFilterSheet,
+  row,
+  signIn,
+} from './support/app';
 
 /**
  * Velista 0226 on backend 0298: two groups each have a list with the same words on
@@ -201,6 +207,10 @@ test.describe('rows of one name in several categories (velista 0226)', () => {
     // and which can arrive after the sheet is gone. Every row is then drawn again.
     await expect(headingOf(page, upper)).toHaveText(first.name.en);
     await expect(headingOf(page, lower)).toHaveText(second.name.en);
+    // The rows are grouped while the sheet is still falling. Once it is gone it hands
+    // the focus back to the filter control, which brings the top of the page into view
+    // and takes back a scroll made before that.
+    await expect(filterTool(page)).toBeFocused();
     await mark(lower).scrollIntoViewIfNeeded();
     await expect(upper).not.toBeInViewport();
 
