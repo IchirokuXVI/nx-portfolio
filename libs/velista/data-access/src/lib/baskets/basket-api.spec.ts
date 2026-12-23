@@ -701,6 +701,9 @@ describe('BasketApi, the writes on a row', () => {
       content: 'Milk',
       quantity: 1,
       intoLineId: 'zl-1',
+      // Never sent beside a choice: the gateway would ask the catalog about it, and
+      // refuse the choice while the catalog is down.
+      categoryId: 'c-dish',
     });
     const into = httpMock.expectOne(`${GATEWAY}/v1/baskets/${BASKET}/lines`);
     expect(into.request.body).toEqual({

@@ -112,15 +112,21 @@ describe('LineMemory: a choice obeys the rule of a changed amount (backend 0300)
     ['a pending line, for a plain writer', WRITER, WRITER, 1],
     ['a line at 0, for a plain writer', OWNER, WRITER, 0],
   ] as const)('raises %s', async (_, made, chosen, quantity) => {
-    const { asked, chose } = await soupAs(made, chosen, quantity);
+    const { approvalStatus, asked, chose } = await soupAs(
+      made,
+      chosen,
+      quantity
+    );
     expect(asked).toMatchObject({
       outcome: 'RAISED',
       resultingQuantity: quantity + 1,
     });
     expect(chose).toMatchObject({
       outcome: 'raised',
-      line: { quantity: quantity + 1 },
+      // A raise moves no approval.
+      line: { quantity: quantity + 1, approvalStatus },
     });
+    expect(approvalStatus).toBe(made === OWNER ? 'APPROVED' : 'PENDING');
   });
 });
 
