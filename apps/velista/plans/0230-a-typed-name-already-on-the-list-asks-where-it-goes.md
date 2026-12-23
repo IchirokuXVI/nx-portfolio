@@ -351,3 +351,9 @@ Built on 2026-12-23. Each point below is a choice of the build, unless it names 
 - **Three cases have specs and no e2e**: the fade of a merged row, the race that answers 409, and a
   catalog that is down. The seeded stack cannot be put in the last two from outside, and a fade is
   too short to assert against a real network.
+- **Two holes in the hold of the step are known and left.** The hold starts at the next render, so
+  an Escape within one frame of the press can get through. A press outside still closes the
+  popover, and after that a refusal is said under the field.
+- **An observation, not a task.** The row of a line that holds two products shows one name and then
+  another when the product lookups answer. Step 7 of `generated.spec.ts` compared that name and now
+  compares the numbers.
