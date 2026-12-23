@@ -271,7 +271,7 @@
       "refusedNoWait": "Demasiadas peticiones. Inténtalo dentro de un rato"
     },
     "error": {
-      "badCredentials": "Ese correo y esa contraseña no coinciden. Revisa los dos e inténtalo de nuevo",
+      "badCredentials": "Ese correo y esa contraseña no coinciden. Revisa los dos",
       "emailTaken": "Ese correo ya tiene una cuenta",
       "emailTakenAction": "Entrar en su lugar",
       "badEmail": "Eso no parece un correo",
@@ -517,8 +517,8 @@
       "alreadyAsked": "Ya has pedido entrar en este grupo",
       "notAllowed": "No puedes entrar en este grupo. Habla con quien lo lleva",
       "tooMany": "Demasiados intentos. Espera un minuto e inténtalo de nuevo",
-      "createClash": "Algo ha chocado por nuestra parte. Inténtalo otra vez",
-      "signedOut": "Se ha cerrado tu sesión. Vuelve a intentarlo para seguir",
+      "createClash": "No se ha creado el grupo. Algo ha chocado por nuestra parte",
+      "signedOut": "Se ha cerrado tu sesión. Entra otra vez para seguir",
       "failed": "No se ha podido enviar. Inténtalo de nuevo",
       "refused": "No se ha podido enviar."
     },
@@ -2190,7 +2190,7 @@
       "buyNoProduct": "Esta fila no tiene producto, así que no se puede comprar para otra lista.",
       "buyNoName": "Este producto aún no tiene nombre, así que no se puede añadir a esa lista.",
       "buyCatalogDown": "No se ha guardado. Inténtalo de nuevo en un momento.",
-      "buyChanged": "Alguien acaba de cambiar este producto. Míralo otra vez y vuelve a intentarlo."
+      "buyChanged": "Alguien acaba de cambiar este producto. Revísalo antes de guardar."
     },
     "row": {
       "boughtOf": "{{bought}} de {{asked}}",

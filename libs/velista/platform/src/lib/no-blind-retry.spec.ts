@@ -61,11 +61,21 @@ const NOT_A_RETRY: readonly (string | RegExp)[] = [
 ];
 
 /**
- * **Waits for the owner.** The app's own sentences for a refusal that still say "try
- * again". They are copy the owner reads before it changes, so they are named here and
- * nothing else is: a new one is red below.
+ * "Sign in again" names another act, not the request that failed. Only these words are
+ * set aside, so a sentence that has them and offers a retry too is still found.
  */
-const WAITS_FOR_THE_OWNER: readonly string[] = [
+const SIGN_IN_AGAIN = /entra otra vez/gi;
+
+function saysRetry(sentence: string): boolean {
+  return RETRY_WORDS.test(sentence.replace(SIGN_IN_AGAIN, ''));
+}
+
+/**
+ * The app's own sentences for a refusal that said "try again" until the owner approved
+ * new words on 2026-12-23. Their files ask `kind`, so the scan does not see the words
+ * come back. The test below does.
+ */
+const REFUSALS_REWORDED: readonly string[] = [
   'basket.entries.buyChanged',
   'auth.error.badCredentials',
   'entry.error.signedOut',
@@ -322,11 +332,7 @@ function retryKeys(copy: unknown, prefix = ''): readonly string[] {
       const exempt = NOT_A_RETRY.some((rule) =>
         typeof rule === 'string' ? rule === key : rule.test(key)
       );
-      return RETRY_WORDS.test(value) &&
-        !exempt &&
-        !WAITS_FOR_THE_OWNER.includes(key)
-        ? [key]
-        : [];
+      return saysRetry(value) && !exempt ? [key] : [];
     }
   );
 }
@@ -424,17 +430,24 @@ describe('a failure offers a retry only when one can work', () => {
     }
   });
 
-  it('lists as waiting for the owner only sentences that still say it', () => {
+  it('keeps the retry words out of the refusals the owner reworded', () => {
     const copy = JSON.parse(readFileSync(COPY, 'utf8'));
-    for (const key of WAITS_FOR_THE_OWNER) {
+    for (const key of REFUSALS_REWORDED) {
       const said = key
         .split('.')
         .reduce<unknown>(
           (at, part) => (at as Record<string, unknown>)[part],
           copy
         );
-      expect([key, said]).toEqual([key, expect.stringMatching(RETRY_WORDS)]);
+      expect([key, said]).toEqual([key, expect.any(String)]);
+      expect([key, saysRetry(said as string)]).toEqual([key, false]);
     }
+  });
+
+  it('tells signing in again from trying again', () => {
+    expect(saysRetry('Entra otra vez para seguir')).toBe(false);
+    expect(saysRetry('Entra otra vez e inténtalo de nuevo')).toBe(true);
+    expect(saysRetry('Inténtalo otra vez')).toBe(true);
   });
 
   it('draws a retry key by hand nowhere else in velista', () => {

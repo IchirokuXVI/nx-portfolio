@@ -6,7 +6,8 @@ import { join } from 'node:path';
  * when a line hides at 0 carries no gender, whatever the name is (velista `0192`,
  * 2026-11-17), the words of the view picker (velista `0202`, 2026-11-22), and
  * the heading of the section that buys for another list (velista `0210`,
- * 2026-11-30), and the words of a refusal (velista `0228`, 2026-12-22).
+ * 2026-11-30), and the words of a refusal (velista `0228`, 2026-12-22 and
+ * 2026-12-23).
  */
 interface Refused {
   readonly error: { readonly refused: string };
@@ -18,8 +19,11 @@ describe('copy the owner ruled on', () => {
       readFileSync(join(__dirname, `../../assets/i18n/${locale}.json`), 'utf8')
     ) as {
       account: Record<string, unknown> & Refused;
-      basket: { entries: { otherHeading: string } } & Refused;
-      entry: Refused;
+      auth: { error: { badCredentials: string } };
+      basket: {
+        entries: { otherHeading: string; buyChanged: string };
+      } & Refused;
+      entry: { error: { signedOut: string; createClash: string } } & Refused;
       list: { line: { hiddenAtZero: string; failed: string } } & Refused;
       zone: Refused;
       view: Record<string, string>;
@@ -73,6 +77,31 @@ describe('copy the owner ruled on', () => {
       'That could not be done.',
       'That could not be sent.',
       'That could not be completed.',
+    ]);
+  });
+
+  it('says what to do about a refusal, and never to try again (velista 0228)', () => {
+    const ownOf = (locale: 'en' | 'es') => {
+      const { auth, basket, entry } = copy(locale);
+      return [
+        basket.entries.buyChanged,
+        auth.error.badCredentials,
+        entry.error.signedOut,
+        entry.error.createClash,
+      ];
+    };
+
+    expect(ownOf('es')).toEqual([
+      'Alguien acaba de cambiar este producto. Revísalo antes de guardar.',
+      'Ese correo y esa contraseña no coinciden. Revisa los dos',
+      'Se ha cerrado tu sesión. Entra otra vez para seguir',
+      'No se ha creado el grupo. Algo ha chocado por nuestra parte',
+    ]);
+    expect(ownOf('en')).toEqual([
+      'Somebody changed this product just now. Check it before you save.',
+      'That email and password do not match. Check both',
+      'You have been signed out. Sign in to carry on',
+      'The group was not created. Something clashed on our side',
     ]);
   });
 
