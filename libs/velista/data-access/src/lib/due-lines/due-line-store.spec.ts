@@ -251,6 +251,21 @@ describe('DueLineStore (velista 0089)', () => {
 
       expect(fake.reads).toHaveLength(1);
     });
+
+    it('trusts no remembered reminder after a reconnect', async () => {
+      const { fake, realtime } = await opened();
+      TestBed.tick();
+      realtime.setReconnects(1);
+      TestBed.tick();
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+      expect(fake.reads).toHaveLength(2);
+
+      // Chosen while the socket was down, which nothing here heard, and given back now.
+      realtime.emit('line.updated', held(AUTOMATIC));
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+
+      expect(fake.reads).toHaveLength(3);
+    });
   });
 
   describe('a reconnect (velista 0169)', () => {

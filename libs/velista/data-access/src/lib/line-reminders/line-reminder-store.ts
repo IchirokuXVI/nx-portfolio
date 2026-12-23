@@ -1,5 +1,9 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
-import type { LineReminder } from '@portfolio/velista/models';
+import {
+  sameReminder,
+  type LineReminder,
+  type LineReminderSetting,
+} from '@portfolio/velista/models';
 import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import {
   REALTIME_CLIENT,
@@ -14,6 +18,8 @@ import {
 interface Watched {
   readonly listId: string;
   screens: number;
+  /** The reminder of its last event, or undefined when no event says what it is. */
+  seen?: LineReminderSetting;
 }
 
 /**
@@ -21,8 +27,11 @@ interface Watched {
  *
  * A screen {@link watch}es its line while it is drawn: the line is read when the screen
  * opens and again after every `line.settled` of it, because a buy is what moves both
- * numbers. What was held stays on screen while a read runs, so the pane opened from a
- * row draws its numbers at once.
+ * numbers. It is read again too when a line event changes its `reminder`: the server
+ * never says that a line with chosen days stopped, so the answer depends on the choice,
+ * and the event follows the committed write. A line whose reminder was not seen yet is
+ * read for, because nothing says it did not change. What was held stays on screen while
+ * a read runs, so the pane opened from a row draws its numbers at once.
  *
  * A failed read says nothing. What is held stays, and with nothing held the row draws
  * what the line itself can say.
@@ -46,6 +55,8 @@ export class LineReminderStore {
     const subscription = this._realtime.events.subscribe((event) => {
       if (event.type === 'line.settled') {
         this._moved(event.line.id);
+      } else if (event.type === 'line.updated') {
+        this._edited(event.line.id, event.line.reminder);
       }
     });
     inject(DestroyRef).onDestroy(() => subscription.unsubscribe());
@@ -84,6 +95,20 @@ export class LineReminderStore {
     };
   }
 
+  /** A line on screen was edited: read it when the edit changed its reminder. */
+  private _edited(lineId: string, reminder: LineReminderSetting): void {
+    const watched = this._watched.get(lineId);
+    if (watched === undefined) {
+      return;
+    }
+    const changed =
+      watched.seen === undefined || !sameReminder(watched.seen, reminder);
+    watched.seen = reminder;
+    if (changed) {
+      void this._load(watched.listId, lineId);
+    }
+  }
+
   /** The numbers of a line moved: read it if it is on screen, else forget it. */
   private _moved(lineId: string): void {
     const watched = this._watched.get(lineId);
@@ -100,6 +125,10 @@ export class LineReminderStore {
   }
 
   private _caughtUp(): void {
+    // An event missed meanwhile may have changed a reminder.
+    for (const watched of this._watched.values()) {
+      watched.seen = undefined;
+    }
     for (const lineId of new Set([
       ...this._held().keys(),
       ...this._watched.keys(),

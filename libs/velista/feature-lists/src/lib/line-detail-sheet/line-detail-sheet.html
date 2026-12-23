@@ -420,7 +420,7 @@
               'list.reminder.row' | rokuT
             }}</span>
             @if (line.reminder.detail; as detail) {
-              <span class="fact-detail">{{
+              <span class="fact-detail" id="line-reminder-detail">{{
                 detail.key | rokuT: detail.args
               }}</span>
             }
@@ -428,6 +428,9 @@
           <dd class="fact-value">
             <button
               (click)="openReminder()"
+              [attr.aria-describedby]="
+                line.reminder.detail === null ? null : 'line-reminder-detail'
+              "
               [disabled]="line.busy"
               aria-labelledby="line-reminder-label line-reminder-value"
               class="fact-open"

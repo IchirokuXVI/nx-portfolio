@@ -23,6 +23,7 @@ export interface ReminderRowInput {
  *
  * In this order: switched off, stopped, a time, and no time at all. A chosen amount
  * does not hide that the line stopped, or that it has no time: the row is about when.
+ * With no time it is drawn after "Choose", so the choice is still seen.
  *
  * While the read is out it says only what the line itself can: a chosen time and
  * amount, "Never", and nothing in place of a number that is still on its way.
@@ -54,21 +55,22 @@ export function reminderRow(input: ReminderRowInput): LineReminderRowVm {
     };
   }
 
+  const written = (amount: number | null) =>
+    amount === null ? null : formatAmount(amount, input.unit, input.locale);
+
   if (days === null) {
     return calculated === undefined
       ? { value: null, amount: null, detail: byHand }
       : {
           value: words('list.reminder.choose'),
-          amount: null,
-          detail: words('list.reminder.fewShort'),
+          amount: written(setting.amount),
+          detail: byHand ?? words('list.reminder.fewShort'),
         };
   }
 
-  const amount = setting.amount ?? calculated?.calculatedAmount ?? null;
   return {
     value: words('list.reminder.days', { count: days }),
-    amount:
-      amount === null ? null : formatAmount(amount, input.unit, input.locale),
+    amount: written(setting.amount ?? calculated?.calculatedAmount ?? null),
     detail: byHand,
   };
 }
@@ -79,6 +81,9 @@ export function reminderRow(input: ReminderRowInput): LineReminderRowVm {
  *
  * The unit style of `NumberFormat` and not `RelativeTimeFormat`, because a language
  * can put its "ago" after the unit, and English does, so it cannot be cut off.
+ *
+ * Months are rounded and start at two, because 59 days are "8 weeks" and 60 must not
+ * say less. They end at eleven, because the next one is the year.
  */
 export function spanOfDays(days: number, locale: string): string {
   const [count, unit] =
@@ -87,7 +92,7 @@ export function spanOfDays(days: number, locale: string): string {
       : days < 60
         ? [Math.floor(days / 7), 'week']
         : days < 365
-          ? [Math.floor(days / 30.4), 'month']
+          ? [Math.min(11, Math.max(2, Math.round(days / 30.4))), 'month']
           : [Math.floor(days / 365), 'year'];
   const options: Intl.NumberFormatOptions = {
     style: 'unit',

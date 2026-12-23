@@ -871,6 +871,8 @@ export type LineWriteCall =
       readonly quantity?: number;
       /** What {@link quantity} counts, on a unit change (velista `0183`). */
       readonly unit?: LineUnit;
+      /** What was chosen about the reminder, only the keys sent (velista `0231`). */
+      readonly reminder?: LineReminderChange;
       /** Whether the edit confirmed a merge (velista plan 0083, section 5). */
       readonly confirmMerge?: boolean;
       /** Whether the edit asked for the report of the extra (velista `0208`). */

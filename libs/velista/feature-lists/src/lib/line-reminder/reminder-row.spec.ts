@@ -79,6 +79,36 @@ describe('reminderRow (velista 0231, criterion 1)', () => {
     });
   });
 
+  it('only the amount chosen and no time: choose, with the amount and who chose it', () => {
+    expect(
+      row({
+        unit: 'GRAM',
+        setting: { ...AUTOMATIC, amount: 500 },
+        calculated: { ...CALCULATED, calculatedDays: null },
+      })
+    ).toEqual({
+      value: { key: 'list.reminder.choose', args: {} },
+      amount: expect.stringMatching(/^500\sg$/),
+      detail: BY_HAND,
+    });
+  });
+
+  it('only the amount chosen on a stopped line: still says it stopped', () => {
+    expect(
+      row({
+        setting: { ...AUTOMATIC, amount: 3 },
+        calculated: { ...CALCULATED, stopped: true, daysSinceBought: 125 },
+      })
+    ).toEqual({
+      value: { key: 'list.reminder.stopped', args: {} },
+      amount: null,
+      detail: {
+        key: 'list.reminder.stoppedSince',
+        args: { when: '4 meses' },
+      },
+    });
+  });
+
   it('shows the time alone on a line that was never bought', () => {
     expect(
       row({
@@ -126,9 +156,18 @@ describe('spanOfDays', () => {
     expect(spanOfDays(1, 'en')).toBe('1 day');
     expect(spanOfDays(13, 'en')).toBe('13 days');
     expect(spanOfDays(45, 'en')).toBe('6 weeks');
-    expect(spanOfDays(60, 'es')).toBe('1 mes');
-    expect(spanOfDays(364, 'es')).toBe('11 meses');
     expect(spanOfDays(400, 'es')).toBe('1 año');
+  });
+
+  it.each([
+    [59, '8 semanas'],
+    [60, '2 meses'],
+    [61, '2 meses'],
+    [91, '3 meses'],
+    [364, '11 meses'],
+    [365, '1 año'],
+  ])('never says less for more days: %i', (days, span) => {
+    expect(spanOfDays(days, 'es')).toBe(span);
   });
 
   it('falls back on the runtime locale for a tag Intl refuses', () => {

@@ -332,7 +332,6 @@ describe('LineReminderSheet (velista 0231)', () => {
         code: 'validation_failed',
         status: 400,
         correlationId: 'c-1',
-        detail: null,
       }),
     });
 
@@ -366,6 +365,62 @@ describe('LineReminderSheet (velista 0231)', () => {
     expect(pane.writes()).toEqual([{ days: 11 }, { days: 12 }]);
     expect(pane.days().value()).toBe(12);
   });
+
+  it('says nothing of a failure that a newer write got past', async () => {
+    const pane = await render();
+    pane.lines.answerNextUpdate({ state: 'failed', error: null });
+    pane.lines.holdWrites();
+    pane.plus('days').click();
+    await pane.beat();
+    pane.plus('days').click();
+    await pane.settle();
+
+    // The first write fails while the second is waiting for its beat.
+    pane.lines.releaseWrites();
+    await pane.settle();
+    expect(pane.host.querySelector('[role=alert]')).toBeNull();
+
+    await pane.beat();
+    expect(pane.writes()).toEqual([{ days: 11 }, { days: 12 }]);
+    expect(pane.host.querySelector('[role=alert]')).toBeNull();
+    expect(pane.days().value()).toBe(12);
+  });
+
+  it('takes a failure away once a write queued after it succeeds', async () => {
+    const pane = await render();
+    pane.lines.answerNextUpdate({ state: 'failed', error: null });
+    pane.lines.holdWrites();
+    pane.plus('days').click();
+    await pane.beat();
+    pane.plus('quantity').click();
+    await pane.beat();
+
+    pane.lines.releaseWrites();
+    await pane.settle();
+
+    expect(pane.writes()).toEqual([{ days: 11 }, { amount: 3 }]);
+    expect(pane.host.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it.each([
+    ['2', []],
+    ['5', [{ amount: 5 }]],
+  ])(
+    'closes over a typed amount of %s, and writes it only when it differs',
+    async (typed, writes) => {
+      const pane = await render();
+      const field = pane.host.querySelector(
+        'lib-quantity-stepper input'
+      ) as HTMLInputElement;
+      field.value = typed;
+      field.dispatchEvent(new Event('input'));
+
+      await pane.fixture.componentInstance.dismiss();
+      await pane.settle();
+
+      expect(pane.writes()).toEqual(writes);
+    }
+  );
 
   it('opens the explanation from a disclosure that starts closed', async () => {
     const pane = await render();

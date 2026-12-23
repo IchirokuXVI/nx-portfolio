@@ -91,6 +91,152 @@ describe('DaysStepper (velista 0231)', () => {
     expect(given).toEqual([11, 12]);
   });
 
+  describe('the guards of a hold (velista 0193)', () => {
+    /** An event with the fields the stepper reads, and whether it was prevented. */
+    const send = (
+      target: EventTarget,
+      type: string,
+      fields: Record<string, unknown> = {}
+    ): boolean => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { pointerId: 7, isPrimary: true, button: 0 });
+      Object.assign(event, fields);
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const click = (button: HTMLElement) =>
+      button.dispatchEvent(new MouseEvent('click', { detail: 1 }));
+    const placed = (button: HTMLElement) => {
+      button.getBoundingClientRect = () =>
+        ({ left: 100, right: 148, top: 200, bottom: 248 }) as DOMRect;
+    };
+
+    it.each(['mouse', 'pen'])(
+      'steps nothing for a %s press released off the button',
+      (pointerType) => {
+        const { given, plus } = render(10);
+        placed(plus);
+        const at = { pointerType, clientX: 120, clientY: 220 };
+        send(plus, 'pointerdown', at);
+        send(plus, 'pointerup', { ...at, clientY: 300 });
+        click(plus);
+        expect(given).toEqual([]);
+
+        // The next press is a new one.
+        send(plus, 'pointerdown', at);
+        send(plus, 'pointerup', at);
+        click(plus);
+        expect(given).toEqual([11]);
+      }
+    );
+
+    it('steps for a touch whose lift lands past the button', () => {
+      const { given, plus } = render(10);
+      placed(plus);
+      const at = { pointerType: 'touch', clientX: 146, clientY: 246 };
+      send(plus, 'pointerdown', at);
+      send(plus, 'pointerup', { ...at, clientX: 152 });
+      click(plus);
+      expect(given).toEqual([11]);
+    });
+
+    it('cancels a touch move once the hold repeated, and only then', () => {
+      const { plus, minus } = render(10);
+      send(plus, 'pointerdown');
+      expect(send(plus, 'touchmove')).toBe(false);
+
+      jest.advanceTimersByTime(QUANTITY_HOLD_DELAY_MS);
+      expect(send(plus, 'touchmove')).toBe(true);
+      expect(send(minus, 'touchmove')).toBe(false);
+
+      send(plus, 'pointerup');
+      expect(send(plus, 'touchmove')).toBe(false);
+    });
+
+    it('listens for touches non passive, and stops when it goes away', () => {
+      const added = jest.spyOn(HTMLElement.prototype, 'addEventListener');
+      const removed = jest.spyOn(HTMLElement.prototype, 'removeEventListener');
+      try {
+        const { fixture } = render(10);
+        const touch = (calls: unknown[][]) =>
+          calls.filter(([type]) => String(type).startsWith('touch'));
+        const adds = touch(added.mock.calls);
+        expect(adds.map(([type, , options]) => [type, options])).toEqual([
+          ['touchstart', { passive: false }],
+          ['touchmove', { passive: false }],
+          ['touchstart', { passive: false }],
+          ['touchmove', { passive: false }],
+        ]);
+        fixture.destroy();
+        expect(touch(removed.mock.calls).map(([, fn]) => fn)).toEqual(
+          adds.map(([, fn]) => fn)
+        );
+      } finally {
+        added.mockRestore();
+        removed.mockRestore();
+      }
+    });
+
+    it.each(['pointerup', 'pointercancel', 'destroy'])(
+      'selects no text during a hold, until %s',
+      (end) => {
+        const { fixture, plus } = render(10);
+        expect(send(document.body, 'selectstart')).toBe(false);
+        send(plus, 'pointerdown');
+        expect(send(document.body, 'selectstart')).toBe(true);
+
+        if (end === 'destroy') {
+          fixture.destroy();
+        } else {
+          send(plus, end);
+        }
+        expect(send(document.body, 'selectstart')).toBe(false);
+      }
+    );
+
+    it('clears a selection the hold made, and keeps one from before', () => {
+      const { plus } = render(10);
+      const text = document.createElement('p');
+      text.textContent = 'Milk';
+      document.body.appendChild(text);
+      const select = () => {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(range);
+      };
+      try {
+        send(plus, 'pointerdown');
+        select();
+        send(plus, 'pointerup');
+        expect(document.getSelection()?.toString()).toBe('');
+
+        select();
+        send(plus, 'pointerdown');
+        send(plus, 'pointerup');
+        expect(document.getSelection()?.toString()).toBe('Milk');
+      } finally {
+        document.getSelection()?.removeAllRanges();
+        text.remove();
+      }
+    });
+
+    it('keeps the guards of the first finger when a second one lifts', () => {
+      const { given, plus, minus } = render(10);
+      const second = { pointerId: 8, isPrimary: false };
+      send(plus, 'pointerdown');
+      jest.advanceTimersByTime(QUANTITY_HOLD_DELAY_MS);
+      send(minus, 'pointerdown', second);
+      send(minus, 'pointerup', second);
+      click(minus);
+      expect(send(plus, 'touchmove')).toBe(true);
+
+      send(plus, 'pointerup');
+      click(plus);
+      expect(given).toEqual([11]);
+    });
+  });
+
   it('disabled, takes both buttons out of the tab order and steps nothing', () => {
     const { given, host, plus, minus } = render(10, { disabled: true });
     plus.click();

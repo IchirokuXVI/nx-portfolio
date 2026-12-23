@@ -6,7 +6,7 @@ import type {
   Line,
   Page,
 } from '@portfolio/velista/models';
-import { inLineOrder } from '@portfolio/velista/models';
+import { inLineOrder, reminderAfter } from '@portfolio/velista/models';
 import {
   ConnectionState,
   provideFakeBrowserFacade,
@@ -223,8 +223,18 @@ function service(seed: readonly Line[]) {
       updates.push({ ...changes });
       const absorbedLineId = absorbNext;
       absorbNext = null;
+      const { reminder, ...rest } = changes;
       return {
-        line: await answer(line(lineId, { ...changes, version: 2 })),
+        line: await answer(
+          line(lineId, {
+            ...rest,
+            // The server answers the whole reminder, not the keys that were sent.
+            ...(reminder === undefined
+              ? {}
+              : { reminder: reminderAfter({}, { reminder }) }),
+            version: 2,
+          })
+        ),
         absorbedLineId,
       };
     },

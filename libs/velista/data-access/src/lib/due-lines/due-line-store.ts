@@ -77,11 +77,11 @@ export class DueLineStore {
 
     // A settle or a claim broadcast while the socket was down never arrived (velista
     // `0169`). `refetch` reads nothing while no list is open.
-    onEdge(this._realtime.reconnects, () => this.refetch());
+    onEdge(this._realtime.reconnects, () => this._caughtUp());
 
     // A recovered connection (plan 0214) takes the same road. A first read that failed
     // held nothing, and the same read is its retry.
-    onEdge(this._connection.recoveries, () => this.refetch());
+    onEdge(this._connection.recoveries, () => this._caughtUp());
   }
 
   /** The page opened a list, after its lines. Reads its due lines. */
@@ -118,6 +118,12 @@ export class DueLineStore {
       this._timer = null;
       void this._read();
     }, TRIPS_REFETCH_QUIET_MS);
+  }
+
+  /** Events may have been missed, so no remembered reminder is trusted any more. */
+  private _caughtUp(): void {
+    this._reminders.clear();
+    this.refetch();
   }
 
   private async _read(): Promise<void> {

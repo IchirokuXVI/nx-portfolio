@@ -4,10 +4,14 @@ import {
   Component,
   computed,
   DestroyRef,
+  DOCUMENT,
+  effect,
   inject,
   input,
   output,
   signal,
+  viewChildren,
+  type ElementRef,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
 import {
@@ -32,6 +36,10 @@ import {
  * is emitted, and the caller waits for the presses to stop before it writes. With no
  * value it reads "Choose", and the first press on either button gives a week.
  *
+ * A hold has the guards of the line's stepper (velista `0193`): its touch does not
+ * scroll the page once it repeats, it selects no text, and a mouse or pen press that is
+ * released off the button steps nothing.
+ *
  * An end is drawn and stays focusable, as on the line's stepper. {@link disabled} is
  * not an end: both buttons are then really disabled, out of the tab order.
  */
@@ -43,10 +51,10 @@ import {
       <button
         (click)="press(-1, $event)"
         (contextmenu)="$event.preventDefault()"
-        (lostpointercapture)="endHold()"
-        (pointercancel)="endHold()"
+        (lostpointercapture)="endHold($event)"
+        (pointercancel)="endHold($event)"
         (pointerdown)="startHold(-1, $event)"
-        (pointerup)="endHold()"
+        (pointerup)="endHold($event)"
         [attr.aria-disabled]="atMin() ? 'true' : null"
         [attr.aria-label]="
           'amount.less'
@@ -57,6 +65,7 @@ import {
                 }
         "
         [disabled]="disabled()"
+        #step
         class="step minus"
         type="button"
       >
@@ -76,10 +85,10 @@ import {
       <button
         (click)="press(1, $event)"
         (contextmenu)="$event.preventDefault()"
-        (lostpointercapture)="endHold()"
-        (pointercancel)="endHold()"
+        (lostpointercapture)="endHold($event)"
+        (pointercancel)="endHold($event)"
         (pointerdown)="startHold(1, $event)"
-        (pointerup)="endHold()"
+        (pointerup)="endHold($event)"
         [attr.aria-disabled]="atMax() ? 'true' : null"
         [attr.aria-label]="
           'amount.more'
@@ -90,6 +99,7 @@ import {
                 }
         "
         [disabled]="disabled()"
+        #step
         class="step plus"
         type="button"
       >
@@ -146,7 +156,46 @@ export class DaysStepper {
   private _repeats = 0;
   private _swallowClick = false;
 
+  private readonly _document = inject(DOCUMENT);
+  private readonly _stepButtons =
+    viewChildren<ElementRef<HTMLButtonElement>>('step');
+  /** The button a primary pointer holds down, or null, and that pointer. */
+  private _holdButton: HTMLElement | null = null;
+  private _holdPointer: number | null = null;
+  /** The hold repeated, so its touch no longer scrolls the page. */
+  private _holdClaimed = false;
+  /** No text was selected when the hold went down, so a selection now is the hold's. */
+  private _selectionWasEmpty = true;
+  private readonly _onTouchMove = (event: Event) => {
+    if (this._holdClaimed && event.currentTarget === this._holdButton) {
+      event.preventDefault();
+    }
+  };
+  /** Nothing to do; it only makes the button a blocking touch target at the start. */
+  private readonly _onTouchStart = () => undefined;
+  private readonly _onSelectStart = (event: Event) => event.preventDefault();
+
   constructor() {
+    // Added by hand and non passive, as on the line's stepper, which says why: a
+    // template binding would run change detection on every move of every swipe, and a
+    // browser decides at `touchstart` whether a move can still be cancelled.
+    effect((onCleanup) => {
+      const buttons = this._stepButtons().map((ref) => ref.nativeElement);
+      for (const button of buttons) {
+        button.addEventListener('touchstart', this._onTouchStart, {
+          passive: false,
+        });
+        button.addEventListener('touchmove', this._onTouchMove, {
+          passive: false,
+        });
+      }
+      onCleanup(() => {
+        for (const button of buttons) {
+          button.removeEventListener('touchstart', this._onTouchStart);
+          button.removeEventListener('touchmove', this._onTouchMove);
+        }
+      });
+    });
     // After a render the caller had its chance to redraw, so its value is the base.
     afterEveryRender(() => {
       this._ahead = null;
@@ -162,48 +211,122 @@ export class DaysStepper {
   /** A click. Enter and Space land here with a `detail` of 0. */
   protected press(direction: 1 | -1, event: MouseEvent): void {
     if (this._swallowClick && event.detail !== 0) {
-      // The release of a hold that already repeated adds no step.
-      this._swallowClick = false;
+      // The release of a hold that already repeated, or off the button, adds no step.
       return;
     }
     this._step(direction);
   }
 
   protected startHold(direction: 1 | -1, event: PointerEvent): void {
+    if (event.isPrimary === false || (event.button ?? 0) !== 0) {
+      // A second finger leaves the hold of the first one as it is.
+      return;
+    }
     this.endHold();
     this._swallowClick = false;
     this._repeats = 0;
-    if (event.isPrimary === false || (event.button ?? 0) !== 0) {
+    if (this.disabled() || (direction === 1 ? this.atMax() : this.atMin())) {
       return;
     }
-    const button = event.currentTarget;
-    if (button instanceof HTMLElement && event.pointerId !== undefined) {
+    const button = event.currentTarget as HTMLElement | null;
+    this._holdButton = button;
+    if (typeof event.pointerId === 'number') {
+      this._holdPointer = event.pointerId;
       try {
         // The hold goes on while the finger wanders off the button.
-        button.setPointerCapture?.(event.pointerId);
+        button?.setPointerCapture?.(event.pointerId);
       } catch {
         // The pointer is no longer active, and its end is on its way.
       }
     }
+    const selection = this._document.getSelection?.();
+    this._selectionWasEmpty =
+      !selection || selection.rangeCount === 0 || selection.isCollapsed;
+    this._document.addEventListener('selectstart', this._onSelectStart, {
+      capture: true,
+    });
     this._holdTimer = setTimeout(
       () => this._repeat(direction),
       QUANTITY_HOLD_DELAY_MS
     );
   }
 
-  protected endHold(): void {
+  /**
+   * A pointer went up or was cancelled, or the stepper goes away. Any end stops the
+   * repeat. Only the end of the pointer that holds gives the guards back.
+   */
+  protected endHold(event?: PointerEvent): void {
     if (this._holdTimer !== null) {
       clearTimeout(this._holdTimer);
       this._holdTimer = null;
+    }
+    if (event !== undefined && this._isOtherPointer(event)) {
+      return;
+    }
+    if (event?.type === 'pointerup' && this._releasedOff(event)) {
+      // The pointer is captured, so its click reaches the button all the same.
+      this._swallowClick = true;
+    }
+    this._document.removeEventListener('selectstart', this._onSelectStart, {
+      capture: true,
+    });
+    if (this._holdButton !== null) {
+      this._clearHoldSelection();
+    }
+    this._holdButton = null;
+    this._holdPointer = null;
+    this._holdClaimed = false;
+  }
+
+  private _isOtherPointer(event: PointerEvent): boolean {
+    return (
+      this._holdPointer !== null &&
+      typeof event.pointerId === 'number' &&
+      event.pointerId !== this._holdPointer
+    );
+  }
+
+  /**
+   * Whether a mouse or pen went up outside the held button. A touch never counts: its
+   * contact point can land a few pixels past the box of the button it tapped.
+   */
+  private _releasedOff(event: PointerEvent): boolean {
+    const { clientX: x, clientY: y, pointerType } = event;
+    if (
+      this._holdButton === null ||
+      (pointerType !== 'mouse' && pointerType !== 'pen')
+    ) {
+      return false;
+    }
+    const box = this._holdButton.getBoundingClientRect();
+    return x < box.left || x > box.right || y < box.top || y > box.bottom;
+  }
+
+  private _clearHoldSelection(): void {
+    const selection = this._document.getSelection?.();
+    if (
+      this._selectionWasEmpty &&
+      selection &&
+      selection.rangeCount > 0 &&
+      !selection.isCollapsed
+    ) {
+      selection.removeAllRanges();
     }
   }
 
   private _repeat(direction: 1 | -1): void {
     this._holdTimer = null;
     this._swallowClick = true;
+    if (this.disabled()) {
+      // A disabled button may never hear the lift, so the guards go back here.
+      this.endHold();
+      return;
+    }
     if (!this._step(direction)) {
       return;
     }
+    this._holdClaimed = this._holdButton !== null;
+    this._clearHoldSelection();
     const wait = Math.max(
       QUANTITY_HOLD_FASTEST_MS,
       Math.round(QUANTITY_HOLD_FIRST_MS * QUANTITY_HOLD_FACTOR ** this._repeats)

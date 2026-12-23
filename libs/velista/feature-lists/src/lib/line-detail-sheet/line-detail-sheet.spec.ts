@@ -469,6 +469,22 @@ describe('LineDetailSheet', () => {
         `/velista/en/zones/${ZONE_ID}/lists/${LIST_ID}/sheet/lines/${LINE_ID}/reminder`
       );
     });
+
+    it('describes the button with the sentence under the label, when there is one', async () => {
+      const describedBy = async (days: number | null) => {
+        const { fixture } = await render({
+          lines: [line({ reminder: { enabled: true, days, amount: null } })],
+        });
+        const host = fixture.nativeElement as HTMLElement;
+        const id = host
+          .querySelector('button.fact-open')
+          ?.getAttribute('aria-describedby');
+        return id == null ? null : host.querySelector(`#${id}`)?.textContent;
+      };
+
+      expect((await describedBy(14))?.trim()).toBe('list.reminder.byHand');
+      expect(await describedBy(null)).toBeNull();
+    });
   });
 
   describe('the category of a line with no product (velista 0225)', () => {

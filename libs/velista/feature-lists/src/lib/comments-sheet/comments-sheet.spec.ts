@@ -26,12 +26,13 @@ import {
   type FakeLineStore,
   type FakeOperatorSettingsStore,
 } from '@portfolio/velista/data-access';
-import type {
-  Comment,
-  CommentTranscription,
-  Line,
-  ListPermission,
-  ShoppingListSummary,
+import {
+  AUTOMATIC_REMINDER,
+  type Comment,
+  type CommentTranscription,
+  type Line,
+  type ListPermission,
+  type ShoppingListSummary,
 } from '@portfolio/velista/models';
 import {
   AUDIO_CAPTURE,
@@ -60,6 +61,7 @@ function line(): Line {
     groupItemIds: [],
     favoriteItemId: null,
     categoryId: null,
+    reminder: AUTOMATIC_REMINDER,
     named: true,
     preferredSupermarketId: null,
     position: 1,

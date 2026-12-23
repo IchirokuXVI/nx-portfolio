@@ -260,8 +260,9 @@ export class LineReminderSheet {
     }
     this._leaving = true;
     // An amount typed and not committed: a field that is destroyed may never blur.
+    // The amount already shown is no change, as it is none for the field's own commit.
     const typed = this._amountStepper()?.draftAmount();
-    if (typed != null && typed > 0) {
+    if (typed != null && typed > 0 && typed !== this.view()?.amount) {
       this._change({ amount: typed });
     }
     this._send();
@@ -314,16 +315,20 @@ export class LineReminderSheet {
       return this._lines.updateLine(lineId, { reminder });
     });
 
+    // The keys nothing newer was pressed for.
+    const current = keys.filter(
+      (key) => this._newest.get(key) === write && !(key in this._unsent)
+    );
     this._draft.update((draft) => {
       const next = { ...draft };
-      for (const key of keys) {
-        if (this._newest.get(key) === write && !(key in this._unsent)) {
-          delete next[key];
-        }
+      for (const key of current) {
+        delete next[key];
       }
       return next;
     });
-    if (outcome.state === 'failed') {
+    if (outcome.state !== 'failed') {
+      this.failure.set(null);
+    } else if (current.length > 0) {
       this.failure.set(listErrorKey(outcome.error, 'lines.write'));
     }
   }
