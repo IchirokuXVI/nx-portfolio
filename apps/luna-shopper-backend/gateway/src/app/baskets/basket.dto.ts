@@ -32,6 +32,7 @@ import {
 } from 'class-validator';
 import {
   ADD_CHOICE_DOCS,
+  asLowerCaseId,
   AsSpelledNumber,
   AtMostExpect,
   LINE_CATEGORY_DOCS,
@@ -204,7 +205,7 @@ export class BuyForListBasketRowDto {
   @ApiPropertyOptional({
     format: 'uuid',
     description:
-      'That list’s line of the product, the `lineId` of `GET :id/products/:itemId/lists`, when it has one. It must be on `targetListId` and hold the row’s product. A line that is already an entry of the row answers 409 `basket_line_already_in_row`: buy on it with the settle. Left out, the list’s line of the product is found as the list’s own add finds it, and made at quantity 0 when there is none.',
+      'That list’s line of the product, the `lineId` of `GET :id/products/:itemId/lists`, when it has one. It must be on `targetListId` and hold the row’s product. A line that is already an entry of the row answers 409 `basket_line_already_in_row`: buy on it with the settle. Left out, the list’s line of the product is found as the list’s own add finds it, and made at quantity 0 when there is none. On a row with no product it is the `lineId` of `GET :id/rows/:rowKey/lists`: a line with no product of the row’s name and unit that stores another category than the row answers 409 `conflict` (plan 0298).',
   })
   @IsOptional()
   @IsUUID()
@@ -427,6 +428,7 @@ export class AddBasketLineDto {
     nullable: true,
     description: LINE_CATEGORY_DOCS.add,
   })
+  @Transform(asLowerCaseId)
   @IsOptional()
   @IsUUID()
   categoryId?: string | null;

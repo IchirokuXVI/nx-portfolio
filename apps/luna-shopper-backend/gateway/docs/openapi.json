@@ -10775,7 +10775,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The rows, the lists, the people, the progress and the marks of the basket, with no products, no price scopes and no shop. For a client that already holds those from the full read and reads again after an event. The prices such a client draws are as old as its last full read: it makes a full read when the page opens, when the app comes back and when the socket reconnects, and a price changes when a harvest runs. When a row names a product the client does not hold, it makes the full read.",
+            "description": "The rows, the names of their categories, the lists, the people, the progress and the marks of the basket, with no products, no price scopes and no shop. For a client that already holds those from the full read and reads again after an event. The prices such a client draws are as old as its last full read: it makes a full read when the page opens, when the app comes back and when the socket reconnects, and a price changes when a harvest runs. When a row names a product the client does not hold, it makes the full read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11437,7 +11437,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The rows, the lists, the people, the progress and the marks of the basket, with no products, no price scopes and no shop. For a client that already holds those from the full read and reads again after an event. The prices such a client draws are as old as its last full read: it makes a full read when the page opens, when the app comes back and when the socket reconnects, and a price changes when a harvest runs. When a row names a product the client does not hold, it makes the full read.",
+            "description": "The rows, the names of their categories, the lists, the people, the progress and the marks of the basket, with no products, no price scopes and no shop. For a client that already holds those from the full read and reads again after an event. The prices such a client draws are as old as its last full read: it makes a full read when the page opens, when the app comes back and when the socket reconnects, and a price changes when a harvest runs. When a row names a product the client does not hold, it makes the full read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -33031,7 +33031,7 @@
             "type": "string",
             "format": "uuid",
             "nullable": true,
-            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add that meets a line that is already on the list leaves the category of that line as it is."
+            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add of one line with no product that states a category meets the line with no product of that name and category, else one of that name with no category, which takes this one, else it creates a line, also when other lines of the name exist (backend plan 0298). Any other add that meets a line, one of a batch included, leaves the category of that line as it is."
           },
           "productGroupId": {
             "type": "string",
@@ -33040,7 +33040,7 @@
           },
           "askIfAmbiguous": {
             "type": "boolean",
-            "description": "The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most 10, in list order (newest join first, backend plan 0296), each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit."
+            "description": "The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most 10, in list order (newest join first, backend plan 0296), each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit. Each line also carries the categoryId it stores or null, and details.newLineOffered says whether newLine true is an answer (backend plan 0298): false on an add of a product or a group, and when two or more of the lines the add meets hold no product."
           },
           "intoLineId": {
             "type": "string",
@@ -33049,7 +33049,7 @@
           },
           "newLine": {
             "type": "boolean",
-            "description": "The person chose a new line over the lines that hold a product under this typed name (plan 0228). A free text line of the same name still meets the add, because a list holds one free text line per name. A free text add only: true beside itemIds or a productGroupId answers 400 under newLine, because a second line of one product in one unit is what plan 0260 prevents (the owner, 2026-11-16)."
+            "description": "The person chose a new line over the lines that hold a product under this typed name (plan 0228). A free text line of the same name still meets the add, and when there are two or more of them the answer is 409 line_add_needs_choice again over those lines, with newLineOffered false (backend plan 0298). A free text add only: true beside itemIds or a productGroupId answers 400 under newLine, because a second line of one product in one unit is what plan 0260 prevents (the owner, 2026-11-16)."
           },
           "reportExtra": {
             "type": "boolean",
@@ -33100,7 +33100,7 @@
             "type": "string",
             "format": "uuid",
             "nullable": true,
-            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add that meets a line that is already on the list leaves the category of that line as it is."
+            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add of one line with no product that states a category meets the line with no product of that name and category, else one of that name with no category, which takes this one, else it creates a line, also when other lines of the name exist (backend plan 0298). Any other add that meets a line, one of a batch included, leaves the category of that line as it is."
           }
         },
         "required": [
@@ -33558,7 +33558,7 @@
           "lineId": {
             "type": "string",
             "format": "uuid",
-            "description": "That list’s line of the product, the `lineId` of `GET :id/products/:itemId/lists`, when it has one. It must be on `targetListId` and hold the row’s product. A line that is already an entry of the row answers 409 `basket_line_already_in_row`: buy on it with the settle. Left out, the list’s line of the product is found as the list’s own add finds it, and made at quantity 0 when there is none."
+            "description": "That list’s line of the product, the `lineId` of `GET :id/products/:itemId/lists`, when it has one. It must be on `targetListId` and hold the row’s product. A line that is already an entry of the row answers 409 `basket_line_already_in_row`: buy on it with the settle. Left out, the list’s line of the product is found as the list’s own add finds it, and made at quantity 0 when there is none. On a row with no product it is the `lineId` of `GET :id/rows/:rowKey/lists`: a line with no product of the row’s name and unit that stores another category than the row answers 409 `conflict` (plan 0298)."
           },
           "quantity": {
             "type": "number",
@@ -33858,11 +33858,11 @@
             "type": "string",
             "format": "uuid",
             "nullable": true,
-            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add that meets a line that is already on the list leaves the category of that line as it is."
+            "description": "The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add of one line with no product that states a category meets the line with no product of that name and category, else one of that name with no category, which takes this one, else it creates a line, also when other lines of the name exist (backend plan 0298). Any other add that meets a line, one of a batch included, leaves the category of that line as it is."
           },
           "askIfAmbiguous": {
             "type": "boolean",
-            "description": "The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most 10, in list order (newest join first, backend plan 0296), each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit."
+            "description": "The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most 10, in list order (newest join first, backend plan 0296), each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit. Each line also carries the categoryId it stores or null, and details.newLineOffered says whether newLine true is an answer (backend plan 0298): false on an add of a product or a group, and when two or more of the lines the add meets hold no product."
           },
           "intoLineId": {
             "type": "string",
@@ -33871,7 +33871,7 @@
           },
           "newLine": {
             "type": "boolean",
-            "description": "The person chose a new line over the lines that hold a product under this typed name (plan 0228). A free text line of the same name still meets the add, because a list holds one free text line per name. A free text add only: true beside itemIds or a productGroupId answers 400 under newLine, because a second line of one product in one unit is what plan 0260 prevents (the owner, 2026-11-16)."
+            "description": "The person chose a new line over the lines that hold a product under this typed name (plan 0228). A free text line of the same name still meets the add, and when there are two or more of them the answer is 409 line_add_needs_choice again over those lines, with newLineOffered false (backend plan 0298). A free text add only: true beside itemIds or a productGroupId answers 400 under newLine, because a second line of one product in one unit is what plan 0260 prevents (the owner, 2026-11-16)."
           },
           "reportExtra": {
             "type": "boolean",
@@ -39172,6 +39172,23 @@
         ],
         "additionalProperties": false
       },
+      "basket.BasketCategoryRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      },
       "basket.BasketChangeActorView": {
         "anyOf": [
           {
@@ -40088,6 +40105,12 @@
               "$ref": "#/components/schemas/basket.BasketRowView"
             }
           },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/basket.BasketCategoryRef"
+            }
+          },
           "lists": {
             "type": "array",
             "items": {
@@ -40167,6 +40190,7 @@
           "status",
           "createdAt",
           "rows",
+          "categories",
           "lists",
           "commentLists",
           "participants",
@@ -40283,6 +40307,12 @@
           },
           "canChooseSupermarket": {
             "type": "boolean"
+          },
+          "categoryId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -40305,7 +40335,8 @@
           "demandEditable",
           "commentCount",
           "preferredSupermarketId",
-          "canChooseSupermarket"
+          "canChooseSupermarket",
+          "categoryId"
         ],
         "additionalProperties": false
       },
@@ -40377,6 +40408,12 @@
             "type": "string"
           },
           "productId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "categoryId": {
             "type": [
               "string",
               "null"
@@ -40466,6 +40503,7 @@
           "rowKey",
           "content",
           "productId",
+          "categoryId",
           "unit",
           "left",
           "bought",
@@ -40695,6 +40733,12 @@
               "$ref": "#/components/schemas/basket.BasketRowView"
             }
           },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/basket.BasketCategoryRef"
+            }
+          },
           "lists": {
             "type": "array",
             "items": {
@@ -40749,6 +40793,7 @@
           "status",
           "createdAt",
           "rows",
+          "categories",
           "lists",
           "commentLists",
           "participants",

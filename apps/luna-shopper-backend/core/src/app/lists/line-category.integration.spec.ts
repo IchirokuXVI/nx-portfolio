@@ -255,18 +255,43 @@ describeIntegration('the category of a line (real Postgres)', () => {
       }
     });
 
-    it('leaves the category of a line it meets or raises', async () => {
+    it('never changes the category a line stores (plan 0298)', async () => {
       const lineId = await approvedLine(BAKERY);
 
-      const met = await add({ content: 'Bread', categoryId: DAIRY });
+      // No category stated: the line of the name is met as it is.
+      const met = await add({ content: 'Bread' });
       expect(met.outcome).toBe('ALREADY_ON_LIST');
-      expect(met.line.categoryId).toBe(BAKERY);
+      expect(met.line).toMatchObject({ id: lineId, categoryId: BAKERY });
 
       await update(lineId, { quantity: 0 });
-      const raised = await add({ content: 'Bread', categoryId: DAIRY });
+      const raised = await add({ content: 'Bread' });
       expect(raised.outcome).toBe('RAISED');
       expect(raised.line).toMatchObject({ id: lineId, categoryId: BAKERY });
+
+      // Another one stated is another thing of the same name.
+      const other = await add({ content: 'Bread', categoryId: DAIRY });
+      expect(other.outcome).toBe('CREATED');
+      expect(other.line.id).not.toBe(lineId);
       expect((await row(lineId)).categoryId).toBe(BAKERY);
+    });
+
+    it('sets the category it states on a line that stores none (plan 0298)', async () => {
+      const lineId = await approvedLine();
+
+      const met = await add({ content: 'Bread', categoryId: DAIRY });
+
+      expect(met).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        line: { id: lineId, categoryId: DAIRY },
+      });
+      expect(await row(lineId)).toMatchObject({
+        categoryId: DAIRY,
+        approvalStatus: LineApprovalStatus.APPROVED,
+        version: 2,
+      });
+      expect(emit.mock.calls).toHaveLength(1);
+      expect(emit.mock.calls[0][0]).toBe(RealtimeEvent.LineUpdated);
+      expect(emit.mock.calls[0][2]).toEqual(met.line);
     });
 
     it('refuses a value that is not a uuid and writes nothing', async () => {

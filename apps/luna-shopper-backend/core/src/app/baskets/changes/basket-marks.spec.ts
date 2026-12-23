@@ -57,6 +57,9 @@ function line(over: Partial<ChangeLineRow> = {}): ChangeLineRow {
 const textKey: LineKeyOf = new BasketLineKeys().keyOf;
 const textKeyAs: LineKeyAs = new BasketLineKeys().keyAs;
 
+/** No line of these cases stores a category (plan 0298). */
+const noCategory = () => null;
+
 /** The keys of lines that hold products, as a read with no picks keys them. */
 function keysWith(
   products: Record<string, string[]>,
@@ -112,8 +115,8 @@ function rename(
     kind: LineChangeKind.RENAMED,
     contentBefore: from,
     contentAfter: to,
-    stoodAs: { content: from, unit: 'UNIT' },
-    becameAs: { content: to, unit: 'UNIT' },
+    stoodAs: { content: from, unit: 'UNIT', categoryId: null },
+    becameAs: { content: to, unit: 'UNIT', categoryId: null },
     ...over,
   });
 }
@@ -408,6 +411,61 @@ describe('a rename that moves a line to another row (plan 0297)', () => {
   });
 });
 
+describe('a category edit that moves a line to another row (plan 0298)', () => {
+  const edit = (lineId: string, from: string | null, to: string | null) =>
+    change({
+      lineId,
+      kind: LineChangeKind.CATEGORY_CHANGED,
+      categoryIdBefore: from,
+      categoryIdAfter: to,
+      stoodAs: { content: 'Milk', unit: 'UNIT', categoryId: from },
+      becameAs: { content: 'Milk', unit: 'UNIT', categoryId: to },
+    });
+
+  it.each([
+    ['set', null, 'c-1'],
+    ['changed', 'c-1', 'c-2'],
+    ['cleared', 'c-1', null],
+  ])(
+    'marks the row the line left and the row it went to when it is %s',
+    (_label, from, to) => {
+      const flat = line({ listId: 'list-a', categoryId: from });
+      const parents = line({ listId: 'list-b', categoryId: to });
+
+      const { byKey } = fold([edit(parents.id, from, to)], [flat, parents]);
+
+      expect(byKey.size).toBe(2);
+      expect(byKey.get(textKey(flat))).toBe(BasketRowMark.CHANGED);
+      expect(byKey.get(textKey(parents))).toBe(BasketRowMark.CHANGED);
+    }
+  );
+
+  it('draws nothing for a row that no line carries any more', () => {
+    const milk = line({ categoryId: 'c-1' });
+
+    const { byKey, removed } = fold([edit(milk.id, null, 'c-1')], [milk]);
+
+    expect([...byKey.keys()]).toEqual([textKey(milk)]);
+    expect(removed).toEqual([]);
+  });
+
+  it('moves nothing for a line that counts as a product', () => {
+    const flat = line({ listId: 'list-a' });
+    const parents = line({ listId: 'list-b', categoryId: 'c-1' });
+    const keys = keysWith({ [parents.id]: ['i1'] }, [flat, parents]);
+
+    const { byKey } = fold(
+      [edit(parents.id, null, 'c-1')],
+      [flat, parents],
+      [],
+      keys.keyOf,
+      keys.keyAs
+    );
+
+    expect([...byKey.keys()]).toEqual(['item:i1:UNIT']);
+  });
+});
+
 describe('a buy and a taken back buy (plan 0203, section 7)', () => {
   it('is CHANGED on the row that holds the line', () => {
     const milk = line({ quantity: 0 });
@@ -529,8 +587,8 @@ describe('a merge', () => {
       mergedIntoLineId: into,
       contentBefore: 'Leche',
       contentAfter: 'Milk',
-      stoodAs: { content: 'Leche', unit: 'UNIT' },
-      becameAs: { content: 'Milk', unit: 'UNIT' },
+      stoodAs: { content: 'Leche', unit: 'UNIT', categoryId: null },
+      becameAs: { content: 'Milk', unit: 'UNIT', categoryId: null },
     });
 
   it.each([
@@ -585,8 +643,13 @@ describe('a merge', () => {
       contentBefore: 'Milk',
       contentAfter: 'Milk',
       survivorStoodAs:
-        from === null ? null : { content: from, unit: 'UNIT', heldProduct },
-      becameAs: from === null ? null : { content: 'Milk', unit: 'UNIT' },
+        from === null
+          ? null
+          : { content: from, unit: 'UNIT', categoryId: null, heldProduct },
+      becameAs:
+        from === null
+          ? null
+          : { content: 'Milk', unit: 'UNIT', categoryId: null },
     });
 
   it.each([
@@ -610,6 +673,34 @@ describe('a merge', () => {
       expect(removed).toEqual([]);
     }
   );
+
+  it('marks the row a survivor left when the merge gave it a category (plan 0298)', () => {
+    const flat = line({ listId: 'list-a', content: 'Milk' });
+    const survivor = line({
+      listId: 'list-b',
+      content: 'Milk',
+      categoryId: 'dairy',
+    });
+
+    const { byKey } = fold(
+      [
+        change({
+          lineId: 'll-gone',
+          kind: LineChangeKind.MERGED,
+          mergedIntoLineId: survivor.id,
+          survivorStoodAs: { content: 'Milk', unit: 'UNIT', categoryId: null },
+          becameAs: { content: 'Milk', unit: 'UNIT', categoryId: 'dairy' },
+        }),
+      ],
+      [flat, survivor]
+    );
+
+    expect(marksOf(byKey)).toEqual({
+      [textKey(flat)]: BasketRowMark.CHANGED,
+      [textKey(survivor)]: BasketRowMark.CHANGED,
+    });
+    expect(textKey(flat)).not.toBe(textKey(survivor));
+  });
 
   it.each([
     ['held it before', true, {}, ['item:i1:UNIT']],
@@ -970,7 +1061,7 @@ describe('the disabled row itself', () => {
   }
 
   it('counts toward nothing and holds no entries', () => {
-    const [row] = removedRows(removed, []);
+    const [row] = removedRows(removed, [], noCategory);
 
     expect(row).toMatchObject({
       rowKey: 'll-1',
@@ -990,21 +1081,29 @@ describe('the disabled row itself', () => {
   });
 
   it('keeps its state and loses its mark when the removal is not marked', () => {
-    const [row] = removedRows([{ ...removed[0], marked: false }], []);
+    const [row] = removedRows(
+      [{ ...removed[0], marked: false }],
+      [],
+      noCategory
+    );
 
     expect(row.state).toBe(BasketRowState.REMOVED);
     expect(row.mark).toBeNull();
   });
 
   it('keeps what the basket bought of the line that went', () => {
-    const [row] = removedRows(removed, [
-      settlement({ id: 's-1', quantity: 2 }),
-      settlement({
-        id: 's-2',
-        quantity: 5,
-        outcome: SettlementOutcome.NOT_AVAILABLE,
-      }),
-    ]);
+    const [row] = removedRows(
+      removed,
+      [
+        settlement({ id: 's-1', quantity: 2 }),
+        settlement({
+          id: 's-2',
+          quantity: 5,
+          outcome: SettlementOutcome.NOT_AVAILABLE,
+        }),
+      ],
+      noCategory
+    );
 
     // The close contributes no units, as everywhere else.
     expect(row.bought).toBe(2);
@@ -1012,23 +1111,29 @@ describe('the disabled row itself', () => {
   });
 
   it('says who last did something to it', () => {
-    const [row] = removedRows(removed, [
-      settlement({ id: 's-1', settledAt: new Date(2026, 0, 1, 9) }),
-      settlement({
-        id: 's-2',
-        settledAt: new Date(2026, 0, 1, 11),
-        settledByParticipantId: 'marta',
-      }),
-    ]);
+    const [row] = removedRows(
+      removed,
+      [
+        settlement({ id: 's-1', settledAt: new Date(2026, 0, 1, 9) }),
+        settlement({
+          id: 's-2',
+          settledAt: new Date(2026, 0, 1, 11),
+          settledByParticipantId: 'marta',
+        }),
+      ],
+      noCategory
+    );
 
     expect(row.touchedBy).toBe('marta');
     expect(row.touchedAt).toBe(new Date(2026, 0, 1, 11).toISOString());
   });
 
   it('ignores the purchases of lines it is not about', () => {
-    const [row] = removedRows(removed, [
-      settlement({ lineId: 'll-other', quantity: 9 }),
-    ]);
+    const [row] = removedRows(
+      removed,
+      [settlement({ lineId: 'll-other', quantity: 9 })],
+      noCategory
+    );
 
     expect(row.bought).toBe(0);
     expect(row.touchedBy).toBeNull();

@@ -2359,6 +2359,14 @@ export type BasketSharingShareLinkView = {
 };
 
 /**
+ * `basket.BasketCategoryRef` in the gateway's OpenAPI document.
+ */
+export type BasketBasketCategoryRef = {
+  id: string;
+  name: string;
+};
+
+/**
  * `basket.BasketChangeActorView` in the gateway's OpenAPI document.
  */
 export type BasketBasketChangeActorView =
@@ -2609,6 +2617,7 @@ export type BasketBasketResult = {
   status: EnumsBasketStatus;
   createdAt: string;
   rows: BasketBasketRowView[];
+  categories: BasketBasketCategoryRef[];
   lists: BasketBasketListRef[];
   commentLists: BasketBasketCommentListRef[];
   participants: BasketSharingParticipantView[];
@@ -2651,6 +2660,7 @@ export type BasketBasketRowEntryView = {
   commentListId?: string;
   preferredSupermarketId: string | null;
   canChooseSupermarket: boolean;
+  categoryId: string | null;
 };
 
 /**
@@ -2681,6 +2691,7 @@ export type BasketBasketRowView = {
   rowKey: string;
   content: string;
   productId: string | null;
+  categoryId: string | null;
   unit: EnumsLineUnit;
   left: number;
   bought: number;
@@ -2760,6 +2771,7 @@ export type BasketBasketView = {
   status: EnumsBasketStatus;
   createdAt: string;
   rows: BasketBasketRowView[];
+  categories: BasketBasketCategoryRef[];
   lists: BasketBasketListRef[];
   commentLists: BasketBasketCommentListRef[];
   participants: BasketSharingParticipantView[];

@@ -33,6 +33,7 @@ const READ_ONLY = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c05';
 const ELSEWHERE = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c06';
 const ROW = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c07';
 const MILK = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c08';
+const DAIRY = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c10';
 
 /** The row key's line as the resolver loads it, holding milk or nothing. */
 const entry = (itemIds: string[]) => ({
@@ -45,6 +46,7 @@ const entry = (itemIds: string[]) => ({
   unit: 'UNIT',
   quantity: 1,
   settlements: [],
+  categoryId: DAIRY,
 });
 
 function build(
@@ -182,7 +184,7 @@ describe('a buy for a list that did not ask (plan 0273)', () => {
     expect(touched).toEqual(['row']);
   });
 
-  it('prepares the line of a row with no product by the row’s name and unit, never the body’s (plan 0280, spec 6)', async () => {
+  it('prepares the line of a row with no product by the row’s name, unit and category, never the body’s (plan 0280, spec 6; plan 0298)', async () => {
     const { service, touched, prepared } = build({ rowItemIds: [] });
 
     // The fake transaction writes nothing, so the write ends in its own
@@ -197,6 +199,7 @@ describe('a buy for a list that did not ask (plan 0273)', () => {
         listId: WRITTEN,
         content: 'Milk from the corner shop',
         unit: 'UNIT',
+        categoryId: DAIRY,
       }),
     ]);
   });

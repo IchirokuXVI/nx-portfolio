@@ -171,11 +171,12 @@ export class BasketProductService {
    *
    * Of the covered lists the actor writes themselves, each that is not an
    * entry of the row, by what {@link LineService.textLineFits} reads of the
-   * row's name and unit there: a line with no product of both is named with
-   * that line, a list with no line of the name is named with the line fields
-   * null, and a list that has the name in another shape is left out. A buy
-   * there would land on a line of another row, or make a second line of a name
-   * the list's own add never makes twice; for the reason, it already has it.
+   * row's name, unit and category there: a line with no product of all three
+   * is named with that line, a list with no such line is named with the line
+   * fields null, also when it has the name under another category (plan 0298),
+   * and a list that has the name on a product or in another unit is left out.
+   * A buy there would make a second line of a name the list's own add never
+   * makes twice; for the reason, it already has it.
    *
    * The name is the anchor's content, as the row holds it: the row key is
    * built from it, so it folds to the key. A guest is refused as on the product
@@ -208,6 +209,7 @@ export class BasketProductService {
       id: row.anchor.lineId,
       content: row.anchor.content,
       unit: row.anchor.unit,
+      categoryId: row.anchor.categoryId,
     });
     const asking = new Set(
       entries
@@ -229,7 +231,8 @@ export class BasketProductService {
       this.baskets.manager,
       open,
       row.anchor.content,
-      row.anchor.unit
+      row.anchor.unit,
+      row.anchor.categoryId
     );
     const taking = open.filter((listId) => fits.get(listId)?.kind !== 'OTHER');
     if (taking.length === 0) {

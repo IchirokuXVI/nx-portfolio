@@ -241,6 +241,7 @@ export function toEntries(
       // purchases are already this basket's and in scope.
       tripItemId: tripItemIdOf(settled),
       elsewhere: elsewhereByLine.get(line.id) ?? null,
+      categoryId: line.categoryId ?? null,
     };
   });
 }

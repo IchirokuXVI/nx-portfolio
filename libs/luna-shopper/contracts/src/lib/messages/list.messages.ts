@@ -780,7 +780,13 @@ export interface AddLineRequest {
   productGroupId?: string;
   /** The same flag {@link AddLinesItem} carries. */
   named?: boolean;
-  /** The same category {@link AddLinesItem} carries. */
+  /**
+   * The category {@link AddLinesItem} carries, and on a free text add also part
+   * of which line it meets (plan 0298): the line with no product of the name
+   * and this category, else one of the name with no category, which then takes
+   * this one, else none, and a line is created beside the others of the name.
+   * Absent and null state none, and the add meets every line of the name.
+   */
   categoryId?: string | null;
   /**
    * The caller can ask the person which line an add means (plan 0228; the
@@ -807,7 +813,8 @@ export interface AddLineRequest {
   /**
    * The person chose a new line over the lines that hold a product under this
    * typed name (plan 0228). A free text line of the same name still meets the
-   * add, because a list holds one free text line per name (plan 0091). Refused
+   * add, and two or more of them are asked about again, with
+   * {@link LineAddNeedsChoiceDetails.newLineOffered} false (plan 0298). Refused
    * as a validation error under `newLine` on an add that carries products or a
    * group (the owner, 2026-11-16): a second line of one product in one unit is
    * what plan 0260 prevents.
@@ -839,6 +846,11 @@ export interface LineAddChoice {
   unit: LineUnit;
   itemIds: string[];
   productGroupId: string | null;
+  /**
+   * The category the line stores, or null (plan 0298), so two lines of one
+   * name can be told apart.
+   */
+  categoryId: string | null;
   approvalStatus: LineApprovalStatus;
   /**
    * What the add answers when this line is chosen (the owner, 2026-11-16).
@@ -865,6 +877,13 @@ export type LineAddChoiceOutcome = 'RAISED' | 'ALREADY_ON_LIST';
  */
 export interface LineAddNeedsChoiceDetails {
   lines: LineAddChoice[];
+  /**
+   * Whether the person can answer with `newLine: true` (plan 0298). False on
+   * an add of a product or a group, which refuses that answer, and when two or
+   * more of the lines the add meets hold no product, because the same question
+   * would come back. True for any other typed name.
+   */
+  newLineOffered: boolean;
 }
 
 /**
