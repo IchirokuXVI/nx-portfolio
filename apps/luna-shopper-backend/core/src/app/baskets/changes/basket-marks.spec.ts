@@ -145,6 +145,9 @@ function fold(
   };
 }
 
+const marksOf = (byKey: ReadonlyMap<string, BasketRowMark>) =>
+  Object.fromEntries(byKey);
+
 describe('a line that is still in the basket', () => {
   it('is CHANGED by a quantity that moved between two positive numbers', () => {
     const milk = line();
@@ -274,9 +277,6 @@ describe('a line that is still in the basket', () => {
 });
 
 describe('a rename that moves a line to another row (plan 0297)', () => {
-  const marksOf = (byKey: ReadonlyMap<string, BasketRowMark>) =>
-    Object.fromEntries(byKey);
-
   it('marks the row the line left as a delete does, and the row it went to', () => {
     const flat = line({ listId: 'list-a', content: 'Leche' });
     const parents = line({ listId: 'list-b', content: 'Milk' });
@@ -572,6 +572,57 @@ describe('a merge', () => {
     expect(byKey.get(textKey(survivor))).toBe(BasketRowMark.CHANGED);
     // Its `lineId` names no row, so nothing says a thing left the basket.
     expect(removed).toEqual([]);
+  });
+
+  /** "Leche", in the basket, merged into another line. */
+  const merge = (into: string) =>
+    change({
+      lineId: 'll-gone',
+      kind: LineChangeKind.MERGED,
+      mergedIntoLineId: into,
+      contentBefore: 'Leche',
+      contentAfter: 'Milk',
+      stoodAs: { content: 'Leche', unit: 'UNIT', categoryId: null },
+      becameAs: { content: 'Milk', unit: 'UNIT', categoryId: null },
+    });
+
+  it.each([
+    ['is covered', true, ['text:leche:UNIT', 'text:milk:UNIT']],
+    ['left the coverage since', false, ['text:leche:UNIT']],
+  ])(
+    'marks the row the absorbed line left when the survivor %s (plan 0297)',
+    (_label, held, keys) => {
+      const flat = line({ listId: 'list-a', content: 'Leche' });
+      const survivor = line({ listId: 'list-b', content: 'Milk' });
+
+      const { byKey, removed } = fold(
+        [merge(survivor.id)],
+        held ? [flat, survivor] : [flat],
+        held ? [] : [survivor]
+      );
+
+      expect(marksOf(byKey)).toEqual(
+        Object.fromEntries(keys.map((key) => [key, BasketRowMark.CHANGED]))
+      );
+      expect(removed).toEqual([]);
+    }
+  );
+
+  it('marks no row it left when the survivor counts as a product, or is gone', () => {
+    // No change records the products of the line that went.
+    const flat = line({ listId: 'list-a', content: 'Leche' });
+    const survivor = line({ listId: 'list-b', content: 'Milk' });
+    const keys = keysWith({ [survivor.id]: ['i1'] }, [flat, survivor]);
+
+    const product = fold(
+      [merge(survivor.id)],
+      [flat, survivor],
+      [],
+      keys.keyOf,
+      keys.keyAs
+    );
+    expect([...product.byKey.keys()]).toEqual(['item:i1:UNIT']);
+    expect(fold([merge('ll-later')], [flat]).byKey.size).toBe(0);
   });
 
   it('says nothing at all when the survivor is not covered either', () => {

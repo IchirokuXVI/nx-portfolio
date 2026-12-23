@@ -194,14 +194,18 @@ export class BasketMarksReader {
    * one case a change can outlive its row entirely.
    */
   private async linesOf(
-    marked: readonly Pick<ChangeRow, 'lineId'>[],
+    marked: readonly Pick<ChangeRow, 'lineId' | 'mergedIntoLineId'>[],
     covered: readonly ChangeLineRow[]
   ): Promise<Map<string, ChangeLineRow>> {
     const known = new Map(covered.map((line) => [line.id, line]));
     const wanted = new Set<string>();
     for (const change of marked) {
-      if (!known.has(change.lineId)) {
-        wanted.add(change.lineId);
+      // The survivor too: the row an absorbed line left is keyed through it,
+      // also when the survivor has left the coverage since.
+      for (const id of [change.lineId, change.mergedIntoLineId]) {
+        if (id && !known.has(id)) {
+          wanted.add(id);
+        }
       }
     }
     if (wanted.size === 0) {
@@ -332,7 +336,8 @@ export const NO_BASKET_MARKS: BasketMarks = {
  *   a row that changed, whatever state it now reads as;
  * - it is a `MERGED`, so the **survivor's** key gets `CHANGED` and the absorbed
  *   line is never drawn: its id names no row, and a chain of merges inside one
- *   window marks the last survivor and loses the first hop, which is accepted;
+ *   window marks the last survivor and loses the first hop, which is accepted.
+ *   The row the absorbed line stood in is marked too, as below;
  * - its line has left the coverage, and a covered row still carries its name,
  *   so that row gets `CHANGED`: one of its entries went and its `left` fell;
  * - nothing can be said about it on a row that is drawn, and it is dropped. Its
@@ -346,6 +351,11 @@ export const NO_BASKET_MARKS: BasketMarks = {
  * and its `left` fell. With no such row nothing is drawn for it. A removed row
  * is a line that is not covered, and this one is covered under its new name
  * or category.
+ *
+ * **A merge moves the absorbed line to the row of the survivor**, so the row it
+ * left is marked by the same rule. The product of the absorbed line is recorded
+ * nowhere, and every product it held is on the survivor. So with a survivor
+ * that counts as a product the row it left cannot be told, and is not marked.
  *
  * A rename or a category edit of a line that was in the basket on neither side
  * of it, and is not covered now, never arrives here: `MARKED_CHANGES_SQL`
@@ -366,6 +376,17 @@ export function foldMarks(
     byKey.set(key, strongest(byKey.get(key), value));
   };
 
+  /** Mark the row this change took its line from, if a covered line is there. */
+  const markLeft = (line: ChangeLineRow, change: MarkedChangeRow): void => {
+    if (!change.stoodAs || !change.becameAs) {
+      return;
+    }
+    const left = keyAs(line, change.stoodAs);
+    if (left !== keyAs(line, change.becameAs) && coveredKeys.has(left)) {
+      mark(left, BasketRowMark.CHANGED);
+    }
+  };
+
   // Oldest first, so that the strongest mark of a row is decided in the order the
   // changes happened and `ADDED` wins however late the raise was.
   for (const change of [...marked].reverse()) {
@@ -373,10 +394,15 @@ export function foldMarks(
       const survivor = change.mergedIntoLineId
         ? lines.get(change.mergedIntoLineId)
         : undefined;
-      if (survivor && coveredIds.has(survivor.id)) {
+      if (!survivor) {
+        // A later merge took the survivor away, and its product with it.
+        continue;
+      }
+      markLeft(survivor, change);
+      if (coveredIds.has(survivor.id)) {
         mark(keyOf(survivor), BasketRowMark.CHANGED);
       }
-      // A survivor that is not covered either says nothing a row can carry.
+      // A survivor that is not covered has no row of its own to mark.
       continue;
     }
 
@@ -388,12 +414,7 @@ export function foldMarks(
       continue;
     }
 
-    if (change.stoodAs && change.becameAs) {
-      const left = keyAs(line, change.stoodAs);
-      if (left !== keyAs(line, change.becameAs) && coveredKeys.has(left)) {
-        mark(left, BasketRowMark.CHANGED);
-      }
-    }
+    markLeft(line, change);
 
     if (coveredIds.has(line.id)) {
       mark(

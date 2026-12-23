@@ -270,6 +270,14 @@ All taken when this plan was written, on the owner's "take sensible defaults".
     row would also carry the id of the same line as the row of the new name.
   - The same rule for an edit of a category is in backend `0298`, which makes the category part
     of a row.
+  - **A rename that merges follows both rules when the renamed line is the one that goes**
+    (2026-12-23, after a review). The row that line stood in is marked when it still exists, and so
+    is the row of the line that stays. A line that was at zero with no purchase in the six hours
+    before, and so in no basket, adds nothing to the row it goes to. That merge marks nothing and
+    is not counted.
+  - **When the renamed line is the one that stays, the row it left is not marked.** No column holds
+    its old name. That half needs a new column and is not built. The row of the new name is marked,
+    as before.
 
 ## 3. Questions for the owner
 
@@ -295,7 +303,7 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 - **The history page of a line in velista reads the settlements and no change row.** The read that serves these rows is the history of a basket, `GET /v1/baskets/:id/changes`, as for a rename. No route was added.
 - **An add writes no category row of its own.** Its `ADDED` row carries the category in `categoryIdAfter`, as it carries the name and the amount. A `DELETED` row carries it in `categoryIdBefore`, and a `MERGED` row carries that of the line that went and that of the line that stayed.
 - **A category change marks the basket row as `CHANGED`** for every other viewer and counts as unseen, as each kind but the two of a buy does.
-- **A category edit on a line the basket does not cover marks no row and is not counted** (fixed on 2026-12-22). A line at quantity 0 or a rejected line is no row, and the edit moved nothing in the row of the same name on another list. The marks and the count both ask it in SQL. The history page still lists the edit.
+- **On the branch of this plan, a category edit on a line the basket does not cover marks no row and is not counted** (fixed on 2026-12-22). Backend `0298` replaces this rule on its own branch (its D8, 2026-12-23): there an edit also counts when the line was in the basket just before or just after it. A line at quantity 0 or a rejected line is no row, and the edit moved nothing in the row of the same name on another list. The marks and the count both ask it in SQL. The history page still lists the edit.
 - **A `CATEGORY_CHANGED` row is swept after the retention**, because it sets no amount (plan `0294`).
 - **The rows carry ids and no name.** Core holds none, and the client names an id from the tree.
 - **A guest reads the tree and sets a category with no change to a route** (2026-12-22). `GET /v1/catalog/categories` needs an account and a guest of a zone has one. `line-category-guest.http.spec.ts` proves both calls with a signed guest token and the real guard.
@@ -305,8 +313,13 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 - **A rename looks at the category again after it locks the line it found** (2026-12-22). An edit of a category takes the lock of the line and not of the list. `line-category.integration.spec.ts` holds such an edit open on a second connection until the rename waits on the row.
 - **A basket row rename that covers lines of several categories on one list folds each category by itself** (2026-12-22).
 - **The usage of a category answers 0 for an id that no line stores**, and does not ask catalog whether the category exists.
-- **A rename marks a row only when its line was in the basket** (the owner changed this on 2026-12-23, D9). The line counts when it is covered now, or was in the basket just before or just after the rename. "In the basket" is not rejected, and above zero or bought to zero in the six hours before the rename. The marks and the count both ask it in SQL (`renameTouchedBasket`), as for a category edit.
+- **A rename marks a row only when its line was in the basket** (the owner changed this on 2026-12-23, D9). The line counts when it is covered now, or was in the basket just before or just after the rename. "In the basket" is not rejected, and above zero or bought to zero in the six hours before the rename. The marks and the count both ask it in SQL. The function is `renameTouchedBasket` on the branch of this plan, and backend `0298` makes it `identityEditTouchedBasket`, which asks the same of a category edit.
 - **What the line was at the time is read from its later changes** (2026-12-23). A change records only what it moved, so any other value is the `before` of the first later change that moved it, else the line's own. Changes the viewer is not shown are read too. No migration was needed: a `RENAMED` row already carries the old name in `contentBefore`.
 - **The row that lost the line to a rename is marked `CHANGED`** (the owner changed this on 2026-12-23, D9), the kind a delete gives it. `ADDED` still wins on a row that has both. A line with a product stays in the row of its product, so its rename marks that row alone.
 - **A rename that also takes the line off the basket marks both rows** (2026-12-23): the row of the new name, as before, and the row it stood in, which lost it.
-- **A rename that merges two lines still marks the survivor alone.** Its change is `MERGED` and not `RENAMED`. When the renamed line is the one that stays, no column holds its old name, so the row it left cannot be found without a new record.
+- **A merge marks the row the absorbed line left** (2026-12-23, after a review). Its change is `MERGED`, and it carries the name, the amount, the unit and the approval of the line that went, as they stood before the write. No migration was needed. A merge of two lines by their ids follows the same rule, because it writes the same change.
+- **"The amount moved by nothing" is read as "the absorbed line was at zero, and no purchase of it stood in the six hours before"** (2026-12-23). A rejected line is in no basket either, but the merge adds its units to the line that stays, so that row is marked and counted. A line at zero that gets an amount in the same rename joins the list anew, so it is above the other line and is the one that stays.
+- **The purchases of an absorbed line are read from its `BOUGHT` and `BUY_REVERTED` changes** (2026-12-23). The purchases themselves move to the line that stays, where nothing says whose they were.
+- **A merge where both lines have one name is always marked and counted** (2026-12-23). A merge whose renamed line stays reads the same way in its change, and that one moved a row. The two cannot be told apart without the new column.
+- **A merge into a line with a product marks no row that was left** (2026-12-23). No change records a product, and the products of the line that went are now on the line that stays, so the row it stood in cannot be told. The survivor is marked as before.
+- **The marks are also tested with changes that `LineService` writes** (2026-12-23), for two readers with a cursor each, up to the moment that both marks clear.
