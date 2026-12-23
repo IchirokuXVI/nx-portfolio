@@ -16,6 +16,7 @@ import type {
   Membership,
   MembershipStatus,
   MyZone,
+  PieceEstimate,
   PresenceEditor,
   PresenceUser,
   ProductGroup,
@@ -1232,6 +1233,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         groupItemIds: [],
         favoriteItemId: null,
         preferredSupermarketId: null,
+        pieceEstimate: null,
         categoryId: null,
         position: lines().length + 1,
         // Joined now, so it draws first (velista `0223`).
@@ -1322,6 +1324,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         adoptItemIds?: readonly string[];
         favoriteItemId?: string | null;
         preferredSupermarketId?: string | null;
+        pieceEstimate?: PieceEstimate | null;
         categoryId?: string | null;
         confirmMerge?: boolean;
         reportExtra?: boolean;
@@ -1415,6 +1418,9 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
                   ...(patch.preferredSupermarketId === undefined
                     ? {}
                     : { preferredSupermarketId: patch.preferredSupermarketId }),
+                  ...(patch.pieceEstimate === undefined
+                    ? {}
+                    : { pieceEstimate: patch.pieceEstimate }),
                   ...(patch.categoryId === undefined
                     ? {}
                     : { categoryId: patch.categoryId }),

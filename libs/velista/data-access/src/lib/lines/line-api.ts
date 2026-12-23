@@ -15,6 +15,7 @@ import type {
   LineUnit,
   MergeLinesRequest,
   Page,
+  PieceEstimate,
   SetLineApprovalRequest,
   SettleLineOptions,
   SettleLineRequest,
@@ -226,6 +227,7 @@ export class LineApi implements LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      pieceEstimate?: PieceEstimate | null;
       categoryId?: string | null;
       confirmMerge?: boolean;
       reportExtra?: boolean;
@@ -272,6 +274,10 @@ export class LineApi implements LineServiceI {
       (
         request as { preferredSupermarketId?: string | null }
       ).preferredSupermarketId = changes.preferredSupermarketId;
+    }
+    if (changes.pieceEstimate !== undefined) {
+      (request as { pieceEstimate?: PieceEstimate | null }).pieceEstimate =
+        changes.pieceEstimate;
     }
     if (changes.categoryId !== undefined) {
       (request as { categoryId?: string | null }).categoryId =

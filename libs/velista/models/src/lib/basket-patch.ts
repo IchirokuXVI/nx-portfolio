@@ -10,7 +10,7 @@ import type {
   BasketRowEntry,
 } from './basket-view';
 import type { BasketChangeMark, BasketRowNote, BasketRowState } from './enums';
-import type { LineUnit } from './line-unit';
+import { sameEstimate, type LineUnit, type PieceEstimate } from './line-unit';
 
 /**
  * The state of one line as one basket reads it, from a `basket.linesChanged`
@@ -31,6 +31,8 @@ export interface BasketEntryPatch {
    * only a read can draw.
    */
   readonly unit: LineUnit;
+  /** As {@link BasketRowEntry.pieceEstimate}, after the write. */
+  readonly pieceEstimate: PieceEstimate | null;
   readonly left: number;
   readonly bought: number;
   /**
@@ -58,6 +60,7 @@ export function basketEntryPatchOf(entry: BasketRowEntry): BasketEntryPatch {
     lineId: entry.lineId,
     version: entry.version,
     unit: entry.unit,
+    pieceEstimate: entry.pieceEstimate,
     left: entry.left,
     bought: entry.bought,
     asked: entry.asked,
@@ -99,11 +102,13 @@ export const BASKET_PATCH_READ = 'read';
  *   entry answers `'read'`: a skip and a close move no version, so either one
  *   can be the newer.
  *
- * And four more reasons to read:
+ * And five more reasons to read:
  *
  * - **`tripItemId` names another product than the row's** (backend `0201`), or
  *   is taken back from a line whose product then is not the row's, or depends
  *   on a price. The line belongs to another row, and only a read knows it.
+ * - **`pieceEstimate` moves on a line whose product the server picks by price**
+ *   (velista `0227`): the pick can move with it.
  * - **`skipped` moves.** The note of a skip needs more than the plan's sentence
  *   to write in that direction (section 3), so the plan's exit is taken.
  * - **`boughtElsewhere` of a row moves.** Its note says through which surface
@@ -226,9 +231,23 @@ function patchEntry(
   if (samePatched(entry, patch)) {
     return entry;
   }
+  if (
+    !sameEstimate(entry.pieceEstimate, patch.pieceEstimate) &&
+    needsPriceChoice({
+      itemIds: entry.itemIds,
+      favoriteItemId: entry.favoriteItemId,
+      tripItemId: patch.tripItemId,
+    })
+  ) {
+    // The server picks this line's product by what it costs, and the estimate
+    // decides which products have a cost (backend `0299`, section 2). The line
+    // can belong to another row now.
+    return BASKET_PATCH_READ;
+  }
   return {
     ...entry,
     version: patch.version,
+    pieceEstimate: patch.pieceEstimate,
     left: patch.left,
     bought: patch.bought,
     asked: patch.asked,
@@ -279,6 +298,7 @@ function samePatched(entry: BasketRowEntry, patch: BasketEntryPatch): boolean {
     entry.skipped === patch.skipped &&
     entry.closed === patch.closed &&
     entry.tripItemId === patch.tripItemId &&
+    sameEstimate(entry.pieceEstimate, patch.pieceEstimate) &&
     sameAct(entry.act, patch.act)
   );
 }

@@ -21,6 +21,7 @@ import {
   ItemNames,
   LINE_SERVICE,
   ListRowsStore,
+  NetworkError,
   provideFakeCategoryStore,
   provideFakeGroupMembers,
   provideFakeShopSectionsStore,
@@ -55,7 +56,7 @@ import {
   SheetNavigation,
   StorageKeys,
 } from '@portfolio/velista/platform';
-import { QuantityStepper } from '@portfolio/velista/ui';
+import { PieceField, QuantityStepper } from '@portfolio/velista/ui';
 import { of } from 'rxjs';
 import { HeldBuy } from '../held-buy';
 import { RowJump } from '../row-jump';
@@ -362,6 +363,7 @@ function storeDouble(world: World) {
     skip: jest.fn().mockResolvedValue(null),
     unskip: jest.fn().mockResolvedValue(null),
     setDemand: jest.fn().mockResolvedValue(null),
+    setPieceEstimate: jest.fn().mockResolvedValue({ state: 'saved' }),
     addLine: jest.fn().mockResolvedValue(null),
     buyForList: jest.fn().mockResolvedValue(null),
     adding: signal(false),
@@ -2685,6 +2687,28 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       });
     }
 
+    it('counts the packs of the row, not of each of its lines', async () => {
+      const { fixture } = await render({
+        lines: [
+          weighed(PACK, {
+            left: 1500,
+            asked: 1500,
+            entries: [
+              entry('l1', 'zl1', 700, { unit: 'GRAM', asked: 700 }),
+              entry('l2', 'zl2', 800, { unit: 'GRAM', asked: 800 }),
+            ],
+          }),
+        ],
+        products: new Map([[PACK.id, PACK]]),
+        echoValues: true,
+        locale: 'en',
+      });
+
+      const said = words(fixture);
+      expect(said).toContain('"price":"€2.78"');
+      expect(said).toContain('line.unit.pieces:{\\"count\\":\\"2\\"');
+    });
+
     for (const [locale, amount, money] of [
       ['en', '1 kg', '€1.99'],
       ['es', '1 kg', '1,99 €'],
@@ -2823,6 +2847,176 @@ describe('SettleSheet: a product row (velista 0139, section 3)', () => {
       expect(text(fixture)).toContain('basket.sheet.got:{"count":2');
       expect(text(fixture)).not.toContain('basket.sheet.gotAt');
       expect(text(fixture)).not.toContain('13.42');
+    });
+  });
+
+  describe('what one piece weighs (velista 0227)', () => {
+    const HAM: BasketProduct = {
+      ...MILK,
+      size: null,
+      unit: 'KILOGRAM',
+      approxWeight: null,
+      offer:
+        MILK.offer === null
+          ? null
+          : { ...MILK.offer, price: 9.95, unitPrice: 9.95, piecePrice: null },
+    };
+    const own = (over: Partial<BasketRowEntry> = {}) =>
+      entry('l1', LINE_ID, 3, {
+        unit: 'UNIT',
+        pieceEstimate: null,
+        canChooseSupermarket: true,
+        ...over,
+      });
+    const ham = (
+      entries: readonly BasketRowEntry[] = [own()],
+      world: World = {}
+    ) =>
+      render({
+        lines: [milkRow({ unit: 'UNIT', left: 3, asked: 3, entries })],
+        products: new Map([[MILK.id, HAM]]),
+        echoValues: true,
+        ...world,
+      });
+    const fields = (fixture: ComponentFixture<SettleSheet>) =>
+      fixture.debugElement.queryAll(By.directive(PieceField));
+    const type = async (
+      fixture: ComponentFixture<SettleSheet>,
+      from: number,
+      to: number
+    ) => {
+      fields(fixture)[0].triggerEventHandler('stepped', {
+        from,
+        to,
+        repeat: false,
+        typed: true,
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('says the price of a kilo as the price of a kilo, never "each"', async () => {
+      const { fixture } = await ham();
+      const subtitle = el(fixture).querySelector('.subtitle')?.textContent;
+
+      expect(subtitle).toContain('€9.95 catalog.per.KILOGRAM');
+      expect(subtitle).toContain('basket.sheet.toGet');
+      expect(subtitle).not.toContain('basket.sheet.each');
+    });
+
+    it('says what was got at the estimate, and with no price without one', async () => {
+      const row = (pieceEstimate: BasketRowEntry['pieceEstimate']) =>
+        render({
+          lines: [
+            milkRow({
+              unit: 'UNIT',
+              bought: 1,
+              left: 2,
+              asked: 3,
+              state: 'PARTLY',
+              entries: [own({ bought: 1, left: 2, asked: 3, pieceEstimate })],
+            }),
+          ],
+          products: new Map([[MILK.id, HAM]]),
+          echoValues: true,
+        }).then(({ fixture }) => text(fixture));
+
+      expect(await row(null)).toContain('basket.sheet.got:{"count":1');
+      expect(await row({ amount: 125, unit: 'GRAM' })).toContain('€1.24');
+    });
+
+    it('draws a field for each list this reader may write, and none for the others', async () => {
+      const { fixture } = await ham([
+        own(),
+        entry('l2', 'zl2', 1, {
+          unit: 'UNIT',
+          pieceEstimate: null,
+          canChooseSupermarket: false,
+        }),
+      ]);
+      expect(fields(fixture)).toHaveLength(1);
+      expect(
+        await ham(undefined, { meKind: 'GUEST' }).then((guest) =>
+          fields(guest.fixture)
+        )
+      ).toHaveLength(0);
+      expect(
+        await ham(undefined, { basketFinished: true }).then((over) =>
+          fields(over.fixture)
+        )
+      ).toHaveLength(0);
+    });
+
+    it('writes the estimate of the line, and null for 0', async () => {
+      const { fixture, store } = await ham();
+      await type(fixture, 0, 125);
+      expect(store.setPieceEstimate).toHaveBeenLastCalledWith(
+        LINE_ID,
+        LINE_ID,
+        { amount: 125, unit: 'GRAM' },
+        expect.anything()
+      );
+
+      const held = await ham([
+        own({ pieceEstimate: { amount: 125, unit: 'GRAM' } }),
+      ]);
+      expect(text(held.fixture)).toContain('€3.73');
+      await type(held.fixture, 125, 0);
+      expect(held.store.setPieceEstimate).toHaveBeenLastCalledWith(
+        LINE_ID,
+        LINE_ID,
+        null,
+        expect.anything()
+      );
+    });
+
+    it('clears an estimate no product reads, and says so when that fails', async () => {
+      // The product is a pack now: the field is there only because the line holds one.
+      const pack: BasketProduct = { ...HAM, size: 6, unit: 'UNIT' };
+      const { fixture, store } = await ham(
+        [own({ pieceEstimate: { amount: 125, unit: 'GRAM' } })],
+        { products: new Map([[MILK.id, pack]]) }
+      );
+      const drawn = () =>
+        (fields(fixture)[0].componentInstance as PieceField).field();
+      expect(drawn()).toMatchObject({ value: 125, unit: 'GRAM' });
+
+      // A step waits for the quiet beat, and the field waits with it.
+      fields(fixture)[0].triggerEventHandler('stepped', {
+        from: 125,
+        to: 0,
+        repeat: false,
+      });
+      fixture.detectChanges();
+      expect(drawn()).toMatchObject({ value: 0, unit: 'GRAM' });
+
+      store.setPieceEstimate.mockResolvedValue({
+        state: 'failed',
+        error: new NetworkError(),
+      });
+      await type(fixture, 0, 0);
+      expect(store.setPieceEstimate).toHaveBeenLastCalledWith(
+        LINE_ID,
+        LINE_ID,
+        null,
+        expect.anything()
+      );
+      expect(text(fixture)).toContain('line.estimate.notSaved');
+      expect(drawn()).toMatchObject({ value: 125 });
+    });
+
+    it('says a write that failed, with the old value drawn', async () => {
+      const { fixture, store } = await ham();
+      store.setPieceEstimate.mockResolvedValue({
+        state: 'failed',
+        error: new NetworkError(),
+      });
+      await type(fixture, 0, 125);
+
+      expect(text(fixture)).toContain('line.estimate.notSaved');
+      expect(
+        (fields(fixture)[0].componentInstance as PieceField).field().value
+      ).toBe(0);
     });
   });
 

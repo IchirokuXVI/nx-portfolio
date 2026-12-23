@@ -59,6 +59,7 @@ import {
   type BasketPriceScope,
   type BasketProduct,
   type BasketProgressSentence,
+  basketRowAsk,
   type BasketRow as BasketRowModel,
   basketRowPick,
   basketRowProduct,
@@ -91,6 +92,7 @@ import {
   formatAmount,
   ListSearchNavigation,
   PageReturn,
+  PIECE_ASKED_STATE,
   productPagePath,
   type QuantityRun,
   quantityRuns,
@@ -1406,7 +1408,7 @@ export class BasketPage {
     return (
       members !== null &&
       cheaperForLineInGroup(
-        { quantity: row.asked, unit: row.unit },
+        basketRowAsk(row, (one) => one.asked),
         product.id,
         lineMemberOf(product),
         members.map((member) => ({ id: member.id, ...lineMemberOf(member) }))
@@ -1422,13 +1424,18 @@ export class BasketPage {
     });
   }
 
-  protected openRow(row: BasketRowModel): void {
+  /**
+   * The row's sheet. `askedForPiece` is "How much does one weigh?" under a row
+   * (velista `0227`): the same sheet, with the caret in the field that answers it.
+   */
+  protected openRow(row: BasketRowModel, askedForPiece = false): void {
     // Where a change of product from the row's "Lists and amounts" lands: this
     // page, under the settle sheet this pushes (`ChangeLandingStore.pageBelow`).
     this._landings.notePage(this._store.address(), row, this._history.depth());
     void this._router.navigate(sheetSegments('rows', row.rowKey, 'settle'), {
       relativeTo: this._route,
       queryParams: this._search.kept(this._route),
+      ...(askedForPiece ? { state: PIECE_ASKED_STATE } : {}),
     });
   }
 

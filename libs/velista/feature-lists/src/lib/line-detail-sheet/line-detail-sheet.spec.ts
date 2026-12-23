@@ -41,12 +41,14 @@ import {
 import {
   BrowserFacade,
   fakeBrowserFacade,
+  PIECE_ASKED_STATE,
   provideVelistaTesting,
   SheetNavigation,
   StorageKeys,
 } from '@portfolio/velista/platform';
 import {
   ExtraAskHost,
+  PieceField,
   QuantityStepper,
   SheetShell,
 } from '@portfolio/velista/ui';
@@ -149,6 +151,8 @@ interface Options {
   readonly state?: 'loading' | 'loaded';
   /** This device's storage, for the remembered shop (velista `0114`). */
   readonly storage?: Map<string, string>;
+  /** Opened by "How much does one weigh?" under a row (velista `0227`). */
+  readonly pieceAsked?: boolean;
   /** The category tree, holding the one root by default. */
   readonly categories?: FakeCategoryStore;
   readonly identity?: FakeIdentity;
@@ -161,8 +165,12 @@ async function render(options: Options = {}): Promise<{
   lines: ReturnType<typeof fakeLineStore>;
   realtime: RealtimeMemory;
   router: { navigate: jest.Mock; navigateByUrl: jest.Mock };
+  /** Each time the weight field took the caret. */
+  focused: jest.SpyInstance;
 }> {
   TestBed.resetTestingModule();
+  jest.restoreAllMocks();
+  const focused = jest.spyOn(PieceField.prototype, 'focusField');
 
   const lines = fakeLineStore({
     lines: options.lines ?? [line()],
@@ -177,6 +185,8 @@ async function render(options: Options = {}): Promise<{
   const router = {
     navigate: jest.fn().mockResolvedValue(true),
     navigateByUrl: jest.fn().mockResolvedValue(true),
+    currentNavigation: () =>
+      options.pieceAsked ? { extras: { state: PIECE_ASKED_STATE } } : null,
   };
 
   const sheets = {
@@ -247,7 +257,7 @@ async function render(options: Options = {}): Promise<{
   await fixture.whenStable();
   fixture.detectChanges();
 
-  return { fixture, itemNames, sheets, lines, realtime, router };
+  return { fixture, itemNames, sheets, lines, realtime, router, focused };
 }
 
 /** Let every awaited promise settle, then draw. */
@@ -1814,6 +1824,195 @@ describe('LineDetailSheet', () => {
   });
 });
 
+describe('LineDetailSheet: what one piece weighs (velista 0227)', () => {
+  const HAM = {
+    ...MILK,
+    id: 'item-ham',
+    name: { es: 'Jamón cocido', en: 'Cooked ham' },
+    size: null,
+    unit: 'KILOGRAM',
+    chainPrices: [
+      {
+        chain: { id: 'sm-1', name: { es: 'Mercadona', en: 'Mercadona' } },
+        offer: {
+          price: 9.95,
+          currency: 'EUR',
+          piecePrice: null,
+          unitPrice: 9.95,
+          priceScopeId: 's1',
+        },
+      },
+    ],
+  } as unknown as CatalogItem;
+  const ham = (over: Partial<Line> = {}, options: Options = {}) =>
+    render({
+      lines: [
+        line({
+          itemIds: [HAM.id],
+          quantity: 3,
+          unit: 'UNIT',
+          pieceEstimate: null,
+          ...over,
+        }),
+      ],
+      itemNames: fakeItemNames({ items: [HAM] }),
+      ...options,
+    });
+  const field = (fixture: ComponentFixture<LineDetailSheet>) =>
+    fixture.debugElement.query(By.directive(PieceField));
+  const step = (
+    fixture: ComponentFixture<LineDetailSheet>,
+    from: number,
+    to: number,
+    typed = false
+  ) => {
+    field(fixture).triggerEventHandler('stepped', {
+      from,
+      to,
+      repeat: false,
+      ...(typed ? { typed: true } : {}),
+    });
+    fixture.detectChanges();
+  };
+
+  it('keeps "To buy" on the stepper alone, with the unit above it', async () => {
+    const { fixture } = await ham();
+    const amount = fixture.nativeElement.querySelector(
+      '.amount'
+    ) as HTMLElement;
+
+    expect(amount.textContent).toContain('list.detail.askedFor');
+    expect(amount.querySelector('lib-quantity-stepper')).not.toBeNull();
+    expect(amount.querySelector('lib-line-unit-chip')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('lib-line-unit-chip.unit')
+    ).not.toBeNull();
+  });
+
+  it('sets, changes and clears it, each in a write of its own', async () => {
+    const { fixture, lines } = await ham();
+
+    step(fixture, 0, 125, true);
+    await settle(fixture);
+    expect(field(fixture).componentInstance.field()).toMatchObject({
+      value: 125,
+      noPrice: false,
+    });
+    step(fixture, 125, 150, true);
+    await settle(fixture);
+    step(fixture, 150, 0, true);
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      {
+        kind: 'update',
+        lineId: LINE_ID,
+        pieceEstimate: { amount: 125, unit: 'GRAM' },
+      },
+      {
+        kind: 'update',
+        lineId: LINE_ID,
+        pieceEstimate: { amount: 150, unit: 'GRAM' },
+      },
+      { kind: 'update', lineId: LINE_ID, pieceEstimate: null },
+    ]);
+    expect(field(fixture).componentInstance.field()).toMatchObject({
+      value: 0,
+      noPrice: true,
+    });
+  });
+
+  it('puts the old value back on a failure, says so, and tries again', async () => {
+    const { fixture, lines } = await ham({
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    lines.answerNextUpdate({ state: 'failed', error: new NetworkError() });
+
+    step(fixture, 125, 150, true);
+    await settle(fixture);
+    expect(field(fixture).componentInstance.field().value).toBe(125);
+    expect(fixture.nativeElement.textContent).toContain(
+      'line.estimate.notSaved'
+    );
+
+    fixture.componentInstance.retryWrite();
+    await settle(fixture);
+    expect(updates(lines.calls).at(-1)).toMatchObject({
+      pieceEstimate: { amount: 150, unit: 'GRAM' },
+    });
+    expect(field(fixture).componentInstance.field().value).toBe(150);
+  });
+
+  it('writes a waiting step when the sheet closes', async () => {
+    const { fixture, lines } = await ham();
+
+    step(fixture, 0, 125);
+    expect(updates(lines.calls)).toEqual([]);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      {
+        kind: 'update',
+        lineId: LINE_ID,
+        pieceEstimate: { amount: 125, unit: 'GRAM' },
+      },
+    ]);
+  });
+
+  it('is not drawn for who may not change the amount, or on a pack', async () => {
+    const reader = await ham({}, { permissions: READ_ONLY });
+    expect(field(reader.fixture)).toBeNull();
+    const writer = await ham({}, { permissions: WRITER });
+    expect(field(writer.fixture)).toBeNull();
+    const pack = await render();
+    expect(field(pack.fixture)).toBeNull();
+  });
+
+  it('lets a reader who only approves set it on an approved line, and nothing else', async () => {
+    const { fixture, lines } = await ham(
+      { approvalStatus: 'APPROVED' },
+      { permissions: ['READ', 'DECIDE'], state: 'loaded', pieceAsked: true }
+    );
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('#line-detail-name')).toBeNull();
+    expect(host.querySelector('.amount')).toBeNull();
+    lines.answerNextUpdate({ state: 'failed', error: new NetworkError() });
+
+    step(fixture, 0, 125, true);
+    await settle(fixture);
+    expect(host.textContent).toContain('line.estimate.notSaved');
+
+    fixture.componentInstance.retryWrite();
+    await settle(fixture);
+    expect(updates(lines.calls).at(-1)).toEqual({
+      kind: 'update',
+      lineId: LINE_ID,
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    expect(field(fixture).componentInstance.field().value).toBe(125);
+  });
+
+  it('is not drawn for that reader on a line that waits for approval', async () => {
+    const { fixture } = await ham(
+      { approvalStatus: 'PENDING' },
+      { permissions: ['READ', 'DECIDE'] }
+    );
+    expect(field(fixture)).toBeNull();
+  });
+
+  it('takes the caret when the question of a row opened the sheet', async () => {
+    const asked = await ham({}, { state: 'loaded', pieceAsked: true });
+    document.body.appendChild(asked.fixture.nativeElement);
+    await settle(asked.fixture);
+
+    expect(asked.focused).toHaveBeenCalledTimes(1);
+    asked.fixture.nativeElement.remove();
+    const plain = await ham();
+    expect(plain.focused).not.toHaveBeenCalled();
+  });
+});
+
 describe('LineDetailSheet: the unit chip (velista 0183)', () => {
   // Loose bananas by the kilo, and a bunch sold as a kilo piece of 700 g.
   const LOOSE: CatalogItem = {
@@ -1926,12 +2125,18 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     });
   });
 
-  it('draws no chip on a line of one product of one unit', async () => {
-    const { fixture } = await render({
+  it('draws no chip on a line of free text, and all three units on a line of one product (velista 0227)', async () => {
+    const typed = await render({
+      lines: [line({ itemIds: [], unit: 'GRAM', quantity: 500 })],
+    });
+    expect(segments(typed.fixture)).toEqual([]);
+
+    TestBed.resetTestingModule();
+    const loose = await render({
       lines: [line({ itemIds: [LOOSE.id], unit: 'GRAM', quantity: 500 })],
       itemNames: fakeItemNames({ items: [LOOSE] }),
     });
-    expect(segments(fixture)).toEqual([]);
+    expect(segments(loose.fixture)).toHaveLength(3);
   });
 
   it('draws pieces and weight above the reel, the line unit chosen', async () => {
@@ -1939,6 +2144,7 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     expect(segments(fixture).map((s) => s.textContent?.trim())).toEqual([
       'line.unit.UNIT',
       'line.unit.GRAM',
+      'line.unit.MILLILITER',
     ]);
     expect(segments(fixture)[0].getAttribute('aria-checked')).toBe('true');
   });
@@ -1959,6 +2165,7 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     expect(segments(fixture).map((s) => s.textContent?.trim())).toEqual([
       'line.unit.UNIT',
       'line.unit.GRAM',
+      'line.unit.MILLILITER',
     ]);
   });
 
@@ -2008,15 +2215,14 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     ).toBe(false);
   });
 
-  it('puts the segment and the amount back on line_unit_not_offered, with the error line', async () => {
+  it('puts the segment and the amount back when the server refuses, with the error line', async () => {
     const { fixture, lines } = await bananas();
     lines.answerNextUpdate({
       state: 'failed',
       error: new GatewayError({
-        code: 'line_unit_not_offered',
-        status: 422,
-        correlationId: 'cid-422',
-        details: { offered: ['UNIT'] },
+        code: 'forbidden',
+        status: 403,
+        correlationId: 'cid-403',
       }),
     });
 
@@ -2025,12 +2231,12 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
 
     expect(
       segments(fixture).map((s) => s.getAttribute('aria-checked'))
-    ).toEqual(['true', 'false']);
+    ).toEqual(['true', 'false', 'false']);
     expect(fixture.componentInstance.amount()).toBe(2);
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('.error')
         ?.textContent
-    ).toContain('line.unit.notOffered');
+    ).toContain('list.error.readOnly');
   });
 });
 

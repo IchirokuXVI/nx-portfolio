@@ -24,7 +24,7 @@
 
   <ul class="rows">
     @for (entry of entries(); track entry.lineId) {
-      <li class="row">
+      <li [class.has-piece]="pieces().has(entry.lineId)" class="row">
         <span class="row-label">
           <span class="row-name">
             <span class="row-list">{{ entry.list }}</span>
@@ -89,6 +89,23 @@
           </span>
         }
       </li>
+      <!--
+        What one piece of this list's line weighs, on a row of its own under it
+        (velista 0227): each list says its own.
+      -->
+      @if (pieces().get(entry.lineId); as field) {
+        <li class="piece-row">
+          <lib-piece-field
+            (stepped)="
+              pieceStepped.emit({ lineId: entry.lineId, step: $event })
+            "
+            [disabled]="busy()"
+            [field]="field"
+            [name]="entry.name"
+            variant="sheet-narrow"
+          />
+        </li>
+      }
     }
   </ul>
 

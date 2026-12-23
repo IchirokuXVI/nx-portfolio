@@ -1,8 +1,9 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { inject, Injectable, Injector, signal } from '@angular/core';
 import {
   addAmount,
   ALSO_ON_MAX_LISTS,
   compareLineOrder,
+  convertLineQuantity,
   defaultPaidFor,
   foldName,
   inLineOrder,
@@ -26,9 +27,14 @@ import {
   type LineUnit,
   type ListPermission,
   type Page,
+  type PieceEstimate,
   type SettleLineOptions,
   type SettlementOutcome,
 } from '@portfolio/velista/models';
+import {
+  CATALOG_SERVICE,
+  type CatalogServiceI,
+} from '../catalog/catalog-service';
 import { GatewayError } from '../errors';
 import { ListMemory } from '../lists/list-memory';
 import { ZoneMemory } from '../zones/zone-memory';
@@ -78,6 +84,8 @@ export class LineMemory implements LineServiceI {
   // For the one read that names a zone as well as a list (plan 0053, section 3). The
   // real gateway composes both names itself; here they live in two fakes.
   private readonly _zones = inject(ZoneMemory);
+  // For the catalog, asked only when an add meets a line of another unit.
+  private readonly _injector = inject(Injector);
 
   private readonly _byList = signal<ReadonlyMap<string, readonly Line[]>>(
     new Map(Object.entries(SEED_LINES))
@@ -142,10 +150,12 @@ export class LineMemory implements LineServiceI {
    * lands, as backend `0300` resolves it ({@link landMemoryAdd}).
    *
    * The matches it lands on: for a product add, the lines of its unit of the same
-   * name, of exactly the same products, or holding every product of the add; a line
-   * of another unit only refuses the add with `line_unit_differs`. For typed words,
-   * every line of the name, in any unit and any category, with a product or without.
-   * Never a turned down line, first on the list first (backend `0296`, target 7).
+   * name, of exactly the same products, or holding every product of the add. With
+   * none of its unit, the lines of another unit it converts to (backend `0299`, E5),
+   * and `line_unit_differs` when it converts to none, or not to the line the person
+   * chose. For typed words, every line of
+   * the name, in any unit and any category, with a product or without. Never a
+   * turned down line, first on the list first (backend `0296`, target 7).
    */
   async addLineResult(
     listId: string,
@@ -161,18 +171,25 @@ export class LineMemory implements LineServiceI {
       permissions.includes('DECIDE') || permissions.includes('MANAGE');
 
     const products = (itemIds ?? []).length > 0;
-    const matches = products
-      ? this._productAddTargets(
+    const matches: readonly AddTarget[] = products
+      ? await this._productAddTargets(
           listId,
           content,
           itemIds ?? [],
           named,
-          unit ?? 'UNIT'
+          unit ?? 'UNIT',
+          quantity ?? addAmount(unit ?? 'UNIT'),
+          quantity !== undefined,
+          options?.intoLineId
         )
-      : this._typedAddTargets(listId, content);
+      : this._typedAddTargets(listId, content).map((line) => ({
+          line,
+          converted: null,
+        }));
     const landing = landMemoryAdd(
-      matches.map((line) => ({
+      matches.map(({ line, converted }) => ({
         ...line,
+        converted,
         amountIsTheirs: mayChangeMemoryAmount(decides, line.approvalStatus),
       })),
       { ...options, content, quantity, unit, typed: !products }
@@ -234,16 +251,25 @@ export class LineMemory implements LineServiceI {
    * `0260`, the matches of an add): its identity lines, by the backend's
    * `lineIdentities` ({@link lineIdentities} below), and every line that holds every
    * product of the add. A free text line of the same name is no match, and neither
-   * is a line of that name that holds other products. Throws the refusal the server
-   * sends when only lines of another unit would match.
+   * is a line of that name that holds other products.
+   *
+   * With no line of its own unit it meets every line of another unit the amount
+   * converts to, through the catalog or that line's estimate, each with the
+   * converted amount. Throws the refusal the server sends when it converts to none,
+   * and when it does not convert to the chosen line, whatever other line it converts
+   * to (backend `0299`, section 5.3). An add that states its amount gets the same
+   * refusal for a chosen line that converts to nothing beside a line of its own unit.
    */
-  private _productAddTargets(
+  private async _productAddTargets(
     listId: string,
     content: string,
     itemIds: readonly string[],
     named: false | undefined,
-    unit: LineUnit
-  ): readonly Line[] {
+    unit: LineUnit,
+    quantity: number,
+    stated: boolean,
+    intoLineId: string | undefined
+  ): Promise<readonly AddTarget[]> {
     const own = lineIdentities({
       content,
       // `namedOnAdd`: an add that holds products is named unless it says not.
@@ -260,26 +286,82 @@ export class LineMemory implements LineServiceI {
       )
       .sort(compareLineOrder);
     const inUnit = met.filter((held) => (held.unit ?? 'UNIT') === unit);
+    const chosen = met.find((held) => held.id === intoLineId);
     if (inUnit.length === 0 && met.length > 0) {
-      const other = met[0];
-      throw new GatewayError({
-        code: 'line_unit_differs',
-        status: 409,
-        correlationId: `memory-${Math.random().toString(36).slice(2, 10)}`,
-        detail: 'produced by LineMemory, no request was sent',
-        details: {
-          line: {
-            lineId: other.id,
-            content: other.content,
-            unit: other.unit,
-            quantity: other.quantity,
-          },
-          unit,
-          index: null,
-        },
-      });
+      const converting = await this._convertedTo(met, itemIds, unit, quantity);
+      const chosenConverts =
+        chosen === undefined ||
+        converting.some(({ line }) => line.id === chosen.id);
+      if (converting.length > 0 && chosenConverts) {
+        return converting;
+      }
+      throw this._unitDiffers(chosen ?? met[0], unit);
     }
-    return inUnit;
+    if (
+      stated &&
+      chosen !== undefined &&
+      (chosen.unit ?? 'UNIT') !== unit &&
+      (await this._convertedTo([chosen], itemIds, unit, quantity)).length === 0
+    ) {
+      throw this._unitDiffers(chosen, unit);
+    }
+    return inUnit.map((line) => ({ line, converted: null }));
+  }
+
+  /** The server's refusal of an add in `unit` that does not convert to `line`. */
+  private _unitDiffers(line: Line, unit: LineUnit): GatewayError {
+    return new GatewayError({
+      code: 'line_unit_differs',
+      status: 409,
+      correlationId: `memory-${Math.random().toString(36).slice(2, 10)}`,
+      detail: 'produced by LineMemory, no request was sent',
+      details: {
+        line: {
+          lineId: line.id,
+          content: line.content,
+          unit: line.unit,
+          quantity: line.quantity,
+        },
+        unit,
+        index: null,
+      },
+    });
+  }
+
+  /**
+   * The lines an amount converts to, in the order given, each with the amount in
+   * its own unit. The first product of the add that converts decides, and a catalog
+   * that does not answer converts nothing, as on the server.
+   */
+  private async _convertedTo(
+    lines: readonly Line[],
+    itemIds: readonly string[],
+    unit: LineUnit,
+    quantity: number
+  ): Promise<readonly AddTarget[]> {
+    // The sizes of the add's products, as the gateway reads them for core (backend
+    // `0299`, section 5.2).
+    const catalog = this._injector.get<CatalogServiceI>(CATALOG_SERVICE);
+    const products = (await catalog.itemsByIds(itemIds)) ?? [];
+    return lines.flatMap((line) => {
+      for (const itemId of itemIds) {
+        const product = products.find((item) => item.id === itemId);
+        const converted =
+          product === undefined
+            ? null
+            : convertLineQuantity(
+                quantity,
+                unit,
+                line.unit ?? 'UNIT',
+                product,
+                line.pieceEstimate ?? null
+              );
+        if (converted !== null) {
+          return [{ line, converted: converted.quantity }];
+        }
+      }
+      return [];
+    });
   }
 
   /**
@@ -336,6 +418,8 @@ export class LineMemory implements LineServiceI {
       groupItemIds: [],
       favoriteItemId: null,
       preferredSupermarketId: null,
+      // A line is created, then told (backend `0299`, section 3.2).
+      pieceEstimate: null,
       categoryId: options?.categoryId ?? null,
       // One past the highest, as the server still writes it for older bundles
       // (backend `0296`, target 9). Nothing here reads it for order.
@@ -388,6 +472,7 @@ export class LineMemory implements LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      pieceEstimate?: PieceEstimate | null;
       categoryId?: string | null;
       confirmMerge?: boolean;
       reportExtra?: boolean;
@@ -423,7 +508,13 @@ export class LineMemory implements LineServiceI {
       if (!permissions.includes('WRITE')) {
         throw memoryFailure('forbidden', 403);
       }
-      if (changes.quantity !== undefined && approved && !decides) {
+      // The estimate follows the amount (backend `0299`, F6).
+      if (
+        (changes.quantity !== undefined ||
+          changes.pieceEstimate !== undefined) &&
+        approved &&
+        !decides
+      ) {
         throw memoryFailure('forbidden', 403);
       }
     }
@@ -466,6 +557,17 @@ export class LineMemory implements LineServiceI {
       !(changes.itemIds ?? line.itemIds).includes(changes.favoriteItemId)
     ) {
       throw memoryFailure('validation_failed', 400);
+    }
+
+    if (changes.pieceEstimate != null) {
+      const { amount } = changes.pieceEstimate;
+      if (
+        !Number.isInteger(amount) ||
+        amount < 1 ||
+        amount > LINE_QUANTITY_MAX
+      ) {
+        throw memoryFailure('validation_failed', 400);
+      }
     }
 
     this._maybeFail();
@@ -522,6 +624,11 @@ export class LineMemory implements LineServiceI {
         changes.preferredSupermarketId === undefined
           ? current.preferredSupermarketId
           : changes.preferredSupermarketId,
+      // Never cleared by a change of unit or of products (backend `0299`, F5).
+      pieceEstimate:
+        changes.pieceEstimate === undefined
+          ? current.pieceEstimate
+          : changes.pieceEstimate,
       // Kept through every other write, a product add too (backend `0297`, target 6).
       categoryId:
         changes.categoryId === undefined
@@ -1225,6 +1332,12 @@ export class LineMemory implements LineServiceI {
   private _write(listId: string, lines: readonly Line[]): void {
     this._byList.update((current) => new Map(current).set(listId, lines));
   }
+}
+
+/** A line an add meets, with the add's amount in its unit when that took a conversion. */
+interface AddTarget {
+  readonly line: Line;
+  readonly converted: number | null;
 }
 
 function order(lines: readonly Line[], by: LineOrder): readonly Line[] {

@@ -266,6 +266,7 @@ describe('BasketRowComponent: prices from one shop', () => {
       const fixture = await render({
         atShop: true,
         product: LOOSE,
+        row: line({ unit: 'GRAM' }),
         echoValues: true,
         mark: { kind: 'cheaper', price: 0.79, currency: 'EUR', chain: 'Dia' },
       });

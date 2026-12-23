@@ -336,6 +336,21 @@ describeIntegration(
         from,
       });
 
+    /** Until a basket patch is among the emitted events. */
+    async function patchSent(): Promise<void> {
+      const deadline = Date.now() + 5000;
+      while (
+        !emitted.some(
+          (entry) => entry.event === RealtimeEvent.BasketLinesChanged
+        )
+      ) {
+        if (Date.now() > deadline) {
+          throw new Error('The basket patch of the buy was never sent.');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+
     async function rowOf(held: Basket, rowKey: string) {
       const fresh = await dataSource
         .getRepository(Basket)
@@ -585,6 +600,9 @@ describeIntegration(
         );
         const row = await line(listId, 'Rice', 2);
         await buy(held.id, participantId, row, 2, 2);
+        // The buy answers before its own basket patch is read and sent. Wait for
+        // that patch, or it lands among the events of the skip.
+        await patchSent();
         emitted.length = 0;
         // What another connection sees as the taken back line is announced:
         // the buy already marked and the fresh skip already there, so the

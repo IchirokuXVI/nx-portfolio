@@ -6,6 +6,7 @@ import type {
 } from './enums';
 import type { FailureCopy } from './failure-copy';
 import type { LineUnit } from './line-unit';
+import type { PieceQuestion } from './piece-field';
 import type { PriceWords } from './sold-as';
 
 /**
@@ -153,9 +154,23 @@ export interface LineRowShownProduct {
   /**
    * The price of one as two words (velista `0179`): the piece price of a kilo
    * piece, a price per kilo with its "/ kg", or the price. Null for "No price",
-   * also for a kilo piece with no piece price.
+   * also for a kilo piece with no piece price, and for a line whose amount the
+   * product cannot price (velista `0227`, target state 5).
    */
   readonly price: PriceWords | null;
+  /**
+   * What one piece costs at the line's own estimate of it (velista `0227`), as
+   * words with its "/ u", or null where the catalog prices the piece or the line
+   * holds no estimate. The compact row draws it with "≈" in the place of
+   * {@link price}, which stays the price of a kilo.
+   */
+  readonly pieceEstimatePrice?: PriceWords | null;
+  /**
+   * What the row asks when the line has no price until the shopper says what one
+   * piece weighs or holds (velista `0227`, section 4), or null to ask nothing:
+   * the line has its price, no estimate helps, or the reader may not set one.
+   */
+  readonly question?: PieceQuestion | null;
   /**
    * The product's brand, trimmed, or null when it has none (velista `0191`). The
    * compact row draws it beside the label; {@link brandSize} stays for the row of
@@ -165,7 +180,8 @@ export interface LineRowShownProduct {
   /**
    * How big the product is, as `productSizeText` words ("1000 ml", "12 uds",
    * "~2,5 kg"), or null for a loose product and for a count of one (velista
-   * `0191`, section 2.1).
+   * `0191`, section 2.1). A loose product the line counts in pieces has the
+   * line's estimate of one here, "~125 g" (velista `0227`).
    */
   readonly size: string | null;
   /**

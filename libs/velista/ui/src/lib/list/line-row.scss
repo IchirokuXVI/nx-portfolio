@@ -595,6 +595,31 @@
   }
 }
 
+// The question of a row with no price (velista 0227, Row C): a third line across the
+// row, which only then is taller. A compact row wraps, and its body keeps the width it
+// had by starting from nothing.
+.row.compact.questioned {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding-block-end: 0;
+
+  > .body {
+    flex-basis: 0;
+  }
+
+  > lib-piece-question {
+    flex: 0 0 100%;
+  }
+}
+
+.row.facts-row > lib-piece-question {
+  grid-column: 1 / -1;
+}
+
+.row.facts-row.questioned {
+  padding-block-end: 0;
+}
+
 .facts-line-1 {
   grid-area: line1;
   display: flex;

@@ -18,6 +18,7 @@ import {
   foldBasketEntries,
   isOpenBasket,
   regroupBasketEntries,
+  sameEstimate,
   withHeldChoices,
   type Basket,
   type BasketAccessEnded,
@@ -42,10 +43,12 @@ import {
   type BasketSettleInput,
   type BasketShareLink,
   type CatalogSuggestion,
+  type PieceEstimate,
 } from '@portfolio/velista/models';
 import { AppResumed, ConnectionState } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import { GatewayError, hasResponse } from '../errors';
+import type { LineServiceI } from '../lines/line-service';
 import type { LineCountResult } from '../lines/line-store';
 import type { WriteOutcome } from '../mutations';
 import {
@@ -1516,6 +1519,79 @@ export class BasketStore {
     return error instanceof GatewayError && error.code === 'stale_quantity'
       ? { state: 'stale' }
       : { state: 'failed', error };
+  }
+
+  /**
+   * What one piece of a line weighs or holds, from the sheet of its row (velista
+   * `0227`, section 4), or null to clear it. The estimate is a field of the zone list
+   * line, so the reader's own `WRITE` on that list decides, and the sheet offers it
+   * only where the server answered that they have it.
+   *
+   * The entry takes it at once, unless the server picks the row's product by its cost,
+   * which only a read can answer. A failure puts the old estimate back where nothing
+   * newer arrived. The error is this write's own.
+   *
+   * @param lines The zone list lines, which the sheet holds and this store does not.
+   */
+  async setPieceEstimate(
+    rowKey: string,
+    lineId: string,
+    pieceEstimate: PieceEstimate | null,
+    lines: Pick<LineServiceI, 'updateLine'>
+  ): Promise<
+    { readonly state: 'saved' } | { readonly state: 'failed'; error: unknown }
+  > {
+    const row = this.rowFor(lineId) ?? this.rowFor(rowKey);
+    const entry = row?.entries.find((held) => held.lineId === lineId);
+    if (row === null || entry === undefined) {
+      return { state: 'failed', error: null };
+    }
+    const before = basketEntryPatchOf(entry);
+    this._applyPatch([lineId], [{ ...before, pieceEstimate }]);
+    let error: unknown = null;
+    const saved = await this._write(row.rowKey, async () => {
+      try {
+        return await lines.updateLine(lineId, { pieceEstimate });
+      } catch (caught) {
+        error = caught;
+        throw caught;
+      }
+    });
+    const now = this.rowFor(lineId)?.entries.find(
+      (held) => held.lineId === lineId
+    );
+    if (saved === null) {
+      if (
+        now !== undefined &&
+        now.version === before.version &&
+        sameEstimate(now.pieceEstimate, pieceEstimate)
+      ) {
+        this._applyPatch(
+          [lineId],
+          [{ ...basketEntryPatchOf(now), pieceEstimate: before.pieceEstimate }]
+        );
+      }
+      return { state: 'failed', error };
+    }
+    if (
+      now !== undefined &&
+      !this._applyPatch(
+        [lineId],
+        [
+          {
+            ...basketEntryPatchOf(now),
+            version: Math.max(now.version, saved.line.version),
+            pieceEstimate:
+              saved.line.version >= now.version
+                ? saved.line.pieceEstimate
+                : now.pieceEstimate,
+          },
+        ]
+      )
+    ) {
+      this._eventReads.ask();
+    }
+    return { state: 'saved' };
   }
 
   /**

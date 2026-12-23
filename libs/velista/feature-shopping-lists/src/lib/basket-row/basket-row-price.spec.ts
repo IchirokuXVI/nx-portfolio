@@ -335,7 +335,11 @@ describe('BasketRowComponent: a piece sold by the kilo (velista 0179)', () => {
 
   it('draws a product sold by the kilo with its "/ kg" after the price', async () => {
     const fixture = await render(
-      line({ productId: 'i-cheese', entries: [entry('zl-1', 'l-weekly')] }),
+      line({
+        productId: 'i-cheese',
+        unit: 'GRAM',
+        entries: [entry('zl-1', 'l-weekly')],
+      }),
       new Map([sold('KILOGRAM', null, { ...CHEESE_OFFER, piecePrice: null })]),
       LISTS,
       'es'
@@ -352,14 +356,14 @@ describe('BasketRowComponent: a piece sold by the kilo (velista 0179)', () => {
     ).toContain('13,42\u00a0€ catalog.per.KILOGRAM');
   });
 
-  it('draws no price for a kilo piece with a price and no piece price', async () => {
+  it('says "No price" for a kilo piece with a price and no piece price', async () => {
     const fixture = await render(
       line({ productId: 'i-cheese', entries: [entry('zl-1', 'l-weekly')] }),
       new Map([sold('KILOGRAM', 1560, { ...CHEESE_OFFER, piecePrice: null })]),
       LISTS
     );
 
-    expect(caption(fixture)).toEqual(['Weekly shop']);
+    expect(caption(fixture)).toEqual(['list.row.noPrice', 'Weekly shop']);
   });
 
   it('draws a piece priced as one as a pack', async () => {

@@ -433,6 +433,140 @@ async function detailsOf(
 }
 
 /**
+ * What both line implementations must do about a product add that names its line, when
+ * the line counts in another unit (backend `0299`, sections 5.2 and 5.3).
+ *
+ * The harness gives the memory a catalog that holds `item-rice-loose`, sold by the
+ * kilo, so only the estimate of a line converts grams to pieces.
+ */
+export function describeLineProductChoiceContract(
+  name: string,
+  make: () => LineOrderContract | Promise<LineOrderContract>
+): void {
+  describe(`${name}: the product choice contract (backend 0299)`, () => {
+    let service: LineServiceI;
+    let listId: string;
+
+    beforeEach(async () => {
+      const harness = await make();
+      service = harness.service;
+      listId = harness.listId;
+    });
+
+    /** A line that counts pieces of the rice, with what one piece weighs or not. */
+    async function rice(
+      content: string,
+      grams: number | null,
+      alsoHolds: readonly string[] = []
+    ) {
+      const made = await service.addLine(listId, content, 2, [
+        'item-rice-loose',
+        ...alsoHolds,
+      ]);
+      if (grams !== null) {
+        await service.updateLine(made.id, {
+          pieceEstimate: { amount: grams, unit: 'GRAM' },
+        });
+      }
+      return made.id;
+    }
+
+    const addInto = (intoLineId: string, grams?: number) =>
+      service.addLineResult(
+        listId,
+        'Loose round rice',
+        grams,
+        ['item-rice-loose'],
+        false,
+        { intoLineId },
+        'GRAM'
+      );
+
+    const stored = async () =>
+      (await service.listLines(listId, { limit: 100 })).items;
+
+    it.each([
+      ['no line of the product converts', null],
+      ['another line of the product converts', 125],
+    ])(
+      'refuses a chosen line the amount does not convert to, when %s',
+      async (_, grams) => {
+        const chosen = await rice('Contract rice', null);
+        // Newer, so it is first on the list, and the refusal still names the chosen.
+        // It holds a second product, or this add would meet the line above.
+        const other = await rice('Contract paella rice', grams, [
+          'item-coffee-loose',
+        ]);
+        expect(other).not.toBe(chosen);
+        const before = await stored();
+
+        expect(await refusalOf(addInto(chosen, 500))).toBe('line_unit_differs');
+        expect(await detailsOf(addInto(chosen, 500))).toMatchObject({
+          line: { lineId: chosen, unit: 'UNIT', quantity: 2 },
+          unit: 'GRAM',
+        });
+        expect(await stored()).toEqual(before);
+      }
+    );
+
+    it('refuses a chosen line that does not convert beside a line in grams, and does not find it when no amount is stated', async () => {
+      const chosen = await rice('Contract rice', null);
+      const grams = await service.addLine(
+        listId,
+        'Contract paella rice',
+        250,
+        ['item-rice-loose', 'item-coffee-loose'],
+        undefined,
+        undefined,
+        'GRAM'
+      );
+      expect(grams.id).not.toBe(chosen);
+      const before = await stored();
+
+      expect(await refusalOf(addInto(chosen, 500))).toBe('line_unit_differs');
+      expect(await detailsOf(addInto(chosen, 500))).toMatchObject({
+        line: { lineId: chosen, unit: 'UNIT', quantity: 2 },
+        unit: 'GRAM',
+      });
+      expect(await refusalOf(addInto(chosen))).toBe('not_found');
+      expect(await stored()).toEqual(before);
+    });
+
+    it('does not find a chosen line that converts beside a line in grams', async () => {
+      const chosen = await rice('Contract rice', 125);
+      await service.addLine(
+        listId,
+        'Contract paella rice',
+        250,
+        ['item-rice-loose', 'item-coffee-loose'],
+        undefined,
+        undefined,
+        'GRAM'
+      );
+
+      expect(await refusalOf(addInto(chosen, 500))).toBe('not_found');
+    });
+
+    it('adds the converted amount, one step for none stated, and nothing for 0', async () => {
+      const chosen = await rice('Contract rice', 125);
+
+      expect(await addInto(chosen, 500)).toMatchObject({
+        outcome: 'raised',
+        line: { id: chosen, quantity: 6, unit: 'UNIT' },
+      });
+      expect(await addInto(chosen)).toMatchObject({
+        outcome: 'raised',
+        line: { id: chosen, quantity: 7 },
+      });
+      expect(await addInto(chosen, 0)).toMatchObject({
+        outcome: 'alreadyOnList',
+        line: { id: chosen, quantity: 7 },
+      });
+    });
+  });
+}
+
+/**
  * What both line implementations must do about a typed name the list holds (backend
  * `0300`, velista `0230` target 22): it asks, a choice adds, and a new line goes in a
  * category the name does not have.

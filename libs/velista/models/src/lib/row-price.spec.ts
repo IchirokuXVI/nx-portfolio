@@ -336,7 +336,12 @@ describe('what a buy records and the total follow the row (velista 0211, D4)', (
       awaitingApproval: false,
       touchedBy: null,
       touchedAt: null,
-      entries: prefer('chain-jamon'),
+      entries: prefer('chain-jamon').map((one) => ({
+        ...one,
+        left: 2,
+        bought: 0,
+        asked: 2,
+      })),
       usual: null,
       categoryId: null,
     } as unknown as BasketRow;
@@ -368,7 +373,12 @@ describe('what a buy records and the total follow the row (velista 0211, D4)', (
       awaitingApproval: false,
       touchedBy: null,
       touchedAt: null,
-      entries: prefer('chain-jamon'),
+      entries: prefer('chain-jamon').map((one) => ({
+        ...one,
+        left: 2,
+        bought: 0,
+        asked: 2,
+      })),
       usual: null,
       categoryId: null,
     } as unknown as BasketRow;

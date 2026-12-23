@@ -317,6 +317,8 @@ describe('toLine', () => {
     groupItemIds: ['item-milk'],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    // What one piece weighs or holds (velista `0227`, backend `0299`).
+    pieceEstimate: null,
     categoryId: null,
     position: 3,
     approvalStatus: 'APPROVED',
@@ -340,6 +342,37 @@ describe('toLine', () => {
     expect(toLine({ ...valid, joinedAt: '2026-12-18T09:30:00.000Z' })).toEqual({
       ...valid,
       joinedAt: new Date('2026-12-18T09:30:00.000Z'),
+    });
+  });
+
+  /** What one piece weighs or holds (velista `0227`, criterion 2). */
+  describe('pieceEstimate', () => {
+    const read = (pieceEstimate: unknown) =>
+      toLine({ ...valid, pieceEstimate });
+
+    it('reads a whole number of grams or millilitres', () => {
+      expect(read({ amount: 125, unit: 'GRAM' })?.pieceEstimate).toEqual({
+        amount: 125,
+        unit: 'GRAM',
+      });
+      expect(read({ amount: 330, unit: 'MILLILITER' })?.pieceEstimate).toEqual({
+        amount: 330,
+        unit: 'MILLILITER',
+      });
+    });
+
+    it.each([
+      ['none', null],
+      ['a server that knows no estimate', undefined],
+      ['an amount of 0', { amount: 0, unit: 'GRAM' }],
+      ['a negative amount', { amount: -5, unit: 'GRAM' }],
+      ['a decimal', { amount: 12.5, unit: 'GRAM' }],
+      ['a string', { amount: '125', unit: 'GRAM' }],
+      ['pieces', { amount: 1, unit: 'UNIT' }],
+      ['no unit', { amount: 125 }],
+      ['a bare number', 125],
+    ])('reads %s as no estimate, and keeps the line', (_name, raw) => {
+      expect(read(raw)).toMatchObject({ id: 'ln1', pieceEstimate: null });
     });
   });
 

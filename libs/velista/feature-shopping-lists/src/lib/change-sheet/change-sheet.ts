@@ -23,11 +23,15 @@ import {
 } from '@portfolio/velista/data-access';
 import {
   APP_BASE_PATH,
+  basketRowAsk,
   basketRowProduct,
+  pricedBy,
   priceWordsText,
   productChoices,
+  sameLineAsk,
   type BasketRow,
   type BasketRowEntry,
+  type LineAsk,
   type ProductChoice,
 } from '@portfolio/velista/models';
 import {
@@ -42,7 +46,6 @@ import {
   ChevronRightIcon,
   FailureMessage,
   lineAmountWords,
-  lineUnitCannotWords,
   ProductRow,
   ProductRowSkeleton,
   productRowView,
@@ -285,14 +288,17 @@ export class ChangeSheet {
 
   /**
    * What the row asks for, which orders the products and marks the cheaper
-   * ones (velista `0183`): its amount and the unit it counts in.
+   * ones (velista `0183`): its amount, line by line with each line's estimate
+   * (velista `0227`), and the unit it counts in.
    */
-  private readonly _ask = computed(
+  private readonly _ask = computed<LineAsk>(
     () => {
       const row = this.row();
-      return { quantity: row?.asked ?? 0, unit: row?.unit ?? 'UNIT' } as const;
+      return row === null
+        ? { quantity: 0, unit: 'UNIT', pieceEstimate: null }
+        : basketRowAsk(row, (one) => one.asked);
     },
-    { equal: (a, b) => a.quantity === b.quantity && a.unit === b.unit }
+    { equal: sameLineAsk }
   );
 
   protected readonly choices = computed<readonly ChoiceRow[]>(() => {
@@ -327,12 +333,13 @@ export class ChangeSheet {
           }
         );
         const captionText = caption === null ? null : translate(caption);
-        // The cost of the row's amount with it, or that it cannot serve the
-        // row's unit (velista `0183`, section 3).
+        // The cost of the row's amount with it, or that the row has no price with
+        // it (velista `0227`, section 3).
         const ask = this._ask();
         const lineCost =
-          choice.serves === false
-            ? lineUnitCannotWords(ask.unit, translate)
+          choice.offer !== null &&
+          pricedBy(ask, { product: source, offer: choice.offer }) !== 'amount'
+            ? translate('line.unit.noPrice')
             : choice.offer === null
               ? null
               : lineAmountWords(

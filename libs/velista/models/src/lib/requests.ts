@@ -4,7 +4,7 @@ import type {
   SettlementOutcome,
   ZoneRole,
 } from './enums';
-import type { LineUnit } from './line-unit';
+import type { LineUnit, PieceEstimate } from './line-unit';
 
 /**
  * Request bodies, declared explicitly rather than derived from a model.
@@ -199,6 +199,11 @@ export interface UpdateLineRequest {
   readonly favoriteItemId?: string | null;
   /** The supermarket of the line, a chain, or null for any (backend `0199`). */
   readonly preferredSupermarketId?: string | null;
+  /**
+   * What one piece weighs or holds, or null to clear it (backend `0299`, velista
+   * `0227`). Sent only when it changes.
+   */
+  readonly pieceEstimate?: PieceEstimate | null;
   /**
    * The root category of the line, or null to clear it (backend `0297`). Absent
    * leaves it alone. The gateway refuses an id that is not a root of the tree.

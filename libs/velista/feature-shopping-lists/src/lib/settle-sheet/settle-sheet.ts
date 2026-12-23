@@ -33,8 +33,13 @@ import {
 import {
   amountOfOne,
   APP_BASE_PATH,
+  askAmount,
+  basketRowAsk,
   basketRowProduct,
   cheaperForLineInGroup,
+  drawnPieceField,
+  estimatedPiecePrice,
+  estimateUnitFor,
   isMeasured,
   LINE_CONTENT_MAX_LENGTH,
   lineAmount,
@@ -42,11 +47,13 @@ import {
   lineMemberOf,
   lineStepOf,
   perKiloPrice,
+  pieceFieldOf,
   priceWordsText,
   rowBoughtOver,
   shownOffer,
   soldAs,
   toSettlementRow,
+  withRetryWords,
   type BasketParticipant,
   type BasketProduct,
   type BasketProductList,
@@ -54,6 +61,9 @@ import {
   type BasketRowResult,
   type FailureCopy,
   type LineUnit,
+  type PieceEstimate,
+  type PieceFieldVm,
+  type PieceQuestion,
   type QuantityStep,
   type RowChain,
   type SettlementOutcome,
@@ -63,6 +73,7 @@ import {
   formatAmount,
   formatMoney,
   ListSearchNavigation,
+  openedByPieceQuestion,
   productPagePath,
   quantityRuns,
   rowKeyOf,
@@ -75,6 +86,9 @@ import {
   ChevronRightIcon,
   FailureMessage,
   lineAmountWords,
+  pieceFieldVm,
+  pieceKey,
+  priceWords,
   SheetShell,
   SpinnerIcon,
 } from '@portfolio/velista/ui';
@@ -382,6 +396,150 @@ export class SettleSheet {
     this._shownOf('line:', this.buyRuns.pending())
   );
 
+  /**
+   * The waiting steps of each line's own estimate, by line id (velista `0227`,
+   * section 4), gathered and written as its buys are.
+   */
+  protected readonly estimateRuns = quantityRuns<string>((lineId, run) => {
+    const field = this._steppedPieces.get(lineId);
+    if (field !== undefined) {
+      void this._write(`piece:${lineId}`, run.to, () =>
+        this._saveEstimate(lineId, run.to, field)
+      );
+    }
+  });
+
+  /**
+   * What the field of each line asked as it was last stepped. The write takes its unit
+   * and its words from here, because the field can be gone by the time it starts.
+   */
+  private readonly _steppedPieces = new Map<string, PieceQuestion>();
+
+  /** Whether the sheet was opened by the question under the row. */
+  protected readonly pieceAsked = openedByPieceQuestion();
+
+  /**
+   * The field of each line of the row that needs an estimate or holds one, where
+   * this reader may write the line (`canChooseSupermarket`: they write its list, the
+   * edit would not send it back for approval, and the basket is open).
+   */
+  protected readonly pieces = computed<ReadonlyMap<string, PieceFieldVm>>(
+    () => {
+      const row = this.row();
+      const product = this._product();
+      const fields = new Map<string, PieceFieldVm>();
+      if (
+        row === null ||
+        product === null ||
+        this.basketFinished() ||
+        this.boughtElsewhere() ||
+        this._store.me()?.kind === 'GUEST'
+      ) {
+        return fields;
+      }
+      const offer = shownOffer(product, this._view.readAtShop(), this._chain());
+      const sized = lineAmountProductOf(product);
+      const locale = this._locale();
+      this._translator.loaded();
+      const shown = this._shownOf('piece:', this.estimateRuns.pending());
+      for (const entry of row.entries) {
+        if (entry.canChooseSupermarket !== true) {
+          continue;
+        }
+        const quantity = entry.left > 0 ? entry.left : entry.asked;
+        const held = entry.pieceEstimate ?? null;
+        const fieldOf = (pieceEstimate: PieceEstimate | null) =>
+          pieceFieldOf(
+            { quantity, unit: row.unit, pieceEstimate },
+            [
+              {
+                itemId: product.id,
+                offer,
+                amount:
+                  offer === null
+                    ? null
+                    : lineAmount(
+                        quantity,
+                        row.unit,
+                        sized,
+                        offer,
+                        pieceEstimate
+                      ),
+              },
+            ],
+            () => product
+          );
+        // The estimate the entry holds decides that there is a field, so one stepped
+        // to 0 stays while its run waits. It goes once the entry holds none and no
+        // product needs one, which is as the write starts, and a refusal brings it back.
+        const field = drawnPieceField(
+          fieldOf(held),
+          held,
+          shown.get(entry.lineId) ?? null,
+          fieldOf
+        );
+        if (field !== null) {
+          fields.set(
+            entry.lineId,
+            pieceFieldVm(field, locale, (key, args) =>
+              this._translator.t(key, undefined, locale, args)
+            )
+          );
+        }
+      }
+      return fields;
+    }
+  );
+
+  /** One step of a line's own estimate. A typed one is sent at once. */
+  protected stepPiece(change: {
+    readonly lineId: string;
+    readonly step: QuantityStep;
+  }): void {
+    const field = this.pieces().get(change.lineId);
+    if (field === undefined) {
+      return;
+    }
+    this._steppedPieces.set(change.lineId, field);
+    this.estimateRuns.step(change.lineId, change.step);
+    if (change.step.typed === true) {
+      this.estimateRuns.flush(change.lineId);
+    }
+  }
+
+  /** Write one line's estimate, null for 0, and say it when it is refused. */
+  private async _saveEstimate(
+    lineId: string,
+    amount: number,
+    field: PieceQuestion
+  ): Promise<boolean> {
+    this._failedOp.set(null);
+    const saved = await this._store.setPieceEstimate(
+      this._rowKey,
+      lineId,
+      amount > 0 ? { amount, unit: field.unit } : null,
+      this._lines
+    );
+    if (saved.state === 'saved') {
+      return true;
+    }
+    this._failedOp.set({
+      copy: withRetryWords(
+        basketErrorKey(saved.error, 'basket.demand'),
+        'line.estimate.notSaved',
+        {
+          words: this._translator.t(
+            pieceKey('label', field),
+            undefined,
+            this._locale()
+          ),
+        }
+      ),
+      correlationId: correlationIdOf(saved.error),
+    });
+    return false;
+  }
+
   /** What each list that does not ask yet draws, by list id. */
   protected readonly shownOthers = computed(() =>
     this._shownOf('list:', this.otherRuns.pending())
@@ -399,6 +557,7 @@ export class SettleSheet {
     () =>
       this.buyRuns.pending().size > 0 ||
       this.otherRuns.pending().size > 0 ||
+      this.estimateRuns.pending().size > 0 ||
       this._writesOut() > 0
   );
   protected readonly result = this._result.asReadonly();
@@ -715,7 +874,7 @@ export class SettleSheet {
     const parts = [
       price === null
         ? null
-        : measured
+        : measured || this._countedByTheKilo()
           ? price
           : this._translator.t('basket.sheet.each', undefined, locale, {
               price,
@@ -763,14 +922,10 @@ export class SettleSheet {
     if (offer === null) {
       return null;
     }
-    const amount = lineAmount(
-      row.left,
-      row.unit,
+    const amount = askAmount(
+      basketRowAsk(row, (one) => one.left),
       lineAmountProductOf(product),
-      {
-        price: offer.price,
-        piecePrice: offer.piecePrice,
-      }
+      { price: offer.price, piecePrice: offer.piecePrice }
     );
     if (amount === null) {
       return null;
@@ -792,7 +947,7 @@ export class SettleSheet {
     }
     return lineAmountWords(
       amount,
-      { quantity: row.left, unit: row.unit },
+      basketRowAsk(row, (one) => one.left),
       product,
       offer.currency,
       locale,
@@ -821,7 +976,9 @@ export class SettleSheet {
         : chosen.shop === null
           ? chosen.chain
           : `${chosen.chain}, ${chosen.shop}`;
-    const price = this._onePrice();
+    const price = this._countedByTheKilo()
+      ? this._estimatedOne()
+      : this._onePrice();
     const key =
       price === null
         ? 'basket.sheet.got'
@@ -886,11 +1043,51 @@ export class SettleSheet {
             ),
           });
     }
+    if (this._countedByTheKilo()) {
+      // The product's own price, with what it is per: "9,95 € / kg · 3 to get", and
+      // never "9,95 € each" (velista `0227`, target state 5).
+      const words = priceWords(offer, product, locale, (key) =>
+        this._translator.t(key, undefined, locale)
+      );
+      return words === null ? null : priceWordsText(words);
+    }
     const amount = amountOfOne(
       offer,
       soldAs(product.unit, product.size, product.approxWeight)
     );
     return amount === null ? null : formatMoney(amount, offer.currency, locale);
+  }
+
+  /** Whether the row counts pieces of a product sold by the kilo or the litre. */
+  private _countedByTheKilo(): boolean {
+    const row = this.row();
+    const product = this._product();
+    return (
+      row !== null &&
+      product !== null &&
+      row.unit === 'UNIT' &&
+      estimateUnitFor('UNIT', lineAmountProductOf(product)) !== null
+    );
+  }
+
+  /** "≈ 1,24 €": one piece at what the lines say it weighs, or null for none. */
+  private _estimatedOne(): string | null {
+    const row = this.row();
+    const product = this._product();
+    const offer = shownOffer(product, this._view.readAtShop(), this._chain());
+    if (row === null || product === null || offer === null) {
+      return null;
+    }
+    const one = estimatedPiecePrice(
+      basketRowAsk(row, (counts) => counts.asked),
+      { product, offer }
+    );
+    const locale = this._locale();
+    return one === null
+      ? null
+      : this._translator.t('line.estimate.about', undefined, locale, {
+          price: formatMoney(one / 100, offer.currency, locale),
+        });
   }
 
   /**
@@ -1301,7 +1498,7 @@ export class SettleSheet {
 
   /** The runs of one kind over the writes in flight of the same kind. */
   private _shownOf(
-    prefix: 'line:' | 'list:',
+    prefix: 'line:' | 'list:' | 'piece:',
     pending: ReadonlyMap<string, number>
   ): ReadonlyMap<string, number> {
     const shown = new Map<string, number>();
@@ -1326,6 +1523,9 @@ export class SettleSheet {
     }
     for (const listId of [...this.otherRuns.pending().keys()]) {
       this.otherRuns.flush(listId);
+    }
+    for (const lineId of [...this.estimateRuns.pending().keys()]) {
+      this.estimateRuns.flush(lineId);
     }
     return Promise.all([...this._writes.values()]).then((landed) =>
       landed.every(Boolean)
@@ -1830,7 +2030,7 @@ export class SettleSheet {
     return (
       members !== null &&
       cheaperForLineInGroup(
-        { quantity: row.asked, unit: row.unit },
+        basketRowAsk(row, (one) => one.asked),
         product.id,
         lineMemberOf(product),
         members.map((member) => ({ id: member.id, ...lineMemberOf(member) }))

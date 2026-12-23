@@ -12,6 +12,7 @@ import {
   type BasketRowEntry,
   type BasketSession,
   type BasketSettleRequest,
+  type Line,
 } from '@portfolio/velista/models';
 import {
   AppResumed,
@@ -23,6 +24,7 @@ import { SessionStore } from '../auth/session-store';
 import { MEMORY_CATEGORIES, memoryCategory } from '../catalog/category-memory';
 import { GatewayError } from '../errors';
 import { failureCopy } from '../failure-copy';
+import type { LineUpdateResult } from '../lines/line-service';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { toRealtimeEvent } from '../realtime/realtime-event-mapper';
 import type { RealtimeEvent } from '../realtime/realtime-events';
@@ -4448,5 +4450,103 @@ describe('BasketStore: the extra already bought (velista 0208)', () => {
       state: 'failed',
       error: null,
     });
+  });
+});
+
+/**
+ * What one piece weighs, from the sheet of a row (velista `0227`): drawn at once,
+ * and the old value back when the write fails.
+ */
+describe('BasketStore: the estimate of a line (velista 0227)', () => {
+  const GRAMS = { amount: 125, unit: 'GRAM' as const };
+
+  /** A line of one product: no price decides which row it belongs to. */
+  async function singleProduct() {
+    const { store } = build();
+    await store.open('basket-saturday');
+    const entries = () =>
+      (store.basket()?.rows ?? []).flatMap((r) => r.entries);
+    const entry = entries().find((one) => one.itemIds.length === 1);
+    if (entry === undefined) {
+      throw new Error('the fixture basket lost its lines of one product');
+    }
+    const { lineId } = entry;
+    const held = () => entries().find((one) => one.lineId === lineId);
+    return { store, rowKey: lineId, lineId, held };
+  }
+
+  it('draws it before the answer, and holds the version the line came back at', async () => {
+    const { store, rowKey, lineId, held } = await singleProduct();
+    const version = (held()?.version ?? 0) + 1;
+    let answer: () => void = () => undefined;
+    const updateLine = jest.fn(
+      () =>
+        new Promise<LineUpdateResult>((resolve) => {
+          answer = () =>
+            resolve({
+              line: { version, pieceEstimate: GRAMS } as Line,
+              absorbedLineId: null,
+            });
+        })
+    );
+
+    const saving = store.setPieceEstimate(rowKey, lineId, GRAMS, {
+      updateLine,
+    });
+    expect(held()?.pieceEstimate).toEqual(GRAMS);
+    expect(updateLine).toHaveBeenCalledWith(lineId, { pieceEstimate: GRAMS });
+
+    answer();
+    expect(await saving).toEqual({ state: 'saved' });
+    expect(held()).toMatchObject({ pieceEstimate: GRAMS, version });
+  });
+
+  it('waits for a read where the server picks the product by its cost', async () => {
+    // Three products and no favourite: the pick can move with the estimate.
+    const { store, memory } = build();
+    await store.open('basket-saturday');
+    const read = jest.spyOn(memory, 'getBasket');
+    const held = () =>
+      store
+        .rows()
+        .flatMap((r) => r.entries)
+        .find((one) => one.lineId === 'zl-1');
+    const before = held();
+    expect(before?.itemIds).toHaveLength(3);
+    let answer: () => void = () => undefined;
+
+    const saving = store.setPieceEstimate('zl-1', 'zl-1', GRAMS, {
+      updateLine: () =>
+        new Promise<LineUpdateResult>((resolve) => {
+          answer = () =>
+            resolve({
+              line: {
+                version: (before?.version ?? 0) + 1,
+                pieceEstimate: GRAMS,
+              } as Line,
+              absorbedLineId: null,
+            });
+        }),
+    });
+    await flush();
+    expect(held()).toEqual(before);
+    expect(read).not.toHaveBeenCalled();
+
+    answer();
+    expect(await saving).toEqual({ state: 'saved' });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the old value back on a failure, and hands its error over', async () => {
+    const { store, rowKey, lineId, held } = await singleProduct();
+    const before = held()?.pieceEstimate ?? null;
+    const error = new Error('offline');
+
+    expect(
+      await store.setPieceEstimate(rowKey, lineId, GRAMS, {
+        updateLine: () => Promise.reject(error),
+      })
+    ).toEqual({ state: 'failed', error });
+    expect(held()?.pieceEstimate ?? null).toEqual(before);
   });
 });

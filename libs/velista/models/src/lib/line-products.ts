@@ -1,9 +1,13 @@
 import type { CatalogBrowseContext, ProductShopPrice } from './catalog-browse';
 import type { CatalogItem, Line, ProductOffer } from './domain';
 import {
+  estimateIn,
+  estimateUnitFor,
   lineAmount,
   lineAmountProductOf,
+  wholePieceIn,
   type LineAmount,
+  type LineAmountOffer,
   type LineAmountProduct,
 } from './line-amount';
 import {
@@ -12,12 +16,130 @@ import {
   type LineUnit,
   type LineUnitProduct,
   type LineUnitProductRead,
+  type PieceEstimate,
 } from './line-unit';
 import type { LocalizedName } from './shopping-profile';
 import { amountOfOne } from './sold-as';
 
 /** What a line asks for, as {@link cheaperForLine} compares its products by. */
-export type LineAsk = Pick<Line, 'quantity' | 'unit'>;
+export type LineAsk = Pick<Line, 'quantity' | 'unit' | 'pieceEstimate'> & {
+  /**
+   * The lines a basket row stands for (velista `0227`, target state 8), each
+   * with its own estimate. Set, the ask is priced from them as
+   * {@link askAmount} says and {@link quantity} is only their sum. Absent for
+   * one line.
+   */
+  readonly lines?: readonly LineAskPart[];
+};
+
+/** One line of a {@link LineAsk} that stands for several. */
+export interface LineAskPart {
+  readonly quantity: number;
+  readonly pieceEstimate: PieceEstimate | null;
+}
+
+/**
+ * What an ask costs with one product: {@link lineAmount} of the line, or the sum
+ * over the lines of a basket row (backend `0299` F7), each at its own estimate.
+ *
+ * **Whole packs are rounded for the row, not for each line**, when every line
+ * that asks means the same pack: 300 g and 600 g of a 500 g pack are 900 g, which
+ * is two packs. It is the server's rule (`paidOnLines` and `settleQuantityOf` in
+ * the gateway), so the screen shows the packs the settle records. Lines whose
+ * estimates make the pack a different size have no common pack to round to, and
+ * each is rounded on its own.
+ *
+ * One line with no amount leaves the whole ask with none, because a partial sum
+ * would read as the price of the row. A line at nothing asks for nothing and is
+ * left out. With every line at nothing the ask costs nothing, when one of them
+ * converts at all.
+ */
+export function askAmount(
+  ask: LineAsk,
+  product: LineAmountProduct,
+  offer: LineAmountOffer
+): LineAmount | null {
+  const amountOf = (line: LineAskPart) =>
+    lineAmount(line.quantity, ask.unit, product, offer, line.pieceEstimate);
+  const parts = partsOf(ask);
+  const asking = parts.filter((line) => line.quantity > 0);
+  if (asking.length === 0) {
+    return parts.map(amountOf).find((amount) => amount !== null) ?? null;
+  }
+  const pieceOf = (line: LineAskPart) =>
+    wholePieceIn(ask.unit, product, line.pieceEstimate);
+  const piece = pieceOf(asking[0]);
+  if (piece !== null && asking.every((line) => pieceOf(line) === piece)) {
+    return amountOf({
+      quantity: asking.reduce((sum, line) => sum + line.quantity, 0),
+      pieceEstimate: asking[0].pieceEstimate,
+    });
+  }
+  let cents = 0;
+  let estimated = false;
+  let pieces: number | null = null;
+  for (const line of asking) {
+    const amount = amountOf(line);
+    if (amount === null) {
+      return null;
+    }
+    cents += amount.cents;
+    estimated ||= amount.estimated;
+    pieces = amount.pieces === null ? pieces : (pieces ?? 0) + amount.pieces;
+  }
+  return { cents, estimated, pieces };
+}
+
+/** Whether two asks price and order the same, for a signal's equality. */
+export function sameLineAsk(a: LineAsk, b: LineAsk): boolean {
+  const mine = partsOf(a);
+  const theirs = partsOf(b);
+  return (
+    a.unit === b.unit &&
+    a.quantity === b.quantity &&
+    mine.length === theirs.length &&
+    mine.every(
+      (part, at) =>
+        part.quantity === theirs[at].quantity &&
+        part.pieceEstimate?.amount === theirs[at].pieceEstimate?.amount &&
+        part.pieceEstimate?.unit === theirs[at].pieceEstimate?.unit
+    )
+  );
+}
+
+/**
+ * The lines of an ask that ask for something, or every line when none does, which is
+ * what says whether the ask converts at all.
+ */
+export function askingParts(ask: LineAsk): readonly LineAskPart[] {
+  const parts = partsOf(ask);
+  const asking = parts.filter((line) => line.quantity > 0);
+  return asking.length > 0 ? asking : parts;
+}
+
+/** The lines an ask stands for, which is itself for one line. */
+function partsOf(
+  ask: Pick<LineAsk, 'quantity' | 'pieceEstimate' | 'lines'>
+): readonly LineAskPart[] {
+  return ask.lines !== undefined && ask.lines.length > 0 ? ask.lines : [ask];
+}
+
+/**
+ * Whether a product can serve an ask at all, by its record or by the estimate
+ * of each line (velista `0227`, target state 4). It says nothing of the price.
+ */
+export function servesAsk(ask: LineAsk, product: LineUnitProduct): boolean {
+  if (servesLineUnit(product, ask.unit)) {
+    return true;
+  }
+  const needed = estimateUnitFor(ask.unit, lineAmountProductOf(product));
+  if (needed === null) {
+    return false;
+  }
+  return askingParts(ask).every(
+    (line) => estimateIn(line.pieceEstimate, needed) !== null
+  );
+}
 
 /** One product of a line, as {@link cheaperForLine} compares it. */
 export interface LineMember {
@@ -33,8 +155,9 @@ export interface LineMember {
  * or null when it is not a candidate.
  *
  * A candidate can serve the line's unit at all: `lineAmount(max(quantity, 1),
- * …)` is not null, so a loose product never serves a count line, a counted pack
- * never serves a weight line, and a missing figure is a missing amount. Its
+ * …)` is not null, so a loose product serves a count line and a counted pack a
+ * weight line only through the line's estimate of one piece (velista `0227`),
+ * and a missing figure is a missing amount. Its
  * figure is the cents of `lineAmount(quantity, …)` when the line asks for
  * something, and the price of one (`amountOfOne`) in euros, unrounded, when it
  * is at 0. Only figures of one line are ever compared with each other, so the
@@ -48,9 +171,14 @@ export function lineMemberCost(
     return null;
   }
   const product = lineAmountProductOf(member.product);
-  const serves = lineAmount(
-    Math.max(line.quantity, 1),
-    line.unit,
+  const serves = askAmount(
+    line.quantity > 0
+      ? line
+      : {
+          ...line,
+          quantity: 1,
+          lines: line.lines?.map((part) => ({ ...part, quantity: 1 })),
+        },
     product,
     member.offer
   );
@@ -58,9 +186,7 @@ export function lineMemberCost(
     return null;
   }
   if (line.quantity > 0) {
-    return (
-      lineAmount(line.quantity, line.unit, product, member.offer)?.cents ?? null
-    );
+    return serves.cents;
   }
   const one = amountOfOne(
     { price: member.offer.price, piecePrice: member.offer.piecePrice },
@@ -95,8 +221,9 @@ export function cheaperForLine(
  * as now, strictly, under W3 (velista `0183`, section 3; the basket row's
  * cheaper mark).
  *
- * Only members that can serve the line's unit compare, so a loose product never
- * earns the mark on a count line and a counted pack never on a weight line. A
+ * Only members that can serve the line's unit compare, so without an estimate a
+ * loose product never earns the mark on a count line and a counted pack never on
+ * a weight line. A
  * product with no cost of its own is never marked, because nothing says it is
  * dearer, and a tie is not a better price.
  */
@@ -187,8 +314,8 @@ export interface LineProductPrice {
   readonly cheapest: boolean;
   /**
    * Whether the product can serve the line's unit (velista `0183`, target
-   * state 4), by its size fields alone. Null while they are not known, and
-   * without a {@link LineRank}.
+   * state 4), by its size fields or the line's estimate ({@link servesAsk}).
+   * Null while they are not known, and without a {@link LineRank}.
    */
   readonly serves: boolean | null;
   /**
@@ -284,17 +411,12 @@ function ranked(
   const cost = lineMemberCost(rank, { product, offer });
   return {
     ...price,
-    serves: servesLineUnit(product, rank.unit),
+    serves: servesAsk(rank, product),
     cost,
     amount:
       cost === null || rank.quantity <= 0 || offer === null
         ? null
-        : lineAmount(
-            rank.quantity,
-            rank.unit,
-            lineAmountProductOf(product),
-            offer
-          ),
+        : askAmount(rank, lineAmountProductOf(product), offer),
   };
 }
 
@@ -512,7 +634,12 @@ export const LINE_PRICED_PRODUCTS_MAX = 20;
 /** The fields of a line the order of its products reads. */
 export type LineShowSource = Pick<
   Line,
-  'itemIds' | 'favoriteItemId' | 'preferredSupermarketId' | 'quantity' | 'unit'
+  | 'itemIds'
+  | 'favoriteItemId'
+  | 'preferredSupermarketId'
+  | 'quantity'
+  | 'unit'
+  | 'pieceEstimate'
 >;
 
 /**
@@ -535,6 +662,7 @@ export function lineCardOrder(
       quantity: line.quantity,
       // A line read before velista `0182` carries no unit, and counts pieces.
       unit: line.unit ?? LINE_UNIT_FALLBACK,
+      pieceEstimate: line.pieceEstimate ?? null,
       productOf,
     }),
     line.favoriteItemId
@@ -574,6 +702,8 @@ export interface ListCostLine {
   readonly quantity: number;
   /** What {@link quantity} counts (velista `0182`). */
   readonly unit: LineUnit;
+  /** What one piece weighs or holds, as the line says (velista `0227`), or null. */
+  readonly pieceEstimate: PieceEstimate | null;
   /** The price of the product the line shows, or null for none. */
   readonly offer: ProductOffer | null;
   /**
@@ -611,10 +741,13 @@ export function listCost(lines: readonly ListCostLine[]): ListCost | null {
     if (line.quantity <= 0 || line.offer === null) {
       continue;
     }
-    const amount = lineAmount(line.quantity, line.unit, line.product, {
-      price: line.offer.price,
-      piecePrice: line.offer.piecePrice,
-    });
+    const amount = lineAmount(
+      line.quantity,
+      line.unit,
+      line.product,
+      { price: line.offer.price, piecePrice: line.offer.piecePrice },
+      line.pieceEstimate
+    );
     if (amount === null) {
       continue;
     }

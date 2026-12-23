@@ -23,6 +23,8 @@ import {
 import { from, type Observable } from 'rxjs';
 import { ApiUrl } from '../api-url';
 import { TokenStore } from '../auth/token-store';
+import { CatalogMemory } from '../catalog/catalog-memory';
+import { CATALOG_SERVICE } from '../catalog/catalog-service';
 import { VELISTA_DATA_ACCESS_PROVIDERS } from '../data-access-providers';
 import { GatewayError } from '../errors';
 import { gatewayInterceptor } from '../gateway-interceptor';
@@ -34,6 +36,7 @@ import { LineMemory } from './line-memory';
 import {
   describeLineCategoryContract,
   describeLineOrderContract,
+  describeLineProductChoiceContract,
   describeLineSameNameContract,
   describeLineTypedAddContract,
 } from './line-service.shared-spec';
@@ -143,6 +146,8 @@ async function apiHarness() {
       TokenStore,
       ZoneMemory,
       MembershipMemory,
+      CatalogMemory,
+      { provide: CATALOG_SERVICE, useExisting: CatalogMemory },
       ListMemory,
       LineMemory,
       LineApi,
@@ -156,6 +161,7 @@ describeLineOrderContract('LineApi', apiHarness);
 describeLineSameNameContract('LineApi', apiHarness);
 describeLineCategoryContract('LineApi', apiHarness);
 describeLineTypedAddContract('LineApi', apiHarness);
+describeLineProductChoiceContract('LineApi', apiHarness);
 
 /**
  * What a typed add says about a name the list holds, as the request carries it
@@ -429,6 +435,33 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
     expect(second.request.body).toEqual({ content: 'Bananas' });
     second.flush(LINE);
     await alone;
+  });
+
+  it('sends what one piece weighs, null to clear it, and nothing when it is not named (velista 0227)', async () => {
+    const said = api.updateLine('ln-1', {
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    const first = next();
+    expect(first.request.body).toEqual({
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    first.flush({ ...LINE, pieceEstimate: { amount: 125, unit: 'GRAM' } });
+    expect((await said).line.pieceEstimate).toEqual({
+      amount: 125,
+      unit: 'GRAM',
+    });
+
+    const cleared = api.updateLine('ln-1', { pieceEstimate: null });
+    const second = next();
+    expect(second.request.body).toEqual({ pieceEstimate: null });
+    second.flush(LINE);
+    await cleared;
+
+    const other = api.updateLine('ln-1', { quantity: 3, unit: 'UNIT' });
+    const third = next();
+    expect(third.request.body).toEqual({ quantity: 3, unit: 'UNIT' });
+    third.flush(LINE);
+    await other;
   });
 
   it('sends a null category on a clear, and no key when it is not stated (velista 0225)', async () => {

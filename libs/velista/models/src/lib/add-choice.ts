@@ -333,8 +333,9 @@ const CATEGORY_TAKEN = 'list.addChoice.step.categoryTaken';
 
 /**
  * The sentence under the options of the step, which takes `{{name}}`, or null for
- * none. {@link AddChoiceStep.failure} goes before it. A catalog that is down goes before a category that was taken: with only "No
- * category" to press, its sentence says that too.
+ * none. {@link AddChoiceStep.failure} goes before it. A catalog that is down goes
+ * before a category that was taken: with only "No category" to press, its sentence
+ * says that too.
  */
 export function addChoiceStepNoteKey(step: AddChoiceStep): string | null {
   if (step.catalogDown) {
@@ -448,8 +449,9 @@ export function addMayMeetProduct(
 
 /**
  * A product add the server refused because the list already counts that thing in
- * another unit (backend `0260`, section 3, `line_unit_differs`). Until a
- * conversion exists the person changes the amount on that line instead.
+ * another unit and the amount does not convert to it, neither by the sizes of the
+ * product nor by what one piece on that line weighs (backend `0260`, section 3, and
+ * `0299`, section 5.2, `line_unit_differs`). Nothing was written.
  *
  * Mapped from the refusal's `details.line`. `name` is the line's own spelling, or
  * the name of the product that was added when the refusal names none. `unit` is

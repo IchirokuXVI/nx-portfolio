@@ -1450,6 +1450,180 @@ describe('BasketRow: the supermarket notice (velista 0211, spec 7)', () => {
   });
 });
 
+describe('BasketRow: a row with no price until one is weighed (velista 0227)', () => {
+  const ham = (): BasketProduct => ({
+    ...yogurt(),
+    unit: 'KILOGRAM',
+  });
+  const grams = (amount: number) => ({ amount, unit: 'GRAM' as const });
+  const asking = (over: Partial<BasketRowEntry> = {}, unit = 'UNIT') =>
+    row({
+      unit: unit as BasketRow['unit'],
+      entries: [
+        entry('l-1', 'list-a', {
+          unit: unit as BasketRow['unit'],
+          pieceEstimate: null,
+          ...over,
+        }),
+      ],
+    });
+  const question = (fixture: ComponentFixture<BasketRowComponent>) =>
+    host(fixture).querySelector<HTMLButtonElement>('lib-piece-question button');
+
+  it.each(['default', 'compact'] as const)(
+    'says "No price" and asks, in the %s layout, never the price of a kilo',
+    async (layout) => {
+      const fixture = await render(asking(), { layout, product: ham() });
+      const heard = listen(fixture);
+      fixture.componentInstance.pieceAsked.subscribe(() => heard.push('piece'));
+
+      expect(host(fixture).textContent).toContain(
+        layout === 'default'
+          ? 'basket.defaultRow.noPriceLine'
+          : 'list.row.noPrice'
+      );
+      expect(host(fixture).textContent).not.toContain('2.95');
+      question(fixture)?.click();
+      expect(heard).toEqual(['piece']);
+    }
+  );
+
+  it.each(['default', 'compact'] as const)(
+    'draws one at the estimate, marked, and asks nothing, in the %s layout',
+    async (layout) => {
+      const fixture = await render(asking({ pieceEstimate: grams(100) }), {
+        layout,
+        product: ham(),
+        echoValues: true,
+      });
+
+      // 100 g at 2.95 a kilo.
+      expect(host(fixture).textContent).toContain(
+        'line.estimate.about(price=€0.30)'
+      );
+      expect(question(fixture)).toBeNull();
+    }
+  );
+
+  it('asks nobody who may not write the line, and nothing on a finished or bought row', async () => {
+    const options = { product: ham() };
+    expect(
+      question(await render(asking({ canChooseSupermarket: false }), options))
+    ).toBeNull();
+    expect(
+      question(await render(asking(), { ...options, finished: true }))
+    ).toBeNull();
+    expect(
+      question(await render(asking(), { ...options, guest: true }))
+    ).toBeNull();
+    expect(
+      question(await render({ ...asking(), state: 'DONE', left: 0 }, options))
+    ).toBeNull();
+  });
+
+  /** Two lists that ask for the ham, each with its own answer. */
+  const twoLists = (a: Partial<BasketRowEntry>, b: Partial<BasketRowEntry>) => {
+    const entries = [
+      entry('l-1', 'list-a', { unit: 'UNIT', pieceEstimate: null, ...a }),
+      entry('l-2', 'list-b', { unit: 'UNIT', pieceEstimate: null, ...b }),
+    ];
+    const sum = (of: 'left' | 'bought' | 'asked') =>
+      entries.reduce((total, one) => total + one[of], 0);
+    return row({
+      unit: 'UNIT',
+      left: sum('left'),
+      bought: sum('bought'),
+      asked: sum('asked'),
+      entries,
+    });
+  };
+
+  it('asks nothing for a list that has all of it while the row draws the price of the rest', async () => {
+    const fixture = await render(
+      twoLists(
+        { left: 0, bought: 2, asked: 2, state: 'DONE' },
+        { left: 2, asked: 2, pieceEstimate: grams(100) }
+      ),
+      { layout: 'compact', product: ham(), echoValues: true }
+    );
+
+    expect(host(fixture).textContent).toContain(
+      'line.estimate.about(price=€0.30)'
+    );
+    expect(question(fixture)).toBeNull();
+  });
+
+  it('draws what one costs on average over lists that say different weights, and asks for the one that says none', async () => {
+    const options = {
+      layout: 'compact',
+      product: ham(),
+      echoValues: true,
+    } as const;
+    // 100 g is 30 cents and 200 g is 59, at 2.95 a kilo.
+    const both = await render(
+      twoLists(
+        { left: 1, asked: 1, pieceEstimate: grams(100) },
+        { left: 1, asked: 1, pieceEstimate: grams(200) }
+      ),
+      options
+    );
+    expect(host(both).textContent).toContain(
+      'line.estimate.about(price=€0.45)'
+    );
+    expect(question(both)).toBeNull();
+
+    const one = await render(
+      twoLists(
+        { left: 1, asked: 1, pieceEstimate: grams(100) },
+        { left: 1, asked: 1 }
+      ),
+      options
+    );
+    expect(host(one).textContent).toContain('list.row.noPrice');
+    expect(question(one)).not.toBeNull();
+  });
+
+  it('asks nothing for a weight against a volume, and still says "No price"', async () => {
+    const fixture = await render(asking({}, 'MILLILITER'), { product: ham() });
+
+    expect(question(fixture)).toBeNull();
+    expect(host(fixture).textContent).toContain(
+      'basket.defaultRow.noPriceLine'
+    );
+  });
+
+  it('compares no price of one with a row that has none', async () => {
+    const fixture = await render(asking(), {
+      layout: 'compact',
+      product: ham(),
+      priceMark: { kind: 'cheaper', price: 2, currency: 'EUR', chain: 'Dia' },
+    });
+
+    expect(host(fixture).textContent).not.toContain('basket.price.cheaperAt');
+  });
+
+  it('keeps the price of a kilo in the popover and says the row has none with it, or marks the total', async () => {
+    const totals = async (model: BasketRow) => {
+      const fixture = await render(model, {
+        product: ham(),
+        echoValues: true,
+      });
+      host(fixture).querySelector<HTMLButtonElement>('.price-button')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return document.querySelector('[data-chain="chain-merca"]')?.textContent;
+    };
+
+    const none = await totals(asking());
+    expect(none).toContain('€2.95');
+    expect(none).toContain('line.unit.noPrice');
+    expect(await totals(asking({ pieceEstimate: grams(100) }))).toContain(
+      'total=line.estimate.about(price=€0.89)|count=3'
+    );
+  });
+});
+
 /** Velista `0226`, targets 9 to 19. */
 describe.each<ListRowLayout>(['default', 'compact'])(
   'BasketRowComponent: the category of a row that shares its name (velista 0226), %s',

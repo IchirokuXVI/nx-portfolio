@@ -4,6 +4,8 @@ import type { AddLineOptions, ListPermission } from '@portfolio/velista/models';
 import { provideVelistaTesting } from '@portfolio/velista/platform';
 import { ApiUrl } from '../api-url';
 import { TokenStore } from '../auth/token-store';
+import { CatalogMemory } from '../catalog/catalog-memory';
+import { CATALOG_SERVICE } from '../catalog/catalog-service';
 import type { GatewayError } from '../errors';
 import { ListMemory } from '../lists/list-memory';
 import { MembershipMemory } from '../memberships/membership-memory';
@@ -12,6 +14,7 @@ import { LineMemory } from './line-memory';
 import {
   describeLineCategoryContract,
   describeLineOrderContract,
+  describeLineProductChoiceContract,
   describeLineSameNameContract,
   describeLineTypedAddContract,
 } from './line-service.shared-spec';
@@ -26,6 +29,8 @@ async function harness() {
       TokenStore,
       ZoneMemory,
       MembershipMemory,
+      CatalogMemory,
+      { provide: CATALOG_SERVICE, useExisting: CatalogMemory },
       ListMemory,
       LineMemory,
     ],
@@ -39,6 +44,7 @@ describeLineOrderContract('LineMemory', harness);
 describeLineSameNameContract('LineMemory', harness);
 describeLineCategoryContract('LineMemory', harness);
 describeLineTypedAddContract('LineMemory', harness);
+describeLineProductChoiceContract('LineMemory', harness);
 
 describe('LineMemory: a choice obeys the rule of a changed amount (backend 0300)', () => {
   // The seeded caller makes the lines, which are approved, or wait when they are made

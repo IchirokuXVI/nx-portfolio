@@ -1,11 +1,14 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   DOCUMENT,
+  effect,
   ElementRef,
   inject,
+  Injector,
   input,
   output,
   signal,
@@ -24,12 +27,14 @@ import {
   type BasketProductList,
   type BasketRow,
   type BasketRowEntry,
+  type PieceFieldVm,
   type QuantityStep,
 } from '@portfolio/velista/models';
 import { exactAmount } from '@portfolio/velista/platform';
 import {
   AmountFigure,
   ChevronDownIcon,
+  PieceField,
   QuantityReel,
   QuantityStepper,
 } from '@portfolio/velista/ui';
@@ -165,6 +170,7 @@ const EMPTY_NOTES: Readonly<Record<BasketListsEmptyReason, string>> = {
   imports: [
     AmountFigure,
     ChevronDownIcon,
+    PieceField,
     QuantityReel,
     QuantityStepper,
     RokuTranslatorPipe,
@@ -236,6 +242,24 @@ export class RowEntries {
    * drawn.
    */
   readonly changeable = input<ReadonlySet<string>>(new Set());
+
+  /**
+   * The field that says what one piece of a list's line weighs or holds, by line id
+   * (velista `0227`, section 4). Only the lines that need it or hold it, and only
+   * those this reader may write.
+   */
+  readonly pieces = input<ReadonlyMap<string, PieceFieldVm>>(new Map());
+
+  /** The sheet was opened by a row's question, so its field takes the caret. */
+  readonly pieceAsked = input(false);
+
+  /** One step of that field. A typed amount says so, and the sheet sends it at once. */
+  readonly pieceStepped = output<{
+    readonly lineId: string;
+    readonly step: QuantityStep;
+  }>();
+
+  private readonly _pieceFields = viewChildren(PieceField);
 
   /** "Lists and amounts" (velista `0200`). */
   readonly listsOpened = output<void>();
@@ -353,6 +377,20 @@ export class RowEntries {
   private readonly _reelEls = viewChildren(QuantityReel, { read: ElementRef });
 
   constructor() {
+    const injector = inject(Injector);
+    let focused = false;
+    effect(() => {
+      const fields = this._pieceFields();
+      if (focused || !this.pieceAsked() || fields.length === 0) {
+        return;
+      }
+      focused = true;
+      // The list that still has nothing to say, else the first. After the sheet put
+      // focus on its panel, which it does in the same render.
+      const target = fields.find((each) => each.field().noPrice) ?? fields[0];
+      afterNextRender(() => target.focusField(), { injector });
+    });
+
     // A press anywhere outside an open reel closes it first: see the class's
     // compact view section. On the document, because the settle actions, the scrim
     // and the other lists' reels are all outside the reel that is open, and in the

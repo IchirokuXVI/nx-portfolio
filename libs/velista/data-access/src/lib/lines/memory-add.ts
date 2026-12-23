@@ -32,6 +32,12 @@ export interface MemoryAddMatch {
    * own caller.
    */
   readonly amountIsTheirs: boolean;
+  /**
+   * The add's amount said in the unit of this line, when the line counts in another
+   * one and the amount converts (backend `0299`, section 5.2). Null for a line of the
+   * add's own unit and where nothing converts.
+   */
+  readonly converted: number | null;
 }
 
 /** What the add asked for. */
@@ -93,10 +99,13 @@ export function landMemoryAdd(
   }
 
   const unit = add.unit ?? 'UNIT';
+  // Core's `amountOnto`: the question promises it and a choice writes it, so both read
+  // it here. An amount nobody stated is one step of the line's unit.
   const amountOnto = (line: MemoryAddMatch) =>
     line.unit === unit
       ? (add.quantity ?? addAmount(unit))
-      : addAmount(line.unit);
+      : ((add.quantity === undefined ? null : line.converted) ??
+        addAmount(line.unit));
   const raised = (line: MemoryAddMatch) =>
     Math.min(LINE_QUANTITY_MAX, line.quantity + amountOnto(line));
   // Core's `choiceAddsNothing`: the line is full, the add states 0 in its unit, or the

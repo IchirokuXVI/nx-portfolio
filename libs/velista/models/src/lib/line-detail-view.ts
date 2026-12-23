@@ -222,7 +222,7 @@ export interface LineDetailVm {
   /** What {@link quantity} counts (velista `0182`). */
   readonly unit: LineUnit;
   /**
-   * The units the line's products offer (velista `0183`). Two or more draws
+   * The units the line can count in (velista `0227`). Two or more draws
    * the chip above the amount.
    */
   readonly units: readonly LineUnit[];
@@ -392,9 +392,10 @@ export interface LineProductCardVm {
   readonly unit: PriceWords | null;
   /**
    * What the line's amount costs with this product, "2 × ~700 g · ≈ 2,78 €",
-   * or the words for a product that cannot serve the line's unit, "not sold by
-   * the piece" (velista `0183`, target states 4 and 6). Null on a line with one
-   * product and while nothing is known.
+   * or that the line has no price with it, "no price for this line" (velista
+   * `0183`, target state 6; velista `0227`, target state 5). On a line with one
+   * product only those words or a price that rests on the line's own estimate.
+   * Null while nothing is known.
    */
   readonly lineCost: string | null;
   /** The product cannot serve the line's unit, so it is drawn last and muted. */
@@ -442,7 +443,7 @@ export interface LinePageVm {
   /** What {@link quantity} counts (velista `0182`). */
   readonly unit: LineUnit;
   /**
-   * The units the line's products offer (velista `0183`). Two or more draws
+   * The units the line can count in (velista `0227`). Two or more draws
    * the chip that chooses among them.
    */
   readonly units: readonly LineUnit[];

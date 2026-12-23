@@ -124,6 +124,7 @@ import {
   NOTIFICATION_TONE,
   PageNavigation,
   PageReturn,
+  PIECE_ASKED_STATE,
   productPagePath,
   productPickPath,
   productsPickPath,
@@ -1904,7 +1905,7 @@ export class ListPage {
    * A route rather than a template flag, like every other sheet over this page: rule E1
    * from `0008`, so Android's back button dismisses it (`0012`, section 4.2).
    */
-  openLine(lineId: string): void {
+  openLine(lineId: string, askedForPiece = false): void {
     // The line's open run is written first, so the sheet reads the amount the row
     // drew and a Save inside the quiet beat cannot send the old one (velista 0188).
     this.quantityRuns.flush(lineId);
@@ -1920,7 +1921,18 @@ export class ListPage {
       writing: false,
       closed: false,
     };
-    void this._openSheet(['lines', lineId, 'detail']);
+    void this._openSheet(
+      ['lines', lineId, 'detail'],
+      askedForPiece ? PIECE_ASKED_STATE : undefined
+    );
+  }
+
+  /**
+   * "How much does one weigh?" under a row (velista `0227`, target state 5): the line's
+   * sheet, which has the field, with the caret in it.
+   */
+  answerPiece(lineId: string): void {
+    this.openLine(lineId, true);
   }
 
   /**
@@ -2706,6 +2718,10 @@ export class ListPage {
         // come back so the person can go to that line. The sentence says why.
         if (drawn && (this._composer()?.content().trim() ?? '') === '') {
           this._composer()?.restore(entry.content);
+        }
+        if (options?.intoLineId !== undefined) {
+          // The choice shut the question, and the focus went with its row.
+          this._focusAnchor(entry);
         }
         this._setNotice(
           this._translator.t(
@@ -3965,12 +3981,16 @@ export class ListPage {
    * same argument the route table makes for adding it in `sheet()`: a rule that has to
    * be remembered five times is a rule that will be missed once.
    */
-  private _openSheet(path: readonly string[]): Promise<boolean> {
+  private _openSheet(
+    path: readonly string[],
+    state?: Readonly<Record<string, unknown>>
+  ): Promise<boolean> {
     return this._router.navigate(sheetSegments(...path), {
       relativeTo: this._route,
       // An open search stays open under the sheet, so closing the sheet comes back
       // to it (velista `0109`).
       queryParams: this._search.kept(this._route),
+      ...(state === undefined ? {} : { state }),
     });
   }
 }

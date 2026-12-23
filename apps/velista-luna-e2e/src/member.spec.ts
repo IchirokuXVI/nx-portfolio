@@ -100,6 +100,8 @@ test.describe('a registered participant', () => {
     page,
     browser,
   }) => {
+    // Eight steps over two people take 20 to 29 s, too close to the default 30 s.
+    test.setTimeout(60_000);
     let basketId = '';
     let link = '';
     const aisleLine = `Torch ${Date.now()}`;

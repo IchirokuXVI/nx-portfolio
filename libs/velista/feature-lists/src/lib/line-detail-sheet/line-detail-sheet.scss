@@ -34,12 +34,16 @@
   }
 }
 
-// The unit chip above the stepper (velista 0183), both held to the end of the row.
-.amount-controls {
+// The unit has a row of its own above the amount's, held to the end as the steppers are
+// (velista 0227).
+.unit {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--app-space-3);
+  justify-content: flex-end;
+  margin-block-start: var(--app-space-4);
+}
+
+.piece {
+  margin-block-start: var(--app-space-4);
 }
 
 // The amount in `content` scope: present, readable, and plainly not a control. It sits

@@ -17,6 +17,7 @@ import {
   LIST_PERMISSIONS,
   MEMBERSHIP_STATUS_FALLBACK,
   MEMBERSHIP_STATUSES,
+  PIECE_ESTIMATE_UNITS,
   POSTAL_CODE_SOURCE_FALLBACK,
   POSTAL_CODE_SOURCES,
   PRICE_SOURCE_KIND_FALLBACK,
@@ -67,6 +68,7 @@ import {
   type Membership,
   type MyZone,
   type Page,
+  type PieceEstimate,
   type PostalCodeCoverage,
   type PresenceEditor,
   type PresenceUser,
@@ -385,6 +387,25 @@ export function toShoppingList(raw: unknown): ShoppingList | null {
   };
 }
 
+/**
+ * What one piece weighs or holds, as a line says it (velista `0227`; backend
+ * `0299`), or null. Only a positive whole number in grams or millilitres is one:
+ * a line with an estimate nobody can read is a line with none.
+ */
+export function toPieceEstimate(raw: unknown): PieceEstimate | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  const amount = raw['amount'];
+  const unit = PIECE_ESTIMATE_UNITS.find((known) => known === raw['unit']);
+  return typeof amount === 'number' &&
+    Number.isInteger(amount) &&
+    amount > 0 &&
+    unit !== undefined
+    ? { amount, unit }
+    : null;
+}
+
 /** From `LineView`. `version` is what section 7.2's reconciliation compares. */
 export function toLine(raw: unknown): Line | null {
   if (!isRecord(raw)) {
@@ -454,6 +475,7 @@ export function toLine(raw: unknown): Line | null {
     // distinction: the page draws no filled star and "Any".
     favoriteItemId: nullableStr(raw['favoriteItemId']),
     preferredSupermarketId: nullableStr(raw['preferredSupermarketId']),
+    pieceEstimate: toPieceEstimate(raw['pieceEstimate']),
     // Null too on a server that predates backend `0297`, which is a line nobody put
     // in a category. The id is kept as it came: the tree says whether it has a name.
     categoryId: nullableStr(raw['categoryId']),

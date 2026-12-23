@@ -2000,7 +2000,17 @@ describe('BasketViewStore: the estimated total', () => {
     const harnessed = withLists(harness(basket, products));
 
     harnessed.rows.set([
-      { ...basket[0], left: 0, bought: 1, state: 'DONE' },
+      {
+        ...basket[0],
+        left: 0,
+        bought: 1,
+        state: 'DONE',
+        entries: basket[0].entries.map((one) => ({
+          ...one,
+          left: 0,
+          bought: 1,
+        })),
+      },
       ...basket.slice(1),
     ]);
 

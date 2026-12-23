@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -61,6 +62,7 @@ import {
   formatAmount,
   lineIdOf,
   listIdOf,
+  openedByPieceQuestion,
   quantityRuns,
   SheetNavigation,
   sheetSegments,
@@ -77,6 +79,8 @@ import {
   ExtraAskPopover,
   FailureMessage,
   LineUnitChip,
+  PieceField,
+  pieceKey,
   ProductRow,
   QuantityStepper,
   SheetShell,
@@ -92,8 +96,10 @@ import {
   lineCategoryRow,
   watchCategoryLabels,
 } from '../line-page/line-category';
+import { selectPieceField } from '../line-page/select-line-page';
 import {
   actionsFor,
+  canSetPieceEstimate,
   editScopeFor,
   indicatorsFor,
   selectAbilities,
@@ -133,7 +139,13 @@ type WriteError =
       readonly to: number;
       readonly copy: FailureCopy;
     }
-  | { readonly kind: 'name'; readonly copy: FailureCopy };
+  | { readonly kind: 'name'; readonly copy: FailureCopy }
+  | {
+      /** What one piece weighs or holds (velista `0227`), 0 for none. */
+      readonly kind: 'estimate';
+      readonly to: number;
+      readonly copy: FailureCopy;
+    };
 
 /** One line of the list with the same name, as the offer under the field draws it. */
 export interface SameNameOffer {
@@ -209,11 +221,13 @@ interface MergeAsk {
 @Component({
   selector: 'lib-line-detail-sheet',
   imports: [
+    NgTemplateOutlet,
     FailureMessage,
     RokuTranslatorPipe,
     SheetShell,
     QuantityStepper,
     LineUnitChip,
+    PieceField,
     SpinnerIcon,
     CheckIcon,
     ChevronRightIcon,
@@ -721,6 +735,52 @@ export class LineDetailSheet {
     });
   });
 
+  /**
+   * What one piece weighs or holds, as the last run handed to the queue left it, until
+   * its write starts and the store draws it. As {@link _queuedAmount} for the amount.
+   */
+  private readonly _queuedEstimate = signal<number | null>(null);
+
+  /** The newest estimate write of this sheet, numbered. */
+  private _sentEstimates = 0;
+
+  /**
+   * The field that says what one piece weighs (velista `0227`, section 4), or null for
+   * no field. For whoever may change the amount (`canSetPieceEstimate`), which is also
+   * a reader with no other field here. Its price follows both steppers as they move.
+   */
+  readonly pieceField = computed(() => {
+    const line = this._line();
+    if (line === undefined || !canSetPieceEstimate(line, this._abilities())) {
+      return null;
+    }
+    const locale = this._localeStore.locale();
+    this._translator.loaded();
+    return selectPieceField(
+      line,
+      {
+        quantity: this.amount(),
+        estimate:
+          this.estimateRuns.pending().get(line.id) ?? this._queuedEstimate(),
+      },
+      {
+        priceOf: this._itemNames.pricesOf,
+        productOf: this._itemNames.sizingOf,
+        locale,
+        translate: (key, args) =>
+          this._translator.t(key, undefined, locale, args),
+      }
+    );
+  });
+
+  private readonly _pieceField = viewChild(PieceField);
+
+  /**
+   * Whether the sheet was opened by the question under a row (velista `0227`, Row C),
+   * so the field it asks about takes the caret once it is drawn.
+   */
+  private _asksForPiece = openedByPieceQuestion();
+
   /** Whether the sheet has closed: nothing it asks after that is drawn. */
   private _closed = false;
 
@@ -730,6 +790,9 @@ export class LineDetailSheet {
    */
   private _amountStepper: QuantityStepper | null = null;
 
+  /** The weight field's stepper, kept from its first keystroke for the same reason. */
+  private _weightTyped: QuantityStepper | null = null;
+
   /**
    * The steps of the stepper, gathered into one write per run (velista `0188`,
    * section 4), keyed by the line, as the list writes its rows (target 1). Made in
@@ -737,6 +800,9 @@ export class LineDetailSheet {
    * writes the run before the run's own hook would.
    */
   readonly runs: QuantityRuns<string>;
+
+  /** The steps of the weight field, gathered and written as the amount's are. */
+  readonly estimateRuns: QuantityRuns<string>;
 
   constructor() {
     this._extraHost.connect({
@@ -751,6 +817,18 @@ export class LineDetailSheet {
     this.runs = quantityRuns<string>((lineId, run) =>
       this._sendRun(lineId, run)
     );
+    this.estimateRuns = quantityRuns<string>((lineId, run) =>
+      this._sendEstimate(lineId, run)
+    );
+    effect(() => {
+      const field = this._pieceField();
+      if (field === undefined || !this._asksForPiece) {
+        return;
+      }
+      this._asksForPiece = false;
+      // After the sheet put focus on its panel, which it does in the same render.
+      afterNextRender(() => field.focusField(), { injector: this._injector });
+    });
     // Blur and focus do not bubble, so they are read in the capture phase, ahead of
     // the listeners of the fields. A blur always comes before the focus it gives.
     const host = this._host.nativeElement;
@@ -781,6 +859,7 @@ export class LineDetailSheet {
         this._nameBase = null;
         this._openedAbove = null;
         this._queuedAmount.set(null);
+        this._queuedEstimate.set(null);
         this.writeError.set(null);
         // The approval sentence and "Saved" were about the other line.
         this._nameTouched.set(false);
@@ -988,7 +1067,10 @@ export class LineDetailSheet {
    */
   private async _written(lineId: string): Promise<void> {
     while (!this._closed && this.lineId() === lineId) {
-      if (this.runs.pending().has(lineId)) {
+      if (
+        this.runs.pending().has(lineId) ||
+        this.estimateRuns.pending().has(lineId)
+      ) {
         this._flushQuietly(lineId);
       }
       if (!this._busy(lineId)) {
@@ -1019,6 +1101,7 @@ export class LineDetailSheet {
     try {
       this._commitTyping();
       this.runs.flush(lineId);
+      this.estimateRuns.flush(lineId);
     } finally {
       this._quiet = false;
     }
@@ -1165,6 +1248,72 @@ export class LineDetailSheet {
     }
   }
 
+  /**
+   * One step of the weight field (velista `0227`, section 4), into the line's run. A
+   * typed weight is written at once, as a typed amount is.
+   */
+  stepEstimate(step: QuantityStep): void {
+    const lineId = this.lineId();
+    this.startEditing();
+    this._changed();
+    if (this.writeError()?.kind === 'estimate') {
+      this.writeError.set(null);
+    }
+    this.estimateRuns.step(lineId, step);
+    if (step.typed === true) {
+      this.estimateRuns.flush(lineId);
+    }
+  }
+
+  /** The weight field was typed into: an edit, before it is committed. */
+  onEstimateTyping(stepper: QuantityStepper): void {
+    this._weightTyped = stepper;
+    this.startEditing();
+    this._changed();
+  }
+
+  /**
+   * A run of the weight field, through the queue: the estimate alone, never beside the
+   * amount, and null for 0. The store draws it at once and puts the old one back when
+   * the write fails, and the failure says so with "Try again".
+   */
+  private _sendEstimate(lineId: string, run: QuantityRun): void {
+    const field = this.pieceField();
+    if (field === null) {
+      return;
+    }
+    const { unit } = field;
+    const words = this._translator.t(
+      pieceKey('label', field),
+      undefined,
+      this._localeStore.locale()
+    );
+    const sent = ++this._sentEstimates;
+    this._queuedEstimate.set(run.to);
+    void this._write(lineId, async () => {
+      const writing = this._lines.updateLine(lineId, {
+        pieceEstimate: run.to > 0 ? { amount: run.to, unit } : null,
+      });
+      if (this._sentEstimates === sent) {
+        this._queuedEstimate.set(null);
+      }
+      return writing;
+    }).then((outcome) => {
+      if (isFailed(outcome) && this._sentEstimates === sent) {
+        this._queuedEstimate.set(null);
+        this.writeError.set({
+          kind: 'estimate',
+          to: run.to,
+          copy: withRetryWords(
+            listErrorKey(outcome.error, 'lines.write'),
+            'line.estimate.notSaved',
+            { words }
+          ),
+        });
+      }
+    });
+  }
+
   /** The amount field was typed into: an edit, before it is committed. */
   onAmountTyping(stepper?: QuantityStepper): void {
     this._amountStepper = stepper ?? this._amountStepper;
@@ -1200,6 +1349,18 @@ export class LineDetailSheet {
     this.writeError.set(null);
     if (failed.kind === 'name') {
       this._writeName('retry');
+      return;
+    }
+    if (failed.kind === 'estimate') {
+      const held = this.pieceField()?.value ?? 0;
+      if (failed.to !== held) {
+        this.estimateRuns.step(line.id, {
+          from: held,
+          to: failed.to,
+          repeat: false,
+        });
+        this.estimateRuns.flush(line.id);
+      }
       return;
     }
     // The change to that amount, from what the line holds now.
@@ -1451,6 +1612,18 @@ export class LineDetailSheet {
       }
     }
     this.runs.flush(lineId);
+    if (line !== undefined && !this._leaving()) {
+      const typed = this._weightTyped?.draftAmount();
+      const held = this.pieceField()?.value;
+      if (typeof typed === 'number' && held !== undefined && typed !== held) {
+        this.estimateRuns.step(lineId, {
+          from: held,
+          to: typed,
+          repeat: false,
+        });
+      }
+    }
+    this.estimateRuns.flush(lineId);
     if (!this._leaving()) {
       this._writeName('close');
     } else {
