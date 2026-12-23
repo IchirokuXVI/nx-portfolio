@@ -415,6 +415,11 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
   outside the shopping list on both sides of the change marks nothing and is not counted. Plan
   `0225` built the same for a rename. An edit that also moves the amount follows the same rule,
   because the fake asks what a change recorded and not its kind (2026-12-23).
+- **The memory basket cannot show a merge that gives a line a category** (2026-12-23). Its only
+  merge is a rename, which meets a line of its own category alone, and it has no merge by id.
+  Backend `0298` D8 has that rule and its tests.
+- **A local run of `velista-luna-e2e` keeps the trace of a failed test** (the owner, 2026-12-23:
+  "Fine"), under `dist/.playwright`, which git ignores, and a CI run keeps what it kept.
 - **A row that is reached stops below the pinned field.** The page measures the field and hands
   its height to the rows as `--basket-dock-size`, which is their `scroll-margin-block-start`
   with 4 px more. A row behind the field counts as out of view. The same holds for a row that an
