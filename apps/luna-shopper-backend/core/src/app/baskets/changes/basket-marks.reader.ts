@@ -353,9 +353,11 @@ export const NO_BASKET_MARKS: BasketMarks = {
  * or category.
  *
  * **A merge moves the absorbed line to the row of the survivor**, so the row it
- * left is marked by the same rule. The product of the absorbed line is recorded
- * nowhere, and every product it held is on the survivor. So with a survivor
- * that counts as a product the row it left cannot be told, and is not marked.
+ * left is marked by the same rule. It can move the survivor too, by giving it a
+ * name or a category, and then the row the survivor left is marked as well. The
+ * product of the absorbed line is recorded nowhere, and every product it held
+ * is on the survivor. So with a survivor that counts as a product the row it
+ * left cannot be told, and is not marked.
  *
  * A rename or a category edit of a line that was in the basket on neither side
  * of it, and is not covered now, never arrives here: `MARKED_CHANGES_SQL`
@@ -376,13 +378,17 @@ export function foldMarks(
     byKey.set(key, strongest(byKey.get(key), value));
   };
 
-  /** Mark the row this change took its line from, if a covered line is there. */
-  const markLeft = (line: ChangeLineRow, change: MarkedChangeRow): void => {
-    if (!change.stoodAs || !change.becameAs) {
+  /** Mark the row a change took a line from, if a covered line is there. */
+  const markLeft = (
+    line: ChangeLineRow,
+    stoodAs: LineIdentity | null,
+    becameAs: LineIdentity | null
+  ): void => {
+    if (!stoodAs || !becameAs) {
       return;
     }
-    const left = keyAs(line, change.stoodAs);
-    if (left !== keyAs(line, change.becameAs) && coveredKeys.has(left)) {
+    const left = keyAs(line, stoodAs);
+    if (left !== keyAs(line, becameAs) && coveredKeys.has(left)) {
       mark(left, BasketRowMark.CHANGED);
     }
   };
@@ -398,7 +404,8 @@ export function foldMarks(
         // A later merge took the survivor away, and its product with it.
         continue;
       }
-      markLeft(survivor, change);
+      markLeft(survivor, change.stoodAs, change.becameAs);
+      markLeft(survivor, change.survivorStoodAs, change.becameAs);
       if (coveredIds.has(survivor.id)) {
         mark(keyOf(survivor), BasketRowMark.CHANGED);
       }
@@ -414,7 +421,7 @@ export function foldMarks(
       continue;
     }
 
-    markLeft(line, change);
+    markLeft(line, change.stoodAs, change.becameAs);
 
     if (coveredIds.has(line.id)) {
       mark(
