@@ -130,6 +130,15 @@ fi
 # upgrade needs no arguments at all. The file is written on every --k3s run,
 # which also moves a host installed before this change onto it.
 #
+# The kubelet deletes images that no container uses once the disk is 65% full, and
+# stops at 50%. Its defaults are 85 and 80. Every deploy leaves the images before
+# it on the node, so a small disk sat above 80% with little room for a restore. A
+# deleted image is pulled again from the registry when a rollback needs it.
+#
+# On a host that already runs k3s, a change to this file takes effect at the next
+# start of k3s: a reboot, an upgrade, or `systemctl restart k3s`, which leaves
+# the running containers alone.
+#
 # The version is pinned (K3S_VERSION above), and so is the installer, which comes
 # from the same tag. A rebuilt host therefore gets the k3s the other cluster
 # runs, not whatever the stable channel holds that day. Gateway API v1.5+ CRDs
@@ -147,12 +156,16 @@ disable:
   - traefik
   - servicelb
 write-kubeconfig-mode: '0644'
+kubelet-arg:
+  - image-gc-high-threshold=65
+  - image-gc-low-threshold=50
 YAML
 
   if command -v k3s >/dev/null 2>&1; then
     echo "==> k3s already installed, skipping (k3s $(k3s --version | head -1 | awk '{print $3}'))"
     echo "    upgrades go through nx-host-patch, which the host-maintenance workflow"
     echo "    runs (k8s plan 0013)"
+    echo "    a changed config.yaml applies at the next start: systemctl restart k3s"
   else
     echo "==> installing k3s $K3S_VERSION (traefik and servicelb disabled)"
     curl -sfL "https://raw.githubusercontent.com/k3s-io/k3s/${K3S_VERSION}/install.sh" \

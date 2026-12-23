@@ -1,0 +1,264 @@
+<title>Velista: a line is remembered every so many days</title>
+
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 0 56px;
+    background: #11141f;
+    color: #f7f8fc;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+  header { padding: 0 28px; max-width: 860px; }
+  h1 {
+    margin: 0 0 8px;
+    font-family: 'Marcellus', Georgia, serif;
+    font-weight: 400;
+    font-size: 32px;
+    letter-spacing: 0.03em;
+  }
+  .lede { margin: 0; font-size: 14px; line-height: 1.6; color: #98a0bb; }
+  .lede code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #c2c8db; }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 22px 28px 14px;
+    font-size: 13px;
+    color: #98a0bb;
+  }
+  .controls button {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: transparent;
+    color: #c2c8db;
+    font: inherit;
+    cursor: pointer;
+  }
+  .controls button[aria-pressed='true'] { border-color: #ffb454; color: #ffb454; }
+
+  /* The canvas scrolls inside itself so the page body never scrolls sideways. */
+  .viewport { overflow-x: auto; overflow-y: hidden; padding: 0 28px 28px; }
+  .canvas { position: relative; transform-origin: top left; }
+  .board { position: absolute; margin: 0; }
+  figcaption {
+    margin-bottom: 9px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #98a0bb;
+  }
+  .frame {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    background: #0a0c14;
+    overflow: hidden;
+    position: relative;
+  }
+  .note {
+    position: absolute;
+    padding: 14px 16px;
+    border: 1px solid rgba(255, 180, 84, 0.28);
+    border-radius: 10px;
+    background: rgba(255, 180, 84, 0.07);
+    color: #e4e7f1;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .note p { margin: 0 0 7px; }
+  .note p:last-child { margin-bottom: 0; }
+#ab-R1aSheetRow .shot { display: block; width: 390px; height: 844px; }
+#ab-R1bPageRow .shot { display: block; width: 390px; height: 844px; }
+#ab-R2aFinAuto .shot { display: block; width: 390px; height: 844px; }
+#ab-R2bFinHow .shot { display: block; width: 390px; height: 844px; }
+#ab-R2cFinHand .shot { display: block; width: 390px; height: 844px; }
+#ab-R2dFinOff .shot { display: block; width: 390px; height: 844px; }
+#ab-R2eFinNew .shot { display: block; width: 390px; height: 844px; }
+#ab-R3aPageRowChosen .shot { display: block; width: 390px; height: 844px; }
+#ab-R3bPageRowNever .shot { display: block; width: 390px; height: 844px; }
+#ab-R3cPageRowStopped .shot { display: block; width: 390px; height: 844px; }
+#ab-R3dPageRowNew .shot { display: block; width: 390px; height: 844px; }
+#ab-R4aProAuto .shot { display: block; width: 390px; height: 844px; }
+#ab-R4bHowFacts .shot { display: block; width: 390px; height: 844px; }
+#ab-R4cProHand .shot { display: block; width: 390px; height: 844px; }
+#ab-R4dSegAuto .shot { display: block; width: 390px; height: 844px; }
+#ab-R4eSwAuto .shot { display: block; width: 390px; height: 844px; }
+#ab-R5aRadAuto .shot { display: block; width: 390px; height: 844px; }
+#ab-R5bProOff .shot { display: block; width: 390px; height: 844px; }
+#ab-R5cHeadOff .shot { display: block; width: 390px; height: 844px; }
+#ab-R5dOffLink .shot { display: block; width: 390px; height: 844px; }
+#ab-R5ePaneAuto .shot { display: block; width: 390px; height: 844px; }
+</style>
+
+<header>
+  <h1>Velista: a line is remembered every so many days</h1>
+  <p class="lede">The design the owner picked on 2026-12-23, for plans velista 0231 and backend 0301. A row "Recordar cada" in the line sheet and on the line page opens one pane. A switch on top turns the reminder on or off. A stepper sets the time and another the amount. One word under each says who decided it, and "¿Cómo se calcula?" unfolds the explanation. A value changed by hand shows "Cambiar a automático". Every frame is a screenshot of the app on a local slot with demo data, Day in Spanish, with the design added to the live page. The last two rows keep what was drawn and not picked.</p>
+</header>
+
+<div class="controls">
+  <span>Scale</span>
+  <button type="button" data-scale="1" aria-pressed="true">100%</button>
+  <button type="button" data-scale="0.66" aria-pressed="false">66%</button>
+  <button type="button" data-scale="0.4" aria-pressed="false">40%</button>
+</div>
+
+<div class="viewport">
+  <div class="canvas" id="canvas" style="width: 2840px; height: 4844px;">
+      <figure class="board" style="left: 0px; top: 0px; width: 390px;">
+        <figcaption>Final: the line sheet, the fact becomes a row that opens</figcaption>
+        <div class="frame" id="ab-R1aSheetRow" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SheetRow.png" width="390" height="844" alt="The line sheet with the row Recordar cada. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 0px; width: 390px;">
+        <figcaption>Final: the line page, one row with the time and the amount</figcaption>
+        <div class="frame" id="ab-R1bPageRow" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageRow.png" width="390" height="844" alt="The line page with one row. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 1000px; width: 390px;">
+        <figcaption>Final pane: both values automatic</figcaption>
+        <div class="frame" id="ab-R2aFinAuto" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/FinAuto.png" width="390" height="844" alt="The pane with the switch and both values automatic. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 1000px; width: 390px;">
+        <figcaption>Final pane: the question open</figcaption>
+        <div class="frame" id="ab-R2bFinHow" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/FinHow.png" width="390" height="844" alt="The pane with the explanation open. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 1000px; width: 390px;">
+        <figcaption>Final pane after a change: Cambiar a automático</figcaption>
+        <div class="frame" id="ab-R2cFinHand" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/FinHand.png" width="390" height="844" alt="The pane with chosen values and the link back. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 1000px; width: 390px;">
+        <figcaption>Final pane switched off: the values dim</figcaption>
+        <div class="frame" id="ab-R2dFinOff" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/FinOff.png" width="390" height="844" alt="The pane switched off with the values dimmed. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 1000px; width: 390px;">
+        <figcaption>Final pane with too few buys to calculate</figcaption>
+        <div class="frame" id="ab-R2eFinNew" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/FinNew.png" width="390" height="844" alt="The pane before a time is known. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 2000px; width: 390px;">
+        <figcaption>The row on the line page: chosen by hand</figcaption>
+        <div class="frame" id="ab-R3aPageRowChosen" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageRowChosen.png" width="390" height="844" alt="The row with chosen values. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 2000px; width: 390px;">
+        <figcaption>The row: switched off</figcaption>
+        <div class="frame" id="ab-R3bPageRowNever" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageRowNever.png" width="390" height="844" alt="The row switched off. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 2000px; width: 390px;">
+        <figcaption>The row: stopped after a long time unbought</figcaption>
+        <div class="frame" id="ab-R3cPageRowStopped" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageRowStopped.png" width="390" height="844" alt="The row of a line no longer suggested. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 2000px; width: 390px;">
+        <figcaption>The row: too few buys</figcaption>
+        <div class="frame" id="ab-R3dPageRowNew" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageRowNew.png" width="390" height="844" alt="The row before a time is known. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 3000px; width: 390px;">
+        <figcaption>Not picked, X1: one sentence under each value</figcaption>
+        <div class="frame" id="ab-R4aProAuto" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/ProAuto.png" width="390" height="844" alt="The pane with a sentence under each value. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 3000px; width: 390px;">
+        <figcaption>Not picked, X3: the sentence shows the buys</figcaption>
+        <div class="frame" id="ab-R4bHowFacts" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/HowFacts.png" width="390" height="844" alt="The pane with the buys in the sentence. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 3000px; width: 390px;">
+        <figcaption>Not picked: the link named the value, Volver a 10 días</figcaption>
+        <div class="frame" id="ab-R4cProHand" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/ProHand.png" width="390" height="844" alt="The pane with chosen values. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 3000px; width: 390px;">
+        <figcaption>Not picked, A2: two segments per value</figcaption>
+        <div class="frame" id="ab-R4dSegAuto" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SegAuto.png" width="390" height="844" alt="The pane with segmented controls. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 3000px; width: 390px;">
+        <figcaption>Not picked, A3: a switch per value</figcaption>
+        <div class="frame" id="ab-R4eSwAuto" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SwAuto.png" width="390" height="844" alt="The pane with a switch per value. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 4000px; width: 390px;">
+        <figcaption>Not picked, A4: two radios per value</figcaption>
+        <div class="frame" id="ab-R5aRadAuto" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RadAuto.png" width="390" height="844" alt="The pane with radios. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 4000px; width: 390px;">
+        <figcaption>Not picked, O1: off hides the values</figcaption>
+        <div class="frame" id="ab-R5bProOff" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/ProOff.png" width="390" height="844" alt="The pane switched off with the values hidden. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 4000px; width: 390px;">
+        <figcaption>Not picked, O3: the switch in the title</figcaption>
+        <div class="frame" id="ab-R5cHeadOff" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/HeadOff.png" width="390" height="844" alt="The pane with the title switch off. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 4000px; width: 390px;">
+        <figcaption>Not picked, O4: a line of text at the end</figcaption>
+        <div class="frame" id="ab-R5dOffLink" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/OffLink.png" width="390" height="844" alt="The pane with a text link. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 4000px; width: 390px;">
+        <figcaption>Refused: the button No recordar esta línea</figcaption>
+        <div class="frame" id="ab-R5ePaneAuto" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PaneAuto.png" width="390" height="844" alt="The pane with two steppers and a button. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <aside class="note" style="left: 2380px; top: 0px; width: 460px;"><p>WHERE IT IS. The row reads "Recordar cada · 10 días · 2". In the line sheet it takes the place of the fact "Lo compras más o menos cada 10 días". On the line page it sits between Supermercado and Historial. Both open the pane below.</p></aside>
+      <aside class="note" style="left: 2380px; top: 1000px; width: 460px;"><p>THE PANE. It is named after the line. The switch "Recordar en la lista" is the whole setting: off, the line never comes back by itself, and the two values stay in place, dimmed, with what they held.</p><p>Under each stepper one word says who decided the value: "Automático" or "Elegido a mano". Moving a stepper is choosing by hand. The link "Cambiar a automático" then appears on the right and gives the value back to the app.</p><p>"¿Cómo se calcula?" unfolds two short paragraphs. Nothing has a Save button, as in the line sheet since plan 0221.</p></aside>
+      <aside class="note" style="left: 2380px; top: 2000px; width: 460px;"><p>WHAT THE ROW SAYS. A calculated line shows the values alone. A chosen one adds "Elegido a mano". A line switched off says "Nunca". A line long unbought says "Ya no" and since when: this happens to calculated lines only, and buying it again starts it again.</p></aside>
+      <aside class="note" style="left: 2380px; top: 3000px; width: 460px;"><p>NOT PICKED, kept for the record. X1 and X3 put a sentence under each value at all times. A2, A3 and A4 gave automatic a control of its own (segments, a switch, radios). O1 hid the values when the switch went off, O3 put the switch in the title, O4 used a line of text. The first link back named the value ("Volver a 10 días"), and the owner changed it to "Cambiar a automático". He refused the button "No recordar esta línea".</p></aside>
+  </div>
+</div>
+
+<script>
+  // The only script on the page. It scales the canvas for reading on a laptop and
+  // does nothing else: these are artboards, not an editor.
+  (function () {
+    var canvas = document.getElementById('canvas');
+    var w = 2840;
+    var h = 4844;
+    var buttons = document.querySelectorAll('.controls button');
+    buttons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        var scale = parseFloat(button.dataset.scale);
+        canvas.style.transform = 'scale(' + scale + ')';
+        canvas.style.width = w * scale + 'px';
+        canvas.style.height = h * scale + 'px';
+        buttons.forEach(function (other) {
+          other.setAttribute('aria-pressed', String(other === button));
+        });
+      });
+    });
+  })();
+</script>

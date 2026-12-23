@@ -1,0 +1,204 @@
+{
+  "title": "Velista: a line is remembered every so many days",
+  "lede": "The design the owner picked on 2026-12-23, for plans velista 0231 and backend 0301. A row \"Recordar cada\" in the line sheet and on the line page opens one pane. A switch on top turns the reminder on or off. A stepper sets the time and another the amount. One word under each says who decided it, and \"¿Cómo se calcula?\" unfolds the explanation. A value changed by hand shows \"Cambiar a automático\". Every frame is a screenshot of the app on a local slot with demo data, Day in Spanish, with the design added to the live page. The last two rows keep what was drawn and not picked.",
+  "artboards": [
+    {
+      "file": "R1a-SheetRow.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Final: the line sheet, the fact becomes a row that opens"
+    },
+    {
+      "file": "R1b-PageRow.dc.html",
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Final: the line page, one row with the time and the amount"
+    },
+    {
+      "file": "R2a-FinAuto.dc.html",
+      "x": 0,
+      "y": 1000,
+      "w": 390,
+      "h": 844,
+      "title": "Final pane: both values automatic"
+    },
+    {
+      "file": "R2b-FinHow.dc.html",
+      "x": 470,
+      "y": 1000,
+      "w": 390,
+      "h": 844,
+      "title": "Final pane: the question open"
+    },
+    {
+      "file": "R2c-FinHand.dc.html",
+      "x": 940,
+      "y": 1000,
+      "w": 390,
+      "h": 844,
+      "title": "Final pane after a change: Cambiar a automático"
+    },
+    {
+      "file": "R2d-FinOff.dc.html",
+      "x": 1410,
+      "y": 1000,
+      "w": 390,
+      "h": 844,
+      "title": "Final pane switched off: the values dim"
+    },
+    {
+      "file": "R2e-FinNew.dc.html",
+      "x": 1880,
+      "y": 1000,
+      "w": 390,
+      "h": 844,
+      "title": "Final pane with too few buys to calculate"
+    },
+    {
+      "file": "R3a-PageRowChosen.dc.html",
+      "x": 0,
+      "y": 2000,
+      "w": 390,
+      "h": 844,
+      "title": "The row on the line page: chosen by hand"
+    },
+    {
+      "file": "R3b-PageRowNever.dc.html",
+      "x": 470,
+      "y": 2000,
+      "w": 390,
+      "h": 844,
+      "title": "The row: switched off"
+    },
+    {
+      "file": "R3c-PageRowStopped.dc.html",
+      "x": 940,
+      "y": 2000,
+      "w": 390,
+      "h": 844,
+      "title": "The row: stopped after a long time unbought"
+    },
+    {
+      "file": "R3d-PageRowNew.dc.html",
+      "x": 1410,
+      "y": 2000,
+      "w": 390,
+      "h": 844,
+      "title": "The row: too few buys"
+    },
+    {
+      "file": "R4a-ProAuto.dc.html",
+      "x": 0,
+      "y": 3000,
+      "w": 390,
+      "h": 844,
+      "title": "Not picked, X1: one sentence under each value"
+    },
+    {
+      "file": "R4b-HowFacts.dc.html",
+      "x": 470,
+      "y": 3000,
+      "w": 390,
+      "h": 844,
+      "title": "Not picked, X3: the sentence shows the buys"
+    },
+    {
+      "file": "R4c-ProHand.dc.html",
+      "x": 940,
+      "y": 3000,
+      "w": 390,
+      "h": 844,
+      "title": "Not picked: the link named the value, Volver a 10 días"
+    },
+    {
+      "file": "R4d-SegAuto.dc.html",
+      "x": 1410,
+      "y": 3000,
+      "w": 390,
+      "h": 844,
+      "title": "Not picked, A2: two segments per value"
+    },
+    {
+      "file": "R4e-SwAuto.dc.html",
+      "x": 1880,
+      "y": 3000,
+      "w": 390,
+      "h": 844,
+      "title": "Not picked, A3: a switch per value"
+    },
+    {
+      "file": "R5a-RadAuto.dc.html",
+      "x": 0,
+      "y": 4000,
+      "w": 390,
+      "h": 844,
+      "title": "Not picked, A4: two radios per value"
+    },
+    {
+      "file": "R5b-ProOff.dc.html",
+      "x": 470,
+      "y": 4000,
+      "w": 390,
+      "h": 844,
+      "title": "Not picked, O1: off hides the values"
+    },
+    {
+      "file": "R5c-HeadOff.dc.html",
+      "x": 940,
+      "y": 4000,
+      "w": 390,
+      "h": 844,
+      "title": "Not picked, O3: the switch in the title"
+    },
+    {
+      "file": "R5d-OffLink.dc.html",
+      "x": 1410,
+      "y": 4000,
+      "w": 390,
+      "h": 844,
+      "title": "Not picked, O4: a line of text at the end"
+    },
+    {
+      "file": "R5e-PaneAuto.dc.html",
+      "x": 1880,
+      "y": 4000,
+      "w": 390,
+      "h": 844,
+      "title": "Refused: the button No recordar esta línea"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "where",
+      "x": 2380,
+      "y": 0,
+      "w": 460,
+      "text": "WHERE IT IS. The row reads \"Recordar cada · 10 días · 2\". In the line sheet it takes the place of the fact \"Lo compras más o menos cada 10 días\". On the line page it sits between Supermercado and Historial. Both open the pane below."
+    },
+    {
+      "id": "pane",
+      "x": 2380,
+      "y": 1000,
+      "w": 460,
+      "text": "THE PANE. It is named after the line. The switch \"Recordar en la lista\" is the whole setting: off, the line never comes back by itself, and the two values stay in place, dimmed, with what they held.\nUnder each stepper one word says who decided the value: \"Automático\" or \"Elegido a mano\". Moving a stepper is choosing by hand. The link \"Cambiar a automático\" then appears on the right and gives the value back to the app.\n\"¿Cómo se calcula?\" unfolds two short paragraphs. Nothing has a Save button, as in the line sheet since plan 0221."
+    },
+    {
+      "id": "rows",
+      "x": 2380,
+      "y": 2000,
+      "w": 460,
+      "text": "WHAT THE ROW SAYS. A calculated line shows the values alone. A chosen one adds \"Elegido a mano\". A line switched off says \"Nunca\". A line long unbought says \"Ya no\" and since when: this happens to calculated lines only, and buying it again starts it again."
+    },
+    {
+      "id": "kept",
+      "x": 2380,
+      "y": 3000,
+      "w": 460,
+      "text": "NOT PICKED, kept for the record. X1 and X3 put a sentence under each value at all times. A2, A3 and A4 gave automatic a control of its own (segments, a switch, radios). O1 hid the values when the switch went off, O3 put the switch in the title, O4 used a line of text. The first link back named the value (\"Volver a 10 días\"), and the owner changed it to \"Cambiar a automático\". He refused the button \"No recordar esta línea\"."
+    }
+  ]
+}

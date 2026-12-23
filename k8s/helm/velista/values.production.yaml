@@ -64,7 +64,12 @@ lunaShopperBackend:
     # raise: an older build adds one gram where it means one kilo. The Android
     # build on Google Play must be 0.20.0 or newer too, because the 0.19.0 build
     # cannot update itself over the air (velista plan 0180 came after it).
-    minClientVersion: '0.20.0'
+    #
+    # Raised to velista 0.22.0 with that release (backend plan 0299, section 7). A
+    # line may count pieces of a product sold by the kilo on purpose since then, and
+    # an older build rewrites that line to grams at its next step. Every Android
+    # build from 0.20.0 on updates itself over the air.
+    minClientVersion: '0.22.0'
     # Every account accepts the Terms (backend plan 0231, section 5.3). On since
     # velista 0.17.0 shipped the acceptance UI; an existing account is asked on
     # its next load. The gateway refuses to boot with it true and no published
