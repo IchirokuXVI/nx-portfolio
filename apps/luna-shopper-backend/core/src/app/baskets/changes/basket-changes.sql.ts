@@ -177,7 +177,8 @@ function renameTouchedBasket(coveredParam: string): string {
  *   the other line, and the line above survives.
  * - **The survivor went to another row** while it was in the basket
  *   ({@link survivorJoin}). It left the row it stood in, so that row is marked
- *   too.
+ *   too. One of the two rows must be there to mark: a survivor that the same
+ *   write took to zero is no row, and the row it left can be gone with it.
  * - **The two names are one name.** That is also how a merge reads when the
  *   renamed line is the one that **stayed**. A change written before the
  *   survivor columns cannot say which of the two it was, so the row is marked.
@@ -195,7 +196,13 @@ function mergeTouchedBasket(coveredParam: string): string {
       OR COALESCE(
         "absorbed"."before"
           OR ch."quantityBefore" > 0
-          OR COALESCE("survivor"."before" AND "survivor"."moved", false)
+          OR (
+            COALESCE("survivor"."before" AND "survivor"."moved", false)
+            AND (
+              ch."mergedIntoLineId" = ANY(${coveredParam}::uuid[])
+              OR ${survivorLeftRow(coveredParam)}
+            )
+          )
           OR (
             "absorbed"."sameName"
             AND (
@@ -269,10 +276,18 @@ function absorbedJoin(gapParam: string): string {
  * existed, which is then read as it always was.
  *
  * `"before"` is whether it was in the basket, by the same rule as the line that
- * went. `"moved"` is whether the merge took it to another row, which it does by
- * giving it a name or a unit. A line that holds a product is in the row of that
- * product, so it did not move. No change records a product, so that is the one
- * it holds now, as in the fold.
+ * went. `"moved"` is whether the merge took it to another row:
+ *
+ * - A line that held no product stood in the row of its name. A new name or a
+ *   new unit moves it, and so does a product that the merge gave it. The rows
+ *   of `list_line_items` that a merge writes carry its own time, so a product
+ *   attached later is not one of them.
+ * - A line that held a product stood in the row of that product, and its name
+ *   never decided its row. Only a new unit moves it. Which product it was is
+ *   recorded nowhere, so a merge that made it count as another one is not seen.
+ *
+ * A survivor that a later merge took away moved nothing: the fold has no line
+ * to key its rows by.
  */
 function survivorJoin(gapParam: string): string {
   return `
@@ -283,17 +298,48 @@ function survivorJoin(gapParam: string): string {
           ch."survivorQuantityBefore" > 0
           OR ${boughtByItsChanges('ch."mergedIntoLineId"', gapParam)}
         ) AS "before",
-      (
-        ${foldedName('ch."survivorContentBefore"')} <> ${foldedName('ch."contentAfter"')}
-        OR ch."survivorUnitBefore" <> ch."unitAfter"
+      EXISTS (
+        SELECT 1 FROM "list_lines" sl WHERE sl.id = ch."mergedIntoLineId"
       )
-      AND EXISTS (
-        SELECT 1
-        FROM "list_lines" sl
-        WHERE sl.id = ch."mergedIntoLineId" AND sl."itemSetHash" IS NULL
-      ) AS "moved"
+      AND CASE
+        WHEN ch."survivorHeldProductBefore" THEN
+          ch."survivorUnitBefore" <> ch."unitAfter"
+          AND EXISTS (
+            SELECT 1
+            FROM "list_line_items" si
+            WHERE si."lineId" = ch."mergedIntoLineId"
+          )
+        ELSE
+          ${foldedName('ch."survivorContentBefore"')} <> ${foldedName('ch."contentAfter"')}
+          OR ch."survivorUnitBefore" <> ch."unitAfter"
+          OR EXISTS (
+            SELECT 1
+            FROM "list_line_items" si
+            WHERE si."lineId" = ch."mergedIntoLineId"
+              AND si."createdAt" <= ch."createdAt"
+          )
+      END AS "moved"
     WHERE ch.kind = 'MERGED' AND ch."survivorContentBefore" IS NOT NULL
   ) "survivor" ON true`;
+}
+
+/**
+ * "A covered line is in the row of the name that the survivor of a merge left".
+ * `coveredParam` is the ids of the covered lines. It asks for that name on a
+ * line with no product, because a line with one is in the row of its product.
+ */
+function survivorLeftRow(coveredParam: string): string {
+  return `(
+                NOT ch."survivorHeldProductBefore"
+                AND EXISTS (
+                  SELECT 1
+                  FROM "list_lines" cl
+                  WHERE cl.id = ANY(${coveredParam}::uuid[])
+                    AND cl."itemSetHash" IS NULL
+                    AND cl."unit" = ch."survivorUnitBefore"
+                    AND ${foldedName('cl.content')} = ${foldedName('ch."survivorContentBefore"')}
+                )
+              )`;
 }
 
 /**
@@ -369,8 +415,8 @@ function identityJoins(gapParam: string): string {
  *
  * `"stoodAs"` is null when the line was not in the basket before the change,
  * because then no row lost it. `"survivorStoodAs"` is the same for the line that
- * a merge kept: both lines of a merge end in one row, so `"becameAs"` serves
- * the two.
+ * a merge kept, and null as well when the merge did not move it: both lines of
+ * a merge end in one row, so `"becameAs"` serves the two.
  */
 const IDENTITY_COLUMNS = `
     CASE WHEN "absorbed"."before" THEN jsonb_build_object(
@@ -381,9 +427,10 @@ const IDENTITY_COLUMNS = `
       'content', COALESCE(ch."contentBefore", "later"."content", ll.content),
       'unit', COALESCE(ch."unitBefore", "later"."unit", ll."unit")
     ) END AS "stoodAs",
-    CASE WHEN "survivor"."before" THEN jsonb_build_object(
+    CASE WHEN "survivor"."before" AND "survivor"."moved" THEN jsonb_build_object(
       'content', ch."survivorContentBefore",
-      'unit', ch."survivorUnitBefore"
+      'unit', ch."survivorUnitBefore",
+      'heldProduct', ch."survivorHeldProductBefore"
     ) END AS "survivorStoodAs",
     CASE WHEN "absorbed"."before" OR "survivor"."before" THEN jsonb_build_object(
       'content', ch."contentAfter",
@@ -736,6 +783,11 @@ export interface ChangeRow {
 export interface LineIdentity {
   content: string;
   unit: string;
+  /**
+   * Whether it held a product then. Only the survivor of a merge has it. A line
+   * without it is keyed by the product it counts as now.
+   */
+  heldProduct?: boolean;
 }
 
 /** One row of {@link MARKED_CHANGES_SQL}. */
@@ -747,12 +799,12 @@ export interface MarkedChangeRow extends ChangeRow {
   stoodAs: LineIdentity | null;
   /**
    * What the line that a merge kept was before it, or null when it was not in
-   * the basket then, for every other kind, and for a merge that did not record
-   * it.
+   * the basket then or did not move, for every other kind, and for a merge that
+   * did not record it.
    */
   survivorStoodAs: LineIdentity | null;
   /**
-   * What the change made of it. Set exactly when {@link stoodAs} or
+   * What the change made of it. Set whenever {@link stoodAs} or
    * {@link survivorStoodAs} is.
    */
   becameAs: LineIdentity | null;

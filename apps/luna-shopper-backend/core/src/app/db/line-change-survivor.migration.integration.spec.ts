@@ -13,7 +13,7 @@ import { LineChangeSurvivor1756005100000 } from './migrations/1756005100000-Line
  * is. What it proves:
  *
  * - `up` runs on a table that holds a merge and fills in nothing for it.
- * - `down` drops the five columns and deletes no row.
+ * - `down` drops the six columns and deletes no row.
  * - `up` runs again after that `down`.
  */
 
@@ -31,7 +31,8 @@ const LINE = '02970297-0000-4000-b000-00000000000c';
 const OTHER = '02970297-0000-4000-b000-00000000000d';
 
 const COLUMNS = `"survivorContentBefore", "survivorQuantityBefore",
-  "survivorUnitBefore", "survivorApprovalBefore", "survivorCategoryIdBefore"`;
+  "survivorUnitBefore", "survivorApprovalBefore", "survivorCategoryIdBefore",
+  "survivorHeldProductBefore"`;
 
 describeIntegration('LineChangeSurvivor (real Postgres)', () => {
   let admin: DataSource;
@@ -63,7 +64,7 @@ describeIntegration('LineChangeSurvivor (real Postgres)', () => {
   }
 
   const mergeWithSurvivor = () =>
-    merge(`, ${COLUMNS}`, `, 'Leche', 2, 'GRAM', 'APPROVED', NULL`);
+    merge(`, ${COLUMNS}`, `, 'Leche', 2, 'GRAM', 'APPROVED', NULL, false`);
 
   beforeAll(async () => {
     const url = new URL(requiredEnv('CORE_DB_URL'));
@@ -117,6 +118,7 @@ describeIntegration('LineChangeSurvivor (real Postgres)', () => {
         survivorUnitBefore: null,
         survivorApprovalBefore: null,
         survivorCategoryIdBefore: null,
+        survivorHeldProductBefore: null,
       },
     ]);
     await mergeWithSurvivor();

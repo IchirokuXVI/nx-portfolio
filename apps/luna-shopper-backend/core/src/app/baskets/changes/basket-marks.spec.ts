@@ -58,14 +58,18 @@ const textKey: LineKeyOf = new BasketLineKeys().keyOf;
 const textKeyAs: LineKeyAs = new BasketLineKeys().keyAs;
 
 /** The keys of lines that hold products, as a read with no picks keys them. */
-function keysWith(products: Record<string, string[]>, lines: ChangeLineRow[]) {
+function keysWith(
+  products: Record<string, string[]>,
+  lines: ChangeLineRow[],
+  trip: Record<string, string> = {}
+) {
   return new BasketLineKeys().add(
     lines.map((row) => ({
       lineId: row.id,
       content: row.content,
       itemIds: products[row.id] ?? [],
       favoriteItemId: row.favoriteItemId,
-      tripItemId: null,
+      tripItemId: trip[row.id] ?? null,
       unit: 'UNIT' as const,
     }))
   );
@@ -569,14 +573,19 @@ describe('a merge', () => {
   });
 
   /** "Milk", at zero, merged into the line that was `from` and is "Milk" now. */
-  const renamedSurvivor = (into: string, from: string | null) =>
+  const renamedSurvivor = (
+    into: string,
+    from: string | null,
+    heldProduct = false
+  ) =>
     change({
       lineId: 'll-gone',
       kind: LineChangeKind.MERGED,
       mergedIntoLineId: into,
       contentBefore: 'Milk',
       contentAfter: 'Milk',
-      survivorStoodAs: from === null ? null : { content: from, unit: 'UNIT' },
+      survivorStoodAs:
+        from === null ? null : { content: from, unit: 'UNIT', heldProduct },
       becameAs: from === null ? null : { content: 'Milk', unit: 'UNIT' },
     });
 
@@ -602,20 +611,36 @@ describe('a merge', () => {
     }
   );
 
-  it('marks no row the survivor left when it counts as a product (plan 0297)', () => {
-    const flat = line({ listId: 'list-a', content: 'Leche' });
-    const survivor = line({ listId: 'list-b', content: 'Milk' });
-    const keys = keysWith({ [survivor.id]: ['i1'] }, [flat, survivor]);
+  it.each([
+    ['held it before', true, {}, ['item:i1:UNIT']],
+    ['got it from the merge', false, {}, ['text:leche:UNIT', 'item:i1:UNIT']],
+    [
+      'was bought as it in this trip',
+      false,
+      { bought: 'i1' },
+      ['item:i1:UNIT'],
+    ],
+  ])(
+    'keys the row a survivor with a product left by what it held then: it %s (plan 0297)',
+    (_label, heldProduct, trip: { bought?: string }, keysMarked) => {
+      const flat = line({ listId: 'list-a', content: 'Leche' });
+      const survivor = line({ listId: 'list-b', content: 'Milk' });
+      const keys = keysWith(
+        { [survivor.id]: ['i1'] },
+        [flat, survivor],
+        trip.bought ? { [survivor.id]: trip.bought } : {}
+      );
 
-    const { byKey } = fold(
-      [renamedSurvivor(survivor.id, 'Leche')],
-      [flat, survivor],
-      [],
-      keys.keyOf,
-      keys.keyAs
-    );
-    expect([...byKey.keys()]).toEqual(['item:i1:UNIT']);
-  });
+      const { byKey } = fold(
+        [renamedSurvivor(survivor.id, 'Leche', heldProduct)],
+        [flat, survivor],
+        [],
+        keys.keyOf,
+        keys.keyAs
+      );
+      expect([...byKey.keys()]).toEqual(keysMarked);
+    }
+  );
 
   it('says nothing at all when the survivor is not covered either', () => {
     // A chain of merges inside one window marks the last survivor and loses the

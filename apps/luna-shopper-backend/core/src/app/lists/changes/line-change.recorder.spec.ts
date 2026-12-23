@@ -231,6 +231,7 @@ describe('what the recorder inserts (section 3)', () => {
         survivorUnitBefore: null,
         survivorApprovalBefore: null,
         survivorCategoryIdBefore: null,
+        survivorHeldProductBefore: null,
         actorUserId: 'u-1',
         actorParticipantId: null,
         basketId: null,
@@ -284,7 +285,7 @@ describe('what the recorder inserts (section 3)', () => {
       LIST,
       { id: 'll-gone', ...snapshot({ content: 'Leche', quantity: 1 }) },
       lineFor({ id: 'll-stays', content: 'Milk', quantity: 3 }),
-      snapshot({ content: 'Mlik', categoryId: 'c-1' }),
+      snapshot({ content: 'Mlik', categoryId: 'c-1', holdsProduct: false }),
       ACTOR
     );
 
@@ -305,6 +306,7 @@ describe('what the recorder inserts (section 3)', () => {
       survivorUnitBefore: 'UNIT',
       survivorApprovalBefore: LineApprovalStatus.APPROVED,
       survivorCategoryIdBefore: 'c-1',
+      survivorHeldProductBefore: false,
     });
   });
 });
@@ -396,8 +398,10 @@ describe('snapshotOf', () => {
       approvalStatus: LineApprovalStatus.APPROVED,
       // And the category since backend plan 0297, null for a line with none.
       categoryId: null,
+      holdsProduct: false,
     });
     expect(snapshotOf(lineFor({ categoryId: 'c-1' })).categoryId).toBe('c-1');
+    expect(snapshotOf(lineFor({ itemSetHash: 'abc' })).holdsProduct).toBe(true);
   });
 });
 
@@ -440,6 +444,7 @@ describe('a buy and a taken back buy (plan 0203, section 1)', () => {
         survivorUnitBefore: null,
         survivorApprovalBefore: null,
         survivorCategoryIdBefore: null,
+        survivorHeldProductBefore: null,
         // A guest: a participant and a basket, and no account.
         actorUserId: null,
         actorParticipantId: 'p-1',

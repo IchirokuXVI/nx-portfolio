@@ -468,7 +468,7 @@ describeIntegration(
         listId: string,
         content: string,
         set: Partial<
-          Pick<ListLine, 'quantity' | 'approvalStatus' | 'categoryId'>
+          Pick<ListLine, 'quantity' | 'approvalStatus' | 'categoryId' | 'named'>
         > = {}
       ): Promise<ListLine> => {
         const saved = await line(listId, content);
@@ -507,6 +507,21 @@ describeIntegration(
             userId: ids.other,
             lineId: target.id,
             ...body,
+          }),
+        /** The products of a line, set by the owner. It writes no change. */
+        hold: async (target: ListLine, itemIds: string[]) => {
+          await lineService.update({
+            userId: ids.owner,
+            lineId: target.id,
+            itemIds,
+          });
+        },
+        /** Two lines of the other person made one by their ids. */
+        mergeById: (target: ListLine, other: ListLine) =>
+          lineService.merge({
+            userId: ids.other,
+            lineId: target.id,
+            otherLineId: other.id,
           }),
         /** The marks by line, the count and what an acknowledgement sends. */
         read: async (id = participantId) => {
@@ -1494,6 +1509,7 @@ describeIntegration(
               survivorUnitBefore: null,
               survivorApprovalBefore: null,
               survivorCategoryIdBefore: null,
+              survivorHeldProductBefore: null,
             }
           );
 
@@ -1644,6 +1660,219 @@ describeIntegration(
             unseen: 1,
           });
         });
+
+        describe('a merge whose survivor may hold a product', () => {
+          it('marks the row of the name that the survivor left for the row of a product', async () => {
+            const home = await household();
+            const stays = await home.ours('Leche');
+            const milk = await home.theirs('Milk', { quantity: 1 });
+            await home.hold(milk, [randomUUID()]);
+            const renamedLine = await home.theirs('Leche');
+            const merged = await home.write(renamedLine, {
+              content: 'Milk',
+              confirmMerge: true,
+            });
+            expect(merged).toMatchObject({
+              id: renamedLine.id,
+              absorbedLineId: milk.id,
+              quantity: 3,
+            });
+
+            const told = await home.read();
+            expect(told).toMatchObject({
+              marks: { [stays.id]: CHANGED, [renamedLine.id]: CHANGED },
+              unseen: 1,
+            });
+            expect(await home.read(home.guest)).toEqual(told);
+
+            await forgetSurvivor(told.newest as string);
+            expect(await home.read()).toEqual({
+              ...told,
+              marks: { [renamedLine.id]: CHANGED },
+            });
+          });
+
+          it('counts a merge by id of a line at 0 that brought the product', async () => {
+            const home = await household();
+            const stays = await home.ours('Milk');
+            const leche = await home.theirs('Leche', { quantity: 0 });
+            await home.hold(leche, [randomUUID()]);
+            const milk = await home.theirs('Milk');
+            const merged = await home.mergeById(leche, milk);
+            expect(merged).toMatchObject({ id: milk.id, quantity: 2 });
+
+            const told = await home.read();
+            expect(told).toMatchObject({
+              marks: { [stays.id]: CHANGED, [milk.id]: CHANGED },
+              unseen: 1,
+            });
+            expect(await home.read(home.guest)).toEqual(told);
+
+            await home.acknowledge(
+              home.owner,
+              told.newest as string,
+              '11 minutes'
+            );
+            expect(await home.read()).toEqual(NOTHING_TOLD);
+
+            await forgetSurvivor(told.newest as string);
+            expect(await home.read(home.guest)).toEqual(NOTHING_TOLD);
+          });
+
+          it('does not blame the merge for a product the survivor got later', async () => {
+            const home = await household();
+            await home.ours('Milk');
+            const leche = await home.theirs('Leche', { quantity: 0 });
+            const milk = await home.theirs('Milk');
+            await home.mergeById(leche, milk);
+            await home.hold(milk, [randomUUID()]);
+
+            expect(await home.read()).toEqual(NOTHING_TOLD);
+          });
+
+          it('marks no row of a name for a survivor that held a product already', async () => {
+            const home = await household();
+            await home.ours('Leche');
+            await home.theirs('Milk', { quantity: 0 });
+            const renamedLine = await home.theirs('Leche');
+            await home.hold(renamedLine, [randomUUID()]);
+            await home.write(renamedLine, {
+              content: 'Milk',
+              confirmMerge: true,
+            });
+
+            expect(await home.read()).toMatchObject({
+              marks: { [renamedLine.id]: CHANGED },
+              unseen: 1,
+            });
+          });
+        });
+
+        it.each([
+          ['nothing when no row has its old name', false],
+          ['the row of its old name', true],
+        ])(
+          'marks %s for a survivor that the same rename took to 0',
+          async (_label, another) => {
+            const home = await household();
+            const stays = another ? await home.ours('Leche') : null;
+            await home.theirs('Milk', { quantity: 0 });
+            const renamedLine = await home.theirs('Leche');
+            const merged = await home.write(renamedLine, {
+              content: 'Milk',
+              quantity: 0,
+              confirmMerge: true,
+            });
+            expect(merged).toMatchObject({ id: renamedLine.id, quantity: 0 });
+
+            const told = await home.read();
+            expect(await home.read(home.guest)).toEqual(told);
+            if (stays) {
+              expect(told).toMatchObject({
+                marks: { [stays.id]: CHANGED },
+                unseen: 1,
+              });
+            } else {
+              expect(told).toEqual(NOTHING_TOLD);
+            }
+          }
+        );
+
+        it.each([
+          ['a buy still stood', '1 hour', true],
+          ['the buy was before the window of a purchase', '7 hours', false],
+        ])(
+          'reads a survivor at 0 as in the basket only while %s',
+          async (_label, ago, held) => {
+            const home = await household();
+            const stays = await home.ours('Leche');
+            await home.theirs('Milk', { quantity: 0 });
+            const renamedLine = await home.theirs('Leche', { quantity: 0 });
+            await change(renamedLine.listId, renamedLine.id, {
+              kind: LineChangeKind.BOUGHT,
+              quantityBefore: 2,
+              quantityAfter: 0,
+              ago,
+            });
+            const merged = await home.write(renamedLine, {
+              content: 'Milk',
+              confirmMerge: true,
+            });
+            expect(merged).toMatchObject({ id: renamedLine.id, quantity: 0 });
+
+            expect((await home.read()).marks).toEqual(
+              held ? { [stays.id]: CHANGED } : {}
+            );
+          }
+        );
+
+        it('marks no row left by a survivor that was rejected', async () => {
+          const home = await household();
+          await home.ours('Leche');
+          await home.theirs('Milk');
+          const renamedLine = await home.theirs('Leche', {
+            approvalStatus: LineApprovalStatus.REJECTED,
+          });
+          const merged = await home.write(renamedLine, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          expect(merged).toMatchObject({ id: renamedLine.id, quantity: 4 });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [renamedLine.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+
+        it('marks the row a survivor left when a merge by id gave it the typed name', async () => {
+          const home = await household();
+          const stays = await home.ours('Leche');
+          const milk = await home.theirs('Milk', { quantity: 0, named: true });
+          const leche = await home.theirs('Leche', { named: false });
+          const merged = await home.mergeById(milk, leche);
+          expect(merged).toMatchObject({ id: leche.id, content: 'Milk' });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [stays.id]: CHANGED, [leche.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+
+        it.each([
+          ['the renamed line stays', true],
+          ['the other line stays', false],
+        ])(
+          'marks both rows for a rename of a basket row that merges, when %s',
+          async (_label, renamedStays) => {
+            const home = await household();
+            const stays = await home.ours('Leche');
+            const first = await home.theirs(renamedStays ? 'Milk' : 'Leche');
+            const second = await home.theirs(renamedStays ? 'Leche' : 'Milk');
+            const renamedLine = renamedStays ? second : first;
+            await dataSource.transaction(async (manager) => {
+              const locked = await lineService.lockListsForRename(manager, [
+                renamedLine.listId,
+              ]);
+              const plan = await lineService.planListRename(
+                manager,
+                locked.get(renamedLine.listId) as ShoppingList,
+                [renamedLine.id],
+                'Milk',
+                new Set([ListPermission.MANAGE]),
+                { userId: ids.other, participantId: null, basketId: null }
+              );
+              await lineService.writeListRename(manager, plan);
+            });
+
+            const told = await home.read();
+            expect(told).toMatchObject({
+              marks: { [stays.id]: CHANGED, [second.id]: CHANGED },
+              unseen: 1,
+            });
+            expect(await home.read(home.guest)).toEqual(told);
+          }
+        );
       });
     });
 
