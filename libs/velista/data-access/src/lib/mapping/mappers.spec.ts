@@ -462,6 +462,9 @@ describe('toLine', () => {
       // plan 0246.
       unit: 'UNIT',
       pieceEstimate: null,
+      // What a person chose about being reminded, required since backend
+      // plan 0301.
+      reminder: { enabled: true, days: null, amount: null },
       itemSetHash: null,
       // The category of the line, required since backend plan 0297.
       categoryId: null,
