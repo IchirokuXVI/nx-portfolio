@@ -10,12 +10,14 @@ import {
   addAmount,
   addMayMeetLine,
   addMayMeetProduct,
+  AUTOMATIC_REMINDER,
   compareLineOrder,
   joinedNow,
   joinsList,
   LINE_QUANTITY_MIN,
   LINE_UNIT_FALLBACK,
   LINES_PAGE_SIZE,
+  reminderAfter,
   sameEstimate,
   SETTLEMENTS_PAGE_SIZE,
   type AbsorbedExtra,
@@ -24,6 +26,7 @@ import {
   type Comment,
   type Line,
   type LineApprovalStatus,
+  type LineReminderChange,
   type LineSettlement,
   type LineUnit,
   type Page,
@@ -739,6 +742,7 @@ export class LineStore {
       preferredSupermarketId: null,
       pieceEstimate: null,
       categoryId: null,
+      reminder: AUTOMATIC_REMINDER,
       // Still sent by the server for older bundles; nothing here orders by it.
       position: this._nextPosition(listId),
       joinedAt: joinedNow(this._byList().get(listId) ?? []),
@@ -911,6 +915,7 @@ export class LineStore {
       preferredSupermarketId?: string | null;
       pieceEstimate?: PieceEstimate | null;
       categoryId?: string | null;
+      reminder?: LineReminderChange;
       confirmMerge?: boolean;
       /**
        * Ask the answer of a raise of the quantity to report the extra it took into
@@ -2079,6 +2084,7 @@ export class LineStore {
         ? local.approvalStatus
         : incoming.approvalStatus,
       categoryId: claims('categoryId') ? local.categoryId : incoming.categoryId,
+      reminder: claims('reminder') ? local.reminder : incoming.reminder,
       // The two indicators are **never** claimed, and there is nothing to claim them
       // with: no overlay on this screen writes a settlement, so the server's answer
       // is always the newer one. Taking the incoming values by way of the spread is
@@ -2493,6 +2499,7 @@ interface LineChanges {
   readonly preferredSupermarketId?: string | null;
   readonly pieceEstimate?: PieceEstimate | null;
   readonly categoryId?: string | null;
+  readonly reminder?: LineReminderChange;
 }
 
 /**
@@ -2538,6 +2545,9 @@ function claimedBy(changes: LineChanges): readonly string[] {
   if (changes.categoryId !== undefined) {
     fields.push('categoryId');
   }
+  if (changes.reminder !== undefined) {
+    fields.push('reminder');
+  }
   return [...new Set(fields)];
 }
 
@@ -2575,6 +2585,7 @@ function applyLineChanges(line: Line, changes: LineChanges): Line {
     ...(changes.categoryId === undefined
       ? {}
       : { categoryId: changes.categoryId }),
+    reminder: reminderAfter(line, changes),
     // Provenance moves one way and nothing here moves it back (backend plan 0070,
     // section 3). A product that left the set leaves this too: it is not on the line
     // for anybody to own.

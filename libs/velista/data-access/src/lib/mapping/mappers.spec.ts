@@ -338,8 +338,34 @@ describe('toLine', () => {
     version: 7,
   };
 
+  describe('the reminder (velista 0231, criterion 8)', () => {
+    const AUTOMATIC = { enabled: true, days: null, amount: null };
+
+    it('reads what a person chose', () => {
+      const reminder = { enabled: false, days: 14, amount: 3 };
+
+      expect(toLine({ ...valid, reminder })?.reminder).toEqual(reminder);
+    });
+
+    it('draws a line of a server without it as automatic', () => {
+      for (const reminder of [undefined, null, 'weekly', []]) {
+        expect(toLine({ ...valid, reminder })?.reminder).toEqual(AUTOMATIC);
+      }
+    });
+
+    it('reads a value nobody can use as one nobody chose', () => {
+      expect(
+        toLine({
+          ...valid,
+          reminder: { enabled: 'no', days: -2, amount: 1.5 },
+        })?.reminder
+      ).toEqual(AUTOMATIC);
+    });
+  });
+
   it('maps a well formed line', () => {
     expect(toLine({ ...valid, joinedAt: '2026-12-18T09:30:00.000Z' })).toEqual({
+      reminder: { enabled: true, days: null, amount: null },
       ...valid,
       joinedAt: new Date('2026-12-18T09:30:00.000Z'),
     });
@@ -386,7 +412,11 @@ describe('toLine', () => {
 
     it('reads a missing or unreadable time as the epoch, and keeps the line', () => {
       // A server before backend `0296` sends none: its lines are drawn last.
-      expect(toLine(valid)).toEqual({ ...valid, joinedAt: new Date(0) });
+      expect(toLine(valid)).toEqual({
+        ...valid,
+        joinedAt: new Date(0),
+        reminder: { enabled: true, days: null, amount: null },
+      });
       expect(toLine({ ...valid, joinedAt: 'yesterday' })?.joinedAt).toEqual(
         new Date(0)
       );

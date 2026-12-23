@@ -33,6 +33,7 @@ import { ConnectionRecovery } from './connection-recovery';
 import { ContactMemory } from './contacts/contact-memory';
 import { ContactStore } from './contacts/contact-store';
 import { InviteLinkMemory } from './invite-links/invite-link-memory';
+import { LineReminderStore } from './line-reminders/line-reminder-store';
 import { LineMemory } from './lines/line-memory';
 import { LineStore } from './lines/line-store';
 import { ListMemory } from './lists/list-memory';
@@ -259,6 +260,8 @@ export const VELISTA_DATA_ACCESS_PROVIDERS: Provider[] = [
   MembershipMemory,
   LineMemory,
   LineStore,
+  // Velista `0231`: every how long the server calculated a line is bought.
+  LineReminderStore,
   CommentMemory,
   CategoryStore,
   ShopSectionsStore,

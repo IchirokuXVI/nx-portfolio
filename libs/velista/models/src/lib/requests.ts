@@ -4,6 +4,7 @@ import type {
   SettlementOutcome,
   ZoneRole,
 } from './enums';
+import type { LineReminderChange } from './line-reminder';
 import type { LineUnit, PieceEstimate } from './line-unit';
 
 /**
@@ -171,6 +172,11 @@ export interface UpdateLineRequest {
    * `0182`). A unit change must name the quantity it starts from.
    */
   readonly unit?: LineUnit;
+  /**
+   * Every how long the list remembers the line, and with how much (backend `0301`).
+   * An absent key is left as it is, and null gives a value back to the server.
+   */
+  readonly reminder?: LineReminderChange;
   /**
    * Replace the whole product set. An empty array clears it back to free text.
    *

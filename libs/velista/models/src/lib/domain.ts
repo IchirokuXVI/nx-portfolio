@@ -11,6 +11,7 @@ import type {
   ZoneRole,
   ZoneStatus,
 } from './enums';
+import type { LineReminderSetting } from './line-reminder';
 import type { LineUnit, PieceEstimate } from './line-unit';
 import type { ProductCategory } from './product-category';
 import type { AccountPermission } from './shop-walks';
@@ -324,6 +325,8 @@ export interface Line {
    */
   readonly joinedAt: Date;
   readonly approvalStatus: LineApprovalStatus;
+  /** What a person chose about being reminded of the line (velista `0231`). */
+  readonly reminder: LineReminderSetting;
   /**
    * How many times this line has ever been bought (backend plan 0047, section 5).
    *

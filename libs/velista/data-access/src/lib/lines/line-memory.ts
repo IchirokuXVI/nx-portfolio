@@ -2,6 +2,7 @@ import { inject, Injectable, Injector, signal } from '@angular/core';
 import {
   addAmount,
   ALSO_ON_MAX_LISTS,
+  AUTOMATIC_REMINDER,
   compareLineOrder,
   convertLineQuantity,
   defaultPaidFor,
@@ -12,6 +13,9 @@ import {
   LINE_ITEM_SET_MAX,
   LINE_QUANTITY_MAX,
   LINE_QUANTITY_MIN,
+  REMINDER_DAYS_MAX,
+  REMINDER_DAYS_MIN,
+  reminderAfter,
   renameMeets,
   type AbsorbedExtra,
   type AddLineOptions,
@@ -23,6 +27,7 @@ import {
   type Line,
   type LineApprovalStatus,
   type LineOrder,
+  type LineReminderChange,
   type LineSettlement,
   type LineUnit,
   type ListPermission,
@@ -421,6 +426,7 @@ export class LineMemory implements LineServiceI {
       // A line is created, then told (backend `0299`, section 3.2).
       pieceEstimate: null,
       categoryId: options?.categoryId ?? null,
+      reminder: AUTOMATIC_REMINDER,
       // One past the highest, as the server still writes it for older bundles
       // (backend `0296`, target 9). Nothing here reads it for order.
       position: existing.reduce((top, l) => Math.max(top, l.position), 0) + 1,
@@ -474,6 +480,7 @@ export class LineMemory implements LineServiceI {
       preferredSupermarketId?: string | null;
       pieceEstimate?: PieceEstimate | null;
       categoryId?: string | null;
+      reminder?: LineReminderChange;
       confirmMerge?: boolean;
       reportExtra?: boolean;
       allowSameName?: boolean;
@@ -496,14 +503,17 @@ export class LineMemory implements LineServiceI {
       changes.adoptItemIds === undefined &&
       changes.favoriteItemId === undefined &&
       changes.preferredSupermarketId === undefined &&
-      changes.categoryId === undefined;
+      changes.categoryId === undefined &&
+      changes.reminder === undefined;
     // The category alone is not a new question for the approver (backend `0297`,
-    // target 8), so an approved line and a rejected one stay as they are.
-    const categoryOnly =
-      changes.categoryId !== undefined &&
-      Object.entries(changes).every(
-        ([field, value]) => field === 'categoryId' || value === undefined
-      );
+    // target 8), nor is the reminder (backend `0301`), so an approved line and a
+    // rejected one stay as they are.
+    const written = Object.entries(changes)
+      .filter(([, value]) => value !== undefined)
+      .map(([field]) => field);
+    const asksNobody =
+      written.length === 1 &&
+      (written[0] === 'categoryId' || written[0] === 'reminder');
     if (!manages && !(approved && decides && quantityOnly)) {
       if (!permissions.includes('WRITE')) {
         throw memoryFailure('forbidden', 403);
@@ -521,7 +531,7 @@ export class LineMemory implements LineServiceI {
     // A writer's edit to an approved line asks the group again (backend plan
     // 0076), unless the caller decides or manages or the list approves by itself.
     const reopens =
-      !categoryOnly &&
+      !asksNobody &&
       (line.approvalStatus === 'REJECTED' ||
         (approved &&
           !decides &&
@@ -568,6 +578,14 @@ export class LineMemory implements LineServiceI {
       ) {
         throw memoryFailure('validation_failed', 400);
       }
+    }
+
+    const { days, amount } = changes.reminder ?? {};
+    if (
+      (days != null && !within(days, REMINDER_DAYS_MIN, REMINDER_DAYS_MAX)) ||
+      (amount != null && !within(amount, 1, LINE_QUANTITY_MAX))
+    ) {
+      throw memoryFailure('validation_failed', 400);
     }
 
     this._maybeFail();
@@ -634,6 +652,7 @@ export class LineMemory implements LineServiceI {
         changes.categoryId === undefined
           ? current.categoryId
           : changes.categoryId,
+      reminder: reminderAfter(current, changes),
       ...(reopens
         ? {
             approvalStatus: 'PENDING' as LineApprovalStatus,
@@ -1489,4 +1508,9 @@ function lineIdentities(line: {
     identities.push(`${name}text`);
   }
   return identities;
+}
+
+/** Whether a value is a whole number between two bounds, both included. */
+function within(value: number, from: number, to: number): boolean {
+  return Number.isInteger(value) && value >= from && value <= to;
 }

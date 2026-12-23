@@ -46,8 +46,10 @@ import {
   ImpersonationSession,
   INVITE_LINK_SERVICE,
   InviteLinkApi,
+  LINE_REMINDER_SERVICE,
   LINE_SERVICE,
   LineApi,
+  LineReminderApi,
   LIST_SERVICE,
   ListApi,
   MEMBERSHIP_SERVICE,
@@ -241,6 +243,8 @@ export const appProviders: (Provider | EnvironmentProviders)[] = [
   provideService(TRIP_SERVICE, TripApi),
   // The lines a zone list suggests (velista `0089`). The same reason again.
   provideService(DUE_LINE_SERVICE, DueLineApi),
+  // What the server calculated for one line (velista `0231`). The same reason again.
+  provideService(LINE_REMINDER_SERVICE, LineReminderApi),
 
   // The account screen (plan 0015). A seventh time, and still nothing new: `AccountApi`
   // reaches this injector's `HttpClient`, so the token's default resolving at the root

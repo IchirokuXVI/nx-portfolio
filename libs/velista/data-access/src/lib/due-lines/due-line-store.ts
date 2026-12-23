@@ -1,7 +1,10 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 import {
+  sameReminder,
   TRIPS_REFETCH_QUIET_MS,
   type DueLine,
+  type Line,
+  type LineReminderSetting,
 } from '@portfolio/velista/models';
 import { ConnectionState, onEdge } from '@portfolio/velista/platform';
 import {
@@ -29,6 +32,11 @@ import { DUE_LINE_SERVICE, type DueLineServiceI } from './due-line-service';
  * {@link TRIPS_REFETCH_QUIET_MS} of quiet, the same window `TripStore` waits, so both
  * reads go out together.
  *
+ * A line event that changes the line's `reminder` changes the answer too (velista
+ * `0231`). The event carries the whole line and not what moved, so this remembers the
+ * reminder each line had when the list opened and at its last event. A line it has
+ * never seen is read for, because nothing says it did not change.
+ *
  * A line raised above zero needs no read at all: the page stops drawing a due line
  * whose line is above zero, which is what makes an add feel instant.
  *
@@ -52,6 +60,9 @@ export class DueLineStore {
   /** Every due line of the open list, most due first. Empty until the first answer. */
   readonly lines = this._lines.asReadonly();
 
+  /** The reminder of each line of the open list, as last seen. */
+  private readonly _reminders = new Map<string, LineReminderSetting>();
+
   private _generation = 0;
   private _timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -74,13 +85,16 @@ export class DueLineStore {
   }
 
   /** The page opened a list, after its lines. Reads its due lines. */
-  open(listId: string): void {
+  open(listId: string, lines: readonly Line[] = []): void {
     if (this._listId() === listId) {
       return;
     }
 
     this.leave();
     this._listId.set(listId);
+    for (const line of lines) {
+      this._reminders.set(line.id, line.reminder);
+    }
     void this._read();
   }
 
@@ -88,6 +102,7 @@ export class DueLineStore {
   leave(): void {
     this._clearTimer();
     this._generation += 1;
+    this._reminders.clear();
     this._listId.set(null);
     this._lines.set([]);
   }
@@ -134,6 +149,25 @@ export class DueLineStore {
           this.refetch();
         }
         return;
+      case 'line.added':
+        if (event.line.listId === listId) {
+          this._reminders.set(event.line.id, event.line.reminder);
+        }
+        return;
+      case 'line.updated': {
+        const { id, reminder } = event.line;
+        if (event.line.listId !== listId) {
+          return;
+        }
+        const changed =
+          !this._reminders.has(id) ||
+          !sameReminder(this._reminders.get(id), reminder);
+        this._reminders.set(id, reminder);
+        if (changed) {
+          this.refetch();
+        }
+        return;
+      }
       case 'line.settled':
         if (event.line.listId === listId) {
           this.refetch();

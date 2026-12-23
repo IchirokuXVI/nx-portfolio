@@ -1996,6 +1996,49 @@ describe('LineStore', () => {
     });
   });
 
+  describe('the reminder of a line (velista 0231)', () => {
+    const AUTOMATIC = { enabled: true, days: null, amount: null };
+
+    it('shows the keys that changed at once, and an echo does not undo them', async () => {
+      const { store, lines, realtime } = await build([
+        line('a', { reminder: { ...AUTOMATIC, amount: 3 } }),
+      ]);
+      await store.load(LIST);
+
+      lines.holdWrites();
+      const writing = store.updateLine('a', { reminder: { days: 14 } });
+      const wanted = { enabled: true, days: 14, amount: 3 };
+      expect(store.linesIn(LIST)[0].reminder).toEqual(wanted);
+
+      realtime.emit(
+        'line.updated',
+        line('a', { quantity: 9, version: 2, reminder: AUTOMATIC })
+      );
+      expect(store.linesIn(LIST)[0]).toMatchObject({
+        reminder: wanted,
+        quantity: 9,
+      });
+
+      lines.releaseWrites();
+      await writing;
+    });
+
+    it('puts the old reminder back when the write fails', async () => {
+      const { store, lines } = await build([
+        line('a', { reminder: AUTOMATIC }),
+      ]);
+      await store.load(LIST);
+
+      lines.failNext(new Error('offline'));
+      const outcome = await store.updateLine('a', {
+        reminder: { enabled: false },
+      });
+
+      expect(outcome.state).toBe('failed');
+      expect(store.linesIn(LIST)[0].reminder).toEqual(AUTOMATIC);
+    });
+  });
+
   describe('the category of a line (velista 0225)', () => {
     it('shows a category at once, and an echo does not undo it', async () => {
       const { store, lines, realtime } = await build([line('a')]);

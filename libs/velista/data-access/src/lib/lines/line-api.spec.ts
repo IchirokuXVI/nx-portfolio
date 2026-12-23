@@ -464,6 +464,20 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
     await other;
   });
 
+  it('sends the keys of the reminder that were named, null included (velista 0231)', async () => {
+    for (const reminder of [
+      { days: 14 },
+      { days: null },
+      { enabled: false, amount: 3 },
+    ]) {
+      const saved = api.updateLine('ln-1', { reminder });
+      const sent = next();
+      expect(sent.request.body).toEqual({ reminder });
+      sent.flush({ ...LINE, reminder: { enabled: true, ...reminder } });
+      await saved;
+    }
+  });
+
   it('sends a null category on a clear, and no key when it is not stated (velista 0225)', async () => {
     const cleared = api.updateLine('ln-1', { categoryId: null });
     const first = next();

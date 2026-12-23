@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import {
   TRIPS_REFETCH_QUIET_MS,
   type DueLine,
+  type Line,
 } from '@portfolio/velista/models';
 import {
   ConnectionState,
@@ -20,8 +21,7 @@ function due(lineId: string, overrides: Partial<DueLine> = {}): DueLine {
     reason: 'PERIOD',
     periodDays: 7,
     daysSinceBought: 6,
-    tripsWith: null,
-    tripsSeen: null,
+    chosen: false,
     quantity: 1,
     ...overrides,
   };
@@ -209,6 +209,48 @@ describe('DueLineStore (velista 0089)', () => {
     store.leave();
     expect(store.lines()).toEqual([]);
     expect(store.listId()).toBeNull();
+  });
+
+  describe('a change of what was chosen (velista 0231)', () => {
+    const AUTOMATIC = { enabled: true, days: null, amount: null };
+    const held = (reminder: object, listId = LIST) => ({
+      id: 'l-1',
+      listId,
+      reminder,
+    });
+
+    async function opened() {
+      jest.useFakeTimers();
+      const built = await build();
+      built.store.open(LIST, [held(AUTOMATIC) as unknown as Line]);
+      return built;
+    }
+
+    it('reads again when a line event changes the reminder, once', async () => {
+      const { fake, realtime } = await opened();
+
+      realtime.emit('line.updated', held({ ...AUTOMATIC, days: 14 }));
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+      expect(fake.reads).toHaveLength(2);
+
+      // The same reminder again is another change of the line.
+      realtime.emit('line.updated', held({ ...AUTOMATIC, days: 14 }));
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+      expect(fake.reads).toHaveLength(2);
+    });
+
+    it('reads nothing for a line event that leaves it, nor for another list', async () => {
+      const { fake, realtime } = await opened();
+
+      realtime.emit('line.updated', held(AUTOMATIC));
+      realtime.emit(
+        'line.updated',
+        held({ ...AUTOMATIC, enabled: false }, 'list-2')
+      );
+      jest.advanceTimersByTime(TRIPS_REFETCH_QUIET_MS);
+
+      expect(fake.reads).toHaveLength(1);
+    });
   });
 
   describe('a reconnect (velista 0169)', () => {

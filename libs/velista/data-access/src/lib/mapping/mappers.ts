@@ -1,5 +1,6 @@
 import {
   ACCOUNT_PERMISSIONS,
+  AUTOMATIC_REMINDER,
   BASKET_KIND_FALLBACK,
   BASKET_KINDS,
   BASKET_STATUS_FALLBACK,
@@ -57,6 +58,7 @@ import {
   type ItemList,
   type ItemLists,
   type Line,
+  type LineReminderSetting,
   type LineSettlement,
   type LineUnit,
   type ListAccessEntry,
@@ -406,6 +408,27 @@ export function toPieceEstimate(raw: unknown): PieceEstimate | null {
     : null;
 }
 
+/**
+ * What a person chose about being reminded of a line (velista `0231`, backend `0301`).
+ * A server from before that plan sends none, and a field nobody can read is one nobody
+ * chose, so both draw the line as automatic. Only a literal `false` switches it off.
+ */
+export function toLineReminderSetting(raw: unknown): LineReminderSetting {
+  if (!isRecord(raw)) {
+    return AUTOMATIC_REMINDER;
+  }
+  return {
+    enabled: raw['enabled'] !== false,
+    days: positiveInt(raw['days']),
+    amount: positiveInt(raw['amount']),
+  };
+}
+
+function positiveInt(value: unknown): number | null {
+  const number = positiveNum(value);
+  return number !== null && Number.isInteger(number) ? number : null;
+}
+
 /** From `LineView`. `version` is what section 7.2's reconciliation compares. */
 export function toLine(raw: unknown): Line | null {
   if (!isRecord(raw)) {
@@ -452,6 +475,7 @@ export function toLine(raw: unknown): Line | null {
       LINE_APPROVAL_STATUSES,
       LINE_APPROVAL_STATUS_FALLBACK
     ),
+    reminder: toLineReminderSetting(raw['reminder']),
     // Both default to "nothing has ever happened to this line", which is the safe
     // direction in the one way that matters: it draws no indicator. Defaulting the
     // other way would put a bought mark on a line over an absent field.

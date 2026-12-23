@@ -10,6 +10,8 @@ import type {
   InviteLinkPreview,
   Line,
   LineApprovalStatus,
+  LineReminder,
+  LineReminderChange,
   LineSettlement,
   LineUnit,
   LiveBasketSummary,
@@ -41,12 +43,14 @@ import {
   addAmount,
   addMayMeetLine,
   addMayMeetProduct,
+  AUTOMATIC_REMINDER,
   buildCategoryTree,
   compareLineOrder,
   EMPTY_CATEGORY_TREE,
   isOpenBasket,
   itemShopPrices,
   joinedNow,
+  reminderAfter,
   type AddOutcome,
   type CategoryNode,
   type LineProductPriceRead,
@@ -79,6 +83,7 @@ import {
 import { GroupNames } from '../catalog/group-names';
 import { ItemNames } from '../catalog/item-names';
 import { NetworkError } from '../errors';
+import { LineReminderStore } from '../line-reminders/line-reminder-store';
 import { LineStore, type LineLoadState } from '../lines/line-store';
 import { ListStore, type ListLoadState } from '../lists/list-store';
 import { MemberNames } from '../memberships/member-names';
@@ -1235,6 +1240,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         preferredSupermarketId: null,
         pieceEstimate: null,
         categoryId: null,
+        reminder: AUTOMATIC_REMINDER,
         position: lines().length + 1,
         // Joined now, so it draws first (velista `0223`).
         joinedAt: joinedNow(lines()),
@@ -1326,6 +1332,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         preferredSupermarketId?: string | null;
         pieceEstimate?: PieceEstimate | null;
         categoryId?: string | null;
+        reminder?: LineReminderChange;
         confirmMerge?: boolean;
         reportExtra?: boolean;
         allowSameName?: boolean;
@@ -1424,6 +1431,9 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
                   ...(patch.categoryId === undefined
                     ? {}
                     : { categoryId: patch.categoryId }),
+                  ...(patch.reminder === undefined
+                    ? {}
+                    : { reminder: reminderAfter(l, patch) }),
                   // Provenance moves one way (backend plan 0070, section 3), and the
                   // double has to move it: the feedback for `Keep` is the chip
                   // changing cluster, so a double that left this alone would let a
@@ -2026,6 +2036,44 @@ export function provideFakeCategoryStore(
   store: FakeCategoryStore = fakeCategoryStore()
 ): Provider {
   return { provide: CategoryStore, useValue: store };
+}
+
+/**
+ * What the server calculated about when a line is bought (velista `0231`), for a page
+ * whose spec is not about it. Nothing answered by default, as on a slow read.
+ */
+export function fakeLineReminderStore(
+  answers: Readonly<Record<string, LineReminder>> = {}
+) {
+  const held = signal<Readonly<Record<string, LineReminder>>>(answers);
+  const failing = signal(false);
+  const watched: string[] = [];
+
+  return {
+    of: (lineId: string): LineReminder | undefined => held()[lineId],
+    failed: (lineId: string) => failing() && held()[lineId] === undefined,
+    watch: (_listId: string, lineId: string) => {
+      watched.push(lineId);
+      return () => {
+        watched.splice(watched.indexOf(lineId), 1);
+      };
+    },
+    /** The read landing. */
+    land: (lineId: string, reminder: LineReminder) =>
+      held.update((current) => ({ ...current, [lineId]: reminder })),
+    /** Every read failing. */
+    fail: () => failing.set(true),
+    /** The lines some screen draws now. */
+    watched: (): readonly string[] => watched,
+  };
+}
+
+export type FakeLineReminderStore = ReturnType<typeof fakeLineReminderStore>;
+
+export function provideFakeLineReminderStore(
+  store: FakeLineReminderStore = fakeLineReminderStore()
+): Provider {
+  return { provide: LineReminderStore, useValue: store };
 }
 
 /** What a fake catalog says a group is called (velista plan 0065, section 2.1). */
