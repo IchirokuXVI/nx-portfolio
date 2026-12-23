@@ -167,6 +167,13 @@ export interface MergeRecord {
    * Absent for a merge that no edit preceded, where the object is the answer.
    */
   absorbedBefore?: LineSnapshot;
+  /**
+   * The surviving line as it stood before that edit, for the same reason: when
+   * the renamed line is the one that stays, its old name is on no object here.
+   *
+   * Absent when no caller touched the survivor, where the object is the answer.
+   */
+  survivorBefore?: LineSnapshot;
 }
 
 /**
@@ -237,6 +244,9 @@ export class LineMergeService {
       id: absorbed.id,
       ...(record.absorbedBefore ?? snapshotOf(absorbed)),
     };
+    // And what the line that stays was, before anything below changes it: the
+    // basket row it stood in is told from this alone (plan 0297, D9).
+    const stood = record.survivorBefore ?? snapshotOf(survivor);
     const items = manager.getRepository(ListLineItem);
     const order = { position: 'ASC', id: 'ASC' } as const;
     const survivorRows = await items.find({
@@ -313,6 +323,7 @@ export class LineMergeService {
       record.list,
       went,
       survivor,
+      stood,
       record.actor
     );
 
