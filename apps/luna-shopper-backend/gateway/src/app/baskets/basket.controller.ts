@@ -16,7 +16,6 @@ import {
   BASKET_LIMITS,
   BASKET_PATTERNS,
   BASKET_SCHEMA_IDS,
-  CONTENT_LOCALES,
   SettlementOutcome,
   type AcknowledgeBasketChangesRequest,
   type AddBasketLineRequest,
@@ -53,8 +52,6 @@ import {
 import {
   BasketShopLockedException,
   ForbiddenException,
-  getRequestContext,
-  toSupportedLocale,
   UuidParam,
   ValidationException,
 } from '@portfolio/luna-shopper/platform';
@@ -75,6 +72,7 @@ import {
   ApiProblemResponses,
   componentRef,
 } from '../docs';
+import { LineCategoryCheck } from '../lists/line-category-check';
 import { LineUnitCheck } from '../lists/line-unit-check';
 import { NatsClient } from '../messaging/nats-client';
 import { BasketCatalogService } from './basket-catalog.service';
@@ -95,6 +93,7 @@ import {
   SkipBasketRowDto,
   UnskipBasketRowQueryDto,
 } from './basket.dto';
+import { localizedName } from './localized-name';
 import {
   pricedItemId,
   SettlePriceService,
@@ -110,7 +109,7 @@ import {
  * alone goes on drawing the prices of its last full read.
  */
 const ROWS_ALONE =
-  'The rows, the lists, the people, the progress and the marks of the basket, with no products, no price scopes and no shop. For a client that already holds those from the full read and reads again after an event. The prices such a client draws are as old as its last full read: it makes a full read when the page opens, when the app comes back and when the socket reconnects, and a price changes when a harvest runs. When a row names a product the client does not hold, it makes the full read.';
+  'The rows, the names of their categories, the lists, the people, the progress and the marks of the basket, with no products, no price scopes and no shop. For a client that already holds those from the full read and reads again after an event. The prices such a client draws are as old as its last full read: it makes a full read when the page opens, when the app comes back and when the socket reconnects, and a price changes when a harvest runs. When a row names a product the client does not hold, it makes the full read.';
 
 /** Core could not be asked, so the settle records no price and no name. */
 const NOTHING_CHOSEN: SettleChoice = { paid: null, itemSnapshot: null };
@@ -172,7 +171,8 @@ export class BasketLiveController {
    * The read of a client that already holds the products, the scopes and the
    * shop from a full read, and needs the rows again after an event. It asks
    * what {@link live} asks up to the rows and stops there: no products, no
-   * scopes, no shop. Like {@link live} it creates the basket the first time.
+   * scopes, no shop, and only the names of the rows' categories (plan 0298).
+   * Like {@link live} it creates the basket the first time.
    *
    * It takes the `locationId` of the full read, because `usual` depends on
    * the chain of that shop and the product of a line can depend on its
@@ -189,7 +189,7 @@ export class BasketLiveController {
       user.userId,
       query?.locationId
     );
-    return basket;
+    return this.catalog.withCategories(basket);
   }
 
   /**
@@ -235,6 +235,8 @@ export class BasketLiveController {
 export class BasketController {
   /** The unit a line is allowed, on the basket's add (plan 0246, section 4.2). */
   private readonly units: LineUnitCheck;
+  /** The category a line is allowed (backend plan 0297). */
+  private readonly categories: LineCategoryCheck;
 
   constructor(
     private readonly nats: NatsClient,
@@ -243,6 +245,7 @@ export class BasketController {
     private readonly prices: SettlePriceService
   ) {
     this.units = new LineUnitCheck(nats);
+    this.categories = new LineCategoryCheck(nats);
   }
 
   /**
@@ -297,7 +300,8 @@ export class BasketController {
    *
    * The read of a client that already holds the products, the scopes and the
    * shop from a full read, and needs the rows again after an event (velista
-   * plan 0143). It asks what {@link get} asks up to the rows and stops there.
+   * plan 0143). It asks what {@link get} asks up to the rows and stops there,
+   * but for the names of the rows' categories (plan 0298).
    * The full read is the read of a page that opens.
    *
    * It takes the `locationId` of the full read, because `usual` depends on
@@ -326,7 +330,7 @@ export class BasketController {
       participant.participantId,
       query?.locationId
     );
-    return basket;
+    return this.catalog.withCategories(basket);
   }
 
   /**
@@ -369,12 +373,12 @@ export class BasketController {
    * The covered lists that can take a row with no product (plan 0280).
    *
    * The product read's answer, for a row that names no product: every
-   * covered list the actor may write that is not an entry of the row, and on
-   * which the list's own add of the row's name would meet nothing, or only a
-   * line of the row's name and unit with no product. Such a line is named,
-   * and a list with no line of the name answers the three line fields null.
-   * A list that has the name in another unit, or under a product, is left
-   * out. An empty answer carries `reason`, as on the product read.
+   * covered list the actor may write that is not an entry of the row. A line
+   * with no product of the row's name, unit and category is named, and a list
+   * with no such line answers the three line fields null, also when it has the
+   * name under another category, or under none where the row has one (plan
+   * 0298). A list that has the name in another unit, or under a product, is
+   * left out. An empty answer carries `reason`, as on the product read.
    *
    * Account participants only: core refuses a guest with `forbidden`. A row
    * that holds a product answers 409 `conflict`, and the client reads the
@@ -594,11 +598,15 @@ export class BasketController {
    *
    * **A row with no product is bought by its name** (plan 0280). The gateway
    * prices nothing, reads no catalog, checks no unit and sends
-   * `expectedItemId: null`. Core reads the row's name from the row, never
-   * from the body, and records the buy on the list's line of that name and
-   * unit with no product, or on a new one made from the name alone at zero.
-   * A list that has the name in another unit or under a product answers 409
-   * `conflict`. A `lineId` that is not such a line answers 404.
+   * `expectedItemId: null`. Core reads the row's name and category from the
+   * row, never from the body, and records the buy on the list's line of that
+   * name, unit and category with no product, or on a new one made from the
+   * three at zero. A line of the name that stores another category, or none
+   * where the row has one, is another thing: a new line is made beside it,
+   * and no buy writes a category on a line that exists (plan 0298). A list
+   * that has the name in another unit or under a product answers 409
+   * `conflict`, and so does a `lineId` of a line that is the row's but for its
+   * category. Any other `lineId` answers 404.
    *
    * The price and the name are read as for a settle, as the basket's owner.
    * The name is catalog's, in the reader's language or else any it holds, and
@@ -1141,6 +1149,7 @@ export class BasketController {
     notFound: true,
     finishedBasket: true,
     lineAddChoice: true,
+    lineCategory: true,
     lineUnitDiffers: true,
     lineUnitNotOffered: true,
   })
@@ -1155,6 +1164,7 @@ export class BasketController {
     await this.units.assertOffered([
       { unit: dto.unit ?? 'UNIT', itemIds: dto.itemIds ?? [] },
     ]);
+    await this.categories.assertRoots(userId, [dto.categoryId]);
     const req: AddBasketLineRequest = {
       basketId: id,
       participantId: participant.participantId,
@@ -1165,6 +1175,7 @@ export class BasketController {
       unit: dto.unit,
       itemIds: dto.itemIds,
       named: dto.named,
+      categoryId: dto.categoryId,
       askIfAmbiguous: dto.askIfAmbiguous,
       intoLineId: dto.intoLineId,
       newLine: dto.newLine,
@@ -1311,20 +1322,10 @@ function nameIn(snapshot: ItemSnapshot | null): string | null {
   if (!snapshot) {
     return null;
   }
-  const locale = toSupportedLocale(getRequestContext()?.locale);
-  const names = snapshot.name as Partial<Record<string, string>>;
-  const order = [
-    ...(locale ? [locale] : []),
-    ...CONTENT_LOCALES,
-    ...Object.keys(names),
-  ];
-  for (const key of order) {
-    const name = names[key]?.trim();
-    if (name) {
-      return name.slice(0, BASKET_LIMITS.contentMaxLength);
-    }
-  }
-  return null;
+  return (
+    localizedName(snapshot.name)?.slice(0, BASKET_LIMITS.contentMaxLength) ??
+    null
+  );
 }
 
 /**

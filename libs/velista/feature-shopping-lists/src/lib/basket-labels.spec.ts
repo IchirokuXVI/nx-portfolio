@@ -17,6 +17,8 @@ import {
   participantInitials,
   participantName,
   quantityCaption,
+  rowCategoryText,
+  rowNamesakes,
   skipCaption,
   touchedCaption,
 } from './basket-labels';
@@ -85,6 +87,7 @@ function row(over: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [entry(null)],
     ...over,
   };
@@ -112,6 +115,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -1470,4 +1474,88 @@ describe('listsSentence', () => {
       listsCaption(more, lists, translator, 'en')
     );
   });
+});
+
+/** Velista `0226`: the amount of a namesake is the one its own row draws. */
+describe('rowNamesakes', () => {
+  const namesakes = (rows: readonly BasketRow[], byList = false) =>
+    rowNamesakes(rows, {
+      lists: new Map(),
+      categoryLabelOf: () => ({ kind: 'none' }),
+      byList,
+      translator,
+      locale: 'en',
+    });
+  const amounts = (over: Partial<BasketRow>) =>
+    namesakes([row(over)]).map((each) => each.amount);
+
+  it.each([
+    [{ kind: 'none' }, 'basket.category.none'],
+    [{ kind: 'named', name: 'Dairy' }, 'Dairy'],
+    [{ kind: 'unknown' }, 'basket.category.unknown'],
+    // It has a category, and nobody can say which one until the tree is read.
+    [{ kind: 'unread' }, null],
+  ] as const)('says the category of %o as %s', (label, words) => {
+    const facts = {
+      lists: new Map(),
+      categoryLabelOf: () => label,
+      byList: false,
+      translator,
+      locale: 'en',
+    };
+    expect(rowCategoryText('c-1', facts)).toBe(words);
+    expect(rowNamesakes([row({})], facts)[0].category).toBe(words);
+  });
+
+  it('says each line of a row alone when the page is grouped by list, with its own amount', () => {
+    const shared = row({
+      rowKey: 'r-soup',
+      asked: 5,
+      left: 3,
+      bought: 2,
+      state: 'PARTLY',
+      entries: [
+        {
+          ...entry('list-a'),
+          lineId: 'line-a',
+          asked: 2,
+          bought: 2,
+          left: 0,
+          state: 'DONE',
+        },
+        {
+          ...entry('list-b'),
+          lineId: 'line-b',
+          asked: 3,
+          bought: 0,
+          left: 3,
+          state: 'WANTED',
+        },
+      ],
+    });
+    const outline = (byList: boolean) =>
+      namesakes([shared], byList).map((each) => [
+        each.rowKey,
+        each.lineId,
+        each.amount,
+      ]);
+    expect(outline(true)).toEqual([
+      ['r-soup', 'line-a', '2'],
+      ['r-soup', 'line-b', '3'],
+    ]);
+    expect(outline(false)).toEqual([['r-soup', null, '3']]);
+  });
+
+  it('says what is left to get of an open row', () => {
+    expect(amounts({ state: 'PARTLY', left: 1, bought: 1, asked: 2 })).toEqual([
+      '1',
+    ]);
+  });
+
+  it.each(['DONE', 'NOT_AVAILABLE'] as const)(
+    'says what was asked of a %s row, and not 0',
+    (state) => {
+      expect(amounts({ state, left: 0, bought: 2, asked: 2 })).toEqual(['2']);
+    }
+  );
 });

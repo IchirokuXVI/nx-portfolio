@@ -42,12 +42,18 @@ export function mergedItemIds(
   return [...new Set([...survivor, ...absorbed])];
 }
 
-/** The two fields of a line that plan 0199 adds, as a merge reads them. */
-type LineChoices = Pick<ListLine, 'favoriteItemId' | 'preferredSupermarketId'>;
+/**
+ * What a person chose about a line, as a merge reads it: the two fields of plan
+ * 0199 and the category of backend plan 0297.
+ */
+type LineChoices = Pick<
+  ListLine,
+  'favoriteItemId' | 'preferredSupermarketId' | 'categoryId'
+>;
 
 /**
- * The favourite product and the chain of a merged line (plan 0199, section 2,
- * rule 6).
+ * The favourite product, the chain and the category of a merged line (plan
+ * 0199, section 2, rule 6; backend plan 0297, target 10).
  *
  * The survivor keeps its own. Where it has none, it takes the field of the line
  * that goes away. Each field is decided by itself, so a survivor with a chain
@@ -71,6 +77,7 @@ export function mergedChoices(
       survivor.preferredSupermarketId ??
       absorbed.preferredSupermarketId ??
       null,
+    categoryId: survivor.categoryId ?? absorbed.categoryId ?? null,
   };
 }
 
@@ -160,6 +167,13 @@ export interface MergeRecord {
    * Absent for a merge that no edit preceded, where the object is the answer.
    */
   absorbedBefore?: LineSnapshot;
+  /**
+   * The surviving line as it stood before that edit, for the same reason: when
+   * the renamed line is the one that stays, its old name is on no object here.
+   *
+   * Absent when no caller touched the survivor, where the object is the answer.
+   */
+  survivorBefore?: LineSnapshot;
 }
 
 /**
@@ -230,6 +244,9 @@ export class LineMergeService {
       id: absorbed.id,
       ...(record.absorbedBefore ?? snapshotOf(absorbed)),
     };
+    // And what the line that stays was, before anything below changes it: the
+    // basket row it stood in is told from this alone (plan 0297, D9).
+    const stood = record.survivorBefore ?? snapshotOf(survivor);
     const items = manager.getRepository(ListLineItem);
     const order = { position: 'ASC', id: 'ASC' } as const;
     const survivorRows = await items.find({
@@ -306,6 +323,7 @@ export class LineMergeService {
       record.list,
       went,
       survivor,
+      stood,
       record.actor
     );
 

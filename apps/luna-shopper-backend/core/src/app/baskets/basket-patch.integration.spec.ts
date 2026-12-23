@@ -525,6 +525,8 @@ describeIntegration(
         // and the choice is per reader (plan 0283).
         preferredSupermarketId: _chain,
         canChooseSupermarket: _chooses,
+        // An edit of it draws the rows again, so a client reads (plan 0298).
+        categoryId: _category,
         ...patch
       } = entry;
       return patch;

@@ -1232,6 +1232,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         groupItemIds: [],
         favoriteItemId: null,
         preferredSupermarketId: null,
+        categoryId: null,
         position: lines().length + 1,
         // Joined now, so it draws first (velista `0223`).
         joinedAt: joinedNow(lines()),
@@ -1320,6 +1321,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         adoptItemIds?: readonly string[];
         favoriteItemId?: string | null;
         preferredSupermarketId?: string | null;
+        categoryId?: string | null;
         confirmMerge?: boolean;
         reportExtra?: boolean;
         allowSameName?: boolean;
@@ -1412,6 +1414,9 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
                   ...(patch.preferredSupermarketId === undefined
                     ? {}
                     : { preferredSupermarketId: patch.preferredSupermarketId }),
+                  ...(patch.categoryId === undefined
+                    ? {}
+                    : { categoryId: patch.categoryId }),
                   // Provenance moves one way (backend plan 0070, section 3), and the
                   // double has to move it: the feedback for `Keep` is the chip
                   // changing cluster, so a double that left this alone would let a

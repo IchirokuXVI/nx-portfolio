@@ -21,7 +21,8 @@ import {
   type LineUnit,
 } from '@portfolio/luna-shopper/contracts';
 import { editReopensApproval } from '../lists/list-acts';
-import { productOf, rowKeyOf, type BasketPicks } from './line-dedup';
+import { BasketLineKeys } from './basket-line-keys';
+import type { BasketPicks } from './line-dedup';
 
 /**
  * Every rule of a basket row that needs no database (plan 0136, section 3).
@@ -144,6 +145,8 @@ export interface BasketEntry {
   tripItemId: string | null;
   /** What somebody else bought of this line lately, or null (plan 0188). */
   elsewhere: BasketElsewhereFact | null;
+  /** The category the line stores, or null (plan 0297). */
+  categoryId: string | null;
 }
 
 /** A group of entries that are one thing to buy. */
@@ -151,6 +154,8 @@ export interface BasketGroup {
   key: string;
   /** The product every entry counts as, or null for a group by name. */
   productId: string | null;
+  /** The category every entry stores (plan 0298). Null with a product. */
+  categoryId: string | null;
   /** The earliest entry by `(createdAt, id)`. It names the row. */
   anchor: BasketEntry;
   entries: BasketEntry[];
@@ -189,8 +194,10 @@ export function tripItemIdOf(
  * Fold the covered lines into rows (plan 0201, section 2).
  *
  * Two lines are one row when they count as the same product, and failing a
- * product, when they carry the same normalized name. `picks` is what the
- * gateway chose by price, and it is empty for every caller that has no prices.
+ * product, when they carry the same normalized name and store the same
+ * category (plan 0298). The keys are {@link BasketLineKeys}', which the marks
+ * and the changes use too. `picks` is what the gateway chose by price, and it
+ * is empty for every caller that has no prices.
  *
  * **The input must already be ordered by `(createdAt, id)`**, which
  * `COVERED_LINES_SQL` does, because the anchor is the group's first entry and
@@ -203,16 +210,22 @@ export function groupEntries(
   entries: readonly BasketEntry[],
   picks: BasketPicks
 ): BasketGroup[] {
+  const keys = new BasketLineKeys(picks).add(entries);
   const groups = new Map<string, BasketGroup>();
   for (const entry of entries) {
-    const productId = productOf(entry, picks);
-    const key = rowKeyOf(entry.content, productId, entry.unit);
+    const key = keys.keyOf({ ...entry, id: entry.lineId });
     const held = groups.get(key);
     if (held) {
       held.entries.push(entry);
       continue;
     }
-    groups.set(key, { key, productId, anchor: entry, entries: [entry] });
+    groups.set(key, {
+      key,
+      productId: keys.productOf(entry.lineId),
+      categoryId: keys.categoryOf(entry.lineId),
+      anchor: entry,
+      entries: [entry],
+    });
   }
   return [...groups.values()];
 }
@@ -651,6 +664,9 @@ export function toEntryView(
     commentCount: readable
       ? (context.reader?.commentCounts.get(entry.lineId) ?? 0)
       : null,
+    // What the line stores, also on a line with a product, whose row has none
+    // (plan 0298).
+    categoryId: entry.categoryId,
   };
   // Redaction by absence (plan 0130, section 6). The field is omitted rather
   // than nulled, so a reader cannot tell "a list you may not see" from "no
@@ -688,6 +704,8 @@ export function toRowView(
     // and this is what a client draws when the catalog cannot name it.
     content: group.anchor.content,
     productId: group.productId,
+    // Beside the name, what a row with no product is (plan 0298).
+    categoryId: group.categoryId,
     // A row is one unit (plan 0246 M6): every entry of the group shares it.
     unit: group.anchor.unit,
     left: numbers.left,

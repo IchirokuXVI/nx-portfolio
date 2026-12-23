@@ -12,6 +12,7 @@ export * from './lib/assistant-allowance';
 export * from './lib/attribution';
 export * from './lib/basket-changes';
 export * from './lib/basket-patch';
+export * from './lib/basket-row-category';
 export * from './lib/basket-row-fold';
 export * from './lib/basket-search';
 export * from './lib/basket-summary';

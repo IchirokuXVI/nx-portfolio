@@ -1,9 +1,14 @@
 import { Test } from '@nestjs/testing';
 import {
+  CATEGORY_PATTERNS,
   ITEM_PATTERNS,
   LINE_PATTERNS,
 } from '@portfolio/luna-shopper/contracts';
-import { createValidationPipe } from '@portfolio/luna-shopper/platform';
+import {
+  createValidationPipe,
+  GlobalExceptionFilter,
+  LineAddNeedsChoiceException,
+} from '@portfolio/luna-shopper/platform';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import type { AddressInfo } from 'node:net';
@@ -29,6 +34,27 @@ import { VoiceRecordingInterceptor } from './voice-recording.interceptor';
 const LIST = 'cf000000-0000-4000-a000-0000000000b1';
 const LINE = 'cf000000-0000-4000-a000-0000000000b2';
 const ITEM = 'cf000000-0000-4000-a000-0000000000b3';
+/** Two root categories (plan 0298). */
+const DISH = 'cf000000-0000-4000-a000-0000000000b4';
+const INGREDIENT = 'cf000000-0000-4000-a000-0000000000b5';
+
+/** What core asks about "Sopa", held twice with no product (plan 0298). */
+const SOPAS = {
+  lines: [DISH, INGREDIENT].map((categoryId, index) => ({
+    lineId: `li-${index}`,
+    content: 'Sopa',
+    named: false,
+    quantity: 1,
+    unit: 'UNIT',
+    itemIds: [],
+    productGroupId: null,
+    categoryId,
+    approvalStatus: 'APPROVED',
+    outcome: 'ALREADY_ON_LIST',
+    resultingQuantity: 1,
+  })),
+  newLineOffered: false,
+};
 
 async function boot() {
   const sent: { subject: unknown; payload: Record<string, unknown> }[] = [];
@@ -46,11 +72,27 @@ async function boot() {
               if (subject === ITEM_PATTERNS.getMany) {
                 return { items: [] };
               }
+              // The category check's read (plan 0297). Not a write either.
+              if (subject === CATEGORY_PATTERNS.tree) {
+                return {
+                  categories: [DISH, INGREDIENT].map((id) => ({
+                    id,
+                    parentId: null,
+                  })),
+                };
+              }
               // What the broker carries: JSON, so `undefined` keys are gone.
               sent.push({
                 subject,
                 payload: JSON.parse(JSON.stringify(payload)),
               });
+              const body = payload as { content?: string; categoryId?: string };
+              if (body.content === 'Sopa' && !body.categoryId) {
+                throw new LineAddNeedsChoiceException('Which "Sopa"?', {
+                  details: SOPAS,
+                  messageArgs: { content: 'Sopa' },
+                });
+              }
               return { line: { id: LINE }, merged: true };
             },
           },
@@ -77,6 +119,20 @@ async function boot() {
 
   nest.useGlobalPipes(createValidationPipe());
   nest.setGlobalPrefix('v1');
+  // The filter of the real app, so a refusal is read as a client reads it.
+  const logger = {
+    setContext: () => undefined,
+    debug: () => undefined,
+    warn: () => undefined,
+    error: () => undefined,
+  };
+  nest.useGlobalFilters(
+    new GlobalExceptionFilter(
+      logger as unknown as ConstructorParameters<
+        typeof GlobalExceptionFilter
+      >[0]
+    )
+  );
 
   await nest.init();
   await nest.listen(0);
@@ -151,6 +207,30 @@ describe('POST /v1/lists/:id/lines asks which line (plan 0228)', () => {
     expect(app.sent[0].payload).not.toHaveProperty('askIfAmbiguous');
     expect(app.sent[0].payload).not.toHaveProperty('intoLineId');
     expect(app.sent[0].payload).not.toHaveProperty('newLine');
+  });
+
+  it('answers the question with the category of each line, and says that no new line is on offer (plan 0298)', async () => {
+    const response = await post({ content: 'Sopa', askIfAmbiguous: true });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: 'line_add_needs_choice',
+      details: SOPAS,
+    });
+  });
+
+  it('sends a stated category to core beside askIfAmbiguous (plan 0298)', async () => {
+    const response = await post({
+      content: 'Sopa',
+      categoryId: DISH,
+      askIfAmbiguous: true,
+    });
+
+    expect(response.status).toBe(201);
+    expect(app.sent[0].payload).toMatchObject({
+      categoryId: DISH,
+      askIfAmbiguous: true,
+    });
   });
 
   it('refuses intoLineId beside newLine true, and sends nothing', async () => {

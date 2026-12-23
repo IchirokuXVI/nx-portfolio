@@ -54,6 +54,24 @@ export const LINE_UNIT_DOCS = {
 } as const;
 
 /**
+ * An id in the case the databases answer it in. `@IsUUID()` takes upper case,
+ * and core compares a category as text (backend plan 0298). Anything but text
+ * passes as it came, so null stays null and the validator refuses the rest.
+ */
+export const asLowerCaseId = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.toLowerCase() : value;
+
+/**
+ * What `categoryId` means on a write of a line (backend plan 0297), written
+ * once for the list's adds, the basket's add and the edit.
+ */
+export const LINE_CATEGORY_DOCS = {
+  add: 'The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. An add of one line with no product that states a category meets the line with no product of that name and category, else one of that name with no category, which takes this one, else it creates a line, also when other lines of the name exist (backend plan 0298). Any other add that meets a line, one of a batch included, leaves the category of that line as it is.',
+  update:
+    'The root category of the catalog the line is in (backend plan 0297). Null clears it, and an absent field leaves it alone. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It needs WRITE on the list. An edit that names nothing else leaves the approval of the line as it is. It stays when a product is added, and has an effect only on a line with none.',
+} as const;
+
+/**
  * The flag of plan 0276 on the five requests that can raise a line. A JSON
  * `true` or `false` only, and absent is false: `@IsOptional` would let a null
  * through to core, whose schema refuses it with an error that is not this
@@ -246,6 +264,17 @@ export class AddLinesItemDto {
   @IsOptional()
   @IsBoolean()
   named?: boolean;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: LINE_CATEGORY_DOCS.add,
+  })
+  @Transform(asLowerCaseId)
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string | null;
 }
 
 /**
@@ -253,11 +282,11 @@ export class AddLinesItemDto {
  * the basket's add, which take them alike because both are `LineService.add`.
  */
 export const ADD_CHOICE_DOCS = {
-  askIfAmbiguous: `The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most ${LINE_ADD_CHOICE_MAX}, in list order (newest join first, backend plan 0296), each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit.`,
+  askIfAmbiguous: `The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most ${LINE_ADD_CHOICE_MAX}, in list order (newest join first, backend plan 0296), each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit. Each line also carries the categoryId it stores or null, and details.newLineOffered says whether newLine true is an answer (backend plan 0298): false on an add of a product or a group, and when two or more of the lines the add meets hold no product.`,
   intoLineId:
     'The line the person chose, the answer to line_add_needs_choice (plan 0228), on a free text add or a product add. It must be one of the lines the add meets; any other id, a line of another list and a REJECTED line answer 404 not_found, and the add never falls back to a new line. Above 0, the add writes nothing and answers ALREADY_ON_LIST; at 0, it is raised by the add amount, or by one step of its own unit when that is not the unit of the add, and answers RAISED (plan 0260). Refused beside newLine true.',
   newLine:
-    'The person chose a new line over the lines that hold a product under this typed name (plan 0228). A free text line of the same name still meets the add, because a list holds one free text line per name. A free text add only: true beside itemIds or a productGroupId answers 400 under newLine, because a second line of one product in one unit is what plan 0260 prevents (the owner, 2026-11-16).',
+    'The person chose a new line over the lines that hold a product under this typed name (plan 0228). A free text line of the same name still meets the add, and when there are two or more of them the answer is 409 line_add_needs_choice again over those lines, with newLineOffered false (backend plan 0298). A free text add only: true beside itemIds or a productGroupId answers 400 under newLine, because a second line of one product in one unit is what plan 0260 prevents (the owner, 2026-11-16).',
 } as const;
 
 /**
@@ -582,8 +611,19 @@ export class UpdateLineDto {
   preferredSupermarketId?: string | null;
 
   @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: LINE_CATEGORY_DOCS.update,
+  })
+  @Transform(asLowerCaseId)
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string | null;
+
+  @ApiPropertyOptional({
     description:
-      'Whether a person typed the name of the line (plan 0207). Absent beside a content, the line becomes named. Absent with no content, the flag stays as it is. False beside a content takes the name away, and the content is then the name of a product; a content that another line of the list holds still answers 409 line_merge_required. False alone changes the flag and leaves the name. A line that the update leaves with no product is named, whatever this says.',
+      'Whether a person typed the name of the line (plan 0207). Absent beside a content, the line becomes named. Absent with no content, the flag stays as it is. False beside a content takes the name away, and the content is then the name of a product; a content that another line of the list holds, by the rule of confirmMerge, still answers 409 line_merge_required. False alone changes the flag and leaves the name. A line that the update leaves with no product is named, whatever this says.',
   })
   // As on the add: only a JSON true or false passes.
   @Transform(({ obj }: { obj: Record<string, unknown> }) => obj?.['named'])
@@ -593,7 +633,7 @@ export class UpdateLineDto {
 
   @ApiPropertyOptional({
     description:
-      'Merge this line with the line the new content already belongs to (plan 0112, section 2). A rename onto a name another line of the list holds answers 409 line_merge_required and writes nothing unless this is true; the refusal names the other line in details. With it, the line above on the list survives with the summed quantity and both lines’ products, comments, settlements and basket origins, and the answer names the removed line in absorbedLineId. It changes nothing on a rename to a free name.',
+      'Merge this line with the line that already holds the new content (plan 0112, section 2). Another line holds the new name when it has that name and stores the same category, and no category counts as the same as no category. When either line has a product or a product group, the name decides alone (backend plan 0297, D7). Such a rename answers 409 line_merge_required and writes nothing unless this is true; the refusal names the other line in details. A line of the same name under another category is not asked about, and the list then has two lines of that name. With it, the line above on the list survives with the summed quantity and both lines’ products, comments, settlements and basket origins, and the answer names the removed line in absorbedLineId. It changes nothing on a rename to a free name.',
   })
   @IsOptional()
   @IsBoolean()
@@ -601,7 +641,7 @@ export class UpdateLineDto {
 
   @ApiPropertyOptional({
     description:
-      'Keep both lines on a rename onto a name another line of the list holds (backend plan 0293). Only a JSON true counts. With it, such a rename is written as a rename onto a free name: the same approval rule, the same change row and the same line.updated event, and the answer carries no absorbedLineId. Without it, such a rename answers 409 line_merge_required as before. True beside confirmMerge true answers 400 under allowSameName. To merge two lines later, POST /v1/lines/{id}/merge.',
+      'Keep both lines on a rename onto a name another line of the list holds, by the rule of confirmMerge (backend plan 0293). Only a JSON true counts. With it, such a rename is written as a rename onto a free name: the same approval rule, the same change row and the same line.updated event, and the answer carries no absorbedLineId. Without it, such a rename answers 409 line_merge_required as before. True beside confirmMerge true answers 400 under allowSameName. To merge two lines later, POST /v1/lines/{id}/merge.',
   })
   // As `named`: only a JSON true or false passes.
   @Transform(

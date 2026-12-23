@@ -173,6 +173,11 @@ const ALLOWED: Readonly<Record<string, Allowed>> = {
     keys: { 'legal.retry': 1 },
     reason: READ,
   },
+  'libs/velista/feature-lists/src/lib/line-category-sheet/line-category-sheet.html':
+    {
+      keys: { 'list.category.retry': 1 },
+      reason: READ,
+    },
   'libs/velista/feature-lists/src/lib/line-page/line-page.html': {
     keys: { 'list.page.retry': 1 },
     reason: READ,

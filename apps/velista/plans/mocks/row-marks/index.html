@@ -1,0 +1,519 @@
+<title>Velista: the marks leave the name line of a list row</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&display=swap">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 0 56px;
+    background: #11141f;
+    color: #f7f8fc;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+  header { padding: 0 28px; max-width: 860px; }
+  h1 {
+    margin: 0 0 8px;
+    font-family: 'Marcellus', Georgia, serif;
+    font-weight: 400;
+    font-size: 32px;
+    letter-spacing: 0.03em;
+  }
+  .lede { margin: 0; font-size: 14px; line-height: 1.6; color: #98a0bb; }
+  .lede code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #c2c8db; }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 22px 28px 14px;
+    font-size: 13px;
+    color: #98a0bb;
+  }
+  .controls button {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: transparent;
+    color: #c2c8db;
+    font: inherit;
+    cursor: pointer;
+  }
+  .controls button[aria-pressed='true'] { border-color: #ffb454; color: #ffb454; }
+
+  /* The canvas scrolls inside itself so the page body never scrolls sideways. */
+  .viewport { overflow-x: auto; overflow-y: hidden; padding: 0 28px 28px; }
+  .canvas { position: relative; transform-origin: top left; }
+  .board { position: absolute; margin: 0; }
+  figcaption {
+    margin-bottom: 9px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #98a0bb;
+  }
+  .frame {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    background: #0a0c14;
+    overflow: hidden;
+    position: relative;
+  }
+  .note {
+    position: absolute;
+    padding: 14px 16px;
+    border: 1px solid rgba(255, 180, 84, 0.28);
+    border-radius: 10px;
+    background: rgba(255, 180, 84, 0.07);
+    color: #e4e7f1;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .note p { margin: 0 0 7px; }
+  .note p:last-child { margin-bottom: 0; }
+#ab-Today * { box-sizing: border-box; }
+#ab-Today .cr { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; padding: 24px; display: flex; gap: 32px; align-items: flex-start; background: #e9ebf3; }
+#ab-Today .col { display: flex; flex-direction: column; gap: 10px; flex: none; }
+#ab-Today .cap { font-size: 14px; color: #525a78; line-height: 1.45; width: 390px; height: 124px; overflow: hidden; }
+#ab-Today .cap b { color: #11141f; }
+#ab-Today .letter { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 999px; background: #11141f; color: #f7f8fc; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+#ab-Today .day { --g: #f7f8fc; --r: #ffffff; --s: #eef0f7; --t: #11141f; --t2: #525a78; --t3: #616a8a; --b: #dde1ed; --bs: #6f7899; --q: #8a5a12; --ok: #047857; --att: #6d28d9; --bad: #be123c; --info: #1d4ed8; }
+#ab-Today .phone { position: relative; width: 390px; overflow: hidden; display: flex; flex-direction: column; border-radius: 22px; background: var(--g); color: var(--t); border: 1px solid #c9cedd; }
+#ab-Today .ic { display: inline-flex; width: 20px; height: 20px; flex: none; }
+#ab-Today .ic svg { width: 100%; height: 100%; display: block; }
+#ab-Today .hdr { display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 16px; border-bottom: 1px solid var(--b); flex: none; }
+#ab-Today .lead { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -12px; color: var(--t2); flex: none; }
+#ab-Today .htext { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+#ab-Today .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Marcellus, Georgia, serif; font-size: 20px; line-height: 1.4; letter-spacing: 0.05em; }
+#ab-Today .hsub { margin: 0; font-size: 12px; line-height: 1.4; color: var(--t3); }
+#ab-Today .acts { display: flex; align-items: center; margin-right: -8px; flex: none; }
+#ab-Today .act { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: var(--t2); flex: none; }
+#ab-Today .top { padding: 8px 16px 12px; flex: none; }
+#ab-Today .field { display: flex; align-items: center; height: 48px; padding: 0 6px 0 14px; border: 1px solid var(--bs); border-radius: 12px; background: var(--r); font-size: 16px; color: var(--t3); }
+#ab-Today .field > span:first-child { flex: 1; white-space: nowrap; }
+#ab-Today .field .ic { width: 44px; height: 44px; padding: 12px; color: var(--t2); }
+#ab-Today .scroll { padding: 0 16px 8px; }
+#ab-Today .rows-top { border-top: 1px solid var(--b); }
+#ab-Today .drow { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; grid-template-rows: 22px 52px; grid-template-areas: 'pic l1 l1' 'pic facts st'; column-gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--b); }
+#ab-Today .drow.under { grid-template-rows: 22px 52px auto; grid-template-areas: 'pic l1 l1' 'pic facts st' 'pic marks marks'; }
+#ab-Today .drow.mid { grid-template-rows: 22px auto 52px; grid-template-areas: 'pic l1 l1' 'pic marks marks' 'pic facts st'; }
+#ab-Today .drow.over { grid-template-rows: auto 22px 52px; grid-template-areas: 'pic marks marks' 'pic l1 l1' 'pic facts st'; }
+#ab-Today .pic { position: relative; grid-area: pic; align-self: start; width: 74px; height: 74px; border-radius: 12px; border: 1px solid var(--b); background: var(--r); display: flex; align-items: center; justify-content: center; color: var(--t3); }
+#ab-Today .pic img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 11px; }
+#ab-Today .pic.none { background: var(--s); }
+#ab-Today .pic.none > .ic { width: 30px; height: 30px; }
+#ab-Today .l1 { grid-area: l1; display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; line-height: 22px; }
+#ab-Today .l1 .label { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 600; }
+#ab-Today .l1 .brand { flex: 0 1 auto; min-width: 0; max-width: 96px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; color: var(--t2); }
+#ab-Today .l1 .brand.multi { display: inline-flex; align-items: baseline; gap: 4px; }
+#ab-Today .l1 .brand.multi .bt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#ab-Today .l1 .star { display: inline-flex; align-self: center; width: 17px; height: 17px; color: var(--q); flex: none; }
+#ab-Today .l1 .star svg { width: 100%; height: 100%; }
+#ab-Today .l1 .more { flex: none; }
+#ab-Today .l1 .marks { display: inline-flex; flex: none; align-items: center; align-self: center; gap: 8px; margin-left: auto; font-size: 12px; }
+#ab-Today .facts { grid-area: facts; display: grid; grid-template-rows: 16px 16px 20px; min-width: 0; }
+#ab-Today .fact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--t2); font-variant-numeric: tabular-nums; }
+#ab-Today .fact.price { font-size: 16px; line-height: 20px; font-weight: 600; color: var(--t); }
+#ab-Today .per { margin-left: 2px; color: var(--t3); font-size: 11px; font-weight: 400; word-spacing: -2px; }
+#ab-Today .stepper { grid-area: st; align-self: center; display: inline-grid; grid-template-columns: 48px 59px 48px; height: 48px; border-radius: 999px; background: var(--r); box-shadow: inset 0 0 0 1px var(--bs); color: var(--t); }
+#ab-Today .sb { display: flex; align-items: center; justify-content: center; }
+#ab-Today .glyph { position: relative; width: 14px; height: 14px; }
+#ab-Today .glyph::before { content: ''; position: absolute; left: 0; top: 6px; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
+#ab-Today .glyph.plus::after { content: ''; position: absolute; left: 6px; top: 0; width: 2px; height: 14px; border-radius: 1px; background: currentColor; }
+#ab-Today .cell { display: flex; align-items: baseline; justify-content: center; gap: 2px; padding: 0 4px; line-height: 48px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#ab-Today .cell b { font-size: 18px; font-weight: 700; }
+#ab-Today .avatar { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; background: var(--att); color: var(--g); font-size: 11px; font-weight: 600; flex: none; }
+#ab-Today .count { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--t3); font-variant-numeric: tabular-nums; flex: none; }
+#ab-Today .count .ic { width: 17px; height: 17px; }
+#ab-Today .st { white-space: nowrap; }
+#ab-Today .st.bad { color: var(--bad); }
+#ab-Today .st.ok { color: var(--ok); }
+#ab-Today .st.info { color: var(--info); }
+#ab-Today .mline { grid-area: marks; display: flex; align-items: center; gap: 8px; min-width: 0; height: 20px; font-size: 12px; line-height: 16px; }
+#ab-Today .drow.under .mline { margin-top: 2px; }
+#ab-Today .drow.over .mline { margin-bottom: 2px; }
+#ab-Today .mline .st { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 4px; }
+#ab-Today .mline .st .ic { width: 14px; height: 14px; }
+#ab-Today .mline .end { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+#ab-Today .mline .avatar { width: 20px; height: 20px; }
+#ab-Today .disc { position: absolute; display: flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 3px; border-radius: 999px; border: 1px solid var(--b); background: var(--r); font-size: 11px; font-weight: 600; color: var(--t2); }
+#ab-Today .disc .ic { width: 14px; height: 14px; }
+#ab-Today .disc.br { right: -5px; bottom: -5px; }
+#ab-Today .disc.bl { left: -5px; bottom: -5px; gap: 1px; }
+#ab-Today .disc.tr { right: -5px; top: -5px; border-color: var(--g); background: var(--att); color: var(--g); }
+#ab-Today .disc.bad { color: var(--bad); }
+#ab-Today .disc.ok { color: var(--ok); }
+#ab-Today .disc.info { color: var(--info); }
+#ab-Under * { box-sizing: border-box; }
+#ab-Under .cr { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; padding: 24px; display: flex; gap: 32px; align-items: flex-start; background: #e9ebf3; }
+#ab-Under .col { display: flex; flex-direction: column; gap: 10px; flex: none; }
+#ab-Under .cap { font-size: 14px; color: #525a78; line-height: 1.45; width: 390px; height: 124px; overflow: hidden; }
+#ab-Under .cap b { color: #11141f; }
+#ab-Under .letter { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 999px; background: #11141f; color: #f7f8fc; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+#ab-Under .day { --g: #f7f8fc; --r: #ffffff; --s: #eef0f7; --t: #11141f; --t2: #525a78; --t3: #616a8a; --b: #dde1ed; --bs: #6f7899; --q: #8a5a12; --ok: #047857; --att: #6d28d9; --bad: #be123c; --info: #1d4ed8; }
+#ab-Under .phone { position: relative; width: 390px; overflow: hidden; display: flex; flex-direction: column; border-radius: 22px; background: var(--g); color: var(--t); border: 1px solid #c9cedd; }
+#ab-Under .ic { display: inline-flex; width: 20px; height: 20px; flex: none; }
+#ab-Under .ic svg { width: 100%; height: 100%; display: block; }
+#ab-Under .hdr { display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 16px; border-bottom: 1px solid var(--b); flex: none; }
+#ab-Under .lead { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -12px; color: var(--t2); flex: none; }
+#ab-Under .htext { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+#ab-Under .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Marcellus, Georgia, serif; font-size: 20px; line-height: 1.4; letter-spacing: 0.05em; }
+#ab-Under .hsub { margin: 0; font-size: 12px; line-height: 1.4; color: var(--t3); }
+#ab-Under .acts { display: flex; align-items: center; margin-right: -8px; flex: none; }
+#ab-Under .act { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: var(--t2); flex: none; }
+#ab-Under .top { padding: 8px 16px 12px; flex: none; }
+#ab-Under .field { display: flex; align-items: center; height: 48px; padding: 0 6px 0 14px; border: 1px solid var(--bs); border-radius: 12px; background: var(--r); font-size: 16px; color: var(--t3); }
+#ab-Under .field > span:first-child { flex: 1; white-space: nowrap; }
+#ab-Under .field .ic { width: 44px; height: 44px; padding: 12px; color: var(--t2); }
+#ab-Under .scroll { padding: 0 16px 8px; }
+#ab-Under .rows-top { border-top: 1px solid var(--b); }
+#ab-Under .drow { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; grid-template-rows: 22px 52px; grid-template-areas: 'pic l1 l1' 'pic facts st'; column-gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--b); }
+#ab-Under .drow.under { grid-template-rows: 22px 52px auto; grid-template-areas: 'pic l1 l1' 'pic facts st' 'pic marks marks'; }
+#ab-Under .drow.mid { grid-template-rows: 22px auto 52px; grid-template-areas: 'pic l1 l1' 'pic marks marks' 'pic facts st'; }
+#ab-Under .drow.over { grid-template-rows: auto 22px 52px; grid-template-areas: 'pic marks marks' 'pic l1 l1' 'pic facts st'; }
+#ab-Under .pic { position: relative; grid-area: pic; align-self: start; width: 74px; height: 74px; border-radius: 12px; border: 1px solid var(--b); background: var(--r); display: flex; align-items: center; justify-content: center; color: var(--t3); }
+#ab-Under .pic img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 11px; }
+#ab-Under .pic.none { background: var(--s); }
+#ab-Under .pic.none > .ic { width: 30px; height: 30px; }
+#ab-Under .l1 { grid-area: l1; display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; line-height: 22px; }
+#ab-Under .l1 .label { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 600; }
+#ab-Under .l1 .brand { flex: 0 1 auto; min-width: 0; max-width: 96px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; color: var(--t2); }
+#ab-Under .l1 .brand.multi { display: inline-flex; align-items: baseline; gap: 4px; }
+#ab-Under .l1 .brand.multi .bt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#ab-Under .l1 .star { display: inline-flex; align-self: center; width: 17px; height: 17px; color: var(--q); flex: none; }
+#ab-Under .l1 .star svg { width: 100%; height: 100%; }
+#ab-Under .l1 .more { flex: none; }
+#ab-Under .l1 .marks { display: inline-flex; flex: none; align-items: center; align-self: center; gap: 8px; margin-left: auto; font-size: 12px; }
+#ab-Under .facts { grid-area: facts; display: grid; grid-template-rows: 16px 16px 20px; min-width: 0; }
+#ab-Under .fact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--t2); font-variant-numeric: tabular-nums; }
+#ab-Under .fact.price { font-size: 16px; line-height: 20px; font-weight: 600; color: var(--t); }
+#ab-Under .per { margin-left: 2px; color: var(--t3); font-size: 11px; font-weight: 400; word-spacing: -2px; }
+#ab-Under .stepper { grid-area: st; align-self: center; display: inline-grid; grid-template-columns: 48px 59px 48px; height: 48px; border-radius: 999px; background: var(--r); box-shadow: inset 0 0 0 1px var(--bs); color: var(--t); }
+#ab-Under .sb { display: flex; align-items: center; justify-content: center; }
+#ab-Under .glyph { position: relative; width: 14px; height: 14px; }
+#ab-Under .glyph::before { content: ''; position: absolute; left: 0; top: 6px; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
+#ab-Under .glyph.plus::after { content: ''; position: absolute; left: 6px; top: 0; width: 2px; height: 14px; border-radius: 1px; background: currentColor; }
+#ab-Under .cell { display: flex; align-items: baseline; justify-content: center; gap: 2px; padding: 0 4px; line-height: 48px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#ab-Under .cell b { font-size: 18px; font-weight: 700; }
+#ab-Under .avatar { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; background: var(--att); color: var(--g); font-size: 11px; font-weight: 600; flex: none; }
+#ab-Under .count { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--t3); font-variant-numeric: tabular-nums; flex: none; }
+#ab-Under .count .ic { width: 17px; height: 17px; }
+#ab-Under .st { white-space: nowrap; }
+#ab-Under .st.bad { color: var(--bad); }
+#ab-Under .st.ok { color: var(--ok); }
+#ab-Under .st.info { color: var(--info); }
+#ab-Under .mline { grid-area: marks; display: flex; align-items: center; gap: 8px; min-width: 0; height: 20px; font-size: 12px; line-height: 16px; }
+#ab-Under .drow.under .mline { margin-top: 2px; }
+#ab-Under .drow.over .mline { margin-bottom: 2px; }
+#ab-Under .mline .st { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 4px; }
+#ab-Under .mline .st .ic { width: 14px; height: 14px; }
+#ab-Under .mline .end { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+#ab-Under .mline .avatar { width: 20px; height: 20px; }
+#ab-Under .disc { position: absolute; display: flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 3px; border-radius: 999px; border: 1px solid var(--b); background: var(--r); font-size: 11px; font-weight: 600; color: var(--t2); }
+#ab-Under .disc .ic { width: 14px; height: 14px; }
+#ab-Under .disc.br { right: -5px; bottom: -5px; }
+#ab-Under .disc.bl { left: -5px; bottom: -5px; gap: 1px; }
+#ab-Under .disc.tr { right: -5px; top: -5px; border-color: var(--g); background: var(--att); color: var(--g); }
+#ab-Under .disc.bad { color: var(--bad); }
+#ab-Under .disc.ok { color: var(--ok); }
+#ab-Under .disc.info { color: var(--info); }
+#ab-Mid * { box-sizing: border-box; }
+#ab-Mid .cr { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; padding: 24px; display: flex; gap: 32px; align-items: flex-start; background: #e9ebf3; }
+#ab-Mid .col { display: flex; flex-direction: column; gap: 10px; flex: none; }
+#ab-Mid .cap { font-size: 14px; color: #525a78; line-height: 1.45; width: 390px; height: 124px; overflow: hidden; }
+#ab-Mid .cap b { color: #11141f; }
+#ab-Mid .letter { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 999px; background: #11141f; color: #f7f8fc; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+#ab-Mid .day { --g: #f7f8fc; --r: #ffffff; --s: #eef0f7; --t: #11141f; --t2: #525a78; --t3: #616a8a; --b: #dde1ed; --bs: #6f7899; --q: #8a5a12; --ok: #047857; --att: #6d28d9; --bad: #be123c; --info: #1d4ed8; }
+#ab-Mid .phone { position: relative; width: 390px; overflow: hidden; display: flex; flex-direction: column; border-radius: 22px; background: var(--g); color: var(--t); border: 1px solid #c9cedd; }
+#ab-Mid .ic { display: inline-flex; width: 20px; height: 20px; flex: none; }
+#ab-Mid .ic svg { width: 100%; height: 100%; display: block; }
+#ab-Mid .hdr { display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 16px; border-bottom: 1px solid var(--b); flex: none; }
+#ab-Mid .lead { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -12px; color: var(--t2); flex: none; }
+#ab-Mid .htext { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+#ab-Mid .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Marcellus, Georgia, serif; font-size: 20px; line-height: 1.4; letter-spacing: 0.05em; }
+#ab-Mid .hsub { margin: 0; font-size: 12px; line-height: 1.4; color: var(--t3); }
+#ab-Mid .acts { display: flex; align-items: center; margin-right: -8px; flex: none; }
+#ab-Mid .act { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: var(--t2); flex: none; }
+#ab-Mid .top { padding: 8px 16px 12px; flex: none; }
+#ab-Mid .field { display: flex; align-items: center; height: 48px; padding: 0 6px 0 14px; border: 1px solid var(--bs); border-radius: 12px; background: var(--r); font-size: 16px; color: var(--t3); }
+#ab-Mid .field > span:first-child { flex: 1; white-space: nowrap; }
+#ab-Mid .field .ic { width: 44px; height: 44px; padding: 12px; color: var(--t2); }
+#ab-Mid .scroll { padding: 0 16px 8px; }
+#ab-Mid .rows-top { border-top: 1px solid var(--b); }
+#ab-Mid .drow { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; grid-template-rows: 22px 52px; grid-template-areas: 'pic l1 l1' 'pic facts st'; column-gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--b); }
+#ab-Mid .drow.under { grid-template-rows: 22px 52px auto; grid-template-areas: 'pic l1 l1' 'pic facts st' 'pic marks marks'; }
+#ab-Mid .drow.mid { grid-template-rows: 22px auto 52px; grid-template-areas: 'pic l1 l1' 'pic marks marks' 'pic facts st'; }
+#ab-Mid .drow.over { grid-template-rows: auto 22px 52px; grid-template-areas: 'pic marks marks' 'pic l1 l1' 'pic facts st'; }
+#ab-Mid .pic { position: relative; grid-area: pic; align-self: start; width: 74px; height: 74px; border-radius: 12px; border: 1px solid var(--b); background: var(--r); display: flex; align-items: center; justify-content: center; color: var(--t3); }
+#ab-Mid .pic img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 11px; }
+#ab-Mid .pic.none { background: var(--s); }
+#ab-Mid .pic.none > .ic { width: 30px; height: 30px; }
+#ab-Mid .l1 { grid-area: l1; display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; line-height: 22px; }
+#ab-Mid .l1 .label { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 600; }
+#ab-Mid .l1 .brand { flex: 0 1 auto; min-width: 0; max-width: 96px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; color: var(--t2); }
+#ab-Mid .l1 .brand.multi { display: inline-flex; align-items: baseline; gap: 4px; }
+#ab-Mid .l1 .brand.multi .bt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#ab-Mid .l1 .star { display: inline-flex; align-self: center; width: 17px; height: 17px; color: var(--q); flex: none; }
+#ab-Mid .l1 .star svg { width: 100%; height: 100%; }
+#ab-Mid .l1 .more { flex: none; }
+#ab-Mid .l1 .marks { display: inline-flex; flex: none; align-items: center; align-self: center; gap: 8px; margin-left: auto; font-size: 12px; }
+#ab-Mid .facts { grid-area: facts; display: grid; grid-template-rows: 16px 16px 20px; min-width: 0; }
+#ab-Mid .fact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--t2); font-variant-numeric: tabular-nums; }
+#ab-Mid .fact.price { font-size: 16px; line-height: 20px; font-weight: 600; color: var(--t); }
+#ab-Mid .per { margin-left: 2px; color: var(--t3); font-size: 11px; font-weight: 400; word-spacing: -2px; }
+#ab-Mid .stepper { grid-area: st; align-self: center; display: inline-grid; grid-template-columns: 48px 59px 48px; height: 48px; border-radius: 999px; background: var(--r); box-shadow: inset 0 0 0 1px var(--bs); color: var(--t); }
+#ab-Mid .sb { display: flex; align-items: center; justify-content: center; }
+#ab-Mid .glyph { position: relative; width: 14px; height: 14px; }
+#ab-Mid .glyph::before { content: ''; position: absolute; left: 0; top: 6px; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
+#ab-Mid .glyph.plus::after { content: ''; position: absolute; left: 6px; top: 0; width: 2px; height: 14px; border-radius: 1px; background: currentColor; }
+#ab-Mid .cell { display: flex; align-items: baseline; justify-content: center; gap: 2px; padding: 0 4px; line-height: 48px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#ab-Mid .cell b { font-size: 18px; font-weight: 700; }
+#ab-Mid .avatar { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; background: var(--att); color: var(--g); font-size: 11px; font-weight: 600; flex: none; }
+#ab-Mid .count { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--t3); font-variant-numeric: tabular-nums; flex: none; }
+#ab-Mid .count .ic { width: 17px; height: 17px; }
+#ab-Mid .st { white-space: nowrap; }
+#ab-Mid .st.bad { color: var(--bad); }
+#ab-Mid .st.ok { color: var(--ok); }
+#ab-Mid .st.info { color: var(--info); }
+#ab-Mid .mline { grid-area: marks; display: flex; align-items: center; gap: 8px; min-width: 0; height: 20px; font-size: 12px; line-height: 16px; }
+#ab-Mid .drow.under .mline { margin-top: 2px; }
+#ab-Mid .drow.over .mline { margin-bottom: 2px; }
+#ab-Mid .mline .st { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 4px; }
+#ab-Mid .mline .st .ic { width: 14px; height: 14px; }
+#ab-Mid .mline .end { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+#ab-Mid .mline .avatar { width: 20px; height: 20px; }
+#ab-Mid .disc { position: absolute; display: flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 3px; border-radius: 999px; border: 1px solid var(--b); background: var(--r); font-size: 11px; font-weight: 600; color: var(--t2); }
+#ab-Mid .disc .ic { width: 14px; height: 14px; }
+#ab-Mid .disc.br { right: -5px; bottom: -5px; }
+#ab-Mid .disc.bl { left: -5px; bottom: -5px; gap: 1px; }
+#ab-Mid .disc.tr { right: -5px; top: -5px; border-color: var(--g); background: var(--att); color: var(--g); }
+#ab-Mid .disc.bad { color: var(--bad); }
+#ab-Mid .disc.ok { color: var(--ok); }
+#ab-Mid .disc.info { color: var(--info); }
+#ab-Over * { box-sizing: border-box; }
+#ab-Over .cr { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; padding: 24px; display: flex; gap: 32px; align-items: flex-start; background: #e9ebf3; }
+#ab-Over .col { display: flex; flex-direction: column; gap: 10px; flex: none; }
+#ab-Over .cap { font-size: 14px; color: #525a78; line-height: 1.45; width: 390px; height: 124px; overflow: hidden; }
+#ab-Over .cap b { color: #11141f; }
+#ab-Over .letter { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 999px; background: #11141f; color: #f7f8fc; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+#ab-Over .day { --g: #f7f8fc; --r: #ffffff; --s: #eef0f7; --t: #11141f; --t2: #525a78; --t3: #616a8a; --b: #dde1ed; --bs: #6f7899; --q: #8a5a12; --ok: #047857; --att: #6d28d9; --bad: #be123c; --info: #1d4ed8; }
+#ab-Over .phone { position: relative; width: 390px; overflow: hidden; display: flex; flex-direction: column; border-radius: 22px; background: var(--g); color: var(--t); border: 1px solid #c9cedd; }
+#ab-Over .ic { display: inline-flex; width: 20px; height: 20px; flex: none; }
+#ab-Over .ic svg { width: 100%; height: 100%; display: block; }
+#ab-Over .hdr { display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 16px; border-bottom: 1px solid var(--b); flex: none; }
+#ab-Over .lead { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -12px; color: var(--t2); flex: none; }
+#ab-Over .htext { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+#ab-Over .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Marcellus, Georgia, serif; font-size: 20px; line-height: 1.4; letter-spacing: 0.05em; }
+#ab-Over .hsub { margin: 0; font-size: 12px; line-height: 1.4; color: var(--t3); }
+#ab-Over .acts { display: flex; align-items: center; margin-right: -8px; flex: none; }
+#ab-Over .act { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: var(--t2); flex: none; }
+#ab-Over .top { padding: 8px 16px 12px; flex: none; }
+#ab-Over .field { display: flex; align-items: center; height: 48px; padding: 0 6px 0 14px; border: 1px solid var(--bs); border-radius: 12px; background: var(--r); font-size: 16px; color: var(--t3); }
+#ab-Over .field > span:first-child { flex: 1; white-space: nowrap; }
+#ab-Over .field .ic { width: 44px; height: 44px; padding: 12px; color: var(--t2); }
+#ab-Over .scroll { padding: 0 16px 8px; }
+#ab-Over .rows-top { border-top: 1px solid var(--b); }
+#ab-Over .drow { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; grid-template-rows: 22px 52px; grid-template-areas: 'pic l1 l1' 'pic facts st'; column-gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--b); }
+#ab-Over .drow.under { grid-template-rows: 22px 52px auto; grid-template-areas: 'pic l1 l1' 'pic facts st' 'pic marks marks'; }
+#ab-Over .drow.mid { grid-template-rows: 22px auto 52px; grid-template-areas: 'pic l1 l1' 'pic marks marks' 'pic facts st'; }
+#ab-Over .drow.over { grid-template-rows: auto 22px 52px; grid-template-areas: 'pic marks marks' 'pic l1 l1' 'pic facts st'; }
+#ab-Over .pic { position: relative; grid-area: pic; align-self: start; width: 74px; height: 74px; border-radius: 12px; border: 1px solid var(--b); background: var(--r); display: flex; align-items: center; justify-content: center; color: var(--t3); }
+#ab-Over .pic img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 11px; }
+#ab-Over .pic.none { background: var(--s); }
+#ab-Over .pic.none > .ic { width: 30px; height: 30px; }
+#ab-Over .l1 { grid-area: l1; display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; line-height: 22px; }
+#ab-Over .l1 .label { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 600; }
+#ab-Over .l1 .brand { flex: 0 1 auto; min-width: 0; max-width: 96px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; color: var(--t2); }
+#ab-Over .l1 .brand.multi { display: inline-flex; align-items: baseline; gap: 4px; }
+#ab-Over .l1 .brand.multi .bt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#ab-Over .l1 .star { display: inline-flex; align-self: center; width: 17px; height: 17px; color: var(--q); flex: none; }
+#ab-Over .l1 .star svg { width: 100%; height: 100%; }
+#ab-Over .l1 .more { flex: none; }
+#ab-Over .l1 .marks { display: inline-flex; flex: none; align-items: center; align-self: center; gap: 8px; margin-left: auto; font-size: 12px; }
+#ab-Over .facts { grid-area: facts; display: grid; grid-template-rows: 16px 16px 20px; min-width: 0; }
+#ab-Over .fact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--t2); font-variant-numeric: tabular-nums; }
+#ab-Over .fact.price { font-size: 16px; line-height: 20px; font-weight: 600; color: var(--t); }
+#ab-Over .per { margin-left: 2px; color: var(--t3); font-size: 11px; font-weight: 400; word-spacing: -2px; }
+#ab-Over .stepper { grid-area: st; align-self: center; display: inline-grid; grid-template-columns: 48px 59px 48px; height: 48px; border-radius: 999px; background: var(--r); box-shadow: inset 0 0 0 1px var(--bs); color: var(--t); }
+#ab-Over .sb { display: flex; align-items: center; justify-content: center; }
+#ab-Over .glyph { position: relative; width: 14px; height: 14px; }
+#ab-Over .glyph::before { content: ''; position: absolute; left: 0; top: 6px; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
+#ab-Over .glyph.plus::after { content: ''; position: absolute; left: 6px; top: 0; width: 2px; height: 14px; border-radius: 1px; background: currentColor; }
+#ab-Over .cell { display: flex; align-items: baseline; justify-content: center; gap: 2px; padding: 0 4px; line-height: 48px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#ab-Over .cell b { font-size: 18px; font-weight: 700; }
+#ab-Over .avatar { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; background: var(--att); color: var(--g); font-size: 11px; font-weight: 600; flex: none; }
+#ab-Over .count { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--t3); font-variant-numeric: tabular-nums; flex: none; }
+#ab-Over .count .ic { width: 17px; height: 17px; }
+#ab-Over .st { white-space: nowrap; }
+#ab-Over .st.bad { color: var(--bad); }
+#ab-Over .st.ok { color: var(--ok); }
+#ab-Over .st.info { color: var(--info); }
+#ab-Over .mline { grid-area: marks; display: flex; align-items: center; gap: 8px; min-width: 0; height: 20px; font-size: 12px; line-height: 16px; }
+#ab-Over .drow.under .mline { margin-top: 2px; }
+#ab-Over .drow.over .mline { margin-bottom: 2px; }
+#ab-Over .mline .st { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 4px; }
+#ab-Over .mline .st .ic { width: 14px; height: 14px; }
+#ab-Over .mline .end { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+#ab-Over .mline .avatar { width: 20px; height: 20px; }
+#ab-Over .disc { position: absolute; display: flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 3px; border-radius: 999px; border: 1px solid var(--b); background: var(--r); font-size: 11px; font-weight: 600; color: var(--t2); }
+#ab-Over .disc .ic { width: 14px; height: 14px; }
+#ab-Over .disc.br { right: -5px; bottom: -5px; }
+#ab-Over .disc.bl { left: -5px; bottom: -5px; gap: 1px; }
+#ab-Over .disc.tr { right: -5px; top: -5px; border-color: var(--g); background: var(--att); color: var(--g); }
+#ab-Over .disc.bad { color: var(--bad); }
+#ab-Over .disc.ok { color: var(--ok); }
+#ab-Over .disc.info { color: var(--info); }
+#ab-Photo * { box-sizing: border-box; }
+#ab-Photo .cr { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; padding: 24px; display: flex; gap: 32px; align-items: flex-start; background: #e9ebf3; }
+#ab-Photo .col { display: flex; flex-direction: column; gap: 10px; flex: none; }
+#ab-Photo .cap { font-size: 14px; color: #525a78; line-height: 1.45; width: 390px; height: 124px; overflow: hidden; }
+#ab-Photo .cap b { color: #11141f; }
+#ab-Photo .letter { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 999px; background: #11141f; color: #f7f8fc; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+#ab-Photo .day { --g: #f7f8fc; --r: #ffffff; --s: #eef0f7; --t: #11141f; --t2: #525a78; --t3: #616a8a; --b: #dde1ed; --bs: #6f7899; --q: #8a5a12; --ok: #047857; --att: #6d28d9; --bad: #be123c; --info: #1d4ed8; }
+#ab-Photo .phone { position: relative; width: 390px; overflow: hidden; display: flex; flex-direction: column; border-radius: 22px; background: var(--g); color: var(--t); border: 1px solid #c9cedd; }
+#ab-Photo .ic { display: inline-flex; width: 20px; height: 20px; flex: none; }
+#ab-Photo .ic svg { width: 100%; height: 100%; display: block; }
+#ab-Photo .hdr { display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 16px; border-bottom: 1px solid var(--b); flex: none; }
+#ab-Photo .lead { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -12px; color: var(--t2); flex: none; }
+#ab-Photo .htext { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+#ab-Photo .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Marcellus, Georgia, serif; font-size: 20px; line-height: 1.4; letter-spacing: 0.05em; }
+#ab-Photo .hsub { margin: 0; font-size: 12px; line-height: 1.4; color: var(--t3); }
+#ab-Photo .acts { display: flex; align-items: center; margin-right: -8px; flex: none; }
+#ab-Photo .act { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: var(--t2); flex: none; }
+#ab-Photo .top { padding: 8px 16px 12px; flex: none; }
+#ab-Photo .field { display: flex; align-items: center; height: 48px; padding: 0 6px 0 14px; border: 1px solid var(--bs); border-radius: 12px; background: var(--r); font-size: 16px; color: var(--t3); }
+#ab-Photo .field > span:first-child { flex: 1; white-space: nowrap; }
+#ab-Photo .field .ic { width: 44px; height: 44px; padding: 12px; color: var(--t2); }
+#ab-Photo .scroll { padding: 0 16px 8px; }
+#ab-Photo .rows-top { border-top: 1px solid var(--b); }
+#ab-Photo .drow { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; grid-template-rows: 22px 52px; grid-template-areas: 'pic l1 l1' 'pic facts st'; column-gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--b); }
+#ab-Photo .drow.under { grid-template-rows: 22px 52px auto; grid-template-areas: 'pic l1 l1' 'pic facts st' 'pic marks marks'; }
+#ab-Photo .drow.mid { grid-template-rows: 22px auto 52px; grid-template-areas: 'pic l1 l1' 'pic marks marks' 'pic facts st'; }
+#ab-Photo .drow.over { grid-template-rows: auto 22px 52px; grid-template-areas: 'pic marks marks' 'pic l1 l1' 'pic facts st'; }
+#ab-Photo .pic { position: relative; grid-area: pic; align-self: start; width: 74px; height: 74px; border-radius: 12px; border: 1px solid var(--b); background: var(--r); display: flex; align-items: center; justify-content: center; color: var(--t3); }
+#ab-Photo .pic img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 11px; }
+#ab-Photo .pic.none { background: var(--s); }
+#ab-Photo .pic.none > .ic { width: 30px; height: 30px; }
+#ab-Photo .l1 { grid-area: l1; display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; line-height: 22px; }
+#ab-Photo .l1 .label { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 600; }
+#ab-Photo .l1 .brand { flex: 0 1 auto; min-width: 0; max-width: 96px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; color: var(--t2); }
+#ab-Photo .l1 .brand.multi { display: inline-flex; align-items: baseline; gap: 4px; }
+#ab-Photo .l1 .brand.multi .bt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#ab-Photo .l1 .star { display: inline-flex; align-self: center; width: 17px; height: 17px; color: var(--q); flex: none; }
+#ab-Photo .l1 .star svg { width: 100%; height: 100%; }
+#ab-Photo .l1 .more { flex: none; }
+#ab-Photo .l1 .marks { display: inline-flex; flex: none; align-items: center; align-self: center; gap: 8px; margin-left: auto; font-size: 12px; }
+#ab-Photo .facts { grid-area: facts; display: grid; grid-template-rows: 16px 16px 20px; min-width: 0; }
+#ab-Photo .fact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--t2); font-variant-numeric: tabular-nums; }
+#ab-Photo .fact.price { font-size: 16px; line-height: 20px; font-weight: 600; color: var(--t); }
+#ab-Photo .per { margin-left: 2px; color: var(--t3); font-size: 11px; font-weight: 400; word-spacing: -2px; }
+#ab-Photo .stepper { grid-area: st; align-self: center; display: inline-grid; grid-template-columns: 48px 59px 48px; height: 48px; border-radius: 999px; background: var(--r); box-shadow: inset 0 0 0 1px var(--bs); color: var(--t); }
+#ab-Photo .sb { display: flex; align-items: center; justify-content: center; }
+#ab-Photo .glyph { position: relative; width: 14px; height: 14px; }
+#ab-Photo .glyph::before { content: ''; position: absolute; left: 0; top: 6px; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
+#ab-Photo .glyph.plus::after { content: ''; position: absolute; left: 6px; top: 0; width: 2px; height: 14px; border-radius: 1px; background: currentColor; }
+#ab-Photo .cell { display: flex; align-items: baseline; justify-content: center; gap: 2px; padding: 0 4px; line-height: 48px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#ab-Photo .cell b { font-size: 18px; font-weight: 700; }
+#ab-Photo .avatar { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; background: var(--att); color: var(--g); font-size: 11px; font-weight: 600; flex: none; }
+#ab-Photo .count { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--t3); font-variant-numeric: tabular-nums; flex: none; }
+#ab-Photo .count .ic { width: 17px; height: 17px; }
+#ab-Photo .st { white-space: nowrap; }
+#ab-Photo .st.bad { color: var(--bad); }
+#ab-Photo .st.ok { color: var(--ok); }
+#ab-Photo .st.info { color: var(--info); }
+#ab-Photo .mline { grid-area: marks; display: flex; align-items: center; gap: 8px; min-width: 0; height: 20px; font-size: 12px; line-height: 16px; }
+#ab-Photo .drow.under .mline { margin-top: 2px; }
+#ab-Photo .drow.over .mline { margin-bottom: 2px; }
+#ab-Photo .mline .st { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 4px; }
+#ab-Photo .mline .st .ic { width: 14px; height: 14px; }
+#ab-Photo .mline .end { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+#ab-Photo .mline .avatar { width: 20px; height: 20px; }
+#ab-Photo .disc { position: absolute; display: flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 3px; border-radius: 999px; border: 1px solid var(--b); background: var(--r); font-size: 11px; font-weight: 600; color: var(--t2); }
+#ab-Photo .disc .ic { width: 14px; height: 14px; }
+#ab-Photo .disc.br { right: -5px; bottom: -5px; }
+#ab-Photo .disc.bl { left: -5px; bottom: -5px; gap: 1px; }
+#ab-Photo .disc.tr { right: -5px; top: -5px; border-color: var(--g); background: var(--att); color: var(--g); }
+#ab-Photo .disc.bad { color: var(--bad); }
+#ab-Photo .disc.ok { color: var(--ok); }
+#ab-Photo .disc.info { color: var(--info); }
+</style>
+
+<header>
+  <h1>Velista: the marks leave the name line of a list row</h1>
+  <p class="lede">The default row of the zone list (velista <code>0191</code>) draws the status word, the comment count and the editor's initial at the end of line 1, and none of them shrinks, so a long status cuts the name to a few letters. Four places they could go instead, so that line 1 holds the name and the brand only. The favourite star and "+N" stay beside the brand in every one. Drawn on Day in Spanish at 390 px, from the row of <code>compact-reel/Default.dc.html</code>. The lines and prices are sample data. Four Open Food Facts photos copied from <code>../compact-reel/photos</code>, CC BY-SA 3.0. Generated from the committed <code>*.dc.html</code> artboards and the notes in <code>canvas.json</code>. The owner chose D on 2026-12-22, and velista <code>0229</code> builds it.</p>
+</header>
+
+<div class="controls">
+  <span>Scale</span>
+  <button type="button" data-scale="1" aria-pressed="true">100%</button>
+  <button type="button" data-scale="0.66" aria-pressed="false">66%</button>
+  <button type="button" data-scale="0.4" aria-pressed="false">40%</button>
+</div>
+
+<div class="viewport">
+  <div class="canvas" id="canvas" style="width: 2398px; height: 1008px;">
+      <figure class="board" style="left: 0px; top: 0px; width: 438px;">
+        <figcaption>Today</figcaption>
+        <div class="frame" id="ab-Today" style="width: 438px; height: 920px;">
+          <div class="cr">
+          <div class="col"><div class="cap"><b>Today.</b> The name shares line 1 with the brand, the editor's initial, the comment count and the status word. The three marks never shrink, so the name pays: "Queso de oveja viejo" is cut to a few letters.</div><div class="phone day"><div class="hdr"><span class="lead"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></span></span><span class="htext"><span class="title">Compra semanal</span><p class="hsub">en Casa</p></span><span class="acts"><span class="act"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="6" height="6" rx="1.4"/><path d="M13 6h7.5M13 9.5h4.5"/><rect x="3.5" y="13.5" width="6" height="6" rx="1.4"/><path d="M13 15h7.5M13 18.5h4.5"/></svg></span></span><span class="act"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6.2 7.3v6.2l-3.6-1.8v-4.4z"/></svg></span></span></span></div><div class="top"><div class="field"><span>Añade o busca algo</span><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9.2" y="3" width="5.6" height="11" rx="2.8"/><path d="M6.4 11.4a5.6 5.6 0 0 0 11.2 0"/><path d="M12 17v4"/></svg></span></div></div><div class="scroll"><div class="rows-top"><div class="drow"><span class="pic"><img src="photos/milk-hacendado.jpg" alt=""></span><span class="l1"><span class="label">Leche entera</span><span class="brand">Hacendado</span></span><span class="facts"><span class="fact">1 L</span><span class="fact">0,92&nbsp;€</span><span class="fact price">5,52&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>6</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic none"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span></span><span class="l1"><span class="label">Queso de oveja viejo</span><span class="brand">Arquespal</span><span class="marks"><span class="count"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.4c0 3.8-3.6 6.9-8.2 6.9-.9 0-1.7-.1-2.5-.3l-4.5 1.7 1.4-3.6C4.7 15.9 3.8 14.3 3.8 12.4c0-3.8 3.6-6.9 8.2-6.9s8.2 3.1 8.2 6.9Z"/></svg></span>2</span><span class="st bad">No había la última vez</span></span></span><span class="facts"><span class="fact">250 g</span><span class="fact">3,99&nbsp;€</span><span class="fact price">3,99&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>1</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic"><img src="photos/eggs.jpg" alt=""></span><span class="l1"><span class="label">Huevos camperos L</span><span class="brand">Hacendado</span><span class="marks"><span class="avatar">M</span><span class="count"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.4c0 3.8-3.6 6.9-8.2 6.9-.9 0-1.7-.1-2.5-.3l-4.5 1.7 1.4-3.6C4.7 15.9 3.8 14.3 3.8 12.4c0-3.8 3.6-6.9 8.2-6.9s8.2 3.1 8.2 6.9Z"/></svg></span>3</span></span></span><span class="facts"><span class="fact">12 uds</span><span class="fact">2,35&nbsp;€</span><span class="fact price">4,70&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>2</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic"><img src="photos/yogurt.jpg" alt=""></span><span class="l1"><span class="label">Yogur natural</span><span class="brand multi"><span class="star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></span><span class="bt">Danone</span><span class="more">+2</span></span><span class="marks"><span class="st info">Ana lo está comprando</span></span></span><span class="facts"><span class="fact">4 × 125 g</span><span class="fact">1,49&nbsp;€</span><span class="fact price">2,98&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>2</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic"><img src="photos/olive-oil.jpg" alt=""></span><span class="l1"><span class="label">Aceite de oliva virgen extra</span><span class="brand">Hacendado</span><span class="marks"><span class="st ok">Comprado</span></span></span><span class="facts"><span class="fact">1 L</span><span class="fact">8,45&nbsp;€</span><span class="fact price">8,45&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>0</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic none"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span></span><span class="l1"><span class="label">Pan de molde integral</span><span class="brand">Bimbo</span></span><span class="facts"><span class="fact">460 g</span><span class="fact">2,15&nbsp;€</span><span class="fact price">2,15&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>1</b></span><span class="sb"><span class="glyph plus"></span></span></span></div></div></div></div></div>
+          </div>
+        </div>
+      </figure>
+      <figure class="board" style="left: 490px; top: 0px; width: 438px;">
+        <figcaption>A. Under the facts</figcaption>
+        <div class="frame" id="ab-Under" style="width: 438px; height: 1008px;">
+          <div class="cr">
+          <div class="col"><div class="cap"><span class="letter">A</span><b>A line under the facts.</b> Line 1 is the name and the brand only. A row with something to say grows by one line under the facts, as wide as the row: the status word first, comments and the editor at its end. A row with nothing to say keeps its 99 px.</div><div class="phone day"><div class="hdr"><span class="lead"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></span></span><span class="htext"><span class="title">Compra semanal</span><p class="hsub">en Casa</p></span><span class="acts"><span class="act"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="6" height="6" rx="1.4"/><path d="M13 6h7.5M13 9.5h4.5"/><rect x="3.5" y="13.5" width="6" height="6" rx="1.4"/><path d="M13 15h7.5M13 18.5h4.5"/></svg></span></span><span class="act"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6.2 7.3v6.2l-3.6-1.8v-4.4z"/></svg></span></span></span></div><div class="top"><div class="field"><span>Añade o busca algo</span><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9.2" y="3" width="5.6" height="11" rx="2.8"/><path d="M6.4 11.4a5.6 5.6 0 0 0 11.2 0"/><path d="M12 17v4"/></svg></span></div></div><div class="scroll"><div class="rows-top"><div class="drow"><span class="pic"><img src="photos/milk-hacendado.jpg" alt=""></span><span class="l1"><span class="label">Leche entera</span><span class="brand">Hacendado</span></span><span class="facts"><span class="fact">1 L</span><span class="fact">0,92&nbsp;€</span><span class="fact price">5,52&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>6</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow under"><span class="pic none"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span></span><span class="l1"><span class="label">Queso de oveja viejo</span><span class="brand">Arquespal</span></span><span class="mline"><span class="st bad"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="m5.5 18.5 13-13"/></svg></span>No había la última vez</span><span class="end"><span class="count"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.4c0 3.8-3.6 6.9-8.2 6.9-.9 0-1.7-.1-2.5-.3l-4.5 1.7 1.4-3.6C4.7 15.9 3.8 14.3 3.8 12.4c0-3.8 3.6-6.9 8.2-6.9s8.2 3.1 8.2 6.9Z"/></svg></span>2</span></span></span><span class="facts"><span class="fact">250 g</span><span class="fact">3,99&nbsp;€</span><span class="fact price">3,99&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>1</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow under"><span class="pic"><img src="photos/eggs.jpg" alt=""></span><span class="l1"><span class="label">Huevos camperos L</span><span class="brand">Hacendado</span></span><span class="mline"><span class="end"><span class="count"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.4c0 3.8-3.6 6.9-8.2 6.9-.9 0-1.7-.1-2.5-.3l-4.5 1.7 1.4-3.6C4.7 15.9 3.8 14.3 3.8 12.4c0-3.8 3.6-6.9 8.2-6.9s8.2 3.1 8.2 6.9Z"/></svg></span>3</span><span class="avatar">M</span></span></span><span class="facts"><span class="fact">12 uds</span><span class="fact">2,35&nbsp;€</span><span class="fact price">4,70&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>2</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow under"><span class="pic"><img src="photos/yogurt.jpg" alt=""></span><span class="l1"><span class="label">Yogur natural</span><span class="brand multi"><span class="star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></span><span class="bt">Danone</span><span class="more">+2</span></span></span><span class="mline"><span class="st info">Ana lo está comprando</span><span class="end"></span></span><span class="facts"><span class="fact">4 × 125 g</span><span class="fact">1,49&nbsp;€</span><span class="fact price">2,98&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>2</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow under"><span class="pic"><img src="photos/olive-oil.jpg" alt=""></span><span class="l1"><span class="label">Aceite de oliva virgen extra</span><span class="brand">Hacendado</span></span><span class="mline"><span class="st ok">Comprado</span><span class="end"></span></span><span class="facts"><span class="fact">1 L</span><span class="fact">8,45&nbsp;€</span><span class="fact price">8,45&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>0</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic none"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span></span><span class="l1"><span class="label">Pan de molde integral</span><span class="brand">Bimbo</span></span><span class="facts"><span class="fact">460 g</span><span class="fact">2,15&nbsp;€</span><span class="fact price">2,15&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>1</b></span><span class="sb"><span class="glyph plus"></span></span></span></div></div></div></div></div>
+          </div>
+        </div>
+      </figure>
+      <figure class="board" style="left: 980px; top: 0px; width: 438px;">
+        <figcaption>B. Under the name</figcaption>
+        <div class="frame" id="ab-Mid" style="width: 438px; height: 1000px;">
+          <div class="cr">
+          <div class="col"><div class="cap"><span class="letter">B</span><b>A line under the name.</b> The same line, between the name and the facts. The status reads as part of the heading of the row, and the facts and the stepper move down by its height on a marked row.</div><div class="phone day"><div class="hdr"><span class="lead"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></span></span><span class="htext"><span class="title">Compra semanal</span><p class="hsub">en Casa</p></span><span class="acts"><span class="act"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="6" height="6" rx="1.4"/><path d="M13 6h7.5M13 9.5h4.5"/><rect x="3.5" y="13.5" width="6" height="6" rx="1.4"/><path d="M13 15h7.5M13 18.5h4.5"/></svg></span></span><span class="act"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6.2 7.3v6.2l-3.6-1.8v-4.4z"/></svg></span></span></span></div><div class="top"><div class="field"><span>Añade o busca algo</span><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9.2" y="3" width="5.6" height="11" rx="2.8"/><path d="M6.4 11.4a5.6 5.6 0 0 0 11.2 0"/><path d="M12 17v4"/></svg></span></div></div><div class="scroll"><div class="rows-top"><div class="drow"><span class="pic"><img src="photos/milk-hacendado.jpg" alt=""></span><span class="l1"><span class="label">Leche entera</span><span class="brand">Hacendado</span></span><span class="facts"><span class="fact">1 L</span><span class="fact">0,92&nbsp;€</span><span class="fact price">5,52&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>6</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow mid"><span class="pic none"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span></span><span class="l1"><span class="label">Queso de oveja viejo</span><span class="brand">Arquespal</span></span><span class="mline"><span class="st bad"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="m5.5 18.5 13-13"/></svg></span>No había la última vez</span><span class="end"><span class="count"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.4c0 3.8-3.6 6.9-8.2 6.9-.9 0-1.7-.1-2.5-.3l-4.5 1.7 1.4-3.6C4.7 15.9 3.8 14.3 3.8 12.4c0-3.8 3.6-6.9 8.2-6.9s8.2 3.1 8.2 6.9Z"/></svg></span>2</span></span></span><span class="facts"><span class="fact">250 g</span><span class="fact">3,99&nbsp;€</span><span class="fact price">3,99&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>1</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow mid"><span class="pic"><img src="photos/eggs.jpg" alt=""></span><span class="l1"><span class="label">Huevos camperos L</span><span class="brand">Hacendado</span></span><span class="mline"><span class="end"><span class="count"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.4c0 3.8-3.6 6.9-8.2 6.9-.9 0-1.7-.1-2.5-.3l-4.5 1.7 1.4-3.6C4.7 15.9 3.8 14.3 3.8 12.4c0-3.8 3.6-6.9 8.2-6.9s8.2 3.1 8.2 6.9Z"/></svg></span>3</span><span class="avatar">M</span></span></span><span class="facts"><span class="fact">12 uds</span><span class="fact">2,35&nbsp;€</span><span class="fact price">4,70&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>2</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow mid"><span class="pic"><img src="photos/yogurt.jpg" alt=""></span><span class="l1"><span class="label">Yogur natural</span><span class="brand multi"><span class="star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></span><span class="bt">Danone</span><span class="more">+2</span></span></span><span class="mline"><span class="st info">Ana lo está comprando</span><span class="end"></span></span><span class="facts"><span class="fact">4 × 125 g</span><span class="fact">1,49&nbsp;€</span><span class="fact price">2,98&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>2</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow mid"><span class="pic"><img src="photos/olive-oil.jpg" alt=""></span><span class="l1"><span class="label">Aceite de oliva virgen extra</span><span class="brand">Hacendado</span></span><span class="mline"><span class="st ok">Comprado</span><span class="end"></span></span><span class="facts"><span class="fact">1 L</span><span class="fact">8,45&nbsp;€</span><span class="fact price">8,45&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>0</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic none"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span></span><span class="l1"><span class="label">Pan de molde integral</span><span class="brand">Bimbo</span></span><span class="facts"><span class="fact">460 g</span><span class="fact">2,15&nbsp;€</span><span class="fact price">2,15&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>1</b></span><span class="sb"><span class="glyph plus"></span></span></span></div></div></div></div></div>
+          </div>
+        </div>
+      </figure>
+      <figure class="board" style="left: 1470px; top: 0px; width: 438px;">
+        <figcaption>C. Above the name</figcaption>
+        <div class="frame" id="ab-Over" style="width: 438px; height: 1008px;">
+          <div class="cr">
+          <div class="col"><div class="cap"><span class="letter">C</span><b>A line above the name.</b> The same line, first. The status is read before the name, and the names of marked rows no longer start level with their photo.</div><div class="phone day"><div class="hdr"><span class="lead"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></span></span><span class="htext"><span class="title">Compra semanal</span><p class="hsub">en Casa</p></span><span class="acts"><span class="act"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="6" height="6" rx="1.4"/><path d="M13 6h7.5M13 9.5h4.5"/><rect x="3.5" y="13.5" width="6" height="6" rx="1.4"/><path d="M13 15h7.5M13 18.5h4.5"/></svg></span></span><span class="act"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6.2 7.3v6.2l-3.6-1.8v-4.4z"/></svg></span></span></span></div><div class="top"><div class="field"><span>Añade o busca algo</span><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9.2" y="3" width="5.6" height="11" rx="2.8"/><path d="M6.4 11.4a5.6 5.6 0 0 0 11.2 0"/><path d="M12 17v4"/></svg></span></div></div><div class="scroll"><div class="rows-top"><div class="drow"><span class="pic"><img src="photos/milk-hacendado.jpg" alt=""></span><span class="l1"><span class="label">Leche entera</span><span class="brand">Hacendado</span></span><span class="facts"><span class="fact">1 L</span><span class="fact">0,92&nbsp;€</span><span class="fact price">5,52&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>6</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow over"><span class="pic none"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span></span><span class="l1"><span class="label">Queso de oveja viejo</span><span class="brand">Arquespal</span></span><span class="mline"><span class="st bad"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="m5.5 18.5 13-13"/></svg></span>No había la última vez</span><span class="end"><span class="count"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.4c0 3.8-3.6 6.9-8.2 6.9-.9 0-1.7-.1-2.5-.3l-4.5 1.7 1.4-3.6C4.7 15.9 3.8 14.3 3.8 12.4c0-3.8 3.6-6.9 8.2-6.9s8.2 3.1 8.2 6.9Z"/></svg></span>2</span></span></span><span class="facts"><span class="fact">250 g</span><span class="fact">3,99&nbsp;€</span><span class="fact price">3,99&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>1</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow over"><span class="pic"><img src="photos/eggs.jpg" alt=""></span><span class="l1"><span class="label">Huevos camperos L</span><span class="brand">Hacendado</span></span><span class="mline"><span class="end"><span class="count"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.4c0 3.8-3.6 6.9-8.2 6.9-.9 0-1.7-.1-2.5-.3l-4.5 1.7 1.4-3.6C4.7 15.9 3.8 14.3 3.8 12.4c0-3.8 3.6-6.9 8.2-6.9s8.2 3.1 8.2 6.9Z"/></svg></span>3</span><span class="avatar">M</span></span></span><span class="facts"><span class="fact">12 uds</span><span class="fact">2,35&nbsp;€</span><span class="fact price">4,70&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>2</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow over"><span class="pic"><img src="photos/yogurt.jpg" alt=""></span><span class="l1"><span class="label">Yogur natural</span><span class="brand multi"><span class="star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></span><span class="bt">Danone</span><span class="more">+2</span></span></span><span class="mline"><span class="st info">Ana lo está comprando</span><span class="end"></span></span><span class="facts"><span class="fact">4 × 125 g</span><span class="fact">1,49&nbsp;€</span><span class="fact price">2,98&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>2</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow over"><span class="pic"><img src="photos/olive-oil.jpg" alt=""></span><span class="l1"><span class="label">Aceite de oliva virgen extra</span><span class="brand">Hacendado</span></span><span class="mline"><span class="st ok">Comprado</span><span class="end"></span></span><span class="facts"><span class="fact">1 L</span><span class="fact">8,45&nbsp;€</span><span class="fact price">8,45&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>0</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic none"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span></span><span class="l1"><span class="label">Pan de molde integral</span><span class="brand">Bimbo</span></span><span class="facts"><span class="fact">460 g</span><span class="fact">2,15&nbsp;€</span><span class="fact price">2,15&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>1</b></span><span class="sb"><span class="glyph plus"></span></span></span></div></div></div></div></div>
+          </div>
+        </div>
+      </figure>
+      <figure class="board" style="left: 1960px; top: 0px; width: 438px;">
+        <figcaption>D. On the photo</figcaption>
+        <div class="frame" id="ab-Photo" style="width: 438px; height: 920px;">
+          <div class="cr">
+          <div class="col"><div class="cap"><span class="letter">D</span><b>On the photo, no words.</b> Every row keeps its 99 px. The status is a glyph at the photo's corner (the buyer's initial for "is buying this"), comments at the other corner, the editor at the top. The words stay in the line sheet and for a screen reader.</div><div class="phone day"><div class="hdr"><span class="lead"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></span></span><span class="htext"><span class="title">Compra semanal</span><p class="hsub">en Casa</p></span><span class="acts"><span class="act"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="6" height="6" rx="1.4"/><path d="M13 6h7.5M13 9.5h4.5"/><rect x="3.5" y="13.5" width="6" height="6" rx="1.4"/><path d="M13 15h7.5M13 18.5h4.5"/></svg></span></span><span class="act"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6.2 7.3v6.2l-3.6-1.8v-4.4z"/></svg></span></span></span></div><div class="top"><div class="field"><span>Añade o busca algo</span><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9.2" y="3" width="5.6" height="11" rx="2.8"/><path d="M6.4 11.4a5.6 5.6 0 0 0 11.2 0"/><path d="M12 17v4"/></svg></span></div></div><div class="scroll"><div class="rows-top"><div class="drow"><span class="pic"><img src="photos/milk-hacendado.jpg" alt=""></span><span class="l1"><span class="label">Leche entera</span><span class="brand">Hacendado</span></span><span class="facts"><span class="fact">1 L</span><span class="fact">0,92&nbsp;€</span><span class="fact price">5,52&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>6</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic none"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span><span class="disc br bad"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="m5.5 18.5 13-13"/></svg></span></span><span class="disc bl"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.4c0 3.8-3.6 6.9-8.2 6.9-.9 0-1.7-.1-2.5-.3l-4.5 1.7 1.4-3.6C4.7 15.9 3.8 14.3 3.8 12.4c0-3.8 3.6-6.9 8.2-6.9s8.2 3.1 8.2 6.9Z"/></svg></span>2</span></span><span class="l1"><span class="label">Queso de oveja viejo</span><span class="brand">Arquespal</span></span><span class="facts"><span class="fact">250 g</span><span class="fact">3,99&nbsp;€</span><span class="fact price">3,99&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>1</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic"><img src="photos/eggs.jpg" alt=""><span class="disc bl"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.4c0 3.8-3.6 6.9-8.2 6.9-.9 0-1.7-.1-2.5-.3l-4.5 1.7 1.4-3.6C4.7 15.9 3.8 14.3 3.8 12.4c0-3.8 3.6-6.9 8.2-6.9s8.2 3.1 8.2 6.9Z"/></svg></span>3</span><span class="disc tr">M</span></span><span class="l1"><span class="label">Huevos camperos L</span><span class="brand">Hacendado</span></span><span class="facts"><span class="fact">12 uds</span><span class="fact">2,35&nbsp;€</span><span class="fact price">4,70&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>2</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic"><img src="photos/yogurt.jpg" alt=""><span class="disc br info">A</span></span><span class="l1"><span class="label">Yogur natural</span><span class="brand multi"><span class="star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></span><span class="bt">Danone</span><span class="more">+2</span></span></span><span class="facts"><span class="fact">4 × 125 g</span><span class="fact">1,49&nbsp;€</span><span class="fact price">2,98&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>2</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic"><img src="photos/olive-oil.jpg" alt=""><span class="disc br ok"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 12.5 3.6 3.6 7.4-8.2"/></svg></span></span></span><span class="l1"><span class="label">Aceite de oliva virgen extra</span><span class="brand">Hacendado</span></span><span class="facts"><span class="fact">1 L</span><span class="fact">8,45&nbsp;€</span><span class="fact price">8,45&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>0</b></span><span class="sb"><span class="glyph plus"></span></span></span></div><div class="drow"><span class="pic none"><span class="ic "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span></span><span class="l1"><span class="label">Pan de molde integral</span><span class="brand">Bimbo</span></span><span class="facts"><span class="fact">460 g</span><span class="fact">2,15&nbsp;€</span><span class="fact price">2,15&nbsp;€</span></span><span class="stepper"><span class="sb"><span class="glyph"></span></span><span class="cell"><b>1</b></span><span class="sb"><span class="glyph plus"></span></span></span></div></div></div></div></div>
+          </div>
+        </div>
+      </figure>
+
+  </div>
+</div>
+
+<script>
+  // The only script on the page. It scales the canvas for reading on a laptop and
+  // does nothing else: these are artboards, not an editor.
+  (function () {
+    var canvas = document.getElementById('canvas');
+    var w = 2398;
+    var h = 1008;
+    var buttons = document.querySelectorAll('.controls button');
+    buttons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        var scale = parseFloat(button.dataset.scale);
+        canvas.style.transform = 'scale(' + scale + ')';
+        canvas.style.width = w * scale + 'px';
+        canvas.style.height = h * scale + 'px';
+        buttons.forEach(function (other) {
+          other.setAttribute('aria-pressed', String(other === button));
+        });
+      });
+    });
+  })();
+</script>

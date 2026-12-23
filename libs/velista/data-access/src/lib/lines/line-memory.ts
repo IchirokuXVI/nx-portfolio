@@ -12,6 +12,7 @@ import {
   LINE_ITEM_SET_MAX,
   LINE_QUANTITY_MAX,
   LINE_QUANTITY_MIN,
+  renameMeets,
   type AbsorbedExtra,
   type AddLineOptions,
   type AlsoOnPlaceVm,
@@ -231,12 +232,15 @@ export class LineMemory implements LineServiceI {
               quantity: line.quantity,
               unit: line.unit,
               itemIds: [...line.itemIds],
+              categoryId: line.categoryId,
               productGroupId: line.productGroupId,
               approvalStatus: line.approvalStatus,
               outcome: line.quantity > 0 ? 'ALREADY_ON_LIST' : 'RAISED',
               resultingQuantity:
                 line.quantity > 0 ? line.quantity : raiseOf(line),
             })),
+            newLineOffered:
+              !products && matches.filter(holdsNoProduct).length < 2,
           },
         });
       }
@@ -340,8 +344,9 @@ export class LineMemory implements LineServiceI {
   /**
    * The lines a typed add meets, first on the list first (backend `0260`): the free
    * text line of the name, then the lines that hold a product under that name, in
-   * any unit. `newLine` leaves out the product lines only, so a new line asked for
-   * beside a free text line of that name still lands on it (backend `0228`, 1.2).
+   * any unit and any category. `newLine` leaves out the product lines only, so a new
+   * line asked for beside a free text line of that name still lands on it, whatever
+   * category it stores (backend `0228`, 1.2; backend `0298`).
    */
   private _typedAddTargets(
     listId: string,
@@ -349,15 +354,12 @@ export class LineMemory implements LineServiceI {
     options: AddLineOptions | undefined
   ): readonly Line[] {
     const typed = foldName(content);
-    const holdsProduct = (line: Line) =>
-      line.itemIds.length > 0 || line.productGroupId !== null;
-
     return this._lines(listId)
       .filter(
         (held) =>
           held.approvalStatus !== 'REJECTED' &&
           foldName(held.content) === typed &&
-          (!holdsProduct(held) || options?.newLine !== true)
+          (holdsNoProduct(held) || options?.newLine !== true)
       )
       .sort(compareLineOrder);
   }
@@ -402,6 +404,7 @@ export class LineMemory implements LineServiceI {
       groupItemIds: [],
       favoriteItemId: null,
       preferredSupermarketId: null,
+      categoryId: null,
       // One past the highest, as the server still writes it for older bundles
       // (backend `0296`, target 9). Nothing here reads it for order.
       position: existing.reduce((top, l) => Math.max(top, l.position), 0) + 1,
@@ -453,6 +456,7 @@ export class LineMemory implements LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      categoryId?: string | null;
       confirmMerge?: boolean;
       reportExtra?: boolean;
       allowSameName?: boolean;
@@ -474,7 +478,15 @@ export class LineMemory implements LineServiceI {
       changes.itemIds === undefined &&
       changes.adoptItemIds === undefined &&
       changes.favoriteItemId === undefined &&
-      changes.preferredSupermarketId === undefined;
+      changes.preferredSupermarketId === undefined &&
+      changes.categoryId === undefined;
+    // The category alone is not a new question for the approver (backend `0297`,
+    // target 8), so an approved line and a rejected one stay as they are.
+    const categoryOnly =
+      changes.categoryId !== undefined &&
+      Object.entries(changes).every(
+        ([field, value]) => field === 'categoryId' || value === undefined
+      );
     if (!manages && !(approved && decides && quantityOnly)) {
       if (!permissions.includes('WRITE')) {
         throw memoryFailure('forbidden', 403);
@@ -486,11 +498,12 @@ export class LineMemory implements LineServiceI {
     // A writer's edit to an approved line asks the group again (backend plan
     // 0076), unless the caller decides or manages or the list approves by itself.
     const reopens =
-      line.approvalStatus === 'REJECTED' ||
-      (approved &&
-        !decides &&
-        !manages &&
-        this._lists.listById(line.listId)?.autoApproveLines !== true);
+      !categoryOnly &&
+      (line.approvalStatus === 'REJECTED' ||
+        (approved &&
+          !decides &&
+          !manages &&
+          this._lists.listById(line.listId)?.autoApproveLines !== true));
 
     // A floor of **zero**, which moved there with the trip status (backend plan
     // 0047). Zero is the household saying it is stocked rather than an empty line
@@ -528,9 +541,7 @@ export class LineMemory implements LineServiceI {
     // With `allowSameName` no line is looked for, so a taken name is saved as a free
     // one and both lines stay (backend `0293`, target 1).
     const other =
-      changes.allowSameName === true
-        ? null
-        : this._collision(line, changes.content);
+      changes.allowSameName === true ? null : this._collision(line, changes);
     if (other !== null) {
       if (changes.confirmMerge !== true) {
         throw new GatewayError({
@@ -579,6 +590,11 @@ export class LineMemory implements LineServiceI {
         changes.preferredSupermarketId === undefined
           ? current.preferredSupermarketId
           : changes.preferredSupermarketId,
+      // Kept through every other write, a product add too (backend `0297`, target 6).
+      categoryId:
+        changes.categoryId === undefined
+          ? current.categoryId
+          : changes.categoryId,
       ...(reopens
         ? {
             approvalStatus: 'PENDING' as LineApprovalStatus,
@@ -647,8 +663,19 @@ export class LineMemory implements LineServiceI {
    *
    * Case and surrounding space only, where the server also folds accents: enough for
    * a development fake to reach the question, and not a second normalization rule.
+   *
+   * Which line of the name it meets is `renameMeets`, asked of the line as this edit
+   * leaves it: the category or the products of the same request decide.
    */
-  private _collision(line: Line, content: string | undefined): Line | null {
+  private _collision(
+    line: Line,
+    changes: {
+      content?: string;
+      itemIds?: readonly string[];
+      categoryId?: string | null;
+    }
+  ): Line | null {
+    const { content } = changes;
     if (content === undefined) {
       return null;
     }
@@ -657,11 +684,18 @@ export class LineMemory implements LineServiceI {
       return null;
     }
 
+    const renamed = {
+      itemIds: changes.itemIds ?? line.itemIds,
+      productGroupId: line.productGroupId,
+      categoryId:
+        changes.categoryId === undefined ? line.categoryId : changes.categoryId,
+    };
     const others = this._lines(line.listId).filter(
       (candidate) =>
         candidate.id !== line.id &&
         candidate.approvalStatus !== 'REJECTED' &&
-        fold(candidate.content) === fold(content)
+        fold(candidate.content) === fold(content) &&
+        renameMeets(renamed, candidate)
     );
     return [...others].sort(compareLineOrder)[0] ?? null;
   }
@@ -682,6 +716,7 @@ export class LineMemory implements LineServiceI {
       named?: false;
       quantity?: number;
       itemIds?: readonly string[];
+      categoryId?: string | null;
     }
   ): LineUpdateResult {
     const renamed: Line = {
@@ -689,6 +724,9 @@ export class LineMemory implements LineServiceI {
       content: changes.content ?? line.content,
       named: namedAfter(line, changes),
       quantity: changes.quantity ?? line.quantity,
+      itemIds: changes.itemIds ?? line.itemIds,
+      categoryId:
+        changes.categoryId === undefined ? line.categoryId : changes.categoryId,
     };
     const [survivor, absorbed] =
       compareLineOrder(renamed, other) < 0
@@ -711,6 +749,8 @@ export class LineMemory implements LineServiceI {
       itemIds: [...new Set([...survivor.itemIds, ...absorbed.itemIds])],
       // Named when either line is, as `LineMergeService.merge` decides it.
       named: survivor.named || absorbed.named,
+      // The survivor's own, else the other line's (backend `0297`, target 10).
+      categoryId: survivor.categoryId ?? absorbed.categoryId,
       approvalStatus:
         survivor.approvalStatus === 'APPROVED' ||
         absorbed.approvalStatus === 'APPROVED'
@@ -1309,6 +1349,11 @@ function adopted(
     (itemId) =>
       !adopting.has(itemId) && (stillOn === null || stillOn.has(itemId))
   );
+}
+
+/** Whether a line is its words alone: no product and no group. */
+function holdsNoProduct(line: Line): boolean {
+  return line.itemIds.length === 0 && line.productGroupId === null;
 }
 
 function newId(): string {

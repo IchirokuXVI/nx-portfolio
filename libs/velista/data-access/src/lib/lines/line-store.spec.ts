@@ -43,6 +43,7 @@ function line(id: string, overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
     // One minute older per position, so a spec that orders by position reads
     // the same in the list order (velista `0223`).
@@ -1993,6 +1994,39 @@ describe('LineStore', () => {
 
       await expect(store.whenWritten('a')).resolves.toBeUndefined();
       expect(store.isWriting('a')).toBe(false);
+    });
+  });
+
+  describe('the category of a line (velista 0225)', () => {
+    it('shows a category at once, and an echo does not undo it', async () => {
+      const { store, lines, realtime } = await build([line('a')]);
+      await store.load(LIST);
+
+      lines.holdWrites();
+      const writing = store.updateLine('a', { categoryId: 'cat-1' });
+      expect(store.linesIn(LIST)[0].categoryId).toBe('cat-1');
+
+      realtime.emit('line.updated', line('a', { quantity: 9, version: 2 }));
+      expect(store.linesIn(LIST)[0]).toMatchObject({
+        categoryId: 'cat-1',
+        quantity: 9,
+      });
+
+      lines.releaseWrites();
+      await writing;
+    });
+
+    it('puts the old category back when the write fails', async () => {
+      const { store, lines } = await build([
+        line('a', { categoryId: 'cat-old' }),
+      ]);
+      await store.load(LIST);
+
+      lines.failNext(new Error('offline'));
+      const outcome = await store.updateLine('a', { categoryId: 'cat-1' });
+
+      expect(outcome.state).toBe('failed');
+      expect(store.linesIn(LIST)[0].categoryId).toBe('cat-old');
     });
   });
 

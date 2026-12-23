@@ -20,6 +20,7 @@ import {
   DroppedWrites,
   DUE_LINE_SERVICE,
   DueLineStore,
+  fakeCategoryStore,
   fakeItemNames,
   fakeLineStore,
   fakeListStore,
@@ -55,6 +56,7 @@ import {
   type AssistantServiceI,
   type DroppedWriteDraft,
   type DueLineServiceI,
+  type FakeCategoryStore,
   type FakeItemNames,
   type FakeLineStore,
   type FakeListStore,
@@ -70,6 +72,7 @@ import type {
   AddLineOptions,
   CatalogItem,
   CatalogSuggestion,
+  CategoryNode,
   DueLine,
   Line,
   LineRowVm,
@@ -205,6 +208,8 @@ function line(id: string, overrides: Partial<Line> = {}): Line {
 }
 
 interface Options {
+  /** The catalog's tree, when a spec needs a category to have a name. */
+  readonly categories?: FakeCategoryStore;
   readonly role?: ZoneRole;
   /**
    * What the server says this caller may do on the list (plan 0030, section 3).
@@ -276,6 +281,18 @@ interface Options {
   readonly access?: readonly ListAccessEntry[];
   /** What the deployment states about itself (velista `0172`). Ready by default. */
   readonly operator?: FakeOperatorSettingsStore;
+}
+
+/** A root of the catalog's tree. */
+function categoryRoot(id: string, name: string): CategoryNode {
+  return {
+    id,
+    parentId: null,
+    slug: id,
+    name: { en: name, es: name },
+    position: 0,
+    itemCount: 0,
+  };
 }
 
 async function render(options: Options = {}): Promise<{
@@ -447,7 +464,7 @@ async function render(options: Options = {}): Promise<{
       ProductPickStore,
       // The tree has not landed, so the category view is in first appearance order
       // and named from the products (velista `0118`).
-      provideFakeCategoryStore(),
+      provideFakeCategoryStore(options.categories),
       provideFakeMemberNames(
         fakeMemberNames(
           { 'user-toni': 'Toni', ...options.names },
@@ -2635,6 +2652,125 @@ describe('ListPage', () => {
       // The question lives in the top layer, next to its anchor.
       TestBed.resetTestingModule();
       jest.useRealTimers();
+    });
+
+    it.each([
+      [undefined, true],
+      [true, true],
+      [false, false],
+    ])(
+      'offers a new line unless the server said no: %s (backend 0298)',
+      async (newLineOffered, offered) => {
+        const { fixture, lines } = await render({
+          lines: MILKS,
+          items: [ITEM_A],
+        });
+        const asked = refusal();
+        lines.answerAddWith({
+          state: 'failed',
+          error: new GatewayError({
+            code: 'line_add_needs_choice',
+            status: 409,
+            correlationId: 'ref',
+            details: { ...(asked.details as object), newLineOffered },
+          }),
+        });
+
+        await typeAndAdd(fixture, 'Leche entera');
+
+        expect(choiceRows()).toHaveLength(offered ? 3 : 2);
+      }
+    );
+
+    it('tells lines of one name apart by their category, with no new line on offer (velista 0226)', async () => {
+      const soups = [
+        line('ln-dish', { content: 'Soup', categoryId: 'c-dish' }),
+        line('ln-rice', { content: 'Soup', categoryId: 'c-rice' }),
+        line('ln-gone', { content: 'Soup', categoryId: 'c-gone' }),
+        line('ln-none', { content: 'Soup', categoryId: null }),
+      ];
+      const { fixture, lines } = await render({
+        lines: soups,
+        categories: fakeCategoryStore([
+          categoryRoot('c-dish', 'Prepared meals'),
+          categoryRoot('c-rice', 'Rice and pasta'),
+        ]),
+      });
+      lines.answerAddWith({
+        state: 'failed',
+        error: new GatewayError({
+          code: 'line_add_needs_choice',
+          status: 409,
+          correlationId: 'ref',
+          details: {
+            newLineOffered: false,
+            lines: soups.map((held) => ({
+              lineId: held.id,
+              content: held.content,
+              named: true,
+              quantity: 1,
+              itemIds: [],
+              productGroupId: null,
+              categoryId: held.categoryId,
+              approvalStatus: 'APPROVED',
+              outcome: 'ALREADY_ON_LIST',
+              resultingQuantity: 1,
+            })),
+          },
+        }),
+      });
+
+      await typeAndAdd(fixture, 'Soup');
+
+      expect(
+        choiceRows().map(
+          (each) => each.querySelector('.product')?.textContent?.trim() ?? null
+        )
+      ).toEqual([
+        'Prepared meals',
+        'Rice and pasta',
+        // It left the tree, which is not the same as a line with none.
+        'list.page.categoryUnknown',
+        'list.page.categoryNone',
+      ]);
+    });
+
+    it('says nothing of a category while the tree is not read (velista 0226)', async () => {
+      const { fixture, lines } = await render({
+        lines: [
+          line('ln-dish', { content: 'Soup', categoryId: 'c-dish' }),
+          line('ln-none', { content: 'Soup', categoryId: null }),
+        ],
+        categories: fakeCategoryStore(),
+      });
+      const asked = refusal();
+      lines.answerAddWith({
+        state: 'failed',
+        error: new GatewayError({
+          code: 'line_add_needs_choice',
+          status: 409,
+          correlationId: 'ref',
+          details: {
+            newLineOffered: false,
+            lines: ['c-dish', null].map((categoryId, at) => ({
+              ...(asked.details as { lines: object[] }).lines[0],
+              lineId: `ln-${at}`,
+              content: 'Soup',
+              named: true,
+              itemIds: [],
+              categoryId,
+            })),
+          },
+        }),
+      });
+
+      await typeAndAdd(fixture, 'Soup');
+
+      expect(
+        choiceRows().map(
+          (each) => each.querySelector('.product')?.textContent?.trim() ?? null
+        )
+      ).toEqual([null, 'list.page.categoryNone']);
     });
 
     it('says a raised weight line in its unit: 1.25 kg, not 1250 (velista 0182)', async () => {

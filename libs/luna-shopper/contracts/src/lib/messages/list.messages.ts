@@ -385,6 +385,17 @@ export interface LineView {
    */
   preferredSupermarketId: string | null;
   /**
+   * The root category of the catalog a person put this line in, or null (backend
+   * plan 0297).
+   *
+   * An opaque catalog id. The gateway checked that it was a root when it was
+   * written, and it is answered as stored: the catalog can have deleted the
+   * category since, and a client reads an id it cannot name as no category. It
+   * has an effect only on a line with no product, and it stays when the line
+   * gets one.
+   */
+  categoryId: string | null;
+  /**
    * Whether a person typed the name of this line (plan 0207, section 1).
    *
    * False means that {@link content} is the name a product had when the line
@@ -770,6 +781,14 @@ export interface AddLineRequest {
   /** The same flag {@link AddLinesItem} carries. */
   named?: boolean;
   /**
+   * The category {@link AddLinesItem} carries, and on a free text add also part
+   * of which line it meets (plan 0298): the line with no product of the name
+   * and this category, else one of the name with no category, which then takes
+   * this one, else none, and a line is created beside the others of the name.
+   * Absent and null state none, and the add meets every line of the name.
+   */
+  categoryId?: string | null;
+  /**
    * The caller can ask the person which line an add means (plan 0228; the
    * owner, 2026-11-16). An add that meets two or more lines, wanted and kept
    * alike, is then refused with `line_add_needs_choice` and
@@ -794,7 +813,8 @@ export interface AddLineRequest {
   /**
    * The person chose a new line over the lines that hold a product under this
    * typed name (plan 0228). A free text line of the same name still meets the
-   * add, because a list holds one free text line per name (plan 0091). Refused
+   * add, and two or more of them are asked about again, with
+   * {@link LineAddNeedsChoiceDetails.newLineOffered} false (plan 0298). Refused
    * as a validation error under `newLine` on an add that carries products or a
    * group (the owner, 2026-11-16): a second line of one product in one unit is
    * what plan 0260 prevents.
@@ -826,6 +846,11 @@ export interface LineAddChoice {
   unit: LineUnit;
   itemIds: string[];
   productGroupId: string | null;
+  /**
+   * The category the line stores, or null (plan 0298), so two lines of one
+   * name can be told apart.
+   */
+  categoryId: string | null;
   approvalStatus: LineApprovalStatus;
   /**
    * What the add answers when this line is chosen (the owner, 2026-11-16).
@@ -852,6 +877,13 @@ export type LineAddChoiceOutcome = 'RAISED' | 'ALREADY_ON_LIST';
  */
 export interface LineAddNeedsChoiceDetails {
   lines: LineAddChoice[];
+  /**
+   * Whether the person can answer with `newLine: true` (plan 0298). False on
+   * an add of a product or a group, which refuses that answer, and when two or
+   * more of the lines the add meets hold no product, because the same question
+   * would come back. True for any other typed name.
+   */
+  newLineOffered: boolean;
 }
 
 /**
@@ -949,6 +981,15 @@ export interface AddLinesItem {
    * flag of that line as it is.
    */
   named?: boolean;
+  /**
+   * The root category of the line this add creates (backend plan 0297). Absent
+   * and null both mean none. An add that meets a line that is already there
+   * leaves the category of that line as it is.
+   *
+   * Core checks its shape and nothing else. The gateway checks that it is a
+   * root.
+   */
+  categoryId?: string | null;
 }
 
 /**
@@ -1051,6 +1092,12 @@ export interface UpdateLineRequest {
    */
   preferredSupermarketId?: string | null;
   /**
+   * The root category of the line (backend plan 0297). Null clears it, and an
+   * absent field leaves it alone. An edit that names nothing else leaves the
+   * approval of the line as it is. Core checks its shape and nothing else.
+   */
+  categoryId?: string | null;
+  /**
    * Whether a person typed the name of the line (plan 0207, section 1.3).
    *
    * - **Absent with `content`**: the line becomes named. A write of a name
@@ -1058,7 +1105,7 @@ export interface UpdateLineRequest {
    * - **Absent with no `content`**: the flag stays as it is.
    * - **False with `content`**: the name is taken away, and `content` is the
    *   name of a product. A new name that another line holds still collides as
-   *   every rename does.
+   *   every rename does, by the rule {@link confirmMerge} states.
    * - **False alone**: the flag changes and the name stays.
    *
    * A line that this update leaves with no product is named, whatever this
@@ -1071,14 +1118,22 @@ export interface UpdateLineRequest {
    *
    * A rename onto a name another line of the list holds is refused with
    * `line_merge_required` unless this is `true`, and the refusal writes nothing.
+   *
+   * Between two lines with no product, a line holds the name only when it
+   * stores the same category, and none is the same as none. With a product or a
+   * product group on either side the name decides alone (plan 0297, D7). A
+   * rename beside a line of another category thus asks nothing and leaves two
+   * lines of one name.
+   *
    * The same request sent again with it merges the two lines into the one
    * above on the list. It changes nothing on a rename to a free name, or on an
    * edit that does not rename.
    */
   confirmMerge?: boolean;
   /**
-   * Keep both lines on a rename onto a name another line of the list holds
-   * (backend plan 0293, target 1). Only a JSON `true` counts.
+   * Keep both lines on a rename onto a name another line of the list holds, by
+   * the rule {@link confirmMerge} states (backend plan 0293, target 1). Only a
+   * JSON `true` counts.
    *
    * With it, such a rename is written as a rename onto a free name: the same
    * approval rule, the same change row, the same event, and no
@@ -1139,7 +1194,8 @@ export interface MergeLinesRequest {
 
 /**
  * The `details` a `line_merge_required` refusal carries (plan 0112, section 2):
- * the line the new name already belongs to, as it stood when the rename was
+ * the line that already holds the new name, by the rule
+ * {@link UpdateLineRequest.confirmMerge} states, as it stood when the rename was
  * refused.
  */
 export interface LineMergeRequiredDetails {

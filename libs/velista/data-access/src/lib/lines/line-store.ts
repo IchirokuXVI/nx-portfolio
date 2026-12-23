@@ -745,6 +745,7 @@ export class LineStore {
       groupItemIds: [],
       favoriteItemId: null,
       preferredSupermarketId: null,
+      categoryId: null,
       // Still sent by the server for older bundles; nothing here orders by it.
       position: this._nextPosition(listId),
       joinedAt: joinedNow(this._byList().get(listId) ?? []),
@@ -913,6 +914,7 @@ export class LineStore {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      categoryId?: string | null;
       confirmMerge?: boolean;
       /**
        * Ask the answer of a raise of the quantity to report the extra it took into
@@ -2090,6 +2092,7 @@ export class LineStore {
       approvalStatus: claims('approvalStatus')
         ? local.approvalStatus
         : incoming.approvalStatus,
+      categoryId: claims('categoryId') ? local.categoryId : incoming.categoryId,
       // The two indicators are **never** claimed, and there is nothing to claim them
       // with: no overlay on this screen writes a settlement, so the server's answer
       // is always the newer one. Taking the incoming values by way of the spread is
@@ -2496,6 +2499,7 @@ interface LineChanges {
   readonly adoptItemIds?: readonly string[];
   readonly favoriteItemId?: string | null;
   readonly preferredSupermarketId?: string | null;
+  readonly categoryId?: string | null;
 }
 
 /**
@@ -2535,6 +2539,9 @@ function claimedBy(changes: LineChanges): readonly string[] {
   if (changes.preferredSupermarketId !== undefined) {
     fields.push('preferredSupermarketId');
   }
+  if (changes.categoryId !== undefined) {
+    fields.push('categoryId');
+  }
   return [...new Set(fields)];
 }
 
@@ -2566,6 +2573,9 @@ function applyLineChanges(line: Line, changes: LineChanges): Line {
     ...(changes.preferredSupermarketId === undefined
       ? {}
       : { preferredSupermarketId: changes.preferredSupermarketId }),
+    ...(changes.categoryId === undefined
+      ? {}
+      : { categoryId: changes.categoryId }),
     // Provenance moves one way and nothing here moves it back (backend plan 0070,
     // section 3). A product that left the set leaves this too: it is not on the line
     // for anybody to own.

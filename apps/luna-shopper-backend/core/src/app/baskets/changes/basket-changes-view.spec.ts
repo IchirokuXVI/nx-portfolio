@@ -56,6 +56,8 @@ function row(
     quantityAfter: 3,
     approvalBefore: null,
     approvalAfter: null,
+    categoryIdBefore: null,
+    categoryIdAfter: null,
     mergedIntoLineId: null,
     actorUserId: null,
     actorParticipantId: null,

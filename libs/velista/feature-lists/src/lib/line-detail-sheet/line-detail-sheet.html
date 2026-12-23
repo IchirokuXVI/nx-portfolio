@@ -210,6 +210,31 @@
               <p class="shown">{{ wordsOf(amount()) }}</p>
             }
           </div>
+
+          <!--
+            The category of a line with no product (velista 0225), as a label with its
+            value at the end of the row, like the amount. The value is left out while
+            nobody can name it.
+          -->
+          @if (category(); as category) {
+            <button
+              (click)="openCategory()"
+              [disabled]="holding()"
+              class="category"
+              type="button"
+            >
+              <span class="label">{{ 'list.page.category' | rokuT }}</span>
+              <span class="category-value">
+                @if (category.name; as name) {
+                  <span>{{ name }}</span>
+                }
+                <lib-chevron-right-icon
+                  aria-hidden="true"
+                  class="category-chevron"
+                />
+              </span>
+            </button>
+          }
         </div>
 
         <!--

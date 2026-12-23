@@ -241,6 +241,7 @@ function build(
           ...(await read(id, at)),
           products: new Map(),
           scopes: new Map(),
+          categories: new Map(),
           shop: null,
         };
       }),
@@ -3618,6 +3619,137 @@ describe('BasketStore: a buy reaches the other phone at once (velista 0143)', ()
     expect(reads.full + reads.rows).toBe(0);
     // The settle moved the marks, which are read once, 300 ms later.
     expect(reads.marks).toBe(1);
+  });
+
+  /** Velista `0226`, target 2. The rows of one name, by category and by line. */
+  const soups = (store: BasketStore) =>
+    store
+      .rows()
+      .filter((row) => row.content === 'Soup')
+      .map((row) => [
+        row.categoryId,
+        row.entries.map((entry) => entry.lineId).length,
+      ]);
+
+  /** Three lines "Soup": in DISH, in INGREDIENT and in none. */
+  function threeSoups(twin: BasketMemory): readonly string[] {
+    return [
+      twin.holdTyped('list-weekly', 'Soup', 'c-dish'),
+      twin.holdTyped('list-groceries', 'Soup', 'c-ingredient'),
+      twin.holdTyped('list-weekly', 'Soup', null),
+    ];
+  }
+
+  it('takes a line of one name and another category away with no read (velista 0226)', async () => {
+    const { store, socket, twin, reads } = await live();
+    const [, ingredient] = threeSoups(twin);
+    await store.refresh();
+    expect(soups(store)).toEqual([
+      ['c-dish', 1],
+      ['c-ingredient', 1],
+      [null, 1],
+    ]);
+    reads.full = 0;
+    reads.rows = 0;
+    wire(twin, socket);
+
+    await twin.setDemand('b', { lineId: ingredient, quantity: 0, from: 1 });
+    await flush();
+
+    // The line with none stays a row of its own.
+    expect(reads.full + reads.rows).toBe(0);
+    expect(soups(store)).toEqual([
+      ['c-dish', 1],
+      [null, 1],
+    ]);
+  });
+
+  it('reads again when a line changes its category (velista 0226)', async () => {
+    const { store, socket, twin } = await live();
+    const [, ingredient] = threeSoups(twin);
+    await store.refresh();
+    wire(twin, socket);
+
+    twin.categorize(ingredient, 'c-dish');
+    await flush();
+
+    expect(soups(store)).toEqual([
+      ['c-dish', 2],
+      [null, 1],
+    ]);
+    expect(store.namesakes().size).toBe(2);
+  });
+
+  it('draws a buy on one of them with no read, because no line moves (velista 0226)', async () => {
+    jest.useFakeTimers();
+    const { store, socket, twin, reads } = await live();
+    const [dish] = threeSoups(twin);
+    await store.refresh();
+    reads.full = 0;
+    reads.rows = 0;
+    wire(twin, socket);
+    const row = store
+      .rows()
+      .find((held) => held.entries.some((one) => one.lineId === dish));
+
+    await twin.settle('b', store.targetOf(row?.rowKey ?? '') as never, {
+      outcome: 'BOUGHT',
+      quantity: 1,
+      from: 1,
+    });
+    expect(
+      store.rows().find((held) => held.rowKey === row?.rowKey)
+    ).toMatchObject({ bought: 1, left: 0 });
+    jest.advanceTimersByTime(10_000);
+    await flush();
+    expect(reads.full + reads.rows).toBe(0);
+  });
+
+  it('asks for no read for a plus on a row of a shared name, on either phone (velista 0226)', async () => {
+    jest.useFakeTimers();
+    const { store, socket, twin, reads } = await live();
+    const [dish, ingredient] = threeSoups(twin);
+    await store.refresh();
+    reads.full = 0;
+    reads.rows = 0;
+    wire(twin, socket);
+
+    // This phone's own write, whose answer and event both arrive.
+    await store.setDemand({ lineId: dish, quantity: 2, from: 1 });
+    // The other phone's.
+    await twin.setDemand('b', { lineId: ingredient, quantity: 3, from: 1 });
+    jest.advanceTimersByTime(10_000);
+    await flush();
+
+    expect(store.rowFor(dish)?.left).toBe(2);
+    expect(store.rowFor(ingredient)?.left).toBe(3);
+    expect(reads.full + reads.rows).toBe(0);
+  });
+
+  it('reads again when a line of a shared name joins (velista 0226)', async () => {
+    const { store, socket, twin, reads } = await live();
+    const [, ingredient] = threeSoups(twin);
+    await twin.setDemand('b', { lineId: ingredient, quantity: 0, from: 1 });
+    await store.refresh();
+    expect(soups(store)).toEqual([
+      ['c-dish', 1],
+      [null, 1],
+    ]);
+    reads.full = 0;
+    reads.rows = 0;
+    wire(twin, socket);
+
+    await twin.setDemand('b', { lineId: ingredient, quantity: 1, from: 0 });
+    await flush();
+
+    expect(reads.full + reads.rows).toBe(1);
+    expect(soups(store)).toEqual(
+      expect.arrayContaining([
+        ['c-dish', 1],
+        ['c-ingredient', 1],
+        [null, 1],
+      ])
+    );
   });
 
   it('keeps the rows on screen as they were for a row nothing touched', async () => {

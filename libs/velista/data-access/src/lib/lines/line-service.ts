@@ -164,6 +164,9 @@ export interface LineServiceI {
    *
    * `unit` is sent with `quantity` and never alone (velista `0182`): every
    * absolute write states what its number counts.
+   *
+   * `categoryId` is the id of a root of the category tree, null to clear it, and
+   * absent to leave it (backend `0297`). Alone it does not ask for approval again.
    */
   updateLine(
     lineId: string,
@@ -176,6 +179,7 @@ export interface LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      categoryId?: string | null;
       confirmMerge?: boolean;
       /**
        * Ask the answer to report the extra a raise of the quantity took into the

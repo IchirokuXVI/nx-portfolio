@@ -44,7 +44,14 @@ export function toAddChoice(error: unknown): AddChoice | null {
     0,
     ADD_CHOICE_MAX
   );
-  return lines.length === 0 ? null : { lines };
+  return lines.length === 0
+    ? null
+    : {
+        lines,
+        // Only an explicit false takes the row away: a server before backend `0298`
+        // says nothing, and there a new line was always an answer.
+        newLineOffered: error.details?.['newLineOffered'] !== false,
+      };
 }
 
 /**
@@ -107,6 +114,7 @@ export function toAddChoiceLine(raw: unknown): AddChoiceLine | null {
     resultingQuantity,
     itemIds: mapArray(raw['itemIds'], str),
     productGroupId: nullableStr(raw['productGroupId']),
+    categoryId: str(raw['categoryId']),
     approvalStatus: oneOf(
       raw['approvalStatus'],
       LINE_APPROVAL_STATUSES,

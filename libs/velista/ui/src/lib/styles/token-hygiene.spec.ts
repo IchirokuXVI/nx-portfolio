@@ -140,6 +140,29 @@ describe('token hygiene', () => {
     expect(report).toBe('');
   });
 
+  /**
+   * The system has no warning role, and one amber warning (the owner, 2026-12-22;
+   * velista `0226`). It is a token with a name, so a second one is a decision and
+   * not a copy of this one.
+   */
+  it('knows the one amber warning by its name, on the row it was made for', () => {
+    const TOKEN = '--app-row-namesake-mark-fg';
+    const users = stylesheets
+      .filter((file) => readFileSync(file, 'utf8').includes(`var(${TOKEN})`))
+      .map((file) => relative(workspaceRoot, file).split(sep).join('/'));
+    expect(users).toEqual([
+      'libs/velista/feature-shopping-lists/src/lib/basket-row/basket-row.scss',
+    ]);
+
+    const row = readFileSync(join(workspaceRoot, users[0]), 'utf8');
+    expect(/\.category-mark \{([^}]*)\}/.exec(row)?.[1]).toContain(
+      `color: var(${TOKEN});`
+    );
+    expect(readFileSync(join(__dirname, '_semantic.scss'), 'utf8')).toContain(
+      `${TOKEN}: var(--app-action-quiet-fg);`
+    );
+  });
+
   it('is capable of catching one, so the patterns are not dead', () => {
     // The check above passes when the codebase is clean and when the patterns are
     // broken. This tells the two apart.

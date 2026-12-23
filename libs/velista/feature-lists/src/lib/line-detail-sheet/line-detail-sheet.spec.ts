@@ -8,12 +8,14 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   boughtShopRecord,
+  fakeCategoryStore,
   fakeItemNames,
   fakeLineStore,
   fakeListStore,
   fakeMemberNames,
   GatewayError,
   NetworkError,
+  provideFakeCategoryStore,
   provideFakeItemNames,
   provideFakeLineStore,
   provideFakeListStore,
@@ -21,6 +23,8 @@ import {
   provideFakeSessionStore,
   REALTIME_CLIENT,
   RealtimeMemory,
+  type FakeCategoryStore,
+  type FakeIdentity,
   type FakeItemNames,
 } from '@portfolio/velista/data-access';
 import {
@@ -28,6 +32,7 @@ import {
   QUANTITY_STEP_QUIET_MS,
   type BasketShop,
   type CatalogItem,
+  type CategoryNode,
   type Line,
   type LineSettlement,
   type ListPermission,
@@ -79,6 +84,15 @@ const MILK: CatalogItem = {
   approxWeight: null,
 };
 
+const DAIRY: CategoryNode = {
+  id: 'cat-dairy',
+  parentId: null,
+  slug: 'dairy',
+  name: { en: 'Dairy', es: 'Lácteos' },
+  position: 1,
+  itemCount: 4,
+};
+
 function line(overrides: Partial<Line> = {}): Line {
   return {
     id: LINE_ID,
@@ -91,6 +105,7 @@ function line(overrides: Partial<Line> = {}): Line {
     favoriteItemId: null,
     named: true,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
     // One minute older per position, so a spec that orders by position reads
     // the same in the list order (velista `0223`).
@@ -134,6 +149,9 @@ interface Options {
   readonly state?: 'loading' | 'loaded';
   /** This device's storage, for the remembered shop (velista `0114`). */
   readonly storage?: Map<string, string>;
+  /** The category tree, holding the one root by default. */
+  readonly categories?: FakeCategoryStore;
+  readonly identity?: FakeIdentity;
 }
 
 async function render(options: Options = {}): Promise<{
@@ -201,7 +219,10 @@ async function render(options: Options = {}): Promise<{
       ),
       provideFakeMemberNames(fakeMemberNames({ 'user-ana': 'Ana' })),
       provideFakeItemNames(itemNames),
-      provideFakeSessionStore('REGISTERED'),
+      provideFakeSessionStore(options.identity ?? 'REGISTERED'),
+      provideFakeCategoryStore(
+        options.categories ?? fakeCategoryStore([DAIRY])
+      ),
       { provide: REALTIME_CLIENT, useValue: realtime },
       {
         provide: BrowserFacade,
@@ -414,6 +435,87 @@ describe('LineDetailSheet', () => {
 
     expect(textOf(fixture)).toContain('line.indicator.claimedBy');
     expect(fixture.componentInstance.detail()?.claimedBy).toBe('Ana');
+  });
+
+  describe('the category of a line with no product (velista 0225)', () => {
+    const FREE = { itemIds: [] };
+    const row = (
+      fixture: ComponentFixture<LineDetailSheet>
+    ): HTMLButtonElement | null =>
+      fixture.nativeElement.querySelector('button.category');
+
+    it('says No category and opens the sheet over the list, pushed', async () => {
+      const { fixture, router } = await render({ lines: [line(FREE)] });
+
+      expect(row(fixture)?.textContent).toContain('list.page.category');
+      expect(row(fixture)?.textContent).toContain('list.page.categoryNone');
+
+      row(fixture)?.click();
+      await settle(fixture);
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        `/velista/en/zones/${ZONE_ID}/lists/${LIST_ID}/sheet/lines/${LINE_ID}/category`
+      );
+    });
+
+    it('names the root the line is in, once the tree is read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: DAIRY.id })],
+        categories,
+      });
+
+      expect(categories.ensured()).toBe(1);
+      expect(row(fixture)?.textContent).not.toContain('list.page.categoryNone');
+
+      categories.land([DAIRY]);
+      await settle(fixture);
+      expect(row(fixture)?.textContent).toContain('Dairy');
+    });
+
+    it('says Unknown category for an id the tree does not hold, once it is read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: 'deleted' })],
+        categories,
+      });
+      expect(row(fixture)?.textContent).not.toContain(
+        'list.page.categoryUnknown'
+      );
+
+      categories.land([DAIRY]);
+      await settle(fixture);
+      expect(row(fixture)?.textContent).toContain('list.page.categoryUnknown');
+      expect(row(fixture)?.textContent).not.toContain('list.page.categoryNone');
+    });
+
+    it('is not drawn for a line with a product, and reads no tree', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ categoryId: DAIRY.id })],
+        categories,
+      });
+
+      expect(row(fixture)).toBeNull();
+      expect(categories.ensured()).toBe(0);
+    });
+
+    it('is drawn for a writer on an approved line, a guest too, and not for a reader', async () => {
+      const writer = await render({ lines: [line(FREE)], permissions: WRITER });
+      expect(row(writer.fixture)).not.toBeNull();
+
+      const guest = await render({
+        lines: [line(FREE)],
+        permissions: WRITER,
+        identity: 'TEMPORARY',
+      });
+      expect(row(guest.fixture)).not.toBeNull();
+
+      const reader = await render({
+        lines: [line(FREE)],
+        permissions: READ_ONLY,
+      });
+      expect(row(reader.fixture)).toBeNull();
+    });
   });
 
   /**
@@ -1088,6 +1190,73 @@ describe('LineDetailSheet', () => {
         expect(updates(lines.calls)).toEqual([
           { kind: 'update', lineId: LINE_ID, content: 'Rye' },
         ]);
+      });
+
+      it('renames beside a line of the name in another category with no flag and no question (the owner, 2026-12-22)', async () => {
+        const { fixture, lines } = await render({
+          lines: [
+            line({ content: 'Sopas', itemIds: [] }),
+            line({
+              id: 'ln-2',
+              content: 'Sopa',
+              itemIds: [],
+              categoryId: 'cat-1',
+              position: 0,
+            }),
+          ],
+        });
+
+        type(fixture, 'Sopa');
+        enter(fixture);
+        await settle(fixture);
+
+        // The server looks for no line to merge with, so the flag has nothing to say.
+        expect(updates(lines.calls)).toEqual([
+          { kind: 'update', lineId: LINE_ID, content: 'Sopa' },
+        ]);
+        expect(fixture.componentInstance.mergeAsk()).toBeNull();
+        expect(fixture.componentInstance.writeError()).toBeNull();
+        expect(lines.linesIn(LIST_ID)).toHaveLength(2);
+        // Nor is the merge offered after it (the owner, 2026-12-23).
+        expect(fixture.componentInstance.sameName()).toEqual([]);
+        expect(fixture.nativeElement.querySelector('.same-name')).toBeNull();
+      });
+
+      it('offers the merge as the categories of the two lines come to agree (the owner, 2026-12-23)', async () => {
+        const mine = line({ content: 'Sopa', itemIds: [] });
+        const other = (overrides: Partial<Line>): Line =>
+          line({
+            id: 'ln-2',
+            content: 'Sopa',
+            itemIds: [],
+            position: 0,
+            ...overrides,
+          });
+        const { fixture, lines } = await render({
+          lines: [mine, other({ categoryId: DAIRY.id })],
+        });
+        const offered = () =>
+          fixture.componentInstance.sameName().map((offer) => offer.id);
+        expect(offered()).toEqual([]);
+
+        lines.set([
+          { ...mine, categoryId: DAIRY.id, version: 2 },
+          other({ categoryId: DAIRY.id }),
+        ]);
+        await settle(fixture);
+        expect(offered()).toEqual(['ln-2']);
+
+        // A product on the other line: the name decides alone.
+        lines.set([
+          { ...mine, version: 3 },
+          other({
+            categoryId: DAIRY.id,
+            itemIds: ['item-milk-a'],
+            version: 2,
+          }),
+        ]);
+        await settle(fixture);
+        expect(offered()).toEqual(['ln-2']);
       });
 
       it('sends a refused rename once more with the flag, when the store did not hold the other line', async () => {

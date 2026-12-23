@@ -36,6 +36,7 @@ const CHOICE: AddChoice = {
       unit: 'UNIT',
       itemIds: ['item-a'],
       productGroupId: null,
+      categoryId: null,
       approvalStatus: 'APPROVED',
       outcome: 'alreadyOnList',
       resultingQuantity: 2,
@@ -48,11 +49,13 @@ const CHOICE: AddChoice = {
       unit: 'UNIT',
       itemIds: ['item-missing'],
       productGroupId: null,
+      categoryId: null,
       approvalStatus: 'APPROVED',
       outcome: 'raised',
       resultingQuantity: 1,
     },
   ],
+  newLineOffered: true,
 };
 
 /** Velista `0170`, target 5: the rows of the question, and target 3's prediction. */
@@ -63,6 +66,33 @@ describe('addChoiceRows', () => {
     locale: 'en',
     brandSizeOf: (item: CatalogItem) => `${item.brand} · 1 L`,
   };
+
+  it('tells two lines of one name and no product apart by their category (velista 0226)', () => {
+    const typed = { ...CHOICE.lines[1], itemIds: [], content: 'Soup' };
+    const choice: AddChoice = {
+      newLineOffered: false,
+      lines: [
+        { ...typed, lineId: 'line-c', categoryId: 'dish' },
+        { ...typed, lineId: 'line-d', categoryId: null, content: 'soup' },
+        { ...typed, lineId: 'line-e', categoryId: 'dish', content: 'Broth' },
+      ],
+    };
+    const rows = addChoiceRows(choice, {
+      ...facts,
+      categoryNameOf: (id) =>
+        id === 'dish' ? 'Prepared meals' : 'No category',
+    });
+    expect(rows.map((row) => row.product)).toEqual([
+      'Prepared meals',
+      'No category',
+      null,
+    ]);
+    expect(addChoiceRows(choice, facts)[0].product).toBeNull();
+    // A category nothing can name yet draws no words.
+    expect(
+      addChoiceRows(choice, { ...facts, categoryNameOf: () => null })[0].product
+    ).toBeNull();
+  });
 
   it('draws each line as its row would, in the refusal’s order', () => {
     expect(addChoiceRows(CHOICE, facts)).toEqual([
