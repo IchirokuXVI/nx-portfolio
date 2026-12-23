@@ -779,6 +779,17 @@
     margin-block-start: calc(-1 * #{$reach});
     padding-block-start: $reach;
   }
+
+  // On the narrowest phone the words are three lines, which end below the row.
+  .facts-choose-words {
+    display: -webkit-box;
+    min-inline-size: 0;
+    // Only the lines are cut: a word wider than the column shows whole.
+    overflow-y: clip;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
 }
 
 .facts-choose {

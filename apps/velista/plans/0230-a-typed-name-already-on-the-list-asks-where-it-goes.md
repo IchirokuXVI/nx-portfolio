@@ -158,14 +158,14 @@ Data access and models:
 
 Words, in every locale file the app ships:
 
-| Key | English | Spanish |
-|---|---|---|
-| `list.addChoice.step.title` | A new {{name}} line in | Una línea nueva de {{name}} en |
-| `list.addChoice.step.back` | Back to the lines called {{name}} | Volver a las líneas llamadas {{name}} |
-| `list.addChoice.step.taken` | On your list | En tu lista |
-| `list.addChoice.step.takenLabel` | {{category}}: {{name}} is already on your list in this category | {{category}}: {{name}} ya está en tu lista en esta categoría |
-| `list.addChoice.step.categoryTaken` | {{name}} is already on your list in that category. | {{name}} ya está en tu lista en esa categoría. |
-| `list.addChoice.noCatalog` | A new line needs the categories, and they could not be loaded. | Una línea nueva necesita las categorías, y no se han podido cargar. |
+| Key                                 | English                                                         | Spanish                                                             |
+| ----------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `list.addChoice.step.title`         | A new {{name}} line in                                          | Una línea nueva de {{name}} en                                      |
+| `list.addChoice.step.back`          | Back to the lines called {{name}}                               | Volver a las líneas llamadas {{name}}                               |
+| `list.addChoice.step.taken`         | On your list                                                    | En tu lista                                                         |
+| `list.addChoice.step.takenLabel`    | {{category}}: {{name}} is already on your list in this category | {{category}}: {{name}} ya está en tu lista en esta categoría        |
+| `list.addChoice.step.categoryTaken` | {{name}} is already on your list in that category.              | {{name}} ya está en tu lista en esa categoría.                      |
+| `list.addChoice.noCatalog`          | A new line needs the categories, and they could not be loaded.  | Una línea nueva necesita las categorías, y no se han podido cargar. |
 
 The shopping list uses the same keys unless a sentence names "this list". `list.addChoice.onList`,
 `rowOnList` and `rowOnListNoProduct` are removed.
@@ -286,16 +286,16 @@ Built on 2026-12-23. Each point below is a choice of the build, unless it names 
   cross a library boundary here (`_sheet-form.scss` says why), and the boards draw the options of
   the step differently from the rows of the two sheets, so the step could not use it.
 - **The two sentences of targets 12, 15 and 16 stand under the rows**, small, in a live region.
-  On the step the list gives up one row for the sentence, so the popover does not grow.
+  On the step the list of options gives up the height of the sentence, however long the name in
+  it is, so the popover does not grow.
 - **"A new line" also waits while the tree was never asked for** (`idle`), as while it loads.
 - **The rows of a line at the cap have no label of their own.** The table gives no words for one, so
   a screen reader reads the row: the name, the category and the amount.
 - **The list page keeps the question open only for "A new line".** A press on a line still closes
-  it first, as before. A failure that is not a taken category and not a missing catalog closes the
-  question and says what the page says today.
+  it first, as before.
 - **A question waved away while its new line is sent** gets the sentence of a refusal under the
   field. If the line was made, the page does what a new line does.
-- **A choice that the server answers with 403** closes the question and marks nothing. The list page
+- **A chosen line that the server answers with 403** closes the question and marks nothing. The list page
   says `list.error.readOnly`, which a refused change of an amount says there. The shopping list
   says `basket.demand.refused`, for the same reason. Whether a member who may write and not
   decide can add onto an approved line is still open with the owner. The first sentence would be
@@ -314,3 +314,40 @@ Built on 2026-12-23. Each point below is a choice of the build, unless it names 
 - **A new line is never drawn before its answer.** The server can refuse it, and the row would
   appear and go.
 - **Tab leaves the popover**, on the step as on the question before this plan. Neither traps it.
+
+### After the review (2026-12-23)
+
+- **The step waits for its answer.** While a new line is sent, Escape, the back gesture and the way
+  back do nothing, and the way back and every option are disabled. The other way was to let the
+  person go back and to say the refusal on the question. Then a sentence about a category stands on
+  a screen with no categories. The question on the shopping list waits in the same way while a
+  chosen line is sent. For this, `AnchoredPopover` turns off the Escape of the CDK overlay, which
+  closed the popover whatever its owner decided. A press outside still closes the popover, so a slow network traps nobody.
+- **The pressed row is drawn as waiting**: the sunken ground, the opacity 0.6 and the progress
+  pointer that a pending row of the people picker and of the buy sheet has.
+- **Every other failure of a new line also stays on the step**, on both pages, with "The new Cream
+  line could not be saved." (`list.addChoice.step.failed`). This holds for a 403 of a new line too.
+  One failure closes the question: a shopping list that is finished, because the field goes with it.
+- **The sentence of the step goes** when a next press is sent and when the step is left. Which
+  categories are taken stays known.
+- **A chosen line that is gone has its own sentence**, "That line is no longer on the list."
+  (`list.addChoice.lineGone`), under the field on both pages.
+- **Focus goes back to the plus** on the list page when a chosen line is refused, but only when
+  nothing else took it. When the category tree cannot be read while "A new line" has the focus, the
+  focus moves to the first row, because "A new line" goes.
+- **The list page asks for a failed category tree once more on each visit**, not at each event of a
+  line.
+- **The popover is placed again when its size changes**, and it is pushed onto the screen when no
+  side has room for it. It can then lie over the plus. It never grows past the height of the screen
+  less a margin of 16 px above and below.
+- **"Choose a product" is 44 px high beside a category too.** Its box reaches 8 px up over the
+  foot of the category, which is no control. On a
+  screen 320 px wide the words were three lines and ended below the row, so beside a category they
+  stop after two. The words and the height of the row did not move, so the four screenshots
+  stay as they are.
+- **Both memories name the matches in the order of the list**, the newest join first (backend 0296).
+  Before this, `BasketMemory` used the order in which the lines were made. A choice of the quantity
+  0 writes nothing in both, as core does (backend 0300).
+- **Three cases have specs and no e2e**: the fade of a merged row, the race that answers 409, and a
+  catalog that is down. The seeded stack cannot be put in the last two from outside, and a fade is
+  too short to assert against a real network.

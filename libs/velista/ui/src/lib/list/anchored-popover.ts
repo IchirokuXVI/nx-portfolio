@@ -252,6 +252,7 @@ function samePositions(
       (overlayKeydown)="onKey($event)"
       (overlayOutsideClick)="closed.emit('outside')"
       (positionChange)="onPosition($event)"
+      [cdkConnectedOverlayDisableClose]="true"
       [cdkConnectedOverlayOpen]="open()"
       [cdkConnectedOverlayOrigin]="origin()"
       [cdkConnectedOverlayPositions]="positions()"
@@ -590,7 +591,11 @@ export class AnchoredPopover {
     this.pointerLeft.set(centre - pop.clientLeft - half);
   }
 
-  /** Escape closes it, and the keypress goes no further. */
+  /**
+   * Escape asks the container to close it, and the keypress goes no further. The
+   * overlay's own Escape is off, because it takes the popover down also when the
+   * container keeps it open, as while an answer is on its way (velista `0230`).
+   */
   protected onKey(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault();

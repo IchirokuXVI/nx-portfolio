@@ -617,6 +617,33 @@ export function describeLineTypedAddContract(
       );
     });
 
+    it('writes nothing for a chosen line at 0 that 0 is added to', async () => {
+      const id = await soup('cat-1');
+      await service.updateLine(id, { quantity: 0 });
+
+      expect(
+        await service.addLineResult(listId, 'soup', 0, undefined, undefined, {
+          intoLineId: id,
+        })
+      ).toMatchObject({ outcome: 'alreadyOnList', line: { id, quantity: 0 } });
+    });
+
+    it('adds one step to a chosen line of another unit, though the add states 0', async () => {
+      const id = await soup('cat-1');
+
+      expect(
+        await service.addLineResult(
+          listId,
+          'soup',
+          0,
+          undefined,
+          undefined,
+          { intoLineId: id },
+          'GRAM'
+        )
+      ).toMatchObject({ outcome: 'raised', line: { id, quantity: 2 } });
+    });
+
     it('refuses to add into a line that is no match', async () => {
       await soup(null);
       const other = await service.addLine(listId, 'Contract cumin', 1);

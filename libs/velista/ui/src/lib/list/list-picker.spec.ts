@@ -219,13 +219,20 @@ describe('ListPicker', () => {
       open(fixture);
       fixture.componentRef.setInput('choice', { ...CHOICE, busy: true });
       fixture.detectChanges();
+      // With its key code, which is what the overlay's own Escape reads.
       const escape = () =>
         document.body.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+          new KeyboardEvent('keydown', {
+            key: 'Escape',
+            keyCode: 27,
+            bubbles: true,
+          })
         );
 
       escape();
+      fixture.detectChanges();
       expect(gone).toEqual([]);
+      expect(lines()).toHaveLength(3);
       expect(lines()[0].getAttribute('aria-disabled')).toBe('true');
 
       document.body.click();

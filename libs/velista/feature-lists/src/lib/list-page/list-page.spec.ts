@@ -3711,7 +3711,11 @@ describe('ListPage', () => {
 
         for (const from of [radios()[1], document.body]) {
           from.dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+            new KeyboardEvent('keydown', {
+              key: 'Escape',
+              keyCode: 27,
+              bubbles: true,
+            })
           );
         }
         fixture.detectChanges();
