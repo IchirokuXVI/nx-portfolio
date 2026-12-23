@@ -536,8 +536,15 @@ interface StoredChange {
   readonly actorUserId?: string | null;
   /** Where a buy came from, for the two kinds of a buy. */
   readonly origin?: ElsewhereOrigin;
-  /** A `MERGED`: the line that stayed, and whether the one that went was in the basket. */
-  readonly merge?: { readonly into: string; readonly wasInBasket: boolean };
+  /**
+   * A `MERGED`: the line that stayed, whether the one that went was in the basket, and
+   * what the line that stayed was just before it (backend `0297`, D9).
+   */
+  readonly merge?: {
+    readonly into: string;
+    readonly wasInBasket: boolean;
+    readonly stood: LineSide;
+  };
   readonly at: Date;
 }
 
@@ -1077,8 +1084,8 @@ export class BasketMemory implements BasketServiceI {
    * Fold a renamed line and the line that had its name into one (backend `0112`).
    *
    * The line that joined the list last stays, and an amount given to a line at zero
-   * is a join. The change names the line that went, as it was before the edit, so
-   * when the renamed line is the one that stays its old name is on no change.
+   * is a join. The change names the line that went, as it was before the edit,
+   * and holds what the line that stays was then, which can be the renamed one.
    */
   private _mergeRenamed(
     renamed: StoredLine,
@@ -1093,6 +1100,13 @@ export class BasketMemory implements BasketServiceI {
     const approvedBefore = goes.approved;
     const at = this.now();
     const wasInBasket = went.quantity > 0 || this._netBought(goes.id, at) > 0;
+    const held = stays === renamed ? before : stays;
+    const stood: LineSide = {
+      content: held.content,
+      // Only lines of one category meet here, so the merge never moves it.
+      categoryId: stays.categoryId,
+      inBasket: held.quantity > 0 || this._netBought(stays.id, at) > 0,
+    };
 
     stays.quantity += goes.quantity;
     stays.approved = stays.approved || goes.approved;
@@ -1117,7 +1131,7 @@ export class BasketMemory implements BasketServiceI {
       approvalAfter: stays.approved ? 'APPROVED' : 'PENDING',
       categoryIdBefore: goes.categoryId ?? null,
       categoryIdAfter: stays.categoryId ?? null,
-      merge: { into: stays.id, wasInBasket },
+      merge: { into: stays.id, wasInBasket, stood },
       listId: stays.listId,
       actorParticipantId: null,
       at,
@@ -3026,8 +3040,8 @@ export class BasketMemory implements BasketServiceI {
    * One that moved its line to another row also marks the row the line left as
    * `CHANGED`, when that row is still there (the owner, 2026-12-23).
    *
-   * A merge is about two lines: it marks the row of the line that stayed, and the row
-   * the other one left. Both are keyed by the product the line that stayed counts as
+   * A merge is about two lines: it marks the row of the line that stayed, and the rows
+   * the two of them left. They are keyed by the product the line that stayed counts as
    * today, so a merge into a line with a product marks no row that was left.
    */
   private _marked(
@@ -3052,14 +3066,16 @@ export class BasketMemory implements BasketServiceI {
         continue;
       }
       const sides = this._sidesOf(change, line);
-      if (sides?.before.inBasket) {
-        const left = this._mergeKey(line, sides.before);
-        const row = byKey.get(left);
-        if (
-          left !== this._mergeKey(line, sides.after) &&
-          row?.state !== 'REMOVED'
-        ) {
-          mark(row, 'CHANGED');
+      for (const stood of [sides?.before, change.merge?.stood]) {
+        if (sides && stood?.inBasket) {
+          const left = this._mergeKey(line, stood);
+          const row = byKey.get(left);
+          if (
+            left !== this._mergeKey(line, sides.after) &&
+            row?.state !== 'REMOVED'
+          ) {
+            mark(row, 'CHANGED');
+          }
         }
       }
       const covered = !line.deleted && this._covered(line);
@@ -3187,17 +3203,21 @@ export class BasketMemory implements BasketServiceI {
   private _told(): readonly StoredChange[] {
     return this._unseen().filter((change) => {
       if (change.merge !== undefined) {
-        const { into, wasInBasket } = change.merge;
+        const { into, wasInBasket, stood } = change.merge;
+        const stayed = this._lines.find((held) => held.id === into);
+        const after = this._sidesOf(change, stayed)?.after;
         return (
           wasInBasket ||
           (change.quantityBefore ?? 1) > 0 ||
+          (stood.inBasket &&
+            stayed !== undefined &&
+            this._mergeKey(stayed, stood) !== this._mergeKey(stayed, after)) ||
           (normalizeContent(change.contentBefore ?? '') ===
             normalizeContent(change.contentAfter ?? '') &&
             ((change.quantityAfter ?? 1) > 0 ||
-              this._lines.some(
-                (held) =>
-                  held.id === into && !held.deleted && this._covered(held)
-              )))
+              (stayed !== undefined &&
+                !stayed.deleted &&
+                this._covered(stayed))))
         );
       }
       if (!editsIdentity(change)) {
