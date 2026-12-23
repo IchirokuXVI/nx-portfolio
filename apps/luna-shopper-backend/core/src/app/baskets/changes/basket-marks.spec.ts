@@ -8,8 +8,13 @@ import {
 } from '@portfolio/luna-shopper/contracts';
 import { BasketLineKeys } from '../basket-line-keys';
 import type { BasketSettlementRow } from '../basket-read.sql';
-import type { ChangeLineRow, ChangeRow } from './basket-changes.sql';
-import { foldMarks, foldRemoved, type LineKeyOf } from './basket-marks.reader';
+import type { ChangeLineRow, MarkedChangeRow } from './basket-changes.sql';
+import {
+  foldMarks,
+  foldRemoved,
+  type LineKeyAs,
+  type LineKeyOf,
+} from './basket-marks.reader';
 import { removedRows } from './basket-removed-rows';
 
 /**
@@ -50,6 +55,7 @@ function line(over: Partial<ChangeLineRow> = {}): ChangeLineRow {
  * cases that are not about a product.
  */
 const textKey: LineKeyOf = new BasketLineKeys().keyOf;
+const textKeyAs: LineKeyAs = new BasketLineKeys().keyAs;
 
 /** The keys of lines that hold products, as a read with no picks keys them. */
 function keysWith(products: Record<string, string[]>, lines: ChangeLineRow[]) {
@@ -62,12 +68,12 @@ function keysWith(products: Record<string, string[]>, lines: ChangeLineRow[]) {
       tripItemId: null,
       unit: 'UNIT' as const,
     }))
-  ).keyOf;
+  );
 }
 
 function change(
-  over: Partial<ChangeRow> & Pick<ChangeRow, 'lineId' | 'kind'>
-): ChangeRow {
+  over: Partial<MarkedChangeRow> & Pick<MarkedChangeRow, 'lineId' | 'kind'>
+): MarkedChangeRow {
   seq += 1;
   return {
     id: `ch-${seq}`,
@@ -82,9 +88,29 @@ function change(
     categoryIdBefore: null,
     categoryIdAfter: null,
     mergedIntoLineId: null,
+    stoodAs: null,
+    becameAs: null,
     unseen: true,
     ...over,
   };
+}
+
+/** A rename of a line that stood in the basket, as the statement answers it. */
+function rename(
+  lineId: string,
+  from: string,
+  to: string,
+  over: Partial<MarkedChangeRow> = {}
+): MarkedChangeRow {
+  return change({
+    lineId,
+    kind: LineChangeKind.RENAMED,
+    contentBefore: from,
+    contentAfter: to,
+    stoodAs: { content: from, unit: 'UNIT' },
+    becameAs: { content: to, unit: 'UNIT' },
+    ...over,
+  });
 }
 
 /**
@@ -95,10 +121,11 @@ function change(
  * who acknowledged nothing.
  */
 function fold(
-  marked: ChangeRow[],
+  marked: MarkedChangeRow[],
   covered: ChangeLineRow[],
   extra: ChangeLineRow[] = [],
-  keyOf: LineKeyOf = textKey
+  keyOf: LineKeyOf = textKey,
+  keyAs: LineKeyAs = textKeyAs
 ) {
   const lines = new Map([...covered, ...extra].map((row) => [row.id, row]));
   const newestFirst = [...marked].reverse();
@@ -110,7 +137,7 @@ function fold(
     )
     .map(({ unseen, ...row }) => ({ ...row, marked: unseen }));
   return {
-    byKey: foldMarks(newestFirst, covered, lines, keyOf).byKey,
+    byKey: foldMarks(newestFirst, covered, lines, keyOf, keyAs).byKey,
     removed: foldRemoved(removing, covered, lines, keyOf),
   };
 }
@@ -240,6 +267,139 @@ describe('a line that is still in the basket', () => {
 
     expect(byKey.get(textKey(flat))).toBe(BasketRowMark.CHANGED);
     expect(byKey.size).toBe(1);
+  });
+});
+
+describe('a rename that moves a line to another row (plan 0297)', () => {
+  const marksOf = (byKey: ReadonlyMap<string, BasketRowMark>) =>
+    Object.fromEntries(byKey);
+
+  it('marks the row the line left as a delete does, and the row it went to', () => {
+    const flat = line({ listId: 'list-a', content: 'Leche' });
+    const parents = line({ listId: 'list-b', content: 'Milk' });
+
+    const renamed = fold(
+      [rename(parents.id, 'Leche', 'Milk')],
+      [flat, parents]
+    );
+    // The same line, deleted where it stood.
+    const gone = { ...parents, content: 'Leche' };
+    const deleted = fold(
+      [change({ lineId: gone.id, kind: LineChangeKind.DELETED })],
+      [flat],
+      [gone]
+    );
+
+    expect(marksOf(renamed.byKey)).toEqual({
+      'text:leche:UNIT': BasketRowMark.CHANGED,
+      'text:milk:UNIT': BasketRowMark.CHANGED,
+    });
+    expect(renamed.byKey.get(textKey(flat))).toBe(
+      deleted.byKey.get(textKey(flat))
+    );
+  });
+
+  it('draws nothing for a row that no line carries any more', () => {
+    // The line is still in the basket under its new name, so nothing left it.
+    const milk = line({ content: 'Milk' });
+
+    const { byKey, removed } = fold([rename(milk.id, 'Leche', 'Milk')], [milk]);
+
+    expect(marksOf(byKey)).toEqual({
+      'text:milk:UNIT': BasketRowMark.CHANGED,
+    });
+    expect(removed).toEqual([]);
+  });
+
+  it('leaves ADDED on the row the line left', () => {
+    const flat = line({ listId: 'list-a', content: 'Leche' });
+    const parents = line({ listId: 'list-b', content: 'Milk' });
+
+    const { byKey } = fold(
+      [
+        change({ lineId: flat.id, kind: LineChangeKind.ADDED }),
+        rename(parents.id, 'Leche', 'Milk'),
+      ],
+      [flat, parents]
+    );
+
+    expect(byKey.get(textKey(flat))).toBe(BasketRowMark.ADDED);
+  });
+
+  it('marks no old row for a line that was not in the basket before', () => {
+    // A rename that also raised it off zero: the statement answers no old side.
+    const flat = line({ listId: 'list-a', content: 'Leche' });
+    const parents = line({ listId: 'list-b', content: 'Milk' });
+
+    const { byKey } = fold(
+      [
+        rename(parents.id, 'Leche', 'Milk', {
+          quantityBefore: 0,
+          quantityAfter: 2,
+          stoodAs: null,
+          becameAs: null,
+        }),
+      ],
+      [flat, parents]
+    );
+
+    expect(marksOf(byKey)).toEqual({
+      'text:milk:UNIT': BasketRowMark.CHANGED,
+    });
+  });
+
+  it('moves nothing by a respelling of one name', () => {
+    // The line was renamed again since, by the viewer, whose change is not here.
+    const flat = line({ listId: 'list-a', content: 'Milk' });
+    const parents = line({ listId: 'list-b', content: 'Leche' });
+
+    const { byKey } = fold(
+      [rename(parents.id, 'milk', 'Milk')],
+      [flat, parents]
+    );
+
+    expect(marksOf(byKey)).toEqual({
+      'text:leche:UNIT': BasketRowMark.CHANGED,
+    });
+  });
+
+  it('moves nothing for a line that counts as a product', () => {
+    const flat = line({ listId: 'list-a', content: 'Leche' });
+    const parents = line({ listId: 'list-b', content: 'Milk' });
+    const keys = keysWith({ [parents.id]: ['i1'] }, [flat, parents]);
+
+    const { byKey } = fold(
+      [rename(parents.id, 'Leche', 'Milk')],
+      [flat, parents],
+      [],
+      keys.keyOf,
+      keys.keyAs
+    );
+
+    expect(marksOf(byKey)).toEqual({ 'item:i1:UNIT': BasketRowMark.CHANGED });
+  });
+
+  it('marks both rows when the rename also took the line off the basket', () => {
+    const flat = line({ listId: 'list-a', content: 'Leche' });
+    const milk = line({ listId: 'list-a', content: 'Milk' });
+    const gone = line({ listId: 'list-b', content: 'Milk', quantity: 0 });
+
+    const { byKey, removed } = fold(
+      [
+        rename(gone.id, 'Leche', 'Milk', {
+          quantityBefore: 2,
+          quantityAfter: 0,
+        }),
+      ],
+      [flat, milk],
+      [gone]
+    );
+
+    expect(marksOf(byKey)).toEqual({
+      'text:leche:UNIT': BasketRowMark.CHANGED,
+      'text:milk:UNIT': BasketRowMark.CHANGED,
+    });
+    expect(removed).toEqual([]);
   });
 });
 
@@ -549,10 +709,10 @@ describe('a mark belongs to the product a line counts as (plan 0201)', () => {
     // marks the one row.
     const flat = line({ listId: 'list-a', content: 'Milk' });
     const parents = line({ listId: 'list-b', content: 'Leche' });
-    const keyOf = keysWith({ [flat.id]: ['i1'], [parents.id]: ['i1', 'i2'] }, [
-      flat,
-      parents,
-    ]);
+    const { keyOf } = keysWith(
+      { [flat.id]: ['i1'], [parents.id]: ['i1', 'i2'] },
+      [flat, parents]
+    );
 
     const { byKey } = fold(
       [
@@ -575,7 +735,7 @@ describe('a mark belongs to the product a line counts as (plan 0201)', () => {
   it('does not mark a row of the same name that counts as another product', () => {
     const pascual = line({ listId: 'list-a', content: 'Milk' });
     const puleva = line({ listId: 'list-b', content: 'Milk' });
-    const keyOf = keysWith({ [pascual.id]: ['i1'], [puleva.id]: ['i2'] }, [
+    const { keyOf } = keysWith({ [pascual.id]: ['i1'], [puleva.id]: ['i2'] }, [
       pascual,
       puleva,
     ]);
@@ -594,7 +754,7 @@ describe('a mark belongs to the product a line counts as (plan 0201)', () => {
     // The names differ, so before plan 0201 this was a disabled row.
     const flat = line({ listId: 'list-a', content: 'Milk' });
     const gone = line({ id: 'll-gone', listId: 'list-b', content: 'Leche' });
-    const keyOf = keysWith({ [flat.id]: ['i1'], [gone.id]: ['i1'] }, [
+    const { keyOf } = keysWith({ [flat.id]: ['i1'], [gone.id]: ['i1'] }, [
       flat,
       gone,
     ]);
@@ -622,7 +782,7 @@ describe('a mark belongs to the product a line counts as (plan 0201)', () => {
     // no longer in the basket.
     const flat = line({ listId: 'list-a', content: 'Milk' });
     const gone = line({ id: 'll-gone', listId: 'list-b', content: 'Milk' });
-    const keyOf = keysWith({ [flat.id]: ['i1'], [gone.id]: ['i2'] }, [
+    const { keyOf } = keysWith({ [flat.id]: ['i1'], [gone.id]: ['i2'] }, [
       flat,
       gone,
     ]);

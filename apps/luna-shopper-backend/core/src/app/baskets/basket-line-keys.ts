@@ -55,6 +55,23 @@ export class BasketLineKeys {
     this.keys.get(line.id) ??
     rowKeyOf(line.content, null, isLineUnit(line.unit) ? line.unit : 'UNIT');
 
+  /**
+   * The key a line had, or got, under another name (plan 0297).
+   *
+   * The product is the one the line counts as now, because no change records a
+   * product. So a rename of a line that holds one gives the same key twice: its
+   * name never decided its row.
+   */
+  readonly keyAs = (
+    line: { id: string },
+    as: { content: string; unit: string }
+  ): string =>
+    rowKeyOf(
+      as.content,
+      this.productOf(line.id),
+      isLineUnit(as.unit) ? as.unit : 'UNIT'
+    );
+
   /** The product a line counts as, or null. */
   productOf(lineId: string): string | null {
     return this.products.get(lineId) ?? null;
