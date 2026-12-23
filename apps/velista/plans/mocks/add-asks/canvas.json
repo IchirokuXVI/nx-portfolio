@@ -1,0 +1,98 @@
+{
+  "title": "Velista: a typed name that is already on the list always asks",
+  "lede": "You type a name and press the plus. If a line with no product already has that name, the plus asks: add to that line, or make a new one. Each row names its category, or says No category. Every frame is a screenshot of the app on a local slot on 2026-12-22 with test data, at the tip of pull request 1243. The first is the app as it is. The others are the same live page with the design applied: cloned rows of the popover and of the category sheet, no drawing. The name is Cream, which is cooking cream to one person and body cream to another. Generated from the committed <code>*.dc.html</code> artboards and the notes in <code>canvas.json</code>.",
+  "artboards": [
+    {
+      "file": "Today.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 560,
+      "title": "Today: two lines of the name"
+    },
+    {
+      "file": "One.dc.html",
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 560,
+      "title": "1. One line, no category"
+    },
+    {
+      "file": "OneCategory.dc.html",
+      "x": 940,
+      "y": 0,
+      "w": 390,
+      "h": 560,
+      "title": "2. One line, in a category"
+    },
+    {
+      "file": "Two.dc.html",
+      "x": 1410,
+      "y": 0,
+      "w": 390,
+      "h": 560,
+      "title": "3. Two lines of the name"
+    },
+    {
+      "file": "Step.dc.html",
+      "x": 1880,
+      "y": 0,
+      "w": 390,
+      "h": 560,
+      "title": "4. A new line: which category"
+    },
+    {
+      "file": "StepEnd.dc.html",
+      "x": 2350,
+      "y": 0,
+      "w": 390,
+      "h": 560,
+      "title": "4. Scrolled to the end"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "today",
+      "x": 0,
+      "y": -290,
+      "w": 390,
+      "text": "TODAY. The question opens only when two or more lines have the name. With one line the plus shows that line and asks nothing. The two rows read the same, and there is no \"A new line\". A choice shows the line and changes nothing (the ruling of 2026-11-16).\nALSO TODAY, not part of this mock: on the list page the two Cream rows behind the popover look the same too. A list row never says its category."
+    },
+    {
+      "id": "one",
+      "x": 470,
+      "y": -290,
+      "w": 390,
+      "text": "THE RULING (owner, 2026-12-22). A typed name that is already on the list never makes a new line by itself. The plus asks, also when only one line has the name.\nThe row says the category under the name, where a product row says its brand and size. A choice adds the amount of the field to the line: 1 → 2.\nQUESTION A. That replaces the ruling of 2026-11-16 (a choice only shows the line). Confirm."
+    },
+    {
+      "id": "cat",
+      "x": 940,
+      "y": -290,
+      "w": 390,
+      "text": "A line in a category is asked about in the same way.\nQUESTION B. The label. The app says \"No category\" in the line page, the sheet and the basket row, so this mock keeps it. \"Uncategorized\" is spelled right, but it would be a second word for one thing."
+    },
+    {
+      "id": "two",
+      "x": 1410,
+      "y": -290,
+      "w": 390,
+      "text": "The line with no category comes first and takes the focus, so Enter adds to it. An add that nobody answers (an older app, the assistant, a batch) lands on it.\nQUESTION C. When every line of the name has a category, an unanswered add lands on the first of them in list order, never on a new line. Confirm."
+    },
+    {
+      "id": "a",
+      "x": 1880,
+      "y": -290,
+      "w": 390,
+      "text": "THE CATEGORY STEP (owner, 2026-12-22: in the popover, not too big, with its own scroll and an arrow). \"A new line\" swaps the popover to the root categories, with the way back on top. The list is five rows high and scrolls inside the popover; the popover never grows. One press adds the line in that category.\nA category that a line of the name already has is shown and cannot be chosen, or the list would hold the same thing twice."
+    },
+    {
+      "id": "b",
+      "x": 2350,
+      "y": -290,
+      "w": 390,
+      "text": "The arrow sits on a fade over the last row and says there is more below. It is not a control: the list scrolls by touch, wheel and arrow keys. At the end of the list the arrow and the fade go.\nIf the catalog cannot be read, \"A new line\" is not offered and the popover says why."
+    }
+  ]
+}
