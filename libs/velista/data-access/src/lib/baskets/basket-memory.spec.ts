@@ -1445,6 +1445,124 @@ describe('BasketMemory: a buy made outside this basket is a change', () => {
   });
 });
 
+/**
+ * A rename on a list page (backend `0297`; the owner, 2026-12-23).
+ *
+ * `zl-4` is the Sourdough loaf, which holds no product. The viewer has seen the
+ * seeded changes, so every mark here is of the rename under test.
+ */
+describe('BasketMemory: a rename on a list page is a change', () => {
+  function seen(): BasketMemory {
+    const memory = new BasketMemory();
+    memory.seenThrough = 'chg-5';
+    return memory;
+  }
+
+  /** The Sourdough loaf and a line of the groceries under one name, seen. */
+  async function twoOfOneName(): Promise<{ memory: BasketMemory; id: string }> {
+    const memory = seen();
+    const added = await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: 'Sourdough loaf',
+      quantity: 1,
+    });
+    return { memory, id: added.entries[0].lineId };
+  }
+
+  const markOf = async (memory: BasketMemory, content: string) =>
+    rowOf(await rowsOf(memory), content).mark;
+
+  it('says nothing when the line is outside the basket on both sides', async () => {
+    const { memory, id } = await twoOfOneName();
+    memory.renameOnList(id, 'Rye loaf', 0);
+    memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+    memory.renameOnList(id, 'Sourdough loaf');
+
+    const basket = await memory.getBasket(BASKET);
+    expect(basket.rows.every((row) => row.mark === null)).toBe(true);
+    expect(basket.unseenChangeCount).toBe(0);
+    expect(basket.newestUnseenChangeId).toBeNull();
+    expect(await memory.getMarks()).toEqual({
+      unseenChangeCount: 0,
+      newestUnseenChangeId: null,
+      lines: new Map(),
+    });
+    // The changes page still lists it.
+    const page = await memory.changes(BASKET, {
+      nameFor: () => null,
+      listFor: () => null,
+      contentFor: () => null,
+    });
+    expect(page.items[0]).toMatchObject({ kind: 'RENAMED', unseen: true });
+  });
+
+  it('marks the row the line went to and the row it left', async () => {
+    const { memory, id } = await twoOfOneName();
+    memory.renameOnList(id, 'Rye loaf');
+
+    expect(await markOf(memory, 'Rye loaf')).toBe('CHANGED');
+    expect(await markOf(memory, 'Sourdough loaf')).toBe('CHANGED');
+    expect((await memory.getBasket(BASKET)).unseenChangeCount).toBe(1);
+    expect((await memory.getMarks()).lines).toEqual(
+      new Map([
+        [id, 'CHANGED'],
+        ['zl-4', 'CHANGED'],
+      ])
+    );
+  });
+
+  it('marks no old row when no line is left in it', async () => {
+    const memory = seen();
+    memory.renameOnList('zl-4', 'Rye loaf');
+
+    const marked = (await rowsOf(memory)).filter((row) => row.mark !== null);
+    expect(marked.map((row) => row.content)).toEqual(['Rye loaf']);
+  });
+
+  it('marks both rows when the line left the basket in the same edit', async () => {
+    const memory = seen();
+    const other = await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: 'Rye loaf',
+      quantity: 1,
+    });
+    const third = await memory.addLine(BASKET, {
+      targetListId: 'list-groceries',
+      content: 'Sourdough loaf',
+      quantity: 1,
+    });
+    memory.renameOnList(third.entries[0].lineId, 'Rye loaf', 0);
+
+    expect((await memory.getMarks()).lines).toEqual(
+      new Map([
+        ['zl-4', 'CHANGED'],
+        [other.entries[0].lineId, 'CHANGED'],
+      ])
+    );
+    expect((await memory.getBasket(BASKET)).unseenChangeCount).toBe(1);
+  });
+
+  it('reads a value a later change moved from that change', async () => {
+    const { memory, id } = await twoOfOneName();
+    memory.renameOnList(id, 'Rye loaf');
+    // The second edit takes it off the basket, so the first is judged by the
+    // amount the line had then and not by the zero it has now.
+    memory.renameOnList(id, 'Brown loaf', 0);
+
+    expect((await memory.getBasket(BASKET)).unseenChangeCount).toBe(2);
+    expect(await markOf(memory, 'Sourdough loaf')).toBe('CHANGED');
+  });
+
+  it('leaves ADDED on a row that also lost a line', async () => {
+    const { memory, id } = await twoOfOneName();
+    // Before the add of the Sourdough loaf in the log.
+    memory.seenThrough = 'chg-4';
+    memory.renameOnList(id, 'Rye loaf');
+
+    expect(await markOf(memory, 'Sourdough loaf')).toBe('ADDED');
+  });
+});
+
 /** Velista `0139`: the shapes of backend `0201`, served with no backend. */
 describe('BasketMemory: a row is a product (backend 0201)', () => {
   it('names the product of a row, and none for a row of free text', async () => {
