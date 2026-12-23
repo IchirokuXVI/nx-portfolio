@@ -191,7 +191,7 @@ export class ListLineChange {
    * What the surviving line was just before the merge (backend plan 0297, D9).
    *
    * The `before` values above are those of the line that went and the `after`
-   * values are the survivor's, so these five are the only record of the row the
+   * values are the survivor's, so these six are the only record of the row the
    * survivor stood in. The amount and the approval say whether it was in the
    * basket at all: neither can be worked out, because an amount set by the same
    * write and the ceiling of a sum both hide it.
@@ -220,6 +220,13 @@ export class ListLineChange {
   /** Null is also "no category", as in {@link categoryIdBefore}. */
   @Column({ type: 'uuid', nullable: true })
   survivorCategoryIdBefore!: string | null;
+
+  /**
+   * Whether it held a product. A line that held none stood in the row of its
+   * name, also when the merge then gave it the products of the other line.
+   */
+  @Column({ type: 'boolean', nullable: true })
+  survivorHeldProductBefore!: boolean | null;
 
   /**
    * The account behind the change, the operator included, and null for a guest.

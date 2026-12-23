@@ -4,7 +4,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * A merge records what the line that stayed was before it (backend plan 0297,
  * D9, as the owner asked on 2026-12-23).
  *
- * Five nullable columns on `list_line_changes`. A `MERGED` row held the values
+ * Six nullable columns on `list_line_changes`. A `MERGED` row held the values
  * of the line that went and the values of the survivor after the merge, so the
  * row of a basket that the survivor left could not be told.
  *
@@ -27,7 +27,8 @@ export class LineChangeSurvivor1756005100000 implements MigrationInterface {
         ADD COLUMN "survivorQuantityBefore" integer,
         ADD COLUMN "survivorUnitBefore" "line_unit",
         ADD COLUMN "survivorApprovalBefore" character varying,
-        ADD COLUMN "survivorCategoryIdBefore" uuid
+        ADD COLUMN "survivorCategoryIdBefore" uuid,
+        ADD COLUMN "survivorHeldProductBefore" boolean
     `);
     await queryRunner.query(`
       COMMENT ON COLUMN "list_line_changes"."survivorContentBefore" IS
@@ -37,11 +38,16 @@ export class LineChangeSurvivor1756005100000 implements MigrationInterface {
       COMMENT ON COLUMN "list_line_changes"."survivorCategoryIdBefore" IS
         'The category the line that stayed stored just before the merge (backend plan 0297). Null is also no category; survivorContentBefore says if the merge recorded it. Opaque catalog id, no foreign key.'
     `);
+    await queryRunner.query(`
+      COMMENT ON COLUMN "list_line_changes"."survivorHeldProductBefore" IS
+        'Whether the line that stayed held a product just before the merge (backend plan 0297). It says if the line stood in the row of its name or in the row of a product.'
+    `);
   }
 
   async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
       ALTER TABLE "list_line_changes"
+        DROP COLUMN "survivorHeldProductBefore",
         DROP COLUMN "survivorCategoryIdBefore",
         DROP COLUMN "survivorApprovalBefore",
         DROP COLUMN "survivorUnitBefore",

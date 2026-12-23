@@ -553,6 +553,7 @@ describeIntegration('what every write records (real Postgres)', () => {
         survivorQuantityBefore: 2,
         survivorUnitBefore: 'UNIT',
         survivorCategoryIdBefore: null,
+        survivorHeldProductBefore: false,
       });
     });
 
