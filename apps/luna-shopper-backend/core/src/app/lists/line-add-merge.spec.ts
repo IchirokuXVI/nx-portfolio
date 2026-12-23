@@ -15,6 +15,7 @@ import {
 import {
   ConflictException,
   ERROR_CODES,
+  ForbiddenException,
   LINE_UNIT_DIFFERS_ADD_VARIANT,
   LineAddNeedsChoiceException,
   LineCategoryTakenException,
@@ -84,6 +85,13 @@ const WHOLE = '3f1a0c5e-2b7d-4a6f-8c91-000000000001';
 const OAT = '3f1a0c5e-2b7d-4a6f-8c91-000000000002';
 const GROUP = '7c2b4d1a-8e35-4f90-b6a2-1d4c7e9b0f52';
 const OTHER_GROUP = '7c2b4d1a-8e35-4f90-b6a2-1d4c7e9b0f53';
+
+/** A caller the quantity route lets change an approved line (plan 0300). */
+const DECIDER = [
+  ListPermission.READ,
+  ListPermission.WRITE,
+  ListPermission.DECIDE,
+];
 
 /**
  * Line ids that `intoLineId` names (plan 0228), as uuids, because core refuses
@@ -576,6 +584,7 @@ describe('an add states the unit of the line (plan 0246, sections 3.2 and 3.3)',
     // Changed on purpose by plan 0260: a chosen line of another unit was
     // `line_unit_differs`.
     const w = build({
+      permissions: DECIDER,
       holds: [
         { id: WHOLE_LINE, content: 'Bananas', quantity: 0, unit: 'GRAM' },
         { id: OAT_LINE, content: 'Bananas', quantity: 750, unit: 'GRAM' },
@@ -1735,7 +1744,7 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
   it('asks about two wanted lines of the name, and answers both without the flag (the owner, 2026-11-16)', async () => {
     // Changed on purpose by the owner's ruling of 2026-11-16: R3 marked every
     // wanted line and asked nothing.
-    const w = build(twoMilks);
+    const w = build({ ...twoMilks, permissions: DECIDER });
 
     const asked = await add(w, 'Leche entera', { askIfAmbiguous: true }).catch(
       (error: unknown) => error
@@ -1787,6 +1796,7 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
     // wanted line alone and asked nothing.
     const w = build({
       ...twoMilks,
+      permissions: DECIDER,
       holds: [{ ...twoMilks.holds[0], quantity: 0 }, twoMilks.holds[1]],
     });
 
@@ -1909,7 +1919,7 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
   });
 
   it('adds a step to the wanted product line the person chose (plan 0300, D3)', async () => {
-    const w = build(twoMilks);
+    const w = build({ ...twoMilks, permissions: DECIDER });
 
     const result = await add(w, 'Leche entera', { intoLineId: OAT_LINE });
 
@@ -2753,7 +2763,7 @@ describe('an add of a product meets every line of its unit that holds it, kept o
   });
 
   it('asks about all of them on a single add that can ask', async () => {
-    const w = build(shelf);
+    const w = build({ ...shelf, permissions: DECIDER });
 
     const asked = await add(w, 'Leche', {
       itemIds: [WHOLE],
@@ -2836,6 +2846,7 @@ describe('an add of a product meets every line of its unit that holds it, kept o
     };
     const idOf = (id: string) => uuids[id] ?? id;
     const w = build({
+      permissions: DECIDER,
       holds: shelf.holds.map((seed) => ({ ...seed, id: idOf(seed.id) })),
       products: shelf.products.map((row) => ({
         ...row,
@@ -3047,6 +3058,7 @@ describe('a category edited between the read and the lock (plan 0298)', () => {
 
   it('raises a chosen line whatever category it stores by then', async () => {
     const w = build({
+      permissions: DECIDER,
       holds: [soup()],
       recategorized: { [WHOLE_LINE]: INGREDIENT },
     });
@@ -3182,7 +3194,10 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
       ['with no category', null],
       ['in a category', SOUPS],
     ])('is asked about one line %s', async (_, categoryId) => {
-      const w = build({ holds: [sopa({ categoryId })] });
+      const w = build({
+        holds: [sopa({ categoryId })],
+        permissions: DECIDER,
+      });
 
       expect(await detailsOf(add(w, 'sopa', ask))).toEqual({
         lines: [
@@ -3246,7 +3261,10 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
     });
 
     it('is told one step of the unit of the line', async () => {
-      const w = build({ holds: [sopa({ quantity: 1000, unit: 'GRAM' })] });
+      const w = build({
+        holds: [sopa({ quantity: 1000, unit: 'GRAM' })],
+        permissions: DECIDER,
+      });
       expect((await detailsOf(add(w, 'sopa', ask))).lines[0]).toMatchObject({
         quantity: 1000,
         unit: 'GRAM',
@@ -3257,6 +3275,7 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
 
     it('is told that a full line stays as it is, and one near the cap reaches it', async () => {
       const w = build({
+        permissions: DECIDER,
         holds: [
           sopa({ quantity: LINE_QUANTITY_MAX }),
           second({ quantity: LINE_QUANTITY_MAX - 1, unit: 'GRAM' }),
@@ -3297,14 +3316,7 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
 
   describe('a choice', () => {
     it('adds one step to a wanted line and records it as an edit', async () => {
-      const w = build({
-        holds: [sopa()],
-        permissions: [
-          ListPermission.READ,
-          ListPermission.WRITE,
-          ListPermission.DECIDE,
-        ],
-      });
+      const w = build({ holds: [sopa()], permissions: DECIDER });
 
       expect(await add(w, 'sopa', { intoLineId: WHOLE_LINE })).toMatchObject({
         outcome: 'RAISED',
@@ -3322,7 +3334,10 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
     });
 
     it('writes nothing on a full line', async () => {
-      const w = build({ holds: [sopa({ quantity: LINE_QUANTITY_MAX })] });
+      const w = build({
+        holds: [sopa({ quantity: LINE_QUANTITY_MAX })],
+        permissions: DECIDER,
+      });
       expect(await add(w, 'sopa', { intoLineId: WHOLE_LINE })).toMatchObject({
         outcome: 'ALREADY_ON_LIST',
         line: { id: WHOLE_LINE, quantity: LINE_QUANTITY_MAX, version: 4 },
@@ -3338,14 +3353,17 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
       async (_, quantity) => {
         const holds = [sopa({ quantity })];
         const asked = await detailsOf(
-          add(build({ holds }), 'sopa', { quantity: 0, askIfAmbiguous: true })
+          add(build({ holds, permissions: DECIDER }), 'sopa', {
+            quantity: 0,
+            askIfAmbiguous: true,
+          })
         );
         expect(asked.lines[0]).toMatchObject({
           outcome: 'ALREADY_ON_LIST',
           resultingQuantity: quantity,
         });
 
-        const w = build({ holds });
+        const w = build({ holds, permissions: DECIDER });
         expect(
           await add(w, 'sopa', { quantity: 0, intoLineId: WHOLE_LINE })
         ).toMatchObject({
@@ -3357,50 +3375,128 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
     );
 
     it('of quantity 0 in pieces still adds one step to a line of another unit', async () => {
-      const w = build({ holds: [sopa({ quantity: 1000, unit: 'GRAM' })] });
+      const w = build({
+        holds: [sopa({ quantity: 1000, unit: 'GRAM' })],
+        permissions: DECIDER,
+      });
       expect(
         await add(w, 'sopa', { quantity: 0, intoLineId: WHOLE_LINE })
       ).toMatchObject({ outcome: 'RAISED', line: { quantity: 1025 } });
     });
 
-    // What a member with WRITE and neither DECIDE nor MANAGE gets TODAY. The
-    // quantity route refuses the approved line. Flip these when the owner
-    // answers rule 5.
-    describe('RULE 5 IS OPEN, today a plain writer who chooses a wanted line', () => {
-      const plainWriter = [ListPermission.READ, ListPermission.WRITE];
+    // The quantity route decides who raises a wanted line (rule 5; the owner,
+    // 2026-12-23), so each case asks that route too, on the same line.
+    describe('of a wanted line follows the quantity route', () => {
+      const { READ, WRITE, DECIDE, MANAGE } = ListPermission;
+      const { APPROVED, PENDING } = LineApprovalStatus;
+      const callers: [string, ListPermission[]][] = [
+        ['WRITE alone', [READ, WRITE]],
+        ['DECIDE', [READ, WRITE, DECIDE]],
+        ['MANAGE', [READ, WRITE, MANAGE]],
+      ];
+      const cases = callers.flatMap(([caller, permissions]) =>
+        [APPROVED, PENDING].flatMap((approvalStatus) =>
+          [false, true].map((autoApproveLines) => ({
+            caller,
+            permissions,
+            approvalStatus,
+            autoApproveLines,
+            adds: caller !== 'WRITE alone' || approvalStatus === PENDING,
+          }))
+        )
+      );
 
-      it.each([
-        ['an APPROVED line', LineApprovalStatus.APPROVED],
-        ['a PENDING line', LineApprovalStatus.PENDING],
-      ])(
-        'raises %s and leaves its approval as it is',
-        async (_, approvalStatus) => {
-          const w = build({
-            holds: [sopa({ approvalStatus })],
-            permissions: plainWriter,
-          });
+      it.each(cases)(
+        '$caller on a line that is $approvalStatus, autoApproveLines $autoApproveLines: adds is $adds',
+        async ({ permissions, approvalStatus, autoApproveLines, adds }) => {
+          const harness = () =>
+            build({
+              holds: [sopa({ approvalStatus })],
+              permissions,
+              autoApproveLines,
+            });
 
-          expect(
-            await add(w, 'sopa', { intoLineId: WHOLE_LINE })
-          ).toMatchObject({
-            outcome: 'RAISED',
-            line: { id: WHOLE_LINE, quantity: 2, version: 5, approvalStatus },
+          const w = harness();
+          const { lines } = await detailsOf(
+            add(w, 'sopa', { quantity: 500, askIfAmbiguous: true })
+          );
+          expect(lines).toEqual([
+            expect.objectContaining({
+              lineId: WHOLE_LINE,
+              quantity: 1,
+              approvalStatus,
+              outcome: adds ? 'RAISED' : 'ALREADY_ON_LIST',
+              resultingQuantity: adds ? 501 : 1,
+            }),
+          ]);
+          wroteNothing(w);
+
+          const chosen = await add(w, 'sopa', {
+            quantity: 500,
+            intoLineId: WHOLE_LINE,
           });
-          expect(w.recorded).toHaveLength(1);
+          const step = harness().service.addQuantity({
+            userId: ADDER,
+            lineId: WHOLE_LINE,
+            delta: 500,
+            unit: 'UNIT',
+          });
+          if (adds) {
+            const stepped = await step;
+            expect(chosen).toMatchObject({
+              outcome: 'RAISED',
+              alreadyOnList: [],
+              line: {
+                quantity: stepped.quantity,
+                approvalStatus: stepped.approvalStatus,
+                version: stepped.version,
+              },
+            });
+            expect(stepped).toMatchObject({ quantity: 501, approvalStatus });
+            expect(w.recorded).toHaveLength(1);
+          } else {
+            await expect(step).rejects.toBeInstanceOf(ForbiddenException);
+            expect(chosen).toMatchObject({
+              outcome: 'ALREADY_ON_LIST',
+              merged: true,
+              line: { id: WHOLE_LINE, quantity: 1, version: 4, approvalStatus },
+              alreadyOnList: [{ id: WHOLE_LINE }],
+            });
+            wroteNothing(w);
+          }
         }
       );
 
-      it('raises an APPROVED line by any amount the add states', async () => {
-        const w = build({ holds: [sopa()], permissions: plainWriter });
-        expect(
-          await add(w, 'sopa', { quantity: 500, intoLineId: WHOLE_LINE })
-        ).toMatchObject({
-          outcome: 'RAISED',
-          line: {
-            quantity: 501,
-            approvalStatus: LineApprovalStatus.APPROVED,
-          },
+      it('tells a plain writer of a product add the same, line by line', async () => {
+        const w = build({
+          holds: [
+            sopa({ content: 'Leche' }),
+            second({ content: 'Milk', approvalStatus: PENDING }),
+          ],
+          products: [
+            ...holdsWhole,
+            { lineId: OAT_LINE, itemId: WHOLE, position: 0 },
+          ],
+          permissions: [READ, WRITE],
         });
+        const stated = { itemIds: [WHOLE], quantity: 3 };
+
+        const { lines } = await detailsOf(
+          add(w, 'Leche', { ...stated, askIfAmbiguous: true })
+        );
+        expect(
+          lines.map((line) => [line.outcome, line.resultingQuantity])
+        ).toEqual([
+          ['ALREADY_ON_LIST', 1],
+          ['RAISED', 4],
+        ]);
+        expect(
+          await add(w, 'Leche', { ...stated, intoLineId: WHOLE_LINE })
+        ).toMatchObject({ outcome: 'ALREADY_ON_LIST', line: { quantity: 1 } });
+        wroteNothing(w);
+        expect(
+          await add(w, 'Leche', { ...stated, intoLineId: OAT_LINE })
+        ).toMatchObject({ outcome: 'RAISED', line: { quantity: 4 } });
       });
     });
 
@@ -3413,7 +3509,10 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
     });
 
     it('leaves the category as it is, and does not read the one stated', async () => {
-      const w = build({ holds: [sopa({ categoryId: SOUPS })] });
+      const w = build({
+        holds: [sopa({ categoryId: SOUPS })],
+        permissions: DECIDER,
+      });
       expect(
         await add(w, 'sopa', { intoLineId: WHOLE_LINE, categoryId: PASTA })
       ).toMatchObject({
@@ -3424,6 +3523,7 @@ describe('a typed name that is on the list asks, and a choice adds (plan 0300)',
 
     it('adds the amount a product add states, as its candidate said', async () => {
       const w = build({
+        permissions: DECIDER,
         holds: [sopa({ content: 'Leche' }), second({ content: 'Milk' })],
         products: [
           ...holdsWhole,

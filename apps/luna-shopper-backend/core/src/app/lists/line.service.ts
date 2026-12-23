@@ -166,6 +166,15 @@ interface Absorbed {
 /** A write that raised nothing, or took nothing in. */
 const NOTHING_ABSORBED: Absorbed = { above: 0, buys: [] };
 
+/**
+ * Who chose a wanted line for an add, on which list (plan 0300, rule 5): what
+ * {@link LineService.reopenAfterEdit} reads of a quantity edit.
+ */
+interface QuantityEditor {
+  list: ShoppingList;
+  permissions: ReadonlySet<ListPermission>;
+}
+
 /** What a raise of {@link LineService.raiseForAdd} wrote and took in. */
 interface RaisedLine {
   written: WrittenLine;
@@ -595,18 +604,6 @@ function amountOnto(
   quantity: number
 ): number {
   return unitOf(line) === unit ? quantity : defaultQuantityOf(unitOf(line));
-}
-
-/**
- * Whether choosing this line changes nothing (plan 0300, rule 4): it is full,
- * or the add states an amount of 0 in the line's own unit. The question and
- * the choice both ask it, so a candidate says what its choice answers.
- */
-function choiceAddsNothing(
-  line: Pick<ListLine, 'quantity' | 'unit'>,
-  add: { unit: LineUnit; quantity: number }
-): boolean {
-  return isAtCap(line) || amountOnto(line, add.unit, add.quantity) === 0;
 }
 
 /**
@@ -1376,7 +1373,8 @@ export class LineService {
    *
    * - `intoLineId` names one of them, and the add's amount goes onto it,
    *   wanted or not. So it does on a product add. A choice that adds nothing
-   *   ({@link choiceAddsNothing}) writes nothing.
+   *   ({@link choiceAddsNothing}) writes nothing, and one of those is a wanted
+   *   line whose quantity the caller may not edit.
    * - `newLine` makes a line with no product in the category it states, null
    *   for none, and is refused with `line_category_taken` when a line of the
    *   name with no product stores that one. With no `categoryId` field, which
@@ -1469,13 +1467,17 @@ export class LineService {
         // 0276, section 1). An add learns that it raises only here, under the
         // lock, so the covering baskets are read through this transaction's
         // manager, which holds no second connection.
-        const raise = async (line: ListLine): Promise<AddOutcome> => {
+        const raise = async (
+          line: ListLine,
+          asEdit?: QuantityEditor
+        ): Promise<AddOutcome> => {
           const raised = await this.raiseForAdd(
             manager,
             line,
             amountOnto(line, unit, quantity),
             { list: this.listRef(list), actor },
-            await this.countersOf(manager, req.listId)
+            await this.countersOf(manager, req.listId),
+            asEdit
           );
           return {
             kind: 'RAISED',
@@ -1538,9 +1540,9 @@ export class LineService {
         // category it stores. The amount goes onto it, wanted or not (plan
         // 0300, rule 4), and the add never falls back to a new line.
         //
-        // A choice of a wanted line asks for no more than the add did, `WRITE`.
-        // Whether it has to follow the quantity route, which refuses a writer
-        // who cannot approve on an approved line, is open: plan 0300, rule 5.
+        // A choice of a wanted line is a quantity edit (plan 0300, rule 5; the
+        // owner, 2026-12-23). Where the quantity route refuses this caller, the
+        // line is met and nothing is written.
         if (choice.intoLineId !== undefined) {
           const chosen = await this.lockChosenLine(
             manager,
@@ -1550,8 +1552,11 @@ export class LineService {
           if (!matches.some((line) => line.id === chosen.id)) {
             throw new NotFoundException('Line not found');
           }
-          return choiceAddsNothing(chosen, { unit, quantity })
-            ? met(chosen)
+          if (this.choiceAddsNothing(chosen, { unit, quantity }, permissions)) {
+            return met(chosen);
+          }
+          return isWanted(chosen)
+            ? raise(chosen, { list, permissions })
             : raise(chosen);
         }
 
@@ -1593,11 +1598,13 @@ export class LineService {
           if (asked.length === 0) {
             return create();
           }
-          throw await this.needsChoice(manager, req.content.trim(), asked, {
-            unit,
-            quantity,
-            freeText,
-          });
+          throw await this.needsChoice(
+            manager,
+            req.content.trim(),
+            asked,
+            { unit, quantity, freeText },
+            permissions
+          );
         }
 
         // Two or more lines of a product are never guessed between: they are
@@ -3011,15 +3018,39 @@ export class LineService {
   }
 
   /**
+   * Whether choosing this line changes nothing (plan 0300, rules 4 and 5): it
+   * is full, the add states an amount of 0 in the line's own unit, or the line
+   * is wanted and the quantity route refuses this caller on it. The question
+   * and the choice both ask it, so a candidate says what its choice answers.
+   *
+   * A line at 0 asks for nothing, so raising it is the add that `WRITE` already
+   * allows, whatever its approval.
+   */
+  private choiceAddsNothing(
+    line: ListLine,
+    add: { unit: LineUnit; quantity: number },
+    permissions: ReadonlySet<ListPermission>
+  ): boolean {
+    return (
+      isAtCap(line) ||
+      amountOnto(line, add.unit, add.quantity) === 0 ||
+      (isWanted(line) &&
+        this.editRefusal({ quantity: line.quantity }, line, permissions) !==
+          null)
+    );
+  }
+
+  /**
    * The refusal that asks which line an add means (plan 0228, section 3),
    * asked of a typed name that is on the list and of every add that meets two
    * or more lines, wanted and kept alike (plan 0300), and never of a unit.
    *
    * The first {@link LINE_ADD_CHOICE_MAX} matches, each with its products, its
    * own unit, its category and what choosing it does: it is raised by the add's
-   * amount onto it, or stays as it is ({@link choiceAddsNothing}). The line with no
-   * product and no category is named also when it stands below the cap, because
-   * it is where an add that nobody answers lands. The products are read in one
+   * amount onto it, or stays as it is ({@link choiceAddsNothing}), also when it
+   * is this caller who may not raise it. The line with no product and no
+   * category is named also when it stands below the cap, because it is where an
+   * add that nobody answers lands. The products are read in one
    * query. Nothing has been written when this is thrown, so the transaction
    * rolls back an add that changed nothing.
    *
@@ -3030,7 +3061,8 @@ export class LineService {
     manager: EntityManager,
     content: string,
     candidates: readonly ListLine[],
-    add: { unit: LineUnit; quantity: number; freeText: boolean }
+    add: { unit: LineUnit; quantity: number; freeText: boolean },
+    permissions: ReadonlySet<ListPermission>
   ): Promise<LineAddNeedsChoiceException> {
     const shown = candidates.slice(0, LINE_ADD_CHOICE_MAX);
     const plain = candidates.find(
@@ -3044,24 +3076,27 @@ export class LineService {
       order: { position: 'ASC', id: 'ASC' },
     });
     const details: LineAddNeedsChoiceDetails = {
-      lines: shown.map((line) => ({
-        lineId: line.id,
-        content: line.content,
-        named: line.named,
-        quantity: line.quantity,
-        unit: unitOf(line),
-        itemIds: toLineItemSet(rows.filter((row) => row.lineId === line.id))
-          .itemIds,
-        productGroupId: line.productGroupId ?? null,
-        categoryId: line.categoryId ?? null,
-        approvalStatus: line.approvalStatus,
-        outcome: choiceAddsNothing(line, add) ? 'ALREADY_ON_LIST' : 'RAISED',
-        resultingQuantity: choiceAddsNothing(line, add)
-          ? line.quantity
-          : this.capQuantity(
-              line.quantity + amountOnto(line, add.unit, add.quantity)
-            ),
-      })),
+      lines: shown.map((line) => {
+        const stays = this.choiceAddsNothing(line, add, permissions);
+        return {
+          lineId: line.id,
+          content: line.content,
+          named: line.named,
+          quantity: line.quantity,
+          unit: unitOf(line),
+          itemIds: toLineItemSet(rows.filter((row) => row.lineId === line.id))
+            .itemIds,
+          productGroupId: line.productGroupId ?? null,
+          categoryId: line.categoryId ?? null,
+          approvalStatus: line.approvalStatus,
+          outcome: stays ? 'ALREADY_ON_LIST' : 'RAISED',
+          resultingQuantity: stays
+            ? line.quantity
+            : this.capQuantity(
+                line.quantity + amountOnto(line, add.unit, add.quantity)
+              ),
+        };
+      }),
       newLineOffered: add.freeText,
     };
     return new LineAddNeedsChoiceException(
@@ -3260,7 +3295,7 @@ export class LineService {
   /**
    * Raise a line by what an add asked for (plan 0091, section 3).
    *
-   * ## It is not an edit, and deliberately does not reach the edit's machinery
+   * ## On a line at zero it is not an edit
    *
    * {@link authorizeEdit} is not asked, because the caller already holds `WRITE`
    * on the list and that is what an add needs. For an add that lands on a line
@@ -3268,16 +3303,18 @@ export class LineService {
    * whose Milk line is approved, for a reason no screen could explain: they did
    * not ask to change a number, they asked for milk.
    *
-   * That reason does not cover a line somebody **chose** (`intoLineId`, plan
-   * 0300, rule 4). They were shown its number and asked for more of it, and a
-   * wanted line that is approved refuses the same person on the quantity route.
-   * It is not asked there either for now: plan 0300, rule 5, waits for the
-   * owner.
-   *
    * {@link reopenAfterEdit} is not called either, so a pending line stays
    * pending and an approved one stays approved (plan 0047, section 7: a quantity
    * change never re-triggers approval). The household agreed to buy this thing;
    * somebody asking for more of it has not changed what they agreed to.
+   *
+   * ## On a wanted line somebody chose it is one
+   *
+   * They were shown its number and asked for more of it (plan 0300, rule 5; the
+   * owner, 2026-12-23). {@link choiceAddsNothing} has asked what
+   * {@link addQuantity} asks before the raise, and the caller passes itself as
+   * `asEdit`, so the approval moves through {@link reopenAfterEdit} as it does
+   * there.
    *
    * ## What it leaves alone
    *
@@ -3312,7 +3349,8 @@ export class LineService {
     line: ListLine,
     added: number,
     record: { list: ListRef; actor: LineChangeActor },
-    counters: readonly CountingBasket[]
+    counters: readonly CountingBasket[],
+    asEdit?: QuantityEditor
   ): Promise<RaisedLine> {
     // Before the raise, since the change says what the list asked for and what
     // it asks for now. A raise is an **edit** rather than an add (plan 0091 made
@@ -3323,6 +3361,9 @@ export class LineService {
     // An add asks for the line: one that lands on a line at 0 or less joins
     // it to the top of the list again (backend plan 0296, target 3).
     markJoin(line, before.quantity, line.quantity, new Date());
+    if (asEdit) {
+      this.reopenAfterEdit(line, asEdit.list, asEdit.permissions);
+    }
     line.version += 1;
     const written = await this.writeEdit(manager, line);
     await this.changes.edited(
@@ -5479,7 +5520,10 @@ export class LineService {
 
   /**
    * Which of the answers above applies to this request (0036, section 4.1; 0076,
-   * section 4.1).
+   * section 4.1): the refusal of the edit, or null when the caller may make it.
+   * {@link authorizeEdit} throws it. {@link choiceAddsNothing} asks it without
+   * throwing (plan 0300, rule 5), so a choice and the quantity route cannot
+   * disagree.
    *
    * Written as one method rather than inline so the branch reads in the order the
    * plan states it, and so the refusal for "you may edit this line and you tried
@@ -5512,13 +5556,13 @@ export class LineService {
    * `PENDING` line either, so there is no end state for the exemption to save
    * requests on.
    */
-  private authorizeEdit(
+  private editRefusal(
     req: LineEdit,
     line: ListLine,
     permissions: ReadonlySet<ListPermission>
-  ): void {
+  ): ForbiddenException | null {
     if (permissions.has(ListPermission.MANAGE)) {
-      return;
+      return null;
     }
     const approved = line.approvalStatus === LineApprovalStatus.APPROVED;
     const decides = permissions.has(ListPermission.DECIDE);
@@ -5544,10 +5588,10 @@ export class LineService {
       // content is.
       req.named === undefined
     ) {
-      return;
+      return null;
     }
     if (!permissions.has(ListPermission.WRITE)) {
-      throw new ForbiddenException('You need write access to this list');
+      return new ForbiddenException('You need write access to this list');
     }
     // Asked through the rule rather than restated here (plan 0131): the basket
     // asks the same question of the same person, and two copies of it are two
@@ -5558,9 +5602,22 @@ export class LineService {
       req.quantity !== undefined &&
       !canChangeDemand(permissions, line.approvalStatus)
     ) {
-      throw new ForbiddenException(
+      return new ForbiddenException(
         'Only somebody who can approve lines can change the quantity of an approved line. Change something else on it first, which puts it back to pending'
       );
+    }
+    return null;
+  }
+
+  /** Refuse an edit this caller may not make ({@link editRefusal}). */
+  private authorizeEdit(
+    req: LineEdit,
+    line: ListLine,
+    permissions: ReadonlySet<ListPermission>
+  ): void {
+    const refusal = this.editRefusal(req, line, permissions);
+    if (refusal !== null) {
+      throw refusal;
     }
   }
 

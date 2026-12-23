@@ -1422,7 +1422,8 @@ export interface BasketRowResult {
    * rows to mark. Two or more matches name lines at zero too when the add
    * could not ask (the owner, 2026-11-16), and one with no buy that keeps it
    * a row has no entry. `RAISED` is also the answer to a chosen line that was
-   * wanted already (plan 0300, rule 4).
+   * wanted already (plan 0300, rule 4), and `ALREADY_ON_LIST` to a chosen line
+   * that the account adding it may not raise (rule 5).
    */
   addOutcome?: AddLineOutcome;
   /**
