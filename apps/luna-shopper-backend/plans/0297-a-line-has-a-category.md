@@ -281,6 +281,15 @@ All taken when this plan was written, on the owner's "take sensible defaults".
     the line was in the basket just before the merge. The row of the new name is marked, as before.
     With both lines at zero and the line that stays in no basket, the merge marks nothing and is not
     counted (2026-12-23, after a second review).
+  - **A line that stays and gets its first product from the merge has left the row of its name**
+    (2026-12-23, after a third review, whose findings are read as inside the owner's "This should be
+    done either way, with the best approach"). "Leche" with no product is renamed to "Milk" and
+    stays, and the "Milk" that goes holds a product. The line goes from the row "Leche" to the row
+    of the product, and both rows are marked. The merge records if the line that stays held a
+    product before it.
+  - **The merge counts only when a row can be marked** (2026-12-23, after the same review). A rename
+    that also sets the amount to zero can leave the line that stays in no basket. Then the merge
+    counts only when a row with the old name is still there, and that row is marked.
   - **The planner chose columns and not a second history entry** (2026-12-23). A merge records on its
     one change what the line that stays was before it. A second entry would count 2 for one merge,
     show two entries for one act, and reverse plan `0138`, which writes no second row for the line
@@ -330,12 +339,16 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 - **"The amount moved by nothing" is read as "the absorbed line was at zero, and no purchase of it stood in the six hours before"** (2026-12-23). A rejected line is in no basket either, but the merge adds its units to the line that stays, so that row is marked and counted. A line at zero that gets an amount in the same rename joins the list anew, so it is above the other line and is the one that stays.
 - **The purchases of an absorbed line are read from its `BOUGHT` and `BUY_REVERTED` changes** (2026-12-23). The purchases themselves move to the line that stays, where nothing says whose they were.
 - **A merge where both lines have one name is marked and counted when the line that stays can have a row** (2026-12-23). A merge whose renamed line stays reads the same way in its change, and that one moved a row. A change written before the survivor columns cannot tell the two apart, and the rule is kept for newer changes too, because nobody asked to change it. The line that stays must have an amount after the merge or be covered now. The first build did not ask this, so a merge of two lines at zero was counted with no mark.
-- **A merge into a line with a product marks no row that was left** (2026-12-23). No change records a product, and the products of the line that went are now on the line that stays, so the row it stood in cannot be told. The survivor is marked as before.
+- **A merge into a line with a product marks no row that was left** (2026-12-23). That is the row of the line that went. No change records a product, and the products of that line are now on the line that stays, so the row it stood in cannot be told. The survivor is marked as before, and the row the survivor left is marked when it held no product.
 - **The marks are also tested with changes that `LineService` writes** (2026-12-23), for two readers with a cursor each, up to the moment that both marks clear.
-- **A merge records what the line that stayed was just before it** (the owner changed this on 2026-12-23, D9). Migration `1756005100000-LineChangeSurvivor` adds five nullable columns to `list_line_changes`: `survivorContentBefore`, `survivorQuantityBefore`, `survivorUnitBefore`, `survivorApprovalBefore` and `survivorCategoryIdBefore`. It fills in no row. The name, the unit and the category say which row the line stood in, and the amount and the approval say if it was in the basket.
+- **A merge records what the line that stayed was just before it** (the owner changed this on 2026-12-23, D9). Migration `1756005100000-LineChangeSurvivor` adds six nullable columns to `list_line_changes`: `survivorContentBefore`, `survivorQuantityBefore`, `survivorUnitBefore`, `survivorApprovalBefore`, `survivorCategoryIdBefore` and `survivorHeldProductBefore`. It fills in no row. The name, the unit and the category say which row the line stood in, and the amount and the approval say if it was in the basket.
 - **The amount and the approval of the line that stayed have columns because nothing else says them** (2026-12-23). The amount after the merge less the amount of the line that went is wrong when the same rename set an amount and when the sum met the maximum. A rejected line that a rename merges is pending or approved after it.
 - **The timestamp of that migration is above `1756005000000`** (2026-12-23), which `LineChangeCategory` and `LinePieceEstimate` of plan `0299` both have. The order is thus right whichever plan is merged first.
 - **The three callers of a merge each say what the line that stays was**, because each one can give it a new name before the merge runs: the rename of a line, the rename of a basket row and the merge by id.
 - **A name that the line that stays gets in a merge by id follows the same rule** (2026-12-23). That happens when nobody typed its own name and somebody typed the other.
 - **A rename that merges and also changes the unit marks the row of the old unit** (2026-12-23), because the unit is part of a row.
+- **`survivorHeldProductBefore` is a yes or no and not the hash of the product set** (2026-12-23). A line with no product before the merge stood in the row of its name, and that is all the key needs. The hash says no more: the product a line counts as also comes from its favourite, a buy of the trip and the prices the gateway reads, and a hash gives none of them back. The column was added to `1756005100000-LineChangeSurvivor` itself, which had run on no cluster.
+- **A line that held a product before the merge did not move, except by its unit** (2026-12-23). Its name never decided its row. The merge can still make it count as another product, for example when it takes the favourite of the line that went. The code cannot tell that, so the row it left is not marked.
+- **A product counts as given by the merge only when it was attached in that transaction or before it** (2026-12-23). A product attached later does not make an old merge count. An edit of the products after the merge writes all of them again, so the row the line left loses its mark then, unless the name or the unit moved too.
+- **A line with no product that was bought as a product in this trip is keyed by that product on both sides** (2026-12-23), as before.
 - **No view serves the new columns.** The marks read them, and `GET /v1/baskets/:id/changes` answers what it answered, so the OpenAPI document and the wire types did not change.
