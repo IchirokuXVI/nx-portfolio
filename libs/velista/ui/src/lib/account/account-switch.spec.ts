@@ -87,4 +87,13 @@ describe('AccountSwitch (velista 0191)', () => {
 
     expect(seen).toEqual([false]);
   });
+
+  it('is disabled for whoever may not flip it (velista 0231)', async () => {
+    const fixture = await render({ checked: true });
+    fixture.componentRef.setInput('disabled', true);
+    fixture.detectChanges();
+
+    expect(input(fixture).disabled).toBe(true);
+    expect(input(fixture).checked).toBe(true);
+  });
 });
