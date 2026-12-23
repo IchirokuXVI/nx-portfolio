@@ -4,7 +4,7 @@ import {
 } from '@portfolio/luna-shopper/test-fixtures/jest';
 import { DataSource } from 'typeorm';
 import { CORE_MIGRATIONS } from './migrations';
-import { LinePieceEstimate1756005000000 } from './migrations/1756005000000-LinePieceEstimate';
+import { LinePieceEstimate1756005200000 } from './migrations/1756005200000-LinePieceEstimate';
 
 /**
  * A line can state what one piece weighs or holds (plan 0299, section 1).
@@ -19,7 +19,7 @@ import { LinePieceEstimate1756005000000 } from './migrations/1756005000000-LineP
 
 const THROUGH = CORE_MIGRATIONS.slice(
   0,
-  CORE_MIGRATIONS.indexOf(LinePieceEstimate1756005000000) + 1
+  CORE_MIGRATIONS.indexOf(LinePieceEstimate1756005200000) + 1
 );
 const BEFORE = THROUGH.slice(0, -1);
 

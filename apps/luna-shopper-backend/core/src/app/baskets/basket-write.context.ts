@@ -148,7 +148,9 @@ export class OpenBasketWrite {
       return false;
     }
     const key = keys.keyOf(line);
-    return lines.filter((candidate) => keys.keyOf(candidate) === key).length === 1;
+    return (
+      lines.filter((candidate) => keys.keyOf(candidate) === key).length === 1
+    );
   }
 
   /**

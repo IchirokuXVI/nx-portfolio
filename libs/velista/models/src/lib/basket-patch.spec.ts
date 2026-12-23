@@ -48,6 +48,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     ...overrides,
   };
 }
@@ -80,6 +81,7 @@ function row(
     touchedAt: null,
     entries,
     usual: { state: 'HERE', bought: 3, of: 6 },
+    categoryId: null,
     ...overrides,
   };
 }
@@ -98,6 +100,7 @@ function basket(rows: readonly BasketRow[]): Basket {
     me: ME,
     products: new Map(),
     scopes: new Map(),
+    categories: new Map(),
     shop: null,
     lockedShopId: null,
     readAt: null,
@@ -704,5 +707,40 @@ describe('applyBasketMarks', () => {
       lines: new Map([['d', 'CHANGED']]),
     });
     expect(next.rows[2]).toBe(start.rows[2]);
+  });
+});
+
+/** Velista `0226`, target 2: no line that leaves moves another row. */
+describe('applyBasketPatch: rows of one name in several categories', () => {
+  const soup = (rowKey: string, categoryId: string | null) =>
+    row(rowKey, [entry(rowKey, { content: 'Soup', itemIds: [], categoryId })], {
+      productId: null,
+      categoryId,
+    });
+  const DISH = soup('dish', 'c-dish');
+  const INGREDIENT = soup('ingredient', 'c-ingredient');
+  const NONE = soup('none', null);
+
+  it('takes one of them away with no read, because the others stay as they are', () => {
+    const next = applied(
+      applyBasketPatch(basket([DISH, INGREDIENT, NONE]), ['ingredient'], [])
+    );
+    expect(next.rows).toEqual([DISH, NONE]);
+  });
+
+  it('still folds a line that leaves a name no other row has', () => {
+    const next = applied(applyBasketPatch(basket([DISH]), ['dish'], []));
+    expect(next.rows).toEqual([]);
+  });
+
+  it('still folds a number that moves on one of them', () => {
+    const next = applied(
+      applyBasketPatch(
+        basket([DISH, INGREDIENT]),
+        ['dish'],
+        [patch(DISH.entries[0], { left: 1, bought: 1, version: 4 })]
+      )
+    );
+    expect(next.rows.map((held) => held.left)).toEqual([1, 2]);
   });
 });

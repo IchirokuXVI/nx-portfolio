@@ -2,6 +2,7 @@ import { ADD_CHOICE_MAX } from '@portfolio/velista/models';
 import { GatewayError } from '../errors';
 import {
   toAddChoice,
+  toAddChoiceProblem,
   toAddUnitRefusal,
   toRefusedLine,
 } from './add-choice-mappers';
@@ -47,6 +48,7 @@ describe('toAddChoice', () => {
           unit: 'UNIT',
           itemIds: ['item-a'],
           productGroupId: null,
+          categoryId: null,
           approvalStatus: 'APPROVED',
           // No outcome from an older backend: an amount is already on the list.
           outcome: 'alreadyOnList',
@@ -61,7 +63,26 @@ describe('toAddChoice', () => {
           resultingQuantity: 1,
         }),
       ],
+      // An older server does not say, and there a new line was always an answer.
+      newLineOffered: true,
     });
+  });
+
+  it('reads the category of a line, and whether a new line is on offer (backend 0298)', () => {
+    const choice = toAddChoice(
+      refusal({
+        lines: [
+          { ...ENTRY, categoryId: 'cat-dish' },
+          { ...ENTRY, categoryId: 7 },
+        ],
+        newLineOffered: false,
+      })
+    );
+    expect(choice?.lines.map((line) => line.categoryId)).toEqual([
+      'cat-dish',
+      null,
+    ]);
+    expect(choice?.newLineOffered).toBe(false);
   });
 
   it('reads what choosing each line does, as the server says it (the ruling of 2026-11-16)', () => {
@@ -100,6 +121,33 @@ describe('toAddChoice', () => {
       { lineId: 'line-z', outcome: 'raised', resultingQuantity: 250 },
       { lineId: 'line-w', outcome: 'alreadyOnList', resultingQuantity: 750 },
       { lineId: 'line-u', outcome: 'raised', resultingQuantity: 1 },
+    ]);
+  });
+
+  it('reads a wanted line the choice adds to as one that is raised (backend 0300)', () => {
+    const choice = toAddChoice(
+      refusal({
+        lines: [
+          { ...ENTRY, outcome: 'RAISED', resultingQuantity: 3 },
+          {
+            ...ENTRY,
+            lineId: 'line-full',
+            quantity: 99_999,
+            outcome: 'ALREADY_ON_LIST',
+            resultingQuantity: 99_999,
+          },
+        ],
+      })
+    );
+
+    expect(
+      choice?.lines.map(({ outcome, resultingQuantity }) => [
+        outcome,
+        resultingQuantity,
+      ])
+    ).toEqual([
+      ['raised', 3],
+      ['alreadyOnList', 99_999],
     ]);
   });
 
@@ -207,6 +255,31 @@ describe('toAddChoice', () => {
     }));
 
     expect(toAddChoice(refusal({ lines }))?.lines).toHaveLength(ADD_CHOICE_MAX);
+  });
+});
+
+/** Velista `0230`, targets 12 and 16: what the category step can say about a refusal. */
+describe('toAddChoiceProblem', () => {
+  const failed = (code: GatewayError['code'], status: number) =>
+    new GatewayError({ code, status, correlationId: 'ref' });
+
+  it.each([
+    [failed('line_category_taken', 409), 'taken'],
+    [failed('catalog_unavailable', 503), 'noCatalog'],
+    [failed('validation_failed', 400), 'noCatalog'],
+    [failed('forbidden', 403), 'failed'],
+    [failed('internal', 500), 'failed'],
+    [new Error('offline'), 'failed'],
+  ])('reads %s as %s', (error, problem) => {
+    expect(toAddChoiceProblem(error, 'c-1')).toBe(problem);
+  });
+
+  it('never blames the catalog for a refusal of "No category", which does not need it', () => {
+    for (const status of [400, 503]) {
+      expect(
+        toAddChoiceProblem(failed('catalog_unavailable', status), null)
+      ).toBe('failed');
+    }
   });
 });
 

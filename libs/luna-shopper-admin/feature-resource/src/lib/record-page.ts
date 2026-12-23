@@ -53,6 +53,7 @@ import {
   type RenderOptions,
   type ResourceRow,
   type RowState,
+  type WriteWarning,
 } from '@portfolio/luna-shopper-admin/models';
 import {
   CautionLine,
@@ -223,7 +224,7 @@ const ADDED_STATE = 'added';
 
         @if (canDelete()) {
           <button
-            (click)="deleting.set(true)"
+            (click)="askToDelete()"
             [disabled]="working()"
             pageMoreDanger
             type="button"
@@ -333,7 +334,13 @@ const ADDED_STATE = 'added';
         headingKey="record.delete.heading"
         order="dismiss-first"
         data-delete-question
-      />
+      >
+        @if (deleteWarning(); as warned) {
+          <p data-delete-warning>
+            {{ warned.key | rokuT: warned.args ?? {} }}
+          </p>
+        }
+      </lib-confirm-dialog>
     }
 
     @if (refusedDelete(); as refused) {
@@ -654,6 +661,9 @@ export class RecordPage implements LeaveAware {
     .filter(isRecordChildList)
     .map((child) => child.resource);
 
+  /** What to say before the delete. */
+  private readonly _warnings = this.descriptor.warnings?.();
+
   /** What every tab, panel and link of this page reads the record from. */
   readonly context: RecordContext = this._context();
 
@@ -664,6 +674,8 @@ export class RecordPage implements LeaveAware {
   readonly leaving = signal(false);
   /** Whether the operator is being asked about the delete. */
   readonly deleting = signal(false);
+  /** What the delete question says besides (admin plan 0077), or `null`. */
+  readonly deleteWarning = signal<WriteWarning | null>(null);
   /** The named action that waits for a yes. */
   readonly asking = signal<NamedAction<ResourceRow> | null>(null);
   /** Whether a delete or a named action is on its way. */
@@ -1141,6 +1153,28 @@ export class RecordPage implements LeaveAware {
 
   retry(): void {
     void this.store().load();
+  }
+
+  /** The delete question, with what the resource has to say first. */
+  async askToDelete(): Promise<void> {
+    const store = this.store();
+    const row = store.row();
+    if (row === null) {
+      return;
+    }
+    this.deleteWarning.set(null);
+    const check = this._warnings?.beforeDelete?.(row);
+    if (check !== undefined) {
+      this.working.set(true);
+      const warned = await check;
+      this.working.set(false);
+      // Another record is open by now, and the question was about this one.
+      if (this._gone || this.store() !== store) {
+        return;
+      }
+      this.deleteWarning.set(warned);
+    }
+    this.deleting.set(true);
   }
 
   async confirmDelete(): Promise<void> {

@@ -138,6 +138,11 @@ export interface AddLineRequest {
    */
   readonly named?: false;
   /**
+   * The root category of the line the add makes, or null for none (backend `0297`).
+   * Sent beside {@link newLine} alone (velista `0230`, target 20).
+   */
+  readonly categoryId?: string | null;
+  /**
    * The three answers of a free text add to a name the list already holds (backend
    * `0228`), each sent only as itself and never with products. See `AddLineOptions`.
    */
@@ -199,6 +204,11 @@ export interface UpdateLineRequest {
    * `0227`). Sent only when it changes.
    */
   readonly pieceEstimate?: PieceEstimate | null;
+  /**
+   * The root category of the line, or null to clear it (backend `0297`). Absent
+   * leaves it alone. The gateway refuses an id that is not a root of the tree.
+   */
+  readonly categoryId?: string | null;
   /**
    * Ask a save that raises the quantity to say what the raise took into the ask
    * (backend `0276`, velista `0208`). Only ever `true` on the wire, and only with a

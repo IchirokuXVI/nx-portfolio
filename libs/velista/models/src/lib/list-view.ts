@@ -281,6 +281,13 @@ export interface LineRowVm {
    */
   readonly detail?: string | null;
   /**
+   * The category of a line with no product, when another line of the list with no
+   * product has its name: "No category", the category's name, or "Unknown category"
+   * (velista `0230`, target 17). It is what tells the two apart, as {@link detail}
+   * does for products. Null, or absent, draws nothing.
+   */
+  readonly category?: string | null;
+  /**
    * How many are wanted, which is the row's state and the stepper's value.
    *
    * Drawn on **every** row now, zero included, where `0012` drew it only above

@@ -2,10 +2,12 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import {
   RokuLocaleStore,
@@ -29,6 +31,7 @@ import {
 import { formatMoney, SheetNavigation } from '@portfolio/velista/platform';
 import {
   ChainLogo,
+  ChoiceKeys,
   FailureMessage,
   SheetShell,
   type ChainLogoView,
@@ -76,6 +79,7 @@ export interface SupermarketChoiceVm {
     RokuTranslatorPipe,
     SheetShell,
     ChainLogo,
+    ChoiceKeys,
     LineGoneNotice,
   ],
   templateUrl: './line-supermarket-sheet.html',
@@ -90,6 +94,10 @@ export class LineSupermarketSheet {
   private readonly _locale = inject(RokuLocaleStore).locale;
   private readonly _translator = inject(RokuTranslatorService);
   private readonly _urls = lineUrls();
+  private readonly _shell = viewChild.required(SheetShell);
+
+  /** The sheet is on its way out or gone, so a save that lands later closes nothing. */
+  private _leaving = false;
 
   /** The row being written, so it can say so and the others can wait. */
   readonly saving = signal<string | null | undefined>(undefined);
@@ -212,6 +220,11 @@ export class LineSupermarketSheet {
   }
 
   constructor() {
+    // The browser's own back button takes the sheet away without `dismiss`.
+    inject(DestroyRef).onDestroy(() => {
+      this._leaving = true;
+    });
+
     // The prices of the products the cards did not read yet, and the context.
     effect(() => {
       const counted = this._counted();
@@ -235,7 +248,11 @@ export class LineSupermarketSheet {
   /** A row was picked: write it, and close on success. */
   async pick(supermarketId: string | null): Promise<void> {
     const line = this._line();
-    if (line === undefined || this.saving() !== undefined) {
+    if (
+      line === undefined ||
+      this.saving() !== undefined ||
+      this._onItsWayOut()
+    ) {
       return;
     }
 
@@ -245,6 +262,8 @@ export class LineSupermarketSheet {
       return;
     }
 
+    // Every row is disabled while it saves, and a disabled control loses the focus.
+    this._shell().focusPanel();
     this.saving.set(supermarketId);
     this.failure.set(null);
 
@@ -258,12 +277,29 @@ export class LineSupermarketSheet {
       return;
     }
 
-    await this.dismiss();
+    // The person may have left while it saved, and a second pop would take them off
+    // the page underneath as well.
+    if (!this._onItsWayOut()) {
+      await this.dismiss();
+    }
   }
 
   /** Cancel, Escape, the scrim, and the back button all arrive here. */
   async dismiss(): Promise<void> {
+    // Not `_onItsWayOut`: the shell emits this with its fall already played.
+    if (this._leaving) {
+      return;
+    }
+    this._leaving = true;
     await this._sheet.dismiss(this._urls.line());
+  }
+
+  /**
+   * Whether the sheet is closing or gone. The browser's back button plays the shell's
+   * fall before the router destroys the sheet, so for that long only the shell knows.
+   */
+  private _onItsWayOut(): boolean {
+    return this._leaving || this._shell().closing();
   }
 }
 

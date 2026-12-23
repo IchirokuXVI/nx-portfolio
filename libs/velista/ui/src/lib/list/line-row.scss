@@ -358,6 +358,16 @@
   color: var(--app-text-muted);
 }
 
+// The category of a line with no product (velista 0230), which gives way to the words
+// beside it.
+.category {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 // One status word at the end of line 2 (section 4). A word as well as a colour.
 .status {
   flex: none;
@@ -771,6 +781,40 @@
 .facts.free {
   display: flex;
   align-items: center;
+}
+
+// With a category over it the button keeps the two lines it may wrap onto, so the row
+// is as tall as any other. Its target is the full size: it reaches up under the foot of
+// the category, by the part that the two lines are short of it, and its words stay in
+// their own two lines.
+.facts.free:has(.category) {
+  flex-direction: column;
+  align-items: stretch;
+
+  .category {
+    flex: none;
+  }
+
+  .facts-choose {
+    $reach: calc(
+      var(--app-touch-target) - 2 * var(--app-line-compact-choose-leading)
+    );
+
+    flex: 1 0 auto;
+    margin-block-start: calc(-1 * #{$reach});
+    padding-block-start: $reach;
+  }
+
+  // On the narrowest phone the words are three lines, which end below the row.
+  .facts-choose-words {
+    display: -webkit-box;
+    min-inline-size: 0;
+    // Only the lines are cut: a word wider than the column shows whole.
+    overflow-y: clip;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
 }
 
 .facts-choose {

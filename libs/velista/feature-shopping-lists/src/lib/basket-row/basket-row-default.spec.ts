@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import {
   RokuLocaleStore,
   RokuTranslatorService,
@@ -16,8 +17,10 @@ import type {
   ProductOffer,
 } from '@portfolio/velista/models';
 import { provideVelistaTesting } from '@portfolio/velista/platform';
+import { AnchoredPopover } from '@portfolio/velista/ui';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import type { RowNamesake } from '../basket-labels';
 import { BasketRow as BasketRowComponent } from './basket-row';
 
 /**
@@ -44,6 +47,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     commentCount: null,
     commentListId: null,
@@ -70,6 +74,7 @@ function row(over: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [entry('l-1', 'list-a')],
     ...over,
   };
@@ -189,6 +194,9 @@ async function render(
      * how a sentence is put together rather than which key was chosen.
      */
     echoValues?: boolean;
+    /** The rows of its name in other categories (velista `0226`). */
+    namesakes?: readonly RowNamesake[];
+    category?: string | null;
   } = {}
 ): Promise<ComponentFixture<BasketRowComponent>> {
   TestBed.resetTestingModule();
@@ -262,6 +270,8 @@ async function render(
   set('shopChosen', options.shopChosen ?? options.atShop ?? false);
   set('priceMark', options.priceMark ?? null);
   set('shopChain', options.shopChain ?? null);
+  set('namesakes', options.namesakes ?? []);
+  set('category', options.category ?? null);
   fixture.detectChanges();
   return fixture;
 }
@@ -1613,3 +1623,167 @@ describe('BasketRow: a row with no price until one is weighed (velista 0227)', (
     );
   });
 });
+
+/** Velista `0226`, targets 9 to 19. */
+describe.each<ListRowLayout>(['default', 'compact'])(
+  'BasketRowComponent: the category of a row that shares its name (velista 0226), %s',
+  (layout) => {
+    const RICE: RowNamesake = {
+      rowKey: 'row-rice',
+      lineId: null,
+      category: 'Rice, pasta and pulses',
+      where: "Mum's list · Mum's flat",
+      amount: '1',
+    };
+    const NONE: RowNamesake = {
+      rowKey: 'row-none',
+      lineId: null,
+      category: 'No category',
+      where: null,
+      amount: '750 g',
+    };
+    const soup = (over: Partial<BasketRow> = {}) =>
+      row({ content: 'Soup', productId: null, categoryId: 'c-dish', ...over });
+    const show = (options: Parameters<typeof render>[1] = {}) =>
+      render(soup(), {
+        layout,
+        category: 'Prepared meals and pizzas',
+        namesakes: [RICE, NONE],
+        ...options,
+      });
+    const button = (fixture: ComponentFixture<BasketRowComponent>) =>
+      host(fixture).querySelector<HTMLButtonElement>('.category');
+    const popover = () =>
+      document.querySelector<HTMLElement>('[data-row-namesakes]');
+
+    async function opened() {
+      const fixture = await show();
+      document.body.append(host(fixture));
+      button(fixture)?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      return fixture;
+    }
+
+    it('says nothing without a namesake', async () => {
+      const fixture = await show({ namesakes: [] });
+      expect(button(fixture)).toBeNull();
+      expect(host(fixture).textContent).not.toContain('Prepared meals');
+      expect(
+        host(fixture).querySelector('[aria-label*="Prepared meals"]')
+      ).toBeNull();
+    });
+
+    it('draws the category and the warning mark as one button, beside no other', async () => {
+      const fixture = await show({ echoValues: true });
+      const category = button(fixture);
+      expect(category?.querySelector('.category-name')?.textContent).toBe(
+        'Prepared meals and pizzas'
+      );
+      expect(category?.querySelector('lib-warning-icon')).not.toBeNull();
+      expect(category?.getAttribute('aria-haspopup')).toBe('dialog');
+      expect(category?.getAttribute('aria-expanded')).toBe('false');
+      expect(category?.getAttribute('aria-label')).toBe(
+        'basket.category.label(category=Prepared meals and pizzas|name=Soup)'
+      );
+      expect(category?.parentElement?.closest('button')).toBeNull();
+      if (layout === 'default') {
+        expect(category?.parentElement?.classList).toContain('price-line');
+      } else {
+        expect(category?.previousElementSibling?.classList).toContain('body');
+      }
+    });
+
+    it('draws the mark alone for a category nobody can name', async () => {
+      const fixture = await show({ category: null, echoValues: true });
+      const category = button(fixture);
+      expect(category?.querySelector('.category-name')).toBeNull();
+      expect(category?.querySelector('lib-warning-icon')).not.toBeNull();
+      expect(category?.getAttribute('aria-label')).toBe(
+        'basket.category.labelUnnamed(name=Soup)'
+      );
+    });
+
+    it('says the category in the row’s label', async () => {
+      const fixture = await show();
+      const labelled = host(fixture).querySelector(
+        layout === 'default' ? '.block' : '.body'
+      );
+      expect(labelled?.getAttribute('aria-label')).toContain(
+        'Prepared meals and pizzas'
+      );
+    });
+
+    it('opens a dialog held against the button that lists the others', async () => {
+      const fixture = await opened();
+      expect(button(fixture)?.getAttribute('aria-expanded')).toBe('true');
+
+      const popup = fixture.debugElement.query(By.directive(AnchoredPopover))
+        .componentInstance as AnchoredPopover;
+      expect(popup.origin()).toBe(button(fixture));
+      expect(popup.pointer()).toBe(true);
+      expect(popup.side()).toBe('below');
+      expect(popup.pointAt()?.tagName).toBe('LIB-WARNING-ICON');
+
+      const dialog = popover()?.closest('[role="dialog"]');
+      const title = document.getElementById(
+        dialog?.getAttribute('aria-labelledby') ?? ''
+      );
+      expect(title?.tagName).toBe('H2');
+      expect(title?.textContent).toBe('basket.category.also');
+      const rows = [...(popover()?.querySelectorAll('button') ?? [])];
+      expect(
+        rows.map((each) =>
+          ['.category', '.where', '.amount'].map(
+            (part) => each.querySelector(part)?.textContent ?? null
+          )
+        )
+      ).toEqual([
+        ['Rice, pasta and pulses', "Mum's list · Mum's flat", '1'],
+        ['No category', null, '750 g'],
+      ]);
+      expect(document.activeElement).toBe(rows[0]);
+    });
+
+    it('asks for the row that was pressed, and closes', async () => {
+      const fixture = await opened();
+      const asked: string[] = [];
+      fixture.componentInstance.goTo.subscribe((each) =>
+        asked.push(each.rowKey)
+      );
+      popover()?.querySelectorAll('button')[1].click();
+      fixture.detectChanges();
+      expect(asked).toEqual(['row-none']);
+      expect(popover()).toBeNull();
+    });
+
+    it.each(['Escape', 'the button', 'outside'])(
+      'closes by %s, and gives the focus back',
+      async (way) => {
+        const fixture = await opened();
+        if (way === 'Escape') {
+          popover()
+            ?.querySelector('button')
+            ?.dispatchEvent(
+              new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+            );
+        } else if (way === 'the button') {
+          button(fixture)?.focus();
+          button(fixture)?.click();
+        } else {
+          document.body.click();
+        }
+        fixture.detectChanges();
+        expect(popover()).toBeNull();
+        expect(document.activeElement).toBe(button(fixture));
+      }
+    );
+
+    it('never opens from the row', async () => {
+      const fixture = await show();
+      host(fixture).querySelector<HTMLElement>('.name')?.click();
+      fixture.detectChanges();
+      expect(popover()).toBeNull();
+    });
+  }
+);

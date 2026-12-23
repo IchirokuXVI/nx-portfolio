@@ -724,7 +724,7 @@ describe('LineMemory keeps the two rules of backend 0207 (velista 0144)', () => 
   });
 });
 
-describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 0170, 0185)', () => {
+describe('LineMemory mirrors where an add lands (backend 0228, 0260, 0300)', () => {
   /** The refusal an add answered, or null when it landed. */
   async function refusalOf(
     added: Promise<unknown>
@@ -892,7 +892,7 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
     ]);
   });
 
-  it('asks also when one of them is asked for, and says what choosing each does (the ruling of 2026-11-16)', async () => {
+  it('asks also when one of them is asked for, and says what choosing each does (backend 0300)', async () => {
     const { lines, whole, other } = await twoMilks();
     await lines.updateLine(other.id, { quantity: 3 });
 
@@ -914,8 +914,8 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
       expect.objectContaining({
         lineId: other.id,
         quantity: 3,
-        outcome: 'ALREADY_ON_LIST',
-        resultingQuantity: 3,
+        outcome: 'RAISED',
+        resultingQuantity: 4,
       }),
       expect.objectContaining({
         lineId: whole.id,
@@ -967,8 +967,8 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
       )
     ).toBe('validation_failed');
 
-    // Choosing the line above zero changes nothing and shows it.
-    const shown = await lines.addLineResult(
+    // Choosing the line above zero adds what the add states (backend `0300`, rule 4).
+    const raised = await lines.addLineResult(
       OWNED_LIST,
       'Pan',
       1,
@@ -977,24 +977,31 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
       { intoLineId: second.id },
       'UNIT'
     );
-    expect(shown).toMatchObject({
-      outcome: 'alreadyOnList',
-      line: { id: second.id, quantity: 2, version: 1 },
+    expect(raised).toMatchObject({
+      outcome: 'raised',
+      line: { id: second.id, quantity: 3, version: 2 },
     });
   });
 
-  it('shows every line it meets, at zero too, and writes nothing when nobody can be asked (rule 5)', async () => {
+  it('lands on the first line when nobody can be asked, raises it at zero and shows it above (backend 0300, rule 9)', async () => {
     const { lines, whole, other } = await twoMilks();
 
-    const result = await lines.addLineResult(OWNED_LIST, 'Leche entera');
-
-    expect(result.outcome).toBe('alreadyOnList');
     // In list order, the newer line first (velista `0223`).
-    expect(result.alreadyOnList.map((line) => line.id)).toEqual([
+    const raised = await lines.addLineResult(OWNED_LIST, 'Leche entera');
+    expect(raised).toMatchObject({
+      outcome: 'raised',
+      line: { id: other.id, quantity: 1 },
+    });
+
+    const met = await lines.addLineResult(OWNED_LIST, 'Leche entera');
+    expect(met).toMatchObject({
+      outcome: 'alreadyOnList',
+      line: { id: other.id, quantity: 1 },
+    });
+    expect(met.alreadyOnList.map((line) => line.id)).toEqual([
       other.id,
       whole.id,
     ]);
-    expect(result.alreadyOnList.map((line) => line.quantity)).toEqual([0, 0]);
   });
 
   it('refuses a chosen line the add does not meet', async () => {

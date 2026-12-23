@@ -319,6 +319,7 @@ describe('toLine', () => {
     preferredSupermarketId: null,
     // What one piece weighs or holds (velista `0227`, backend `0299`).
     pieceEstimate: null,
+    categoryId: null,
     position: 3,
     approvalStatus: 'APPROVED',
     // The two derived indicators, which replaced the trip status (backend plan 0047,
@@ -432,6 +433,8 @@ describe('toLine', () => {
       unit: 'UNIT',
       pieceEstimate: null,
       itemSetHash: null,
+      // The category of the line, required since backend plan 0297.
+      categoryId: null,
       approvedByUserId: null,
       createdAt: '2026-01-01T00:00:00.000Z',
       // When the line last joined its list, required since backend plan 0296.
@@ -454,6 +457,16 @@ describe('toLine', () => {
     expect(toLine({ ...valid, named: undefined })?.named).toBe(true);
     expect(toLine({ ...valid, named: 'false' })?.named).toBe(true);
     expect(toLine({ ...valid, named: 0 })?.named).toBe(true);
+  });
+
+  it('reads the category of a line, and keeps a line whose category it cannot read (velista 0225)', () => {
+    expect(toLine({ ...valid, categoryId: 'cat-1' })?.categoryId).toBe('cat-1');
+    expect(toLine({ ...valid, categoryId: null })?.categoryId).toBeNull();
+    for (const unreadable of [7, undefined, {}]) {
+      const line = toLine({ ...valid, categoryId: unreadable });
+      expect(line?.id).toBe('ln1');
+      expect(line?.categoryId).toBeNull();
+    }
   });
 
   it('drops a line with no list id, since it cannot be placed', () => {
@@ -509,6 +522,7 @@ describe('toLine', () => {
       groupItemIds: undefined,
       favoriteItemId: null,
       preferredSupermarketId: null,
+      categoryId: null,
     });
 
     expect(bare?.productGroupId).toBeNull();

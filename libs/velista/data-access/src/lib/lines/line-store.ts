@@ -738,6 +738,7 @@ export class LineStore {
       favoriteItemId: null,
       preferredSupermarketId: null,
       pieceEstimate: null,
+      categoryId: null,
       // Still sent by the server for older bundles; nothing here orders by it.
       position: this._nextPosition(listId),
       joinedAt: joinedNow(this._byList().get(listId) ?? []),
@@ -811,7 +812,8 @@ export class LineStore {
    * is then likely that line or a question and a drawn row would vanish; no for a
    * product a loaded line already holds at any amount, met above zero or raised from
    * a kept zero, hidden or not (velista `0185`, decision I; velista `0192`); and
-   * no for a line the person chose. The page reads it too, to know whether the list
+   * no for a line the person chose, nor for a new line they asked for, which the
+   * server can refuse (velista `0230`). The page reads it too, to know whether the list
    * follows a new row to the top or waits for the answer to say where the add went.
    */
   drawsBeforeAnswer(
@@ -821,8 +823,9 @@ export class LineStore {
     options?: AddLineOptions
   ): boolean {
     // First: an add that names its line, a product's as much as a typed name's,
-    // lands on that line or nowhere, and never draws a new row.
-    if (options?.intoLineId !== undefined) {
+    // lands on that line or nowhere, and never draws a new row. A new line that was
+    // asked for can be refused while its question is still open.
+    if (options?.intoLineId !== undefined || options?.newLine === true) {
       return false;
     }
     if (itemIds !== undefined && itemIds.length > 0) {
@@ -907,6 +910,7 @@ export class LineStore {
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
       pieceEstimate?: PieceEstimate | null;
+      categoryId?: string | null;
       confirmMerge?: boolean;
       /**
        * Ask the answer of a raise of the quantity to report the extra it took into
@@ -2074,6 +2078,7 @@ export class LineStore {
       approvalStatus: claims('approvalStatus')
         ? local.approvalStatus
         : incoming.approvalStatus,
+      categoryId: claims('categoryId') ? local.categoryId : incoming.categoryId,
       // The two indicators are **never** claimed, and there is nothing to claim them
       // with: no overlay on this screen writes a settlement, so the server's answer
       // is always the newer one. Taking the incoming values by way of the spread is
@@ -2487,6 +2492,7 @@ interface LineChanges {
   readonly favoriteItemId?: string | null;
   readonly preferredSupermarketId?: string | null;
   readonly pieceEstimate?: PieceEstimate | null;
+  readonly categoryId?: string | null;
 }
 
 /**
@@ -2529,6 +2535,9 @@ function claimedBy(changes: LineChanges): readonly string[] {
   if (changes.pieceEstimate !== undefined) {
     fields.push('pieceEstimate');
   }
+  if (changes.categoryId !== undefined) {
+    fields.push('categoryId');
+  }
   return [...new Set(fields)];
 }
 
@@ -2563,6 +2572,9 @@ function applyLineChanges(line: Line, changes: LineChanges): Line {
     ...(changes.pieceEstimate === undefined
       ? {}
       : { pieceEstimate: changes.pieceEstimate }),
+    ...(changes.categoryId === undefined
+      ? {}
+      : { categoryId: changes.categoryId }),
     // Provenance moves one way and nothing here moves it back (backend plan 0070,
     // section 3). A product that left the set leaves this too: it is not on the line
     // for anybody to own.

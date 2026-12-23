@@ -91,6 +91,11 @@ import {
 import { countOutcomeOf } from '../count-outcome';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
 import { type MergeQuestion } from '../line-merge-question';
+import {
+  canSetLineCategory,
+  lineCategoryRow,
+  watchCategoryLabels,
+} from '../line-page/line-category';
 import { selectPieceField } from '../line-page/select-line-page';
 import {
   actionsFor,
@@ -209,7 +214,7 @@ interface MergeAsk {
  *   the sheet open while their own write is out. A write of the name or the amount
  *   disables nothing.
  *
- * Comments and delete are pushed, with `navigateByUrl`, so that closing them pops back
+ * Comments, the category and delete are pushed, with `navigateByUrl`, so that closing them pops back
  * here. `leaveTo` would replace this sheet's entry and closing them would land on the
  * list.
  */
@@ -536,6 +541,35 @@ export class LineDetailSheet {
       line !== undefined &&
       actionsFor(line, this._abilities()).includes('delete')
     );
+  });
+
+  /** The line, when this reader may put it in a category (velista `0225`). */
+  private readonly _categoryLine = computed(() => {
+    const line = this._line();
+    return line !== undefined && canSetLineCategory(line, this._abilities())
+      ? line
+      : undefined;
+  });
+
+  private readonly _categoryLabelOf = watchCategoryLabels(this._categoryLine);
+
+  /**
+   * The category row under the amount, or null for a line with a product and for a
+   * reader who may not write the list. It opens a sheet that saves by itself.
+   */
+  readonly category = computed(() => {
+    const line = this._categoryLine();
+    if (line === undefined) {
+      return null;
+    }
+    const locale = this._localeStore.locale();
+    this._translator.loaded();
+    return lineCategoryRow(line, {
+      categoryLabelOf: this._categoryLabelOf,
+      canSetCategory: true,
+      locale,
+      translate: (key) => this._translator.t(key, undefined, locale),
+    });
   });
 
   /** The line's comment count, the same number its row shows. */
@@ -1875,6 +1909,18 @@ export class LineDetailSheet {
       return;
     }
     await this._router.navigateByUrl(this._lineUrl(this.lineId(), 'comments'));
+  }
+
+  /**
+   * Open the category sheet over this sheet, pushed for the same reason. What this
+   * sheet has pending is written as it goes, and the category after it. Not while a
+   * buy, a unit change or a merge is out, which closes or moves this sheet itself.
+   */
+  async openCategory(): Promise<void> {
+    if (this.holding()) {
+      return;
+    }
+    await this._router.navigateByUrl(this._lineUrl(this.lineId(), 'category'));
   }
 
   /** Open the delete confirmation over this sheet, pushed for the same reason. */

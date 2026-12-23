@@ -1,0 +1,74 @@
+<lib-sheet-shell
+  (dismiss)="dismiss()"
+  [dismissible]="saving() === undefined"
+  [hasFooter]="gone.reason() === null"
+  #shell
+  labelledBy="line-category-title"
+>
+  @if (gone.reason(); as reason) {
+    <lib-line-gone-notice
+      (closed)="gone.acknowledge()"
+      [reason]="reason"
+      titleId="line-category-title"
+    />
+  } @else {
+    <h2 class="title" id="line-category-title">
+      {{ 'list.category.title' | rokuT: { line: lineName() } }}
+    </h2>
+
+    @if (failed()) {
+      <div role="alert">
+        <p class="note">{{ 'list.category.unavailable' | rokuT }}</p>
+        <button (click)="retry()" class="secondary" type="button">
+          {{ 'list.category.retry' | rokuT }}
+        </button>
+      </div>
+    } @else {
+      <!--
+        Real radios in one group, for a screen reader. `libChoiceKeys` keeps an arrow
+        key from checking a row, which would save it.
+      -->
+      <div
+        [attr.aria-busy]="loading()"
+        aria-labelledby="line-category-title"
+        class="choices"
+        libChoiceKeys
+        role="radiogroup"
+      >
+        @for (choice of choices(); track choice.categoryId) {
+          <label [class.is-waiting]="saving() !== undefined" class="choice">
+            <input
+              (change)="pick(choice.categoryId)"
+              (click)="pressed(choice)"
+              [checked]="choice.selected"
+              [disabled]="saving() !== undefined"
+              class="control"
+              name="line-category"
+              type="radio"
+            />
+            <span class="what">
+              <span class="name">{{ choice.name }}</span>
+            </span>
+          </label>
+        }
+      </div>
+
+      @if (loading()) {
+        <p class="note">{{ 'list.category.loading' | rokuT }}</p>
+      }
+    }
+  }
+
+  <!--
+    Outside the scroll: the tree is longer than the screen, and a refused save has to
+    be read from whichever row was pressed.
+  -->
+  <div sheetFooter>
+    @if (errorKey(); as key) {
+      <p class="error" role="alert">{{ key | rokuT }}</p>
+    }
+    <button (click)="shell.requestDismiss()" class="cancel" type="button">
+      {{ 'entry.cancel' | rokuT }}
+    </button>
+  </div>
+</lib-sheet-shell>

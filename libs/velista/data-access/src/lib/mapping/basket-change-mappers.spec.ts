@@ -71,6 +71,8 @@ describe('toBasketChange', () => {
       quantityAfter: 1,
       approvalBefore: null,
       approvalAfter: null,
+      categoryIdBefore: null,
+      categoryIdAfter: null,
       rowContent: 'Milk',
       actor: { participantId: 'p-1', userId: null, name: 'Dani' },
       origin: null,
@@ -167,6 +169,62 @@ describe('toBasketChange', () => {
       toBasketChange(wire({ actor: { userId: 'u-9' } }), context())?.actor
     ).toEqual({ participantId: null, userId: 'u-9', name: null });
   });
+
+  it('reads a change of category, by both ids (backend 0297)', () => {
+    const change = toBasketChange(
+      wire({
+        kind: 'CATEGORY_CHANGED',
+        contentBefore: null,
+        contentAfter: null,
+        quantityBefore: null,
+        quantityAfter: null,
+        categoryIdBefore: null,
+        categoryIdAfter: 'cat-dairy',
+      }),
+      context()
+    );
+
+    expect(change).toMatchObject({
+      kind: 'CATEGORY_CHANGED',
+      categoryIdBefore: null,
+      categoryIdAfter: 'cat-dairy',
+      // The wire names the line by its row alone.
+      rowContent: 'Milk',
+    });
+  });
+
+  it('keeps both ids on a change of another kind', () => {
+    expect(
+      toBasketChange(
+        wire({ categoryIdBefore: 'cat-dairy', categoryIdAfter: 'cat-pantry' }),
+        context()
+      )
+    ).toMatchObject({
+      kind: 'RENAMED',
+      categoryIdBefore: 'cat-dairy',
+      categoryIdAfter: 'cat-pantry',
+    });
+  });
+
+  it.each([7, true, {}, ['cat-dairy'], undefined])(
+    'reads a category id it cannot read (%p) as null, and keeps the change',
+    (unreadable) => {
+      expect(
+        toBasketChange(
+          wire({
+            kind: 'CATEGORY_CHANGED',
+            categoryIdBefore: unreadable,
+            categoryIdAfter: unreadable,
+          }),
+          context()
+        )
+      ).toMatchObject({
+        kind: 'CATEGORY_CHANGED',
+        categoryIdBefore: null,
+        categoryIdAfter: null,
+      });
+    }
+  );
 
   it('reads the two kinds of a buy (backend 0203)', () => {
     expect(toBasketChange(wire({ kind: 'BOUGHT' }), context())?.kind).toBe(

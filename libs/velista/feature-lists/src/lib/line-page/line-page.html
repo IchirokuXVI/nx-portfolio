@@ -292,6 +292,35 @@
               </li>
             }
 
+            <!--
+              A line with no product says its own category (velista 0225). The
+              value is left out while nobody can name it.
+            -->
+            @if (line.category; as category) {
+              <li>
+                @if (category.canChange) {
+                  <button (click)="openCategory()" class="row" type="button">
+                    <span class="row-name">{{
+                      'list.page.category' | rokuT
+                    }}</span>
+                    @if (category.name; as name) {
+                      <span class="row-value">{{ name }}</span>
+                    }
+                    <lib-chevron-right-icon class="row-chevron" />
+                  </button>
+                } @else {
+                  <p class="row">
+                    <span class="row-name">{{
+                      'list.page.category' | rokuT
+                    }}</span>
+                    @if (category.name; as name) {
+                      <span class="row-value">{{ name }}</span>
+                    }
+                  </p>
+                }
+              </li>
+            }
+
             <li>
               <button (click)="openHistory()" class="row" type="button">
                 <span class="row-name">{{ 'list.page.history' | rokuT }}</span>

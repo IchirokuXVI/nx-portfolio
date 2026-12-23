@@ -74,6 +74,7 @@ function entry(over: Partial<BasketRowEntry> = {}): BasketRowEntry {
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     commentCount: 2,
     commentListId: null,
@@ -124,6 +125,7 @@ function row(entries: readonly BasketRowEntry[]): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries,
   };
 }

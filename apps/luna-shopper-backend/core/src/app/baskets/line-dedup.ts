@@ -9,7 +9,9 @@ import { normalizeContent } from '../lists/line-content';
  * The same thing appears in two zones, "Milk" in the flat list and in the
  * parents' house list, and the point of a basket is one row to buy once. Two
  * lines are one row when they **count as the same product**, and failing a
- * product, when they carry the same normalized name.
+ * product, when they carry the same normalized name and store the same
+ * category (plan 0298). A line that stores none is its own thing: it takes no
+ * category from another line (the owner, 2026-12-22).
  *
  * Before plan 0201 the key was the whole product set of a line. Two lines that
  * both wanted Pascual milk were two rows when one of them also allowed Puleva,
@@ -37,6 +39,8 @@ export interface KeyedLine {
   tripItemId: string | null;
   /** What its quantity counts, which is part of its key (plan 0246 M6). */
   unit: LineUnit;
+  /** The category the line stores, or null (plan 0297). */
+  categoryId: string | null;
 }
 
 /**
@@ -70,14 +74,21 @@ export function productOf(line: KeyedLine, picks: BasketPicks): string | null {
  * **A row is one unit** (plan 0246 M6), so the unit is appended: two lines of
  * one product in two units, which only lines holding several products can be,
  * are two rows, and no sum of a row adds grams to pieces.
+ *
+ * **A row with no product is its name and its category** (plan 0298). The
+ * category is the one the line stores and a last part of the key. A line that
+ * stores none has the key of before that plan. A product's key ignores it.
  */
 export function rowKeyOf(
   content: string,
   productId: string | null,
-  unit: LineUnit
+  unit: LineUnit,
+  /** The category the line stores, or null. */
+  categoryId: string | null
 ): string {
-  const base = productId
-    ? `item:${productId}`
-    : `text:${normalizeContent(content)}`;
-  return `${base}:${unit}`;
+  if (productId) {
+    return `item:${productId}:${unit}`;
+  }
+  const key = `text:${normalizeContent(content)}:${unit}`;
+  return categoryId ? `${key}:${categoryId}` : key;
 }

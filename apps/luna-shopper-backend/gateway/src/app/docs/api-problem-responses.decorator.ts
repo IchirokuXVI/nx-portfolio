@@ -106,13 +106,21 @@ export interface ProblemResponseOptions {
    */
   lineMerge?: boolean | 'byId';
   /**
-   * The route adds a line, so an add that meets two or more lines, wanted or
-   * at zero, can answer 409 with a code of its own when the body set
-   * `askIfAmbiguous` (plan 0228; the owner, 2026-11-16). It is told apart
-   * from a plain conflict because the client asks the person which line,
-   * from `details.lines`. It is never asked about a unit.
+   * The route adds a line, so it can answer 409 with two codes of its own (plan
+   * 0228; plan 0300). `line_add_needs_choice` when the body set
+   * `askIfAmbiguous` and the name is on the list: the client asks the person
+   * which line, from `details.lines`, and never about a unit.
+   * `line_category_taken` when the body asked for a new line in a category the
+   * name already has there.
    */
   lineAddChoice?: boolean;
+  /**
+   * The route writes the category of a line (backend plan 0297), so a catalog
+   * that cannot say whether the id is a root category answers 503
+   * `catalog_unavailable` and nothing is written. Only a body that states a
+   * category can meet it.
+   */
+  lineCategory?: boolean;
   /**
    * The route moves a number in the unit the body names, so a unit that is
    * not the line's answers 409 `line_unit_mismatch` (plan 0246, section 3.2).
@@ -336,8 +344,14 @@ export function ApiProblemResponses(
       ERROR_CODES.LINE_MERGE_TOO_MANY_PRODUCTS
     );
   }
+  if (options.lineCategory) {
+    codes.push(ERROR_CODES.CATALOG_UNAVAILABLE);
+  }
   if (options.lineAddChoice) {
-    codes.push(ERROR_CODES.LINE_ADD_NEEDS_CHOICE);
+    codes.push(
+      ERROR_CODES.LINE_ADD_NEEDS_CHOICE,
+      ERROR_CODES.LINE_CATEGORY_TAKEN
+    );
   }
   if (options.lineUnitMismatch) {
     codes.push(ERROR_CODES.LINE_UNIT_MISMATCH);

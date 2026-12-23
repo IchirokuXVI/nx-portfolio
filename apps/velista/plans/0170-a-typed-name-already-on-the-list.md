@@ -2,6 +2,10 @@
 
 # 0170: a typed name already on the list
 
+> Changed on 2026-12-23 by velista plan `0230`
+> (`0230-a-typed-name-already-on-the-list-asks-where-it-goes.md`): one line with no
+> product asks too, and a chosen line gets the amount added.
+
 > Asked for by the owner on 2026-10-27, with backend `0228`. The owner picked the mocks in
 > `apps/velista/plans/mocks/duplicate-line/` (PR #843, round two):
 >

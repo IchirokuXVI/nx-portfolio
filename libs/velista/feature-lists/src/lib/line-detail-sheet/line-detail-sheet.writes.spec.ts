@@ -14,6 +14,7 @@ import {
   LineStore,
   Mutations,
   NetworkError,
+  provideFakeCategoryStore,
   provideFakeItemNames,
   provideFakeListStore,
   provideFakeMemberNames,
@@ -67,6 +68,7 @@ function line(overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     named: true,
     position: 1,
     joinedAt: new Date(Date.UTC(2026, 0, 1)),
@@ -207,6 +209,7 @@ async function render(seed: readonly Line[] = [line()]): Promise<{
       provideFakeMemberNames(fakeMemberNames({})),
       provideFakeItemNames(fakeItemNames({ items: [] })),
       provideFakeSessionStore('REGISTERED'),
+      provideFakeCategoryStore(),
       { provide: BrowserFacade, useValue: fakeBrowserFacade(new Map()) },
       {
         provide: SheetNavigation,

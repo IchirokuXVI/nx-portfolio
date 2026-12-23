@@ -1012,9 +1012,19 @@
       "newLine": "Una línea nueva",
       "row": "Añadir {{added}} a {{name}}, {{product}}: de {{from}} a {{to}}",
       "rowNoProduct": "Añadir {{added}} a {{name}}: de {{from}} a {{to}}",
-      "onList": "Ya está en la lista. Elígela para verla.",
-      "rowOnList": "{{name}}, {{product}}: ya está en la lista con {{amount}}. Elígela para verla en la lista",
-      "rowOnListNoProduct": "{{name}}: ya está en la lista con {{amount}}. Elígela para verla en la lista",
+      "rowShown": "{{name}}, {{product}}: en la lista con {{from}}. Elígela para verla en la lista",
+      "rowShownNoProduct": "{{name}}: en la lista con {{from}}. Elígela para verla en la lista",
+      "lineGone": "Esa línea ya no está en la lista.",
+      "step": {
+        "title": "Una línea nueva de {{name}} en",
+        "back": "Volver a las líneas llamadas {{name}}",
+        "taken": "En tu lista",
+        "takenLabel": "{{category}}: {{name}} ya está en tu lista en esta categoría",
+        "categoryTaken": "{{name}} ya está en tu lista en esa categoría.",
+        "noCatalog": "Ahora no se pueden cargar las categorías. Puedes añadir la línea sin categoría.",
+        "noCatalogTaken": "Ahora no se pueden cargar las categorías, y {{name}} sin categoría ya está en tu lista. Puedes añadir a esa línea.",
+        "failed": "No se ha podido guardar la línea nueva de {{name}}."
+      },
       "merged": "{{name}}, {{quantity}}"
     },
     "empty": {
@@ -1235,6 +1245,9 @@
       },
       "supermarket": "Supermercado",
       "supermarketAny": "Cualquiera",
+      "category": "Categoría",
+      "categoryNone": "Sin categoría",
+      "categoryUnknown": "Categoría desconocida",
       "history": "Historial de compras",
       "historyTimes_one": "{{count}} vez",
       "historyTimes_other": "{{count}} veces",
@@ -1280,6 +1293,12 @@
       "loading": "Buscando los supermercados que tienes cerca",
       "noContext": "No se han podido cargar los supermercados que tienes cerca.",
       "firstProducts": "Contado con los primeros {{count}} productos."
+    },
+    "category": {
+      "title": "¿En qué categoría está {{line}}?",
+      "loading": "Cargando las categorías",
+      "unavailable": "No se han podido cargar las categorías.",
+      "retry": "Reintentar"
     },
     "history": {
       "title": "Historial de compras",
@@ -1984,7 +2003,7 @@
     },
     "group": {
       "noCategory": "Sin categoría",
-      "noCategoryHint": "líneas sin producto",
+      "noCategoryHint": "todo lo que no tiene categoría",
       "uncovered": "Categorías que no encontramos en esta tienda",
       "uncoveredInfo": "Sobre estas categorías",
       "uncoveredWhy": "Estos productos están agrupados por su categoría.",
@@ -2290,6 +2309,9 @@
         "bought": "Se compró «{{name}}». Ahora necesitas {{after}}",
         "boughtAll": "Se compró «{{name}}». Ya no lo necesitas",
         "buyReverted": "Se deshizo una compra de «{{name}}». Ahora necesitas {{after}}",
+        "category": "«{{name}}» ha pasado de la categoría «{{before}}» a «{{after}}»",
+        "categoryNow": "«{{name}}» ahora está en la categoría «{{after}}»",
+        "categoryUnnamed": "«{{name}}» ha cambiado de categoría",
         "inList": "en {{list}}"
       },
       "origin": {
@@ -2374,6 +2396,13 @@
       "notInGroup": "Esta lista es de un grupo del que no formas parte. Solo sus miembros pueden cambiar lo que pide.",
       "ownGroup": "Lo que pide esta lista no se puede cambiar desde esta lista de la compra. Cámbialo en la propia lista.",
       "changeProduct": "Cambiar producto"
+    },
+    "category": {
+      "also": "También en otras categorías",
+      "none": "Sin categoría",
+      "unknown": "Categoría desconocida",
+      "label": "{{- category}}. Otra línea llamada {{- name}} está en otra categoría",
+      "labelUnnamed": "Otra línea llamada {{- name}} está en otra categoría"
     },
     "defaultRow": {
       "noPriceAt": "Sin precio en {{- chain}}",

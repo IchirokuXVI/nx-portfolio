@@ -383,6 +383,17 @@ export interface LineView {
    */
   preferredSupermarketId: string | null;
   /**
+   * The root category of the catalog a person put this line in, or null (backend
+   * plan 0297).
+   *
+   * An opaque catalog id. The gateway checked that it was a root when it was
+   * written, and it is answered as stored: the catalog can have deleted the
+   * category since, and a client reads an id it cannot name as no category. It
+   * has an effect only on a line with no product, and it stays when the line
+   * gets one.
+   */
+  categoryId: string | null;
+  /**
    * Whether a person typed the name of this line (plan 0207, section 1).
    *
    * False means that {@link content} is the name a product had when the line
@@ -724,8 +735,9 @@ export interface AddLineRequest {
   content: string;
   /**
    * The amount of a line the add creates, or of the raise of a line kept at
-   * zero (plan 0260). Never added to a wanted line: an add that meets one
-   * writes nothing. Absent is one step of {@link unit} (`defaultQuantityOf`).
+   * zero (plan 0260) or of the line {@link intoLineId} names (plan 0300). An add
+   * that meets a wanted line nobody chose writes nothing. Absent is one step of
+   * {@link unit} (`defaultQuantityOf`).
    */
   quantity?: number;
   /**
@@ -775,14 +787,33 @@ export interface AddLineRequest {
   /** The same flag {@link AddLinesItem} carries. */
   named?: boolean;
   /**
-   * The caller can ask the person which line an add means (plan 0228; the
-   * owner, 2026-11-16). An add that meets two or more lines, wanted and kept
-   * alike, is then refused with `line_add_needs_choice` and
-   * {@link LineAddNeedsChoiceDetails} naming all of them, and nothing is
-   * written. Absent or false, the add writes nothing and answers
-   * `ALREADY_ON_LIST` with all of them in `alreadyOnList`, never a guess at
-   * which to raise. It is never asked about a unit, and it is read on a
-   * product add too.
+   * The root category of a line the add creates (backend plan 0297), and never
+   * written on a line that exists (plan 0300, rule 11).
+   *
+   * Beside {@link newLine}, **absent and null differ**. Null says "a line with
+   * no category", and is refused with `line_category_taken` when the name has
+   * one. Absent is a client of before plan 0300, which is never refused.
+   *
+   * On a free text add that neither asks nor answers, it picks the line the add
+   * lands on: the one of the name with no product that stores it comes first.
+   * With {@link intoLineId} it is not read, and with {@link askIfAmbiguous} it
+   * keeps no line out of the question.
+   */
+  categoryId?: string | null;
+  /**
+   * The caller can ask the person which line an add means (plan 0228; plan
+   * 0300, rule 2). A typed name that the list already holds is then refused
+   * with `line_add_needs_choice` and {@link LineAddNeedsChoiceDetails}, also
+   * when one line holds it, and nothing is written. The one exception is a
+   * single line that holds a product, which is met with no question. An add of
+   * a product asks only when it meets two or more lines.
+   *
+   * Absent or false, a typed name lands on one line (plan 0300, rule 9): the
+   * line with no product that stores {@link categoryId} when one is stated,
+   * else the one with no category, else the first with no product, else the
+   * first. Wanted, nothing is written; at zero, it is raised. A product add that
+   * meets two or more lines writes nothing and answers with all of them. It is
+   * never asked about a unit, and {@link newLine} wins over it.
    */
   askIfAmbiguous?: boolean;
   /**
@@ -790,17 +821,26 @@ export interface AddLineRequest {
    * 0228; the owner, 2026-11-16), on a free text add or a product add. It must
    * be one of the lines the add meets; any other id, a line of another list
    * and a `REJECTED` line are the line not found refusal, and the add never
-   * falls back to a new line. Wanted, the add writes nothing and answers
-   * `ALREADY_ON_LIST`; at zero or below, it is raised by the add's amount. On a
-   * line of another unit that is the amount converted, or one step of the
-   * line's unit when nothing converts (plan 0260 R2, R4; plan 0299, section
-   * 5.2). Refused beside `newLine: true`.
+   * falls back to a new line. The line is raised by the add's amount, wanted
+   * or at zero, and the answer is `RAISED` (plan 0300, rule 4). On a line of
+   * another unit that is the amount converted, or one step of the line's own
+   * unit when nothing converts it or the add states no amount (plan 0299,
+   * section 5.2). A line that holds
+   * `LINE_QUANTITY_MAX` already, an add of 0 in the unit of the line, and a
+   * wanted line whose quantity this caller may not edit, answer
+   * `ALREADY_ON_LIST` and nothing is written. The last is an approved line,
+   * for a caller with neither `DECIDE` nor `MANAGE` (rule 5): never a
+   * forbidden refusal. Its category stays. Refused beside `newLine: true`.
    */
   intoLineId?: string;
   /**
-   * The person chose a new line over the lines that hold a product under this
-   * typed name (plan 0228). A free text line of the same name still meets the
-   * add, because a list holds one free text line per name (plan 0091). Refused
+   * The person asked for a new line of this typed name (plan 0228; plan 0300,
+   * rules 6 to 8). With {@link categoryId} in the request, null included, a line
+   * with no product is created in it, or the add is refused with
+   * `line_category_taken` and {@link LineCategoryTakenDetails} when a line of
+   * the name with no product stores that one. With no `categoryId` it is never
+   * refused: it creates a line with no category, or meets the one there is.
+   * True wins over {@link askIfAmbiguous}. Refused
    * as a validation error under `newLine` on an add that carries products or a
    * group (the owner, 2026-11-16): a second line of one product in one unit is
    * what plan 0260 prevents.
@@ -832,12 +872,19 @@ export interface LineAddChoice {
   unit: LineUnit;
   itemIds: string[];
   productGroupId: string | null;
+  /**
+   * The category the line stores, or null (plan 0298), so two lines of one
+   * name can be told apart.
+   */
+  categoryId: string | null;
   approvalStatus: LineApprovalStatus;
   /**
-   * What the add answers when this line is chosen (the owner, 2026-11-16).
-   * `ALREADY_ON_LIST` for a line above zero: nothing changes, and the client
-   * only scrolls to the line and marks it. `RAISED` for a line at zero or
-   * below: it is raised to {@link resultingQuantity}.
+   * What the add answers when this line is chosen (plan 0300, rule 3).
+   * `RAISED`, wanted or at zero: it is raised to {@link resultingQuantity}.
+   * `ALREADY_ON_LIST` only for a line that the choice does not change: one
+   * that holds `LINE_QUANTITY_MAX` already, any line of the add's unit when
+   * the add states quantity 0, or a wanted line whose quantity **this caller**
+   * may not edit (rule 5). So two members can read two outcomes for one line.
    */
   outcome: LineAddChoiceOutcome;
   /**
@@ -854,10 +901,28 @@ export type LineAddChoiceOutcome = 'RAISED' | 'ALREADY_ON_LIST';
  * The `details` a `line_add_needs_choice` refusal carries (plan 0228,
  * section 3): every line the add meets, wanted and kept alike (the owner,
  * 2026-11-16), in list order, at most {@link LINE_ADD_CHOICE_MAX} of
- * them.
+ * them. The line with no product and no category is always one of them (plan
+ * 0300, rule 3).
  */
 export interface LineAddNeedsChoiceDetails {
   lines: LineAddChoice[];
+  /**
+   * Whether the person can answer with `newLine: true`. True for every typed
+   * name (plan 0300, D12), and false on an add of a product or a group, which
+   * refuses that answer. It does not say that a category is still free: the
+   * categories are catalog's, and the client knows them.
+   */
+  newLineOffered: boolean;
+}
+
+/**
+ * The `details` a `line_category_taken` refusal carries (plan 0300, rule 6):
+ * the line of the typed name with no product that already stores the category
+ * the new line was asked for in, null for none.
+ */
+export interface LineCategoryTakenDetails {
+  lineId: string;
+  categoryId: string | null;
 }
 
 /**
@@ -872,9 +937,11 @@ export const ADD_LINE_OUTCOMES = [
 
 /**
  * What an add did (plan 0260, R1). `CREATED` made a line at the add's amount.
- * `RAISED` met only a line kept at zero and raised it (R2). `ALREADY_ON_LIST`
- * met a wanted line, or two or more lines it could not choose between, and
- * wrote nothing (A1; the owner, 2026-11-16).
+ * `RAISED` put the add's amount on a line: one kept at zero (R2), or the one a
+ * person chose with `intoLineId`, wanted or not (plan 0300, rule 4).
+ * `ALREADY_ON_LIST` met a wanted line nobody chose, a chosen line that is full,
+ * that the add states 0 for or whose quantity the caller may not edit, or two
+ * or more lines of a product it could not choose between, and wrote nothing.
  */
 export type AddLineOutcome = (typeof ADD_LINE_OUTCOMES)[number];
 
@@ -891,7 +958,11 @@ export type AddLineOutcome = (typeof ADD_LINE_OUTCOMES)[number];
  * carries the line's own `version`, unchanged.
  */
 export interface AddLineResult {
-  /** The line created or raised, or the first line met, in list order. */
+  /**
+   * The line created or raised, or the line the add landed on (plan 0300, rule
+   * 9), which is not always the first of {@link alreadyOnList}. A product add
+   * that met two or more lines names the first of them.
+   */
   line: LineView;
   /**
    * True when the add landed on a line that was already there: `RAISED` or
@@ -903,7 +974,7 @@ export interface AddLineResult {
   /**
    * Every line the add met and left as it was, in list order, at
    * most {@link LINE_ADD_CHOICE_MAX}. Empty unless {@link outcome} is
-   * `ALREADY_ON_LIST`; then {@link line} is its first. One entry is a wanted
+   * `ALREADY_ON_LIST`; then {@link line} is one of them. One entry is a wanted
    * line. Two or more are every line the add met, lines at zero included,
    * when the add could not ask which one (no `askIfAmbiguous`, or a batch
    * item): nothing was written for it (the owner, 2026-11-16).
@@ -957,6 +1028,17 @@ export interface AddLinesItem {
    * flag of that line as it is.
    */
   named?: boolean;
+  /**
+   * The root category of the line this add creates (backend plan 0297). Absent
+   * and null both mean none. A typed item that meets several lines of its name
+   * lands on the one that stores it first (plan 0300, rule 10). An add that
+   * meets a line that is already there leaves the category of that line as it
+   * is.
+   *
+   * Core checks its shape and nothing else. The gateway checks that it is a
+   * root.
+   */
+  categoryId?: string | null;
 }
 
 /**
@@ -972,7 +1054,8 @@ export interface AddLinesItem {
  * a partial failure the design cannot produce, and `merged` is a report about a
  * write that succeeded rather than one that did not.
  *
- * **It follows the single add per item, and never sums** (plan 0260 R6). An
+ * **It follows the single add per item, and never sums** (plan 0260 R6), and
+ * it cannot ask, so a typed item lands on one line (plan 0300, rule 10). An
  * item that meets a wanted line, or a line an earlier item of this batch
  * created or raised, writes nothing and answers `ALREADY_ON_LIST`. So two items
  * naming one thing make one line at the first item's amount, and both slots of
@@ -1066,6 +1149,12 @@ export interface UpdateLineRequest {
    */
   preferredSupermarketId?: string | null;
   /**
+   * The root category of the line (backend plan 0297). Null clears it, and an
+   * absent field leaves it alone. An edit that names nothing else leaves the
+   * approval of the line as it is. Core checks its shape and nothing else.
+   */
+  categoryId?: string | null;
+  /**
    * Whether a person typed the name of the line (plan 0207, section 1.3).
    *
    * - **Absent with `content`**: the line becomes named. A write of a name
@@ -1073,7 +1162,7 @@ export interface UpdateLineRequest {
    * - **Absent with no `content`**: the flag stays as it is.
    * - **False with `content`**: the name is taken away, and `content` is the
    *   name of a product. A new name that another line holds still collides as
-   *   every rename does.
+   *   every rename does, by the rule {@link confirmMerge} states.
    * - **False alone**: the flag changes and the name stays.
    *
    * A line that this update leaves with no product is named, whatever this
@@ -1086,14 +1175,22 @@ export interface UpdateLineRequest {
    *
    * A rename onto a name another line of the list holds is refused with
    * `line_merge_required` unless this is `true`, and the refusal writes nothing.
+   *
+   * Between two lines with no product, a line holds the name only when it
+   * stores the same category, and none is the same as none. With a product or a
+   * product group on either side the name decides alone (plan 0297, D7). A
+   * rename beside a line of another category thus asks nothing and leaves two
+   * lines of one name.
+   *
    * The same request sent again with it merges the two lines into the one
    * above on the list. It changes nothing on a rename to a free name, or on an
    * edit that does not rename.
    */
   confirmMerge?: boolean;
   /**
-   * Keep both lines on a rename onto a name another line of the list holds
-   * (backend plan 0293, target 1). Only a JSON `true` counts.
+   * Keep both lines on a rename onto a name another line of the list holds, by
+   * the rule {@link confirmMerge} states (backend plan 0293, target 1). Only a
+   * JSON `true` counts.
    *
    * With it, such a rename is written as a rename onto a free name: the same
    * approval rule, the same change row, the same event, and no
@@ -1154,7 +1251,8 @@ export interface MergeLinesRequest {
 
 /**
  * The `details` a `line_merge_required` refusal carries (plan 0112, section 2):
- * the line the new name already belongs to, as it stood when the rename was
+ * the line that already holds the new name, by the rule
+ * {@link UpdateLineRequest.confirmMerge} states, as it stood when the rename was
  * refused.
  */
 export interface LineMergeRequiredDetails {

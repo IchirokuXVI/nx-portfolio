@@ -38,6 +38,7 @@ export * from './lib/catalog/product-row';
 export * from './lib/catalog/product-row-view';
 export * from './lib/catalog/product-size';
 export * from './lib/catalog/visit-added';
+export * from './lib/choice-keys';
 export * from './lib/choice/check-field';
 export * from './lib/entry/account-lost-panel';
 export * from './lib/entry/asked-notice';

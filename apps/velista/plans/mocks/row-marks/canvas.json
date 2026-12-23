@@ -1,0 +1,47 @@
+{
+  "title": "Velista: the marks leave the name line of a list row",
+  "lede": "The default row of the zone list (velista <code>0191</code>) draws the status word, the comment count and the editor's initial at the end of line 1, and none of them shrinks, so a long status cuts the name to a few letters. Four places they could go instead, so that line 1 holds the name and the brand only. The favourite star and \"+N\" stay beside the brand in every one. Drawn on Day in Spanish at 390 px, from the row of <code>compact-reel/Default.dc.html</code>. The lines and prices are sample data. Four Open Food Facts photos copied from <code>../compact-reel/photos</code>, CC BY-SA 3.0. Generated from the committed <code>*.dc.html</code> artboards and the notes in <code>canvas.json</code>. The owner chose D on 2026-12-22, and velista <code>0229</code> builds it.",
+  "artboards": [
+    {
+      "file": "Today.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 438,
+      "h": 920,
+      "title": "Today"
+    },
+    {
+      "file": "Under.dc.html",
+      "x": 490,
+      "y": 0,
+      "w": 438,
+      "h": 1008,
+      "title": "A. Under the facts"
+    },
+    {
+      "file": "Mid.dc.html",
+      "x": 980,
+      "y": 0,
+      "w": 438,
+      "h": 1000,
+      "title": "B. Under the name"
+    },
+    {
+      "file": "Over.dc.html",
+      "x": 1470,
+      "y": 0,
+      "w": 438,
+      "h": 1008,
+      "title": "C. Above the name"
+    },
+    {
+      "file": "Photo.dc.html",
+      "x": 1960,
+      "y": 0,
+      "w": 438,
+      "h": 920,
+      "title": "D. On the photo"
+    }
+  ],
+  "annotations": []
+}

@@ -18,6 +18,11 @@ import { TokenStore } from '../auth/token-store';
 import { VELISTA_DATA_ACCESS_PROVIDERS } from '../data-access-providers';
 import { gatewayInterceptor } from '../gateway-interceptor';
 import { BasketApi } from './basket-api';
+import { BasketMemory } from './basket-memory';
+import {
+  basketWire,
+  describeBasketCategories,
+} from './basket-service.shared-spec';
 import { BasketSessionStore } from './basket-session-store';
 
 /**
@@ -224,6 +229,44 @@ describe('BasketApi.join', () => {
  * **A rename asks before it merges** (velista `0084`). The first request carries no
  * `confirmMerge` at all, and only the Merge button's request carries `true`.
  */
+describe('BasketApi: the category of a row (velista 0226)', () => {
+  describeBasketCategories(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([gatewayInterceptor])),
+        provideHttpClientTesting(),
+        provideFakeBrowserFacade(new Map<string, string>()),
+        {
+          provide: APP_API_CONFIG,
+          useValue: {
+            gatewayBaseUrl: GATEWAY,
+            realtimeBaseUrl: 'https://realtime.example',
+          },
+        },
+        { provide: RokuTranslatorService, useValue: { getLocale: () => 'en' } },
+        { provide: APP_VERSION, useValue: '1.4.0' },
+        { provide: AppUpdates, useValue: { checkNow: jest.fn() } },
+        ...VELISTA_DATA_ACCESS_PROVIDERS,
+        BasketApi,
+      ],
+    });
+    const api = TestBed.inject(BasketApi);
+    const http = TestBed.inject(HttpTestingController);
+    const memory = new BasketMemory();
+    return {
+      memory,
+      read: async () => {
+        const body = basketWire(await memory.getBasket());
+        const done = api.getBasket(BASKET);
+        http
+          .expectOne(`${GATEWAY}/v1/baskets/${BASKET}`)
+          .flush(JSON.parse(JSON.stringify(body)));
+        return done;
+      },
+    };
+  });
+});
+
 describe('BasketApi, the writes on a row', () => {
   let api: BasketApi;
   let httpMock: HttpTestingController;
@@ -658,6 +701,9 @@ describe('BasketApi, the writes on a row', () => {
       content: 'Milk',
       quantity: 1,
       intoLineId: 'zl-1',
+      // Never sent beside a choice: the gateway would ask the catalog about it, and
+      // refuse the choice while the catalog is down.
+      categoryId: 'c-dish',
     });
     const into = httpMock.expectOne(`${GATEWAY}/v1/baskets/${BASKET}/lines`);
     expect(into.request.body).toEqual({
@@ -707,6 +753,27 @@ describe('BasketApi, the writes on a row', () => {
     refusedNew.flush(ANSWER);
     await fresh;
   });
+
+  it.each(['cat-1', null])(
+    'sends the category %s of a new line beside newLine (velista 0230)',
+    async (categoryId) => {
+      const made = api.addLine(BASKET, {
+        targetListId: 'list-weekly',
+        content: 'Milk',
+        newLine: true,
+        categoryId,
+      });
+      const req = httpMock.expectOne(`${GATEWAY}/v1/baskets/${BASKET}/lines`);
+      expect(req.request.body).toEqual({
+        targetListId: 'list-weekly',
+        content: 'Milk',
+        newLine: true,
+        categoryId,
+      });
+      req.flush(ANSWER);
+      await made;
+    }
+  );
 
   it('sends a suggestion\u2019s product set as itemIds', async () => {
     const done = api.addLine(BASKET, {

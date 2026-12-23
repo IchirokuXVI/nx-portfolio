@@ -413,6 +413,17 @@ export interface LineSupermarketVm {
   readonly canChange: boolean;
 }
 
+/** The category row of a line with no product (velista `0225`). */
+export interface LineCategoryVm {
+  /**
+   * The category's name or the words for none. Null while the line has a category
+   * and the tree that names it is not read: the row then says nothing.
+   */
+  readonly name: string | null;
+  /** Whether the row opens the sheet. */
+  readonly canChange: boolean;
+}
+
 /**
  * The whole line page (velista `0135`, section 2).
  *
@@ -460,6 +471,8 @@ export interface LinePageVm {
   readonly namesUnavailable: boolean;
   /** Null on a line with no products, which has no supermarket row. */
   readonly supermarket: LineSupermarketVm | null;
+  /** Null on a line with a product, whose category the product decides. */
+  readonly category: LineCategoryVm | null;
   /** How many times the line was bought, for the "Buy history" row. */
   readonly boughtCount: number;
   /** How many comments, or null while nobody has read them. */

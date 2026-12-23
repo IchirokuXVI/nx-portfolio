@@ -2,7 +2,7 @@ import {
   CdkConnectedOverlay,
   type ConnectedPosition,
 } from '@angular/cdk/overlay';
-import { Component, signal } from '@angular/core';
+import { Component, signal, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { resolve } from 'node:path';
@@ -22,6 +22,59 @@ import {
  * them to. Nothing is opened here.
  */
 let anchor: HTMLButtonElement;
+
+describe('AnchoredPopover: a frame of rows that changes its size (velista 0230)', () => {
+  const real = globalThis.ResizeObserver;
+  let watched: { readonly target: Element; readonly resize: () => void }[] = [];
+
+  beforeEach(() => {
+    watched = [];
+    globalThis.ResizeObserver = class {
+      constructor(private readonly heard: () => void) {}
+      observe(target: Element): void {
+        watched.push({ target, resize: () => this.heard() });
+      }
+      unobserve(): void {
+        // Nothing is ever watched twice here.
+      }
+      disconnect(): void {
+        watched = watched.filter((each) => each.resize === undefined);
+      }
+    } as unknown as typeof ResizeObserver;
+  });
+
+  afterEach(() => {
+    globalThis.ResizeObserver = real;
+  });
+
+  const watchedPop = () =>
+    watched.find(({ target }) => target.classList.contains('pop'));
+
+  it('is placed again each time', async () => {
+    const fixture = await render({ frame: 'choice' });
+    expect(watchedPop()).toBeUndefined();
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const placed = jest.spyOn(overlayOf(fixture).overlayRef, 'updatePosition');
+    watchedPop()?.resize();
+    expect(placed).toHaveBeenCalledTimes(1);
+
+    fixture.componentRef.setInput('open', false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(watchedPop()).toBeUndefined();
+  });
+
+  it('leaves every other frame as it was placed', async () => {
+    const fixture = await render({ frame: 'note' });
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(watchedPop()).toBeUndefined();
+  });
+});
 
 async function render(inputs: {
   readonly align?: AnchoredPopoverAlign;
@@ -297,9 +350,11 @@ function paneRect(pane: HTMLElement): Rect {
       [keepInSight]="keepInSight()"
       [open]="open()"
       [origin]="origin"
+      [pointAt]="pointAt()"
       [pointer]="pointer()"
       [push]="push()"
       [side]="side()"
+      [startOffset]="startOffset()"
     >
       <p class="said">One sentence.</p>
       <button class="answer" type="button">An answer</button>
@@ -313,10 +368,29 @@ class Host {
   readonly accent = signal(false);
   readonly push = signal(false);
   readonly keepInSight = signal<Element | null>(null);
+  readonly pointAt = signal<Element | null>(null);
+  readonly startOffset = signal(12);
   readonly align = signal<AnchoredPopoverAlign>('start');
   readonly side = signal<AnchoredPopoverSide>('above');
   readonly frame = signal<AnchoredPopoverFrame>('note');
 }
+
+/** A caller from before velista `0226`, which binds neither of its two inputs. */
+@Component({
+  imports: [AnchoredPopover],
+  template: `
+    <lib-anchored-popover
+      [align]="align()"
+      [open]="open()"
+      [origin]="origin"
+      [pointer]="pointer()"
+      [side]="side()"
+    >
+      <p class="said">One sentence.</p>
+    </lib-anchored-popover>
+  `,
+})
+class PlainHost extends Host {}
 
 let row: HTMLDivElement;
 let control: HTMLButtonElement;
@@ -330,9 +404,15 @@ async function openHost(inputs: {
   readonly accent?: boolean;
   readonly row?: Rect;
   readonly control?: Rect;
+  readonly startOffset?: number;
+  /** A mark inside the control, for the pointer to aim at. */
+  readonly mark?: Rect;
+  /** The component that draws the popover. */
+  readonly host?: Type<Host>;
 }): Promise<ComponentFixture<Host>> {
+  const type = inputs.host ?? Host;
   TestBed.resetTestingModule();
-  await TestBed.configureTestingModule({ imports: [Host] }).compileComponents();
+  await TestBed.configureTestingModule({ imports: [type] }).compileComponents();
 
   row?.remove();
   row = document.createElement('div');
@@ -345,7 +425,7 @@ async function openHost(inputs: {
     inputs.control ?? { left: 28, top: 412, width: 112, height: 40 }
   );
 
-  const fixture = TestBed.createComponent(Host);
+  const fixture = TestBed.createComponent(type);
   const host = fixture.componentInstance;
   host.origin = control;
   host.pointer.set(inputs.pointer ?? false);
@@ -354,6 +434,13 @@ async function openHost(inputs: {
   host.side.set(inputs.side ?? 'above');
   host.frame.set(inputs.frame ?? 'note');
   host.accent.set(inputs.accent ?? false);
+  host.startOffset.set(inputs.startOffset ?? 12);
+  if (inputs.mark !== undefined) {
+    const mark = document.createElement('span');
+    control.append(mark);
+    rects.set(mark, inputs.mark);
+    host.pointAt.set(mark);
+  }
   fixture.detectChanges();
   host.open.set(true);
   fixture.detectChanges();
@@ -835,6 +922,54 @@ describe('AnchoredPopover pointer (velista 0206)', () => {
     const box = popBox();
     const kept = rects.get(row) as Rect;
     expect(box.left + box.width).toBe(kept.left + kept.width);
+  });
+
+  it('starts where the caller says, and aims at a mark inside the control (velista 0226)', async () => {
+    const mark = { left: 120, top: 422, width: 17, height: 17 };
+    await openHost({ pointer: true, side: 'below', startOffset: -12, mark });
+
+    expect(popBox().left).toBe((rects.get(control) as Rect).left - 12);
+    expect(pointerCentreX()).toBeCloseTo(mark.left + mark.width / 2, 1);
+  });
+
+  it('moves back from the end edge of the screen when it starts late (velista 0226)', async () => {
+    const left = window.innerWidth - 120;
+    await openHost({
+      pointer: true,
+      side: 'below',
+      startOffset: -12,
+      control: { left, top: 412, width: 100, height: 20 },
+      mark: { left: left + 80, top: 414, width: 16, height: 16 },
+    });
+
+    const box = popBox();
+    expect(box.left + box.width).toBeLessThanOrEqual(window.innerWidth - 8);
+  });
+
+  it.each([true, false])(
+    'starts 12 px after its anchor for a caller that says no more, with the pointer %s (velista 0226)',
+    async (withPointer) => {
+      await openHost({ host: PlainHost, pointer: withPointer, side: 'below' });
+
+      const anchor = rects.get(control) as Rect;
+      expect(popBox().left).toBe(anchor.left + 12);
+      if (withPointer) {
+        // The middle of the anchor, because nothing inside it was named.
+        expect(pointerCentreX()).toBeCloseTo(anchor.left + anchor.width / 2, 1);
+      }
+    }
+  );
+
+  it('stays where it starts at the end edge when no mark is aimed at (velista 0226)', async () => {
+    const left = window.innerWidth - 120;
+    await openHost({
+      host: PlainHost,
+      pointer: true,
+      side: 'below',
+      control: { left, top: 412, width: 100, height: 20 },
+    });
+
+    expect(popBox().left).toBe(left + 12);
   });
 
   it('flips below when there is no room above, with the pointer on the top edge', async () => {

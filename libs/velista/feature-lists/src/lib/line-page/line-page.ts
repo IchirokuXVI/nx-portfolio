@@ -80,6 +80,7 @@ import {
   editScopeFor,
   selectAbilities,
 } from '../select-list-state';
+import { canSetLineCategory, watchCategoryLabels } from './line-category';
 import { linePageStatus, loadLineContext } from './line-context';
 import { LineProductPrices } from './line-product-prices';
 import { selectLinePage, selectPieceField } from './select-line-page';
@@ -113,9 +114,10 @@ const CARDS_READ_AHEAD = 2;
  * ## Around the products
  *
  * Top to bottom: where the line is and how many, the products as cards with a
- * price, then three rows that lead somewhere (the supermarket, the buy history,
- * the comments), then the other lists that want it. The page draws no history of
- * its own: the two lists that filled it are on the history page.
+ * price, then three rows that lead somewhere (the supermarket, or the category on a
+ * line with no product, the buy history, the comments), then the other lists that
+ * want it. The page draws no history of its own: the two lists that filled it are
+ * on the history page.
  *
  * ## It loads by itself
  *
@@ -288,6 +290,18 @@ export class LinePage {
   });
 
   /**
+   * Whether the category row opens its sheet (velista `0225`, targets 5 and 8), by
+   * the condition the sheet itself asks.
+   */
+  private readonly _canSetCategory = computed(() => {
+    const line = this._line();
+    return line !== undefined && canSetLineCategory(line, this._abilities());
+  });
+
+  /** Names the category of the line, and reads the tree when there is one to name. */
+  private readonly _categoryLabelOf = watchCategoryLabels(this._line);
+
+  /**
    * Whether the three dots are drawn: only when the menu would hold a row. A
    * menu with nothing in it is a button that opens an empty sheet.
    */
@@ -330,9 +344,11 @@ export class LinePage {
           null;
         return name === null ? null : catalogName(name, locale);
       },
+      categoryLabelOf: this._categoryLabelOf,
       alsoOn: this.alsoOn(),
       commentCount: this._lines.commentCountOf(this.lineId()) ?? null,
       canEdit: this._canEdit(),
+      canSetCategory: this._canSetCategory(),
       canStep: this._abilities().canDecide,
       canRename:
         line !== undefined && editScopeFor(line, this._abilities()) !== null,
@@ -902,6 +918,10 @@ export class LinePage {
     await this._router.navigateByUrl(
       this._url(...sheetSegments('supermarket'))
     );
+  }
+
+  async openCategory(): Promise<void> {
+    await this._router.navigateByUrl(this._url(...sheetSegments('category')));
   }
 
   async openComments(): Promise<void> {

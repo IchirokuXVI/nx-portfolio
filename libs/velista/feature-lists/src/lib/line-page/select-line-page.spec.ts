@@ -67,6 +67,7 @@ function line(overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
     // One minute older per position, so a spec that orders by position reads
     // the same in the list order (velista `0223`).
@@ -166,9 +167,11 @@ function input(overrides: Partial<LinePageInput> = {}): LinePageInput {
     locale: 'en',
     priceOf: (itemId) => PRICES[itemId],
     supermarketNameOf: (id) => (id === CARREFOUR ? 'Carrefour' : null),
+    categoryLabelOf: () => ({ kind: 'none' }),
     alsoOn: null,
     commentCount: null,
     canEdit: true,
+    canSetCategory: true,
     canStep: true,
     // The key and its arguments, so a spec reads what was asked for.
     translate: (key, args) =>

@@ -8,6 +8,7 @@ import {
 } from '@portfolio/luna-shopper-admin/models';
 import { CATEGORY_KIND_OPTIONS } from './catalog-enums';
 import { categorySource } from './catalog-sources';
+import { categoryWarnings } from './category-warnings';
 
 /** A category, as the gateway describes it. */
 export type Category = Wire.CatalogCategoryView;
@@ -156,6 +157,10 @@ export const CATEGORIES = defineResource<Category>({
   },
 
   actions: { create: true, edit: true, delete: true },
+
+  // A category that goes, or a root that goes inside another, leaves lines of
+  // shopping lists with a category nobody can name (admin plan 0077).
+  warnings: categoryWarnings,
 
   gateway: () => inject(RESOURCE_GATEWAYS).for<Category>(categorySource()),
 });

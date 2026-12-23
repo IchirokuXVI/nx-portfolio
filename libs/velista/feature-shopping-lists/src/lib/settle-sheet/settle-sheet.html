@@ -170,6 +170,47 @@
       }
 
       <!--
+        The rows of this name in other categories (velista 0226, target 20). A
+        press closes the sheet, and the page goes to the row.
+      -->
+      @if (namesakes().length > 0) {
+        <section aria-labelledby="settle-namesakes" class="namesakes">
+          <h3 class="namesakes-title" id="settle-namesakes">
+            {{ 'basket.category.also' | rokuT }}
+          </h3>
+          <ul class="namesakes-rows" role="list">
+            @for (
+              namesake of namesakes();
+              track namesake.lineId ?? namesake.rowKey
+            ) {
+              <li>
+                <button (click)="goTo(namesake)" class="namesake" type="button">
+                  <span class="namesake-words">
+                    <span class="namesake-name">
+                      @if (namesake.category; as category) {
+                        <span class="namesake-category">{{ category }}</span>
+                        <span class="namesake-amount"
+                          >&nbsp;&middot; {{ namesake.amount }}</span
+                        >
+                      } @else {
+                        <span class="namesake-amount">{{
+                          namesake.amount
+                        }}</span>
+                      }
+                    </span>
+                    @if (namesake.where; as where) {
+                      <span class="namesake-where">{{ where }}</span>
+                    }
+                  </span>
+                  <lib-chevron-right-icon class="namesake-chevron" />
+                </button>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+
+      <!--
         Back on the list (velista 0092, section 3.1), above the buying actions on
         a skipped row, because it is the one thing about the state this row is in.
       -->

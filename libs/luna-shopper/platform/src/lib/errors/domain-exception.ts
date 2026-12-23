@@ -340,8 +340,8 @@ export class LineMergeRequiredException extends DomainException {
 }
 
 /**
- * A typed name is the name of two or more lines of the list that hold a
- * product, and the add said it can ask (plan 0228, section 3).
+ * A typed name is already on the list, or an add of a product meets two or more
+ * lines, and the add said it can ask (plan 0228, section 3; plan 0300, rule 2).
  *
  * It publishes its details, for the reason {@link LineMergeRequiredException}
  * does: the client cannot ask the question without them. `details.lines` names
@@ -350,6 +350,18 @@ export class LineMergeRequiredException extends DomainException {
  */
 export class LineAddNeedsChoiceException extends DomainException {
   readonly code = ERROR_CODES.LINE_ADD_NEEDS_CHOICE;
+  override readonly exposesDetails = true;
+}
+
+/**
+ * A new line of a typed name was asked for in a category, null for none, that a
+ * line of that name with no product already stores (plan 0300, rule 6).
+ *
+ * It publishes its details, `lineId` and `categoryId`, so the client can say
+ * which line it is. Nothing was written when this is thrown.
+ */
+export class LineCategoryTakenException extends DomainException {
+  readonly code = ERROR_CODES.LINE_CATEGORY_TAKEN;
   override readonly exposesDetails = true;
 }
 

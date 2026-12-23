@@ -81,6 +81,7 @@ import {
 import { ApiContractResponse, ApiProblemResponses } from '../docs';
 import { NatsClient } from '../messaging/nats-client';
 import { CommentTranscriptionService } from './comment-transcription.service';
+import { LineCategoryCheck } from './line-category-check';
 import { LineSizing, sizingField } from './line-sizing';
 import {
   AddCommentDto,
@@ -268,11 +269,14 @@ export class ItemHistoryController {
 export class ListsController {
   /** What an add converts with in core (plan 0299, section 5.2). */
   private readonly sizing: LineSizing;
+  /** The category a line is allowed (backend plan 0297). */
+  private readonly categories: LineCategoryCheck;
   /** The shops and photos of one old buy (plan 0295, target 6). */
   private readonly tripLineCatalog: TripLineCatalog;
 
   constructor(private readonly nats: NatsClient) {
     this.sizing = new LineSizing(nats);
+    this.categories = new LineCategoryCheck(nats);
     this.tripLineCatalog = new TripLineCatalog(nats);
   }
 
@@ -490,6 +494,7 @@ export class ListsController {
   @ApiProblemResponses({
     body: true,
     lineAddChoice: true,
+    lineCategory: true,
     lineUnitDiffers: true,
   })
   async addLine(
@@ -497,6 +502,7 @@ export class ListsController {
     @UuidParam('id') id: string,
     @Body() dto: AddLineDto
   ): Promise<AddLineResult> {
+    await this.categories.assertRoots(user.userId, [dto.categoryId]);
     // Any unit, whatever the products (plan 0299 E1). Core is told their size
     // fields, so an add that meets a line of another unit can convert.
     const sizing = await this.sizing.sizingOf(dto.itemIds ?? []);
@@ -510,6 +516,7 @@ export class ListsController {
       ...sizingField(sizing, dto.itemIds),
       productGroupId: dto.productGroupId,
       named: dto.named,
+      categoryId: dto.categoryId,
       askIfAmbiguous: dto.askIfAmbiguous,
       intoLineId: dto.intoLineId,
       newLine: dto.newLine,
@@ -535,6 +542,7 @@ export class ListsController {
   @ApiContractResponse(LINE_PATTERNS.addMany, { status: HttpStatus.CREATED })
   @ApiProblemResponses({
     body: true,
+    lineCategory: true,
     lineUnitDiffers: true,
   })
   async addLines(
@@ -542,6 +550,11 @@ export class ListsController {
     @UuidParam('id') id: string,
     @Body() dto: AddLinesDto
   ): Promise<AddLineResult[]> {
+    // Every item, in one read of the tree (backend plan 0297).
+    await this.categories.assertRoots(
+      user.userId,
+      dto.items.map((item) => item.categoryId)
+    );
     // The products of every item, in one catalog read (plan 0299).
     const sizing = await this.sizing.sizingOf(
       dto.items.flatMap((item) => item.itemIds ?? [])
@@ -579,16 +592,22 @@ export class ListsController {
 @ApiProblemResponses({ auth: true, membership: true })
 @Controller({ path: 'lines', version: '1' })
 export class LinesController {
+  /** The category a line is allowed (backend plan 0297). */
+  private readonly categories: LineCategoryCheck;
+
   constructor(
     private readonly nats: NatsClient,
     private readonly transcription: CommentTranscriptionService,
     /** What a settle cost, read here and never sent by a client (plan 0143). */
     private readonly prices: SettlePriceService
-  ) {}
+  ) {
+    this.categories = new LineCategoryCheck(nats);
+  }
 
   /**
    * Edit a line (plan 0007, section 2), and merge it on a rename that collides
-   * (plan 0112).
+   * (plan 0112). Between two lines with no product, a rename collides only with
+   * a line that stores the same category (plan 0297, D7).
    *
    * The answer is always the line as it now stands, which after a merge is the
    * surviving line and can carry a different `id` from the path. A client that
@@ -599,15 +618,17 @@ export class LinesController {
   @ApiContractResponse(LINE_PATTERNS.update)
   @ApiProblemResponses({
     body: true,
+    lineCategory: true,
     lineMerge: true,
     staleQuantity: true,
     lineUnitDiffers: true,
   })
-  update(
+  async update(
     @AuthUser() user: CurrentUser,
     @UuidParam('id') id: string,
     @Body() dto: UpdateLineDto
   ): Promise<UpdateLineResult> {
+    await this.categories.assertRoots(user.userId, [dto.categoryId]);
     return this.nats.send<UpdateLineResult>(LINE_PATTERNS.update, {
       userId: user.userId,
       lineId: id,
@@ -629,6 +650,7 @@ export class LinesController {
       // `undefined` here and is dropped on the way to core.
       favoriteItemId: dto.favoriteItemId,
       preferredSupermarketId: dto.preferredSupermarketId,
+      categoryId: dto.categoryId,
       named: dto.named,
       confirmMerge: dto.confirmMerge,
       // Keep both lines on a taken name (backend plan 0293). Core reads only

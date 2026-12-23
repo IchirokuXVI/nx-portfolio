@@ -70,17 +70,22 @@ import {
   SlashCircleIcon,
   SwapIcon,
   unitPriceWords,
+  WarningIcon,
   type ChainLogoView,
 } from '@portfolio/velista/ui';
 import {
   basketRowName,
   buyerLine,
   crossedOutNoteKey,
+  drawnAmount,
   listsCaption,
   quantityCaption,
   skipCaption,
   touchedCaption,
+  type DrawnRowRef,
+  type RowNamesake,
 } from '../basket-labels';
+import { RowNamesakes } from './row-namesakes';
 import { RowPrices, type RowPriceOption } from './row-prices';
 
 /**
@@ -217,9 +222,11 @@ const MAX_SHOWN_COMMENT_COUNT = 99;
     PieceQuestionLine,
     ProductPicture,
     RokuTranslatorPipe,
+    RowNamesakes,
     RowPrices,
     SlashCircleIcon,
     SwapIcon,
+    WarningIcon,
   ],
   templateUrl: './basket-row.html',
   styleUrl: './basket-row.scss',
@@ -517,28 +524,16 @@ export class BasketRow {
     () => this.state() === 'DONE' || this.state() === 'NOT_AVAILABLE'
   );
 
-  /**
-   * How many are still to get, which the amount cell shows on an open row.
-   *
-   * **The entry's, on a row drawn under one** (velista `0077`, section 4.1): a
-   * household that asked for six and got two has four still to get, whatever the
-   * other households on the same row have done.
-   *
-   * Read off whichever of the two the row is about, and never computed: `left` is
-   * what the server says is still wanted, and this side has no way to work it out
-   * from anything else.
-   */
-  protected readonly stillToGet = computed(
-    () => this.entry()?.left ?? this.row().left
-  );
-
   /** What the row counts, which the amount cell draws by (velista `0182`). */
   protected readonly unit = computed(() => this.row().unit);
 
   /**
-   * The amount the cell draws (velista `0190`, decision B): what is still to get,
-   * and what was asked on a row that is bought or that the shop had none of. The
-   * entry's under a list heading, the row's everywhere else.
+   * The amount the cell draws ({@link drawnAmount}), which is read and never
+   * computed here.
+   *
+   * **The entry's, on a row drawn under a list heading** (velista `0077`, section
+   * 4.1): a household that asked for six and got two has four still to get, whatever
+   * the other households on the same row have done. The row's everywhere else.
    */
   protected readonly shownAmount = computed(() => this._shownAsk().quantity);
 
@@ -548,19 +543,18 @@ export class BasketRow {
    * its own estimate, everywhere else.
    */
   private readonly _shownAsk = computed<LineAsk>(() => {
-    const state = this.state();
-    const done = state === 'DONE' || state === 'NOT_AVAILABLE';
-    const amountOf = (counts: { left: number; asked: number }) =>
-      done ? counts.asked : counts.left;
     const row = this.row();
     const entry = this.entry();
+    // The row's own state decides which count each of its lines is read by, so the
+    // lines add up to the amount the row draws.
+    const { state } = row;
     return entry
       ? {
-          quantity: amountOf(entry),
+          quantity: drawnAmount(entry),
           unit: row.unit,
           pieceEstimate: entry.pieceEstimate ?? null,
         }
-      : basketRowAsk(row, amountOf);
+      : basketRowAsk(row, (counts) => drawnAmount({ ...counts, state }));
   });
 
   /**
@@ -1246,6 +1240,8 @@ export class BasketRow {
       this.noPriceWords() ?? priceText(this.productPrice()),
       priceText(this.unitPriceCaption()),
       this.listsText() ?? '',
+      // Which one of the rows of this name it is (velista `0226`), as it is drawn.
+      (this.namesakes().length > 0 ? this.category() : null) ?? '',
       this.markCaption() ?? '',
       // A cheaper product of the same group, said as it is drawn.
       this.groupCaption() ?? '',
@@ -1294,6 +1290,73 @@ export class BasketRow {
       { name: this.name() }
     );
   }
+
+  // --- The category of a row that shares its name (velista `0226`) -----------
+
+  /**
+   * The rows of this name in other categories, in words. The category line is drawn
+   * only when there is one: anywhere else the name says what the row is.
+   */
+  readonly namesakes = input<readonly RowNamesake[]>([]);
+
+  /**
+   * This row's own category in words, "No category" when it has none. Null while
+   * nobody can say it, and the button is then its mark alone.
+   */
+  readonly category = input<string | null>(null);
+
+  /** The shopper asked for the row of a namesake. */
+  readonly goTo = output<DrawnRowRef>();
+
+  private readonly _categoryButton = viewChild<string, ElementRef<HTMLElement>>(
+    'categoryButton',
+    { read: ElementRef }
+  );
+
+  private readonly _categoryMark = viewChild<string, ElementRef<Element>>(
+    'categoryMark',
+    { read: ElementRef }
+  );
+
+  protected readonly categoryOrigin = computed(
+    () => this._categoryButton()?.nativeElement ?? null
+  );
+
+  protected readonly namesakesMark = computed(
+    () => this._categoryMark()?.nativeElement ?? null
+  );
+
+  /** Closed again when its button goes, for the reason on {@link pricesOpen}. */
+  protected readonly namesakesOpen = linkedSignal({
+    source: this.categoryOrigin,
+    computation: () => false,
+  });
+
+  protected readonly categoryLabel = computed(() => {
+    const category = this.category();
+    const name = this.name();
+    return category === null
+      ? this._translator.t(
+          'basket.category.labelUnnamed',
+          undefined,
+          this._locale(),
+          { name }
+        )
+      : this._translator.t('basket.category.label', undefined, this._locale(), {
+          category,
+          name,
+        });
+  });
+
+  protected toggleNamesakes(): void {
+    this.namesakesOpen.update((open) => !open);
+  }
+
+  protected chooseNamesake(row: DrawnRowRef): void {
+    this.namesakesOpen.set(false);
+    this.goTo.emit(row);
+  }
+
   // --- The two views (velista `0211`) ----------------------------------------
 
   /**

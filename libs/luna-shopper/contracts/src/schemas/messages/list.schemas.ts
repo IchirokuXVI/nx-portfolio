@@ -239,6 +239,8 @@ const lineViewProperties: Record<string, JsonSchema> = {
   // the fields around them are.
   favoriteItemId: nullableString(),
   preferredSupermarketId: nullableString(),
+  // The root category (backend plan 0297). Required and null when there is none.
+  categoryId: nullableString(),
   // Whether a person typed the name (plan 0207, section 1.5). Required: an
   // absent flag would read as "named" on one client and "not named" on another.
   named: boolean(),
@@ -286,6 +288,7 @@ const lineViewRequired = [
   'groupItemIds',
   'favoriteItemId',
   'preferredSupermarketId',
+  'categoryId',
   'named',
   'position',
   'approvalStatus',
@@ -584,9 +587,8 @@ const commentAudioView = object(
 
 // What an add did: the line as it now stands, whether it landed on a line that
 // was already there (plan 0091, section 4), which of the three things happened
-// and every line it met and left as it was (plan 0260, section 2): one wanted
-// line, or two or more lines of any amount it could not choose between (the
-// owner, 2026-11-16).
+// and every line it met and left as it was (plan 0260, section 2), of which
+// `line` is the one it landed on (plan 0300, rule 9).
 const addLineResult = object(
   LIST_SCHEMA_IDS.addLineResult,
   {
@@ -707,8 +709,12 @@ const addLineRequest = object(
     productGroupId: nonEmptyString(),
     // Whether a person typed the name (plan 0207, section 1.3). Absent is true.
     named: boolean(),
-    // The question a typed name can raise, and its two answers (plan 0228).
-    // Read on a free text add alone.
+    // The root category (backend plan 0297). Beside `newLine: true` an absent
+    // one and a null one are two requests (plan 0300, rules 6 and 7), so a hop
+    // may not turn one into the other.
+    categoryId: nullableString(),
+    // The question an add can raise, and its two answers (plan 0228; plan
+    // 0300). `newLine` is an answer for a typed name alone.
     askIfAmbiguous: boolean(),
     intoLineId: nonEmptyString(),
     newLine: boolean(),
@@ -731,6 +737,7 @@ const addLinesItem = object(
     // As on the single add (plan 0299): written by the gateway.
     sizing: sizingByItem(),
     named: boolean(),
+    categoryId: nullableString(),
   },
   ['content']
 );
@@ -826,11 +833,15 @@ const updateLineRequest = object(
     // neither is required.
     favoriteItemId: nullableString(),
     preferredSupermarketId: nullableString(),
+    // The root category (backend plan 0297), nullable for the same reason.
+    categoryId: nullableString(),
     // Whether a person typed the name (plan 0207, section 1.3). Absent with a
     // `content` names the line, and absent with none leaves the flag alone.
     named: boolean(),
     // Merge onto the line that already holds the new name (plan 0112, section
-    // 2). Anything but `true` refuses such a rename and writes nothing.
+    // 2). Anything but `true` refuses such a rename and writes nothing. Between
+    // two lines with no product, only a line of the same category holds it
+    // (plan 0297, D7).
     confirmMerge: boolean(),
     // Keep both lines on a rename onto a taken name (backend plan 0293).
     // Only `true` counts, and beside `confirmMerge: true` it is refused.

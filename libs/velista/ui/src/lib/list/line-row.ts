@@ -504,7 +504,11 @@ export class LineRow {
     // The dependencies the pipe takes, so the name follows the locale and the strings.
     this._translator.locale();
     this._translator.loaded();
-    const parts: (string | null | undefined)[] = [line.content];
+    const parts: (string | null | undefined)[] = [
+      line.content,
+      // Which of two lines of one name it is (velista `0230`).
+      line.category,
+    ];
     if (!this.compact() && shown !== null) {
       parts.push(...this._factsNameParts(shown));
     } else if (line.product === undefined) {

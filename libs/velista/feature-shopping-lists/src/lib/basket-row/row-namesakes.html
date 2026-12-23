@@ -1,0 +1,47 @@
+@if (open()) {
+  <lib-anchored-popover
+    (closed)="close($event)"
+    [labelledBy]="titleId"
+    [open]="true"
+    [origin]="origin()"
+    [pointAt]="mark()"
+    [pointer]="true"
+    [startOffset]="-12"
+    align="start"
+    frame="choice"
+    side="below"
+  >
+    <div
+      (keydown)="onKey($event)"
+      [attr.data-row-namesakes]="id"
+      class="namesakes"
+      tabindex="-1"
+    >
+      <h2 [id]="titleId" class="title">{{ 'basket.category.also' | rokuT }}</h2>
+      <ul class="rows" role="list">
+        @for (
+          namesake of namesakes();
+          track namesake.lineId ?? namesake.rowKey
+        ) {
+          <li>
+            <button
+              (click)="chosen.emit(namesake)"
+              class="namesake"
+              type="button"
+            >
+              <span class="words">
+                @if (namesake.category; as category) {
+                  <span class="category">{{ category }}</span>
+                }
+                @if (namesake.where; as where) {
+                  <span class="where">{{ where }}</span>
+                }
+              </span>
+              <span class="amount">{{ namesake.amount }}</span>
+            </button>
+          </li>
+        }
+      </ul>
+    </div>
+  </lib-anchored-popover>
+}

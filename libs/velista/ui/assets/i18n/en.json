@@ -1012,9 +1012,19 @@
       "newLine": "A new line",
       "row": "Add {{added}} to {{name}}, {{product}}: {{from}} to {{to}}",
       "rowNoProduct": "Add {{added}} to {{name}}: {{from}} to {{to}}",
-      "onList": "Already on the list. Choose it to see it.",
-      "rowOnList": "{{name}}, {{product}}: already on the list with {{amount}}. Choose it to see it on the list",
-      "rowOnListNoProduct": "{{name}}: already on the list with {{amount}}. Choose it to see it on the list",
+      "rowShown": "{{name}}, {{product}}: on the list with {{from}}. Choose it to see it on the list",
+      "rowShownNoProduct": "{{name}}: on the list with {{from}}. Choose it to see it on the list",
+      "lineGone": "That line is no longer on the list.",
+      "step": {
+        "title": "A new {{name}} line in",
+        "back": "Back to the lines called {{name}}",
+        "taken": "On your list",
+        "takenLabel": "{{category}}: {{name}} is already on your list in this category",
+        "categoryTaken": "{{name}} is already on your list in that category.",
+        "noCatalog": "Categories can't be loaded right now. You can still add the line with no category.",
+        "noCatalogTaken": "Categories can't be loaded right now, and {{name}} with no category is already on your list. You can add to that line.",
+        "failed": "The new {{name}} line could not be saved."
+      },
       "merged": "{{name}}, {{quantity}}"
     },
     "empty": {
@@ -1235,6 +1245,9 @@
       },
       "supermarket": "Supermarket",
       "supermarketAny": "Any",
+      "category": "Category",
+      "categoryNone": "No category",
+      "categoryUnknown": "Unknown category",
       "history": "Buy history",
       "historyTimes_one": "{{count}} time",
       "historyTimes_other": "{{count}} times",
@@ -1280,6 +1293,12 @@
       "loading": "Looking for the supermarkets near you",
       "noContext": "The supermarkets near you could not be loaded.",
       "firstProducts": "Counted over the first {{count}} products."
+    },
+    "category": {
+      "title": "What category is {{line}} in?",
+      "loading": "Loading the categories",
+      "unavailable": "The categories could not be loaded.",
+      "retry": "Try again"
     },
     "history": {
       "title": "Buy history",
@@ -1984,7 +2003,7 @@
     },
     "group": {
       "noCategory": "No category",
-      "noCategoryHint": "lines with no product",
+      "noCategoryHint": "everything without a category",
       "uncovered": "Categories we could not find in this shop",
       "uncoveredInfo": "About these categories",
       "uncoveredWhy": "These products are grouped by their category.",
@@ -2290,6 +2309,9 @@
         "bought": "“{{name}}” was bought. You need {{after}} now",
         "boughtAll": "“{{name}}” was bought. You do not need it now",
         "buyReverted": "A buy of “{{name}}” was undone. You need {{after}} now",
+        "category": "“{{name}}” changed category from “{{before}}” to “{{after}}”",
+        "categoryNow": "“{{name}}” is now in the category “{{after}}”",
+        "categoryUnnamed": "“{{name}}” changed category",
         "inList": "in {{list}}"
       },
       "origin": {
@@ -2374,6 +2396,13 @@
       "notInGroup": "This list belongs to a group you are not in. Only its members can change what it asks for.",
       "ownGroup": "What this list asks for cannot be changed from this shopping list. Change it on the list itself.",
       "changeProduct": "Change product"
+    },
+    "category": {
+      "also": "Also under other categories",
+      "none": "No category",
+      "unknown": "Unknown category",
+      "label": "{{- category}}. Another line called {{- name}} is under another category",
+      "labelUnnamed": "Another line called {{- name}} is under another category"
     },
     "defaultRow": {
       "noPriceAt": "No price at {{- chain}}",

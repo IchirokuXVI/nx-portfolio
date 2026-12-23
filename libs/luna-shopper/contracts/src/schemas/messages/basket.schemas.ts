@@ -73,6 +73,7 @@ export const BASKET_SCHEMA_IDS = {
   rowUsualView: schemaId('basket/BasketRowUsualView'),
   progress: schemaId('basket/BasketProgress'),
   view: schemaId('basket/BasketView'),
+  categoryRef: schemaId('basket/BasketCategoryRef'),
   summaryView: schemaId('basket/BasketSummaryView'),
   /** The gateway's composed answer: core's view plus the catalog half. */
   result: schemaId('basket/BasketResult'),
@@ -298,6 +299,8 @@ const rowEntryView = object(
     // The reader may choose the chain from the basket: they write the list,
     // the edit would not reopen approval and the basket is open (plan 0283).
     canChooseSupermarket: boolean(),
+    // The category the line stores, or null (plan 0298).
+    categoryId: nullableString(),
   },
   [
     ...entryNumbersRequired,
@@ -309,6 +312,7 @@ const rowEntryView = object(
     'commentCount',
     'preferredSupermarketId',
     'canChooseSupermarket',
+    'categoryId',
   ]
 );
 
@@ -364,6 +368,9 @@ const rowView = object(
     content: string(),
     // The product every entry counts as, or null (plan 0201, section 2).
     productId: nullableString(),
+    // The category every line of a row with no product stores, or null (plan
+    // 0298).
+    categoryId: nullableString(),
     // What the three numbers below count: a row is one unit (plan 0246 M6).
     unit: ref(ENUM_IDS.lineUnit),
     left: integer({ minimum: 0 }),
@@ -385,6 +392,7 @@ const rowView = object(
     'rowKey',
     'content',
     'productId',
+    'categoryId',
     'unit',
     'left',
     'bought',
@@ -400,6 +408,13 @@ const rowView = object(
     'entries',
     'usual',
   ]
+);
+
+/** The name of the category of a row (plan 0298). */
+const categoryRef = object(
+  BASKET_SCHEMA_IDS.categoryRef,
+  { id: nonEmptyString(), name: string() },
+  ['id', 'name']
 );
 
 const progress = object(
@@ -421,6 +436,9 @@ const viewProperties = {
   status: ref(BASKET_SCHEMA_IDS.basketStatus),
   createdAt: nonEmptyString(),
   rows: array(ref(BASKET_SCHEMA_IDS.rowView)),
+  // The names of the categories of the rows (plan 0298). Required and
+  // possibly empty: core never fills it, and the gateway cannot always.
+  categories: array(ref(BASKET_SCHEMA_IDS.categoryRef)),
   lists: array(ref(BASKET_SCHEMA_IDS.listRef)),
   // The covered lists this reader reads and does not write (plan 0281).
   // Required and possibly empty, which it is for a guest.
@@ -446,6 +464,7 @@ const viewRequired = [
   'status',
   'createdAt',
   'rows',
+  'categories',
   'lists',
   'commentLists',
   'participants',
@@ -1057,6 +1076,9 @@ const addLineRequest = object(
     // As the list's own add takes it (plan 0299): written by the gateway.
     sizing: sizingByItem(),
     named: boolean(),
+    // As the list's own add takes it (backend plan 0297), absent and null apart
+    // (plan 0300, rules 6 and 7).
+    categoryId: nullableString(),
     // Handed to the list's own add as they arrived (plan 0228).
     askIfAmbiguous: boolean(),
     intoLineId: nonEmptyString(),
@@ -1282,6 +1304,7 @@ export const basketSchemas: JsonSchema[] = [
   linesChangedEvent,
   updatedEvent,
   rowView,
+  categoryRef,
   progress,
   view,
   summaryView,

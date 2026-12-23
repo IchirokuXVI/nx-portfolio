@@ -759,17 +759,16 @@ test.describe('a typed name already on the list (velista 0185)', () => {
 });
 
 /**
- * A typed name two lines meet asks which (velista 0185, the owner's ruling of
- * 2026-11-16; backend 0260, rule 4).
+ * A typed name two lines meet asks which (velista 0230; backend 0300, rule 2).
  *
  * The loose product on a line of its own, kept at 0, and a free text line of the
  * same name asking for one. The composer types the name and presses add: nothing
- * is written, and the question names both lines, the one above 0 as already on the
- * list, and offers a new line because the add is typed. Choosing the line at 0
- * raises it by one step of its unit, 25 g. The two lines are made per run and
- * deleted after.
+ * is written, and the question names both lines with what a choice makes of each,
+ * the one with no product first, and offers a new line because the add is typed.
+ * Choosing a line adds one step of its own unit to it, above 0 too: 1 to 2 pieces,
+ * and 0 to 25 g. The two lines are made per run and deleted after.
  */
-test.describe('a typed name two lines meet (velista 0185, 2026-11-16)', () => {
+test.describe('a typed name two lines meet (velista 0230)', () => {
   const NAME = { en: 'Loose bananas e2e', es: 'Plátanos a granel e2e' };
   let alice: Session;
   let admin: Session;
@@ -814,17 +813,20 @@ test.describe('a typed name two lines meet (velista 0185, 2026-11-16)', () => {
     await admin?.dispose();
   });
 
-  test('asks which line, shows the one already on the list, and raises the one at 0', async ({
+  test('asks which line, and adds one step to the line that is chosen', async ({
     page,
   }) => {
     await signIn(page, ALICE_EMAIL);
     await page.goto(`/en/zones/${ZONE_WEEKLY_ID}/lists/${LIST_GROCERIES_ID}`);
 
-    await composerField(page).fill(NAME.en);
-    await page
-      .locator('lib-line-composer')
-      .getByRole('button', { name: 'Add', exact: true })
-      .click();
+    const typeAndAdd = async () => {
+      await composerField(page).fill(NAME.en);
+      await page
+        .locator('lib-line-composer')
+        .getByRole('button', { name: 'Add', exact: true })
+        .click();
+    };
+    await typeAndAdd();
 
     const question = page.locator('lib-add-choice');
     await expect(question).toBeVisible();
@@ -832,14 +834,9 @@ test.describe('a typed name two lines meet (velista 0185, 2026-11-16)', () => {
     // Both lines and a new line, for typed words.
     await expect(choices).toHaveCount(3);
     await expect(question.locator('button.row.new')).toHaveCount(1);
-    await expect(
-      question.getByRole('button', {
-        name: new RegExp(`already on the list with 1\\. Choose it to see it`),
-      })
-    ).toHaveCount(1);
-    await expect(question.locator('.state')).toHaveText([
-      'Already on the list. Choose it to see it.',
-    ]);
+    await expect(choices.first()).toHaveAccessibleName(
+      `Add 1 to ${NAME.en}, No category: 1 to 2`
+    );
     // The words wait in the field, and nothing was written.
     await expect(composerField(page)).toHaveValue(NAME.en);
     expect(
@@ -848,7 +845,24 @@ test.describe('a typed name two lines meet (velista 0185, 2026-11-16)', () => {
       )
     ).toHaveLength(2);
 
+    // The line of free text asks for one already, and goes to two.
+    await choices.first().click();
+    await expect(question).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          (await readLine(alice, LIST_GROCERIES_ID, textLine)).quantity
+      )
+      .toBe(2);
+    expect(await readLine(alice, LIST_GROCERIES_ID, productLine)).toMatchObject(
+      {
+        quantity: 0,
+      }
+    );
+    await expect(composerField(page)).toHaveValue('');
+
     // The line at 0: raised by one step of its unit.
+    await typeAndAdd();
     await question.getByRole('button', { name: /0 g to 25 g/ }).click();
     await expect(question).toHaveCount(0);
     await expect
@@ -858,7 +872,7 @@ test.describe('a typed name two lines meet (velista 0185, 2026-11-16)', () => {
       )
       .toBe(25);
     expect(await readLine(alice, LIST_GROCERIES_ID, textLine)).toMatchObject({
-      quantity: 1,
+      quantity: 2,
     });
   });
 });
