@@ -178,17 +178,30 @@ function renameTouchedBasket(coveredParam: string): string {
  * - **The two names are one name.** That is also how a merge reads when the
  *   renamed line is the one that **stayed**, and then the survivor moved to
  *   another row. No column says which of the two it was, so the row is marked.
+ *   It must be there to mark: with nothing left to buy after the merge, and a
+ *   survivor that is not covered now, the merge moved no row (2026-12-23).
  *
  * A condition of the statements for the reason {@link categoryEditIsCovered}
- * gives. It needs {@link absorbedJoin}. A row that lacks a value counts.
+ * gives, with the same `coveredParam`. It needs {@link absorbedJoin}. A row that
+ * lacks a value counts.
  */
-const MERGE_TOUCHED_BASKET = `(
+function mergeTouchedBasket(coveredParam: string): string {
+  return `(
       ch.kind <> 'MERGED'
       OR COALESCE(
-        "absorbed"."before" OR ch."quantityBefore" > 0 OR "absorbed"."sameName",
+        "absorbed"."before"
+          OR ch."quantityBefore" > 0
+          OR (
+            "absorbed"."sameName"
+            AND (
+              ch."quantityAfter" > 0
+              OR ch."mergedIntoLineId" = ANY(${coveredParam}::uuid[])
+            )
+          ),
         true
       )
     )`;
+}
 
 /**
  * A name as `normalizeContent` folds it, which is how two lines meet: no
@@ -396,7 +409,7 @@ export const MARKED_CHANGES_SQL = `
     AND ${SHOWN_TO_VIEWER}
     AND ${categoryEditIsCovered('$6')}
     AND ${renameTouchedBasket('$6')}
-    AND ${MERGE_TOUCHED_BASKET}
+    AND ${mergeTouchedBasket('$6')}
     AND ${stillMarked('$4')}
   ORDER BY ch."createdAt" DESC, ch.id DESC
   LIMIT $5
@@ -488,7 +501,7 @@ export const UNSEEN_CHANGE_COUNT_SQL = `
       AND ${SHOWN_TO_VIEWER}
       AND ${categoryEditIsCovered('$5')}
       AND ${renameTouchedBasket('$5')}
-      AND ${MERGE_TOUCHED_BASKET}
+      AND ${mergeTouchedBasket('$5')}
       AND ch."createdAt" > v."through"
     LIMIT $4
   ) "capped"
