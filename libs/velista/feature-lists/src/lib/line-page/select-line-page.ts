@@ -15,6 +15,7 @@ import {
   type LineProductCardVm,
   type LineProductPrice,
   type LineProductPriceRead,
+  type LineReminder,
   type LineUnit,
   type LineUnitProductRead,
   type PieceFieldVm,
@@ -29,6 +30,7 @@ import {
   productDetailText,
   unitPriceWords,
 } from '@portfolio/velista/ui';
+import { reminderRow } from '../line-reminder/reminder-row';
 import { lineCategoryRow, type CategoryLabelOf } from './line-category';
 
 /**
@@ -49,6 +51,8 @@ import { lineCategoryRow, type CategoryLabelOf } from './line-category';
 export interface LinePageInput {
   readonly line: Line | undefined;
   readonly list: ShoppingListSummary | undefined;
+  /** What the server calculated about the line, or undefined while it is read. */
+  readonly calculated?: LineReminder;
   readonly zoneName: string | null;
   /** The catalog's record of a product, or null while it has not answered. */
   readonly itemNameOf: (itemId: string) => CatalogItem | null;
@@ -133,6 +137,12 @@ export function selectLinePage(input: LinePageInput): LinePageVm | null {
             canChange: input.canEdit,
           },
     category: line.itemIds.length === 0 ? lineCategoryRow(line, input) : null,
+    reminder: reminderRow({
+      setting: line.reminder,
+      calculated: input.calculated,
+      unit: line.unit,
+      locale: input.locale,
+    }),
     boughtCount: line.boughtCount,
     commentCount: input.commentCount,
     alsoOn: input.alsoOn,

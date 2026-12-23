@@ -25,6 +25,7 @@ import { appPath, PageNavigation } from '@portfolio/velista/platform';
 import { PageHeader } from '@portfolio/velista/ui';
 import { linePageStatus, loadLineContext } from '../line-page/line-context';
 import { lineUrls } from '../line-page/line-urls';
+import { watchReminder } from '../line-reminder/watch-reminder';
 import { selectLineHistory } from './select-line-history';
 
 /**
@@ -64,6 +65,12 @@ export class LineHistoryPage {
   /** An older page is being read, so the control waits. */
   readonly loadingMore = signal(false);
 
+  /** What the server calculated about when the line is bought (velista `0231`). */
+  private readonly _reminder = watchReminder(
+    this._urls.listId,
+    this._urls.lineId
+  );
+
   private readonly _line = computed(() =>
     this._lines
       .linesIn(this._urls.listId())
@@ -87,6 +94,7 @@ export class LineHistoryPage {
           .listsIn(zoneId)
           .find((list) => list.id === this._urls.listId())?.name ?? null,
       scope: this.scope(),
+      calculated: this._reminder(),
       settlements: everywhere
         ? this._lines.itemSettlementsOf(lineId)
         : this._lines.settlementsOf(lineId),

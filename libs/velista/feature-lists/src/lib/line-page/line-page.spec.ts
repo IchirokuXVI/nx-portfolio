@@ -35,6 +35,7 @@ import {
   ProductPickStore,
   provideFakeCategoryStore,
   provideFakeItemNames,
+  provideFakeLineReminderStore,
   provideFakeLineStore,
   provideFakeListStore,
   provideFakeMemberNames,
@@ -326,6 +327,7 @@ function pageProviders(
     ),
     provideFakeZoneStore(fakeZoneStore({ zones: [zone()] })),
     provideFakeMemberNames(fakeMemberNames({})),
+    provideFakeLineReminderStore(),
     provideFakeItemNames(
       fakeItemNames({
         items: options.items ?? [
@@ -1256,6 +1258,36 @@ describe('LinePage', () => {
 
       expect(textOf(fixture)).toContain('list.page.supermarket');
       expect(buttonWith(fixture, 'list.page.supermarket')).toBeNull();
+    });
+  });
+
+  describe('the reminder row (velista 0231)', () => {
+    it('stands between the supermarket and the history, and opens the pane', async () => {
+      const { fixture, router } = await render();
+      const rows = [
+        ...fixture.nativeElement.querySelectorAll('.rows .row'),
+      ].map((row: HTMLElement) => row.textContent ?? '');
+      const at = (key: string) => rows.findIndex((row) => row.includes(key));
+
+      expect(at('list.reminder.row')).toBeGreaterThan(
+        at('list.page.supermarket')
+      );
+      expect(at('list.page.history')).toBeGreaterThan(at('list.reminder.row'));
+
+      buttonWith(fixture, 'list.reminder.row')?.click();
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        `${LINE_URL}/sheet/reminder`
+      );
+    });
+
+    it('says what a person chose before the server answers', async () => {
+      const { fixture } = await render({
+        lines: [line({ reminder: { enabled: true, days: 14, amount: 3 } })],
+      });
+
+      const row = buttonWith(fixture, 'list.reminder.row');
+      expect(row?.textContent).toContain('list.reminder.days · 3');
+      expect(row?.textContent).toContain('list.reminder.byHand');
     });
   });
 

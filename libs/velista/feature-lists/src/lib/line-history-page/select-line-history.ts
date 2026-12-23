@@ -15,13 +15,11 @@ import {
   type LineHistoryMonthVm,
   type LineHistoryRowVm,
   type LineProductPriceRead,
+  type LineReminder,
   type LineSettlement,
   type LineUnitProductRead,
 } from '@portfolio/velista/models';
-import {
-  estimateFrom,
-  withAmounts,
-} from '../line-detail-sheet/select-line-detail';
+import { withAmounts } from '../line-detail-sheet/select-line-detail';
 
 /**
  * What the history page of a line draws (velista `0135`, section 5).
@@ -38,6 +36,8 @@ export interface LineHistoryInput {
   readonly scope: HistoryScope;
   /** The rows of {@link scope}, newest first, or undefined while not read. */
   readonly settlements: readonly LineSettlement[] | undefined;
+  /** What the server calculated about the line, or undefined while it is read. */
+  readonly calculated?: LineReminder;
   /** Whether {@link scope} has an older page to read. */
   readonly hasMore: boolean;
   readonly itemNameOf: (itemId: string) => CatalogItem | null;
@@ -149,7 +149,6 @@ function factsOf(
     return null;
   }
 
-  const estimate = estimateFrom(purchases);
   const oldest = purchases[purchases.length - 1];
   const priced = purchases.find(
     (purchase) => purchase.unitPriceCents !== null && purchase.currency !== null
@@ -167,9 +166,9 @@ function factsOf(
       ? null
       : monthName(oldest.settledAt, input.locale, input.now),
     everyDays:
-      estimate === null
-        ? null
-        : { days: estimate.medianDays, rough: estimate.rough },
+      // The server's number is about this line, so it stands over this list's rows
+      // alone and not over every list the products were bought for.
+      scope === 'thisList' ? (input.calculated?.calculatedDays ?? null) : null,
     ...lastPaidOf(priced, input.locale),
   };
 }

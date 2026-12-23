@@ -620,6 +620,15 @@ function listSheetRoutes(): Route[] {
         ),
     }),
     sheet({
+      // Every how long the list remembers a line, and with how much (velista `0231`),
+      // opened by the detail sheet, which it goes back to. A reader sees it disabled.
+      path: 'lines/:lineId/reminder',
+      loadComponent: () =>
+        import('@portfolio/velista/feature-lists').then(
+          (m) => m.LineReminderSheet
+        ),
+    }),
+    sheet({
       path: 'lines/:lineId/confirm/delete',
       // Opened by the detail sheet, which it pops back to after the delete; that sheet
       // then closes itself (velista plan 0083, section 6). The line page's copy of this
@@ -1066,6 +1075,16 @@ export const AppShellRoutes: Route[] = [
                 loadComponent: () =>
                   import('@portfolio/velista/feature-lists').then(
                     (m) => m.LineCategorySheet
+                  ),
+              }),
+              sheet({
+                // Every how long the list remembers the line (velista `0231`). The
+                // pane the line sheet opens too: the flag tells it what it covers.
+                path: 'reminder',
+                data: { overLinePage: true },
+                loadComponent: () =>
+                  import('@portfolio/velista/feature-lists').then(
+                    (m) => m.LineReminderSheet
                   ),
               }),
               sheet({

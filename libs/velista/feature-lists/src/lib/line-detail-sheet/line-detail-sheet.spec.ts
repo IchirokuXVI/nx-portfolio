@@ -17,6 +17,7 @@ import {
   NetworkError,
   provideFakeCategoryStore,
   provideFakeItemNames,
+  provideFakeLineReminderStore,
   provideFakeLineStore,
   provideFakeListStore,
   provideFakeMemberNames,
@@ -228,6 +229,7 @@ async function render(options: Options = {}): Promise<{
         })
       ),
       provideFakeMemberNames(fakeMemberNames({ 'user-ana': 'Ana' })),
+      provideFakeLineReminderStore(),
       provideFakeItemNames(itemNames),
       provideFakeSessionStore(options.identity ?? 'REGISTERED'),
       provideFakeCategoryStore(
@@ -445,6 +447,28 @@ describe('LineDetailSheet', () => {
 
     expect(textOf(fixture)).toContain('line.indicator.claimedBy');
     expect(fixture.componentInstance.detail()?.claimedBy).toBe('Ana');
+  });
+
+  describe('every how long the line is remembered (velista 0231)', () => {
+    it('is a fact that opens the pane over the list, and no rate is drawn', async () => {
+      const { fixture, router } = await render({
+        lines: [line({ reminder: { enabled: false, days: 14, amount: 3 } })],
+      });
+      const fact = fixture.nativeElement.querySelector(
+        'button.fact-open'
+      ) as HTMLButtonElement;
+
+      expect(fact.closest('.fact')?.textContent).toContain('list.reminder.row');
+      expect(fact.textContent).toContain('list.reminder.never');
+      expect(fixture.nativeElement.textContent).not.toContain(
+        'list.detail.rate'
+      );
+
+      fact.click();
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        `/velista/en/zones/${ZONE_ID}/lists/${LIST_ID}/sheet/lines/${LINE_ID}/reminder`
+      );
+    });
   });
 
   describe('the category of a line with no product (velista 0225)', () => {

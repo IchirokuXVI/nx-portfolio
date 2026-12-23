@@ -1,0 +1,125 @@
+<lib-sheet-shell (dismiss)="dismiss()" #shell labelledBy="line-reminder-title">
+  @if (gone.reason(); as reason) {
+    <lib-line-gone-notice
+      (closed)="gone.acknowledge()"
+      [reason]="reason"
+      titleId="line-reminder-title"
+    />
+  } @else if (view(); as pane) {
+    @let off = !pane.enabled || !canWrite();
+
+    <h2 #title class="title" id="line-reminder-title" tabindex="-1">
+      {{ lineName() }}
+    </h2>
+
+    <lib-account-switch
+      (changed)="setEnabled($event)"
+      [checked]="pane.enabled"
+      [disabled]="!canWrite()"
+      [hint]="
+        (pane.enabled ? 'list.reminder.switchOn' : 'list.reminder.switchOff')
+          | rokuT
+      "
+      [label]="'list.reminder.switch' | rokuT"
+      class="switch"
+    />
+
+    <!--
+      Switched off, or for a reader, the values stay and their controls are disabled
+      and out of the tab order. The word under each stays, in the muted text it has.
+    -->
+    <div class="block">
+      <div class="value">
+        <span class="label" id="line-reminder-days">{{
+          'list.reminder.row' | rokuT
+        }}</span>
+        <lib-days-stepper
+          (valueChange)="stepDays($event)"
+          [disabled]="off || pane.daysPending"
+          [label]="'list.reminder.row' | rokuT"
+          [name]="lineName()"
+          [pending]="pane.daysPending"
+          [value]="pane.days"
+        />
+      </div>
+      <div class="who">
+        <span class="days-note">{{ pane.daysNote | rokuT }}</span>
+        @if (pane.daysChosen) {
+          <button
+            (click)="toAutomatic('days')"
+            [disabled]="off"
+            aria-describedby="line-reminder-days"
+            class="link"
+            type="button"
+          >
+            {{ 'list.reminder.toAuto' | rokuT }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <div class="block">
+      <div class="value">
+        <span class="label" id="line-reminder-amount">{{
+          'list.reminder.amount' | rokuT
+        }}</span>
+        <!-- The line's stepper keeps a locked control in the tab order: inert does not. -->
+        <span [attr.inert]="off || pane.amountPending ? '' : null">
+          <lib-quantity-stepper
+            (valueChange)="stepAmount($event)"
+            [fieldName]="'list.reminder.amount' | rokuT"
+            [locked]="off || pane.amountPending"
+            [min]="1"
+            [name]="lineName()"
+            [step]="pane.step"
+            [unit]="pane.unit"
+            [value]="pane.amount"
+            variant="sheet"
+          />
+        </span>
+      </div>
+      <div class="who">
+        <span class="amount-note">{{
+          (pane.amountChosen
+            ? 'list.reminder.handAmount'
+            : 'list.reminder.autoAmount'
+          ) | rokuT
+        }}</span>
+        @if (pane.amountChosen) {
+          <button
+            (click)="toAutomatic('amount')"
+            [disabled]="off"
+            aria-describedby="line-reminder-amount"
+            class="link"
+            type="button"
+          >
+            {{ 'list.reminder.toAuto' | rokuT }}
+          </button>
+        }
+      </div>
+    </div>
+
+    @if (failure(); as copy) {
+      <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
+    }
+
+    <button
+      (click)="explaining.set(!explaining())"
+      [attr.aria-expanded]="explaining()"
+      aria-controls="line-reminder-how"
+      class="link how"
+      type="button"
+    >
+      {{ 'list.reminder.how' | rokuT }}
+      <lib-chevron-down-icon [class.is-open]="explaining()" class="chevron" />
+    </button>
+    <div [hidden]="!explaining()" id="line-reminder-how">
+      <p class="how-text">{{ 'list.reminder.how1' | rokuT }}</p>
+      <p class="how-text">{{ 'list.reminder.how2' | rokuT }}</p>
+    </div>
+
+    <button (click)="shell.requestDismiss()" class="link back" type="button">
+      {{ 'list.reminder.back' | rokuT }}
+    </button>
+  }
+</lib-sheet-shell>

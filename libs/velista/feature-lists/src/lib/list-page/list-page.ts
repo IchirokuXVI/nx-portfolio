@@ -1520,7 +1520,9 @@ export class ListPage {
     effect(() => {
       const listId = this.listId();
       if (this.state().kind === 'loaded') {
-        untracked(() => this._dueLines.open(listId));
+        untracked(() =>
+          this._dueLines.open(listId, this._lines.linesIn(listId))
+        );
       }
     });
 

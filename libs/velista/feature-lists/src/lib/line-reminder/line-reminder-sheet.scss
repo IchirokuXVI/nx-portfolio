@@ -1,0 +1,83 @@
+@use '../sheet-form' as form;
+
+@include form.sheet-form;
+
+.title:focus {
+  outline: none;
+}
+
+// The switch row insets its words by a hair, and here they line up with the title.
+.switch {
+  margin-inline: calc(-1 * var(--app-space-1));
+}
+
+.block {
+  padding-block: var(--app-space-5) var(--app-space-3);
+  border-block-end: 1px solid var(--app-border-subtle);
+}
+
+.value,
+.who {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-4);
+}
+
+.value .label {
+  margin: 0;
+}
+
+.who {
+  min-block-size: var(--app-touch-target);
+  font-size: var(--app-text-sm);
+  color: var(--app-text-muted);
+}
+
+.link {
+  min-block-size: var(--app-touch-target);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-action-quiet-fg);
+  font: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 550;
+  cursor: pointer;
+
+  // The muted text the locked steppers take, which meets the floor for text.
+  &:disabled {
+    color: var(--app-text-muted);
+    cursor: default;
+  }
+
+  @include form.focus-ring;
+}
+
+.how {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin-block-start: var(--app-space-3);
+}
+
+.chevron {
+  font-size: var(--app-icon-sm);
+
+  &.is-open {
+    transform: rotate(180deg);
+  }
+}
+
+.how-text {
+  margin: 0 0 var(--app-space-3);
+  font-size: var(--app-text-sm);
+  line-height: var(--app-leading-body);
+  color: var(--app-text-secondary);
+}
+
+.back {
+  display: block;
+  margin: var(--app-space-2) auto 0;
+  padding-inline: var(--app-space-5);
+}

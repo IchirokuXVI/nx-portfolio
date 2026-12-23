@@ -74,6 +74,7 @@ import {
   QuantityStepper,
 } from '@portfolio/velista/ui';
 import { countOutcomeOf } from '../count-outcome';
+import { watchReminder } from '../line-reminder/watch-reminder';
 import {
   actionsFor,
   canSetPieceEstimate,
@@ -191,6 +192,9 @@ export class LinePage {
   readonly zoneId = zoneIdOf(this._route);
   readonly listId = listIdOf(this._route);
   readonly lineId = lineIdOf(this._route);
+
+  /** What the server calculated about when the line is bought (velista `0231`). */
+  private readonly _reminder = watchReminder(this.listId, this.lineId);
 
   /** A write of the favourite is out, so the stars wait. */
   readonly busy = signal(false);
@@ -328,6 +332,7 @@ export class LinePage {
     return selectLinePage({
       line,
       list: this._list(),
+      calculated: this._reminder(),
       zoneName: this._zones.zoneById(zoneId)?.name ?? null,
       itemNameOf: (itemId) => this._itemNames.nameOf(itemId),
       namesUnavailable: this._itemNames.anyFailed(line?.itemIds ?? []),
@@ -922,6 +927,10 @@ export class LinePage {
 
   async openCategory(): Promise<void> {
     await this._router.navigateByUrl(this._url(...sheetSegments('category')));
+  }
+
+  async openReminder(): Promise<void> {
+    await this._router.navigateByUrl(this._url(...sheetSegments('reminder')));
   }
 
   async openComments(): Promise<void> {

@@ -404,6 +404,36 @@
   text-align: end;
 }
 
+// The reminder's fact opens a pane, so the button inside it covers the whole row.
+.is-link {
+  position: relative;
+}
+
+.fact-detail {
+  display: block;
+  font-size: var(--app-text-xs);
+}
+
+.fact-open {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  @include form.focus-ring;
+}
+
 .actions {
   display: flex;
   flex-direction: column;

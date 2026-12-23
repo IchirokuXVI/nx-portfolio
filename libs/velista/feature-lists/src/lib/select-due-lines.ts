@@ -98,20 +98,11 @@ function reasonOf(
   due: DueLine,
   relative: (days: number) => string
 ): Pick<DueLineRowVm, 'reasonKey' | 'reasonArgs'> {
-  if (due.reason === 'STAPLE') {
-    return {
-      reasonKey: 'list.due.staple',
-      reasonArgs: { with: due.tripsWith ?? 0, seen: due.tripsSeen ?? 0 },
-    };
-  }
-
   const when = relative(due.daysSinceBought);
+  const key = due.chosen ? 'list.due.periodChosen' : 'list.due.period';
   return due.periodDays === 1
-    ? { reasonKey: 'list.due.periodOne', reasonArgs: { when } }
-    : {
-        reasonKey: 'list.due.period',
-        reasonArgs: { days: due.periodDays ?? 0, when },
-      };
+    ? { reasonKey: `${key}One`, reasonArgs: { when } }
+    : { reasonKey: key, reasonArgs: { days: due.periodDays, when } };
 }
 
 /**

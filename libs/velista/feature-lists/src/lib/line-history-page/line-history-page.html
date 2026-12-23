@@ -61,11 +61,7 @@
           @if (facts.everyDays; as every) {
             <li>
               <span class="fact-value">
-                @if (every.rough) {
-                  {{ 'list.detail.rateRough' | rokuT }}
-                } @else {
-                  {{ 'list.detail.rateValue' | rokuT: { days: every.days } }}
-                }
+                {{ 'list.detail.rateValue' | rokuT: { days: every } }}
               </span>
               <span class="fact-label">{{
                 'list.history.between' | rokuT
