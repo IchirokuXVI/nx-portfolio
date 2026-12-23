@@ -124,6 +124,11 @@ The single add, `LineService.add`, for a typed name:
     `ALREADY_ON_LIST`, two or more ask, never with "A new line". Its choice goes through the
     same `intoLineId` code, so it adds one step too (rule 4), and its candidates say `RAISED`
     (rule 3).
+    **The amount of a choice** is what `amountOnto` gives for the request on that line. A typed
+    name states no amount, so it is one step. An add that states a quantity and a unit (a chosen
+    product today, more adds with backend `0299`) adds that amount. The `resultingQuantity` of a
+    candidate is computed by the same call, so what a row promises is what its choice writes.
+    "One step" in rules 3 and 4 means this.
 14. **The words.** `line_add_needs_choice` reads: 'This list already has a line called
     "{content}". Choose the line to add to, or add a new line.' and 'Esta lista ya tiene una
     línea llamada "{content}". Elige la línea a la que sumar, o añade una línea nueva.'
@@ -171,6 +176,9 @@ The single add, `LineService.add`, for a typed name:
   `main`.
 - `openapi.json` and `wire-types.ts` are written by their nx targets only.
 - Ask before you build a part that this plan leaves ambiguous. Do not pick silently.
+- Rule 5 calls `authorizeEdit({ quantity })`. Check whether any role may add a line today and
+  may not edit a quantity. Write the answer in "What the build decided". If such a role exists,
+  stop that rule and report before you choose.
 
 ### Progress evidence
 
@@ -195,6 +203,7 @@ Each row is a test. "Sopa" is a plain line unless the row says otherwise.
 | Sopa at the cap | `intoLineId` | `ALREADY_ON_LIST` | nothing |
 | Sopa at 0 | `intoLineId` | `RAISED` as today | as today |
 | a product line, 1 | `intoLineId` from a typed question | `RAISED`, 2 | quantity |
+| two lines of one product, 1 each | an add of that product that states quantity 3, then `intoLineId` | the candidate says `RAISED` to 4, and the choice answers 4 | quantity |
 | Sopa in Soups | `intoLineId` with another `categoryId` stated | `RAISED`, the category unchanged | quantity only |
 | Sopa, no category | `newLine`, `categoryId` Soups | `CREATED`, a second line in Soups | a line |
 | Sopa, no category | `newLine`, `categoryId` null | 409 `line_category_taken` | nothing |
@@ -247,6 +256,12 @@ Each row is a test. "Sopa" is a plain line unless the row says otherwise.
   nothing (backend `0260`, A1, for products).
 - **D12. `newLineOffered` is true for every typed name.** Core cannot know that every root is
   taken, because the roots live in catalog. Velista decides what it offers.
+- **D13. A caller that cannot ask prefers a plain line to an earlier line that holds a product**
+  (rule 9, the third step before the fourth). The planner's choice, accepted by the reviewer.
+  The owner's words were the line with no category, else the first of the name in list order.
+  The alternative is the first match in list order whatever it holds. A typed name is a name
+  with no product, so the plain line is the closer one, and backend `0228` D3 already says that
+  a line with no product of that name wins.
 
 ## 3. Rulings this plan reverses
 
