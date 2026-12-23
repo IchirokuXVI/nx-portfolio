@@ -1269,6 +1269,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       itemIds !== undefined && itemIds.length > 0
         ? !addMayMeetProduct(lines(), itemIds)
         : options?.intoLineId === undefined &&
+          options?.newLine !== true &&
           !addMayMeetLine(lines(), content),
 
     /** The next add answers this, before any add makes a line (velista `0170`). */

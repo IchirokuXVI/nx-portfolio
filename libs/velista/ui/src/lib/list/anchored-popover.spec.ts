@@ -23,6 +23,59 @@ import {
  */
 let anchor: HTMLButtonElement;
 
+describe('AnchoredPopover: a frame of rows that changes its size (velista 0230)', () => {
+  const real = globalThis.ResizeObserver;
+  let watched: { readonly target: Element; readonly resize: () => void }[] = [];
+
+  beforeEach(() => {
+    watched = [];
+    globalThis.ResizeObserver = class {
+      constructor(private readonly heard: () => void) {}
+      observe(target: Element): void {
+        watched.push({ target, resize: () => this.heard() });
+      }
+      unobserve(): void {
+        // Nothing is ever watched twice here.
+      }
+      disconnect(): void {
+        watched = watched.filter((each) => each.resize === undefined);
+      }
+    } as unknown as typeof ResizeObserver;
+  });
+
+  afterEach(() => {
+    globalThis.ResizeObserver = real;
+  });
+
+  const watchedPop = () =>
+    watched.find(({ target }) => target.classList.contains('pop'));
+
+  it('is placed again each time', async () => {
+    const fixture = await render({ frame: 'choice' });
+    expect(watchedPop()).toBeUndefined();
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const placed = jest.spyOn(overlayOf(fixture).overlayRef, 'updatePosition');
+    watchedPop()?.resize();
+    expect(placed).toHaveBeenCalledTimes(1);
+
+    fixture.componentRef.setInput('open', false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(watchedPop()).toBeUndefined();
+  });
+
+  it('leaves every other frame as it was placed', async () => {
+    const fixture = await render({ frame: 'note' });
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(watchedPop()).toBeUndefined();
+  });
+});
+
 async function render(inputs: {
   readonly align?: AnchoredPopoverAlign;
   readonly side?: AnchoredPopoverSide;

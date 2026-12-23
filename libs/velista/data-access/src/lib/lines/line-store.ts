@@ -819,7 +819,8 @@ export class LineStore {
    * is then likely that line or a question and a drawn row would vanish; no for a
    * product a loaded line already holds at any amount, met above zero or raised from
    * a kept zero, hidden or not (velista `0185`, decision I; velista `0192`); and
-   * no for a line the person chose. The page reads it too, to know whether the list
+   * no for a line the person chose, nor for a new line they asked for, which the
+   * server can refuse (velista `0230`). The page reads it too, to know whether the list
    * follows a new row to the top or waits for the answer to say where the add went.
    */
   drawsBeforeAnswer(
@@ -829,8 +830,9 @@ export class LineStore {
     options?: AddLineOptions
   ): boolean {
     // First: an add that names its line, a product's as much as a typed name's,
-    // lands on that line or nowhere, and never draws a new row.
-    if (options?.intoLineId !== undefined) {
+    // lands on that line or nowhere, and never draws a new row. A new line that was
+    // asked for can be refused while its question is still open.
+    if (options?.intoLineId !== undefined || options?.newLine === true) {
       return false;
     }
     if (itemIds !== undefined && itemIds.length > 0) {

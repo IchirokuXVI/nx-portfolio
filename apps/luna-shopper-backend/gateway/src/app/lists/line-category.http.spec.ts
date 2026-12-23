@@ -71,6 +71,9 @@ async function boot() {
             send: async (subject: unknown, payload: unknown) => {
               // The unit check's catalog read (plan 0246). Not a write.
               if (subject === ITEM_PATTERNS.getMany) {
+                if (catalog.down) {
+                  throw new Error('timeout');
+                }
                 return { items: [] };
               }
               // What the broker carries: JSON, so `undefined` keys are gone.
@@ -303,6 +306,32 @@ describe('the category of a line over HTTP (backend plan 0297)', () => {
       expect(route.line(app.sent[0].payload)['categoryId']).toBeNull();
     });
   });
+
+  // What velista sends for "No category" with the catalog down (plan 0300,
+  // rule 6; the owner, 2026-12-23).
+  it.each(ROUTES.filter(({ method }) => method === 'POST'))(
+    '$name takes a new line with no category while the catalog is down, with no catalog call',
+    async (route) => {
+      app.catalog.down = true;
+      // The batch has no newLine: it never asks (plan 0300, rule 10).
+      const batch = route.subject === LINE_PATTERNS.addMany;
+
+      const response = await fetch(`${app.origin}/v1/${route.path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(
+          route.body({ ...(batch ? {} : { newLine: true }), categoryId: null })
+        ),
+      });
+
+      expect(response.status).toBe(201);
+      expect(subjects()).toEqual([route.subject]);
+      expect(route.line(app.sent[0].payload)).toMatchObject({
+        ...(batch ? {} : { newLine: true }),
+        categoryId: null,
+      });
+    }
+  );
 
   it('reads the tree again for each write, and keeps none', async () => {
     const send = () =>

@@ -134,8 +134,7 @@ Out:
   the leaf categories of a line's products, and a line with no product stays under "No
   category" there. See question 2.
 - A suggested category, and the assistant setting one.
-- Setting a category when a line is added, which is now section 4: agreed, drafted, and not
-  built.
+- Setting a category when a line is added. Velista `0230` builds it (section 4).
 
 ### Constraints
 
@@ -211,8 +210,8 @@ All taken when this plan was written, on the owner's "take sensible defaults".
   moment slows every add for the few lines that need it.
   **The owner changed this on 2026-12-22**: when the typed name is already on the list, the
   add question offers the category, so a second "Sopa" in another category can be made at add
-  time. An add of a name the list does not hold still asks nothing. No mock shows that
-  question with a category, so section 4 drafts it and nothing of it is built.
+  time. An add of a name the list does not hold still asks nothing. Velista `0230`
+  builds that question (section 4).
 - **D5. "Juntar" follows the rename rule** (target 11; the owner changed this on 2026-12-23).
   The category is what says two lines are different things, and a merge would undo it. One line
   with a category and one with none are different things as well, as they are for a rename. The
@@ -227,59 +226,10 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 3. Should the app suggest a category from the name (what was last chosen for that name in the
    group, or what the catalog search finds)? The plan sets it by hand only, as you said.
 
-## 4. Draft: the category in the add question (not built)
+## 4. The category in the add question
 
-> The owner asked for this on 2026-12-22 (the change to D4). **Nothing of this section is
-> built.** No board under `apps/velista/plans/mocks` shows the add question with a category. The
-> boards of `duplicate-line` (`ManyChoose`, `BasketAsk`) draw the question with a row for each
-> line and "A new line". The boards of `split-rows` draw rows that exist already. It needs a mock
-> first. The backend half exists: backend `0298` builds it.
-
-What it must do: a person types "Sopa" on a list that holds "Sopa" with no product. The app
-offers a second "Sopa" in another category, and the add that follows sends `categoryId`.
-
-What the code does today, for velista on this branch and for the server on the branch of backend
-`0298`:
-
-- **The add contract takes `categoryId`.** `AddLineRequest` and `AddLinesItem` in
-  `libs/luna-shopper/contracts` carry it, and so do the gateway DTOs of the list's add and of
-  the basket's add. `AddLineRequest` of velista has the field. `LineApi.addLineResult`,
-  `LineStore.addLine` and `LineMemory` have no way to pass one yet.
-- **What the server does with an add that states a category** (backend `0298`, targets 14 to 16).
-  A typed add with `categoryId` meets the line of that name with no product that stores that
-  category. With none, it meets the one that stores no category, and sets the category on it. It
-  creates a line only when every line of the name stores another category. A change of these rules
-  was made on 2026-12-22, and the owner withdrew it the same day: "Do NOT create a new line if
-  there is already one in the list, even if it has a category assigned." The server on this branch
-  carries backend `0297` without `0298`, and finds the line by its name alone.
-- **An add with no category meets every line of the name, whatever it stores.** The question comes
-  with `newLineOffered: false` when two or more of those lines have no product, also when they are
-  in two categories.
-- **The add question is being redesigned in a mock.** The questions below wait for it.
-- **The question does not open for one line.** Core asks (`line_add_needs_choice`) only when an
-  add meets two or more lines. With one "Sopa" on the list an add with no category answers at
-  once, and the page shows that line. The case the owner described is that case.
-
-Questions for the owner:
-
-1. **Where does the category sit in the question?** Three ways: "A new line" opens the category
-   list in the same popover, "A new line in another category" is a row of its own, or the
-   question shows the category as a value that a press changes.
-2. **When does the question open?** Today one line of that name asks nothing. Must every repeat
-   of a typed name now ask, also when the person only typed something that is on the list
-   already? That adds a press to a common act.
-3. **What is the default?** No category, or no default at all, so that a person must pick one to
-   make a second line. With no category stated, the server meets the "Sopa" that is there. With
-   one stated, it sets that category on a "Sopa" that has none, and makes no second line.
-4. **What happens when the catalog cannot be read?** The tree does not load, and the gateway
-   answers 503 to an add that states a category. One answer: the question offers the lines that
-   exist and no new line in another category, and says why.
-5. **Does the shopping list ask the same question?** Its add uses the same server code and
-   passes `categoryId` on (backend `0298`, target 18), so nothing in the server stops it.
-
-One question of the first draft is answered. The rows of the question name the category of each
-line: a candidate carries its `categoryId` (backend `0298`, target 17), and velista `0226`
-draws it.
+The owner changed this on 2026-12-22: the question and the category of a new line are built by
+velista `0230` (`0230-a-typed-name-already-on-the-list-asks-where-it-goes.md`).
 
 ## What the build decided
 

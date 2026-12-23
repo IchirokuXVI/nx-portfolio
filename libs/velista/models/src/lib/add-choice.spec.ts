@@ -1,11 +1,20 @@
 import {
+  ADD_CHOICE_STEP_FRESH,
   addChoiceName,
+  addChoiceProblemCopy,
   addChoiceRows,
+  addChoiceStep,
+  addChoiceStepLeft,
+  addChoiceStepNoteKey,
+  addChoiceStepRefused,
+  addChoiceStepSent,
   addMayMeetLine,
   addMayMeetProduct,
   type AddChoice,
+  type AddChoiceProblem,
 } from './add-choice';
 import type { CatalogItem } from './domain';
+import type { FailureCopy } from './failure-copy';
 import { LINE_QUANTITY_MAX } from './limits';
 
 const MILK: CatalogItem = {
@@ -67,31 +76,208 @@ describe('addChoiceRows', () => {
     brandSizeOf: (item: CatalogItem) => `${item.brand} · 1 L`,
   };
 
-  it('tells two lines of one name and no product apart by their category (velista 0226)', () => {
-    const typed = { ...CHOICE.lines[1], itemIds: [], content: 'Soup' };
-    const choice: AddChoice = {
-      newLineOffered: false,
-      lines: [
-        { ...typed, lineId: 'line-c', categoryId: 'dish' },
-        { ...typed, lineId: 'line-d', categoryId: null, content: 'soup' },
-        { ...typed, lineId: 'line-e', categoryId: 'dish', content: 'Broth' },
-      ],
-    };
-    const rows = addChoiceRows(choice, {
-      ...facts,
-      categoryNameOf: (id) =>
-        id === 'dish' ? 'Prepared meals' : 'No category',
-    });
-    expect(rows.map((row) => row.product)).toEqual([
-      'Prepared meals',
-      'No category',
-      null,
+  const TYPED = { ...CHOICE.lines[1], itemIds: [], content: 'Soup' };
+  const SOUPS: AddChoice = {
+    newLineOffered: true,
+    lines: [
+      { ...TYPED, lineId: 'line-c', categoryId: 'dish' },
+      { ...CHOICE.lines[0], lineId: 'line-p', content: 'Soup' },
+      { ...TYPED, lineId: 'line-d', categoryId: null, content: 'soup' },
+    ],
+  };
+  const categoryNameOf = (id: string | null) =>
+    id === 'dish' ? 'Prepared meals' : 'No category';
+
+  it('draws the line with no category first, then the others in list order (velista 0230, target 4)', () => {
+    const rows = addChoiceRows(SOUPS, { ...facts, categoryNameOf });
+    expect(rows.map((row) => row.lineId)).toEqual([
+      'line-d',
+      'line-c',
+      'line-p',
     ]);
-    expect(addChoiceRows(choice, facts)[0].product).toBeNull();
-    // A category nothing can name yet draws no words.
+    // The title is the first row's own spelling.
+    expect(addChoiceName(SOUPS, 'SOUP')).toBe('soup');
+  });
+
+  it('says the category of every line with no product, alone or not (velista 0230, target 3)', () => {
     expect(
-      addChoiceRows(choice, { ...facts, categoryNameOf: () => null })[0].product
-    ).toBeNull();
+      addChoiceRows(SOUPS, { ...facts, categoryNameOf }).map(
+        (row) => row.product
+      )
+    ).toEqual(['No category', 'Prepared meals', 'Hacendado · 1 L']);
+    expect(
+      addChoiceRows(
+        { lines: [SOUPS.lines[0]] },
+        { ...facts, categoryNameOf }
+      )[0].product
+    ).toBe('Prepared meals');
+    // A category nothing can name yet keeps its line and draws no words.
+    expect(
+      addChoiceRows(
+        { lines: [SOUPS.lines[0]] },
+        { ...facts, categoryNameOf: () => null }
+      )[0].product
+    ).toBe('');
+    expect(addChoiceRows(SOUPS, facts)[0].product).toBeNull();
+  });
+
+  describe('addChoiceStep', () => {
+    const read = {
+      tree: 'loaded' as const,
+      roots: [
+        { id: 'fruit', name: 'Fruits' },
+        { id: 'dish', name: 'Prepared meals' },
+      ],
+      none: 'No category',
+    };
+
+    it('offers no category and every root, in the order of the tree, and marks what the name has', () => {
+      expect(addChoiceStep(SOUPS, ADD_CHOICE_STEP_FRESH, read)).toEqual({
+        state: 'ready',
+        catalogDown: false,
+        problem: null,
+        failure: null,
+        categories: [
+          {
+            categoryId: null,
+            name: 'No category',
+            taken: true,
+            closed: false,
+          },
+          { categoryId: 'fruit', name: 'Fruits', taken: false, closed: false },
+          {
+            categoryId: 'dish',
+            name: 'Prepared meals',
+            taken: true,
+            closed: false,
+          },
+        ],
+      });
+    });
+
+    it('does not count what a line with a product stores', () => {
+      const step = addChoiceStep(
+        {
+          newLineOffered: true,
+          lines: [{ ...CHOICE.lines[0], categoryId: 'fruit' }],
+        },
+        ADD_CHOICE_STEP_FRESH,
+        read
+      );
+      expect(step?.categories.some((each) => each.taken)).toBe(false);
+    });
+
+    it('marks what the server said is taken since', () => {
+      const step = addChoiceStep(
+        SOUPS,
+        {
+          taken: ['fruit'],
+          catalogDown: false,
+          problem: 'taken',
+          failure: null,
+        },
+        read
+      );
+      expect(step?.categories.every((each) => each.taken)).toBe(true);
+      expect(step).toMatchObject({ problem: 'taken' });
+    });
+
+    it.each([
+      ['idle', 'waiting'],
+      ['loading', 'waiting'],
+      ['failed', 'ready'],
+      ['loaded', 'ready'],
+    ] as const)('says a tree that is %s as %s', (tree, state) => {
+      expect(
+        addChoiceStep(SOUPS, ADD_CHOICE_STEP_FRESH, { ...read, tree })?.state
+      ).toBe(state);
+    });
+
+    /** What a page says of a refusal. */
+    const COPY: FailureCopy = { key: null, text: 'No.', kind: 'refused' };
+
+    /** The same name with no line that has no category, so "No category" is free. */
+    const FILED: AddChoice = {
+      newLineOffered: true,
+      lines: SOUPS.lines.filter((line) => line.categoryId !== null),
+    };
+
+    it.each([
+      ['free', FILED, false, 'list.addChoice.step.noCatalog'],
+      ['taken', SOUPS, true, 'list.addChoice.step.noCatalogTaken'],
+    ] as const)(
+      'offers "No category" alone when the tree cannot be read, %s (D7)',
+      (_, choice, taken, note) => {
+        const step = addChoiceStep(choice, ADD_CHOICE_STEP_FRESH, {
+          ...read,
+          tree: 'failed',
+        });
+        expect(step?.categories).toEqual([
+          { categoryId: null, name: 'No category', taken, closed: false },
+        ]);
+        expect(step && addChoiceStepNoteKey(step)).toBe(note);
+      }
+    );
+
+    it('closes every root once a category could not be checked, until the step is left (target 16)', () => {
+      const down = addChoiceStepRefused(
+        ADD_CHOICE_STEP_FRESH,
+        'noCatalog',
+        'fruit',
+        COPY
+      );
+      const closed = (held: typeof down) =>
+        addChoiceStep(FILED, held, read)?.categories.map((each) => each.closed);
+      const note = (held: typeof down) => {
+        const step = addChoiceStep(FILED, held, read);
+        return step && addChoiceStepNoteKey(step);
+      };
+
+      expect(closed(down)).toEqual([false, true, true]);
+      expect(note(down)).toBe('list.addChoice.step.noCatalog');
+      // A press on "No category" does not open them again, and its own refusal wins.
+      expect(closed(addChoiceStepSent(down))).toEqual([false, true, true]);
+      const failed = addChoiceStepRefused(down, 'failed', null, COPY);
+      expect(closed(failed)).toEqual([false, true, true]);
+      expect(addChoiceStep(FILED, failed, read)?.failure).toBe(COPY);
+      expect(addChoiceStepSent(failed).failure).toBeNull();
+      expect(addChoiceStepLeft(failed).failure).toBeNull();
+      expect(note(addChoiceStepRefused(down, 'taken', null, COPY))).toBe(
+        'list.addChoice.step.noCatalogTaken'
+      );
+
+      expect(closed(addChoiceStepLeft(down))).toEqual([false, false, false]);
+      expect(note(addChoiceStepLeft(down))).toBeNull();
+    });
+
+    it('says why a new line was refused, and only that it was not saved when it can pass later (plan 0228)', () => {
+      const words = (problem: AddChoiceProblem, copy: FailureCopy) =>
+        addChoiceProblemCopy(problem, copy, 'Soup');
+
+      expect(words('failed', COPY)).toBe(COPY);
+      expect(words('noCatalog', { ...COPY, kind: 'retry' })).toEqual({
+        key: 'list.addChoice.step.failed',
+        args: { name: 'Soup' },
+        text: null,
+        kind: 'retry',
+      });
+      expect(words('taken', COPY)).toEqual({
+        key: 'list.addChoice.step.categoryTaken',
+        args: { name: 'Soup' },
+        text: null,
+        kind: 'refused',
+      });
+    });
+
+    it('is null for a question a new line is no answer to', () => {
+      expect(
+        addChoiceStep(
+          { ...SOUPS, newLineOffered: false },
+          ADD_CHOICE_STEP_FRESH,
+          read
+        )
+      ).toBeNull();
+    });
   });
 
   it('draws each line as its row would, in the refusal’s order', () => {
@@ -102,8 +288,8 @@ describe('addChoiceRows', () => {
         name: 'Whole milk',
         product: 'Hacendado · 1 L',
         imageUrl: 'https://img/milk.jpg',
-        // Already on the list: a choice shows it and leaves it as it is (the
-        // owner's ruling of 2026-11-16).
+        // A line the server says takes no more: a choice shows it (backend
+        // `0300`, rule 4).
         from: 2,
         to: 2,
         unit: 'UNIT',

@@ -133,6 +133,11 @@ function ownKey(error: unknown, operation: ListOperation): string | null {
         ? 'list.error.mergeTooManyProducts'
         : null;
 
+    case 'line_category_taken':
+      // The category step says this one itself (velista `0230`), with the name of the
+      // line. Its sentence would print a placeholder here, so the server's own stands in.
+      return null;
+
     case 'line_unit_differs':
       // A rename onto a line that counts in another unit (backend `0246`, 3.3). The
       // two lines stay as they are, and the sentence says why.

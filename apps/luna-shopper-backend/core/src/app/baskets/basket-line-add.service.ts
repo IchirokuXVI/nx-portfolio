@@ -103,8 +103,9 @@ export class BasketLineAddService {
       // Whether a person typed the name, as it arrived (plan 0207, section
       // 1.3). `LineService.add` keeps the two rules about it.
       named: req.named,
-      // The category of a line this add creates (backend plan 0297), and part
-      // of which line of the name it meets (plan 0298).
+      // The category of a line this add creates (backend plan 0297). Handed on
+      // as it arrived: beside `newLine`, absent and null are two requests (plan
+      // 0300, rules 6 and 7).
       categoryId: req.categoryId,
       // The answer to the question a typed name can raise (plan 0228), as it
       // arrived. The rule is the list's own, so the basket asks the same
@@ -126,14 +127,15 @@ export class BasketLineAddService {
     // No announcement of its own (plan 0139, section 3). The add went through
     // `LineService.add`, which announces to every basket covering the list, and
     // this basket is one of them: it had to cover the list to add to it. An add
-    // that met a wanted line wrote nothing and announced nothing (plan 0260).
+    // that met a wanted line nobody chose wrote nothing and announced nothing
+    // (plan 0260).
     //
     // The entries name every line the add met when it met wanted ones, so the
     // shopping list can find the rows to mark, and `addOutcome` says which of
-    // the three things happened (plan 0260, section 2). An add that meets two
-    // or more lines asks with `askIfAmbiguous` as the list's add does, and
-    // without it names them all, lines at zero included (the owner,
-    // 2026-11-16); one with no buy that keeps it a row has no entry.
+    // the three things happened (plan 0260, section 2). An add asks with
+    // `askIfAmbiguous` as the list's add does (plan 0300). Without it an add
+    // that wrote nothing names every line it met, lines at zero included (the
+    // owner, 2026-11-16); one with no buy that keeps it a row has no entry.
     const lineIds =
       added.outcome === 'ALREADY_ON_LIST' && added.alreadyOnList.length > 0
         ? added.alreadyOnList.map((line) => line.id)

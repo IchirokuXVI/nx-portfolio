@@ -2,6 +2,8 @@
 
 # 0228: a typed name meets the line that holds that product
 
+> Changed on 2026-12-23 by backend plan `0300` (`0300-a-typed-name-already-on-the-list-asks-and-a-choice-adds.md`): one line with no product asks too, which replaces D4 for it.
+
 > Asked for by the owner on 2026-10-27: "if you have a single line with a specific product in
 > your list, with the same name as the line you just entered (a free text line without
 > product), units are added to the existing one. If you have more than one, you will get a

@@ -31,11 +31,11 @@ import {
 import { formatMoney, SheetNavigation } from '@portfolio/velista/platform';
 import {
   ChainLogo,
+  ChoiceKeys,
   FailureMessage,
   SheetShell,
   type ChainLogoView,
 } from '@portfolio/velista/ui';
-import { ChoiceKeys } from '../choice-keys';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
 import { watchLineName } from '../line-page/line-name';
 import { LineProductPrices } from '../line-page/line-product-prices';
