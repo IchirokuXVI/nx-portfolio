@@ -3160,16 +3160,24 @@ export class BasketMemory implements BasketServiceI {
    * A rename or a category edit of a line that is outside the basket now, and was
    * outside it on both sides of the change, moved no row, so it is left out. A merge
    * is left out when the line that went was outside the basket, brought no units and
-   * had another name: then it moved no row either. The changes page lists both.
+   * had another name: then it moved no row either. With one name it is left out when
+   * the line that stays has no amount and is outside the basket now. The changes page
+   * lists all of them.
    */
   private _told(): readonly StoredChange[] {
     return this._unseen().filter((change) => {
       if (change.merge !== undefined) {
+        const { into, wasInBasket } = change.merge;
         return (
-          change.merge.wasInBasket ||
+          wasInBasket ||
           (change.quantityBefore ?? 1) > 0 ||
-          normalizeContent(change.contentBefore ?? '') ===
-            normalizeContent(change.contentAfter ?? '')
+          (normalizeContent(change.contentBefore ?? '') ===
+            normalizeContent(change.contentAfter ?? '') &&
+            ((change.quantityAfter ?? 1) > 0 ||
+              this._lines.some(
+                (held) =>
+                  held.id === into && !held.deleted && this._covered(held)
+              )))
         );
       }
       if (!editsIdentity(change)) {
