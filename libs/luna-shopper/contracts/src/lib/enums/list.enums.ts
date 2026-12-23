@@ -167,11 +167,15 @@ export enum TripRowOutcome {
 /**
  * Why a line at zero is offered back to its list (plan 0123, section 5).
  *
- * `PERIOD` wins when both hold, because it carries the more useful number.
+ * Always `PERIOD` since plan 0301: a line is suggested by time alone.
  */
 export enum LineSuggestionReason {
-  /** The household buys it about every so many days, and that time has come. */
+  /** Its time has come: the days a person chose, else the calculated ones. */
   PERIOD = 'PERIOD',
-  /** It was in every basket, or every other basket, of the list's recent trips. */
+  /**
+   * @deprecated The staple rule is gone and nothing answers this (plan 0301).
+   * It stays for clients that map the old shape, until `minClientVersion` has
+   * passed the release that carries velista `0231`.
+   */
   STAPLE = 'STAPLE',
 }

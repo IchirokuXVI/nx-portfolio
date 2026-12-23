@@ -405,6 +405,7 @@ describe('contract schemas', () => {
             // null hash, both stated rather than left out (plan 0048, 1.1).
             itemIds: [],
             pieceEstimate: null,
+            reminder: { enabled: true, days: null, amount: null },
             itemSetHash: null,
             // Subscribed to nothing, stated rather than left out for the same
             // reason (plan 0070, section 9): a hand made line says so.
@@ -453,6 +454,7 @@ describe('contract schemas', () => {
             unit: 'UNIT',
             itemIds: ['3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13'],
             pieceEstimate: null,
+            reminder: { enabled: true, days: null, amount: null },
             itemSetHash: 'h',
             // Subscribed to Milk, and the one product on it is still the
             // group's: nobody has adopted it, so a sync still looks after it
@@ -1648,6 +1650,7 @@ describe('contract schemas', () => {
         unit: 'UNIT',
         itemIds: [],
         pieceEstimate: null,
+        reminder: { enabled: true, days: null, amount: null },
         itemSetHash: null,
         productGroupId: null,
         groupItemIds: [],
@@ -1732,6 +1735,7 @@ describe('contract schemas', () => {
         unit: 'UNIT',
         itemIds: [],
         pieceEstimate: null,
+        reminder: { enabled: true, days: null, amount: null },
         itemSetHash: null,
         productGroupId: null,
         groupItemIds: [],
@@ -1771,6 +1775,7 @@ describe('contract schemas', () => {
         unit: 'UNIT',
         itemIds: [],
         pieceEstimate: null,
+        reminder: { enabled: true, days: null, amount: null },
         itemSetHash: null,
         productGroupId: null,
         groupItemIds: [],
@@ -1881,6 +1886,7 @@ describe('contract schemas', () => {
         quantity: 1,
         unit: 'UNIT',
         itemIds: [],
+        reminder: { enabled: true, days: null, amount: null },
         itemSetHash: null,
         productGroupId: null,
         groupItemIds: [],
@@ -3691,6 +3697,37 @@ describe('a line counts in a unit (plan 0246)', () => {
     }
   });
 
+  it('an edit may choose when a line is suggested again, key by key (plan 0301)', () => {
+    const update = (reminder: unknown) =>
+      validateMessageRequest('line.update', {
+        userId: 'u',
+        lineId: 'l',
+        reminder,
+      }).valid;
+    for (const good of [
+      { enabled: false },
+      { days: 1 },
+      { days: 365, amount: null },
+      { days: null, amount: 99999 },
+      { enabled: true, days: 14, amount: 2 },
+    ]) {
+      expect(update(good)).toBe(true);
+    }
+    for (const bad of [
+      null,
+      14,
+      { enabled: null },
+      { days: 0 },
+      { days: 366 },
+      { days: 1.5 },
+      { amount: 0 },
+      { amount: 100000 },
+      { every: 3 },
+    ]) {
+      expect(update(bad)).toBe(false);
+    }
+  });
+
   it('the gateway may send core the sizes of the products of an add (plan 0299)', () => {
     const sizing = {
       'i-1': { defaultUnit: 'KILOGRAM', unitSize: null, approxWeight: null },
@@ -3736,6 +3773,7 @@ describe('a line counts in a unit (plan 0246)', () => {
       unit: 'UNIT',
       itemIds: [],
       pieceEstimate: null,
+      reminder: { enabled: true, days: null, amount: null },
       itemSetHash: null,
       productGroupId: null,
       groupItemIds: [],
@@ -4189,5 +4227,50 @@ describe('how many lines draw a category (plan 0297, D8)', () => {
     expect(answer({ categoryId: 'c', listLineCount: 1, lines: [] })).toBe(
       false
     );
+  });
+});
+
+describe('a line is suggested by time alone (plan 0301)', () => {
+  it('a suggestion says whether its time was chosen, and keeps the old fields', () => {
+    const row = {
+      lineId: 'l',
+      reason: 'PERIOD',
+      periodDays: 14,
+      chosen: true,
+      daysSinceBought: 12,
+      tripsWith: null,
+      tripsSeen: null,
+      quantity: 2,
+    };
+    const answer = (item: unknown) =>
+      validateMessageResponse('list.suggestions', { items: [item] }).valid;
+    expect(answer(row)).toBe(true);
+    expect(answer({ ...row, chosen: undefined })).toBe(false);
+  });
+
+  it('one line answers what was calculated, null where nothing was', () => {
+    const answer = (view: unknown) =>
+      validateMessageResponse('list.lineReminder', view).valid;
+    expect(
+      answer({
+        lineId: 'l',
+        calculatedDays: 7,
+        calculatedAmount: 2,
+        purchases: 3,
+        daysSinceBought: 0,
+        stopped: false,
+      })
+    ).toBe(true);
+    expect(
+      answer({
+        lineId: 'l',
+        calculatedDays: null,
+        calculatedAmount: null,
+        purchases: 0,
+        daysSinceBought: null,
+        stopped: false,
+      })
+    ).toBe(true);
+    expect(answer({ lineId: 'l' })).toBe(false);
   });
 });

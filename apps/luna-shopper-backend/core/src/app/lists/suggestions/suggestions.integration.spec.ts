@@ -3,31 +3,44 @@ import {
   BasketStatus,
   LineApprovalStatus,
   LineSuggestionReason,
+  ListPermission,
   MembershipStatus,
+  RealtimeEvent,
   SettlementOutcome,
   ZoneRole,
   ZoneStatus,
+  type LineUnit,
+  type UpdateLineRequest,
 } from '@portfolio/luna-shopper/contracts';
+import { ForbiddenException } from '@portfolio/luna-shopper/platform';
 import {
   describeIntegration,
   requiredEnv,
 } from '@portfolio/luna-shopper/test-fixtures/jest';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
+import { CoreAuditService } from '../../audit/core-audit.service';
+import { fakeBasketAnnouncer } from '../../baskets/basket-announcer.fake';
+import { BasketTripRowsService } from '../../baskets/basket-trip-rows.service';
+import { fakeLineClaims } from '../../baskets/line-claims.fake';
 import {
+  Basket,
   BasketSource,
   BasketTripRow,
   CORE_ENTITIES,
-  Basket,
   LineSettlement,
   ListAccess,
   ListLine,
+  ListLineGroupRemoval,
+  ListLineItem,
   ShoppingList,
   Zone,
   ZoneMembership,
 } from '../../entities';
-import { BasketTripRowsService } from '../../baskets/basket-trip-rows.service';
 import { ZoneAuthzService } from '../../zones/zone-authz.service';
+import { LineChangeRecorder } from '../changes/line-change.recorder';
+import { LineMergeService } from '../line-merge.service';
+import { LineService } from '../line.service';
 import { ListAccessService } from '../list-access.service';
 import { DAY_MS } from './suggestions.constants';
 import { SuggestionsService } from './suggestions.service';
@@ -52,11 +65,16 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
   let dataSource: DataSource;
   const tripRows = new BasketTripRowsService();
   let suggestions: SuggestionsService;
+  // What writes a reminder (plan 0301), so its reads are of a real write.
+  let lines: LineService;
+  const emit = jest.fn();
 
   const ids = {
     zone: '',
     shopper: randomUUID(),
     stranger: randomUUID(),
+    reader: randomUUID(),
+    writer: randomUUID(),
   };
   let position = 0;
 
@@ -91,6 +109,26 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
       })
     );
     return saved.id;
+  }
+
+  /** The row of a line as the table holds it. */
+  function stored(lineId: string): Promise<ListLine> {
+    return dataSource.getRepository(ListLine).findOneByOrFail({ id: lineId });
+  }
+
+  /** What a plain member of the zone may do on one list. */
+  async function grant(
+    listId: string,
+    userId: string,
+    permissions: ListPermission[]
+  ): Promise<void> {
+    const membership = await dataSource
+      .getRepository(ZoneMembership)
+      .findOneByOrFail({ zoneId: ids.zone, userId });
+    const access = dataSource.getRepository(ListAccess);
+    await access.save(
+      access.create({ listId, membershipId: membership.id, permissions })
+    );
   }
 
   async function basket(
@@ -166,6 +204,7 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
       quantity?: number;
       reverted?: boolean;
       basketId?: string;
+      unit?: LineUnit;
     } = {}
   ): Promise<void> {
     const repo = dataSource.getRepository(LineSettlement);
@@ -182,6 +221,7 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
         // Every unit met the ask, which is what a buy before plan 0274 reads as.
         applied:
           outcome === SettlementOutcome.BOUGHT ? (options.quantity ?? 1) : 0,
+        unit: options.unit ?? 'UNIT',
         settledByUserId: byBasket ? null : ids.shopper,
         settledByParticipantId: byBasket ? randomUUID() : null,
         settledAt: at,
@@ -236,6 +276,21 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
       skipWindow: () => 12 * 60 * 60 * 1000,
     } as never);
 
+    lines = new LineService(
+      dataSource,
+      dataSource.getRepository(ListLine),
+      dataSource.getRepository(ListLineItem),
+      dataSource.getRepository(ListLineGroupRemoval),
+      dataSource.getRepository(LineSettlement),
+      listAccess,
+      fakeLineClaims().service,
+      { emit } as never,
+      new CoreAuditService(dataSource),
+      new LineMergeService(new LineChangeRecorder()),
+      new LineChangeRecorder(),
+      fakeBasketAnnouncer()
+    );
+
     const zones = dataSource.getRepository(Zone);
     const zone = await zones.save(
       zones.create({
@@ -257,6 +312,20 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
         status: MembershipStatus.APPROVED,
       })
     );
+    for (const [userId, username] of [
+      [ids.reader, 'Reader'],
+      [ids.writer, 'Writer'],
+    ]) {
+      await memberships.save(
+        memberships.create({
+          zoneId: zone.id,
+          userId,
+          username,
+          role: ZoneRole.MEMBER,
+          status: MembershipStatus.APPROVED,
+        })
+      );
+    }
   });
 
   afterAll(async () => {
@@ -281,6 +350,7 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
         lineId: milk,
         reason: LineSuggestionReason.PERIOD,
         periodDays: 7,
+        chosen: false,
         daysSinceBought: 6,
         tripsWith: null,
         tripsSeen: null,
@@ -504,14 +574,8 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
   });
 
   /**
-   * Both tests here used to delete the trip's origin rows by hand and then read
-   * again, to prove the two history reads stood on `basket_trip_rows` alone.
-   *
-   * Plan 0136 drops that table, so the deletes are gone and what they proved is
-   * now structural: there is no second place for an ended trip's ask to come
-   * from. The assertions stay, because they are the regression that mattered.
-   * An ended trip answers from its frozen rows, for the quantity and for the
-   * staple count alike, and a basket seeded here holds nothing but those rows.
+   * An ended trip answers from its frozen rows, and a basket seeded here holds
+   * nothing but those rows: plan 0136 left no second place for its ask.
    */
   describe('where an ended trip’s ask comes from (plan 0135, test 13)', () => {
     it('reads the quantity off the trip’s frozen rows', async () => {
@@ -525,240 +589,6 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
 
       expect(await read(flat)).toEqual([
         expect.objectContaining({ lineId: milk, quantity: 4 }),
-      ]);
-    });
-
-    it('counts trips and absences off them too', async () => {
-      // The staple rule of plan 0123, section 4, over trips that have nothing
-      // but their frozen rows. Which baskets are trips of this list, and which
-      // of them asked for the line, both come off `basket_trip_rows`.
-      const flat = await list('Staple with no origins');
-      const milk = await line(flat, 'Milk');
-      const bread = await line(flat, 'Bread', { quantity: 1 });
-      // Bought yesterday for the only time: no period, and not due by one.
-      await settled(flat, milk, daysAgo(1));
-      await endedTrip(flat, daysAgo(22), [milk]);
-      await endedTrip(flat, daysAgo(15), [milk]);
-      // A trip of this list without milk: one absence, never two in a row.
-      await endedTrip(flat, daysAgo(12), [bread]);
-      await endedTrip(flat, daysAgo(8), [milk]);
-      await endedTrip(flat, daysAgo(2), [milk]);
-
-      expect(await read(flat)).toEqual([
-        expect.objectContaining({
-          lineId: milk,
-          reason: LineSuggestionReason.STAPLE,
-          tripsWith: 4,
-          tripsSeen: 5,
-        }),
-      ]);
-    });
-  });
-
-  describe('the staple rule (section 4)', () => {
-    it('suggests a line every recent basket of this list asked for, whatever the clock says', async () => {
-      const flat = await list('Flat');
-      const other = await list('Pharmacy');
-      const milk = await line(flat, 'Milk');
-      const bread = await line(flat, 'Bread', { quantity: 1 });
-      const plasters = await line(other, 'Plasters', { quantity: 1 });
-      // Bought yesterday for the only time: no period, and not due by one.
-      await settled(flat, milk, daysAgo(1));
-
-      await endedTrip(flat, daysAgo(22), [milk]);
-      await endedTrip(flat, daysAgo(15), [milk]);
-      // A trip of this list without milk: one absence, never two in a row.
-      await endedTrip(flat, daysAgo(12), [bread]);
-      await endedTrip(flat, daysAgo(8), [milk]);
-      await endedTrip(flat, daysAgo(2), [milk]);
-      // Trips of another list are not trips of this one, so they are no absence.
-      await endedTrip(other, daysAgo(5), [plasters]);
-      await endedTrip(other, daysAgo(4), [plasters]);
-      // A deleted basket takes its trip rows with it, so it is not a trip at
-      // all and cannot count as an absence.
-      const deleted = await endedTrip(flat, daysAgo(3), [bread]);
-      await dataSource.getRepository(Basket).delete({ id: deleted });
-
-      expect(await read(flat)).toEqual([
-        {
-          lineId: milk,
-          reason: LineSuggestionReason.STAPLE,
-          periodDays: null,
-          daysSinceBought: 1,
-          tripsWith: 4,
-          tripsSeen: 5,
-          quantity: 1,
-        },
-      ]);
-    });
-
-    it('answers nothing as a staple below four ended trips', async () => {
-      const flat = await list('Flat');
-      const milk = await line(flat, 'Milk');
-      await settled(flat, milk, daysAgo(1));
-      for (const days of [15, 8, 2]) {
-        await endedTrip(flat, daysAgo(days), [milk]);
-      }
-
-      expect(await read(flat)).toEqual([]);
-    });
-
-    it('lets PERIOD win when both rules hold, and puts it first', async () => {
-      const flat = await list('Flat');
-      const staple = await line(flat, 'Only a staple');
-      const both = await line(flat, 'Both');
-      await settled(flat, staple, daysAgo(1));
-      await weekly(flat, both, 6);
-      for (const days of [30, 25, 20, 16]) {
-        await endedTrip(flat, daysAgo(days), [staple, both]);
-      }
-
-      const rows = await read(flat);
-
-      expect(rows.map((row) => [row.lineId, row.reason])).toEqual([
-        [both, LineSuggestionReason.PERIOD],
-        [staple, LineSuggestionReason.STAPLE],
-      ]);
-      expect(rows[0]).toMatchObject({ tripsWith: null, tripsSeen: null });
-    });
-  });
-
-  /**
-   * Plan 0142, section 8: a household that shops without baskets has trips
-   * too, and they are its sessions.
-   *
-   * A session here is written as purchases with no `basketId`, which is what a
-   * settle off the list page writes, grouped by the same six hour gap the list
-   * page groups them by.
-   */
-  describe('a session is a trip (plan 0142, section 8.1)', () => {
-    /**
-     * One session: every line bought at one moment, `daysAgo` days back.
-     *
-     * The extra lines are what make it a trip at all: a session states only
-     * what was bought, so it has to have touched at least
-     * `STAPLE_SESSION_MIN_LINES` of the list before its silences mean
-     * anything.
-     */
-    async function session(
-      listId: string,
-      days: number,
-      lines: readonly string[],
-      hoursAgo = 0
-    ): Promise<void> {
-      for (const lineId of lines) {
-        await settled(listId, lineId, daysAgo(days, -hoursAgo));
-      }
-    }
-
-    it('makes a staple of a list whose household never composed a basket', async () => {
-      const flat = await list('No baskets at all');
-      const milk = await line(flat, 'Milk');
-      const bread = await line(flat, 'Bread', { quantity: 1 });
-      const eggs = await line(flat, 'Eggs', { quantity: 1 });
-      // Four weekly shops, each of three lines. The period is 7 and the last
-      // purchase is a day old, so the line is not due by the period: what
-      // answers here is the staple rule, over sessions alone.
-      for (const days of [22, 15, 8, 1]) {
-        await session(flat, days, [milk, bread, eggs]);
-      }
-
-      expect(await read(flat)).toEqual([
-        expect.objectContaining({
-          lineId: milk,
-          reason: LineSuggestionReason.STAPLE,
-          tripsWith: 4,
-          tripsSeen: 4,
-        }),
-      ]);
-    });
-
-    it('says nothing when every session was an errand for one thing', async () => {
-      const flat = await list('Errands');
-      const milk = await line(flat, 'Milk');
-      for (const days of [22, 15, 8, 1]) {
-        await session(flat, days, [milk]);
-      }
-
-      // Four shops, and not one of them says what the household wanted: they
-      // say what was bought. Counting them would make every other line of the
-      // list absent from four trips running.
-      expect(await read(flat)).toEqual([]);
-    });
-
-    it('is not a trip while it is still inside the gap', async () => {
-      const flat = await list('Still shopping');
-      const milk = await line(flat, 'Milk');
-      const bread = await line(flat, 'Bread', { quantity: 1 });
-      const eggs = await line(flat, 'Eggs', { quantity: 1 });
-      for (const days of [22, 15, 8]) {
-        await session(flat, days, [milk, bread, eggs]);
-      }
-      // A fourth shop an hour ago. Somebody is in the shop, and the lines they
-      // have not reached yet are not absences.
-      await session(flat, 0, [milk, bread, eggs], 1);
-
-      expect(await read(flat)).toEqual([]);
-    });
-
-    it('counts it on the first read after it ends', async () => {
-      const flat = await list('Finished shopping');
-      const milk = await line(flat, 'Milk');
-      const bread = await line(flat, 'Bread', { quantity: 1 });
-      const eggs = await line(flat, 'Eggs', { quantity: 1 });
-      for (const days of [22, 15, 8]) {
-        await session(flat, days, [milk, bread, eggs]);
-      }
-      // The same shopping, seven hours ago instead of one: the silence since
-      // is longer than the gap, so the session is over and is the fourth trip.
-      await session(flat, 0, [milk, bread, eggs], 7);
-
-      expect(await read(flat)).toEqual([
-        expect.objectContaining({
-          lineId: milk,
-          reason: LineSuggestionReason.STAPLE,
-          tripsWith: 4,
-          tripsSeen: 4,
-        }),
-      ]);
-    });
-
-    it('counts a session and a basket as trips of the same list', async () => {
-      const flat = await list('Both kinds');
-      const milk = await line(flat, 'Milk');
-      const bread = await line(flat, 'Bread', { quantity: 1 });
-      const eggs = await line(flat, 'Eggs', { quantity: 1 });
-      await endedTrip(flat, daysAgo(22), [milk]);
-      await endedTrip(flat, daysAgo(15), [milk]);
-      await session(flat, 8, [milk, bread, eggs]);
-      await session(flat, 1, [milk, bread, eggs]);
-
-      expect(await read(flat)).toEqual([
-        expect.objectContaining({
-          lineId: milk,
-          reason: LineSuggestionReason.STAPLE,
-          tripsWith: 4,
-          tripsSeen: 4,
-        }),
-      ]);
-    });
-
-    // A purchase belongs to a `GENERATED` basket or to a session and never to
-    // both (plan 0134, section 4.1), so the union cannot count one shop twice.
-    it('does not count a basket’s own purchases as a session as well', async () => {
-      const flat = await list('No double counting');
-      const milk = await line(flat, 'Milk');
-      const bread = await line(flat, 'Bread', { quantity: 1 });
-      const eggs = await line(flat, 'Eggs', { quantity: 1 });
-      for (const days of [22, 15, 8, 1]) {
-        const trip = await endedTrip(flat, daysAgo(days), [milk]);
-        for (const lineId of [milk, bread, eggs]) {
-          await settled(flat, lineId, daysAgo(days), { basketId: trip });
-        }
-      }
-
-      expect(await read(flat)).toEqual([
-        expect.objectContaining({ lineId: milk, tripsSeen: 4 }),
       ]);
     });
   });
@@ -798,7 +628,8 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
       const flat = await list('Flat');
       const byOverdue: string[] = [];
       // Created least overdue first, so position order is the reverse of the
-      // order the answer must have.
+      // order the answer must have. The last one is 29 days old, which is short
+      // of the stop of plan 0301.
       for (let i = 0; i < 25; i += 1) {
         const lineId = await line(flat, `Due ${i}`);
         await weekly(flat, lineId, 5 + i);
@@ -809,6 +640,368 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
 
       expect(rows).toHaveLength(25);
       expect(rows.map((row) => row.lineId)).toEqual(byOverdue);
+    });
+  });
+
+  describe('time alone, and what a person chose (plan 0301, section 7)', () => {
+    const update = (
+      lineId: string,
+      edit: Partial<UpdateLineRequest>,
+      userId = ids.shopper
+    ) => lines.update({ userId, lineId, ...edit });
+
+    const reminderOf = (listId: string, lineId: string) =>
+      suggestions.reminder({ userId: ids.shopper, listId, lineId });
+
+    it('does not suggest a line for being in every recent trip (test 7)', async () => {
+      const flat = await list('Every trip');
+      const milk = await line(flat, 'Milk');
+      const eggs = await line(flat, 'Eggs', { quantity: 1 });
+      const bread = await line(flat, 'Bread', { quantity: 1 });
+      await settled(flat, milk, daysAgo(15));
+      await settled(flat, milk, daysAgo(8));
+      for (const days of [22, 15, 8, 2]) {
+        await endedTrip(flat, daysAgo(days), [milk, eggs, bread]);
+      }
+
+      expect(await read(flat)).toEqual([]);
+    });
+
+    it('does not suggest a line that is switched off, and does again (test 8)', async () => {
+      const flat = await list('Switched off');
+      const milk = await line(flat, 'Milk');
+      await weekly(flat, milk, 6);
+
+      await update(milk, { reminder: { days: 5, amount: 4 } });
+      await update(milk, { reminder: { enabled: false } });
+      expect(await read(flat)).toEqual([]);
+
+      // Off kept both values (R6).
+      const on = await update(milk, { reminder: { enabled: true } });
+      expect(on.reminder).toEqual({ enabled: true, days: 5, amount: 4 });
+      expect(await read(flat)).toEqual([
+        expect.objectContaining({ lineId: milk, periodDays: 5, quantity: 4 }),
+      ]);
+    });
+
+    it('comes with the chosen amount, and with the calculated one again (test 9)', async () => {
+      const flat = await list('Amounts');
+      const milk = await line(flat, 'Milk');
+      for (const days of [20, 13, 6]) {
+        await settled(flat, milk, daysAgo(days), { quantity: 2 });
+      }
+
+      await update(milk, { reminder: { amount: 5 } });
+      expect(await read(flat)).toEqual([
+        expect.objectContaining({ lineId: milk, quantity: 5 }),
+      ]);
+      // What was chosen does not change what was calculated.
+      expect((await reminderOf(flat, milk)).calculatedAmount).toBe(2);
+
+      await update(milk, { reminder: { amount: null } });
+      expect(await read(flat)).toEqual([
+        expect.objectContaining({ lineId: milk, quantity: 2 }),
+      ]);
+    });
+
+    it('puts the most overdue first across chosen and calculated lines (test 10)', async () => {
+      const flat = await list('Both kinds');
+      // Calculated: 7 less 2, so 1 and 10 days overdue.
+      const little = await line(flat, 'Little');
+      const more = await line(flat, 'More');
+      await weekly(flat, little, 6);
+      await weekly(flat, more, 15);
+      // Chosen: 14 less 4, so 5 and 390 days overdue, from one purchase.
+      const chosen = await line(flat, 'Chosen');
+      const longAgo = await line(flat, 'Chosen long ago');
+      await settled(flat, chosen, daysAgo(15));
+      await settled(flat, longAgo, daysAgo(400));
+      // Calculated and past the stop.
+      const stopped = await line(flat, 'Stopped');
+      await weekly(flat, stopped, 31);
+      for (const lineId of [chosen, longAgo]) {
+        await update(lineId, { reminder: { days: 14 } });
+      }
+
+      expect(
+        (await read(flat)).map((row) => [
+          row.lineId,
+          row.periodDays,
+          row.chosen,
+        ])
+      ).toEqual([
+        [longAgo, 14, true],
+        [more, 7, false],
+        [chosen, 14, true],
+        [little, 7, false],
+      ]);
+    });
+
+    it('answers what it calculated for one line (test 11)', async () => {
+      const flat = await list('One line');
+      const never = await line(flat, 'Never bought');
+      const two = await line(flat, 'Bought twice', { quantity: 3 });
+      const three = await line(flat, 'Bought three times');
+      const stopped = await line(flat, 'Stopped');
+      await settled(flat, two, daysAgo(13));
+      await settled(flat, two, daysAgo(6), { quantity: 2 });
+      await weekly(flat, three, 6);
+      await weekly(flat, stopped, 31);
+
+      expect(await reminderOf(flat, never)).toEqual({
+        lineId: never,
+        calculatedDays: null,
+        calculatedAmount: null,
+        purchases: 0,
+        daysSinceBought: null,
+        stopped: false,
+      });
+      // Above zero, and answered all the same.
+      expect(await reminderOf(flat, two)).toEqual({
+        lineId: two,
+        calculatedDays: null,
+        calculatedAmount: 2,
+        purchases: 2,
+        daysSinceBought: 6,
+        stopped: false,
+      });
+      expect(await reminderOf(flat, three)).toMatchObject({
+        calculatedDays: 7,
+        purchases: 3,
+        stopped: false,
+      });
+      expect(await reminderOf(flat, stopped)).toMatchObject({
+        calculatedDays: 7,
+        daysSinceBought: 31,
+        stopped: true,
+      });
+      expect(await read(flat)).not.toContainEqual(
+        expect.objectContaining({ lineId: stopped })
+      );
+
+      // Chosen days never stop, and the calculated number is still there.
+      await update(stopped, { reminder: { days: 20 } });
+      expect(await reminderOf(flat, stopped)).toMatchObject({
+        calculatedDays: 7,
+        stopped: false,
+      });
+      expect(await read(flat)).toContainEqual(
+        expect.objectContaining({ lineId: stopped, chosen: true })
+      );
+    });
+
+    it('answers for a line a live basket holds', async () => {
+      const flat = await list('Held');
+      const milk = await line(flat, 'Milk');
+      await weekly(flat, milk, 6);
+      await source(await basket(BasketStatus.OPEN, daysAgo(0, -1)), flat);
+
+      expect(await read(flat)).toEqual([]);
+      expect(await reminderOf(flat, milk)).toMatchObject({ calculatedDays: 7 });
+    });
+
+    it('does not find a deleted line or a line of another list, and refuses a stranger', async () => {
+      const flat = await list('Flat');
+      const other = await list('Other');
+      const milk = await line(flat, 'Milk');
+      const gone = await line(flat, 'Gone');
+      await dataSource.getRepository(ListLine).softDelete({ id: gone });
+
+      await expect(reminderOf(other, milk)).rejects.toThrow('Line not found');
+      await expect(reminderOf(flat, gone)).rejects.toThrow('Line not found');
+      await expect(
+        suggestions.reminder({
+          userId: ids.stranger,
+          listId: flat,
+          lineId: milk,
+        })
+      ).rejects.toThrow();
+    });
+
+    it('is written with WRITE alone and leaves the approval (test 12)', async () => {
+      const flat = await list('Shared');
+      const milk = await line(flat, 'Milk');
+      await grant(flat, ids.reader, [ListPermission.READ]);
+      await grant(flat, ids.writer, [
+        ListPermission.READ,
+        ListPermission.WRITE,
+      ]);
+
+      await expect(
+        update(milk, { reminder: { days: 14 } }, ids.reader)
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect((await stored(milk)).remindDays).toBeNull();
+
+      emit.mockClear();
+      const view = await update(milk, { reminder: { days: 14 } }, ids.writer);
+
+      expect(view.reminder).toEqual({ enabled: true, days: 14, amount: null });
+      expect(await stored(milk)).toMatchObject({
+        remindDays: 14,
+        approvalStatus: LineApprovalStatus.APPROVED,
+      });
+      // The event everybody on the list hears carries it.
+      expect(emit).toHaveBeenCalledWith(
+        RealtimeEvent.LineUpdated,
+        ids.zone,
+        expect.objectContaining({ id: milk, reminder: view.reminder }),
+        flat
+      );
+    });
+
+    it('loses the chosen amount with a change of unit, and keeps the days (test 13)', async () => {
+      const flat = await list('Units');
+      const milk = await line(flat, 'Milk');
+      await update(milk, { reminder: { days: 14, amount: 6 } });
+
+      // The unit it already has is no change.
+      await update(milk, { unit: 'UNIT', quantity: 1 });
+      expect((await stored(milk)).remindAmount).toBe(6);
+
+      await update(milk, { unit: 'MILLILITER', quantity: 1000 });
+      expect(await stored(milk)).toMatchObject({
+        remindDays: 14,
+        remindAmount: null,
+      });
+
+      // On a rename too.
+      await update(milk, { reminder: { amount: 500 } });
+      await update(milk, { content: 'Oat milk', unit: 'UNIT', quantity: 1 });
+      expect(await stored(milk)).toMatchObject({
+        content: 'Oat milk',
+        remindDays: 14,
+        remindAmount: null,
+      });
+    });
+
+    describe('an amount in the unit the line has now', () => {
+      /** Both reads of one line: they never disagree about its amount. */
+      async function amounts(listId: string, lineId: string) {
+        const [suggested] = await read(listId);
+        const reminder = await reminderOf(listId, lineId);
+        return {
+          suggested: suggested.quantity,
+          calculated: reminder.calculatedAmount,
+          days: reminder.calculatedDays,
+          purchases: reminder.purchases,
+        };
+      }
+
+      /** Change the unit as a person does, then take the line back to zero. */
+      async function changeUnit(
+        lineId: string,
+        unit: LineUnit,
+        quantity: number
+      ): Promise<void> {
+        await update(lineId, { unit, quantity });
+        await update(lineId, { quantity: 0 });
+      }
+
+      it('is the default of the unit from pieces to grams, until grams are bought', async () => {
+        const flat = await list('Pieces to grams');
+        const flour = await line(flat, 'Flour');
+        for (const days of [20, 13, 6]) {
+          await settled(flat, flour, daysAgo(days), { quantity: 2 });
+        }
+        await changeUnit(flour, 'GRAM', 500);
+
+        // The purchases in pieces still count for the time.
+        expect(await amounts(flat, flour)).toEqual({
+          suggested: 25,
+          calculated: 25,
+          days: 7,
+          purchases: 3,
+        });
+
+        await settled(flat, flour, daysAgo(5.9), {
+          quantity: 750,
+          unit: 'GRAM',
+        });
+        expect(await amounts(flat, flour)).toMatchObject({
+          suggested: 750,
+          calculated: 750,
+          purchases: 3,
+        });
+      });
+
+      it('is the default of the unit from grams to pieces, or the newest purchase in pieces', async () => {
+        const flat = await list('Grams to pieces');
+        const flour = await line(flat, 'Flour');
+        await update(flour, { unit: 'GRAM', quantity: 500 });
+        for (const days of [20, 13, 6]) {
+          await settled(flat, flour, daysAgo(days), {
+            quantity: 500,
+            unit: 'GRAM',
+          });
+        }
+        await changeUnit(flour, 'UNIT', 1);
+
+        expect(await amounts(flat, flour)).toEqual({
+          suggested: 1,
+          calculated: 1,
+          days: 7,
+          purchases: 3,
+        });
+
+        // Older than every purchase in grams, and the newest one in pieces.
+        await settled(flat, flour, daysAgo(27), { quantity: 3 });
+        expect(await amounts(flat, flour)).toEqual({
+          suggested: 3,
+          calculated: 3,
+          days: 7,
+          purchases: 4,
+        });
+      });
+
+      it('sums the rows in the unit alone when one session holds both', async () => {
+        const flat = await list('Mixed session');
+        const flour = await line(flat, 'Flour');
+        await settled(flat, flour, daysAgo(20), { quantity: 2 });
+        await settled(flat, flour, daysAgo(13), { quantity: 2 });
+        await settled(flat, flour, daysAgo(6), { quantity: 2 });
+        await settled(flat, flour, daysAgo(6, 1), {
+          quantity: 500,
+          unit: 'GRAM',
+        });
+        await settled(flat, flour, daysAgo(6, 2), {
+          quantity: 250,
+          unit: 'GRAM',
+        });
+
+        const same = { days: 7, purchases: 3 };
+        expect(await amounts(flat, flour)).toEqual({
+          suggested: 2,
+          calculated: 2,
+          ...same,
+        });
+
+        await changeUnit(flour, 'GRAM', 500);
+        expect(await amounts(flat, flour)).toEqual({
+          suggested: 750,
+          calculated: 750,
+          ...same,
+        });
+      });
+    });
+
+    it('keeps the reminder of the line that survives a merge', async () => {
+      const flat = await list('Merged');
+      const above = await line(flat, 'Milk');
+      const below = await line(flat, 'Leche');
+      await dataSource
+        .getRepository(ListLine)
+        .update({ id: below }, { joinedAt: daysAgo(3) });
+      await update(above, { reminder: { days: 9 } });
+      await update(below, { reminder: { days: 20, amount: 4 } });
+
+      const view = await lines.merge({
+        userId: ids.shopper,
+        lineId: above,
+        otherLineId: below,
+      });
+
+      expect(view.id).toBe(above);
+      expect(view.reminder).toEqual({ enabled: true, days: 9, amount: null });
     });
   });
 

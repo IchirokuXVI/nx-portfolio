@@ -1,3 +1,5 @@
+> **PR:** [#1257](https://github.com/IchirokuXVI/nx-portfolio/pull/1257)
+
 # 0301: a line is suggested by time alone, and says when
 
 > Asked for by the owner on 2026-12-22: "Lines won't be suggested anymore because they have
@@ -234,7 +236,10 @@ A purchase restarts a stopped line by itself, because `elapsedDays` starts again
   statements, one after the other as today.
 - `suggest` asks `timingOf` and answers null unless `due`.
 - The amount is `remindAmount` when it is set, else today's rule (the ask that still stands,
-  else the last merged purchase, at least 1).
+  else the last merged purchase, at least 1). The purchase half counts in the unit the line
+  has now: the newest merged purchase with rows in that unit answers with those rows alone,
+  and with none the amount is `defaultQuantityOf` the unit. Every purchase still counts for
+  the time, whatever its unit.
 - `bySuggestionOrder` orders by `overdueDays` descending, then `joinedAt` descending, then
   the id descending.
 

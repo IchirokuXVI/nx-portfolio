@@ -1439,6 +1439,7 @@ export type UpdateLineDto = {
   quantity?: number;
   unit?: 'UNIT' | 'GRAM' | 'MILLILITER';
   pieceEstimate?: PieceEstimateDto | null;
+  reminder?: UpdateLineReminderDto;
   from?: number;
   itemIds?: string[];
   adoptItemIds?: string[];
@@ -1449,6 +1450,15 @@ export type UpdateLineDto = {
   confirmMerge?: boolean;
   allowSameName?: boolean;
   reportExtra?: boolean;
+};
+
+/**
+ * `UpdateLineReminderDto` in the gateway's OpenAPI document.
+ */
+export type UpdateLineReminderDto = {
+  enabled?: boolean;
+  days?: number | null;
+  amount?: number | null;
 };
 
 /**
@@ -5744,6 +5754,7 @@ export type ListAddLineQuantityResult = {
   quantity: number;
   unit: EnumsLineUnit;
   pieceEstimate: ListPieceEstimate | null;
+  reminder: ListLineReminder;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;
@@ -5826,6 +5837,7 @@ export type ListCountLineExtraResult = {
   quantity: number;
   unit: EnumsLineUnit;
   pieceEstimate: ListPieceEstimate | null;
+  reminder: ListLineReminder;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;
@@ -5876,6 +5888,27 @@ export type ListItemLineView = {
 export type ListLinePage = {
   items: ListLineView[];
   nextCursor: string | null;
+};
+
+/**
+ * `list.LineReminder` in the gateway's OpenAPI document.
+ */
+export type ListLineReminder = {
+  enabled: boolean;
+  days: number | null;
+  amount: number | null;
+};
+
+/**
+ * `list.LineReminderView` in the gateway's OpenAPI document.
+ */
+export type ListLineReminderView = {
+  lineId: string;
+  calculatedDays: number | null;
+  calculatedAmount: number | null;
+  purchases: number;
+  daysSinceBought: number | null;
+  stopped: boolean;
 };
 
 /**
@@ -5959,6 +5992,7 @@ export type ListLineSuggestionView = {
   lineId: string;
   reason: EnumsLineSuggestionReason;
   periodDays: number | null;
+  chosen: boolean;
   daysSinceBought: number;
   tripsWith: number | null;
   tripsSeen: number | null;
@@ -5975,6 +6009,7 @@ export type ListLineView = {
   quantity: number;
   unit: EnumsLineUnit;
   pieceEstimate: ListPieceEstimate | null;
+  reminder: ListLineReminder;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;
@@ -6196,6 +6231,7 @@ export type ListUpdateLineResult = {
   quantity: number;
   unit: EnumsLineUnit;
   pieceEstimate: ListPieceEstimate | null;
+  reminder: ListLineReminder;
   itemIds: string[];
   itemSetHash: string | null;
   productGroupId: string | null;

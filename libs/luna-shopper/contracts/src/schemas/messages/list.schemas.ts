@@ -7,6 +7,8 @@ import {
   LINE_PATTERNS,
   LINE_QUANTITY_MAX,
   LINE_QUANTITY_MIN,
+  LINE_REMINDER_DAYS_MAX,
+  LINE_REMINDER_DAYS_MIN,
   LIST_PATTERNS,
 } from '../../lib/messages/list.messages';
 import { PIECE_ESTIMATE_UNITS } from '../../lib/units/line-amount';
@@ -75,6 +77,7 @@ export const LIST_SCHEMA_IDS = {
   // What one piece weighs or holds, and the size fields an add converts with
   // (plan 0299).
   pieceEstimate: schemaId('list/PieceEstimate'),
+  lineReminder: schemaId('list/LineReminder'),
   productSizing: schemaId('list/ProductSizing'),
   lineSettlementsRequest: schemaId('msg/line.settlements/request'),
   itemSettlementsRequest: schemaId('msg/line.itemSettlements/request'),
@@ -101,6 +104,8 @@ export const LIST_SCHEMA_IDS = {
   lineSuggestionView: schemaId('list/LineSuggestionView'),
   lineSuggestionPage: schemaId('list/LineSuggestionPage'),
   listSuggestionsRequest: schemaId('msg/list.suggestions/request'),
+  lineReminderView: schemaId('list/LineReminderView'),
+  getLineReminderRequest: schemaId('msg/list.lineReminder/request'),
   reorderRequest: schemaId('msg/line.reorder/request'),
   deleteLineRequest: schemaId('msg/line.delete/request'),
   listLinesRequest: schemaId('msg/line.list/request'),
@@ -192,6 +197,27 @@ export const nullablePieceEstimate = (): JsonSchema => ({
   anyOf: [ref(LIST_SCHEMA_IDS.pieceEstimate), { type: 'null' }],
 });
 
+const lineReminderProperties: Record<string, JsonSchema> = {
+  enabled: boolean(),
+  days: {
+    type: ['integer', 'null'],
+    minimum: LINE_REMINDER_DAYS_MIN,
+    maximum: LINE_REMINDER_DAYS_MAX,
+  },
+  amount: {
+    type: ['integer', 'null'],
+    minimum: 1,
+    maximum: LINE_QUANTITY_MAX,
+  },
+};
+
+// What a person chose about being reminded of a line (plan 0301, section 1).
+const lineReminder = object(
+  LIST_SCHEMA_IDS.lineReminder,
+  lineReminderProperties,
+  ['enabled', 'days', 'amount']
+);
+
 // The size fields of one product, as the gateway read them from catalog (plan
 // 0299, section 5.2). Only messages to core carry it, never an HTTP body.
 const productSizing = object(
@@ -223,6 +249,9 @@ const lineViewProperties: Record<string, JsonSchema> = {
   // What one piece weighs or holds, as a shopper estimates it (plan 0299).
   // Required and null on a line that states none.
   pieceEstimate: nullablePieceEstimate(),
+  // What a person chose about being reminded (plan 0301). Required: an absent
+  // field would read as "never" on one client and "automatic" on another.
+  reminder: ref(LIST_SCHEMA_IDS.lineReminder),
   // The product set and its digest (plan 0048, section 1.1). Both required and
   // both honest when empty: `[]` and `null` say "this is a free text line".
   itemIds: array(nonEmptyString()),
@@ -282,6 +311,7 @@ const lineViewRequired = [
   'quantity',
   'unit',
   'pieceEstimate',
+  'reminder',
   'itemIds',
   'itemSetHash',
   'productGroupId',
@@ -808,6 +838,13 @@ const updateLineRequest = object(
     // What one piece weighs or holds (plan 0299 E4). Null clears it, and an
     // absent key leaves it alone.
     pieceEstimate: nullablePieceEstimate(),
+    // What a person chooses about being reminded (plan 0301). An absent key is
+    // left as it is, so none is required.
+    reminder: {
+      type: 'object',
+      properties: lineReminderProperties,
+      additionalProperties: false,
+    },
     // The quantity the client saw (plan 0209, section 2.2). Optional: absent,
     // the edit writes what it was given. What the line holds, and not a write,
     // so it has no ceiling, as the basket's `from` has none: a line stored
@@ -1242,14 +1279,15 @@ const listTripRowsRequest = object(
   ['userId', 'listId', 'kind', 'tripId']
 );
 
-// A line at zero offering to come back (plan 0123, section 5). The period and the
-// trip counts are null for the reason that does not use them.
+// A line at zero offering to come back (plan 0123, section 5). The trip counts
+// are always null since plan 0301, and stay for older clients.
 const lineSuggestionView = object(
   LIST_SCHEMA_IDS.lineSuggestionView,
   {
     lineId: nonEmptyString(),
     reason: ref(ENUM_IDS.lineSuggestionReason),
     periodDays: { type: ['integer', 'null'], minimum: 1 },
+    chosen: boolean(),
     daysSinceBought: integer(),
     tripsWith: { type: ['integer', 'null'], minimum: 0 },
     tripsSeen: { type: ['integer', 'null'], minimum: 0 },
@@ -1259,6 +1297,7 @@ const lineSuggestionView = object(
     'lineId',
     'reason',
     'periodDays',
+    'chosen',
     'daysSinceBought',
     'tripsWith',
     'tripsSeen',
@@ -1282,6 +1321,37 @@ const listSuggestionsRequest = object(
     listId: nonEmptyString(),
   },
   ['userId', 'listId']
+);
+
+// What the app calculated for one line (plan 0301, section 4).
+const lineReminderView = object(
+  LIST_SCHEMA_IDS.lineReminderView,
+  {
+    lineId: nonEmptyString(),
+    calculatedDays: { type: ['integer', 'null'], minimum: 1 },
+    calculatedAmount: { type: ['integer', 'null'], minimum: 1 },
+    purchases: integer({ minimum: 0 }),
+    daysSinceBought: { type: ['integer', 'null'] },
+    stopped: boolean(),
+  },
+  [
+    'lineId',
+    'calculatedDays',
+    'calculatedAmount',
+    'purchases',
+    'daysSinceBought',
+    'stopped',
+  ]
+);
+
+const getLineReminderRequest = object(
+  LIST_SCHEMA_IDS.getLineReminderRequest,
+  {
+    userId: nonEmptyString(),
+    listId: nonEmptyString(),
+    lineId: nonEmptyString(),
+  },
+  ['userId', 'listId', 'lineId']
 );
 
 const reorderRequest = object(
@@ -1404,6 +1474,7 @@ export const listSchemas: JsonSchema[] = [
   settleLineRequest,
   settlePickRequest,
   pieceEstimate,
+  lineReminder,
   productSizing,
   lineSettlementsRequest,
   itemSettlementsRequest,
@@ -1429,6 +1500,8 @@ export const listSchemas: JsonSchema[] = [
   lineSuggestionView,
   lineSuggestionPage,
   listSuggestionsRequest,
+  lineReminderView,
+  getLineReminderRequest,
   reorderRequest,
   deleteLineRequest,
   listLinesRequest,
@@ -1490,6 +1563,10 @@ export const listMessageContracts: Record<
   [LIST_PATTERNS.suggestions]: {
     request: LIST_SCHEMA_IDS.listSuggestionsRequest,
     response: LIST_SCHEMA_IDS.lineSuggestionPage,
+  },
+  [LIST_PATTERNS.lineReminder]: {
+    request: LIST_SCHEMA_IDS.getLineReminderRequest,
+    response: LIST_SCHEMA_IDS.lineReminderView,
   },
   [LINE_PATTERNS.add]: {
     request: LIST_SCHEMA_IDS.addLineRequest,
