@@ -1668,7 +1668,7 @@ describe('BasketMemory: a rename on a list page is a change', () => {
       expect(rowOf(await rowsOf(memory), 'Rye loaf').boughtElsewhere).toBe(1);
     });
 
-    it('does not mark the row it left when the renamed line is the one that stays', async () => {
+    it('marks the row it left when the renamed line is the one that stays', async () => {
       const { memory, loaf, rye } = await twoOnOneList();
       const newest = await memory.addLine(BASKET, {
         targetListId: 'list-weekly',
@@ -1679,12 +1679,27 @@ describe('BasketMemory: a rename on a list page is a change', () => {
         ?.lineId as string;
       memory.renameOnList(rye, 'Sourdough loaf');
 
-      // No change holds its old name. The other "Rye loaf" says nothing.
       const marks = await memory.getMarks();
       expect(marks.lines.get(rye)).toBe('CHANGED');
       expect(marks.lines.has(loaf)).toBe(false);
-      expect(marks.lines.has(kept)).toBe(false);
+      expect(marks.lines.get(kept)).toBe('CHANGED');
       expect(marks.unseenChangeCount).toBe(1);
+    });
+
+    it('marks no row it left when the renamed line that stays was at zero', async () => {
+      const { memory, rye } = await twoOnOneList();
+      memory.renameOnList(rye, 'Oat loaf', 0);
+      const newest = await memory.addLine(BASKET, {
+        targetListId: 'list-weekly',
+        content: 'Oat loaf',
+        quantity: 1,
+      });
+      memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+      memory.renameOnList(rye, 'Sourdough loaf', 1);
+
+      const marks = await memory.getMarks();
+      expect(marks.lines.get(rye)).toBe('CHANGED');
+      expect(marks.lines.has(newest.entries[0].lineId)).toBe(false);
     });
 
     it('marks the row the line left when the line that stayed is off the basket since', async () => {

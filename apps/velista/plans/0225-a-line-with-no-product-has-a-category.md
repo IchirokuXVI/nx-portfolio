@@ -390,7 +390,9 @@ point about "Juntar" changed again on 2026-12-23. The rest stand.
   backend `0297` does (2026-12-23): the row of the line that stays and the row that the other line
   left, and nothing for a line that was outside the shopping list and brought no units. This fake
   holds no rejected line, so that half of the rule has no copy here. With both lines at zero and
-  the line that stays outside the shopping list, the merge is not counted.
+  the line that stays outside the shopping list, the merge is not counted. The row that the
+  renamed line left is marked too when that line is the one that stays, as backend `0297` D9
+  does it (the owner asked for this on 2026-12-23).
 
 ## Known defects
 
