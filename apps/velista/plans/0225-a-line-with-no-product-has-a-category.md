@@ -380,6 +380,12 @@ point about "Juntar" changed again on 2026-12-23. The rest stand.
   not read. The last one shows no value, as before. The category sheet still opens with nothing
   selected for such a line. The changes sheet keeps its sentences, which name no category it
   cannot name.
+- **`BasketMemory` marks a rename as backend `0297` does** (the owner changed this on 2026-12-23).
+  A rename of a line that stands outside the shopping list on both sides of the change marks
+  nothing and is not counted. A rename that takes a line out of a row marks that row `CHANGED`
+  when it is still there. `getMarks` gives each line the mark of its row. The knob
+  `renameOnList` writes the change for specs. The rows of this fake have no category in their key
+  on this branch, so a category edit moves no row here. Plan `0226` adds that half.
 
 ## Known defects
 

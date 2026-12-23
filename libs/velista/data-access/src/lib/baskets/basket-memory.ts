@@ -544,6 +544,14 @@ function isTypedIn(line: StoredLine, unit: LineUnit): boolean {
   return line.itemIds.length === 0 && (line.unit ?? 'UNIT') === unit;
 }
 
+/** What the merge key of a line with no product is made of. */
+type LineIdentity = Pick<StoredLine, 'content'>;
+
+/** What a line was on one side of a change. */
+interface LineSide extends LineIdentity {
+  readonly inBasket: boolean;
+}
+
 /**
  * One standing act of this basket on one line.
  *
@@ -963,6 +971,38 @@ export class BasketMemory implements BasketServiceI {
     return names;
   }
 
+  /**
+   * Somebody renames one line on its list page, and with `quantity` sets what it
+   * asks for in the same edit. A knob for {@link buyElsewhere}'s reason: it writes
+   * the `RENAMED` change, and a rename through this basket is the reader's own and
+   * writes none.
+   */
+  renameOnList(lineId: string, content: string, quantity?: number): void {
+    const line = this._lines.find((held) => held.id === lineId);
+    if (line === undefined) {
+      return;
+    }
+    const before = { content: line.content, quantity: line.quantity };
+    line.content = content;
+    line.quantity = quantity ?? line.quantity;
+    this._moved(lineId);
+    this._changes.unshift({
+      id: `chg-rename-${this._changes.length + 1}`,
+      kind: 'RENAMED',
+      lineId,
+      contentBefore: before.content,
+      contentAfter: content,
+      quantityBefore: quantity === undefined ? null : before.quantity,
+      quantityAfter: quantity ?? null,
+      approvalBefore: null,
+      approvalAfter: null,
+      listId: line.listId,
+      actorParticipantId: null,
+      at: this.now(),
+    });
+    this._announce([lineId], true, false);
+  }
+
   // --- The basket's room -----------------------------------------------------
 
   /**
@@ -1317,8 +1357,8 @@ export class BasketMemory implements BasketServiceI {
       // The server's count and the server's id, both read off the log this
       // fake keeps. Capped at 99 like the gateway's, where the cap means
       // "this many or more".
-      unseenChangeCount: Math.min(this._unseen().length, 99),
-      newestUnseenChangeId: this._unseen()[0]?.id ?? null,
+      unseenChangeCount: Math.min(this._told().length, 99),
+      newestUnseenChangeId: this._told()[0]?.id ?? null,
     };
   }
 
@@ -1350,23 +1390,17 @@ export class BasketMemory implements BasketServiceI {
 
   /**
    * The marks of each covered line and the banner's numbers (backend `0204`,
-   * section 6). A line takes `ADDED` when an unseen change added it, and
-   * `CHANGED` for any other unseen change. A removed line is not here.
+   * section 6). A line takes the mark of its row, so a row that lost a line is
+   * marked on the lines it still has. A removed line is not here.
    */
   async getMarks(): Promise<BasketMarks> {
-    const unseen = this._unseen();
-    const covered = new Set(
-      this._rows()
-        .flatMap((row) => row.entries)
-        .map((entry) => entry.lineId)
-    );
+    const unseen = this._told();
     const lines = new Map<string, BasketChangeMark>();
-    for (const change of unseen) {
-      if (!covered.has(change.lineId)) {
-        continue;
-      }
-      if (change.kind === 'ADDED' || !lines.has(change.lineId)) {
-        lines.set(change.lineId, change.kind === 'ADDED' ? 'ADDED' : 'CHANGED');
+    for (const row of this._rows()) {
+      if (row.mark !== null) {
+        for (const entry of row.entries) {
+          lines.set(entry.lineId, row.mark);
+        }
       }
     }
     return {
@@ -2737,11 +2771,7 @@ export class BasketMemory implements BasketServiceI {
         // no entry of any row. A list raised from zero brings it back.
         continue;
       }
-      const product = this._lineProduct(line);
-      const key =
-        product === null
-          ? `text:${normalizeContent(line.content)}:${line.unit ?? 'UNIT'}:${rowCategoryOf(line, product) ?? ''}`
-          : `item:${product}`;
+      const key = this._mergeKey(line);
       const held = groups.get(key);
       if (held === undefined) {
         groups.set(key, [line]);
@@ -2751,7 +2781,8 @@ export class BasketMemory implements BasketServiceI {
     }
 
     const rows: BasketRow[] = [];
-    for (const lines of groups.values()) {
+    const byKey = new Map<string, BasketRow>();
+    for (const [key, lines] of groups) {
       const live = lines.filter((line) => !line.deleted);
       const anchor = live[0] ?? lines[0];
       const entries = live.map((line) => this._entry(line));
@@ -2822,9 +2853,18 @@ export class BasketMemory implements BasketServiceI {
         // where it is usually bought, which the usual filter keeps (velista 0104).
         usual: null,
       });
+      byKey.set(key, rows[rows.length - 1]);
     }
 
-    return this._marked(rows);
+    return this._marked(rows, byKey);
+  }
+
+  /** What a line groups by. `as` is what a change says the line was. */
+  private _mergeKey(line: StoredLine, as: LineIdentity = line): string {
+    const product = this._lineProduct(line);
+    return product === null
+      ? `text:${normalizeContent(as.content)}:${line.unit ?? 'UNIT'}:${rowCategoryOf(line, product) ?? ''}`
+      : `item:${product}`;
   }
 
   /**
@@ -2834,27 +2874,55 @@ export class BasketMemory implements BasketServiceI {
    * a change names a **line** and a row is a group: the row a line is in is not
    * known until every group exists.
    *
-   * Three rules, in this order. A row whose lines all left the coverage is
-   * `REMOVED`, whatever the change said, because that is what the reader has to
-   * be told about it. Otherwise an `ADDED` change makes an `ADDED` row, and
-   * everything else makes a `CHANGED` one. A row with no unseen change keeps its
-   * null and draws no tag.
+   * A row whose lines all left the coverage is `REMOVED`, whatever the change
+   * said, because that is what the reader has to be told about it. Otherwise an
+   * `ADDED` change makes an `ADDED` row whatever else happened to it, and
+   * everything else makes a `CHANGED` one. A row with no change keeps its null and
+   * draws no tag.
+   *
+   * A change marks the row that holds its line, or the row the line would be in.
+   * One that moved its line to another row also marks the row the line left as
+   * `CHANGED`, when that row is still there (the owner, 2026-12-23).
    */
-  private _marked(rows: readonly BasketRow[]): readonly BasketRow[] {
+  private _marked(
+    rows: readonly BasketRow[],
+    byKey: ReadonlyMap<string, BasketRow>
+  ): readonly BasketRow[] {
     const marks = new Map<string, BasketChangeMark>();
-    for (const change of this._unseen()) {
-      const key = this._rowKeyOf(change.lineId, rows);
-      if (key === null || marks.has(key)) {
+    const mark = (row: BasketRow | undefined, value: BasketChangeMark) => {
+      if (row === undefined) {
+        return;
+      }
+      if (row.state === 'REMOVED') {
+        marks.set(row.rowKey, 'REMOVED');
+      } else if (value === 'ADDED' || !marks.has(row.rowKey)) {
+        marks.set(row.rowKey, value);
+      }
+    };
+    for (const change of this._told()) {
+      const line = this._lines.find((held) => held.id === change.lineId);
+      if (line === undefined) {
         continue;
       }
-      const row = rows.find((candidate) => candidate.rowKey === key);
-      marks.set(
-        key,
-        row?.state === 'REMOVED'
-          ? 'REMOVED'
-          : change.kind === 'ADDED'
-            ? 'ADDED'
-            : 'CHANGED'
+      const sides = this._sidesOf(change, line);
+      if (sides?.before.inBasket) {
+        const left = this._mergeKey(line, sides.before);
+        const row = byKey.get(left);
+        if (
+          left !== this._mergeKey(line, sides.after) &&
+          row?.state !== 'REMOVED'
+        ) {
+          mark(row, 'CHANGED');
+        }
+      }
+      const covered = !line.deleted && this._covered(line);
+      if (!covered && change.origin !== undefined) {
+        // A buy never takes a line off the basket, so it says nothing here.
+        continue;
+      }
+      mark(
+        byKey.get(this._mergeKey(line)),
+        covered && change.kind === 'ADDED' ? 'ADDED' : 'CHANGED'
       );
     }
 
@@ -2952,6 +3020,82 @@ export class BasketMemory implements BasketServiceI {
       (change) => change.id === this.seenThrough
     );
     return held === -1 ? this._changes : this._changes.slice(0, held);
+  }
+
+  /**
+   * The unseen changes this basket is told about: its marks and the numbers of
+   * the banner (backend `0297`; the owner, 2026-12-23).
+   *
+   * A rename of a line that is outside the basket now, and was outside it on both
+   * sides of the rename, moved no row, so it is left out. A category edit is left
+   * out when its line is outside the basket now. The changes page lists both.
+   */
+  private _told(): readonly StoredChange[] {
+    return this._unseen().filter((change) => {
+      if (change.kind !== 'RENAMED' && change.kind !== 'CATEGORY_CHANGED') {
+        return true;
+      }
+      const line = this._lines.find((held) => held.id === change.lineId);
+      if (line === undefined) {
+        return false;
+      }
+      const sides = this._sidesOf(change, line);
+      return (
+        (!line.deleted && this._covered(line)) ||
+        sides?.before.inBasket === true ||
+        sides?.after.inBasket === true
+      );
+    });
+  }
+
+  /**
+   * What the line of a rename was just before and just after it, or null for
+   * another kind.
+   *
+   * What the change did not move is the `before` of the first later change that
+   * moved it, else the line's own. This twin holds no rejected line and does not
+   * date a revert, so neither is asked about.
+   */
+  private _sidesOf(
+    change: StoredChange,
+    line: StoredLine
+  ): { before: LineSide; after: LineSide } | null {
+    if (change.kind !== 'RENAMED') {
+      return null;
+    }
+    // Newest first in the log, so the first later change is the last one here.
+    const later = this._changes
+      .slice(0, this._changes.indexOf(change))
+      .filter((held) => held.lineId === line.id)
+      .reverse();
+    const content =
+      later.find((held) => held.contentBefore !== null)?.contentBefore ??
+      line.content;
+    const quantity =
+      later.find((held) => held.quantityBefore !== null)?.quantityBefore ??
+      line.quantity;
+    const lately = this._boughtLately(line.id, change.at);
+    return {
+      before: {
+        content: change.contentBefore ?? content,
+        inBasket: (change.quantityBefore ?? quantity) > 0 || lately,
+      },
+      after: {
+        content: change.contentAfter ?? content,
+        inBasket: (change.quantityAfter ?? quantity) > 0 || lately,
+      },
+    };
+  }
+
+  /** Whether some of a line was bought in the six hours before a moment. */
+  private _boughtLately(lineId: string, at: Date): boolean {
+    return [
+      ...this._standing().filter((act) => act.outcome === 'BOUGHT'),
+      ...this._elsewhere,
+    ].some((buy) => {
+      const age = at.getTime() - buy.at.getTime();
+      return buy.lineId === lineId && age >= 0 && age <= ELSEWHERE_WINDOW_MS;
+    });
   }
 
   /** One stored change, resolved against the basket the caller holds. */
