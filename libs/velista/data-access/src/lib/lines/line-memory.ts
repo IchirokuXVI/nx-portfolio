@@ -179,6 +179,7 @@ export class LineMemory implements LineServiceI {
           named,
           unit ?? 'UNIT',
           quantity ?? addAmount(unit ?? 'UNIT'),
+          quantity !== undefined,
           options?.intoLineId
         )
       : this._typedAddTargets(listId, content).map((line) => ({
@@ -256,7 +257,8 @@ export class LineMemory implements LineServiceI {
    * converts to, through the catalog or that line's estimate, each with the
    * converted amount. Throws the refusal the server sends when it converts to none,
    * and when it does not convert to the chosen line, whatever other line it converts
-   * to (backend `0299`, section 5.3).
+   * to (backend `0299`, section 5.3). An add that states its amount gets the same
+   * refusal for a chosen line that converts to nothing beside a line of its own unit.
    */
   private async _productAddTargets(
     listId: string,
@@ -265,6 +267,7 @@ export class LineMemory implements LineServiceI {
     named: false | undefined,
     unit: LineUnit,
     quantity: number,
+    stated: boolean,
     intoLineId: string | undefined
   ): Promise<readonly AddTarget[]> {
     const own = lineIdentities({
@@ -283,34 +286,46 @@ export class LineMemory implements LineServiceI {
       )
       .sort(compareLineOrder);
     const inUnit = met.filter((held) => (held.unit ?? 'UNIT') === unit);
+    const chosen = met.find((held) => held.id === intoLineId);
     if (inUnit.length === 0 && met.length > 0) {
       const converting = await this._convertedTo(met, itemIds, unit, quantity);
-      const chosen = met.find((held) => held.id === intoLineId);
       const chosenConverts =
         chosen === undefined ||
         converting.some(({ line }) => line.id === chosen.id);
       if (converting.length > 0 && chosenConverts) {
         return converting;
       }
-      const other = chosen ?? met[0];
-      throw new GatewayError({
-        code: 'line_unit_differs',
-        status: 409,
-        correlationId: `memory-${Math.random().toString(36).slice(2, 10)}`,
-        detail: 'produced by LineMemory, no request was sent',
-        details: {
-          line: {
-            lineId: other.id,
-            content: other.content,
-            unit: other.unit,
-            quantity: other.quantity,
-          },
-          unit,
-          index: null,
-        },
-      });
+      throw this._unitDiffers(chosen ?? met[0], unit);
+    }
+    if (
+      stated &&
+      chosen !== undefined &&
+      (chosen.unit ?? 'UNIT') !== unit &&
+      (await this._convertedTo([chosen], itemIds, unit, quantity)).length === 0
+    ) {
+      throw this._unitDiffers(chosen, unit);
     }
     return inUnit.map((line) => ({ line, converted: null }));
+  }
+
+  /** The server's refusal of an add in `unit` that does not convert to `line`. */
+  private _unitDiffers(line: Line, unit: LineUnit): GatewayError {
+    return new GatewayError({
+      code: 'line_unit_differs',
+      status: 409,
+      correlationId: `memory-${Math.random().toString(36).slice(2, 10)}`,
+      detail: 'produced by LineMemory, no request was sent',
+      details: {
+        line: {
+          lineId: line.id,
+          content: line.content,
+          unit: line.unit,
+          quantity: line.quantity,
+        },
+        unit,
+        index: null,
+      },
+    });
   }
 
   /**

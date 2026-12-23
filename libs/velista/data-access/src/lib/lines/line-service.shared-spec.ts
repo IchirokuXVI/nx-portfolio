@@ -509,6 +509,44 @@ export function describeLineProductChoiceContract(
       }
     );
 
+    it('refuses a chosen line that does not convert beside a line in grams, and does not find it when no amount is stated', async () => {
+      const chosen = await rice('Contract rice', null);
+      const grams = await service.addLine(
+        listId,
+        'Contract paella rice',
+        250,
+        ['item-rice-loose', 'item-coffee-loose'],
+        undefined,
+        undefined,
+        'GRAM'
+      );
+      expect(grams.id).not.toBe(chosen);
+      const before = await stored();
+
+      expect(await refusalOf(addInto(chosen, 500))).toBe('line_unit_differs');
+      expect(await detailsOf(addInto(chosen, 500))).toMatchObject({
+        line: { lineId: chosen, unit: 'UNIT', quantity: 2 },
+        unit: 'GRAM',
+      });
+      expect(await refusalOf(addInto(chosen))).toBe('not_found');
+      expect(await stored()).toEqual(before);
+    });
+
+    it('does not find a chosen line that converts beside a line in grams', async () => {
+      const chosen = await rice('Contract rice', 125);
+      await service.addLine(
+        listId,
+        'Contract paella rice',
+        250,
+        ['item-rice-loose', 'item-coffee-loose'],
+        undefined,
+        undefined,
+        'GRAM'
+      );
+
+      expect(await refusalOf(addInto(chosen, 500))).toBe('not_found');
+    });
+
     it('adds the converted amount, one step for none stated, and nothing for 0', async () => {
       const chosen = await rice('Contract rice', 125);
 
