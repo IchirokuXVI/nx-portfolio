@@ -1647,6 +1647,126 @@ describeIntegration(
           ])
         );
       });
+
+      describe('written by LineService', () => {
+        const NOTHING_TOLD = { marks: {}, unseen: 0, newest: null };
+
+        it.each([
+          ['alone', LineChangeKind.CATEGORY_CHANGED, {}],
+          ['and an amount', LineChangeKind.QUANTITY_CHANGED, { quantity: 3 }],
+          [
+            'and a unit',
+            LineChangeKind.QUANTITY_CHANGED,
+            { unit: 'GRAM' as const, quantity: 500 },
+          ],
+        ])(
+          'marks both rows for a category edit %s, until each reader acknowledged it',
+          async (_label, kind, more) => {
+            const home = await household();
+            const stays = await home.ours('Milk', { categoryId: dairy });
+            const moved = await home.theirs('Milk', { categoryId: dairy });
+            await home.write(moved, { categoryId: drinks, ...more });
+
+            const told = await home.read();
+            expect(told).toMatchObject({
+              marks: { [stays.id]: CHANGED, [moved.id]: CHANGED },
+              unseen: 1,
+            });
+            expect(
+              await dataSource
+                .getRepository(ListLineChange)
+                .findOneByOrFail({ id: told.newest as string })
+            ).toMatchObject({ kind, categoryIdBefore: dairy });
+            expect(await home.read(home.guest)).toEqual(told);
+
+            await home.acknowledge(
+              home.owner,
+              told.newest as string,
+              '11 minutes'
+            );
+            expect(await home.read()).toEqual(NOTHING_TOLD);
+            expect(await home.read(home.guest)).toEqual(told);
+          }
+        );
+
+        it('marks both rows for a category edit that also changed the approval', async () => {
+          const home = await household();
+          const stays = await home.ours('Milk', { categoryId: dairy });
+          const moved = await home.theirs('Milk', { categoryId: dairy });
+          // Somebody who writes and does not decide: a category with another
+          // choice in one request asks for the approval again.
+          await dataSource
+            .getRepository(ListAccess)
+            .update(
+              { listId: moved.listId },
+              { permissions: [ListPermission.READ, ListPermission.WRITE] }
+            );
+          await home.write(moved, {
+            categoryId: drinks,
+            preferredSupermarketId: randomUUID(),
+          });
+
+          const told = await home.read();
+          expect(told.marks).toEqual({
+            [stays.id]: CHANGED,
+            [moved.id]: CHANGED,
+          });
+          expect(
+            await dataSource
+              .getRepository(ListLineChange)
+              .findOneByOrFail({ id: told.newest as string })
+          ).toMatchObject({ kind: LineChangeKind.APPROVAL_CHANGED });
+        });
+
+        it('marks the new row alone for a line that the same edit took off zero', async () => {
+          const home = await household();
+          await home.ours('Milk', { categoryId: dairy });
+          const came = await home.theirs('Milk', {
+            categoryId: dairy,
+            quantity: 0,
+          });
+          await home.write(came, { categoryId: drinks, quantity: 3 });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [came.id]: BasketRowMark.ADDED },
+            unseen: 1,
+          });
+        });
+
+        it('marks nothing for a category edit of a line at 0', async () => {
+          const home = await household();
+          await home.ours('Milk', { categoryId: drinks });
+          const outside = await home.theirs('Milk', {
+            categoryId: dairy,
+            quantity: 0,
+          });
+          await home.write(outside, { categoryId: drinks });
+
+          expect(await home.read()).toEqual(NOTHING_TOLD);
+        });
+
+        it('marks the row of the old name under the category of the line a rename merged', async () => {
+          const home = await household();
+          const stays = await home.ours('Leche', { categoryId: dairy });
+          // The same name under another category lost nothing.
+          await home.ours('Leche', { categoryId: drinks });
+          const went = await home.theirs('Leche', { categoryId: dairy });
+          const milk = await home.theirs('Milk', { categoryId: dairy });
+          const merged = await home.write(went, {
+            content: 'Milk',
+            confirmMerge: true,
+          });
+          expect(merged).toMatchObject({
+            id: milk.id,
+            absorbedLineId: went.id,
+          });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [stays.id]: CHANGED, [milk.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+      });
     });
 
     // --- 14. the cap and the paging -----------------------------------------

@@ -286,6 +286,12 @@ him on 2026-12-20 and 2026-12-21.
     only for a line that is not covered, and this line is covered in its new row.
   - An edit of a category follows the rule of a rename for a line outside the basket: it marks
     nothing when the line was in the basket neither before nor after it and is not covered now.
+  - **An edit of a category counts as one whatever else it moved** (2026-12-23, after a review).
+    The same write can change the amount, the unit or the approval, and the change then has the
+    name of that. The two rules ask if the category moved, and not what the change is called.
+  - **A merge is the exception that `0297` D9 states.** The row the absorbed line stood in is
+    marked, and that row is found with the category the line stored. When the renamed line is the
+    one that stays, the row it left is not marked: that half needs a new column and is not built.
 
 ## 3. Questions for the owner
 
@@ -322,7 +328,28 @@ him on 2026-12-20 and 2026-12-21.
 - **The patch of `basket.linesChanged` carries no category**: an edit of a category already makes the covering baskets read again.
 - **Two specs of other plans changed**: `settlement-applied.migration.integration.spec.ts` adds the column of `0297` to its probe database, because it runs today's read over an older schema, and `basket-patch.integration.spec.ts` lists the field a patch leaves out.
 - **A category edit marks the row its line left as `CHANGED`** (the owner changed this on 2026-12-23, D8), the kind a delete gives that row. The key of the old row comes from `categoryIdBefore`, with the name and the unit the line had then. `ADDED` still wins on a row that has both. A line with a product stays in the row of its product.
+- **The two rules ask the columns of a change and not its kind** (2026-12-23). A change is a rename or a category edit when it recorded an old name or its two category values differ. An `ADDED`, a `DELETED` and a `MERGED` fill the same columns and are left out. The check is `EDITS_IDENTITY` in `basket-changes.sql.ts`.
+- **This plan replaces the rule of `0297` for a category edit of a line that is not covered** (2026-12-23). On the branch of `0297` such an edit never marks and never counts. Here it does when the line was in the basket just before or just after it.
 - **A rename is keyed by the category the line stored at the time** (2026-12-23), and a category edit by the name of the time. Both are read from the later changes of the line, as `0297` says.
 - **A category edit of a line that left the basket since is counted and marked again** (2026-12-23). `0297` left out every category edit of a line that is not covered now. An edit made while the line was in the basket did take it out of a row, so that row is marked, also when the line was deleted later. The row the line went to is marked too, as after a rename. A line at zero or rejected at the time of the edit still marks nothing.
 - **An add that sets its category on a line with none still marks no row.** It writes no change row, as decided above, so there is nothing to mark from.
 - **A change of the unit alone marks the new row only.** It moves a line to another row as well, but the owner named the category edit and the rename.
+
+## Known
+
+Findings of the reviewer of 2026-12-23. Each one is recorded and not built.
+
+- **A count above zero can have no mark anywhere** (2026-12-23): another person changes the category of the only "Milk" line and the viewer then deletes it, so the count is 1 and no row has the key, and only the changes sheet clears the badge, not a look at the basket. Renames had this before, and category edits have it now.
+- **The old name or category of a line is rebuilt wrong after a merge that keeps the line** (2026-12-23): the new name of the line that stays is on no change of its own, so a later look keys an earlier category edit under the new name, and the mark on the row it left disappears before anybody acknowledged it. An add that fills a category has the same effect until rule 11 of backend `0300` removes that write.
+- **The product in the key is the one of today and not the one at the time of the change** (2026-12-23): when a product is attached to a line after a rename, the mark on the row it left disappears (`basket-line-keys.ts`, `keyAs`).
+- **A rename made at zero starts to count when the viewer raises the line** (2026-12-23), because the line is covered from then on.
+- **A change of the unit alone marks only the new row** (2026-12-23).
+- **The row that a renamed line left is not marked when that line is the one that stays in a merge** (2026-12-23), because its old name needs a new column.
+- **A line bought to zero more than six hours before an edit does not mark the row it left** (2026-12-23), also in a basket that still draws it.
+- **The changes page still says `unseen: true` for a change that the marks leave out** (2026-12-23).
+
+Found while the fixes of 2026-12-23 were built, also not built:
+
+- **A rename or a category edit of a line that a later merge took away marks no row it left** (2026-12-23), because the line is gone and nothing says if it held a product.
+- **A merge into a line with a product marks no row that was left** (2026-12-23), for the reason `0297` gives.
+- **An approved line at zero that is merged into a pending line approves it, and the row says nothing** (2026-12-23), because the merge added no unit.

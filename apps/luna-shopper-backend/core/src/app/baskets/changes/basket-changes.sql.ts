@@ -126,10 +126,28 @@ const SHOWN_TO_VIEWER = `
      END)`;
 
 /**
- * The two kinds that can move a line to another row while it stays in the
- * basket: a row with no product is a name and a category (plan 0298).
+ * "This change moved the category". Null is also "no category", so the pair says
+ * it only by its two sides being different.
  */
-const IDENTITY_KINDS = `('RENAMED', 'CATEGORY_CHANGED')`;
+function movedCategory(alias: string): string {
+  return `${alias}."categoryIdBefore" IS DISTINCT FROM ${alias}."categoryIdAfter"`;
+}
+
+/**
+ * "This change is a rename or a category edit": what can move a line to another
+ * row while it stays in the basket, because a row with no product is a name and
+ * a category (plan 0298).
+ *
+ * Asked of the columns and not of the kind. The kind names only the strongest
+ * thing that moved, so a category edit that also moves the amount, the unit or
+ * the approval is a `QUANTITY_CHANGED` or an `APPROVAL_CHANGED`. The three
+ * kinds left out fill the same columns with what a line was or became, and move
+ * nothing. A merge has a rule of its own, {@link MERGE_TOUCHED_BASKET}.
+ */
+const EDITS_IDENTITY = `(
+      ch.kind NOT IN ('ADDED', 'DELETED', 'MERGED')
+      AND (ch."contentBefore" IS NOT NULL OR ${movedCategory('ch')})
+    )`;
 
 /**
  * "This rename or category edit says something about a row" (plans 0297 and
@@ -150,19 +168,11 @@ const IDENTITY_KINDS = `('RENAMED', 'CATEGORY_CHANGED')`;
  */
 function identityEditTouchedBasket(coveredParam: string): string {
   return `(
-      ch.kind NOT IN ${IDENTITY_KINDS}
+      NOT ${EDITS_IDENTITY}
       OR ch."lineId" = ANY(${coveredParam}::uuid[])
       OR COALESCE("held"."before", false)
       OR COALESCE("held"."after", false)
     )`;
-}
-
-/**
- * "This change moved the category". Null is also "no category", so the pair says
- * it only by its two sides being different.
- */
-function movedCategory(alias: string): string {
-  return `${alias}."categoryIdBefore" IS DISTINCT FROM ${alias}."categoryIdAfter"`;
 }
 
 /**
@@ -266,7 +276,7 @@ function identityJoins(gapParam: string): string {
         FILTER (WHERE ${movedCategory('n')}))[1] AS "categoryId",
       COALESCE(bool_or(${movedCategory('n')}), false) AS "categoryMoved"
     FROM "list_line_changes" n
-    WHERE ch.kind IN ${IDENTITY_KINDS}
+    WHERE ${EDITS_IDENTITY}
       AND n."lineId" = ch."lineId"
       AND (n."createdAt", n.id) > (ch."createdAt", ch.id)
   ) "later" ON true
@@ -281,7 +291,7 @@ function identityJoins(gapParam: string): string {
             >= ch."createdAt" - (${gapParam}::double precision * interval '1 millisecond')
         AND (s."revertedAt" IS NULL OR s."revertedAt" > ch."createdAt")
     ) AS "lately"
-    WHERE ch.kind IN ${IDENTITY_KINDS}
+    WHERE ${EDITS_IDENTITY}
   ) "bought" ON true
   LEFT JOIN LATERAL (
     SELECT
@@ -295,7 +305,7 @@ function identityJoins(gapParam: string): string {
           COALESCE(ch."quantityAfter", "later"."quantity", ll.quantity) > 0
           OR "bought"."lately"
         ) AS "after"
-    WHERE ch.kind IN ${IDENTITY_KINDS}
+    WHERE ${EDITS_IDENTITY}
   ) "held" ON true
   ${absorbedJoin(gapParam)}`;
 }
