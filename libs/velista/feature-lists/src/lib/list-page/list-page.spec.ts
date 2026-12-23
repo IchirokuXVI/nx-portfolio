@@ -4020,6 +4020,50 @@ describe('ListPage', () => {
       expect(lines.calls).toHaveLength(before);
     });
 
+    it('says why a chosen line in another unit was refused, marks it, and gives the focus back (backend 0299)', async () => {
+      const { fixture, lines } = await render({
+        lines: MILKS,
+        items: [ITEM_A],
+      });
+      const before = lines.linesIn();
+      lines.answerAddWith({ state: 'failed', error: refusal() });
+      const card = document.createElement('button');
+      document.body.append(card);
+      await fixture.componentInstance.add({
+        content: 'Leche entera',
+        quantity: 1,
+        unit: 'UNIT',
+        itemIds: ['item-a'],
+        named: false,
+        anchor: card,
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      lines.answerAddWith({ state: 'failed', error: unitRefusal() });
+      const row = choiceRows()[0];
+      row?.focus();
+      row?.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(lines.calls.at(-1)).toMatchObject({
+        options: { intoLineId: 'ln-whole' },
+      });
+      expect(choiceRows()).toHaveLength(0);
+      const notice = query(fixture, 'lib-line-composer .notice');
+      expect(notice?.textContent).toContain(
+        'list.error.addUnitDiffers.MILLILITER'
+      );
+      expect(
+        notice?.querySelectorAll('button:not(.notice-dismiss)')
+      ).toHaveLength(0);
+      expect([...fixture.componentInstance.tookLines()]).toEqual(['ln-whole']);
+      expect(lines.linesIn()).toEqual(before);
+      expect(document.activeElement).toBe(card);
+      card.remove();
+    });
+
     it('closes the question when the page moves to another list', async () => {
       const { fixture, lines, activatedRoute } = await render({
         lines: MILKS,

@@ -4494,6 +4494,97 @@ describe('the composer and the list it adds to', () => {
           }
         });
 
+        it('says why a chosen line in another unit was refused, marks it, and gives the focus back (backend 0299)', async () => {
+          const { fixture, store } = await render({
+            served,
+            lines: [milk],
+            products: new Map([['i-milk', WHOLE_MILK]]),
+            echoValues: true,
+          });
+          const refuseWith = (code: GatewayError['code'], details: object) =>
+            store.addLine.mockImplementationOnce(() => {
+              store.error.set(
+                new GatewayError({
+                  code,
+                  status: 409,
+                  correlationId: 'ref',
+                  details: { ...details },
+                })
+              );
+              return Promise.resolve(null);
+            });
+          const held = {
+            lineId: 'zl-milk',
+            content: 'Leche entera',
+            quantity: 8,
+            unit: 'MILLILITER',
+          };
+          refuseWith('line_add_needs_choice', {
+            lines: ['zl-milk', 'zl-other'].map((lineId) => ({
+              ...held,
+              lineId,
+              named: true,
+              itemIds: ['i-milk'],
+              productGroupId: null,
+              approvalStatus: 'APPROVED',
+              outcome: 'RAISED',
+              resultingQuantity: 9,
+            })),
+          });
+          const before = store.rows();
+          typeInto(fixture, 'lech');
+          const card = document.createElement('button');
+          document.body.append(card);
+          composer(fixture).submitted.emit({
+            content: 'Leche',
+            quantity: 1,
+            unit: 'UNIT',
+            itemIds: ['i-milk'],
+            named: false,
+            anchor: card,
+          });
+          fixture.detectChanges();
+          options()[0]?.click();
+          await fixture.whenStable();
+          fixture.detectChanges();
+
+          refuseWith('line_unit_differs', {
+            line: held,
+            unit: 'UNIT',
+            index: null,
+          });
+          const row = choiceRows()[0];
+          row?.focus();
+          row?.click();
+          await fixture.whenStable();
+          fixture.detectChanges();
+
+          expect(store.addLine).toHaveBeenLastCalledWith(
+            expect.objectContaining({ intoLineId: 'zl-milk' })
+          );
+          expect(document.querySelector('.pop')).toBeNull();
+          const host = fixture.nativeElement as HTMLElement;
+          const notice = host.querySelector('lib-line-composer .notice');
+          expect(notice?.textContent).toContain(
+            'basket.error.addUnitDiffers.MILLILITER'
+          );
+          expect(
+            notice?.querySelectorAll('button:not(.notice-dismiss)')
+          ).toHaveLength(0);
+          expect(
+            host.querySelector(
+              'li[data-line-ids~="zl-milk"] :is(.took, .is-took)'
+            )
+          ).not.toBeNull();
+          // The add and the choice, and nothing sent again after the refusal.
+          expect(store.addLine).toHaveBeenCalledTimes(2);
+          expect(store.rows()).toEqual(before);
+          // In the field with the words that found the card, as after a line that went.
+          expect(field(fixture).value).toBe('lech');
+          expect(document.activeElement).toBe(field(fixture));
+          card.remove();
+        });
+
         it('says it under the field when no drawn row holds the line', async () => {
           const { fixture } = await met(['zl-elsewhere']);
 

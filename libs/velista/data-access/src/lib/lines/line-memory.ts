@@ -152,7 +152,8 @@ export class LineMemory implements LineServiceI {
    * The matches it lands on: for a product add, the lines of its unit of the same
    * name, of exactly the same products, or holding every product of the add. With
    * none of its unit, the lines of another unit it converts to (backend `0299`, E5),
-   * and `line_unit_differs` when it converts to none. For typed words, every line of
+   * and `line_unit_differs` when it converts to none, or not to the line the person
+   * chose. For typed words, every line of
    * the name, in any unit and any category, with a product or without. Never a
    * turned down line, first on the list first (backend `0296`, target 7).
    */
@@ -177,7 +178,8 @@ export class LineMemory implements LineServiceI {
           itemIds ?? [],
           named,
           unit ?? 'UNIT',
-          quantity ?? addAmount(unit ?? 'UNIT')
+          quantity ?? addAmount(unit ?? 'UNIT'),
+          options?.intoLineId
         )
       : this._typedAddTargets(listId, content).map((line) => ({
           line,
@@ -252,7 +254,9 @@ export class LineMemory implements LineServiceI {
    *
    * With no line of its own unit it meets every line of another unit the amount
    * converts to, through the catalog or that line's estimate, each with the
-   * converted amount. Throws the refusal the server sends when it converts to none.
+   * converted amount. Throws the refusal the server sends when it converts to none,
+   * and when it does not convert to the chosen line, whatever other line it converts
+   * to (backend `0299`, section 5.3).
    */
   private async _productAddTargets(
     listId: string,
@@ -260,7 +264,8 @@ export class LineMemory implements LineServiceI {
     itemIds: readonly string[],
     named: false | undefined,
     unit: LineUnit,
-    quantity: number
+    quantity: number,
+    intoLineId: string | undefined
   ): Promise<readonly AddTarget[]> {
     const own = lineIdentities({
       content,
@@ -280,10 +285,14 @@ export class LineMemory implements LineServiceI {
     const inUnit = met.filter((held) => (held.unit ?? 'UNIT') === unit);
     if (inUnit.length === 0 && met.length > 0) {
       const converting = await this._convertedTo(met, itemIds, unit, quantity);
-      if (converting.length > 0) {
+      const chosen = met.find((held) => held.id === intoLineId);
+      const chosenConverts =
+        chosen === undefined ||
+        converting.some(({ line }) => line.id === chosen.id);
+      if (converting.length > 0 && chosenConverts) {
         return converting;
       }
-      const other = met[0];
+      const other = chosen ?? met[0];
       throw new GatewayError({
         code: 'line_unit_differs',
         status: 409,

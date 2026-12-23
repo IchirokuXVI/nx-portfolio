@@ -2719,6 +2719,10 @@ export class ListPage {
         if (drawn && (this._composer()?.content().trim() ?? '') === '') {
           this._composer()?.restore(entry.content);
         }
+        if (options?.intoLineId !== undefined) {
+          // The choice shut the question, and the focus went with its row.
+          this._focusAnchor(entry);
+        }
         this._setNotice(
           this._translator.t(
             addUnitRefusalKey(refusal, 'list'),

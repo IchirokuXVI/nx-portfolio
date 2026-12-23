@@ -23,6 +23,8 @@ import {
 import { from, type Observable } from 'rxjs';
 import { ApiUrl } from '../api-url';
 import { TokenStore } from '../auth/token-store';
+import { CatalogMemory } from '../catalog/catalog-memory';
+import { CATALOG_SERVICE } from '../catalog/catalog-service';
 import { VELISTA_DATA_ACCESS_PROVIDERS } from '../data-access-providers';
 import { GatewayError } from '../errors';
 import { gatewayInterceptor } from '../gateway-interceptor';
@@ -34,6 +36,7 @@ import { LineMemory } from './line-memory';
 import {
   describeLineCategoryContract,
   describeLineOrderContract,
+  describeLineProductChoiceContract,
   describeLineSameNameContract,
   describeLineTypedAddContract,
 } from './line-service.shared-spec';
@@ -143,6 +146,8 @@ async function apiHarness() {
       TokenStore,
       ZoneMemory,
       MembershipMemory,
+      CatalogMemory,
+      { provide: CATALOG_SERVICE, useExisting: CatalogMemory },
       ListMemory,
       LineMemory,
       LineApi,
@@ -156,6 +161,7 @@ describeLineOrderContract('LineApi', apiHarness);
 describeLineSameNameContract('LineApi', apiHarness);
 describeLineCategoryContract('LineApi', apiHarness);
 describeLineTypedAddContract('LineApi', apiHarness);
+describeLineProductChoiceContract('LineApi', apiHarness);
 
 /**
  * What a typed add says about a name the list holds, as the request carries it
