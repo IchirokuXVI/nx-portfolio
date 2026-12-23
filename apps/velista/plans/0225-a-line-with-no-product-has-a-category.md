@@ -336,6 +336,10 @@ point about "Juntar" changed again on 2026-12-23. The rest stand.
   when it is still there. `getMarks` gives each line the mark of its row. The knob
   `renameOnList` writes the change for specs. The rows of this fake have no category in their key
   on this branch, so a category edit moves no row here. Plan `0226` adds that half.
+  `renameOnList` onto the name of another line of the same list merges the two and marks as
+  backend `0297` does (2026-12-23): the row of the line that stays and the row that the other line
+  left, and nothing for a line that was outside the shopping list and brought no units. This fake
+  holds no rejected line, so that half of the rule has no copy here.
 
 ## Known defects
 
