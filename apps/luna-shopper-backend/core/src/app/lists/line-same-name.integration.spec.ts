@@ -795,6 +795,32 @@ describeIntegration(
         expect((await stored()).map((row) => row[0])).toEqual(['Milk', 'milk']);
       });
 
+      it('an add with askIfAmbiguous asks between two plain lines of that name, and a choice adds to the one chosen (plan 0300)', async () => {
+        const above = await seedLine({ content: 'Milk', position: 1 });
+        const below = await seedLine({ content: 'milk', position: 2 });
+        const typed = { userId: ids.owner, listId: ids.list, content: 'MILK' };
+
+        await expect(
+          lines.add({ ...typed, askIfAmbiguous: true })
+        ).rejects.toMatchObject({
+          code: 'line_add_needs_choice',
+          details: { newLineOffered: true },
+        });
+        expect(
+          await lines.add({ ...typed, intoLineId: below.id })
+        ).toMatchObject({
+          outcome: 'RAISED',
+          line: { id: below.id, quantity: below.quantity + 1 },
+        });
+        expect(
+          (
+            await dataSource
+              .getRepository(ListLine)
+              .findOneByOrFail({ id: above.id })
+          ).quantity
+        ).toBe(above.quantity);
+      });
+
       it('an add with askIfAmbiguous still asks between two product lines of that name', async () => {
         const whole = await seedLine({
           content: 'Leche entera',
@@ -843,6 +869,7 @@ describeIntegration(
         expect(details.lines.map((line) => line.lineId).sort()).toEqual(
           [whole.id, oat.id].sort()
         );
+        expect(details.newLineOffered).toBe(true);
         expect(await stored()).toHaveLength(2);
       });
     });

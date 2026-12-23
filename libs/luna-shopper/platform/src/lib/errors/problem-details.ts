@@ -31,8 +31,9 @@ export interface ProblemDetails {
   /**
    * Machine readable facts about this occurrence, present only for a code whose
    * exception publishes them (plan 0112, section 2). `line_merge_required` names
-   * the line the rename collided with, and `line_add_needs_choice` the lines an
-   * add has to choose between (plan 0228).
+   * the line the rename collided with, `line_add_needs_choice` the lines an add
+   * has to choose between (plan 0228), and `line_category_taken` the line that
+   * stores the category already (plan 0300).
    */
   details?: Record<string, unknown>;
 }
