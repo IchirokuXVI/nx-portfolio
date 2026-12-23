@@ -2,7 +2,10 @@ import { Injectable } from '@angular/core';
 import {
   addAmount,
   basketEntryPatchOf,
+  compareLineOrder,
   isOpenBasket,
+  joinedNow,
+  joinsList,
   LINK_VISIT_HOURS,
   renameMeets,
   rowCategoryOf,
@@ -48,6 +51,7 @@ import {
   type LineApprovalStatus,
   type LineUnit,
   type LiveBasketSummary,
+  type OrderedLine,
   type ProductOffer,
 } from '@portfolio/velista/models';
 import { Subject } from 'rxjs';
@@ -474,10 +478,10 @@ interface StoredLine {
   /** The products this line names, first one first. */
   itemIds: readonly string[];
   /**
-   * Where the line stands on its list. Absent is where it was made: the array is
-   * oldest first and a new line goes last, as on a list.
+   * When the line last joined its list, which is what its list is ordered by (backend
+   * `0296`). Absent is one of the first lines, which joined in the order of the array.
    */
-  position?: number;
+  joinedAt?: Date;
   /** The favourite of the line (backend `0199`), or null. */
   favoriteItemId?: string | null;
   /** Whether the household has agreed to it yet. */
@@ -974,6 +978,7 @@ export class BasketMemory implements BasketServiceI {
       demandEditable: true,
       deleted: false,
       skippedAt: null,
+      joinedAt: this._joinsNow(),
     });
     this._moved(id);
     this._announce([id], true, false);
@@ -1762,6 +1767,9 @@ export class BasketMemory implements BasketServiceI {
     const applied = entry.asked - entry.left;
     const before = line.quantity;
     line.quantity = Math.max(0, body.quantity - applied);
+    if (joinsList(before, line.quantity)) {
+      line.joinedAt = this._joinsNow();
+    }
     if (line.quantity > before) {
       // A raise takes this basket's units above the ask into the ask, and the line
       // keeps the amount set (backend `0276`). Only this basket's buys are held
@@ -2071,7 +2079,7 @@ export class BasketMemory implements BasketServiceI {
     listId: string
   ): StoredLine | null | 'other' {
     const key = normalizeContent(row.content);
-    const named = this._inPositionOrder(
+    const named = this._inListOrder(
       this._lines.filter(
         (line) =>
           !line.deleted &&
@@ -2174,6 +2182,9 @@ export class BasketMemory implements BasketServiceI {
       // `0276`).
       const before = held.quantity;
       held.quantity = landing.quantity;
+      if (joinsList(before, held.quantity)) {
+        held.joinedAt = this._joinsNow();
+      }
       const extra =
         held.quantity > before
           ? this._absorb(held, held.quantity - before)
@@ -2201,6 +2212,7 @@ export class BasketMemory implements BasketServiceI {
       demandEditable: true,
       deleted: false,
       skippedAt: null,
+      joinedAt: this._joinsNow(),
     };
     this._lines.push(line);
     this._announce([line.id], true, false);
@@ -2280,6 +2292,7 @@ export class BasketMemory implements BasketServiceI {
       demandEditable: true,
       deleted: false,
       skippedAt: null,
+      joinedAt: this._joinsNow(),
     };
     if (found === undefined) {
       this._lines.push(line);
@@ -2358,6 +2371,7 @@ export class BasketMemory implements BasketServiceI {
       demandEditable: true,
       deleted: false,
       skippedAt: null,
+      joinedAt: this._joinsNow(),
     };
     if (found === null) {
       this._lines.push(line);
@@ -2382,7 +2396,7 @@ export class BasketMemory implements BasketServiceI {
   ): readonly StoredLine[] {
     const wanted = productSetKey(body.itemIds ?? []);
     const itemIds = body.itemIds ?? [];
-    const met = this._inPositionOrder(
+    const met = this._inListOrder(
       this._lines.filter(
         (line) =>
           !line.deleted &&
@@ -2416,14 +2430,14 @@ export class BasketMemory implements BasketServiceI {
   }
 
   /**
-   * The lines a typed add meets on its list, in position order (backend `0300`):
+   * The lines a typed add meets on its list, in list order (backend `0300`):
    * every line of that name, in any unit and any category, with a product or without.
    */
   private _typedAddTargets(
     body: BasketAddLineRequest,
     key: string
   ): readonly StoredLine[] {
-    return this._inPositionOrder(
+    return this._inListOrder(
       this._lines.filter(
         (line) =>
           !line.deleted &&
@@ -2434,14 +2448,28 @@ export class BasketMemory implements BasketServiceI {
   }
 
   /**
-   * Lines in the order their list draws them (backend `0260`, `isEarlierLine`): by
-   * {@link StoredLine.position}, and a line with none where it was made.
+   * Lines in the order their list draws them, the newest join first: the order of
+   * core's `readLineRows` and of `LineMemory` (backend `0296`), so an add with two or
+   * more matches names the same first line everywhere.
    */
-  private _inPositionOrder(
-    lines: readonly StoredLine[]
-  ): readonly StoredLine[] {
-    const at = (line: StoredLine) => line.position ?? this._lines.indexOf(line);
-    return [...lines].sort((a, b) => at(a) - at(b));
+  private _inListOrder(lines: readonly StoredLine[]): readonly StoredLine[] {
+    const ordered = (line: StoredLine): OrderedLine => ({
+      id: line.id,
+      approvalStatus: line.approved ? 'APPROVED' : 'PENDING',
+      joinedAt: this._joinedAt(line),
+    });
+    return [...lines].sort((a, b) => compareLineOrder(ordered(a), ordered(b)));
+  }
+
+  private _joinedAt(line: StoredLine): Date {
+    return line.joinedAt ?? new Date(this._lines.indexOf(line));
+  }
+
+  /** The time of a line that joins its list now: later than every other. */
+  private _joinsNow(): Date {
+    return joinedNow(
+      this._lines.map((line) => ({ joinedAt: this._joinedAt(line) }))
+    );
   }
 
   /**
@@ -2526,7 +2554,7 @@ export class BasketMemory implements BasketServiceI {
       categoryId: held.categoryId ?? null,
     });
     return (
-      this._inPositionOrder(this._lines).find(
+      this._inListOrder(this._lines).find(
         (held) =>
           !held.deleted &&
           !named.has(held.id) &&

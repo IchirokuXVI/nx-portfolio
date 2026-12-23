@@ -43,7 +43,7 @@
   text-align: start;
   cursor: pointer;
 
-  &:active:not(.waiting) {
+  &:active:not([aria-disabled='true']) {
     background: var(--app-surface-sunken);
   }
 
@@ -104,16 +104,6 @@
   font-weight: 600;
 }
 
-// The categories are on their way, and a new line needs them.
-.new.waiting {
-  cursor: default;
-
-  .name,
-  .thumb {
-    color: var(--app-text-muted);
-  }
-}
-
 .product {
   color: var(--app-text-secondary);
   font-size: var(--app-text-xs);
@@ -132,6 +122,25 @@
   font-size: var(--app-text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+// An answer is on its way: no row takes a press, and the one that was pressed is drawn
+// as every row of the app that saves is.
+.row[aria-disabled='true']:not(.sent) {
+  cursor: default;
+
+  .name,
+  .product,
+  .to,
+  .thumb {
+    color: var(--app-text-muted);
+  }
+}
+
+.row.sent {
+  background: var(--app-surface-sunken);
+  opacity: 0.6;
+  cursor: progress;
 }
 
 .to {

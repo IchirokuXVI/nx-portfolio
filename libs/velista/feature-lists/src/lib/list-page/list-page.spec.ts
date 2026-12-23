@@ -36,6 +36,7 @@ import {
   ListRowsStore,
   ListViewStore,
   MEMORY_OPERATOR_SETTINGS,
+  NetworkError,
   overlayKey,
   ProductPickStore,
   provideFakeCategoryStore,
@@ -3523,6 +3524,8 @@ describe('ListPage', () => {
         'list.error.readOnly'
       );
       expect(field(fixture).value).toBe('Leche entera');
+      // The row that was pressed went with the focus.
+      expect(document.activeElement).toBe(plus(fixture));
     });
 
     describe('a new line goes in a category (velista 0230)', () => {
@@ -3654,14 +3657,69 @@ describe('ListPage', () => {
         }
       );
 
-      it('shuts the question for any other failure', async () => {
+      it.each([
+        ['a 500', failed('internal', 500)],
+        ['a 403', failed('forbidden', 403)],
+        [
+          'no answer',
+          { state: 'failed', error: new NetworkError('ref', 'add') } as const,
+        ],
+      ])('stays on the step and says so for %s', async (_, answer) => {
         const { fixture, lines } = await onStep();
-        lines.answerAddWith(failed('internal', 500));
+        lines.answerAddWith(answer);
 
         await press(fixture, 1);
 
-        expect(document.querySelector('.pop')).toBeNull();
+        expect(note()).toBe('list.addChoice.step.failed');
+        expect(radios()[1].getAttribute('aria-disabled')).toBeNull();
         expect(field(fixture).value).toBe('Leche entera');
+
+        await press(fixture, 1);
+        expect(document.querySelector('.pop')).toBeNull();
+      });
+
+      it('says a second refusal again, and none after the step was left', async () => {
+        const { fixture, lines } = await onStep();
+        lines.answerAddWith(failed('internal', 500));
+        await press(fixture, 1);
+        lines.answerAddWith(failed('internal', 500));
+        lines.holdAdds();
+        radios()[1]?.click();
+        fixture.detectChanges();
+        // Empty while it is out, so the same words are said again.
+        expect(note()).toBe('');
+
+        lines.releaseAdds();
+        await new Promise((resolve) => setTimeout(resolve));
+        fixture.detectChanges();
+        expect(note()).toBe('list.addChoice.step.failed');
+
+        document.querySelector<HTMLButtonElement>('.pop .back')?.click();
+        fixture.detectChanges();
+        choiceRows()[2]?.click();
+        fixture.detectChanges();
+        expect(radios()).toHaveLength(3);
+        expect(note()).toBe('');
+      });
+
+      it('holds the question open against Escape while a new line is sent', async () => {
+        const { fixture, lines } = await onStep();
+        lines.answerAddWith(failed('line_category_taken', 409));
+        lines.holdAdds();
+        radios()[1]?.click();
+        fixture.detectChanges();
+
+        for (const from of [radios()[1], document.body]) {
+          from.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+          );
+        }
+        fixture.detectChanges();
+        lines.releaseAdds();
+        await new Promise((resolve) => setTimeout(resolve));
+        fixture.detectChanges();
+
+        expect(note()).toBe('list.addChoice.step.categoryTaken');
       });
 
       it('says a refusal under the field when the question was waved away before it', async () => {
@@ -3731,6 +3789,34 @@ describe('ListPage', () => {
       ).toEqual(['list.page.categoryNone', 'Prepared meals']);
     });
 
+    it('asks for the tree once more after a failed read, not once for every line that changes', async () => {
+      const categories = fakeCategoryStore();
+      const soup = (id: string, position: number) =>
+        line(id, {
+          content: 'Soup',
+          categoryId: position === 1 ? null : 'c-dish',
+          position,
+        });
+      const { fixture, lines } = await render({
+        lines: [soup('ln-1', 1), soup('ln-2', 2)],
+        categories,
+      });
+      const before = categories.ensured();
+
+      categories.fail();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(categories.ensured()).toBe(before + 1);
+
+      categories.fail();
+      for (let each = 0; each < 3; each += 1) {
+        await lines.addQuantity('ln-1', 1);
+        fixture.detectChanges();
+        await fixture.whenStable();
+      }
+      expect(categories.ensured()).toBe(before + 1);
+    });
+
     it('closes on Escape, hands focus back to the plus and keeps the words', async () => {
       const { fixture, lines } = await render({
         lines: MILKS,
@@ -3762,7 +3848,7 @@ describe('ListPage', () => {
       expect(fixture.componentInstance.choiceName()).toBe('Leche entera');
     });
 
-    it('closes the question and says the add failed when the chosen line went (the ruling of 2026-11-16)', async () => {
+    it('closes the question and says that the chosen line went (the ruling of 2026-11-16)', async () => {
       const { fixture, lines } = await render({
         lines: MILKS,
         items: [ITEM_A],
@@ -3790,16 +3876,17 @@ describe('ListPage', () => {
         options: { intoLineId: 'ln-other', reportExtra: true },
       });
       expect(choiceRows()).toHaveLength(0);
-      // The add's own failure, never the list being gone, drawn under the field
-      // where a refused add says why, and said once by that region alone.
+      // A sentence of its own, never the list being gone and never "try again", drawn
+      // under the field where a refused add says why, and said once by that region.
       expect(fixture.componentInstance.composerNotice()).toBe(
-        'list.error.failed'
+        'list.addChoice.lineGone'
       );
+      expect(document.activeElement).toBe(plus(fixture));
       expect(
         query(fixture, 'lib-line-composer .notice-text')?.textContent
-      ).toContain('list.error.failed');
+      ).toContain('list.addChoice.lineGone');
       expect(fixture.componentInstance.announcement()).not.toBe(
-        'list.error.failed'
+        'list.addChoice.lineGone'
       );
       expect(field(fixture).value).toBe('Leche entera');
     });

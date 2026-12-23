@@ -267,9 +267,9 @@ describe('toAddChoiceProblem', () => {
     [failed('line_category_taken', 409), 'taken'],
     [failed('catalog_unavailable', 503), 'noCatalog'],
     [failed('validation_failed', 400), 'noCatalog'],
-    [failed('forbidden', 403), null],
-    [failed('internal', 500), null],
-    [new Error('offline'), null],
+    [failed('forbidden', 403), 'failed'],
+    [failed('internal', 500), 'failed'],
+    [new Error('offline'), 'failed'],
   ])('reads %s as %s', (error, problem) => {
     expect(toAddChoiceProblem(error)).toBe(problem);
   });

@@ -38,6 +38,8 @@ export interface ListPickerChoice {
   readonly rows: readonly AddChoiceRow[];
   /** "A new line" and its categories, for typed words alone (velista `0230`). */
   readonly step: AddChoiceStep | null;
+  /** An answer is on its way, which holds the question where it is. */
+  readonly busy: boolean;
 }
 
 /** Numbers each picker's title, so two on a page never share an id. */
@@ -87,6 +89,7 @@ let pickerCount = 0;
         [labelledBy]="choice() === null ? titleId : choiceTitleId"
         [open]="true"
         [origin]="origin"
+        [push]="choice() !== null"
         [side]="side()"
         align="end"
       >
@@ -96,7 +99,9 @@ let pickerCount = 0;
             (dismissed)="close('escape', origin)"
             (newLine)="choseNewLine.emit($event)"
             (returned)="backToLists.emit()"
+            (stepClosed)="stepClosed.emit()"
             [back]="asked.listName"
+            [busy]="asked.busy"
             [name]="asked.name"
             [rows]="asked.rows"
             [step]="asked.step"
@@ -165,6 +170,9 @@ export class ListPicker {
   /** A new line was chosen, in this category or null for none. */
   readonly choseNewLine = output<string | null>();
 
+  /** The category step was left for the question. */
+  readonly stepClosed = output<void>();
+
   /** The way back to the lists was pressed. */
   readonly backToLists = output<void>();
 
@@ -175,6 +183,11 @@ export class ListPicker {
   protected readonly choiceTitleId = `${this.titleId}-choice`;
 
   protected close(reason: AnchoredPopoverClose, origin: HTMLElement): void {
+    // The answer that is on its way is read here. A press outside still lets go of it,
+    // and the page then says the answer under the field.
+    if (reason === 'escape' && this.choice()?.busy === true) {
+      return;
+    }
     if (reason === 'escape') {
       origin.focus();
     }

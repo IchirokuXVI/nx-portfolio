@@ -20,8 +20,13 @@
     font-size: var(--app-text-xs);
     cursor: pointer;
 
-    &:active {
+    &:active:not([aria-disabled='true']) {
       background: var(--app-surface-sunken);
+    }
+
+    &[aria-disabled='true'] {
+      color: var(--app-text-muted);
+      cursor: default;
     }
 
     &:focus-visible {

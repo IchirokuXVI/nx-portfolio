@@ -14,6 +14,18 @@
 
 @include head.add-choice-head;
 
+// The options and the sentence under them, at one height: a long name makes the
+// sentence longer, and the list shorter by as much.
+.body {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  max-block-size: min(
+    var(--app-add-choice-step-max),
+    var(--app-add-choice-rows-max)
+  );
+}
+
 .window {
   position: relative;
   display: flex;
@@ -24,23 +36,10 @@
 .options {
   // A containing block, as `.rows` of the question is.
   position: relative;
-  max-block-size: min(
-    var(--app-add-choice-step-max),
-    var(--app-add-choice-rows-max)
-  );
   overflow-y: auto;
   overscroll-behavior: contain;
   // An arrow key never leaves the option it reached under the fade.
   scroll-padding-block-end: var(--app-add-choice-step-fade);
-}
-
-// The sentence takes the room of one option, so the popover stays as tall as it was.
-:host(.noted) .options {
-  max-block-size: calc(
-    min(var(--app-add-choice-step-max), var(--app-add-choice-rows-max)) - var(
-        --app-add-choice-row-height
-      )
-  );
 }
 
 .option {
@@ -66,6 +65,14 @@
 
   &.is-waiting {
     cursor: default;
+  }
+
+  // The one that was pressed, as every row of the app that saves is drawn, on the tint
+  // of its press.
+  &.sent {
+    background: var(--app-surface-sunken);
+    opacity: 0.6;
+    cursor: progress;
   }
 
   &.taken {

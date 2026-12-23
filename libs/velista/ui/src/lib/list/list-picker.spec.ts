@@ -154,13 +154,13 @@ describe('ListPicker', () => {
       ],
       step: {
         state: 'ready' as const,
-        busy: false,
         problem: null,
         categories: [
           { categoryId: null, name: 'No category', taken: true },
           { categoryId: 'dish', name: 'Prepared meals', taken: false },
         ],
       },
+      busy: false,
     };
     const lines = () => [
       ...document.querySelectorAll<HTMLButtonElement>('.pop .row'),
@@ -210,6 +210,31 @@ describe('ListPicker', () => {
       expect(picked).toEqual(['line-b']);
       expect(fresh).toEqual(['dish']);
       expect(back).toBe(1);
+    });
+
+    it('holds the question while its answer is on its way, and lets a press outside go', async () => {
+      const fixture = await render();
+      const gone: string[] = [];
+      fixture.componentInstance.dismissed.subscribe((why) => gone.push(why));
+      open(fixture);
+      fixture.componentRef.setInput('choice', { ...CHOICE, busy: true });
+      fixture.detectChanges();
+      const escape = () =>
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        );
+
+      escape();
+      expect(gone).toEqual([]);
+      expect(lines()[0].getAttribute('aria-disabled')).toBe('true');
+
+      document.body.click();
+      expect(gone).toEqual(['outside']);
+
+      fixture.componentRef.setInput('choice', CHOICE);
+      fixture.detectChanges();
+      escape();
+      expect(gone).toEqual(['outside', 'escape']);
     });
 
     it('draws the lists again once the question is taken away', async () => {

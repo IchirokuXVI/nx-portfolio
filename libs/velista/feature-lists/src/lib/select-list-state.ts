@@ -6,7 +6,7 @@ import {
   lineShownProduct,
   lineStepOf,
   listCost,
-  sameRowName,
+  serverFold,
   soldAsOf,
   type CatalogItem,
   type Line,
@@ -305,17 +305,20 @@ function sortLines(lines: readonly Line[]): readonly Line[] {
  * (velista `0230`, target 17). Their rows say their category.
  */
 export function plainNamesakes(lines: readonly Line[]): ReadonlySet<string> {
-  const plain = lines.filter((line) => line.itemIds.length === 0);
-  return new Set(
-    plain
-      .filter((line) =>
-        plain.some(
-          (other) =>
-            other.id !== line.id && sameRowName(other.content, line.content)
-        )
-      )
-      .map((line) => line.id)
-  );
+  const byName = new Map<string, string[]>();
+  for (const line of lines) {
+    if (line.itemIds.length > 0) {
+      continue;
+    }
+    const name = serverFold(line.content);
+    const held = byName.get(name);
+    if (held === undefined) {
+      byName.set(name, [line.id]);
+    } else {
+      held.push(line.id);
+    }
+  }
+  return new Set([...byName.values()].filter((held) => held.length > 1).flat());
 }
 
 function toRow(

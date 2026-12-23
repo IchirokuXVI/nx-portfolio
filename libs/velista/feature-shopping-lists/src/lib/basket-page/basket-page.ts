@@ -45,8 +45,10 @@ import {
   ADD_CHOICE_STEP_FRESH,
   type AddChoice,
   addChoiceName,
+  addChoiceProblemKey,
   addChoiceRows,
   addChoiceStep,
+  addChoiceStepRefused,
   type AddChoiceStepState,
   type AddLineOptions,
   addUnitRefusalKey,
@@ -2520,23 +2522,20 @@ export class BasketPage {
     return {
       name: addChoiceName(asked.choice, asked.entry.content),
       listName: asked.listName,
+      busy: this.adding(),
       // For typed words alone, and not when the server says a new line cannot be the
       // answer (backend `0298`).
       step:
         (asked.entry.itemIds ?? []).length > 0
           ? null
-          : addChoiceStep(
-              asked.choice,
-              { ...asked.step, busy: this.adding() },
-              {
-                tree: this._categories.state(),
-                roots: this._categories.roots().map(({ root }) => ({
-                  id: root.id,
-                  name: categoryName(root, locale),
-                })),
-                none: translate('list.page.categoryNone'),
-              }
-            ),
+          : addChoiceStep(asked.choice, asked.step, {
+              tree: this._categories.state(),
+              roots: this._categories.roots().map(({ root }) => ({
+                id: root.id,
+                name: categoryName(root, locale),
+              })),
+              none: translate('list.page.categoryNone'),
+            }),
       rows: addChoiceRows(asked.choice, {
         itemOf: (itemId) => this._itemNames.nameOf(itemId),
         // The basket holds no favourite, so a row shows the line's first product.
@@ -2741,11 +2740,23 @@ export class BasketPage {
       // products.
       return;
     }
+    // What the last press said is over, and a second refusal of the same kind is said
+    // again.
+    this.leaveChoiceStep();
     await this._addTo(
       asked.listId,
       asked.entry,
       { newLine: true, categoryId },
       asked.words
+    );
+  }
+
+  /** Back from the category step to the question: what the step said last is over. */
+  protected leaveChoiceStep(): void {
+    this._choice.update((asked) =>
+      asked === null
+        ? null
+        : { ...asked, step: { ...asked.step, problem: null } }
     );
   }
 
@@ -3467,31 +3478,26 @@ export class BasketPage {
         return;
       }
       const failure = this._store.error();
-      const problem =
-        options?.newLine === true ? toAddChoiceProblem(failure) : null;
-      if (problem !== null && options?.categoryId !== undefined) {
-        // Said where it can be answered: on the category step for a category taken
-        // meanwhile and for a catalog that cannot answer (velista `0230`, targets 12
-        // and 16), and under the field when the picker was waved away before it.
+      if (
+        options?.newLine === true &&
+        options.categoryId !== undefined &&
+        !(failure instanceof GatewayError && failure.code === 'basket_finished')
+      ) {
+        // Said where it was asked for, whatever the reason: on the category step
+        // (velista `0230`, targets 12 and 16), and under the field when the picker
+        // was waved away before the answer. A trip that is over takes the field and
+        // the picker with it, and is said below.
+        const problem = toAddChoiceProblem(failure);
         const asked = this._choice();
         if (asking && asked !== null) {
           this._choice.set({
             ...asked,
-            step: {
-              ...asked.step,
-              problem,
-              taken:
-                problem === 'taken'
-                  ? [...asked.step.taken, options.categoryId]
-                  : asked.step.taken,
-            },
+            step: addChoiceStepRefused(asked.step, problem, options.categoryId),
           });
         } else if (stillHere()) {
           this.composerNotice.set(
             this._translator.t(
-              problem === 'taken'
-                ? 'list.addChoice.step.categoryTaken'
-                : 'list.addChoice.noCatalog',
+              addChoiceProblemKey(problem),
               undefined,
               this._locale(),
               { name: entry.content }
@@ -3539,6 +3545,21 @@ export class BasketPage {
         }
         return;
       }
+      if (lineGone) {
+        // The chosen line went while the question was open, or is no longer one the
+        // add meets (backend `0260`, rule 6): a sentence of its own under the field,
+        // not the basket being gone. The plus asks again with the lines as they are.
+        if (stillHere()) {
+          this.composerNotice.set(
+            this._translator.t(
+              'list.addChoice.lineGone',
+              undefined,
+              this._locale()
+            )
+          );
+        }
+        return;
+      }
       const refusal = typed
         ? null
         : toAddUnitRefusal(this._store.error(), entry.content);
@@ -3566,13 +3587,7 @@ export class BasketPage {
       }
       this._say(
         this._translator.t(
-          // A chosen line that went while the question was open, or is no longer
-          // one the add meets (backend `0260`, rule 6): the add's own failure, not
-          // the basket being gone. The plus asks again with the lines as they are.
-          basketErrorKey(
-            lineGone ? null : this._store.error(),
-            'basket.addLine'
-          ),
+          basketErrorKey(this._store.error(), 'basket.addLine'),
           undefined,
           this._locale()
         )

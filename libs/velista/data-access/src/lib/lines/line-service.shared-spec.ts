@@ -1,5 +1,5 @@
 import type { AddLineOptions, Line } from '@portfolio/velista/models';
-import { LINE_QUANTITY_MAX } from '@portfolio/velista/models';
+import { ADD_CHOICE_MAX, LINE_QUANTITY_MAX } from '@portfolio/velista/models';
 import type { LineServiceI } from './line-service';
 
 /**
@@ -516,6 +516,24 @@ export function describeLineTypedAddContract(
         expect(await stored()).toEqual(before);
       }
     );
+
+    it('names ten of more than ten lines, newest first, and always the one with no category', async () => {
+      const none = await soup(null);
+      const made: string[] = [];
+      for (let each = 0; each < 11; each += 1) {
+        made.push(await soup(`cat-${each}`));
+      }
+
+      const asked = (await detailsOf(add({ askIfAmbiguous: true }))) as {
+        lines: { lineId: string }[];
+      };
+      // The line with no category is where an add that nobody answers lands, so it
+      // takes the last place from the tenth line.
+      expect(asked.lines.map(({ lineId }) => lineId)).toEqual([
+        ...made.reverse().slice(0, ADD_CHOICE_MAX - 1),
+        none,
+      ]);
+    });
 
     it('asks nothing about one line that holds a product: shown above 0, raised at 0', async () => {
       const wanted = await soup(null, 1, ['item-1']);

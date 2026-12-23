@@ -56,21 +56,22 @@ export function toAddChoice(error: unknown): AddChoice | null {
 }
 
 /**
- * Why a new line asked for in a category was not made, when the category step can say
- * it (velista `0230`, targets 12 and 16), or null for any other failure.
+ * Why a new line asked for in a category was not made, as the category step says it
+ * (velista `0230`, targets 12 and 16).
  *
  * `noCatalog` is a 503 or a 400: a catalog that fails after the tree was read, or an
- * older gateway that knows no category on an add, during a rollback. Asked only about
- * an add that states a category.
+ * older gateway that knows no category on an add, during a rollback. `failed` is any
+ * other failure, one with no answer included. Asked only about an add that states a
+ * category.
  */
-export function toAddChoiceProblem(error: unknown): AddChoiceProblem | null {
+export function toAddChoiceProblem(error: unknown): AddChoiceProblem {
   if (!(error instanceof GatewayError)) {
-    return null;
+    return 'failed';
   }
   if (error.code === 'line_category_taken') {
     return 'taken';
   }
-  return error.status === 503 || error.status === 400 ? 'noCatalog' : null;
+  return error.status === 503 || error.status === 400 ? 'noCatalog' : 'failed';
 }
 
 /**

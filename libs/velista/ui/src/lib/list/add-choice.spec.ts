@@ -49,7 +49,6 @@ const ON_LIST: AddChoiceRow = {
 /** The categories behind "A new line" (velista `0230`), "No category" taken. */
 const STEP: AddChoiceStep = {
   state: 'ready',
-  busy: false,
   problem: null,
   categories: [
     { categoryId: null, name: 'No category', taken: true },
@@ -65,6 +64,7 @@ async function render(
     scope: 'list' | 'basket';
     back: string | null;
     step: AddChoiceStep | null;
+    busy: boolean;
   }> = {}
 ): Promise<ComponentFixture<AddChoice>> {
   TestBed.resetTestingModule();
@@ -85,6 +85,7 @@ async function render(
     'step',
     inputs.step === undefined ? STEP : inputs.step
   );
+  fixture.componentRef.setInput('busy', inputs.busy ?? false);
   document.body.append(fixture.nativeElement);
   fixture.detectChanges();
   await fixture.whenStable();
@@ -301,7 +302,7 @@ describe('AddChoice', () => {
       const { fixture, answers } = await opened();
 
       radios(fixture)[0].click();
-      fixture.componentRef.setInput('step', { ...STEP, busy: true });
+      fixture.componentRef.setInput('busy', true);
       await settle(fixture);
       radios(fixture)[1].click();
 
@@ -314,6 +315,7 @@ describe('AddChoice', () => {
     it.each([
       ['taken', 'list.addChoice.step.categoryTaken'],
       ['noCatalog', 'list.addChoice.noCatalog'],
+      ['failed', 'list.addChoice.step.failed'],
     ] as const)(
       'says %s under the options, in a live region',
       async (problem, key) => {
@@ -394,6 +396,77 @@ describe('AddChoice', () => {
       expect(one(fixture, '.fade')).toBeNull();
     });
 
+    it('stays until the answer: no way back, no Escape and no back gesture while one is sent', async () => {
+      const { fixture } = await opened();
+      let left = 0;
+      fixture.componentInstance.stepClosed.subscribe(() => (left += 1));
+      let dismissed = 0;
+      fixture.componentInstance.dismissed.subscribe(() => (dismissed += 1));
+      const escape = () =>
+        radios(fixture)[1].dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        );
+
+      radios(fixture)[2].click();
+      fixture.componentRef.setInput('busy', true);
+      await settle(fixture);
+
+      const back = one<HTMLButtonElement>(fixture, '.back');
+      expect(back?.getAttribute('aria-disabled')).toBe('true');
+      back?.click();
+      escape();
+      expect(TestBed.inject(BackStack).handle()).toBe(true);
+      await settle(fixture);
+      expect(radios(fixture)).toHaveLength(3);
+      expect([left, dismissed]).toEqual([0, 0]);
+
+      fixture.componentRef.setInput('busy', false);
+      await settle(fixture);
+      escape();
+      await settle(fixture);
+      expect(rows(fixture)).toHaveLength(3);
+      expect(left).toBe(1);
+    });
+
+    it('draws the option that was pressed as waiting, and only that one', async () => {
+      const { fixture } = await opened();
+      const sent = () =>
+        [
+          ...(fixture.nativeElement as HTMLElement).querySelectorAll('.option'),
+        ].map((each) => each.classList.contains('sent'));
+
+      radios(fixture)[2].click();
+      await settle(fixture);
+      expect(sent()).toEqual([false, false, false]);
+
+      fixture.componentRef.setInput('busy', true);
+      await settle(fixture);
+      expect(sent()).toEqual([false, false, true]);
+    });
+
+    it('moves focus from "A new line" to the first row when the categories cannot be read', async () => {
+      const waiting = { ...STEP, state: 'waiting' as const };
+      const fixture = await render({ step: waiting });
+      rows(fixture)[2].focus();
+
+      fixture.componentRef.setInput('step', { ...STEP, state: 'failed' });
+      await settle(fixture);
+
+      expect(rows(fixture)).toHaveLength(2);
+      expect(document.activeElement).toBe(rows(fixture)[0]);
+    });
+
+    it('leaves focus where it is when it was not on "A new line"', async () => {
+      const waiting = { ...STEP, state: 'waiting' as const };
+      const fixture = await render({ step: waiting });
+      rows(fixture)[1].focus();
+
+      fixture.componentRef.setInput('step', { ...STEP, state: 'failed' });
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(rows(fixture)[1]);
+    });
+
     it('waits for categories that are on their way', async () => {
       const waiting = { ...STEP, state: 'waiting' as const };
       const fixture = await render({ step: waiting });
@@ -412,6 +485,42 @@ describe('AddChoice', () => {
         'list.addChoice.noCatalog'
       );
     });
+  });
+
+  it('takes no press while an answer is on its way, and says so on every row', async () => {
+    const fixture = await render({ scope: 'basket', back: 'Compra semanal' });
+    const { componentInstance: choice } = fixture;
+    const chose: string[] = [];
+    choice.chose.subscribe((id) => chose.push(id));
+    let left = 0;
+    choice.returned.subscribe(() => (left += 1));
+    choice.dismissed.subscribe(() => (left += 1));
+
+    rows(fixture)[1].click();
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(
+      rows(fixture).map((row) => row.getAttribute('aria-disabled'))
+    ).toEqual(['true', 'true', 'true']);
+    expect(rows(fixture).map((row) => row.classList.contains('sent'))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    for (const row of rows(fixture)) {
+      row.click();
+    }
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('.back')
+      ?.click();
+    expect(TestBed.inject(BackStack).handle()).toBe(true);
+    fixture.detectChanges();
+
+    expect(chose).toEqual(['line-b']);
+    expect(left).toBe(0);
+    expect(rows(fixture)).toHaveLength(3);
   });
 
   it('draws the way back to the lists only when it is given one', async () => {

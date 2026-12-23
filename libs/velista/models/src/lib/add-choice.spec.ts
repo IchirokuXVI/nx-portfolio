@@ -127,7 +127,6 @@ describe('addChoiceRows', () => {
     it('offers no category and every root, in the order of the tree, and marks what the name has', () => {
       expect(addChoiceStep(SOUPS, ADD_CHOICE_STEP_FRESH, read)).toEqual({
         state: 'ready',
-        busy: false,
         problem: null,
         categories: [
           { categoryId: null, name: 'No category', taken: true },
@@ -152,11 +151,11 @@ describe('addChoiceRows', () => {
     it('marks what the server said is taken since', () => {
       const step = addChoiceStep(
         SOUPS,
-        { taken: ['fruit'], busy: true, problem: 'taken' },
+        { taken: ['fruit'], problem: 'taken' },
         read
       );
       expect(step?.categories.every((each) => each.taken)).toBe(true);
-      expect(step).toMatchObject({ busy: true, problem: 'taken' });
+      expect(step).toMatchObject({ problem: 'taken' });
     });
 
     it.each([

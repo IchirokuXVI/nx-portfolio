@@ -759,7 +759,9 @@
 }
 
 // With a category over it the button keeps the two lines it may wrap onto, so the row
-// is as tall as any other. The square beside it stays the full size target.
+// is as tall as any other. Its target is the full size: it reaches up under the foot of
+// the category, by the part that the two lines are short of it, and its words stay in
+// their own two lines.
 .facts.free:has(.category) {
   flex-direction: column;
   align-items: stretch;
@@ -769,8 +771,13 @@
   }
 
   .facts-choose {
-    flex: 1;
-    min-block-size: 0;
+    $reach: calc(
+      var(--app-touch-target) - 2 * var(--app-line-compact-choose-leading)
+    );
+
+    flex: 1 0 auto;
+    margin-block-start: calc(-1 * #{$reach});
+    padding-block-start: $reach;
   }
 }
 

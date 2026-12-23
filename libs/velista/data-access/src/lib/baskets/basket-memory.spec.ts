@@ -1071,8 +1071,8 @@ describe('BasketMemory: adding a line', () => {
         refusal as { details: { lines: { lineId: string; unit: string }[] } }
       ).details.lines.map(({ lineId, unit }) => ({ lineId, unit }))
     ).toEqual([
-      { lineId: 'zl-1', unit: 'UNIT' },
       { lineId: secondId, unit: 'UNIT' },
+      { lineId: 'zl-1', unit: 'UNIT' },
     ]);
 
     const into = await memory.addLine(BASKET, {
@@ -1147,7 +1147,7 @@ describe('BasketMemory: adding a line', () => {
     );
   });
 
-  it('asks about the lines of a typed name in the order the list draws them (backend 0260)', async () => {
+  it('asks about the lines of a typed name in the order the list draws them (backend 0296)', async () => {
     const memory = new BasketMemory();
     const second = await memory.addLine(BASKET, {
       targetListId: 'list-weekly',
@@ -1156,31 +1156,36 @@ describe('BasketMemory: adding a line', () => {
       itemIds: ['item-milk-oat'],
     });
     const secondId = second.entries[0].lineId;
-    // The later line was moved above the first one on the list.
-    const stored = (
-      memory as unknown as {
-        _lines: { id: string; position?: number }[];
+    const asked = async () => {
+      let refusal: unknown = null;
+      try {
+        await memory.addLine(BASKET, {
+          targetListId: 'list-weekly',
+          content: 'Milk',
+          askIfAmbiguous: true,
+        });
+      } catch (error) {
+        refusal = error;
       }
-    )._lines;
-    for (const held of stored) {
-      held.position = held.id === secondId ? 0 : 10;
-    }
-
-    let refusal: unknown = null;
-    try {
-      await memory.addLine(BASKET, {
-        targetListId: 'list-weekly',
-        content: 'Milk',
-        askIfAmbiguous: true,
-      });
-    } catch (error) {
-      refusal = error;
-    }
-    expect(
-      (
+      return (
         refusal as { details: { lines: { lineId: string }[] } }
-      ).details.lines.map(({ lineId }) => lineId)
-    ).toEqual([secondId, 'zl-1']);
+      ).details.lines.map(({ lineId }) => lineId);
+    };
+
+    // The newest join first, as core and `LineMemory` order them (backend 0296).
+    expect(await asked()).toEqual([secondId, 'zl-1']);
+
+    // A line that was at 0 joins again when it is asked for, and is first then.
+    const first = (await memory.getBasket(BASKET)).rows
+      .flatMap((row) => row.entries)
+      .find((entry) => entry.lineId === 'zl-1');
+    await memory.setDemand(BASKET, {
+      lineId: 'zl-1',
+      quantity: 0,
+      from: first?.left ?? 0,
+    });
+    await memory.setDemand(BASKET, { lineId: 'zl-1', quantity: 1, from: 0 });
+    expect(await asked()).toEqual(['zl-1', secondId]);
   });
 
   it('asks about a chosen product two lines hold, above zero too, and refuses a new line beside it (the ruling of 2026-11-16)', async () => {
@@ -1220,14 +1225,14 @@ describe('BasketMemory: adding a line', () => {
     ).details.lines;
     expect(lines).toEqual([
       expect.objectContaining({
-        lineId: 'zl-1',
-        outcome: 'RAISED',
-        resultingQuantity: 3,
-      }),
-      expect.objectContaining({
         lineId: secondId,
         outcome: 'RAISED',
         resultingQuantity: 1,
+      }),
+      expect.objectContaining({
+        lineId: 'zl-1',
+        outcome: 'RAISED',
+        resultingQuantity: 3,
       }),
     ]);
 
@@ -2252,6 +2257,25 @@ describe('BasketMemory: the category of a row (velista 0226)', () => {
         expect(into.entries[0]).toMatchObject({ lineId: held, left: 2 });
       }
     );
+
+    // The case of `describeLineTypedAddContract`, on this memory.
+    it('names ten of more than ten lines, newest first, and always the one with no category', async () => {
+      const memory = new BasketMemory();
+      const none = memory.holdTyped('list-weekly', 'Soup', null);
+      const made = Array.from({ length: 11 }, (_, each) =>
+        memory.holdTyped('list-weekly', 'Soup', `c-${each}`)
+      );
+
+      await expect(add(memory, { askIfAmbiguous: true })).rejects.toMatchObject(
+        {
+          details: {
+            lines: [...made.reverse().slice(0, 9), none].map((lineId) => ({
+              lineId,
+            })),
+          },
+        }
+      );
+    });
 
     it('makes a new line in a free category, and refuses a taken one', async () => {
       const memory = new BasketMemory();

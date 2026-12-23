@@ -226,9 +226,10 @@ export interface AddChoiceCategory {
 
 /**
  * Why the last press on the category step made no line (velista `0230`, targets 12
- * and 16): the category was taken meanwhile, or the server could not check it.
+ * and 16): the category was taken meanwhile, the server could not check it, or the add
+ * failed for any other reason.
  */
-export type AddChoiceProblem = 'taken' | 'noCatalog';
+export type AddChoiceProblem = 'taken' | 'noCatalog' | 'failed';
 
 /**
  * "A new line" and the category step behind it, drawn (velista `0230`, targets 7 to
@@ -241,8 +242,6 @@ export interface AddChoiceStep {
    */
   readonly state: 'ready' | 'waiting' | 'failed';
   readonly categories: readonly AddChoiceCategory[];
-  /** An answer is on its way to the server, so nothing takes a second press. */
-  readonly busy: boolean;
   readonly problem: AddChoiceProblem | null;
 }
 
@@ -250,16 +249,38 @@ export interface AddChoiceStep {
 export interface AddChoiceStepState {
   /** The categories the server said are taken since the question was asked. */
   readonly taken: readonly (string | null)[];
-  readonly busy: boolean;
   readonly problem: AddChoiceProblem | null;
 }
 
 /** The step of a question nobody has pressed "A new line" in yet. */
 export const ADD_CHOICE_STEP_FRESH: AddChoiceStepState = {
   taken: [],
-  busy: false,
   problem: null,
 };
+
+/** The step after a new line in `categoryId` was refused (velista `0230`). */
+export function addChoiceStepRefused(
+  held: AddChoiceStepState,
+  problem: AddChoiceProblem,
+  categoryId: string | null
+): AddChoiceStepState {
+  return {
+    problem,
+    taken: problem === 'taken' ? [...held.taken, categoryId] : held.taken,
+  };
+}
+
+/** The sentence of a problem, which takes `{{name}}`. */
+export function addChoiceProblemKey(problem: AddChoiceProblem): string {
+  switch (problem) {
+    case 'taken':
+      return 'list.addChoice.step.categoryTaken';
+    case 'noCatalog':
+      return 'list.addChoice.noCatalog';
+    case 'failed':
+      return 'list.addChoice.step.failed';
+  }
+}
 
 /** What {@link addChoiceStep} reads of the catalog. */
 export interface AddChoiceStepFacts {
@@ -303,7 +324,6 @@ export function addChoiceStep(
         taken: taken.has(id),
       })),
     ],
-    busy: held.busy,
     problem: held.problem,
   };
 }

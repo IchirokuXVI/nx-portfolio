@@ -5,18 +5,19 @@ import {
   Component,
   computed,
   DestroyRef,
-  type ElementRef,
   inject,
   input,
   output,
   signal,
   viewChild,
   viewChildren,
+  type ElementRef,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
-import type {
-  AddChoiceCategory,
-  AddChoiceStep as AddChoiceStepVm,
+import {
+  addChoiceProblemKey,
+  type AddChoiceCategory,
+  type AddChoiceStep as AddChoiceStepVm,
 } from '@portfolio/velista/models';
 import { handleBackWhile } from '@portfolio/velista/platform';
 import { ChoiceKeys } from '../choice-keys';
@@ -45,18 +46,24 @@ let stepCount = 0;
  *
  * Both go back to the question and not out of the popover. Escape is stopped here,
  * because the overlay around it listens on the body and would close.
+ *
+ * ## While an answer is on its way
+ *
+ * The step stays until the answer: no option, no way back, no Escape and no back
+ * gesture does anything, because this is where a refusal is read. The option that was
+ * pressed is drawn as waiting.
  */
 @Component({
   selector: 'lib-add-choice-step',
   imports: [RokuTranslatorPipe, ChevronDownIcon, ChevronLeftIcon, ChoiceKeys],
   host: {
     '(keydown.escape)': 'escape($event)',
-    '[class.noted]': 'noteKey() !== null',
     tabindex: '-1',
   },
   template: `
     <button
-      (click)="returned.emit()"
+      (click)="goBack()"
+      [attr.aria-disabled]="busy() ? 'true' : null"
       [attr.aria-label]="'list.addChoice.step.back' | rokuT: { name: name() }"
       class="back"
       type="button"
@@ -67,59 +74,61 @@ let stepCount = 0;
     <h2 [id]="titleId()" class="title">
       {{ 'list.addChoice.step.title' | rokuT: { name: name() } }}
     </h2>
-    <div class="window">
-      <div
-        (scroll)="measure()"
-        [attr.aria-busy]="step().busy"
-        [attr.aria-labelledby]="titleId()"
-        #options
-        class="options"
-        libChoiceKeys
-        role="radiogroup"
-      >
-        @for (category of step().categories; track category.categoryId) {
-          <label
-            [class.is-waiting]="step().busy"
-            [class.taken]="category.taken"
-            class="option"
-          >
-            <input
-              (click)="press($event, category)"
-              [attr.aria-disabled]="
-                category.taken || step().busy ? 'true' : null
-              "
-              [attr.aria-label]="
-                category.taken
-                  ? ('list.addChoice.step.takenLabel'
-                    | rokuT: { category: category.name, name: name() })
-                  : null
-              "
-              [name]="group"
-              #control
-              class="control"
-              type="radio"
-            />
-            <span class="name">{{ category.name }}</span>
-            @if (category.taken) {
-              <span aria-hidden="true" class="mark">{{
-                'list.addChoice.step.taken' | rokuT
-              }}</span>
-            }
-          </label>
+    <!-- The options give up the room the sentence takes, so the popover does not grow. -->
+    <div class="body">
+      <div class="window">
+        <div
+          (scroll)="measure()"
+          [attr.aria-busy]="busy()"
+          [attr.aria-labelledby]="titleId()"
+          #options
+          class="options"
+          libChoiceKeys
+          role="radiogroup"
+        >
+          @for (category of step().categories; track category.categoryId) {
+            <label
+              [class.is-waiting]="busy()"
+              [class.sent]="busy() && sent() === category.categoryId"
+              [class.taken]="category.taken"
+              class="option"
+            >
+              <input
+                (click)="press($event, category)"
+                [attr.aria-disabled]="category.taken || busy() ? 'true' : null"
+                [attr.aria-label]="
+                  category.taken
+                    ? ('list.addChoice.step.takenLabel'
+                      | rokuT: { category: category.name, name: name() })
+                    : null
+                "
+                [name]="group"
+                #control
+                class="control"
+                type="radio"
+              />
+              <span class="name">{{ category.name }}</span>
+              @if (category.taken) {
+                <span aria-hidden="true" class="mark">{{
+                  'list.addChoice.step.taken' | rokuT
+                }}</span>
+              }
+            </label>
+          }
+        </div>
+        @if (more()) {
+          <span aria-hidden="true" class="fade">
+            <lib-chevron-down-icon />
+          </span>
         }
       </div>
-      @if (more()) {
-        <span aria-hidden="true" class="fade">
-          <lib-chevron-down-icon />
-        </span>
-      }
+      <!-- In the page before it has words, or a screen reader may miss them. -->
+      <p class="note" role="status">
+        @if (noteKey(); as key) {
+          {{ key | rokuT: { name: name() } }}
+        }
+      </p>
     </div>
-    <!-- In the page before it has words, or a screen reader may miss them. -->
-    <p class="note" role="status">
-      @if (noteKey(); as key) {
-        {{ key | rokuT: { name: name() } }}
-      }
-    </p>
   `,
   styleUrl: './add-choice-step.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -129,6 +138,9 @@ export class AddChoiceStep {
   readonly name = input.required<string>();
 
   readonly step = input.required<AddChoiceStepVm>();
+
+  /** An answer is on its way to the server, so the step stays as it is. */
+  readonly busy = input(false);
 
   /** The words of the question's title, which the way back repeats. */
   readonly backKey = input.required<string>();
@@ -143,18 +155,15 @@ export class AddChoiceStep {
 
   protected readonly group = `add-choice-step-${++stepCount}`;
 
+  /** The option that was pressed last, `undefined` for none. */
+  protected readonly sent = signal<string | null | undefined>(undefined);
+
   /** Whether options are hidden under the foot of the list. */
   protected readonly more = signal(false);
 
   protected readonly noteKey = computed(() => {
-    switch (this.step().problem) {
-      case 'taken':
-        return 'list.addChoice.step.categoryTaken';
-      case 'noCatalog':
-        return 'list.addChoice.noCatalog';
-      case null:
-        return null;
-    }
+    const { problem } = this.step();
+    return problem === null ? null : addChoiceProblemKey(problem);
   });
 
   private readonly _options =
@@ -181,8 +190,14 @@ export class AddChoiceStep {
     }
     handleBackWhile(
       () => true,
-      () => this.returned.emit()
+      () => this.goBack()
     );
+  }
+
+  protected goBack(): void {
+    if (!this.busy()) {
+      this.returned.emit();
+    }
   }
 
   protected measure(): void {
@@ -198,7 +213,8 @@ export class AddChoiceStep {
    */
   protected press(event: Event, category: AddChoiceCategory): void {
     event.preventDefault();
-    if (!category.taken && !this.step().busy) {
+    if (!category.taken && !this.busy()) {
+      this.sent.set(category.categoryId);
       this.chose.emit(category.categoryId);
     }
   }
@@ -206,6 +222,6 @@ export class AddChoiceStep {
   protected escape(event: Event): void {
     event.preventDefault();
     event.stopPropagation();
-    this.returned.emit();
+    this.goBack();
   }
 }

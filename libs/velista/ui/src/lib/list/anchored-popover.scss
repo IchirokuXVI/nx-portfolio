@@ -25,6 +25,8 @@
 .pop.choice {
   gap: 0;
   inline-size: var(--app-add-choice-width);
+  // Its rows give way before it is taller than the screen, as on a phone on its side.
+  max-block-size: calc(100svh - 2 * var(--app-space-4));
   padding: var(--app-space-3) 0 var(--app-space-2);
   overflow: hidden;
 }

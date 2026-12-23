@@ -59,11 +59,13 @@ import {
   type AbsorbedExtra,
   ADD_CHOICE_STEP_FRESH,
   addChoiceName,
+  addChoiceProblemKey,
   type AddChoice as AddChoiceQuestion,
   type AddChoiceRow,
   addChoiceRows,
   addChoiceStep,
   type AddChoiceStep,
+  addChoiceStepRefused,
   type AddChoiceStepState,
   type AddLineOptions,
   addUnitRefusalKey,
@@ -1442,12 +1444,23 @@ export class ListPage {
 
     // Two lines of one name and no product are told apart by their category, so such a
     // pair asks for the tree again when the view's own read of it failed (velista
-    // `0230`, target 18).
+    // `0230`, target 18). Once for each visit of a list, or every line that changes
+    // during an outage would ask again.
+    let askedAgainOn: string | null = null;
     effect(() => {
-      const lines = this._lines.forList(this.listId())().lines;
-      if (plainNamesakes(lines).size > 0) {
-        untracked(() => void this._categories.ensure());
+      const listId = this.listId();
+      const tree = this._categories.state();
+      if (
+        !this._hasNamesakes() ||
+        (tree !== 'idle' && tree !== 'failed') ||
+        askedAgainOn === listId
+      ) {
+        return;
       }
+      if (tree === 'failed') {
+        askedAgainOn = listId;
+      }
+      untracked(() => void this._categories.ensure());
     });
 
     // The question about the extra is about one row (velista `0207`). A row or a
@@ -2613,10 +2626,8 @@ export class ListPage {
     }
 
     if (outcome.state === 'failed') {
-      if (
-        options?.newLine === true &&
-        this._newLineRefused(listId, entry, options.categoryId, outcome.error)
-      ) {
+      if (options?.newLine === true && options.categoryId !== undefined) {
+        this._newLineRefused(listId, entry, options.categoryId, outcome.error);
         return;
       }
       if (
@@ -2628,6 +2639,7 @@ export class ListPage {
         // question is shut and the words stay; the sentence of a refused change of a
         // line is drawn under the field, where a refused add says why.
         if (listId === this.listId()) {
+          this._focusAnchor(entry);
           this._setNotice(
             this._translator.t(
               listErrorKey(outcome.error, 'lines.write') ?? 'list.error.failed'
@@ -2643,7 +2655,7 @@ export class ListPage {
       ) {
         // The chosen line went while the question was open, or is no longer one the
         // add meets (backend `0260`, rule 6). The question is already shut; the
-        // words stay, and the add's own failure is drawn under the field where a
+        // words stay, and a sentence of its own is drawn under the field where a
         // refused add says why, so a press of the plus asks again with the lines as
         // they are now. That region is a polite live one, so it is said once.
         if (listId !== this.listId()) {
@@ -2657,8 +2669,10 @@ export class ListPage {
           (this._composer()?.content().trim() ?? '') === ''
         ) {
           this._composer()?.restore(entry.content);
+        } else {
+          this._focusAnchor(entry);
         }
-        this._setNotice(this._translator.t('list.error.failed'));
+        this._setNotice(this._translator.t('list.addChoice.lineGone'));
         return;
       }
       const choice = toAddChoice(outcome.error);
@@ -2813,8 +2827,9 @@ export class ListPage {
   /**
    * The question a typed name already on the list asks, while it is open (velista
    * `0170`, target 5): the list it is about, what was sent, the plus it is held
-   * against, the lines, and what the category step holds. The answer goes to that list, and the question closes
-   * when the page moves to another one.
+   * against, the lines, what the category step holds, and whether its answer is on its
+   * way. The answer goes to that list, and the question closes when the page moves to
+   * another one.
    */
   readonly addChoice = signal<{
     readonly listId: string;
@@ -2822,6 +2837,7 @@ export class ListPage {
     readonly anchor: HTMLElement;
     readonly choice: AddChoiceQuestion;
     readonly step: AddChoiceStepState;
+    readonly busy: boolean;
   } | null>(null);
 
   /** The id of the question's title, for the dialog around it. */
@@ -2857,6 +2873,11 @@ export class ListPage {
       none: this._translator.t('list.page.categoryNone', undefined, locale),
     });
   });
+
+  /** Whether two lines of the list have one name and no product. */
+  private readonly _hasNamesakes = computed(
+    () => plainNamesakes(this._lines.forList(this.listId())().lines).size > 0
+  );
 
   /** The name the question's title says, as the first line stores it. */
   readonly choiceName = computed(() => {
@@ -2908,7 +2929,7 @@ export class ListPage {
   /** A line of the question was chosen: the same add, into that line. */
   chooseLine(lineId: string): void {
     const asked = this.addChoice();
-    if (asked === null || asked.step.busy) {
+    if (asked === null || asked.busy) {
       return;
     }
     this.addChoice.set(null);
@@ -2928,7 +2949,7 @@ export class ListPage {
     const asked = this.addChoice();
     if (
       asked === null ||
-      asked.step.busy ||
+      asked.busy ||
       (asked.entry.itemIds ?? []).length > 0
     ) {
       // Offered for typed words alone; the gateway refuses `newLine` beside
@@ -2937,67 +2958,84 @@ export class ListPage {
     }
     this.addChoice.set({
       ...asked,
-      step: { ...asked.step, busy: true, problem: null },
+      busy: true,
+      step: { ...asked.step, problem: null },
     });
     // A new line raises nothing, so it asks for no report.
     void this._send(asked.entry, { newLine: true, categoryId }, asked.listId);
   }
 
+  /** Back from the category step to the question: what the step said last is over. */
+  leaveChoiceStep(): void {
+    this.addChoice.update((asked) =>
+      asked === null
+        ? null
+        : { ...asked, step: { ...asked.step, problem: null } }
+    );
+  }
+
   /**
-   * A new line was refused. True when that is said here: on the category step for a
-   * category taken meanwhile and for a catalog that cannot answer (velista `0230`,
-   * targets 12 and 16), and under the field when the question was waved away before
-   * the answer. Any other failure shuts the question and is the page's to say.
+   * A new line was refused, whatever the reason. It is said on the category step,
+   * which is where it was asked for (velista `0230`, targets 12 and 16), and under the
+   * field when the question was waved away before the answer.
    */
   private _newLineRefused(
     listId: string,
     entry: LineComposerSubmit,
-    categoryId: string | null | undefined,
+    categoryId: string | null,
     error: unknown
-  ): boolean {
+  ): void {
     const asked = this.addChoice();
-    const open = asked !== null && asked.entry === entry;
     const problem = toAddChoiceProblem(error);
-    if (problem === null || categoryId === undefined) {
-      if (open) {
-        this.addChoice.set(null);
-      }
-      return false;
-    }
-    if (open) {
+    if (asked !== null && asked.entry === entry) {
       this.addChoice.set({
         ...asked,
-        step: {
-          busy: false,
-          problem,
-          taken:
-            problem === 'taken'
-              ? [...asked.step.taken, categoryId]
-              : asked.step.taken,
-        },
+        busy: false,
+        step: addChoiceStepRefused(asked.step, problem, categoryId),
       });
     } else if (listId === this.listId()) {
       this._setNotice(
         this._translator.t(
-          problem === 'taken'
-            ? 'list.addChoice.step.categoryTaken'
-            : 'list.addChoice.noCatalog',
+          addChoiceProblemKey(problem),
           undefined,
           this._locale(),
           { name: entry.content }
         )
       );
     }
-    return true;
+  }
+
+  /**
+   * A choice shut the question before it was sent, and the row that was pressed went
+   * with the focus. A refusal gives it back to the button the question was held
+   * against, as Escape does, unless the person has moved on meanwhile.
+   */
+  private _focusAnchor(entry: LineComposerSubmit): void {
+    const { anchor } = entry;
+    if (anchor === undefined) {
+      return;
+    }
+    // After the render, because the plus is disabled while an add is out.
+    afterNextRender(
+      () => {
+        const { activeElement, body } = anchor.ownerDocument;
+        if (activeElement === null || activeElement === body) {
+          anchor.focus();
+        }
+      },
+      { injector: this._injector }
+    );
   }
 
   /**
    * The question was waved away: Escape, a press outside it, or the back gesture.
-   * The words stay in the field, and focus goes back to the plus it came from.
+   * The words stay in the field, and focus goes back to the plus it came from. Escape
+   * does nothing while an answer is on its way, because the answer is read here. A
+   * press outside still lets go of it.
    */
   closeChoice(reason: AnchoredPopoverClose): void {
     const asked = this.addChoice();
-    if (asked === null) {
+    if (asked === null || (asked.busy && reason === 'escape')) {
       return;
     }
     this.addChoice.set(null);
@@ -3024,6 +3062,7 @@ export class ListPage {
       anchor,
       choice,
       step: ADD_CHOICE_STEP_FRESH,
+      busy: false,
     });
   }
 

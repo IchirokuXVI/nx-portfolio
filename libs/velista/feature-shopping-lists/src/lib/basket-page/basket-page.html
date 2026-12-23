@@ -261,6 +261,7 @@
         (chosen)="pickList($event)"
         (choseNewLine)="chooseNewLine($event)"
         (dismissed)="dismissPicker()"
+        (stepClosed)="leaveChoiceStep()"
         [anchor]="pickerAnchor()"
         [choice]="pickerChoice()"
         [rows]="pickerRows()"

@@ -3913,6 +3913,54 @@ describe('the composer and the list it adds to', () => {
 
           expect(note()).toBe('list.addChoice.noCatalog');
         });
+
+        it('stays on the step for any other failure, and says the next one again', async () => {
+          const { fixture, store } = await onStep();
+          refuse(store, 'internal', 500);
+          await press(1, fixture);
+          expect(note()).toBe('list.addChoice.step.failed');
+
+          let answer: () => void = () => undefined;
+          store.addLine.mockImplementationOnce(
+            () => new Promise((resolve) => (answer = () => resolve(null)))
+          );
+          radios()[1]?.click();
+          fixture.detectChanges();
+          expect(note()).toBe('');
+
+          answer();
+          await fixture.whenStable();
+          fixture.detectChanges();
+          expect(note()).toBe('list.addChoice.step.failed');
+          expect(field(fixture).value).toBe('Leche entera');
+        });
+
+        it('forgets the sentence once the step is left', async () => {
+          const { fixture, store } = await onStep();
+          refuse(store, 'line_category_taken', 409);
+          await press(1, fixture);
+
+          document.querySelector<HTMLButtonElement>('.pop .back')?.click();
+          fixture.detectChanges();
+          choiceRows()[2]?.click();
+          fixture.detectChanges();
+
+          expect(note()).toBe('');
+          // What is taken stays taken.
+          expect(radios()[1].getAttribute('aria-disabled')).toBe('true');
+        });
+
+        it('says that the trip is over on the page, where the field and the picker go', async () => {
+          const { fixture, store } = await onStep();
+          refuse(store, 'basket_finished', 409);
+
+          await press(1, fixture);
+
+          expect(document.querySelector('.pop')).toBeNull();
+          expect(query(fixture, '.said')?.textContent).toContain(
+            'basket.error.basketFinished'
+          );
+        });
       });
 
       it('closes the question and says the refusal of a changed line when a choice is not allowed (velista 0230)', async () => {
@@ -3940,7 +3988,7 @@ describe('the composer and the list it adds to', () => {
         expect(field(fixture).value).toBe('Leche entera');
       });
 
-      it('closes the question and says the add failed when the chosen line went', async () => {
+      it('closes the question and says under the field that the chosen line went', async () => {
         const { fixture, store } = await asked();
         store.addLine.mockImplementationOnce(() => {
           store.error.set(
@@ -3958,10 +4006,13 @@ describe('the composer and the list it adds to', () => {
         fixture.detectChanges();
 
         expect(document.querySelector('.pop')).toBeNull();
-        const said = query(fixture, '.said')?.textContent ?? '';
-        // The add's own failure, not the basket being gone.
-        expect(said).not.toContain('basket.error.gone');
-        expect(said).toContain('basket.error');
+        // A sentence of its own, not the basket being gone, and never "try again".
+        expect(query(fixture, 'lib-line-composer')?.textContent).toContain(
+          'list.addChoice.lineGone'
+        );
+        expect(query(fixture, '.said')?.textContent ?? '').not.toContain(
+          'basket.error'
+        );
         expect(field(fixture).value).toBe('Leche entera');
       });
 
