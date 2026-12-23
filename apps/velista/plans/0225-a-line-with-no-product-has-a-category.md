@@ -389,7 +389,8 @@ point about "Juntar" changed again on 2026-12-23. The rest stand.
   `renameOnList` onto the name of another line of the same list merges the two and marks as
   backend `0297` does (2026-12-23): the row of the line that stays and the row that the other line
   left, and nothing for a line that was outside the shopping list and brought no units. This fake
-  holds no rejected line, so that half of the rule has no copy here.
+  holds no rejected line, so that half of the rule has no copy here. With both lines at zero and
+  the line that stays outside the shopping list, the merge is not counted.
 
 ## Known defects
 
