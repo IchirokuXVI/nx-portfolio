@@ -251,7 +251,7 @@
       "refusedNoWait": "Too many requests. Try again in a while"
     },
     "error": {
-      "badCredentials": "That email and password do not match. Check both and try again",
+      "badCredentials": "That email and password do not match. Check both",
       "emailTaken": "That email already has an account",
       "emailTakenAction": "Sign in instead",
       "badEmail": "That does not look like an email address",
@@ -497,8 +497,8 @@
       "alreadyAsked": "You have already asked to join this group",
       "notAllowed": "You cannot join this group. Ask whoever runs it",
       "tooMany": "Too many tries. Wait a minute and try again",
-      "createClash": "Something clashed on our side. Try that again",
-      "signedOut": "You have been signed out. Try that again to carry on",
+      "createClash": "The group was not created. Something clashed on our side",
+      "signedOut": "You have been signed out. Sign in to carry on",
       "failed": "That did not go through. Try again",
       "refused": "That could not be sent."
     },
@@ -2170,7 +2170,7 @@
       "buyNoProduct": "This row has no product, so it cannot be bought for another list.",
       "buyNoName": "This product has no name yet, so it cannot be added to that list.",
       "buyCatalogDown": "That did not save. Try again in a moment.",
-      "buyChanged": "Somebody changed this product just now. Look at it again and try once more."
+      "buyChanged": "Somebody changed this product just now. Check it before you save."
     },
     "row": {
       "boughtOf": "{{bought}} of {{asked}}",
