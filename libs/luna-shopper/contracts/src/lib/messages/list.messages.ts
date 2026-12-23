@@ -884,9 +884,10 @@ export interface LineAddChoice {
    * What the add answers when this line is chosen (plan 0300, rule 3).
    * `RAISED`, wanted or at zero: it is raised to {@link resultingQuantity}.
    * `ALREADY_ON_LIST` only for a line that the choice does not change: one
-   * that holds `LINE_QUANTITY_MAX` already, any line of the add's unit when
-   * the add states quantity 0, or a wanted line whose quantity **this caller**
-   * may not edit (rule 5). So two members can read two outcomes for one line.
+   * that holds `LINE_QUANTITY_MAX` already, any line of the add's unit, or
+   * of one that converts to it, when the add states quantity 0, or a wanted
+   * line whose quantity **this caller** may not edit (rule 5). So two members
+   * can read two outcomes for one line.
    */
   outcome: LineAddChoiceOutcome;
   /**

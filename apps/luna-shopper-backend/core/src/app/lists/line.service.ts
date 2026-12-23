@@ -1837,14 +1837,16 @@ export class LineService {
       ...linesUnder(identities.map((identity) => inUnit(identity, unit))),
       ...held.filter((line) => unitOf(line) === unit),
     ]);
+    const others = [...linesUnder(identities), ...held];
+    // The chosen line can lose its conversion while another line keeps one, or
+    // now counts in the unit of the add. The refusal then names the unit, and
+    // is not that of a line not found. Beside a line of the add's unit only a
+    // stated amount is refused: an add that states none was promised a step.
+    const chosen = others.find((line) => line.id === add.intoLineId);
+    if (chosen !== undefined && (add.amount.stated || matches.length === 0)) {
+      assertStillTakes(chosen, add.amount, null);
+    }
     if (matches.length === 0) {
-      const others = [...linesUnder(identities), ...held];
-      // The chosen line can lose its conversion while another line keeps one.
-      // The refusal then names the unit, and is not that of a line not found.
-      const chosen = others.find((line) => line.id === add.intoLineId);
-      if (chosen !== undefined) {
-        assertStillTakes(chosen, add.amount, null);
-      }
       const converting = others.filter(
         (line) => convertedOnto(line, add.amount) !== null
       );

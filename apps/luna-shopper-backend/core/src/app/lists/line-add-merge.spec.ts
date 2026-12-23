@@ -1140,6 +1140,117 @@ describe('an add into a line of another unit converts when it can (plan 0299, se
       expect(w.saved).toEqual([]);
     });
 
+    // The other line of the question counts in grams by now, so the add meets
+    // a line of its own unit and the chosen one is no match of it.
+    describe('and another line now counts in the unit of the add', () => {
+      const beside = (chosen: Partial<Seed>) =>
+        build({
+          holds: [
+            { id: WHOLE_LINE, content: 'Onions', quantity: 2, ...chosen },
+            {
+              id: OAT_LINE,
+              content: 'Red onions',
+              quantity: 250,
+              unit: 'GRAM',
+            },
+          ],
+          products: [WHOLE_LINE, OAT_LINE].map((lineId) => ({
+            lineId,
+            itemId: WHOLE,
+            position: 0,
+          })),
+          permissions: DECIDER,
+        });
+
+      it.each(['Onions', 'White onions'])(
+        'refuses the chosen line "%s" by its unit, and writes nothing',
+        async (content) => {
+          const w = beside({ content });
+
+          const refused = await choose(w, 500).catch((error: unknown) => error);
+
+          expect(refused).toBeInstanceOf(LineUnitDiffersException);
+          expect((refused as LineUnitDiffersException).details).toMatchObject({
+            line: { lineId: WHOLE_LINE, unit: 'UNIT', quantity: 2 },
+            unit: 'GRAM',
+            index: null,
+          });
+          expect(w.saved).toEqual([]);
+          expect(w.events).toEqual([]);
+          expect(w.recorded).toEqual([]);
+        }
+      );
+
+      // A line of another unit is a match only when none of the add's unit
+      // holds the product (section 5.2).
+      it('does not find a chosen line that still converts', async () => {
+        const w = beside({ pieceEstimate: PIECE });
+
+        await expect(choose(w, 500)).rejects.toBeInstanceOf(NotFoundException);
+        expect(w.saved).toEqual([]);
+      });
+
+      it('does not find the chosen line for an add that states no amount', async () => {
+        const w = beside({});
+
+        await expect(choose(w, undefined)).rejects.toBeInstanceOf(
+          NotFoundException
+        );
+        expect(w.saved).toEqual([]);
+      });
+
+      it('does not find a chosen line that is gone', async () => {
+        const w = beside({});
+
+        await expect(
+          add(w, 'Onions', {
+            itemIds: [WHOLE],
+            unit: 'GRAM',
+            quantity: 500,
+            sizing: ONIONS,
+            intoLineId: GONE_LINE,
+          })
+        ).rejects.toBeInstanceOf(NotFoundException);
+        expect(w.saved).toEqual([]);
+      });
+    });
+
+    it('refuses a stated 0 too, which adds nothing where it converts', async () => {
+      const w = held(2);
+
+      await expect(choose(w, 0)).rejects.toBeInstanceOf(
+        LineUnitDiffersException
+      );
+      expect(w.saved).toEqual([]);
+    });
+
+    // Where it converts, this caller is answered ALREADY_ON_LIST (plan 0300,
+    // rule 5). The unit is asked first.
+    it('refuses by the unit a line the caller may not edit', async () => {
+      const choice = (changed: Partial<ListLine>) =>
+        choose(
+          build({
+            holds: [
+              {
+                id: WHOLE_LINE,
+                content: 'Red onions',
+                quantity: 2,
+                pieceEstimate: PIECE,
+                approvalStatus: LineApprovalStatus.APPROVED,
+              },
+            ],
+            products: [{ lineId: WHOLE_LINE, itemId: WHOLE, position: 0 }],
+            changedBeforeLock: { [WHOLE_LINE]: changed },
+          }),
+          500
+        );
+
+      expect(await choice({})).toMatchObject({ outcome: 'ALREADY_ON_LIST' });
+      await expect(
+        choice({ pieceEstimate: null, pieceEstimateUnit: null })
+      ).rejects.toBeInstanceOf(LineUnitDiffersException);
+    });
+
     it('still adds one step for a choice that states no amount', async () => {
       const w = held(2);
 
