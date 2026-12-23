@@ -16,12 +16,14 @@ import {
 import {
   BasketChangeStore,
   BasketStore,
+  CategoryStore,
   MemberNames,
 } from '@portfolio/velista/data-access';
 import {
   APP_BASE_PATH,
   basketChangeOriginLine,
   basketChangeSentence,
+  catalogName,
   type BasketChange,
   type BasketChangeActor,
 } from '@portfolio/velista/models';
@@ -68,6 +70,7 @@ export class ChangesSheet {
   private readonly _changes = inject(BasketChangeStore);
   private readonly _acknowledger = inject(ChangeAcknowledger);
   private readonly _names = inject(MemberNames);
+  private readonly _categories = inject(CategoryStore);
   private readonly _sheet = inject(SheetNavigation);
   private readonly _translator = inject(RokuTranslatorService);
   private readonly _locale = inject(RokuLocaleStore).locale;
@@ -102,9 +105,17 @@ export class ChangesSheet {
     const meId = me?.id ?? null;
     const reader = { participantId: meId, userId: me?.userId ?? null };
     const format = dateFormat(locale);
+    const nodes = this._categories.tree().byId;
+    const categories = {
+      nameOf: (categoryId: string) => {
+        const row = nodes.get(categoryId);
+        return row === undefined ? null : catalogName(row.name, locale);
+      },
+      none: this._translator.t('list.page.categoryNone', undefined, locale),
+    };
 
     return this._changes.changes().map((change) => {
-      const sentence = basketChangeSentence(change);
+      const sentence = basketChangeSentence(change, categories);
       // Where a buy came from replaces who and which list (velista `0142`,
       // section 4). A buy of this shopping list has no origin and keeps who,
       // with no list.
@@ -162,6 +173,17 @@ export class ChangesSheet {
     return [...zones];
   });
 
+  /** Whether an entry names a category, which only the catalog's tree can. */
+  private readonly _namesCategories = computed(() =>
+    this._changes
+      .changes()
+      .some(
+        (change) =>
+          change.kind === 'CATEGORY_CHANGED' &&
+          (change.categoryIdBefore !== null || change.categoryIdAfter !== null)
+      )
+  );
+
   /** The basket the sheet reads the changes of, once the page has read it. */
   private readonly _basketId = computed(() => this._store.basket()?.id ?? null);
 
@@ -181,6 +203,13 @@ export class ChangesSheet {
     effect(() => {
       for (const zoneId of this._zonesToName()) {
         void this._names.ensure(zoneId);
+      }
+    });
+
+    // The names arrive when the tree does, and the entries never wait on them.
+    effect(() => {
+      if (this._namesCategories()) {
+        untracked(() => void this._categories.ensure());
       }
     });
 

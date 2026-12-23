@@ -1,0 +1,10 @@
+@use '../choice-rows';
+@use '../sheet-form';
+
+@include sheet-form.sheet-form;
+@include choice-rows.choice-rows;
+
+// The space the body text of the supermarket sheet leaves above its rows.
+.title {
+  margin-block-end: var(--app-space-4);
+}

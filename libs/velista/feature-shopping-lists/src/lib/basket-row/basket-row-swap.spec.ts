@@ -50,6 +50,7 @@ function row(): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [],
   };
 }

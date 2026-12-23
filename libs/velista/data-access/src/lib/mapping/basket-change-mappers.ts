@@ -111,6 +111,8 @@ export function toBasketChange(
     quantityAfter: nullableNum(raw['quantityAfter']),
     approvalBefore: oneOfOrNull(raw['approvalBefore'], LINE_APPROVAL_STATUSES),
     approvalAfter: oneOfOrNull(raw['approvalAfter'], LINE_APPROVAL_STATUSES),
+    categoryIdBefore: nullableStr(raw['categoryIdBefore']),
+    categoryIdAfter: nullableStr(raw['categoryIdAfter']),
     rowContent,
     actor: toBasketChangeActor(raw['actor'], context),
     origin: toBasketChangeOrigin(raw['origin'], context),

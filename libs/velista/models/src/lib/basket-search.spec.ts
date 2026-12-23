@@ -31,6 +31,7 @@ function row(content: string, overrides: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [],
     ...overrides,
   };

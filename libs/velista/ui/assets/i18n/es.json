@@ -1213,6 +1213,9 @@
       },
       "supermarket": "Supermercado",
       "supermarketAny": "Cualquiera",
+      "category": "Categoría",
+      "categoryNone": "Sin categoría",
+      "categoryUnknown": "Categoría desconocida",
       "history": "Historial de compras",
       "historyTimes_one": "{{count}} vez",
       "historyTimes_other": "{{count}} veces",
@@ -1259,6 +1262,12 @@
       "noContext": "No se han podido cargar los supermercados que tienes cerca.",
       "firstProducts": "Contado con los primeros {{count}} productos.",
       "failed": "No se ha guardado. Inténtalo otra vez."
+    },
+    "category": {
+      "title": "¿En qué categoría está {{line}}?",
+      "loading": "Cargando las categorías",
+      "unavailable": "No se han podido cargar las categorías.",
+      "retry": "Reintentar"
     },
     "history": {
       "title": "Historial de compras",
@@ -1962,7 +1971,7 @@
     },
     "group": {
       "noCategory": "Sin categoría",
-      "noCategoryHint": "líneas sin producto",
+      "noCategoryHint": "todo lo que no tiene categoría",
       "uncovered": "Categorías que no encontramos en esta tienda",
       "uncoveredInfo": "Sobre estas categorías",
       "uncoveredWhy": "Estos productos están agrupados por su categoría.",
@@ -2268,6 +2277,9 @@
         "bought": "Se compró «{{name}}». Ahora necesitas {{after}}",
         "boughtAll": "Se compró «{{name}}». Ya no lo necesitas",
         "buyReverted": "Se deshizo una compra de «{{name}}». Ahora necesitas {{after}}",
+        "category": "«{{name}}» ha pasado de la categoría «{{before}}» a «{{after}}»",
+        "categoryNow": "«{{name}}» ahora está en la categoría «{{after}}»",
+        "categoryUnnamed": "«{{name}}» ha cambiado de categoría",
         "inList": "en {{list}}"
       },
       "origin": {
@@ -2352,6 +2364,13 @@
       "notInGroup": "Esta lista es de un grupo del que no formas parte. Solo sus miembros pueden cambiar lo que pide.",
       "ownGroup": "Lo que pide esta lista no se puede cambiar desde esta lista de la compra. Cámbialo en la propia lista.",
       "changeProduct": "Cambiar producto"
+    },
+    "category": {
+      "also": "También en otras categorías",
+      "none": "Sin categoría",
+      "unknown": "Categoría desconocida",
+      "label": "{{- category}}. Otra línea llamada {{- name}} está en otra categoría",
+      "labelUnnamed": "Otra línea llamada {{- name}} está en otra categoría"
     },
     "defaultRow": {
       "noPriceAt": "Sin precio en {{- chain}}",

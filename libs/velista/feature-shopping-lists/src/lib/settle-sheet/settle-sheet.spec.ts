@@ -15,6 +15,7 @@ import {
 import {
   BasketStore,
   BasketViewStore,
+  fakeCategoryStore,
   fakeGroupMembers,
   GatewayError,
   ItemNames,
@@ -24,29 +25,29 @@ import {
   provideFakeGroupMembers,
   provideFakeShopSectionsStore,
   SessionStore,
+  type FakeCategoryStore,
   type FakeGroupMembers,
 } from '@portfolio/velista/data-access';
-import type {
-  Basket,
-  BasketListRef,
-  BasketListsEmptyReason,
-  BasketParticipant,
-  BasketPriceScope,
-  BasketProduct,
-  BasketProductList,
-  BasketProductLists,
-  BasketRow,
-  BasketRowEntry,
-  BasketRowResult,
-  CatalogItem,
-  LineSettlement,
-  Page,
-  ParticipantKind,
-} from '@portfolio/velista/models';
 import {
+  basketRowNamesakes,
   QUANTITY_REEL_IDLE_MS,
   QUANTITY_REEL_PX_PER_UNIT,
   QUANTITY_STEP_QUIET_MS,
+  type Basket,
+  type BasketListRef,
+  type BasketListsEmptyReason,
+  type BasketParticipant,
+  type BasketPriceScope,
+  type BasketProduct,
+  type BasketProductList,
+  type BasketProductLists,
+  type BasketRow,
+  type BasketRowEntry,
+  type BasketRowResult,
+  type CatalogItem,
+  type LineSettlement,
+  type Page,
+  type ParticipantKind,
 } from '@portfolio/velista/models';
 import {
   provideFakeBrowserFacade,
@@ -57,6 +58,7 @@ import {
 import { QuantityStepper } from '@portfolio/velista/ui';
 import { of } from 'rxjs';
 import { HeldBuy } from '../held-buy';
+import { RowJump } from '../row-jump';
 import { SettleSheet } from './settle-sheet';
 
 /**
@@ -115,6 +117,7 @@ function line(overrides: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [entry('l1', 'zl1', 3), entry('l2', 'zl2', 1)],
     ...overrides,
   };
@@ -144,6 +147,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -244,6 +248,10 @@ interface World {
   readonly groupMembers?: FakeGroupMembers;
   /** Whether the page's list search is open under the sheet (`?search=1`). */
   readonly search?: boolean;
+  /** The category names the basket read carried (velista `0226`). */
+  readonly categoryNames?: ReadonlyMap<string, string>;
+  /** The category tree, not read by default. */
+  readonly categories?: FakeCategoryStore;
 }
 
 /** A read of the lists that could take a row, as the store answers it. */
@@ -373,6 +381,12 @@ function storeDouble(world: World) {
     participants: signal(world.participants ?? [me]),
     me: signal(me),
     participantsById: signal(new Map([[me.id, me]])),
+    categoryNames: signal<ReadonlyMap<string, string>>(
+      world.categoryNames ?? new Map()
+    ),
+    namesakes() {
+      return basketRowNamesakes(this.rows());
+    },
     products: signal(world.products ?? new Map()),
     progress: signal({ done: 0, unavailable: 0, total: 1 }),
     pending: signal(1),
@@ -479,7 +493,8 @@ async function render(world: World = {}) {
       ListRowsStore,
       // The buy the shop question holds, which the basket page provides.
       HeldBuy,
-      provideFakeCategoryStore(),
+      RowJump,
+      provideFakeCategoryStore(world.categories),
       provideFakeShopSectionsStore(),
       provideFakeGroupMembers(world.groupMembers ?? fakeGroupMembers()),
       {
@@ -3652,6 +3667,7 @@ describe('SettleSheet: a row bought outside this shopping list (velista 0142)', 
           boughtElsewhere: 2,
           state: 'BOUGHT_ELSEWHERE',
           demandEditable,
+          categoryId: null,
         }),
       ],
     });
@@ -4413,5 +4429,153 @@ describe('SettleSheet: the default row’s sheet (velista 0211, spec 10)', () =>
       products: new Map([['i-milk', GROUPED]]),
     });
     expect(el(guest.fixture).querySelector('a.product-page')).toBeNull();
+  });
+});
+
+/** Velista `0226`, target 20. */
+describe('SettleSheet: rows of one name in other categories (velista 0226)', () => {
+  const NAMESAKE = line({
+    rowKey: 'row-rice',
+    productId: null,
+    categoryId: 'c-rice',
+    left: 1,
+  });
+  const section = (fixture: ComponentFixture<SettleSheet>) =>
+    (fixture.nativeElement as HTMLElement).querySelector('.namesakes');
+
+  it('lists them before the actions, and a press closes the sheet and asks for the row', async () => {
+    const { fixture, sheets } = await render({
+      lines: [line({ productId: null, categoryId: 'c-dish' }), NAMESAKE],
+      categoryNames: new Map([
+        ['c-dish', 'Prepared meals'],
+        ['c-rice', 'Rice, pasta and pulses'],
+      ]),
+    });
+    const drawn = section(fixture);
+    expect(drawn?.querySelector('h3')?.textContent?.trim()).toBe(
+      'basket.category.also'
+    );
+    expect(drawn?.querySelector('.namesake-category')?.textContent).toBe(
+      'Rice, pasta and pulses'
+    );
+    expect(drawn?.querySelector('.namesake-amount')?.textContent).toContain(
+      '1'
+    );
+    const actions = (fixture.nativeElement as HTMLElement).querySelector(
+      '.actions'
+    );
+    expect(
+      (drawn as Element).compareDocumentPosition(actions as Element) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(text(fixture)).toContain('Prepared meals');
+
+    drawn?.querySelector<HTMLElement>('button')?.click();
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(RowJump).take()).toMatchObject({
+      rowKey: 'row-rice',
+      lineId: null,
+    });
+  });
+
+  it('says "Unknown category" for one that left the tree, on the row and on its namesake', async () => {
+    const orphan = { ...NAMESAKE, categoryId: 'c-gone' };
+    const none = line({ productId: null, categoryId: null });
+    const other = await render({
+      lines: [none, orphan],
+      categories: fakeCategoryStore([]),
+    });
+    expect(
+      section(other.fixture)?.querySelector('.namesake-category')?.textContent
+    ).toBe('basket.category.unknown');
+
+    const own = await render({
+      lines: [
+        { ...none, categoryId: 'c-gone' },
+        { ...NAMESAKE, categoryId: null },
+      ],
+      categories: fakeCategoryStore([]),
+    });
+    expect(
+      section(own.fixture)?.querySelector('.namesake-category')?.textContent
+    ).toBe('basket.category.none');
+    expect(text(own.fixture)).toContain('basket.category.unknown');
+  });
+
+  it('says nothing of a category while the tree is not read, on the row and on its namesake', async () => {
+    const { fixture } = await render({
+      lines: [
+        line({ productId: null, categoryId: 'c-gone' }),
+        { ...NAMESAKE, categoryId: 'c-lost' },
+      ],
+      categories: fakeCategoryStore(),
+    });
+    expect(text(fixture)).not.toContain('basket.category.none');
+    expect(text(fixture)).not.toContain('basket.category.unknown');
+    expect(section(fixture)?.querySelector('.namesake-category')).toBeNull();
+    expect(
+      section(fixture)?.querySelector('.namesake-amount')?.textContent?.trim()
+    ).toBe('1');
+  });
+
+  it('grouped by list, lists each plain row with its own amount, and a press goes to that one', async () => {
+    const soup = (
+      over: Partial<BasketRow>,
+      ...lines: readonly BasketRowEntry[]
+    ) =>
+      line({
+        content: 'Sopa',
+        entries: lines.map((each) => ({ ...each, content: 'Sopa' })),
+        ...over,
+      });
+    // The two plain lines are one row of the basket, which the page draws once
+    // under each list.
+    const { fixture, sheets } = await render({
+      lines: [
+        soup({ categoryId: 'c-dish', left: 1 }, entry('l1', 'zl1', 1)),
+        soup(
+          { rowKey: 'row-plain', left: 5, asked: 5 },
+          entry('l1', 'zl-two', 2),
+          entry('l2', 'zl-three', 3)
+        ),
+      ],
+      categoryNames: new Map([['c-dish', 'Prepared meals']]),
+    });
+    TestBed.inject(BasketViewStore).setGrouping('list');
+    fixture.detectChanges();
+
+    const drawn = [
+      ...(section(fixture)?.querySelectorAll<HTMLElement>('.namesake') ?? []),
+    ];
+    const wordsOf = (selector: string) =>
+      drawn.map((each) =>
+        each
+          .querySelector(selector)
+          ?.textContent?.replace(/[\s\u00b7]+/g, ' ')
+          .trim()
+      );
+    expect(wordsOf('.namesake-amount')).toEqual(['2', '3']);
+    expect(wordsOf('.namesake-where')).toEqual([
+      'Weekly shop Home',
+      'Flat Home',
+    ]);
+    expect(wordsOf('.namesake-category')).toEqual([
+      'basket.category.none',
+      'basket.category.none',
+    ]);
+
+    drawn[1].click();
+    expect(sheets.dismiss).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(RowJump).take()).toMatchObject({
+      rowKey: 'row-plain',
+      lineId: 'zl-three',
+    });
+  });
+
+  it('has no section on a row with no namesake', async () => {
+    const { fixture } = await render({
+      lines: [line({ productId: null, categoryId: 'c-dish' })],
+    });
+    expect(section(fixture)).toBeNull();
   });
 });

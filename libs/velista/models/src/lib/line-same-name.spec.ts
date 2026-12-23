@@ -3,12 +3,13 @@ import { lineName } from './line-name';
 import {
   linesWithSameName,
   nameTakenOnList,
+  renameMeets,
   SAME_NAME_OFFER_MAX,
   type SameNameLine,
 } from './line-same-name';
 import type { LocalizedName } from './shopping-profile';
 
-type Held = SameNameLine & Pick<Line, 'named' | 'itemIds' | 'favoriteItemId'>;
+type Held = SameNameLine & Pick<Line, 'named' | 'favoriteItemId'>;
 
 function line(id: string, overrides: Partial<Held> = {}): Held {
   return {
@@ -19,6 +20,8 @@ function line(id: string, overrides: Partial<Held> = {}): Held {
     named: true,
     itemIds: [],
     favoriteItemId: null,
+    productGroupId: null,
+    categoryId: null,
     joinedAt: new Date(Date.UTC(2026, 11, 1, 10, Number(id.slice(1)))),
     ...overrides,
   };
@@ -50,6 +53,53 @@ describe('linesWithSameName (velista 0221, target 14)', () => {
     expect(
       linesWithSameName(me, [me, rejected, grams, pending], drawn)
     ).toEqual([pending]);
+  });
+
+  it.each([
+    ['none on both', null, null, true],
+    ['the same on both', 'dairy', 'dairy', true],
+    ['one on this line alone', 'dairy', null, false],
+    ['one on the other line alone', null, 'dairy', false],
+    ['two different ones', 'dairy', 'cleaning', false],
+  ])(
+    'compares the categories of two lines with no product: %s (the owner, 2026-12-23)',
+    (_case, mine, theirs, offered) => {
+      const me = line('l1', { categoryId: mine });
+      const other = line('l2', { categoryId: theirs });
+
+      expect(linesWithSameName(me, [me, other], drawn)).toEqual(
+        offered ? [other] : []
+      );
+    }
+  );
+
+  it('offers by name alone with a product or a group on either side (the owner, 2026-12-23)', () => {
+    const typed = line('l1', { categoryId: 'cleaning' });
+    const plain = line('l2');
+    const product = line('l3', { categoryId: 'dairy', itemIds: ['milk-a'] });
+    const group = line('l4', { categoryId: 'dairy', productGroupId: 'g' });
+    const all = [typed, plain, product, group];
+
+    expect(linesWithSameName(typed, all, drawn)).toEqual([product, group]);
+    expect(linesWithSameName(plain, all, drawn)).toEqual([product, group]);
+    expect(linesWithSameName(product, all, drawn)).toEqual([
+      typed,
+      plain,
+      group,
+    ]);
+    expect(linesWithSameName(group, all, drawn)).toEqual([
+      typed,
+      plain,
+      product,
+    ]);
+  });
+
+  it('leaves out a line of another unit in the same category and with a product too', () => {
+    const me = line('l1', { categoryId: 'dairy' });
+    const same = line('l2', { categoryId: 'dairy', unit: 'GRAM' });
+    const product = line('l3', { itemIds: ['milk-a'], unit: 'GRAM' });
+
+    expect(linesWithSameName(me, [me, same, product], drawn)).toEqual([]);
   });
 
   it('offers the merge between two lines that only show the name of their product (the owner, 2026-12-18)', () => {
@@ -136,10 +186,50 @@ describe('nameTakenOnList (velista 0221, the flag of a rename)', () => {
     expect(nameTakenOnList('l1', 'Huevos', [me, rejected])).toBe(false);
   });
 
+  it('is not taken by a line of another category, and is by one of the same (the owner, 2026-12-22)', () => {
+    const plain = line('l1', { content: 'Sopas' });
+    const dairy = line('l2', { content: 'Sopas', categoryId: 'dairy' });
+    const plainSopa = line('l3', { content: 'Sopa' });
+    const dairySopa = line('l4', { content: 'Sopa', categoryId: 'dairy' });
+
+    expect(nameTakenOnList('l1', 'Sopa', [plain, dairySopa])).toBe(false);
+    expect(nameTakenOnList('l2', 'Sopa', [dairy, plainSopa])).toBe(false);
+    expect(nameTakenOnList('l1', 'Sopa', [plain, plainSopa])).toBe(true);
+    expect(nameTakenOnList('l2', 'Sopa', [dairy, dairySopa])).toBe(true);
+    // One of the same category below it is still met.
+    expect(nameTakenOnList('l1', 'Sopa', [plain, dairySopa, plainSopa])).toBe(
+      true
+    );
+  });
+
   it("looks for nothing when the new name folds to the line's own stored name, as the server does", () => {
     const me = line('l1', { content: 'leche' });
     const other = line('l2', { content: 'Leche' });
 
     expect(nameTakenOnList('l1', 'LECHE', [me, other])).toBe(false);
+  });
+});
+
+describe('renameMeets (backend 0297, D7)', () => {
+  const typed = (categoryId: string | null) => line('l1', { categoryId });
+
+  it.each([
+    [null, null, true],
+    [null, 'dairy', false],
+    ['dairy', null, false],
+    ['dairy', 'dairy', true],
+    ['dairy', 'bakery', false],
+  ])('a line under %s and one under %s: %s', (mine, theirs, meets) => {
+    expect(renameMeets(typed(mine), typed(theirs))).toBe(meets);
+  });
+
+  it('lets the name decide alone with a product or a group on either side', () => {
+    const product = line('l2', { categoryId: 'bakery', itemIds: ['milk-a'] });
+    const group = line('l3', { categoryId: 'bakery', productGroupId: 'g' });
+
+    for (const held of [product, group]) {
+      expect(renameMeets(typed('dairy'), held)).toBe(true);
+      expect(renameMeets(held, typed('dairy'))).toBe(true);
+    }
   });
 });

@@ -193,6 +193,17 @@ describe('contrast', () => {
       }
     );
 
+    // Velista `0226`: the warning mark of a row that shares its name, on the row at
+    // rest and on the row under a pointer.
+    it.each(['--app-surface-ground', '--app-surface-raised'])(
+      `the mark of a shared name reaches ${NON_TEXT}:1 on %s`,
+      (surface) => {
+        expect(
+          ratio('--app-row-namesake-mark-fg', surface, theme)
+        ).toBeGreaterThanOrEqual(NON_TEXT);
+      }
+    );
+
     // Velista `0200`: on the sheet, a list's product line in the quiet amber where it
     // is not the row's product, and the number of a disabled stepper in muted text.
     // Named, so a later change to either colour names the detailed view when it fails.
@@ -261,6 +272,8 @@ describe('contrast', () => {
           '--app-text-muted',
           '--app-status-success-fg',
           '--app-action-quiet-fg',
+          // The mark of a row that shares its name (velista `0226`).
+          '--app-row-namesake-mark-fg',
           // The price line's cheaper marks.
           '--app-status-attention-fg',
         ])(`%s reaches ${TEXT}:1 on the tint`, (text) => {

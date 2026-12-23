@@ -49,6 +49,7 @@ export const BASKET_CHANGE_KINDS = [
   'APPROVAL_CHANGED',
   'BOUGHT',
   'BUY_REVERTED',
+  'CATEGORY_CHANGED',
   'UNKNOWN',
 ] as const;
 export type BasketChangeKind = (typeof BASKET_CHANGE_KINDS)[number];
@@ -102,6 +103,14 @@ export interface BasketChange {
   readonly quantityAfter: number | null;
   readonly approvalBefore: LineApprovalStatus | null;
   readonly approvalAfter: LineApprovalStatus | null;
+  /**
+   * The root category the line stored on each side of the change, as catalog ids
+   * (backend `0297`, D3). Null is "no category" on one side of a move, and both
+   * are null when no category moved. Any kind can carry them: an edit that also
+   * renamed the line is a `RENAMED`, and only a `CATEGORY_CHANGED` says them.
+   */
+  readonly categoryIdBefore: string | null;
+  readonly categoryIdAfter: string | null;
   /**
    * The text of the row {@link rowKey} names, as the basket holds it **now**.
    *
@@ -174,8 +183,19 @@ export function basketChangeName(change: BasketChange): string {
   return change.contentAfter ?? change.contentBefore ?? change.rowContent ?? '';
 }
 
+/**
+ * Names a category in the reader's language, or null while nobody can: the tree is
+ * not read, or it does not hold that id. Asked only for an id, never for "none".
+ */
+export type BasketChangeCategoryName = (categoryId: string) => string | null;
+
 export function basketChangeSentence(
-  change: BasketChange
+  change: BasketChange,
+  categories: {
+    readonly nameOf: BasketChangeCategoryName;
+    /** The words for a line with no category. */
+    readonly none: string;
+  } = { nameOf: () => null, none: '' }
 ): BasketChangeSentence {
   const name = basketChangeName(change);
 
@@ -250,9 +270,45 @@ export function basketChangeSentence(
         args: { name },
       };
 
+    case 'CATEGORY_CHANGED':
+      return categorySentence(change, name, categories);
+
     default:
       return { key: 'basket.changes.entry.unknown', args: { name } };
   }
+}
+
+/**
+ * From what category to what category, as far as both can be named.
+ *
+ * A category nobody can name is never said to be "No category": the line had one.
+ * The sentence then says the side it can name, and only that the category changed
+ * when that is the old one.
+ */
+function categorySentence(
+  change: BasketChange,
+  name: string,
+  categories: {
+    readonly nameOf: BasketChangeCategoryName;
+    readonly none: string;
+  }
+): BasketChangeSentence {
+  const { categoryIdBefore, categoryIdAfter } = change;
+  const say = (id: string | null) =>
+    id === null ? categories.none : categories.nameOf(id);
+  const before = say(categoryIdBefore);
+  const after = say(categoryIdAfter);
+
+  // Both null is a move this build could not read, and not one from none to none.
+  if (
+    after === null ||
+    (categoryIdBefore === null && categoryIdAfter === null)
+  ) {
+    return { key: 'basket.changes.entry.categoryUnnamed', args: { name } };
+  }
+  return before === null
+    ? { key: 'basket.changes.entry.categoryNow', args: { name, after } }
+    : { key: 'basket.changes.entry.category', args: { name, before, after } };
 }
 
 /**
