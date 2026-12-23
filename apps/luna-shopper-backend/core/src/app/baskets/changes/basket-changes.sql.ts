@@ -143,6 +143,109 @@ function categoryEditIsCovered(coveredParam: string): string {
 }
 
 /**
+ * "This rename says something about a row", asked of a `RENAMED` alone (the
+ * owner, 2026-12-23). `coveredParam` is the ids of the covered lines.
+ *
+ * A rename says something when its line is covered now, or was in the basket
+ * just before it or just after it. The last two are a line that left in that
+ * very change (a rename that also sets the amount to zero) or since (a rename
+ * and then a delete), and those marks stay. A rename of a line that stood
+ * outside the basket on both sides moved no row, so the covered row that
+ * carries the new name must not say it changed.
+ *
+ * A condition of the statements for the reason {@link categoryEditIsCovered}
+ * gives. It needs {@link identityJoins}.
+ */
+function renameTouchedBasket(coveredParam: string): string {
+  return `(
+      ch.kind <> 'RENAMED'
+      OR ch."lineId" = ANY(${coveredParam}::uuid[])
+      OR COALESCE("held"."before", false)
+      OR COALESCE("held"."after", false)
+    )`;
+}
+
+/**
+ * What the line of a `RENAMED` was just before and just after it, joined to
+ * `ch` and `v`. `gapParam` is `PURCHASE_SESSION_GAP_MS`. Every other kind gets
+ * nulls, and its subqueries do not run.
+ *
+ * A change records only what it moved, and the line as it stands holds what
+ * later changes moved. So a value that this change did not move is the
+ * `before` of the first later change of the line that moved it, and the line's
+ * own when none did. **Every** later change is read, also one this viewer is
+ * not shown: whose change it was says nothing about what the line was called.
+ *
+ * `"held"` is whether the line was in the basket on each side: not rejected,
+ * and above zero or at zero with a purchase of the last hours, which is what
+ * keeps a bought line on the screen (`coveredLinesSql`). A purchase taken back
+ * later still stood at the time.
+ */
+function identityJoins(gapParam: string): string {
+  return `
+  LEFT JOIN "list_lines" ll ON ll.id = ch."lineId"
+  LEFT JOIN LATERAL (
+    SELECT
+      (array_agg(n."contentBefore" ORDER BY n."createdAt", n.id)
+        FILTER (WHERE n."contentBefore" IS NOT NULL))[1] AS "content",
+      (array_agg(n."quantityBefore" ORDER BY n."createdAt", n.id)
+        FILTER (WHERE n."quantityBefore" IS NOT NULL))[1] AS "quantity",
+      (array_agg(n."unitBefore" ORDER BY n."createdAt", n.id)
+        FILTER (WHERE n."unitBefore" IS NOT NULL))[1] AS "unit",
+      (array_agg(n."approvalBefore" ORDER BY n."createdAt", n.id)
+        FILTER (WHERE n."approvalBefore" IS NOT NULL))[1] AS "approval"
+    FROM "list_line_changes" n
+    WHERE ch.kind = 'RENAMED'
+      AND n."lineId" = ch."lineId"
+      AND (n."createdAt", n.id) > (ch."createdAt", ch.id)
+  ) "later" ON true
+  LEFT JOIN LATERAL (
+    SELECT EXISTS (
+      SELECT 1
+      FROM "line_settlements" s
+      WHERE s."lineId" = ch."lineId"
+        AND s."outcome" = 'BOUGHT'
+        AND s."settledAt" <= ch."createdAt"
+        AND s."settledAt"
+            >= ch."createdAt" - (${gapParam}::double precision * interval '1 millisecond')
+        AND (s."revertedAt" IS NULL OR s."revertedAt" > ch."createdAt")
+    ) AS "lately"
+    WHERE ch.kind = 'RENAMED'
+  ) "bought" ON true
+  LEFT JOIN LATERAL (
+    SELECT
+      COALESCE(ch."approvalBefore", "later"."approval", ll."approvalStatus"::text) <> 'REJECTED'
+        AND (
+          COALESCE(ch."quantityBefore", "later"."quantity", ll.quantity) > 0
+          OR "bought"."lately"
+        ) AS "before",
+      COALESCE(ch."approvalAfter", "later"."approval", ll."approvalStatus"::text) <> 'REJECTED'
+        AND (
+          COALESCE(ch."quantityAfter", "later"."quantity", ll.quantity) > 0
+          OR "bought"."lately"
+        ) AS "after"
+    WHERE ch.kind = 'RENAMED'
+  ) "held" ON true`;
+}
+
+/**
+ * The two sides of what a `RENAMED` made of its line, for the fold to key: the
+ * row the line stood in and the one it went to (the owner, 2026-12-23).
+ *
+ * `"stoodAs"` is null when the line was not in the basket before the change,
+ * because then no row lost it.
+ */
+const IDENTITY_COLUMNS = `
+    CASE WHEN "held"."before" THEN jsonb_build_object(
+      'content', COALESCE(ch."contentBefore", "later"."content", ll.content),
+      'unit', COALESCE(ch."unitBefore", "later"."unit", ll."unit")
+    ) END AS "stoodAs",
+    CASE WHEN "held"."before" THEN jsonb_build_object(
+      'content', COALESCE(ch."contentAfter", "later"."content", ll.content),
+      'unit', COALESCE(ch."unitAfter", "later"."unit", ll."unit")
+    ) END AS "becameAs"`;
+
+/**
  * "This change is still marked for this viewer": unseen, or acknowledged less
  * than the mark window ago. `windowParam` is the mark window in milliseconds.
  *
@@ -182,7 +285,8 @@ const CHANGE_COLUMNS = `
  * The changes that are still **marked** for this viewer, newest first.
  *
  * `$1` is the participant, `$2` the covered lists, `$3` the retention, `$4` the
- * mark window, `$5` the cap and `$6` the covered lines.
+ * mark window, `$5` the cap, `$6` the covered lines and `$7`
+ * `PURCHASE_SESSION_GAP_MS`.
  *
  * A change is marked while it is either **unseen** or **lingering**:
  *
@@ -203,13 +307,16 @@ const CHANGE_COLUMNS = `
 export const MARKED_CHANGES_SQL = `
   WITH ${VIEWER_CTES}
   SELECT ${CHANGE_COLUMNS},
+         ${IDENTITY_COLUMNS},
          (ch."createdAt" > v."through") AS "unseen"
   FROM "list_line_changes" ch
   CROSS JOIN "viewer" v
+  ${identityJoins('$7')}
   WHERE ch."listId" = ANY($2::uuid[])
     AND ${WITHIN_RETENTION}
     AND ${SHOWN_TO_VIEWER}
     AND ${categoryEditIsCovered('$6')}
+    AND ${renameTouchedBasket('$6')}
     AND ${stillMarked('$4')}
   ORDER BY ch."createdAt" DESC, ch.id DESC
   LIMIT $5
@@ -283,10 +390,10 @@ export const REMOVING_CHANGES_SQL = `
  * How many changes this viewer has not seen, behind a cap.
  *
  * `$1` is the participant, `$2` the covered lists, `$3` the retention, `$4` the
- * cap plus one and `$5` the covered lines. The `LIMIT` inside the subquery is
- * the whole point: somebody back from three weeks away costs a bounded read
- * rather than a count over everything, and the answer then means "this many or
- * more".
+ * cap plus one, `$5` the covered lines and `$6` `PURCHASE_SESSION_GAP_MS`. The
+ * `LIMIT` inside the subquery is the whole point: somebody back from three
+ * weeks away costs a bounded read rather than a count over everything, and the
+ * answer then means "this many or more".
  */
 export const UNSEEN_CHANGE_COUNT_SQL = `
   WITH ${VIEWER_CTES}
@@ -295,10 +402,12 @@ export const UNSEEN_CHANGE_COUNT_SQL = `
     SELECT 1
     FROM "list_line_changes" ch
     CROSS JOIN "viewer" v
+    ${identityJoins('$6')}
     WHERE ch."listId" = ANY($2::uuid[])
       AND ${WITHIN_RETENTION}
       AND ${SHOWN_TO_VIEWER}
       AND ${categoryEditIsCovered('$5')}
+      AND ${renameTouchedBasket('$5')}
       AND ch."createdAt" > v."through"
     LIMIT $4
   ) "capped"
@@ -470,6 +579,23 @@ export interface ChangeRow {
   mergedIntoLineId: string | null;
   /** Newer than what this viewer acknowledged. */
   unseen: boolean;
+}
+
+/** What decides the key of a line that holds no product. */
+export interface LineIdentity {
+  content: string;
+  unit: string;
+}
+
+/** One row of {@link MARKED_CHANGES_SQL}. */
+export interface MarkedChangeRow extends ChangeRow {
+  /**
+   * What the line was before a rename, or null when it was not in the basket
+   * then and for every other kind.
+   */
+  stoodAs: LineIdentity | null;
+  /** What the rename made of it. Set exactly when {@link stoodAs} is. */
+  becameAs: LineIdentity | null;
 }
 
 /** One row of {@link BASKET_CHANGES_PAGE_SQL}: a change with its actor. */

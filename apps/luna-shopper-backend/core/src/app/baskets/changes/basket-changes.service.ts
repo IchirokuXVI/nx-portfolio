@@ -189,7 +189,7 @@ export class BasketChangesService {
       covered
     );
     await this.read.keyDeparted(keys, departedLinesOf(changes, covered));
-    const marks = foldBasketMarks(changes, covered, keys.keyOf);
+    const marks = foldBasketMarks(changes, covered, keys.keyOf, keys.keyAs);
     return {
       unseenChangeCount: marks.unseenChangeCount,
       newestUnseenChangeId: marks.newestUnseenChangeId,

@@ -8,6 +8,7 @@ import {
   isLineUnit,
   LineApprovalStatus,
   LineChangeKind,
+  PURCHASE_SESSION_GAP_MS,
   type LineUnit,
 } from '@portfolio/luna-shopper/contracts';
 import { Repository } from 'typeorm';
@@ -20,6 +21,8 @@ import {
   UNSEEN_CHANGE_COUNT_SQL,
   type ChangeLineRow,
   type ChangeRow,
+  type LineIdentity,
+  type MarkedChangeRow,
   type RemovingChangeRow,
   type UnseenCountRow,
 } from './basket-changes.sql';
@@ -95,13 +98,14 @@ export class BasketMarksReader {
     const coveredLineIds = covered.map((line) => line.id);
 
     const [marked, counted, removing] = await Promise.all([
-      this.changes.query<ChangeRow[]>(MARKED_CHANGES_SQL, [
+      this.changes.query<MarkedChangeRow[]>(MARKED_CHANGES_SQL, [
         participantId,
         [...coveredListIds],
         this.retentionMs,
         this.markWindowMs,
         BASKET_CHANGE_LIMITS.marksCap,
         coveredLineIds,
+        PURCHASE_SESSION_GAP_MS,
       ]),
       this.changes.query<UnseenCountRow[]>(UNSEEN_CHANGE_COUNT_SQL, [
         participantId,
@@ -109,6 +113,7 @@ export class BasketMarksReader {
         this.retentionMs,
         BASKET_CHANGE_LIMITS.countCap + 1,
         coveredLineIds,
+        PURCHASE_SESSION_GAP_MS,
       ]),
       removedWindowMs === null
         ? Promise.resolve<RemovingChangeRow[]>([])
@@ -165,6 +170,7 @@ export class BasketMarksReader {
         this.retentionMs,
         BASKET_CHANGE_LIMITS.countCap + 1,
         covered.map((line) => line.id),
+        PURCHASE_SESSION_GAP_MS,
       ]
     );
     return Math.min(Number(counted?.count ?? 0), BASKET_CHANGE_LIMITS.countCap);
@@ -213,7 +219,7 @@ export class BasketMarksReader {
 
 /** What {@link BasketMarksReader.changesFor} read, before any key is known. */
 export interface BasketChangesRead {
-  marked: readonly ChangeRow[];
+  marked: readonly MarkedChangeRow[];
   removing: readonly RemovingChangeRow[];
   /** Every line a change names, the covered ones and the ones that left. */
   lines: ReadonlyMap<string, ChangeLineRow>;
@@ -238,6 +244,9 @@ export const NO_BASKET_CHANGES: BasketChangesRead = {
  */
 export type LineKeyOf = (line: ChangeLineRow) => string;
 
+/** The key of the row a line stood in under what a change says it was. */
+export type LineKeyAs = (line: ChangeLineRow, as: LineIdentity) => string;
+
 /**
  * The lines that left the coverage among those a read names: the ones a caller
  * has to key before it can fold.
@@ -254,10 +263,11 @@ export function departedLinesOf(
 export function foldBasketMarks(
   read: BasketChangesRead,
   covered: readonly ChangeLineRow[],
-  keyOf: LineKeyOf
+  keyOf: LineKeyOf,
+  keyAs: LineKeyAs
 ): BasketMarks {
   return {
-    byKey: foldMarks(read.marked, covered, read.lines, keyOf).byKey,
+    byKey: foldMarks(read.marked, covered, read.lines, keyOf, keyAs).byKey,
     removed: foldRemoved(read.removing, covered, read.lines, keyOf),
     unseenChangeCount: read.unseenChangeCount,
     newestUnseenChangeId: read.newestUnseenChangeId,
@@ -330,14 +340,22 @@ export const NO_BASKET_MARKS: BasketMarks = {
  *   second is a removed row, and {@link foldRemoved} builds those from a read
  *   of their own since plan 0203.
  *
- * A category edit on a line that is not covered never arrives here:
- * `MARKED_CHANGES_SQL` leaves it out (plan 0297).
+ * **A rename that moved a line to another row also marks the row it left** (the
+ * owner, 2026-12-23), when a covered row still has that key. It is `CHANGED`,
+ * which is what a delete of the line gives that row: one of its entries went
+ * and its `left` fell. With no such row nothing is drawn for it. A removed row
+ * is a line that is not covered, and this one is covered under its new name.
+ *
+ * A category edit on a line that is not covered never arrives here, and nor
+ * does a rename of a line that was in the basket on neither side of it:
+ * `MARKED_CHANGES_SQL` leaves both out (plan 0297).
  */
 export function foldMarks(
-  marked: readonly ChangeRow[],
+  marked: readonly MarkedChangeRow[],
   covered: readonly ChangeLineRow[],
   lines: ReadonlyMap<string, ChangeLineRow>,
-  keyOf: LineKeyOf
+  keyOf: LineKeyOf,
+  keyAs: LineKeyAs
 ): { byKey: Map<string, BasketRowMark> } {
   const coveredIds = new Set(covered.map((line) => line.id));
   const coveredKeys = new Set(covered.map((line) => keyOf(line)));
@@ -367,6 +385,13 @@ export function foldMarks(
       // key to group it under and no text to draw, so it is dropped rather than
       // guessed at.
       continue;
+    }
+
+    if (change.stoodAs && change.becameAs) {
+      const left = keyAs(line, change.stoodAs);
+      if (left !== keyAs(line, change.becameAs) && coveredKeys.has(left)) {
+        mark(left, BasketRowMark.CHANGED);
+      }
     }
 
     if (coveredIds.has(line.id)) {
