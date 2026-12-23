@@ -14,7 +14,7 @@ name: velista-luna-e2e
 
 services:
   certs:
-    image: alpine:latest
+    image: alpine:latest@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     command:
       - /bin/sh
       - -c
@@ -32,7 +32,7 @@ services:
       - certs:/certs
 
   reverse-proxy:
-    image: nginx:latest
+    image: nginx:latest@sha256:d7651a0bea498cc758e97b83fd83bfd43971169f4a5ef8009ccda1cec48813e7
     depends_on:
       certs:
         condition: service_completed_successfully

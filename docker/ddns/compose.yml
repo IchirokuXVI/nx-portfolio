@@ -18,7 +18,7 @@ name: nx-portfolio-ddns
 services:
   ddclient:
     container_name: nx-portfolio-ddns
-    image: lscr.io/linuxserver/ddclient:latest
+    image: lscr.io/linuxserver/ddclient:latest@sha256:6861d9894690347c8d685b96c37bda2c0da1a03663696cda7d8ef18c23f15f7d
     restart: unless-stopped
 
     environment:

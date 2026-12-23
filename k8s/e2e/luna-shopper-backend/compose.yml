@@ -286,7 +286,7 @@ services:
   # provider. Mailpit is the maintained drop in for Mailhog.
   #   1025 SMTP / 8025 web UI (http://localhost:8025)
   mailpit:
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:latest@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     restart: unless-stopped
     ports:
       - '${LUNA_SMTP_PORT:-1025}:1025'
@@ -312,7 +312,7 @@ services:
   # The single ingestion point, mirroring the topology the cluster is expected to
   # grow. It receives traces over OTLP and scrapes the five services' /metrics.
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.115.1
+    image: otel/opentelemetry-collector-contrib:0.115.1@sha256:d2da12c4336a79758826700be9e21ecf4a9f7d945b7f8a58ba55ee3fa45427c8
     profiles: ['observability']
     restart: unless-stopped
     command: ['--config=/etc/otelcol/config.yaml']
@@ -339,7 +339,7 @@ services:
   # Trace viewing. Accepts OTLP directly, so the collector forwards rather than
   # translating, and the trace backend stays swappable.
   jaeger:
-    image: jaegertracing/all-in-one:1.62.0
+    image: jaegertracing/all-in-one:1.62.0@sha256:836e9b69c88afbedf7683ea7162e179de63b1f981662e83f5ebb68badadc710f
     profiles: ['observability']
     restart: unless-stopped
     environment:
@@ -350,7 +350,7 @@ services:
   # Scrapes the collector, which has already gathered the five services. One
   # static target here keeps prometheus.yml free of per slot knowledge.
   prometheus:
-    image: prom/prometheus:v3.0.1
+    image: prom/prometheus:v3.0.1@sha256:565ee86501224ebbb98fc10b332fa54440b100469924003359edf49cbce374bd
     profiles: ['observability']
     restart: unless-stopped
     command:
@@ -368,7 +368,7 @@ services:
   # Optional dashboards. Anonymous admin access, because it is a dev container
   # with no data worth protecting.
   grafana:
-    image: grafana/grafana:11.4.0
+    image: grafana/grafana:11.4.0@sha256:d8ea37798ccc41061a62ab080f2676dda6bf7815558499f901bdb0f533a456fb
     profiles: ['observability']
     restart: unless-stopped
     environment:
