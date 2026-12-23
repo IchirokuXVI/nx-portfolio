@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  convertLineQuantity,
   defaultQuantityOf,
   LINE_ADD_CHOICE_MAX,
   LINE_BATCH_MAX_ITEMS,
@@ -36,13 +37,13 @@ import {
   type LinePage,
   type LineSettlementSummary,
   type LineUnit,
-  type LineUnitBasis,
-  type LineUnitBasisRequest,
   type LineUnitDiffersDetails,
   type LineView,
   type LineWriteVia,
   type ListLinesRequest,
   type MergeLinesRequest,
+  type PieceEstimate,
+  type ProductSizing,
   type ReorderLinesRequest,
   type SetLineApprovalRequest,
   type UpdateLineRequest,
@@ -137,6 +138,7 @@ import {
 import { ListAccessService } from './list-access.service';
 import { canChangeDemand, editReopensApproval } from './list-acts';
 import { toLineView } from './list.mappers';
+import { applyPieceEstimate, pieceEstimateOf } from './piece-estimate';
 import { readLineSettlementSummaries } from './settlement.sql';
 
 /**
@@ -271,6 +273,8 @@ export interface LineAtZeroRequest {
    * in no language.
    */
   content: string | null;
+  /** The product's size fields, as `AddLineRequest.sizing` (plan 0299). */
+  sizing?: Record<string, ProductSizing>;
   /**
    * Catalog did not answer for the name, so a null {@link content} says
    * nothing about the product (plan 0273, amended again on 2026-11-22).
@@ -287,6 +291,7 @@ export interface PreparedLineAtZero {
   itemId: string;
   unit: LineUnit;
   content: string | null;
+  sizing?: Record<string, ProductSizing>;
   catalogUnanswered: boolean;
   approval: { decides: boolean; autoApproves: boolean };
   actor: LineChangeActor;
@@ -423,6 +428,11 @@ export interface LineEdit {
    * change must name the quantity it starts from, or the edit is refused.
    */
   unit?: LineUnit;
+  /**
+   * What one piece weighs or holds (plan 0299 E4). Null clears it, and absent
+   * leaves it alone. The operator path never names it.
+   */
+  pieceEstimate?: PieceEstimate | null;
   /**
    * Answer what a raise of the quantity took into the ask (plan 0276). Only a
    * member's edit can ask; the operator path never names it.
@@ -592,24 +602,70 @@ function unitOf(line: Pick<ListLine, 'unit'>): LineUnit {
   return line.unit ?? 'UNIT';
 }
 
+/** How much an add asks for, and what is known about its products (plan 0299). */
+interface AddAmount {
+  unit: LineUnit;
+  quantity: number;
+  /** Whether the request said the quantity, or it is one step of the unit. */
+  stated: boolean;
+  itemIds: readonly string[];
+  sizing: Record<string, ProductSizing> | undefined;
+}
+
+/** What {@link convertedOnto} reads of a line. */
+type ConvertibleLine = Pick<
+  ListLine,
+  'unit' | 'pieceEstimate' | 'pieceEstimateUnit'
+>;
+
+/**
+ * The amount of an add said in the unit of a line of another unit (plan 0299
+ * E5), or null when nothing converts it. The first product of the add that
+ * converts decides, in the add's own order. A product with no sizing converts
+ * nothing: catalog did not answer for it, or the add names no product.
+ */
+function convertedOnto(line: ConvertibleLine, add: AddAmount): number | null {
+  for (const itemId of add.itemIds) {
+    const sizing = add.sizing?.[itemId];
+    const converted =
+      sizing === undefined
+        ? null
+        : convertLineQuantity(
+            add.quantity,
+            add.unit,
+            unitOf(line),
+            sizing,
+            pieceEstimateOf(line)
+          );
+    if (converted !== null) {
+      return converted.quantity;
+    }
+  }
+  return null;
+}
+
 /**
  * What an add raises a line by (plan 0260, section 1), a line somebody chose
- * included (plan 0300, "The amount of a choice"): its own amount on
- * a line of its unit, and one step of the line's unit on a line of another,
- * which only a free text add reaches (R4).
+ * included (plan 0300, "The amount of a choice"): its own amount on a line of
+ * its unit. On a line of another unit it is the amount converted (plan 0299,
+ * section 5.2), where 0 stays 0, and one step of the line's unit for a typed
+ * name or an add that stated no amount (R4). A product add that stated one
+ * and no longer converts is refused before this ({@link assertStillTakes}).
  */
-function amountOnto(
-  line: Pick<ListLine, 'unit'>,
-  unit: LineUnit,
-  quantity: number
-): number {
-  return unitOf(line) === unit ? quantity : defaultQuantityOf(unitOf(line));
+function amountOnto(line: ConvertibleLine, add: AddAmount): number {
+  if (unitOf(line) === add.unit) {
+    return add.quantity;
+  }
+  return (
+    (add.stated ? convertedOnto(line, add) : null) ??
+    defaultQuantityOf(unitOf(line))
+  );
 }
 
 /**
  * The refusal of a product add that met only lines of another unit (plan
- * 0260, section 3), naming the line it met, what the add counted in and the
- * batch item, or null on a single add.
+ * 0260, section 3) and converts to none of them (plan 0299), naming the line it
+ * met, what the add counted in and the batch item, or null on a single add.
  */
 function lineUnitDiffers(
   line: Pick<ListLine, 'id' | 'content' | 'unit' | 'quantity'>,
@@ -638,6 +694,22 @@ function lineUnitDiffers(
       },
     }
   );
+}
+
+/**
+ * Refuse a product add whose match, read again under its lock, no longer takes
+ * it (plan 0299 E5). The read that found the line takes no lock, so its
+ * estimate can be cleared or its unit changed in between, and a raise by one
+ * step of the line's unit is then an amount nobody asked for.
+ */
+function assertStillTakes(
+  line: ListLine,
+  add: AddAmount,
+  index: number | null
+): void {
+  if (unitOf(line) !== add.unit && convertedOnto(line, add) === null) {
+    throw lineUnitDiffers(line, add.unit, index);
+  }
 }
 
 /** The first of these lines on the list, or none. */
@@ -704,7 +776,10 @@ export function movesQuantityAlone(req: LineEdit): boolean {
     req.favoriteItemId === undefined &&
     req.preferredSupermarketId === undefined &&
     req.categoryId === undefined &&
-    req.named === undefined
+    req.named === undefined &&
+    // A basket room does not carry the estimate, and it moves prices (plan
+    // 0299), so the baskets read again.
+    req.pieceEstimate === undefined
   );
 }
 
@@ -716,7 +791,8 @@ export function movesQuantityAlone(req: LineEdit): boolean {
  *
  * It asks what the request names, as {@link movesQuantityAlone} does. A field
  * that changes nothing about the line (`from`, `reportExtra`, `confirmMerge`,
- * `allowSameName`) does not count as one.
+ * `allowSameName`) does not count as one. The estimate of one piece does (plan
+ * 0299 F6).
  */
 export function movesCategoryAlone(req: LineEdit): boolean {
   return (
@@ -724,6 +800,7 @@ export function movesCategoryAlone(req: LineEdit): boolean {
     req.content === undefined &&
     req.quantity === undefined &&
     req.unit === undefined &&
+    req.pieceEstimate === undefined &&
     req.itemIds === undefined &&
     req.adoptItemIds === undefined &&
     req.favoriteItemId === undefined &&
@@ -1372,7 +1449,9 @@ export class LineService {
    * ({@link matchesOfName}). With none it creates. With one or more:
    *
    * - `intoLineId` names one of them, and the add's amount goes onto it,
-   *   wanted or not. So it does on a product add. A choice that adds nothing
+   *   wanted or not. So it does on a product add, which is refused with
+   *   `line_unit_differs` when the amount it states no longer converts to the
+   *   line's unit (the owner, 2026-12-23). A choice that adds nothing
    *   ({@link choiceAddsNothing}) writes nothing, and one of those is a wanted
    *   line whose quantity the caller may not edit.
    * - `newLine` makes a line with no product in the category it states, null
@@ -1401,7 +1480,9 @@ export class LineService {
    *
    * A product add meets a line of its own unit first: its identity line, or a
    * line that holds the product. When no line of its unit holds the product
-   * and a line of another unit does, the add is refused with
+   * and a line of another unit does, that line is a match when the amount
+   * converts to its unit (plan 0299 E5), and is met or raised as any match is.
+   * When nothing converts, the add is refused with
    * `line_unit_differs` before any write, whatever `newLine` says. A free text
    * add counts pieces (U1) and is never refused for a unit: it meets a line of
    * any unit by name, and a raise of a kept line of another unit is one step
@@ -1429,6 +1510,13 @@ export class LineService {
     const quantity = this.validateQuantity(
       req.quantity ?? defaultQuantityOf(unit)
     );
+    const amount: AddAmount = {
+      unit,
+      quantity,
+      stated: req.quantity !== undefined,
+      itemIds,
+      sizing: req.sizing,
+    };
     const approval = {
       decides: permissions.has(ListPermission.DECIDE),
       autoApproves: list.autoApproveLines,
@@ -1459,9 +1547,10 @@ export class LineService {
     const outcome = await this.dataSource.transaction(
       async (manager): Promise<AddOutcome> => {
         await this.lockList(manager, req.listId);
-        // A line is raised by the add's amount, or by one step of its own
-        // unit when that is not the add's (plan 0260 R4): only a free text add
-        // reaches a line of another unit, and its amount was said in pieces.
+        // A line is raised by the add's amount. On a line of another unit that
+        // is the amount converted, or one step of the line's own unit for a
+        // typed name or an add that states none (plan 0260 R4; plan 0299,
+        // section 5.2).
         //
         // The raise takes the units bought above the ask into the ask (plan
         // 0276, section 1). An add learns that it raises only here, under the
@@ -1474,7 +1563,7 @@ export class LineService {
           const raised = await this.raiseForAdd(
             manager,
             line,
-            amountOnto(line, unit, quantity),
+            amountOnto(line, amount),
             { list: this.listRef(list), actor },
             await this.countersOf(manager, req.listId),
             asEdit
@@ -1531,8 +1620,9 @@ export class LineService {
           named: req.named,
           itemIds,
           productGroupId,
-          unit,
+          amount,
           freeText,
+          intoLineId: choice.intoLineId,
         });
 
         // The person chose a line (plan 0228, target 1.1): one of the add's
@@ -1552,7 +1642,13 @@ export class LineService {
           if (!matches.some((line) => line.id === chosen.id)) {
             throw new NotFoundException('Line not found');
           }
-          if (this.choiceAddsNothing(chosen, { unit, quantity }, permissions)) {
+          // The question promised the amount converted. When it no longer
+          // converts, the add is refused and never written as one step (the
+          // owner, 2026-12-23). An add that stated none was promised a step.
+          if (!freeText && amount.stated) {
+            assertStillTakes(chosen, amount, null);
+          }
+          if (this.choiceAddsNothing(chosen, amount, permissions)) {
             return met(chosen);
           }
           return isWanted(chosen)
@@ -1602,7 +1698,7 @@ export class LineService {
             manager,
             req.content.trim(),
             asked,
-            { unit, quantity, freeText },
+            { ...amount, freeText },
             permissions
           );
         }
@@ -1628,6 +1724,9 @@ export class LineService {
         );
         if (landed === null) {
           return create();
+        }
+        if (!freeText) {
+          assertStillTakes(landed, amount, null);
         }
         return isWanted(landed) ? met(landed, standing) : raise(landed);
       }
@@ -1688,8 +1787,9 @@ export class LineService {
   /**
    * The lines an add could land on (the owner, 2026-11-16): every match,
    * wanted and kept alike, once each and in list order. A product add
-   * that meets only lines of another unit is refused here with
-   * `line_unit_differs` (plan 0260 U2).
+   * that meets only lines of another unit answers the ones its amount
+   * converts to (plan 0299 E5), and is refused here with `line_unit_differs`
+   * when there is none (plan 0260 U2).
    *
    * Read under the list lock the caller already holds. {@link add} asks it,
    * and so does {@link lineAtZeroWithin}, so the two cannot disagree on which
@@ -1703,8 +1803,10 @@ export class LineService {
       named: boolean | undefined;
       itemIds: readonly string[];
       productGroupId: string | null;
-      unit: LineUnit;
+      amount: AddAmount;
       freeText: boolean;
+      /** The line the person chose, when the add answers the question. */
+      intoLineId?: string;
     }
   ): Promise<ListLine[]> {
     if (add.freeText) {
@@ -1727,17 +1829,33 @@ export class LineService {
     // The identity line of the add's unit (plan 0246 M5) and every line
     // of its unit that holds every product of the add (R5). Only when
     // no line of its unit holds the product does a line of another unit
-    // answer, and then as the refusal (plan 0260 U2; the owner,
-    // 2026-11-12: "only").
+    // answer (plan 0260 U2; the owner, 2026-11-12: "only"): as a match when
+    // the amount converts to its unit (plan 0299 E5), else as the refusal.
+    const { unit } = add.amount;
     const held = await this.findLinesHolding(manager, add.listId, add.itemIds);
     const matches = inListOrder([
-      ...linesUnder(identities.map((identity) => inUnit(identity, add.unit))),
-      ...held.filter((line) => unitOf(line) === add.unit),
+      ...linesUnder(identities.map((identity) => inUnit(identity, unit))),
+      ...held.filter((line) => unitOf(line) === unit),
     ]);
+    const others = [...linesUnder(identities), ...held];
+    // The chosen line can lose its conversion while another line keeps one, or
+    // now counts in the unit of the add. The refusal then names the unit, and
+    // is not that of a line not found. Beside a line of the add's unit only a
+    // stated amount is refused: an add that states none was promised a step.
+    const chosen = others.find((line) => line.id === add.intoLineId);
+    if (chosen !== undefined && (add.amount.stated || matches.length === 0)) {
+      assertStillTakes(chosen, add.amount, null);
+    }
     if (matches.length === 0) {
-      const refused = firstOnList([...linesUnder(identities), ...held]);
+      const converting = others.filter(
+        (line) => convertedOnto(line, add.amount) !== null
+      );
+      if (converting.length > 0) {
+        return inListOrder(converting);
+      }
+      const refused = firstOnList(others);
       if (refused !== undefined) {
-        throw lineUnitDiffers(refused, add.unit, null);
+        throw lineUnitDiffers(refused, unit, null);
       }
     }
     return matches;
@@ -1925,6 +2043,7 @@ export class LineService {
       itemId,
       unit: this.validateUnit(req.unit) ?? 'UNIT',
       content: req.content?.trim() || null,
+      sizing: req.sizing,
       catalogUnanswered: req.catalogUnanswered === true,
       approval: {
         decides: permissions.has(ListPermission.DECIDE),
@@ -1943,7 +2062,10 @@ export class LineService {
    * already, at zero or not, gets no second line. Where the add would meet
    * one line or ask between several, this takes the first on the list and
    * creates nothing; a line deleted since the read is no match. A line of
-   * another unit alone refuses with `line_unit_differs`, as the add does.
+   * another unit alone is answered when a piece of the product converts to its
+   * unit (plan 0299, section 5.2), and the caller then records the buy in the
+   * line's unit. It refuses with `line_unit_differs` otherwise, as the add
+   * does.
    *
    * With no match the line is created at zero through the add's own create,
    * so it gets the list's next position, joins the list now (it stays hidden
@@ -1962,7 +2084,15 @@ export class LineService {
       named: false,
       itemIds: [prepared.itemId],
       productGroupId: null,
-      unit: prepared.unit,
+      // Which line the product already has is the same for every amount, so
+      // any amount asks it.
+      amount: {
+        unit: prepared.unit,
+        quantity: 1,
+        stated: false,
+        itemIds: [prepared.itemId],
+        sizing: prepared.sizing,
+      },
       freeText: false,
     });
     for (const match of matches) {
@@ -2294,6 +2424,15 @@ export class LineService {
     const quantities = items.map((item, index) =>
       this.validateQuantity(item.quantity ?? defaultQuantityOf(units[index]))
     );
+    const amounts = items.map(
+      (item, index): AddAmount => ({
+        unit: units[index],
+        quantity: quantities[index],
+        stated: item.quantity !== undefined,
+        itemIds: itemSets[index],
+        sizing: item.sizing,
+      })
+    );
     // What each product item is, by the rule a single add follows. A batch item
     // names no group (`AddLinesItem` carries none). A typed item is met by its
     // name and its category, so its key is not asked for.
@@ -2346,13 +2485,16 @@ export class LineService {
         if (raises.has(line.id)) {
           return { met: [{ raised: line.id }] };
         }
+        if (itemSets[index].length > 0) {
+          assertStillTakes(line, amounts[index], index);
+        }
         if (isWanted(line)) {
           const views = await this.viewsOfMet(manager, [line]);
           return { met: views.map((view) => ({ view })) };
         }
         raises.set(line.id, {
           line,
-          delta: amountOnto(line, units[index], quantities[index]),
+          delta: amountOnto(line, amounts[index]),
         });
         return { raised: line.id };
       };
@@ -2486,16 +2628,26 @@ export class LineService {
       };
       // The creations this batch planned that a single add of this item
       // would meet once they were saved: a product line of the item's unit
-      // that holds every product of a product item (R5). A planned line of
-      // another unit is left alone here, because it has no row the refusal
-      // could name: {@link clashOf} refuses an item that would create beside
-      // it.
-      const plannedFor = (index: number): number[] =>
+      // that holds every product of a product item (R5). With `converting`, a
+      // product line of another unit the item's amount converts to (plan 0299
+      // E5); a planned line states no estimate, so catalog alone converts. Any
+      // other planned line of another unit is left alone here, because it has
+      // no row the refusal could name: {@link clashOf} refuses an item that
+      // would create beside it.
+      const plannedFor = (index: number, converting = false): number[] =>
         creations.flatMap((creation, planned) => {
           const set = itemSets[creation.index];
+          const unit = units[creation.index];
+          const takes = converting
+            ? unit !== units[index] &&
+              convertedOnto(
+                { unit, pieceEstimate: null, pieceEstimateUnit: null },
+                amounts[index]
+              ) !== null
+            : unit === units[index];
           return set.length > 0 &&
-            units[creation.index] === units[index] &&
-            itemSets[index].every((id) => set.includes(id))
+            itemSets[index].every((id) => set.includes(id)) &&
+            takes
             ? [planned]
             : [];
         });
@@ -2521,10 +2673,11 @@ export class LineService {
           // The identity line of the item's unit (plan 0246 M5) and every
           // line of its unit that holds every product (R5), those already on
           // the list and those this batch creates. Only when no line of its
-          // unit holds the product does a line of another unit answer: one
-          // already on the list refuses the batch with `line_unit_differs`
-          // (R7; the owner, 2026-11-12), and one this batch creates with the
-          // 400 on `items`.
+          // unit holds the product does a line of another unit answer. One the
+          // amount converts to is a match (plan 0299 E5). Any other already on
+          // the list refuses the batch with `line_unit_differs` (R7; the
+          // owner, 2026-11-12), and one this batch creates with the 400 on
+          // `items`.
           const target = targets.get(inUnit(key, unit));
           const held = holdingIn(await readProductLines(), itemSets[index]);
           slot = await resolve(
@@ -2535,10 +2688,20 @@ export class LineService {
             index,
             plannedFor(index)
           );
+          const others = held.filter((line) => unitOf(line) !== unit);
+          const converts = (line: ListLine): boolean =>
+            convertedOnto(line, amounts[index]) !== null;
+          if (slot === null) {
+            slot = await resolve(
+              inListOrder(others.filter(converts)),
+              index,
+              plannedFor(index, true)
+            );
+          }
           if (slot === null) {
             const refused = firstOnList([
               targets.get(key),
-              ...held.filter((line) => unitOf(line) !== unit),
+              ...others.filter((line) => !converts(line)),
             ]);
             if (refused !== undefined) {
               throw lineUnitDiffers(refused, unit, index);
@@ -2942,6 +3105,9 @@ export class LineService {
         // What each line counts, so a question names the line's own unit and
         // an add can tell a line of its unit from one of another (plan 0260).
         unit: true,
+        // What an amount said in another unit converts with (plan 0299).
+        pieceEstimate: true,
+        pieceEstimateUnit: true,
         itemSetHash: true,
         productGroupId: true,
         // What tells two lines of one name with no product apart (plan 0298).
@@ -3019,21 +3185,21 @@ export class LineService {
 
   /**
    * Whether choosing this line changes nothing (plan 0300, rules 4 and 5): it
-   * is full, the add states an amount of 0 in the line's own unit, or the line
-   * is wanted and the quantity route refuses this caller on it. The question
-   * and the choice both ask it, so a candidate says what its choice answers.
+   * is full, it is raised by 0 ({@link amountOnto}), or the line is wanted and
+   * the quantity route refuses this caller on it. The question and the choice
+   * both ask it, so a candidate says what its choice answers.
    *
    * A line at 0 asks for nothing, so raising it is the add that `WRITE` already
    * allows, whatever its approval.
    */
   private choiceAddsNothing(
     line: ListLine,
-    add: { unit: LineUnit; quantity: number },
+    add: AddAmount,
     permissions: ReadonlySet<ListPermission>
   ): boolean {
     return (
       isAtCap(line) ||
-      amountOnto(line, add.unit, add.quantity) === 0 ||
+      amountOnto(line, add) === 0 ||
       (isWanted(line) &&
         this.editRefusal({ quantity: line.quantity }, line, permissions) !==
           null)
@@ -3061,7 +3227,7 @@ export class LineService {
     manager: EntityManager,
     content: string,
     candidates: readonly ListLine[],
-    add: { unit: LineUnit; quantity: number; freeText: boolean },
+    add: AddAmount & { freeText: boolean },
     permissions: ReadonlySet<ListPermission>
   ): Promise<LineAddNeedsChoiceException> {
     const shown = candidates.slice(0, LINE_ADD_CHOICE_MAX);
@@ -3092,9 +3258,7 @@ export class LineService {
           outcome: stays ? 'ALREADY_ON_LIST' : 'RAISED',
           resultingQuantity: stays
             ? line.quantity
-            : this.capQuantity(
-                line.quantity + amountOnto(line, add.unit, add.quantity)
-              ),
+            : this.capQuantity(line.quantity + amountOnto(line, add)),
         };
       }),
       newLineOffered: add.freeText,
@@ -3774,12 +3938,13 @@ export class LineService {
       // An amount set asks for the line (backend plan 0296, target 3).
       markJoin(line, before.quantity, line.quantity, new Date());
     }
-    // What the quantity counts (plan 0246, section 3.2). The gateway checked
-    // that the line's products offer it; core stores what it is told.
+    // What the quantity counts (plan 0246, section 3.2). Any unit, whatever
+    // the line's products: core stores what it is told (plan 0299 E1).
     const unit = this.validateUnit(req.unit);
     if (unit !== undefined) {
       line.unit = unit;
     }
+    applyPieceEstimate(line, req.pieceEstimate);
     // `undefined` leaves the set alone; `[]` clears it back to free text.
     //
     // The count is checked against what the line **currently** holds, which is
@@ -4085,6 +4250,9 @@ export class LineService {
 
         // What the quantity counts after the edit (plan 0246, section 3.2).
         const unit = this.validateUnit(req.unit);
+        // On the renamed line in both branches: a merge keeps the estimate of
+        // the line that survives (plan 0299 F5).
+        applyPieceEstimate(line, req.pieceEstimate);
 
         if (target === undefined) {
           line.content = content;
@@ -5322,22 +5490,6 @@ export class LineService {
   }
 
   /**
-   * What a line counts in and the products it holds, for the gateway's unit
-   * check (plan 0246, section 4.2). `READ`: a reader of the list sees both on
-   * the line already.
-   */
-  async unitBasis(req: LineUnitBasisRequest): Promise<LineUnitBasis> {
-    const line = await this.listAccess.getLine(req.lineId);
-    await this.listAccess.requireAccess(
-      line.listId,
-      req.userId,
-      ListPermission.READ
-    );
-    const items = await this.itemSetOf(line.id);
-    return { unit: line.unit ?? 'UNIT', itemIds: [...items.itemIds] };
-  }
-
-  /**
    * A non zero integer, bounded in both directions (plan 0040, section 3.3).
    *
    * Zero is refused because a delta of zero is a request that means nothing and
@@ -5604,8 +5756,10 @@ export class LineService {
     // things to keep in step. The answer is identical to the test this replaced,
     // `approved && !decides`, because `MANAGE` returned above and the `WRITE`
     // an unapproved line needs was checked immediately above it.
+    //
+    // The estimate of one piece is guarded as the quantity is (plan 0299 F6).
     if (
-      req.quantity !== undefined &&
+      (req.quantity !== undefined || req.pieceEstimate !== undefined) &&
       !canChangeDemand(permissions, line.approvalStatus)
     ) {
       return new ForbiddenException(

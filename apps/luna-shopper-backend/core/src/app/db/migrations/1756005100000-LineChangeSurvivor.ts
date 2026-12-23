@@ -14,7 +14,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * `down` drops the columns, which loses what they recorded and deletes no row.
  *
  * The timestamp is above `1756005000000`, which `LineChangeCategory` and
- * `LinePieceEstimate` of plan 0299 both have, so the order holds whichever of
+ * `LinePieceEstimate` of plan 0299 both had, so the order holds whichever of
  * the two plans is merged first.
  */
 export class LineChangeSurvivor1756005100000 implements MigrationInterface {

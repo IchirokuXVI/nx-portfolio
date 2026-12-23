@@ -669,6 +669,42 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
         }
       });
 
+      it('writes a price of its own on each line that says one piece is another weight (plan 0299 F7)', async () => {
+        const flat = await list('Flat pieces');
+        const parents = await list('Parents pieces');
+        const { basket: held, participantId } = await basket(flat, parents);
+        const older = await line(flat, 'Onions', 2);
+        const newer = await line(parents, 'onions', 2);
+
+        await settleService.settle({
+          basketId: held.id,
+          participantId,
+          rowKey: older.id,
+          lineIds: [older.id, newer.id],
+          outcome: SettlementOutcome.BOUGHT,
+          unit: 'UNIT',
+          quantity: 4,
+          from: 4,
+          paidByLine: [
+            {
+              lineId: older.id,
+              paid: { ...PAID, pricePaidCents: 124, estimated: true },
+            },
+            { lineId: newer.id, paid: null },
+          ],
+        });
+
+        expect((await standingOf(older.id))[0]).toMatchObject({
+          pricePaidCents: 124,
+          paidFor: 1,
+          estimated: true,
+        });
+        expect((await standingOf(newer.id))[0]).toMatchObject({
+          pricePaidCents: null,
+          estimated: false,
+        });
+      });
+
       it('keeps the place and writes no price on a close', async () => {
         const listId = await list('Closed priced');
         const { basket: held, participantId } = await basket(listId);

@@ -16,6 +16,7 @@ import type {
   ShoppingList,
 } from '../entities';
 import type { LineItemSet } from './line-item-set';
+import { pieceEstimateOf } from './piece-estimate';
 import { defaultPaidFor } from './settlement-paid';
 
 /** A list with no lines yet, which is every list at the moment it is created. */
@@ -123,6 +124,7 @@ export function toLineView(
     // `UNIT` and never absent (plan 0246, section 3.1), which is what the column
     // defaults to. The `??` is for a line that was built by hand.
     unit: line.unit ?? 'UNIT',
+    pieceEstimate: pieceEstimateOf(line),
     itemIds: [...items.itemIds],
     itemSetHash: line.itemSetHash,
     // The subscription and the part of the set it still accounts for (plan 0070,

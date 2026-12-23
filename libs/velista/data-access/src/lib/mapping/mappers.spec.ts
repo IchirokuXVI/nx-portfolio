@@ -398,6 +398,7 @@ describe('toLine', () => {
       // What the quantity counts, which the schema requires since backend
       // plan 0246.
       unit: 'UNIT',
+      pieceEstimate: null,
       itemSetHash: null,
       // The category of the line, required since backend plan 0297.
       categoryId: null,

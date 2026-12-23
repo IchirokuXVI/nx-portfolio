@@ -74,7 +74,7 @@ async function boot() {
           provide: NatsClient,
           useValue: {
             send: async (subject: unknown, payload: unknown) => {
-              // The unit check's catalog read (plan 0246), which knows none
+              // The read of the size fields (plan 0299), which knows none
               // of these products and so leaves `UNIT` offered. Not a write.
               if (subject === ITEM_PATTERNS.getMany) {
                 return { items: [] };

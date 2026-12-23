@@ -39,7 +39,11 @@ import {
   itemViewProperties,
   itemViewRequired,
 } from './catalog.schemas';
-import { LIST_SCHEMA_IDS } from './list.schemas';
+import {
+  LIST_SCHEMA_IDS,
+  nullablePieceEstimate,
+  sizingByItem,
+} from './list.schemas';
 
 /**
  * The basket, as a language neutral contract (plan 0136).
@@ -103,6 +107,7 @@ export const BASKET_SCHEMA_IDS = {
   settleRequest: schemaId('msg/basket.row.settle/request'),
   // A buy for a list that does not ask, with its line (plan 0273).
   buyForListRequest: schemaId('msg/basket.row.buyForList/request'),
+  buyForListOffer: schemaId('basket/BuyForListOffer'),
   revertRequest: schemaId('msg/basket.row.revert/request'),
   demandRequest: schemaId('msg/basket.row.demand/request'),
   countExtraRequest: schemaId('msg/basket.row.countExtra/request'),
@@ -116,6 +121,9 @@ export const BASKET_SCHEMA_IDS = {
   // it (plan 0202, section 3).
   tripBuys: schemaId('basket/BasketTripBuys'),
   scopePrice: schemaId('basket/BasketScopePrice'),
+  // The estimate and the price of one line of a row (plan 0299 F7).
+  lineEstimate: schemaId('basket/BasketLineEstimate'),
+  linePaid: schemaId('basket/BasketLinePaid'),
   linesProductRequest: schemaId('msg/basket.lines.product/request'),
   basketKind: schemaId('enums/BasketKind'),
   basketStatus: schemaId('enums/BasketStatus'),
@@ -231,6 +239,9 @@ const entryNumbers = {
   // The product of the latest buy of the line in this trip (plan 0201, section
   // 1; plan 0204, section 7). A product id is catalog data, so a room carries it.
   tripItemId: nullableString(),
+  // What the line says one piece weighs or holds, or null (plan 0299). The
+  // lines of a row can state different ones, so the row states none.
+  pieceEstimate: nullablePieceEstimate(),
 };
 
 const entryNumbersRequired = [
@@ -246,6 +257,7 @@ const entryNumbersRequired = [
   'closed',
   'act',
   'tripItemId',
+  'pieceEstimate',
 ];
 
 /**
@@ -636,8 +648,10 @@ const priceChoice = object(
     itemIds: array(nonEmptyString()),
     unit: ref(ENUM_IDS.lineUnit),
     quantity: integer({ minimum: 0 }),
+    // What the line says one piece weighs or holds (plan 0299).
+    pieceEstimate: nullablePieceEstimate(),
   },
-  ['lineId', 'itemIds', 'unit', 'quantity']
+  ['lineId', 'itemIds', 'unit', 'quantity', 'pieceEstimate']
 );
 
 const priceChoicesView = object(
@@ -725,6 +739,9 @@ const searchScope = object(
     // Only when the request named a row: which product a settle that names
     // none records there, answered by core, which writes it (plan 0151).
     pick: ref(LIST_SCHEMA_IDS.settlePick),
+    // Beside it, what each named line says one piece weighs or holds (plan
+    // 0299, section 4).
+    lineEstimates: array(ref(BASKET_SCHEMA_IDS.lineEstimate)),
     // The basket's own shop, which a settle records and may not contradict
     // (plan 0163, section 5).
     supermarketLocationId: nullableString(),
@@ -746,11 +763,30 @@ const tripBuys = object(
   ['priceScopeIds', 'unscoped']
 );
 
+const lineEstimate = object(
+  BASKET_SCHEMA_IDS.lineEstimate,
+  { lineId: nonEmptyString(), pieceEstimate: nullablePieceEstimate() },
+  ['lineId', 'pieceEstimate']
+);
+
+// The price one line of a row records, or null for none. Written by the
+// gateway, when the estimates of the lines make their prices differ (plan 0299).
+const linePaid = object(
+  BASKET_SCHEMA_IDS.linePaid,
+  {
+    lineId: nonEmptyString(),
+    paid: { anyOf: [ref(LIST_SCHEMA_IDS.settlementPaid), { type: 'null' }] },
+  },
+  ['lineId', 'paid']
+);
+
 // What one unit of a product costs at one scope. Written by the gateway.
 const scopePrice = object(
   BASKET_SCHEMA_IDS.scopePrice,
   {
     priceScopeId: nonEmptyString(),
+    // The one line the price is for (plan 0299 F7). Absent is every line.
+    lineId: nonEmptyString(),
     pricePaidCents: integer({ minimum: 0 }),
     // What one `pricePaidCents` buys, in base units of the buys' unit (plan 0259).
     paidFor: integer({ minimum: 1 }),
@@ -779,6 +815,7 @@ const linesProductRequest = object(
     itemSnapshot: nullableItemSnapshot(),
     prices: array(ref(BASKET_SCHEMA_IDS.scopePrice)),
     paid: ref(LIST_SCHEMA_IDS.settlementPaid),
+    paidByLine: array(ref(BASKET_SCHEMA_IDS.linePaid)),
   },
   ['basketId', 'participantId', 'userId', 'lineIds', 'itemId', 'keep']
 );
@@ -837,10 +874,36 @@ const settleRequest = object(
     allocations: array(ref(BASKET_SCHEMA_IDS.allocationEntry)),
     // Written by the gateway (plan 0143). A client body has no field for it.
     paid: ref(LIST_SCHEMA_IDS.settlementPaid),
+    // In its place when the lines' estimates make their prices differ (plan
+    // 0299 F7). Written by the gateway.
+    paidByLine: array(ref(BASKET_SCHEMA_IDS.linePaid)),
     // Written by the gateway too: what the product is called (plan 0202).
     itemSnapshot: nullableItemSnapshot(),
   },
   ['basketId', 'participantId', 'rowKey', 'lineIds', 'outcome', 'unit', 'from']
+);
+
+// The offer a buy is priced with once core names its line (plan 0299).
+const buyForListOffer = object(
+  BASKET_SCHEMA_IDS.buyForListOffer,
+  {
+    priceScopeId: nonEmptyString(),
+    supermarketLocationId: { type: ['string', 'null'] },
+    supermarketId: { type: ['string', 'null'] },
+    pricePaidCurrency: nonEmptyString({ maxLength: 3 }),
+    price: { type: ['number', 'null'] },
+    piecePrice: { type: ['number', 'null'] },
+    // Beside the figures, so a failed read of `sizing` costs no price.
+    sizing: ref(LIST_SCHEMA_IDS.productSizing),
+  },
+  [
+    'priceScopeId',
+    'supermarketLocationId',
+    'pricePaidCurrency',
+    'price',
+    'piecePrice',
+    'sizing',
+  ]
 );
 
 /**
@@ -861,7 +924,11 @@ const buyForListRequest = object(
     content: nonEmptyString(),
     // Written by the gateway: catalog did not answer for the name.
     catalogUnanswered: boolean(),
+    // Written by the gateway when the request names no line (plan 0299).
+    sizing: sizingByItem(),
     paid: ref(LIST_SCHEMA_IDS.settlementPaid),
+    // Written by the gateway in place of a price the row's unit cannot give.
+    offer: ref(BASKET_SCHEMA_IDS.buyForListOffer),
     itemSnapshot: nullableItemSnapshot(),
   },
   [
@@ -1006,6 +1073,8 @@ const addLineRequest = object(
     // The list's own add through another door (plan 0246, section 3.2).
     unit: ref(ENUM_IDS.lineUnit),
     itemIds: array(nonEmptyString()),
+    // As the list's own add takes it (plan 0299): written by the gateway.
+    sizing: sizingByItem(),
     named: boolean(),
     // As the list's own add takes it (backend plan 0297), absent and null apart
     // (plan 0300, rules 6 and 7).
@@ -1262,6 +1331,7 @@ export const basketSchemas: JsonSchema[] = [
   searchScopeRequest,
   liveRequest,
   settleRequest,
+  buyForListOffer,
   buyForListRequest,
   revertRequest,
   demandRequest,
@@ -1275,6 +1345,8 @@ export const basketSchemas: JsonSchema[] = [
   addLineRequest,
   tripBuys,
   scopePrice,
+  lineEstimate,
+  linePaid,
   linesProductRequest,
   enumOf(BASKET_SCHEMA_IDS.basketKind, Object.values(BasketKind)),
   enumOf(BASKET_SCHEMA_IDS.basketStatus, Object.values(BasketStatus)),

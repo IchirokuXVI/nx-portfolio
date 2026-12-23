@@ -238,6 +238,13 @@ describeIntegration('SettlementApplied (real Postgres)', () => {
     await probe.query(
       'ALTER TABLE "list_lines" ADD COLUMN "categoryId" uuid NULL'
     );
+    // The basket read this spec runs is today's, and since plan 0299 it reads
+    // two columns that only a later migration adds.
+    await probe.query(`
+      ALTER TABLE "list_lines"
+        ADD COLUMN "pieceEstimate" integer NULL,
+        ADD COLUMN "pieceEstimateUnit" "line_unit" NULL
+    `);
   }, 300_000);
 
   afterAll(async () => {

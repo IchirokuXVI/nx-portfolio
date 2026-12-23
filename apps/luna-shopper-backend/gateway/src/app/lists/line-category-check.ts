@@ -24,9 +24,9 @@ import type { NatsClient } from '../messaging/nats-client';
  *   `validation_failed` naming `categoryId`.
  * - **A catalog that does not answer refuses the write** with 503
  *   `catalog_unavailable`, as `assertKnownChain` does for a chain. This is the
- *   opposite of `LineUnitCheck`, because a wrong id would stay on the line.
+ *   opposite of `LineSizing`, because a wrong id would stay on the line.
  *
- * A plain class over the client rather than a provider, as `LineUnitCheck` is:
+ * A plain class over the client rather than a provider, as `LineSizing` is:
  * the controllers keep the constructors their specs build them with.
  */
 export class LineCategoryCheck {

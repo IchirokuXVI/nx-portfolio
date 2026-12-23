@@ -8838,16 +8838,6 @@
               }
             }
           },
-          "422": {
-            "description": "`line_unit_not_offered` — The products of this line cannot be counted in that unit.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "429": {
             "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
             "content": {
@@ -8965,16 +8955,6 @@
           },
           "409": {
             "description": "`line_unit_differs` — These two lines count in different units, so they cannot be merged.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`line_unit_not_offered` — The products of this line cannot be counted in that unit.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9205,16 +9185,6 @@
           },
           "409": {
             "description": "`stale_quantity` — Somebody else changed this while you were looking at it. It is {current} now.\n\n`line_merge_required` — This list already has a line called \"{content}\". Confirm to merge the two lines into one.\n\n`line_merge_needs_approval` — That name belongs to an approved line. Only somebody who can approve lines can merge a pending line into it.\n\n`line_merge_too_many_products` — Together these two lines would hold more than {max} products, so they cannot be merged.\n\n`line_unit_differs` — These two lines count in different units, so they cannot be merged.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`line_unit_not_offered` — The products of this line cannot be counted in that unit.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11898,16 +11868,6 @@
               }
             }
           },
-          "422": {
-            "description": "`line_unit_not_offered` — The products of this line cannot be counted in that unit.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "429": {
             "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
             "content": {
@@ -13062,16 +13022,6 @@
           },
           "409": {
             "description": "`basket_finished` — This basket is finished, so it cannot be changed.\n\n`line_add_needs_choice` — This list already has a line called \"{content}\". Choose the line to add to, or add a new line.\n\n`line_category_taken` — This list already has a line called \"{content}\" in that category.\n\n`line_unit_differs` — These two lines count in different units, so they cannot be merged.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`line_unit_not_offered` — The products of this line cannot be counted in that unit.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -33011,7 +32961,7 @@
               "GRAM",
               "MILLILITER"
             ],
-            "description": "What `quantity` counts: UNIT for pieces or packs, GRAM for a weight in grams, MILLILITER for a volume in millilitres (plan 0246). Base units only, so 750 g is 750 and 1.5 l is 1500. Absent is UNIT. A unit none of the line’s products can be counted in answers 422 `line_unit_not_offered`, with the units it does offer in `details.offered`. A line with one product counts in that product’s unit. A free text line, with no product, counts in whichever of the three it is given and is never refused for its unit."
+            "description": "What `quantity` counts: UNIT for pieces or packs, GRAM for a weight in grams, MILLILITER for a volume in millilitres (plan 0246). Base units only, so 750 g is 750 and 1.5 l is 1500. Absent is UNIT. Any line counts in any of the three, whatever products it holds, and no unit is refused for them (plan 0299). A product the unit does not convert to has no price on the line. An add of a product that meets only a line of another unit joins that line when its amount converts, and answers 409 `line_unit_differs` when it does not."
           },
           "itemIds": {
             "maxItems": 100,
@@ -33040,12 +32990,12 @@
           },
           "askIfAmbiguous": {
             "type": "boolean",
-            "description": "The client can ask which line an add means (plan 0228; backend plan 0300). True: a typed name that a line of the list already has answers 409 line_add_needs_choice, also when one line has it, and nothing is written; the one exception is a single line that holds a product, which is met with no question. An add of a product answers it only when it meets two or more lines. details.lines names the lines, at most 10, in list order (newest join first, backend plan 0296), and always the one with no product and no category; each has its own unit, its quantity, the categoryId it stores or null, the outcome choosing it answers (RAISED, or ALREADY_ON_LIST for a line that holds 99999 already, for an add of 0 in the unit of the line, and for a line above 0 whose quantity the caller may not edit, which is an APPROVED line for a caller with neither DECIDE nor MANAGE) and the resultingQuantity. details.newLineOffered says whether newLine true is an answer: true for every typed name, false on an add of a product or a group. Absent or false: a typed name lands on one line, the one with no product that stores the stated categoryId, else the one with no category, else the first with no product, else the first; above 0 nothing is written and the answer is 201 ALREADY_ON_LIST, at 0 it is raised and the answer is RAISED. An add of a product that meets two or more lines writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included. Never asked about a unit. Not read beside newLine true."
+            "description": "The client can ask which line an add means (plan 0228; backend plan 0300). True: a typed name that a line of the list already has answers 409 line_add_needs_choice, also when one line has it, and nothing is written; the one exception is a single line that holds a product, which is met with no question. An add of a product answers it only when it meets two or more lines. details.lines names the lines, at most 10, in list order (newest join first, backend plan 0296), and always the one with no product and no category; each has its own unit, its quantity, the categoryId it stores or null, the outcome choosing it answers (RAISED, or ALREADY_ON_LIST for a line that holds 99999 already, for an add of 0 in the unit of the line or in one that converts to it, and for a line above 0 whose quantity the caller may not edit, which is an APPROVED line for a caller with neither DECIDE nor MANAGE) and the resultingQuantity. details.newLineOffered says whether newLine true is an answer: true for every typed name, false on an add of a product or a group. Absent or false: a typed name lands on one line, the one with no product that stores the stated categoryId, else the one with no category, else the first with no product, else the first; above 0 nothing is written and the answer is 201 ALREADY_ON_LIST, at 0 it is raised and the answer is RAISED. An add of a product that meets two or more lines writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included. Never asked about a unit. Not read beside newLine true."
           },
           "intoLineId": {
             "type": "string",
             "format": "uuid",
-            "description": "The line the person chose, the answer to line_add_needs_choice (plan 0228), on a free text add or a product add. It must be one of the lines the add meets, whatever category it stores; any other id, a line of another list and a REJECTED line answer 404 not_found, and the add never falls back to a new line. The line is raised by the add amount, or by one step of its own unit when that is not the unit of the add, above 0 and at 0 alike, and the answer is RAISED (backend plan 0300). A line that holds 99999 already, an add of quantity 0 in the unit of the line, and a line above 0 whose quantity the caller may not edit, which is an APPROVED line for a caller with neither DECIDE nor MANAGE, answer ALREADY_ON_LIST and nothing is written; the last is never a 403. The stated categoryId is not read. Refused beside newLine true."
+            "description": "The line the person chose, the answer to line_add_needs_choice (plan 0228), on a free text add or a product add. It must be one of the lines the add meets, whatever category it stores; any other id, a line of another list and a REJECTED line answer 404 not_found, and the add never falls back to a new line. The line is raised by the add amount, above 0 and at 0 alike, and the answer is RAISED (backend plan 0300). On a line of another unit that is the amount converted, or one step of the unit of the line for a typed name or an add that states no quantity (backend plan 0299). A product add whose stated quantity no longer converts to the unit of the line, because the line changed after the question, answers 409 line_unit_differs and nothing is written. A line that holds 99999 already, an add of quantity 0 in the unit of the line or in one that converts to it, and a line above 0 whose quantity the caller may not edit, which is an APPROVED line for a caller with neither DECIDE nor MANAGE, answer ALREADY_ON_LIST and nothing is written; the last is never a 403. The stated categoryId is not read. Refused beside newLine true."
           },
           "newLine": {
             "type": "boolean",
@@ -33080,7 +33030,7 @@
               "GRAM",
               "MILLILITER"
             ],
-            "description": "What `quantity` counts: UNIT for pieces or packs, GRAM for a weight in grams, MILLILITER for a volume in millilitres (plan 0246). Base units only, so 750 g is 750 and 1.5 l is 1500. Absent is UNIT. A unit none of the line’s products can be counted in answers 422 `line_unit_not_offered`, with the units it does offer in `details.offered`. A line with one product counts in that product’s unit. A free text line, with no product, counts in whichever of the three it is given and is never refused for its unit."
+            "description": "What `quantity` counts: UNIT for pieces or packs, GRAM for a weight in grams, MILLILITER for a volume in millilitres (plan 0246). Base units only, so 750 g is 750 and 1.5 l is 1500. Absent is UNIT. Any line counts in any of the three, whatever products it holds, and no unit is refused for them (plan 0299). A product the unit does not convert to has no price on the line. An add of a product that meets only a line of another unit joins that line when its amount converts, and answers 409 `line_unit_differs` when it does not."
           },
           "itemIds": {
             "maxItems": 100,
@@ -33138,6 +33088,28 @@
           "orderedLineIds"
         ]
       },
+      "PieceEstimateDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999,
+            "description": "What one piece weighs or holds, a whole number of `unit`: 125 for a piece of about 125 g."
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "GRAM",
+              "MILLILITER"
+            ]
+          }
+        },
+        "required": [
+          "amount",
+          "unit"
+        ]
+      },
       "UpdateLineDto": {
         "type": "object",
         "properties": {
@@ -33157,7 +33129,18 @@
               "GRAM",
               "MILLILITER"
             ],
-            "description": "Change what `quantity` counts (plan 0246). It must come with `quantity`, the amount the line starts from in the new unit, or the edit answers 400. Absent leaves the unit alone. A unit none of the line’s products can be counted in answers 422 `line_unit_not_offered`, and so does an edit of the products that leaves the line with products that do not offer its unit: name the new unit and quantity in the same request. A free text line, with no product, takes any of the three."
+            "description": "Change what `quantity` counts (plan 0246). It must come with `quantity`, the amount the line starts from in the new unit, or the edit answers 400. Absent leaves the unit alone. Any line takes any of the three, whatever products it holds, and an edit of the products leaves the unit alone (plan 0299)."
+          },
+          "pieceEstimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PieceEstimateDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What one piece of the line weighs or holds, as the shopper estimates it (plan 0299). Null clears it, and an absent field leaves it alone. It is read only where the catalog has no conversion between the unit of the line and the product: a count of pieces of a product sold by the kilo or the litre, and a weight or a volume of a pack with no size. Every price made with it is an estimate. Who may change the quantity of the line may change it."
           },
           "from": {
             "type": "number",
@@ -33839,7 +33822,7 @@
               "GRAM",
               "MILLILITER"
             ],
-            "description": "What `quantity` counts: UNIT for pieces or packs, GRAM for a weight in grams, MILLILITER for a volume in millilitres (plan 0246). Base units only, so 750 g is 750 and 1.5 l is 1500. Absent is UNIT. A unit none of the line’s products can be counted in answers 422 `line_unit_not_offered`, with the units it does offer in `details.offered`. A line with one product counts in that product’s unit. A free text line, with no product, counts in whichever of the three it is given and is never refused for its unit."
+            "description": "What `quantity` counts: UNIT for pieces or packs, GRAM for a weight in grams, MILLILITER for a volume in millilitres (plan 0246). Base units only, so 750 g is 750 and 1.5 l is 1500. Absent is UNIT. Any line counts in any of the three, whatever products it holds, and no unit is refused for them (plan 0299). A product the unit does not convert to has no price on the line. An add of a product that meets only a line of another unit joins that line when its amount converts, and answers 409 `line_unit_differs` when it does not."
           },
           "itemIds": {
             "description": "The product set to attach, as the list’s own add takes it.",
@@ -33862,12 +33845,12 @@
           },
           "askIfAmbiguous": {
             "type": "boolean",
-            "description": "The client can ask which line an add means (plan 0228; backend plan 0300). True: a typed name that a line of the list already has answers 409 line_add_needs_choice, also when one line has it, and nothing is written; the one exception is a single line that holds a product, which is met with no question. An add of a product answers it only when it meets two or more lines. details.lines names the lines, at most 10, in list order (newest join first, backend plan 0296), and always the one with no product and no category; each has its own unit, its quantity, the categoryId it stores or null, the outcome choosing it answers (RAISED, or ALREADY_ON_LIST for a line that holds 99999 already, for an add of 0 in the unit of the line, and for a line above 0 whose quantity the caller may not edit, which is an APPROVED line for a caller with neither DECIDE nor MANAGE) and the resultingQuantity. details.newLineOffered says whether newLine true is an answer: true for every typed name, false on an add of a product or a group. Absent or false: a typed name lands on one line, the one with no product that stores the stated categoryId, else the one with no category, else the first with no product, else the first; above 0 nothing is written and the answer is 201 ALREADY_ON_LIST, at 0 it is raised and the answer is RAISED. An add of a product that meets two or more lines writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included. Never asked about a unit. Not read beside newLine true."
+            "description": "The client can ask which line an add means (plan 0228; backend plan 0300). True: a typed name that a line of the list already has answers 409 line_add_needs_choice, also when one line has it, and nothing is written; the one exception is a single line that holds a product, which is met with no question. An add of a product answers it only when it meets two or more lines. details.lines names the lines, at most 10, in list order (newest join first, backend plan 0296), and always the one with no product and no category; each has its own unit, its quantity, the categoryId it stores or null, the outcome choosing it answers (RAISED, or ALREADY_ON_LIST for a line that holds 99999 already, for an add of 0 in the unit of the line or in one that converts to it, and for a line above 0 whose quantity the caller may not edit, which is an APPROVED line for a caller with neither DECIDE nor MANAGE) and the resultingQuantity. details.newLineOffered says whether newLine true is an answer: true for every typed name, false on an add of a product or a group. Absent or false: a typed name lands on one line, the one with no product that stores the stated categoryId, else the one with no category, else the first with no product, else the first; above 0 nothing is written and the answer is 201 ALREADY_ON_LIST, at 0 it is raised and the answer is RAISED. An add of a product that meets two or more lines writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included. Never asked about a unit. Not read beside newLine true."
           },
           "intoLineId": {
             "type": "string",
             "format": "uuid",
-            "description": "The line the person chose, the answer to line_add_needs_choice (plan 0228), on a free text add or a product add. It must be one of the lines the add meets, whatever category it stores; any other id, a line of another list and a REJECTED line answer 404 not_found, and the add never falls back to a new line. The line is raised by the add amount, or by one step of its own unit when that is not the unit of the add, above 0 and at 0 alike, and the answer is RAISED (backend plan 0300). A line that holds 99999 already, an add of quantity 0 in the unit of the line, and a line above 0 whose quantity the caller may not edit, which is an APPROVED line for a caller with neither DECIDE nor MANAGE, answer ALREADY_ON_LIST and nothing is written; the last is never a 403. The stated categoryId is not read. Refused beside newLine true."
+            "description": "The line the person chose, the answer to line_add_needs_choice (plan 0228), on a free text add or a product add. It must be one of the lines the add meets, whatever category it stores; any other id, a line of another list and a REJECTED line answer 404 not_found, and the add never falls back to a new line. The line is raised by the add amount, above 0 and at 0 alike, and the answer is RAISED (backend plan 0300). On a line of another unit that is the amount converted, or one step of the unit of the line for a typed name or an add that states no quantity (backend plan 0299). A product add whose stated quantity no longer converts to the unit of the line, because the line changed after the question, answers 409 line_unit_differs and nothing is written. A line that holds 99999 already, an add of quantity 0 in the unit of the line or in one that converts to it, and a line above 0 whose quantity the caller may not edit, which is an APPROVED line for a caller with neither DECIDE nor MANAGE, answer ALREADY_ON_LIST and nothing is written; the last is never a 403. The stated categoryId is not read. Refused beside newLine true."
           },
           "newLine": {
             "type": "boolean",
@@ -40262,6 +40245,16 @@
               "null"
             ]
           },
+          "pieceEstimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/list.PieceEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "listId": {
             "type": "string",
             "minLength": 1
@@ -40328,6 +40321,7 @@
           "closed",
           "act",
           "tripItemId",
+          "pieceEstimate",
           "content",
           "itemIds",
           "favoriteItemId",
@@ -49772,6 +49766,16 @@
           "unit": {
             "$ref": "#/components/schemas/enums.LineUnit"
           },
+          "pieceEstimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/list.PieceEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "itemIds": {
             "type": "array",
             "items": {
@@ -49890,6 +49894,7 @@
           "content",
           "quantity",
           "unit",
+          "pieceEstimate",
           "itemIds",
           "itemSetHash",
           "productGroupId",
@@ -50073,6 +50078,16 @@
           "unit": {
             "$ref": "#/components/schemas/enums.LineUnit"
           },
+          "pieceEstimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/list.PieceEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "itemIds": {
             "type": "array",
             "items": {
@@ -50192,6 +50207,7 @@
           "content",
           "quantity",
           "unit",
+          "pieceEstimate",
           "itemIds",
           "itemSetHash",
           "productGroupId",
@@ -50642,6 +50658,16 @@
           "unit": {
             "$ref": "#/components/schemas/enums.LineUnit"
           },
+          "pieceEstimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/list.PieceEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "itemIds": {
             "type": "array",
             "items": {
@@ -50757,6 +50783,7 @@
           "content",
           "quantity",
           "unit",
+          "pieceEstimate",
           "itemIds",
           "itemSetHash",
           "productGroupId",
@@ -50991,6 +51018,28 @@
           "autoApproveLines",
           "myPermissions",
           "lines"
+        ],
+        "additionalProperties": false
+      },
+      "list.PieceEstimate": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "GRAM",
+              "MILLILITER"
+            ]
+          }
+        },
+        "required": [
+          "amount",
+          "unit"
         ],
         "additionalProperties": false
       },
@@ -51424,6 +51473,16 @@
           "unit": {
             "$ref": "#/components/schemas/enums.LineUnit"
           },
+          "pieceEstimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/list.PieceEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "itemIds": {
             "type": "array",
             "items": {
@@ -51546,6 +51605,7 @@
           "content",
           "quantity",
           "unit",
+          "pieceEstimate",
           "itemIds",
           "itemSetHash",
           "productGroupId",
@@ -51996,7 +52056,6 @@
               "line_category_taken",
               "line_unit_mismatch",
               "line_unit_differs",
-              "line_unit_not_offered",
               "brand_label_empty",
               "brand_key_taken",
               "brand_link_to_self",
@@ -52090,7 +52149,7 @@
           "details": {
             "type": "object",
             "additionalProperties": true,
-            "description": "Machine readable facts about this occurrence. Present when `code` is `line_merge_required`, `line_add_needs_choice`, `line_category_taken` or `line_unit_differs` on an add, the four codes whose bag is described here. For a zone line rename it carries `otherLineId`, `otherContent` and `otherQuantity`: the line the rename collided with. For a basket line rename it carries `lists`, one entry per list where the new name is taken (`listId`, `listName`, `zoneName`, `otherContent`, `otherQuantity`), and `basket`, the basket line it collided with (`otherLineId`, `otherContent`, `otherQuantity`) or null. For `line_add_needs_choice` it carries `lines`, every line the add meets, above zero and at zero alike, in list position order and at most 10 of them (`lineId`, `content`, `named`, `quantity`, `unit`, `itemIds`, `productGroupId`, `categoryId`, `approvalStatus`, and `outcome` with `resultingQuantity`: `RAISED` and the quantity the line has once the add is on it, or `ALREADY_ON_LIST` and the quantity itself for a line that the choice does not change: one that holds the most a line can, one that the add states 0 for in its own unit, or one above 0 whose quantity the caller may not edit, which is an `APPROVED` line for a caller with neither `DECIDE` nor `MANAGE`), and `newLineOffered`: send the add again with `intoLineId` set to one of them, or, on a typed name only, with `newLine` true and the `categoryId` of the new line. For `line_category_taken` it carries `lineId` and `categoryId`: the line of that name with no product that already stores that category, null for none. For `line_unit_differs` from a product add it carries `line`, the line the add met (`lineId`, `content`, `unit`, `quantity`), `unit`, what the add counted in, and `index`, the batch item or null on a single add; the same code from a rename carries none."
+            "description": "Machine readable facts about this occurrence. Present when `code` is `line_merge_required`, `line_add_needs_choice`, `line_category_taken` or `line_unit_differs` on an add, the four codes whose bag is described here. For a zone line rename it carries `otherLineId`, `otherContent` and `otherQuantity`: the line the rename collided with. For a basket line rename it carries `lists`, one entry per list where the new name is taken (`listId`, `listName`, `zoneName`, `otherContent`, `otherQuantity`), and `basket`, the basket line it collided with (`otherLineId`, `otherContent`, `otherQuantity`) or null. For `line_add_needs_choice` it carries `lines`, every line the add meets, above zero and at zero alike, in list position order and at most 10 of them (`lineId`, `content`, `named`, `quantity`, `unit`, `itemIds`, `productGroupId`, `categoryId`, `approvalStatus`, and `outcome` with `resultingQuantity`: `RAISED` and the quantity the line has once the add is on it, or `ALREADY_ON_LIST` and the quantity itself for a line that the choice does not change: one that holds the most a line can, one that the add states 0 for in its own unit or in one that converts to it, or one above 0 whose quantity the caller may not edit, which is an `APPROVED` line for a caller with neither `DECIDE` nor `MANAGE`), and `newLineOffered`: send the add again with `intoLineId` set to one of them, or, on a typed name only, with `newLine` true and the `categoryId` of the new line. For `line_category_taken` it carries `lineId` and `categoryId`: the line of that name with no product that already stores that category, null for none. For `line_unit_differs` from a product add it carries `line`, the line the add met (`lineId`, `content`, `unit`, `quantity`), `unit`, what the add counted in, and `index`, the batch item or null on a single add; the same code from a rename carries none."
           }
         }
       },

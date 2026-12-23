@@ -236,6 +236,36 @@ describe('a buy for a list that did not ask (plan 0273)', () => {
     ]);
   });
 
+  it('reads the size fields the offer carries when the separate read of them failed (plan 0299, section 4)', async () => {
+    const { service, prepared } = build();
+    const sizing = {
+      defaultUnit: 'KILOGRAM' as never,
+      unitSize: null,
+      approxWeight: null,
+    };
+
+    await service
+      .buyForList(
+        request({
+          offer: {
+            priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
+            supermarketLocationId: null,
+            supermarketId: null,
+            pricePaidCurrency: 'EUR',
+            price: 9.95,
+            piecePrice: null,
+            sizing,
+          },
+        })
+      )
+      .catch(() => undefined);
+
+    // The price itself is the integration spec's, where a line exists.
+    expect(prepared).toEqual([
+      expect.objectContaining({ sizing: { [MILK]: sizing } }),
+    ]);
+  });
+
   it('hands no name on when catalog named the product in no language, so no line can be made', async () => {
     const { service, prepared } = build();
 

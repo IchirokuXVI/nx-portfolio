@@ -11,6 +11,7 @@ import {
   ZoneStatus,
   type BuyForListBasketRequest,
   type ItemSnapshot,
+  type LineUnit,
   type SettlementPaid,
 } from '@portfolio/luna-shopper/contracts';
 import {
@@ -611,6 +612,137 @@ describeIntegration('a buy for a list that did not ask (real Postgres)', () => {
 
     expect((await linesOf(w.other)).map((row) => row.id)).toEqual([kept.id]);
     expect((await standingOf(kept.id)).map((row) => row.quantity)).toEqual([2]);
+  });
+
+  it('buys on the list’s line of the product in another unit, in that unit, when it converts (plan 0299, section 5.2)', async () => {
+    const w = await world();
+    const kept = await line(w.other, w.userId, 0);
+    await dataSource
+      .getRepository(ListLine)
+      .update(kept.id, { unit: 'MILLILITER' });
+
+    // With no size fields nothing converts, as before.
+    await expect(buy(w)).rejects.toMatchObject({ code: 'line_unit_differs' });
+    expect(await settlementsOnList(w.other)).toBe(0);
+
+    await buy(w, {
+      sizing: {
+        [MILK]: {
+          defaultUnit: 'LITER' as ItemSnapshot['defaultUnit'],
+          unitSize: 1,
+          approxWeight: null,
+        },
+      },
+    });
+
+    expect((await linesOf(w.other)).map((row) => row.id)).toEqual([kept.id]);
+    expect((await standingOf(kept.id))[0]).toMatchObject({
+      quantity: 2000,
+      unit: 'MILLILITER',
+      pricePaidCents: 95,
+      paidFor: 1000,
+      estimated: false,
+    });
+  });
+
+  describe('a price the row’s unit cannot give comes from the line it lands on (plan 0299, section 4)', () => {
+    type Sizing = NonNullable<BuyForListBasketRequest['sizing']>[string];
+    const KILO: Sizing = {
+      defaultUnit: 'KILOGRAM' as Sizing['defaultUnit'],
+      unitSize: null,
+      approxWeight: null,
+    };
+    /** A box counted in pieces, which says no weight. */
+    const BOX: Sizing = {
+      defaultUnit: 'UNIT' as Sizing['defaultUnit'],
+      unitSize: 6,
+      approxWeight: null,
+    };
+
+    it.each<
+      [
+        string,
+        {
+          quantity: number;
+          unit: LineUnit;
+          sizing: Sizing;
+          sizingRead?: boolean;
+        },
+        { unit: LineUnit; estimate: number },
+        Record<string, unknown>,
+      ]
+    >([
+      [
+        '2 pieces of a kilo product on a line of grams that states 125 g',
+        { quantity: 2, unit: 'UNIT' as const, sizing: KILO },
+        { unit: 'GRAM' as const, estimate: 125 },
+        { quantity: 250, unit: 'GRAM', pricePaidCents: 995, paidFor: 1000 },
+      ],
+      [
+        '700 g of a pack with no weight on a line of pieces that states 400 g',
+        { quantity: 700, unit: 'GRAM' as const, sizing: BOX },
+        { unit: 'UNIT' as const, estimate: 400 },
+        { quantity: 2, unit: 'UNIT', pricePaidCents: 995, paidFor: 1 },
+      ],
+      [
+        '2 pieces of a kilo product on a line of pieces that states 125 g',
+        { quantity: 2, unit: 'UNIT' as const, sizing: KILO },
+        { unit: 'UNIT' as const, estimate: 125 },
+        { quantity: 2, unit: 'UNIT', pricePaidCents: 124, paidFor: 1 },
+      ],
+      [
+        '2 pieces of a kilo product on a line of pieces that states 125 g, when the separate read of the size fields failed',
+        {
+          quantity: 2,
+          unit: 'UNIT' as const,
+          sizing: KILO,
+          sizingRead: false,
+        },
+        { unit: 'UNIT' as const, estimate: 125 },
+        { quantity: 2, unit: 'UNIT', pricePaidCents: 124, paidFor: 1 },
+      ],
+    ])('%s', async (_what, said, landing, recorded) => {
+      const w = await world();
+      const lines = dataSource.getRepository(ListLine);
+      await lines.update(w.milk.id, { unit: said.unit });
+      const kept = await line(w.other, w.userId, 0);
+      await lines.update(kept.id, {
+        unit: landing.unit,
+        pieceEstimate: landing.estimate,
+        pieceEstimateUnit: 'GRAM',
+      });
+
+      await buy(w, {
+        quantity: said.quantity,
+        unit: said.unit,
+        ...(said.sizingRead === false
+          ? {}
+          : { sizing: { [MILK]: said.sizing } }),
+        // What the gateway sends when the row's unit gives no price.
+        paid: undefined,
+        offer: {
+          priceScopeId: SCOPE,
+          supermarketLocationId: SHOP,
+          supermarketId: CHAIN,
+          pricePaidCurrency: 'EUR',
+          price: 9.95,
+          piecePrice: null,
+          sizing: said.sizing,
+        },
+      });
+
+      expect((await linesOf(w.other)).map((row) => row.id)).toEqual([kept.id]);
+      const bought = await standingOf(kept.id);
+      expect(bought).toHaveLength(1);
+      expect(bought[0]).toMatchObject({
+        ...recorded,
+        estimated: true,
+        pricePaidCurrency: 'EUR',
+        priceScopeId: SCOPE,
+        supermarketLocationId: SHOP,
+        supermarketId: CHAIN,
+      });
+    });
   });
 
   it('answers basket_line_already_in_row for a line that is an entry (spec 3)', async () => {

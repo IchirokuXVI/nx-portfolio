@@ -235,15 +235,6 @@ export const ERROR_CODES = {
    */
   LINE_UNIT_DIFFERS: 'line_unit_differs',
   /**
-   * The unit named is not one the line's products can serve (plan 0246,
-   * section 4.2 and M3).
-   *
-   * `details.offered` lists the units `lineUnitsOf` answers for the line, so
-   * the client can draw the choice it does allow. A free text line is never
-   * refused: it counts in any of the three units (the owner, 2026-11-17).
-   */
-  LINE_UNIT_NOT_OFFERED: 'line_unit_not_offered',
-  /**
    * The brand label has no letters and no digits, so it makes no key (plan
    * 0115, section 5.3).
    *
@@ -813,11 +804,6 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   // refuses it is the unit the line already counts in (plan 0246).
   [ERROR_CODES.LINE_UNIT_MISMATCH]: HttpStatus.CONFLICT,
   [ERROR_CODES.LINE_UNIT_DIFFERS]: HttpStatus.CONFLICT,
-  // 422 rather than 409 or 400. The body is valid against every schema, and
-  // no state of the line will ever accept it: the unit is one its products
-  // cannot be counted in, which is a semantic refusal of the value (plan 0246,
-  // section 4.2).
-  [ERROR_CODES.LINE_UNIT_NOT_OFFERED]: HttpStatus.UNPROCESSABLE_ENTITY,
   // 400, because what is wrong is a value in the body: a label of punctuation
   // makes no key, so there is nothing to register (plan 0115, section 5.3).
   [ERROR_CODES.BRAND_LABEL_EMPTY]: HttpStatus.BAD_REQUEST,

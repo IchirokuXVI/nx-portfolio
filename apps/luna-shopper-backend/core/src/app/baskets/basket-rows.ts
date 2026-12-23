@@ -19,6 +19,7 @@ import {
   type BasketRowEntryView,
   type BasketRowView,
   type LineUnit,
+  type PieceEstimate,
 } from '@portfolio/luna-shopper/contracts';
 import { editReopensApproval } from '../lists/list-acts';
 import { BasketLineKeys } from './basket-line-keys';
@@ -124,6 +125,8 @@ export interface BasketEntry {
    * row key: a row is one unit (M6).
    */
   unit: LineUnit;
+  /** What the line says one piece weighs or holds (plan 0299), or null. */
+  pieceEstimate: PieceEstimate | null;
   /** `list_lines.version`, which a patch is ordered by (plan 0204). */
   version: number;
   itemSetHash: string | null;
@@ -633,6 +636,9 @@ export function toEntryPatch(
     // 0201, section 1). A client holding the line in a row of another product
     // reads the basket again (plan 0204, section 7).
     tripItemId: entry.tripItemId,
+    // On the entry, because the lines of a row can state different ones (plan
+    // 0299 F7). The `??` is for an entry that was built by hand.
+    pieceEstimate: entry.pieceEstimate ?? null,
   };
 }
 

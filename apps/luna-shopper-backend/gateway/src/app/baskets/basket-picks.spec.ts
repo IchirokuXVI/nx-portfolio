@@ -41,6 +41,7 @@ const line = (lineId: string, ...itemIds: string[]): BasketPriceChoice => ({
   // One piece, which orders the products by the price of one.
   unit: 'UNIT',
   quantity: 1,
+  pieceEstimate: null,
 });
 
 describe('picksOf prefers a product in stock (plan 0220, section 15.5)', () => {
@@ -159,6 +160,7 @@ describe('picksOf (plan 0201, section 1)', () => {
       itemIds: ['eggs', 'bunch', 'loose'],
       unit: 'GRAM',
       quantity,
+      pieceEstimate: null,
     });
 
     expect(picksOf([weighed(1000)], [loose, bunch, eggs], [HOME])).toEqual([
@@ -168,6 +170,26 @@ describe('picksOf (plan 0201, section 1)', () => {
     expect(picksOf([weighed(0)], [loose, bunch, eggs], [HOME])).toEqual([
       { lineId: 'l1', itemId: 'bunch' },
     ]);
+  });
+
+  it('picks a product sold by the kilo for a line that says what one piece weighs (plan 0299)', () => {
+    const onions = {
+      id: 'onions',
+      defaultUnit: UnitOfMeasure.KILOGRAM,
+      unitSize: null,
+      approxWeight: null,
+      offers: [offer(HOME, 1.99)],
+    } as unknown as ItemView;
+    const counted = line('l1', 'onions');
+
+    expect(picksOf([counted], [onions], [HOME])).toEqual([]);
+    expect(
+      picksOf(
+        [{ ...counted, pieceEstimate: { amount: 200, unit: 'GRAM' } }],
+        [onions],
+        [HOME]
+      )
+    ).toEqual([{ lineId: 'l1', itemId: 'onions' }]);
   });
 
   it('keeps the product the line holds first on a tie', () => {

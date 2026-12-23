@@ -6,6 +6,8 @@ import {
   LINE_PATTERNS,
   LineChangeKind,
   ParticipantKind,
+  UnitOfMeasure,
+  type GetItemsRequest,
 } from '@portfolio/luna-shopper/contracts';
 import {
   createValidationPipe,
@@ -47,6 +49,14 @@ const TREE = {
   ],
 };
 
+/** A product as catalog answers its size fields (plan 0299). */
+const SIZED = {
+  id: 'cf000000-0000-4000-a000-0000000000c1',
+  defaultUnit: UnitOfMeasure.KILOGRAM,
+  unitSize: null,
+  approxWeight: null,
+};
+
 /** The history row that a category edit writes, as core answers it (D3). */
 const CATEGORY_CHANGE = {
   id: 'change-1',
@@ -59,6 +69,7 @@ const CATEGORY_CHANGE = {
 async function boot() {
   const sent: { subject: unknown; payload: Record<string, unknown> }[] = [];
   const catalog = { down: false };
+  const sized: string[] = [];
 
   const allow = { canActivate: () => true };
   const nest = (
@@ -69,12 +80,13 @@ async function boot() {
           provide: NatsClient,
           useValue: {
             send: async (subject: unknown, payload: unknown) => {
-              // The unit check's catalog read (plan 0246). Not a write.
+              // The size fields of an add's products (plan 0299). Not a write.
               if (subject === ITEM_PATTERNS.getMany) {
                 if (catalog.down) {
                   throw new Error('timeout');
                 }
-                return { items: [] };
+                sized.push(...(payload as GetItemsRequest).ids);
+                return { items: [SIZED] };
               }
               // What the broker carries: JSON, so `undefined` keys are gone.
               sent.push({
@@ -152,7 +164,7 @@ async function boot() {
   await nest.listen(0);
   const { port } = nest.getHttpServer().address() as AddressInfo;
 
-  return { nest, sent, catalog, origin: `http://127.0.0.1:${port}` };
+  return { nest, sent, sized, catalog, origin: `http://127.0.0.1:${port}` };
 }
 
 type Fields = Record<string, unknown>;
@@ -218,6 +230,7 @@ describe('the category of a line over HTTP (backend plan 0297)', () => {
 
   beforeEach(() => {
     app.sent.length = 0;
+    app.sized.length = 0;
     app.catalog.down = false;
   });
 
@@ -359,6 +372,35 @@ describe('the category of a line over HTTP (backend plan 0297)', () => {
     });
     expect(subjects()).toEqual([BASKET_PATTERNS.changesList]);
   });
+
+  describe.each(ROUTES.filter(({ method }) => method === 'POST'))(
+    '$name with a product (plan 0299)',
+    (route) => {
+      const send = (categoryId: string) =>
+        fetch(`${app.origin}/v1/${route.path}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(
+            route.body({ categoryId, itemIds: [SIZED.id], unit: 'UNIT' })
+          ),
+        });
+
+      it('sends core the category and the size fields', async () => {
+        expect((await send(ROOT)).status).toBe(route.ok);
+
+        const { id, ...sizing } = SIZED;
+        expect(route.line(app.sent[1].payload)).toMatchObject({
+          categoryId: ROOT,
+          sizing: { [id]: sizing },
+        });
+      });
+
+      it('refuses a bad category before it reads any size', async () => {
+        expect((await send(CHILD)).status).toBe(400);
+        expect(app.sized).toEqual([]);
+      });
+    }
+  );
 
   it('checks every item of a batch with one read of the tree', async () => {
     const batch = (categoryIds: string[]) =>

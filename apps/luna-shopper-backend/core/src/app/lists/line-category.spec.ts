@@ -58,6 +58,9 @@ describe('an edit that names the category', () => {
       false
     );
     expect(movesQuantityAlone({ quantity: 2, categoryId: null })).toBe(false);
+    expect(movesQuantityAlone({ quantity: 2, pieceEstimate: null })).toBe(
+      false
+    );
   });
 
   it('moves the category alone only when it names no other field of the line (target 8)', () => {
@@ -72,6 +75,9 @@ describe('an edit that names the category', () => {
       { content: 'Rye bread' },
       { quantity: 2 },
       { unit: 'GRAM' as const },
+      // The estimate of one piece asks the approver again (plan 0299 F6).
+      { pieceEstimate: { amount: 125, unit: 'GRAM' as const } },
+      { pieceEstimate: null },
       { itemIds: [] },
       { adoptItemIds: [] },
       { favoriteItemId: null },

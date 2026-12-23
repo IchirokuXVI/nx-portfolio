@@ -3,6 +3,7 @@ import {
   LineApprovalStatus,
   ListPermission,
   MembershipStatus,
+  UnitOfMeasure,
   ZoneRole,
   ZoneStatus,
   type LineAddNeedsChoiceDetails,
@@ -631,6 +632,129 @@ describeIntegration(
           line: { id: leche.id, quantity: 200, unit: 'MILLILITER' },
         });
         expect((await stored()).map((row) => row.quantity)).toEqual([200, 500]);
+      });
+
+      describe('onto a line of pieces that converts (plan 0299, sections 5.2 and 5.3)', () => {
+        /** Two pieces of 125 g of a product sold by the kilo. */
+        async function pieces(content = 'Jamón serrano'): Promise<string> {
+          const id = await productLine(content, WHOLE);
+          await dataSource
+            .getRepository(ListLine)
+            .update(
+              { id },
+              { quantity: 2, pieceEstimate: 125, pieceEstimateUnit: 'GRAM' }
+            );
+          return id;
+        }
+        const inGrams = (intoLineId: string, quantity?: number) =>
+          lines.add({
+            userId: ids.owner,
+            listId: ids.list,
+            content: 'Jamón',
+            itemIds: [WHOLE],
+            unit: 'GRAM',
+            quantity,
+            sizing: {
+              [WHOLE]: {
+                defaultUnit: UnitOfMeasure.KILOGRAM,
+                unitSize: null,
+                approxWeight: null,
+              },
+            },
+            intoLineId,
+          });
+
+        /**
+         * Clears the estimate in a transaction that commits once the add waits
+         * for the lock of the line, so the add has read the old estimate.
+         */
+        async function whileTheEstimateIsCleared<T>(
+          lineId: string,
+          run: () => Promise<T>
+        ): Promise<T> {
+          const runner = dataSource.createQueryRunner();
+          await runner.connect();
+          await runner.startTransaction();
+          try {
+            const [{ pid }] = await runner.query(
+              'SELECT pg_backend_pid() AS pid'
+            );
+            await runner.query(
+              'UPDATE list_lines SET "pieceEstimate" = NULL, "pieceEstimateUnit" = NULL WHERE id = $1',
+              [lineId]
+            );
+            const running = run();
+            // Handled here too, so a refusal before the wait below ends is not
+            // an unhandled rejection.
+            running.catch(() => undefined);
+            let waits = false;
+            for (let tries = 0; !waits && tries < 100; tries += 1) {
+              await new Promise((resolve) => setTimeout(resolve, 50));
+              const [row] = await dataSource.query(
+                'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))) AS waits',
+                [pid]
+              );
+              waits = row.waits;
+            }
+            expect(waits).toBe(true);
+            await runner.commitTransaction();
+            return await running;
+          } finally {
+            if (runner.isTransactionActive) {
+              await runner.rollbackTransaction();
+            }
+            await runner.release();
+          }
+        }
+
+        it('adds 0 for a quantity of 0, and writes nothing', async () => {
+          const ham = await pieces();
+          const [before] = await stored();
+
+          expect(await inGrams(ham, 0)).toMatchObject({
+            outcome: 'ALREADY_ON_LIST',
+            line: { id: ham, quantity: 2, version: before.version },
+          });
+          expect(await stored()).toEqual([before]);
+        });
+
+        // A line of the add's own name is locked by the read that finds it,
+        // and a line of another name only once it is chosen.
+        it.each(['Jamón', 'Jamón serrano'])(
+          'refuses a stated amount when the estimate of "%s" is cleared before the lock, and writes nothing',
+          async (content) => {
+            const ham = await pieces(content);
+            const changes = await changesOf(ham);
+            const [before] = await stored();
+
+            const refused = await whileTheEstimateIsCleared(ham, () =>
+              inGrams(ham, 500)
+            ).catch((error: unknown) => error);
+
+            expect(refused).toBeInstanceOf(LineUnitDiffersException);
+            expect(refused).toMatchObject({
+              details: { line: { lineId: ham, quantity: 2 }, unit: 'GRAM' },
+            });
+            const [after] = await stored();
+            expect(after).toMatchObject({
+              quantity: 2,
+              version: before.version,
+              pieceEstimate: null,
+            });
+            expect(await changesOf(ham)).toBe(changes);
+          }
+        );
+
+        it('adds one step in the same race when the add states no amount', async () => {
+          const ham = await pieces();
+
+          expect(
+            await whileTheEstimateIsCleared(ham, () => inGrams(ham))
+          ).toMatchObject({
+            outcome: 'RAISED',
+            line: { id: ham, unit: 'UNIT', quantity: 3 },
+          });
+        });
       });
 
       it('refuses newLine on a product add under newLine, and writes nothing (rule 7)', async () => {

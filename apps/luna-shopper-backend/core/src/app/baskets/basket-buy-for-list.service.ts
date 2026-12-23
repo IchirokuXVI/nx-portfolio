@@ -34,7 +34,9 @@ import {
   type PreparedTextLineAtZero,
 } from '../lists/line.service';
 import { toLineSettlementView, toLineView } from '../lists/list.mappers';
+import { pieceEstimateOf } from '../lists/piece-estimate';
 import {
+  buyOnLine,
   itemSnapshotColumn,
   paidColumns,
   paidColumnsFor,
@@ -176,6 +178,13 @@ export class BasketBuyForListService {
     );
     const itemSnapshot =
       itemId === null ? null : itemSnapshotColumn(req.itemSnapshot);
+    // The offer carries the size fields of the product it was read from, so a
+    // price is not lost when the gateway's separate read of them failed (plan
+    // 0299, section 4). A named line keeps its unit and reads neither.
+    const sizing =
+      itemId === null || req.lineId !== undefined
+        ? undefined
+        : (req.offer?.sizing ?? req.sizing?.[itemId]);
     // Read before the transaction, on the pool, for the reason every read of
     // the context is (plan 0130, section 13).
     const scope = await basketScopeOf(this.baskets, opened.basket);
@@ -199,6 +208,7 @@ export class BasketBuyForListService {
               itemId,
               unit,
               content: nameOf(req),
+              sizing: sizing && { [itemId]: sizing },
               catalogUnanswered: req.catalogUnanswered === true,
               via: opened.via(),
             });
@@ -238,7 +248,23 @@ export class BasketBuyForListService {
           'That line is already on the row, so the buy is a settle'
         );
       }
-      assertLineUnit(line, unit);
+      // The list's line of the product can count in another unit when a piece
+      // of the product converts to it (plan 0299, section 5.2), and it can
+      // state an estimate the gateway could not read. The buy is recorded in
+      // the line's own unit, at the price section 4 gives on that line.
+      const landed =
+        sizing === undefined
+          ? null
+          : buyOnLine(
+              { quantity, unit, paid },
+              { unit: line.unit ?? 'UNIT', estimate: pieceEstimateOf(line) },
+              sizing,
+              req.offer
+            );
+      if (landed === null) {
+        assertLineUnit(line, unit);
+      }
+      const bought = landed ?? { quantity, paid };
 
       // A buy is a change of the line, as a settle's is even on a line at
       // zero (`basket-settle.service.ts`), so every event after it carries a
@@ -266,7 +292,7 @@ export class BasketBuyForListService {
           listId: line.listId,
           itemId,
           outcome: SettlementOutcome.BOUGHT,
-          quantity,
+          quantity: bought.quantity,
           // The line asked for nothing, so none of the units met an ask
           // (backend 0274, section 2): the read keeps the ask at 0.
           applied: 0,
@@ -278,7 +304,7 @@ export class BasketBuyForListService {
           revertedByParticipantId: null,
           basketId: opened.basket.id,
           // `estimated` takes M3's second half for this row (plan 0259).
-          ...paidColumnsFor(paid, quantity),
+          ...paidColumnsFor(bought.paid, bought.quantity),
           itemSnapshot,
           replacesSettlementId: null,
         })

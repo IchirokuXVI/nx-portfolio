@@ -8,7 +8,8 @@ import type {
   TripRowOutcome,
 } from '../enums/list.enums';
 import type { PageQuery, Paginated } from '../pagination';
-import type { LineUnit } from '../units/line-unit';
+import type { PieceEstimate } from '../units/line-amount';
+import type { LineUnit, ProductSizing } from '../units/line-unit';
 import type { ItemSnapshot, LocalizedText } from './catalog.messages';
 
 /**
@@ -85,12 +86,6 @@ export const LINE_PATTERNS = {
    * gateway asks before it reads a price, so it prices what core will write.
    */
   settlePick: 'line.settlePick',
-  /**
-   * What a line counts in and the products it holds (plan 0246, section 4.2).
-   * The gateway asks before an edit that names a unit or a product set, to
-   * check that the products offer the unit. `READ`.
-   */
-  unitBasis: 'line.unitBasis',
   /** One line's own settlements, newest first (plan 0047, section 6.1). */
   settlements: 'line.settlements',
   /**
@@ -311,14 +306,17 @@ export interface LineView {
    * What {@link quantity} counts (plan 0246, section 3.1). Base units only, so
    * 750 g is 750 and never 0.75.
    *
-   * A line with one product counts in that product's unit and nobody chooses
-   * it (W2): a product by the kilo is weighed, everything else is counted, a
-   * kilo piece included. A free text line counts in the unit it was created
-   * or edited in, any of the three (the owner, 2026-11-17); velista creates it
-   * in `UNIT`. Only a line that several products can serve lets the shopper
-   * choose, among the units `lineUnitsOf` answers for them (W1).
+   * Any of the three on any line, whatever products it holds (plan 0299 E2).
+   * A product the unit does not convert to has no price on the line (E3).
    */
   unit: LineUnit;
+  /**
+   * What one piece of this line weighs or holds, as a shopper estimates it, or
+   * null (plan 0299 E4). Read only where the catalog has no conversion between
+   * {@link unit} and the product (F4). It is one number for the line and not
+   * for a product, and only an update clears it (F5).
+   */
+  pieceEstimate: PieceEstimate | null;
   /**
    * The products this line stands for (plan 0048, section 1.1), in the order they
    * were attached. Empty for a free text line, which stays first class.
@@ -744,10 +742,10 @@ export interface AddLineRequest {
   quantity?: number;
   /**
    * What {@link quantity} counts (plan 0246, section 3.2). Absent is `UNIT`.
-   * The gateway refuses a unit that none of the line's products offers with
-   * `line_unit_not_offered` (M3). A product add that meets only lines of
-   * another unit is refused with `line_unit_differs` and
-   * {@link LineUnitDiffersDetails} (plan 0260 U2). A free text add is never
+   * No unit is refused for the products of the add (plan 0299 E1). A product
+   * add that meets only lines of another unit joins one its amount converts to,
+   * and is refused with `line_unit_differs` and {@link LineUnitDiffersDetails}
+   * when nothing converts (plan 0299 E5). A free text add is never
    * refused for a unit: it meets a line of any unit by name, and its unit only
    * shapes a line it creates (R4), which counts in that unit, any of the
    * three (the owner, 2026-11-17).
@@ -765,6 +763,13 @@ export interface AddLineRequest {
    * case: typing something and ignoring the dropdown adds a plain line.
    */
   itemIds?: string[];
+  /**
+   * The size fields of {@link itemIds}, by item id (plan 0299, section 5.2).
+   * Written by the gateway from catalog, never by a client. What an add that
+   * meets a line of another unit converts with. A product that is absent, or
+   * no field at all, is a product nothing is known about.
+   */
+  sizing?: Record<string, ProductSizing>;
   /**
    * The group the composer says this set came from (plan 0070, section 9), which
    * subscribes the new line to it.
@@ -816,11 +821,15 @@ export interface AddLineRequest {
    * 0228; the owner, 2026-11-16), on a free text add or a product add. It must
    * be one of the lines the add meets; any other id, a line of another list
    * and a `REJECTED` line are the line not found refusal, and the add never
-   * falls back to a new line. The line is raised by the add's amount, or by one
-   * step of its own unit when that is not the unit of the add, wanted or at
-   * zero, and the answer is `RAISED` (plan 0300, rule 4). A line that holds
-   * `LINE_QUANTITY_MAX` already, an add of 0 in the unit of the line, and a
-   * wanted line whose quantity this caller may not edit, answer
+   * falls back to a new line. The line is raised by the add's amount, wanted
+   * or at zero, and the answer is `RAISED` (plan 0300, rule 4). On a line of
+   * another unit that is the amount converted, or one step of the line's own
+   * unit for a typed name or an add that states no amount (plan 0299, section
+   * 5.2). A product add whose stated amount no longer converts to the line's
+   * unit is refused with `line_unit_differs` and nothing is written (the
+   * owner, 2026-12-23). A line that holds `LINE_QUANTITY_MAX` already, an add
+   * of 0 in the unit of the line or in one that converts to it, and a wanted
+   * line whose quantity this caller may not edit, answer
    * `ALREADY_ON_LIST` and nothing is written. The last is an approved line,
    * for a caller with neither `DECIDE` nor `MANAGE` (rule 5): never a
    * forbidden refusal. Its category stays. Refused beside `newLine: true`.
@@ -875,9 +884,10 @@ export interface LineAddChoice {
    * What the add answers when this line is chosen (plan 0300, rule 3).
    * `RAISED`, wanted or at zero: it is raised to {@link resultingQuantity}.
    * `ALREADY_ON_LIST` only for a line that the choice does not change: one
-   * that holds `LINE_QUANTITY_MAX` already, any line of the add's unit when
-   * the add states quantity 0, or a wanted line whose quantity **this caller**
-   * may not edit (rule 5). So two members can read two outcomes for one line.
+   * that holds `LINE_QUANTITY_MAX` already, any line of the add's unit, or
+   * of one that converts to it, when the add states quantity 0, or a wanted
+   * line whose quantity **this caller** may not edit (rule 5). So two members
+   * can read two outcomes for one line.
    */
   outcome: LineAddChoiceOutcome;
   /**
@@ -1010,6 +1020,8 @@ export interface AddLinesItem {
   unit?: LineUnit;
   /** The same product set {@link AddLineRequest} carries. */
   itemIds?: string[];
+  /** As {@link AddLineRequest.sizing}: written by the gateway. */
+  sizing?: Record<string, ProductSizing>;
   /**
    * Whether a person typed {@link content} (plan 0207, section 1.3). Absent
    * means true, which is what every caller written before the flag sends.
@@ -1051,8 +1063,9 @@ export interface AddLinesItem {
  * created or raised, writes nothing and answers `ALREADY_ON_LIST`. So two items
  * naming one thing make one line at the first item's amount, and both slots of
  * the answer name that line. A product item that meets only a line of another
- * unit refuses the whole batch with `line_unit_differs`, `details.index` naming
- * the item (R7).
+ * unit joins it when its amount converts (plan 0299 E5). One that does not
+ * convert refuses the whole batch with `line_unit_differs`, `details.index`
+ * naming the item (R7).
  */
 export interface AddLinesRequest {
   userId: string;
@@ -1073,12 +1086,18 @@ export interface UpdateLineRequest {
    * **A unit change must name `quantity`**, the amount it starts from, or it
    * is refused as a validation error: 500 read as 500 pieces after a chip
    * moved from grams is worse than a reset. The client sends
-   * `defaultQuantityOf` the new unit. Absent leaves the unit alone. The
-   * gateway refuses a unit the line's products do not offer with
-   * `line_unit_not_offered` (M3). A free text line takes any of the three
-   * (the owner, 2026-11-17).
+   * `defaultQuantityOf` the new unit. Absent leaves the unit alone, also when
+   * the products change. Any line takes any of the three: nothing about its
+   * products is checked (plan 0299 E1 and E2).
    */
   unit?: LineUnit;
+  /**
+   * What one piece weighs or holds, as the shopper estimates it (plan 0299
+   * E4). **Null clears it, and an absent field leaves it alone.** The amount is
+   * a whole number of grams or millilitres from 1 to `LINE_QUANTITY_MAX`. Who
+   * may change the quantity of the line may change this (F6).
+   */
+  pieceEstimate?: PieceEstimate | null;
   /**
    * The quantity the client saw (plan 0209, section 2.2). When present, the
    * line must still hold it when the edit reads the line under its lock, or
@@ -1467,29 +1486,19 @@ export interface SettlePick {
    * scope. No caller's scope is read any more, so nothing is refused.
    */
   optionCount: number;
+  /**
+   * What the line says one piece weighs or holds (plan 0299, section 4), which
+   * the price of one piece of a product sold by the kilo is read with. On the
+   * answer about one line. A basket's answer names it for each line, in
+   * `BasketSearchScope.lineEstimates`.
+   */
+  pieceEstimate?: PieceEstimate | null;
 }
 
 /** Which product a settle on this line records when it names none (plan 0151). */
 export interface LineSettlePickRequest {
   userId: string;
   lineId: string;
-}
-
-/** What a line counts in and holds, for the gateway's unit check (plan 0246). */
-export interface LineUnitBasisRequest {
-  userId: string;
-  lineId: string;
-}
-
-/**
- * What a line counts in and the products it holds (plan 0246, section 4.2).
- * Core holds both and no catalog; the gateway holds the catalog, so it asks
- * here and reads the products' size fields there.
- */
-export interface LineUnitBasis {
-  unit: LineUnit;
-  /** The line's products, in attachment order. Empty for a free text line. */
-  itemIds: string[];
 }
 
 /**

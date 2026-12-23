@@ -16,11 +16,13 @@ import {
   BASKET_LIMITS,
   BASKET_PATTERNS,
   BASKET_SCHEMA_IDS,
+  LINE_PATTERNS,
   SettlementOutcome,
   type AcknowledgeBasketChangesRequest,
   type AddBasketLineRequest,
   type BasketChangePage,
   type BasketChangesAcknowledged,
+  type BasketLineEstimate,
   type BasketMarksView,
   type BasketParticipantContext,
   type BasketProductListsView,
@@ -40,6 +42,7 @@ import {
   type GetBasketRowListsRequest,
   type GetLiveBasketRequest,
   type ItemSnapshot,
+  type LineSettlePickRequest,
   type LineUnit,
   type ListBasketChangesRequest,
   type RenameBasketRowRequest,
@@ -47,6 +50,7 @@ import {
   type SetBasketRowDemandRequest,
   type SetBasketRowSupermarketRequest,
   type SettleBasketRowRequest,
+  type SettlePick,
   type SkipBasketRowRequest,
 } from '@portfolio/luna-shopper/contracts';
 import {
@@ -73,7 +77,7 @@ import {
   componentRef,
 } from '../docs';
 import { LineCategoryCheck } from '../lists/line-category-check';
-import { LineUnitCheck } from '../lists/line-unit-check';
+import { LineSizing, sizingField } from '../lists/line-sizing';
 import { NatsClient } from '../messaging/nats-client';
 import { BasketCatalogService } from './basket-catalog.service';
 import {
@@ -233,8 +237,8 @@ export class BasketLiveController {
 @UseGuards(ParticipantGuard)
 @Controller({ path: 'baskets', version: '1' })
 export class BasketController {
-  /** The unit a line is allowed, on the basket's add (plan 0246, section 4.2). */
-  private readonly units: LineUnitCheck;
+  /** What an add converts with in core (plan 0299, section 5.2). */
+  private readonly sizing: LineSizing;
   /** The category a line is allowed (backend plan 0297). */
   private readonly categories: LineCategoryCheck;
 
@@ -244,7 +248,7 @@ export class BasketController {
     /** What a settle cost, read here and never sent by a client (plan 0143). */
     private readonly prices: SettlePriceService
   ) {
-    this.units = new LineUnitCheck(nats);
+    this.sizing = new LineSizing(nats);
     this.categories = new LineCategoryCheck(nats);
   }
 
@@ -476,6 +480,9 @@ export class BasketController {
       itemId: dto.itemId,
       allocations: dto.allocations,
       paid: chosen.paid ?? undefined,
+      // In its place when the lines estimate a piece differently, and one
+      // piece costs something else on each (plan 0299 F7).
+      ...(chosen.paidByLine ? { paidByLine: chosen.paidByLine } : {}),
       ...(chosen.itemSnapshot ? { itemSnapshot: chosen.itemSnapshot } : {}),
     };
     return this.nats.send<BasketRowResult>(BASKET_PATTERNS.rowSettle, req);
@@ -499,9 +506,10 @@ export class BasketController {
    * nothing before that plan. A settle of lines with no product then stops
    * here and asks catalog nothing.
    *
-   * A settle that names no `itemId` sends its `lineIds`, and core answers which
-   * product those lines record (plan 0151; plan 0201). That is the product
-   * priced and named here, so the price, the name and the settlement cannot
+   * The question always names the `lineIds`: core answers what each of them
+   * says one piece weighs (plan 0299, section 4), and which product they
+   * record when the settle names no `itemId` (plan 0151; plan 0201). That is
+   * the product priced and named here, so the price, the name and the settlement cannot
    * disagree, and it costs no extra round trip. Since plan 0201 the lines agree
    * on one product or record none, so that answer is a product or nothing and
    * never a choice between several.
@@ -511,33 +519,34 @@ export class BasketController {
     participant: BasketParticipantContext,
     dto: SettleChoiceInput
   ): Promise<SettleChoice> {
-    const scope = await this.searchScopeOf(
-      basketId,
-      participant,
-      dto.itemId === undefined ? dto.lineIds : undefined
-    );
+    const scope = await this.searchScopeOf(basketId, participant, dto.lineIds);
     if (scope === null) {
       return NOTHING_CHOSEN;
     }
-    return this.choiceIn(scope, pricedItemId(dto.itemId, scope.pick), dto);
+    return this.choiceIn(
+      scope,
+      pricedItemId(dto.itemId, scope.pick),
+      dto,
+      scope.lineEstimates
+    );
   }
 
   /**
    * `basket.searchScope` for a settle, or null when core could not
    * say whose basket this is: there is no owner to price as, and the write
    * itself is about to ask core the same question and will fail or succeed on
-   * its own terms. With `lineIds`, the answer's `pick` is the product those
-   * lines record.
+   * its own terms. The answer's `pick` is the product those lines record, and
+   * `lineEstimates` what each says one piece weighs or holds.
    */
   private async searchScopeOf(
     basketId: string,
     participant: BasketParticipantContext,
-    lineIds: string[] | undefined
+    lineIds: string[]
   ): Promise<BasketSearchScope | null> {
     const req: BasketSearchScopeRequest = {
       basketId,
       participantId: participant.participantId,
-      ...(lineIds === undefined ? {} : { lineIds }),
+      lineIds,
     };
     try {
       return await this.nats.send<BasketSearchScope>(
@@ -553,7 +562,8 @@ export class BasketController {
   private choiceIn(
     scope: BasketSearchScope,
     itemId: string | undefined,
-    dto: Pick<SettleChoiceInput, 'supermarketLocationId' | 'unit'>
+    dto: Pick<SettleChoiceInput, 'supermarketLocationId' | 'unit'>,
+    lineEstimates: readonly BasketLineEstimate[] | undefined
   ): Promise<SettleChoice> {
     // The settle's shop: the basket's own if it has one, else the one the
     // client named, else none (plan 0163, section 5). A basket started at a
@@ -572,6 +582,7 @@ export class BasketController {
       servedLocations: scope.servesLocations,
       // The price of one of the row's unit (plan 0246 M7).
       unit: dto.unit,
+      lineEstimates,
     });
   }
 
@@ -597,7 +608,7 @@ export class BasketController {
    * answers 409 `conflict`, so the client reads the row again and retries.
    *
    * **A row with no product is bought by its name** (plan 0280). The gateway
-   * prices nothing, reads no catalog, checks no unit and sends
+   * prices nothing, reads no catalog and sends
    * `expectedItemId: null`. Core reads the row's name and category from the
    * row, never from the body, and records the buy on the list's line of that
    * name, unit and category with no product, or on a new one made from the
@@ -610,8 +621,13 @@ export class BasketController {
    *
    * The price and the name are read as for a settle, as the basket's owner.
    * The name is catalog's, in the reader's language or else any it holds, and
-   * is what a line made here is called. The unit is checked as the basket's
-   * add checks it, because the write can make a line.
+   * is what a line made here is called. When the body names no line, core is
+   * told the product's size fields as the basket's add tells it, because the
+   * list's line of the product can count in another unit (plan 0299). When it
+   * names one, the price of a piece is read with that line's own estimate.
+   * When it names none and the row's unit gives no price, core is sent the
+   * offer itself, and prices it with the unit and the estimate of the line the
+   * buy lands on (plan 0299, section 4).
    *
    * A line that must be made needs that name, so two answers are kept apart
    * (plan 0273, amended again on 2026-11-22): a product catalog names in no
@@ -640,7 +656,6 @@ export class BasketController {
     notFound: true,
     lineUnitMismatch: true,
     lineUnitDiffers: true,
-    lineUnitNotOffered: true,
   })
   async buyForList(
     @Participant() participant: BasketParticipantContext,
@@ -664,14 +679,17 @@ export class BasketController {
     );
     const itemId = pricedItemId(undefined, scope.pick);
     // Beside each other and under one budget each, as on a settle.
-    const [chosen] = await Promise.all([
-      itemId === undefined ? NOTHING_CHOSEN : this.choiceIn(scope, itemId, dto),
-      // The basket's add checks the unit of a line it can make, and so does
-      // this when it names no line. A named line keeps its own unit, which
-      // core holds the buy to.
+    const [chosen, sizing] = await Promise.all([
+      itemId === undefined
+        ? NOTHING_CHOSEN
+        : this.estimatesOf(userId, dto.lineId).then((estimates) =>
+            this.choiceIn(scope, itemId, dto, estimates)
+          ),
+      // Only a request that names no line can land on a line of another unit.
+      // A named line keeps its own unit, which core holds the buy to.
       dto.lineId || itemId === undefined
-        ? undefined
-        : this.units.assertOffered([{ unit: dto.unit, itemIds: [itemId] }]),
+        ? null
+        : this.sizing.sizingOf([itemId]),
     ]);
     const content = nameIn(chosen.itemSnapshot);
     const req: BuyForListBasketRequest = {
@@ -688,13 +706,42 @@ export class BasketController {
       quantity: settleQuantityOf(dto.quantity, chosen),
       unit: dto.unit,
       ...(content ? { content } : {}),
+      ...sizingField(sizing, itemId === undefined ? [] : [itemId]),
       // Core turns this into 503 `catalog_unavailable` when it must make the
       // line, and into nothing when the list already holds one.
       ...(chosen.unanswered ? { catalogUnanswered: true } : {}),
       paid: chosen.paid ?? undefined,
+      ...(!dto.lineId && chosen.offer ? { offer: chosen.offer } : {}),
       ...(chosen.itemSnapshot ? { itemSnapshot: chosen.itemSnapshot } : {}),
     };
     return this.nats.send<BasketRowResult>(BASKET_PATTERNS.rowBuyForList, req);
+  }
+
+  /**
+   * What the line a buy names says one piece weighs or holds (plan 0299,
+   * section 4), asked of core as the settle of the list page asks it: the
+   * actor holds `WRITE` on that list. The line is not an entry of the row, so
+   * `basket.searchScope` does not answer for it. With no line named the buy
+   * lands on one core finds or makes, and no estimate is read. A core that
+   * does not answer leaves the estimate out, and the write answers for itself.
+   */
+  private async estimatesOf(
+    userId: string,
+    lineId: string | undefined
+  ): Promise<BasketLineEstimate[]> {
+    if (!lineId) {
+      return [];
+    }
+    const req: LineSettlePickRequest = { userId, lineId };
+    try {
+      const pick = await this.nats.send<SettlePick>(
+        LINE_PATTERNS.settlePick,
+        req
+      );
+      return [{ lineId, pieceEstimate: pick.pieceEstimate ?? null }];
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -752,6 +799,7 @@ export class BasketController {
       ...(chosen.itemSnapshot ? { itemSnapshot: chosen.itemSnapshot } : {}),
       ...(chosen.prices.length > 0 ? { prices: chosen.prices } : {}),
       ...(chosen.paid ? { paid: chosen.paid } : {}),
+      ...(chosen.paidByLine ? { paidByLine: chosen.paidByLine } : {}),
     };
     return this.nats.send<BasketRowResult>(BASKET_PATTERNS.linesProduct, req);
   }
@@ -799,6 +847,7 @@ export class BasketController {
       unscoped: scope.tripBuys?.unscoped ?? false,
       // The buys' unit, as core answered it (plan 0246 M7).
       unit: scope.tripBuys?.unit ?? 'UNIT',
+      lineEstimates: scope.lineEstimates,
     });
   }
 
@@ -1151,7 +1200,6 @@ export class BasketController {
     lineAddChoice: true,
     lineCategory: true,
     lineUnitDiffers: true,
-    lineUnitNotOffered: true,
   })
   async addLine(
     @Participant() participant: BasketParticipantContext,
@@ -1159,12 +1207,10 @@ export class BasketController {
     @Body() dto: AddBasketLineDto
   ): Promise<BasketRowResult> {
     const userId = requireAccount(participant);
-    // The list's own add through another door, so the same check (plan 0246,
-    // section 4.2). Absent is `UNIT`.
-    await this.units.assertOffered([
-      { unit: dto.unit ?? 'UNIT', itemIds: dto.itemIds ?? [] },
-    ]);
     await this.categories.assertRoots(userId, [dto.categoryId]);
+    // The list's own add through another door, so core is told the same size
+    // fields (plan 0299, section 5.2).
+    const sizing = await this.sizing.sizingOf(dto.itemIds ?? []);
     const req: AddBasketLineRequest = {
       basketId: id,
       participantId: participant.participantId,
@@ -1174,6 +1220,7 @@ export class BasketController {
       quantity: dto.quantity,
       unit: dto.unit,
       itemIds: dto.itemIds,
+      ...sizingField(sizing, dto.itemIds),
       named: dto.named,
       categoryId: dto.categoryId,
       askIfAmbiguous: dto.askIfAmbiguous,
@@ -1308,7 +1355,7 @@ export class BasketController {
 /** What {@link BasketController.chosenFor} reads of a settle. */
 interface SettleChoiceInput {
   itemId?: string;
-  lineIds?: string[];
+  lineIds: string[];
   supermarketLocationId?: string;
   unit: LineUnit;
 }

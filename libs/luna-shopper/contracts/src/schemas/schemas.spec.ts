@@ -404,6 +404,7 @@ describe('contract schemas', () => {
             // A free text line, which is what most lines are: an empty set and a
             // null hash, both stated rather than left out (plan 0048, 1.1).
             itemIds: [],
+            pieceEstimate: null,
             itemSetHash: null,
             // Subscribed to nothing, stated rather than left out for the same
             // reason (plan 0070, section 9): a hand made line says so.
@@ -451,6 +452,7 @@ describe('contract schemas', () => {
             quantity: 0,
             unit: 'UNIT',
             itemIds: ['3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13'],
+            pieceEstimate: null,
             itemSetHash: 'h',
             // Subscribed to Milk, and the one product on it is still the
             // group's: nobody has adopted it, so a sync still looks after it
@@ -798,6 +800,7 @@ describe('contract schemas', () => {
         closed: false,
         act: null,
         tripItemId: null,
+        pieceEstimate: null,
         content: 'Milk',
         itemIds: [],
         favoriteItemId: null,
@@ -845,6 +848,7 @@ describe('contract schemas', () => {
         closed: false,
         act: null,
         tripItemId: 'i-9',
+        pieceEstimate: null,
         content: 'Milk',
         itemIds: ['i-1', 'i-2'],
         favoriteItemId: null,
@@ -1104,6 +1108,7 @@ describe('contract schemas', () => {
             itemIds: ['i-1', 'i-2'],
             unit: 'GRAM',
             quantity: 500,
+            pieceEstimate: { amount: 125, unit: 'GRAM' },
           },
         ],
       };
@@ -1207,6 +1212,8 @@ describe('contract schemas', () => {
         // The product of the buy, which can move the line to another row (plan
         // 0201, section 1). Required, and null when no buy named one.
         tripItemId: 'i-1',
+        // What the line says one piece is (plan 0299), null when nothing.
+        pieceEstimate: null,
       };
       const event = (payload: unknown) =>
         validateSchema(BASKET_SCHEMA_IDS.linesChangedEvent, payload).valid;
@@ -1640,6 +1647,7 @@ describe('contract schemas', () => {
         quantity: 1,
         unit: 'UNIT',
         itemIds: [],
+        pieceEstimate: null,
         itemSetHash: null,
         productGroupId: null,
         groupItemIds: [],
@@ -1723,6 +1731,7 @@ describe('contract schemas', () => {
         quantity: 1,
         unit: 'UNIT',
         itemIds: [],
+        pieceEstimate: null,
         itemSetHash: null,
         productGroupId: null,
         groupItemIds: [],
@@ -1761,6 +1770,7 @@ describe('contract schemas', () => {
         quantity: 1,
         unit: 'UNIT',
         itemIds: [],
+        pieceEstimate: null,
         itemSetHash: null,
         productGroupId: null,
         groupItemIds: [],
@@ -1877,6 +1887,7 @@ describe('contract schemas', () => {
         favoriteItemId: null,
         preferredSupermarketId: null,
         categoryId: '5d0e7a91-3c44-4b1e-9f27-000000000009',
+        pieceEstimate: null,
         named: true,
         position: 1,
         approvalStatus: 'PENDING',
@@ -3658,6 +3669,49 @@ describe('a line counts in a unit (plan 0246)', () => {
     ).toBe(true);
   });
 
+  it('an edit may say what one piece is, or clear it (plan 0299)', () => {
+    const update = (pieceEstimate: unknown) =>
+      validateMessageRequest('line.update', {
+        userId: 'u',
+        lineId: 'l',
+        pieceEstimate,
+      }).valid;
+    expect(update({ amount: 125, unit: 'GRAM' })).toBe(true);
+    expect(update({ amount: 250, unit: 'MILLILITER' })).toBe(true);
+    expect(update(null)).toBe(true);
+    for (const bad of [
+      { amount: 0, unit: 'GRAM' },
+      { amount: 1.5, unit: 'GRAM' },
+      { amount: 100000, unit: 'GRAM' },
+      { amount: 1, unit: 'UNIT' },
+      { amount: 125 },
+      125,
+    ]) {
+      expect(update(bad)).toBe(false);
+    }
+  });
+
+  it('the gateway may send core the sizes of the products of an add (plan 0299)', () => {
+    const sizing = {
+      'i-1': { defaultUnit: 'KILOGRAM', unitSize: null, approxWeight: null },
+    };
+    const add = { userId: 'u', listId: 'li', content: 'Onions', sizing };
+    expect(validateMessageRequest('line.add', add).valid).toBe(true);
+    expect(
+      validateMessageRequest('line.addMany', {
+        userId: 'u',
+        listId: 'li',
+        items: [{ content: 'Onions', sizing }],
+      }).valid
+    ).toBe(true);
+    expect(
+      validateMessageRequest('line.add', {
+        ...add,
+        sizing: { 'i-1': { defaultUnit: 'KILOGRAM' } },
+      }).valid
+    ).toBe(false);
+  });
+
   it('a delta and a settle name their unit, always (M8)', () => {
     const delta = { userId: 'u', lineId: 'l', delta: 250 };
     expect(
@@ -3681,6 +3735,7 @@ describe('a line counts in a unit (plan 0246)', () => {
       quantity: 1,
       unit: 'UNIT',
       itemIds: [],
+      pieceEstimate: null,
       itemSetHash: null,
       productGroupId: null,
       groupItemIds: [],
