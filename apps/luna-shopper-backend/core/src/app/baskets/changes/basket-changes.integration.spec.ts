@@ -1163,6 +1163,147 @@ describeIntegration(
       });
     });
 
+    // --- a category edit, and the row it leaves (plan 0298, 2026-12-23) -----
+
+    describe('a category edit that moves a line to another row (plan 0298)', () => {
+      const { CHANGED } = BasketRowMark;
+      const dairy = randomUUID();
+      const drinks = randomUUID();
+
+      /**
+       * "Milk" on two lists: `stays` stores `from`, and `moved` stored it until
+       * another person gave it `to`.
+       */
+      async function moveCategory(from: string | null, to: string | null) {
+        const repo = dataSource.getRepository(ListLine);
+        const flat = await list('Flat');
+        const parents = await list('Parents');
+        const stays = await line(flat, 'Milk');
+        const moved = await line(parents, 'Milk');
+        await repo.update({ id: stays.id }, { categoryId: from });
+        await repo.update({ id: moved.id }, { categoryId: to });
+        const { basket: held, participantId } = await basket([flat, parents]);
+        const edited = await change(parents, moved.id, {
+          kind: LineChangeKind.CATEGORY_CHANGED,
+          categoryIdBefore: from,
+          categoryIdAfter: to,
+          actorUserId: ids.other,
+          ago: '1 hour',
+        });
+        return {
+          repo,
+          flat,
+          parents,
+          stays,
+          moved,
+          edited,
+          viewer: { basketId: held.id, participantId },
+          marks: async () => {
+            const drawn = await view(held, participantId);
+            return drawn.rows
+              .map((row) => [row.categoryId, row.mark])
+              .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+          },
+        };
+      }
+      const sorted = (rows: [string | null, BasketRowMark | null][]) =>
+        rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+
+      it.each([
+        ['set', null, dairy],
+        ['changed', dairy, drinks],
+        ['cleared', dairy, null],
+      ])(
+        'marks the row it left and the row it went to when it is %s',
+        async (_label, from, to) => {
+          const { marks, viewer, stays, moved, edited } = await moveCategory(
+            from,
+            to
+          );
+
+          expect(await marks()).toEqual(
+            sorted([
+              [from, CHANGED],
+              [to, CHANGED],
+            ])
+          );
+          expect(await changes.marksOf(viewer)).toEqual({
+            unseenChangeCount: 1,
+            newestUnseenChangeId: edited,
+            lines: [
+              { lineId: stays.id, mark: CHANGED },
+              { lineId: moved.id, mark: CHANGED },
+            ],
+          });
+        }
+      );
+
+      it('still marks the row it left when the line was deleted since', async () => {
+        const { marks, repo, parents, moved } = await moveCategory(
+          dairy,
+          drinks
+        );
+        await repo.softDelete({ id: moved.id });
+        // The viewer's own delete, so the category edit alone marks the row.
+        await change(parents, moved.id, {
+          kind: LineChangeKind.DELETED,
+          contentBefore: 'Milk',
+          quantityBefore: 2,
+          approvalBefore: LineApprovalStatus.APPROVED,
+          categoryIdBefore: drinks,
+          actorUserId: ids.owner,
+        });
+
+        expect(await marks()).toEqual([[dairy, CHANGED]]);
+      });
+
+      it('draws no removed row when the row it left is gone', async () => {
+        const { marks, repo, stays } = await moveCategory(dairy, drinks);
+        await repo.update({ id: stays.id }, { categoryId: null });
+
+        expect(await marks()).toEqual(
+          sorted([
+            [null, null],
+            [drinks, CHANGED],
+          ])
+        );
+      });
+
+      it('keys a rename by the category of the time, and an edit by the name of the time', async () => {
+        const { marks, repo, flat, parents, moved } = await moveCategory(
+          dairy,
+          drinks
+        );
+        // Before the category edit the line was renamed from "Leche", then
+        // under dairy. After it the viewer renamed it to "Nata".
+        const leche = await line(flat, 'Leche');
+        await repo.update({ id: leche.id }, { categoryId: dairy });
+        await change(parents, moved.id, {
+          kind: LineChangeKind.RENAMED,
+          contentBefore: 'Leche',
+          contentAfter: 'Milk',
+          actorUserId: ids.other,
+          ago: '2 hours',
+        });
+        await repo.update({ id: moved.id }, { content: 'Nata' });
+        await change(parents, moved.id, {
+          kind: LineChangeKind.RENAMED,
+          contentBefore: 'Milk',
+          contentAfter: 'Nata',
+          actorUserId: ids.owner,
+        });
+
+        // "Milk" and "Leche" under dairy, and "Nata" under drinks.
+        expect(await marks()).toEqual(
+          sorted([
+            [dairy, CHANGED],
+            [dairy, CHANGED],
+            [drinks, CHANGED],
+          ])
+        );
+      });
+    });
+
     // --- 14. the cap and the paging -----------------------------------------
 
     describe('the cap and the paging (test 14)', () => {

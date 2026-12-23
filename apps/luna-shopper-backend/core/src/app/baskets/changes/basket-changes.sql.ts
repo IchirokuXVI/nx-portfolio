@@ -126,39 +126,31 @@ const SHOWN_TO_VIEWER = `
      END)`;
 
 /**
- * "This change says something about a line the basket covers", asked of a
- * category edit alone (plan 0297). `coveredParam` is the ids of the covered
- * lines, which the caller read with the rule of the basket read.
- *
- * A category edit takes no line off a basket. On a line that is no row (at
- * zero, or rejected) it thus moved nothing a shopper sees, and the covered row
- * of the same name must not carry it. A delete, a rejection and a fall to zero
- * are different: they **are** how a line left, so the row that stays is marked.
- *
- * It is a condition of the statements and not of the fold, so the marks, the
- * newest unseen change and the count leave out the same changes.
+ * The two kinds that can move a line to another row while it stays in the
+ * basket: a row with no product is a name and a category (plan 0298).
  */
-function categoryEditIsCovered(coveredParam: string): string {
-  return `(ch.kind <> 'CATEGORY_CHANGED' OR ch."lineId" = ANY(${coveredParam}::uuid[]))`;
-}
+const IDENTITY_KINDS = `('RENAMED', 'CATEGORY_CHANGED')`;
 
 /**
- * "This rename says something about a row", asked of a `RENAMED` alone (the
- * owner, 2026-12-23). `coveredParam` is the ids of the covered lines.
+ * "This rename or category edit says something about a row" (plans 0297 and
+ * 0298; the owner, 2026-12-23). `coveredParam` is the ids of the covered lines,
+ * which the caller read with the rule of the basket read.
  *
- * A rename says something when its line is covered now, or was in the basket
- * just before it or just after it. The last two are a line that left in that
- * very change (a rename that also sets the amount to zero) or since (a rename
- * and then a delete), and those marks stay. A rename of a line that stood
- * outside the basket on both sides moved no row, so the covered row that
- * carries the new name must not say it changed.
+ * It says something when its line is covered now, or was in the basket just
+ * before it or just after it. The last two are a line that left in that very
+ * change (a rename that also sets the amount to zero) or since (an edit and
+ * then a delete). An edit of a line that stood outside the basket on both sides
+ * (at zero, or rejected) moved no row, so the covered row that has its name and
+ * its category must not say it changed. A delete, a rejection and a fall to
+ * zero are different: they **are** how a line left.
  *
- * A condition of the statements for the reason {@link categoryEditIsCovered}
- * gives. It needs {@link identityJoins}.
+ * It is a condition of the statements and not of the fold, so the marks, the
+ * newest unseen change and the count leave out the same changes. It needs
+ * {@link identityJoins}.
  */
-function renameTouchedBasket(coveredParam: string): string {
+function identityEditTouchedBasket(coveredParam: string): string {
   return `(
-      ch.kind <> 'RENAMED'
+      ch.kind NOT IN ${IDENTITY_KINDS}
       OR ch."lineId" = ANY(${coveredParam}::uuid[])
       OR COALESCE("held"."before", false)
       OR COALESCE("held"."after", false)
@@ -166,9 +158,17 @@ function renameTouchedBasket(coveredParam: string): string {
 }
 
 /**
- * What the line of a `RENAMED` was just before and just after it, joined to
- * `ch` and `v`. `gapParam` is `PURCHASE_SESSION_GAP_MS`. Every other kind gets
- * nulls, and its subqueries do not run.
+ * "This change moved the category". Null is also "no category", so the pair says
+ * it only by its two sides being different.
+ */
+function movedCategory(alias: string): string {
+  return `${alias}."categoryIdBefore" IS DISTINCT FROM ${alias}."categoryIdAfter"`;
+}
+
+/**
+ * What the line of a rename or a category edit was just before and just after
+ * it, joined to `ch` and `v`. `gapParam` is `PURCHASE_SESSION_GAP_MS`. Every
+ * other kind gets nulls, and its subqueries do not run.
  *
  * A change records only what it moved, and the line as it stands holds what
  * later changes moved. So a value that this change did not move is the
@@ -193,9 +193,12 @@ function identityJoins(gapParam: string): string {
       (array_agg(n."unitBefore" ORDER BY n."createdAt", n.id)
         FILTER (WHERE n."unitBefore" IS NOT NULL))[1] AS "unit",
       (array_agg(n."approvalBefore" ORDER BY n."createdAt", n.id)
-        FILTER (WHERE n."approvalBefore" IS NOT NULL))[1] AS "approval"
+        FILTER (WHERE n."approvalBefore" IS NOT NULL))[1] AS "approval",
+      (array_agg(n."categoryIdBefore" ORDER BY n."createdAt", n.id)
+        FILTER (WHERE ${movedCategory('n')}))[1] AS "categoryId",
+      COALESCE(bool_or(${movedCategory('n')}), false) AS "categoryMoved"
     FROM "list_line_changes" n
-    WHERE ch.kind = 'RENAMED'
+    WHERE ch.kind IN ${IDENTITY_KINDS}
       AND n."lineId" = ch."lineId"
       AND (n."createdAt", n.id) > (ch."createdAt", ch.id)
   ) "later" ON true
@@ -210,7 +213,7 @@ function identityJoins(gapParam: string): string {
             >= ch."createdAt" - (${gapParam}::double precision * interval '1 millisecond')
         AND (s."revertedAt" IS NULL OR s."revertedAt" > ch."createdAt")
     ) AS "lately"
-    WHERE ch.kind = 'RENAMED'
+    WHERE ch.kind IN ${IDENTITY_KINDS}
   ) "bought" ON true
   LEFT JOIN LATERAL (
     SELECT
@@ -224,13 +227,17 @@ function identityJoins(gapParam: string): string {
           COALESCE(ch."quantityAfter", "later"."quantity", ll.quantity) > 0
           OR "bought"."lately"
         ) AS "after"
-    WHERE ch.kind = 'RENAMED'
+    WHERE ch.kind IN ${IDENTITY_KINDS}
   ) "held" ON true`;
 }
 
+/** The category of the line just after a change that did not move it. */
+const CATEGORY_AFTER_CHANGE = `CASE WHEN "later"."categoryMoved" THEN "later"."categoryId" ELSE ll."categoryId" END`;
+
 /**
- * The two sides of what a `RENAMED` made of its line, for the fold to key: the
- * row the line stood in and the one it went to (the owner, 2026-12-23).
+ * The two sides of what a rename or a category edit made of its line, for the
+ * fold to key: the row the line stood in and the one it went to (the owner,
+ * 2026-12-23).
  *
  * `"stoodAs"` is null when the line was not in the basket before the change,
  * because then no row lost it.
@@ -238,11 +245,13 @@ function identityJoins(gapParam: string): string {
 const IDENTITY_COLUMNS = `
     CASE WHEN "held"."before" THEN jsonb_build_object(
       'content', COALESCE(ch."contentBefore", "later"."content", ll.content),
-      'unit', COALESCE(ch."unitBefore", "later"."unit", ll."unit")
+      'unit', COALESCE(ch."unitBefore", "later"."unit", ll."unit"),
+      'categoryId', CASE WHEN ${movedCategory('ch')} THEN ch."categoryIdBefore" ELSE ${CATEGORY_AFTER_CHANGE} END
     ) END AS "stoodAs",
     CASE WHEN "held"."before" THEN jsonb_build_object(
       'content', COALESCE(ch."contentAfter", "later"."content", ll.content),
-      'unit', COALESCE(ch."unitAfter", "later"."unit", ll."unit")
+      'unit', COALESCE(ch."unitAfter", "later"."unit", ll."unit"),
+      'categoryId', CASE WHEN ${movedCategory('ch')} THEN ch."categoryIdAfter" ELSE ${CATEGORY_AFTER_CHANGE} END
     ) END AS "becameAs"`;
 
 /**
@@ -315,8 +324,7 @@ export const MARKED_CHANGES_SQL = `
   WHERE ch."listId" = ANY($2::uuid[])
     AND ${WITHIN_RETENTION}
     AND ${SHOWN_TO_VIEWER}
-    AND ${categoryEditIsCovered('$6')}
-    AND ${renameTouchedBasket('$6')}
+    AND ${identityEditTouchedBasket('$6')}
     AND ${stillMarked('$4')}
   ORDER BY ch."createdAt" DESC, ch.id DESC
   LIMIT $5
@@ -406,8 +414,7 @@ export const UNSEEN_CHANGE_COUNT_SQL = `
     WHERE ch."listId" = ANY($2::uuid[])
       AND ${WITHIN_RETENTION}
       AND ${SHOWN_TO_VIEWER}
-      AND ${categoryEditIsCovered('$5')}
-      AND ${renameTouchedBasket('$5')}
+      AND ${identityEditTouchedBasket('$5')}
       AND ch."createdAt" > v."through"
     LIMIT $4
   ) "capped"
@@ -586,16 +593,18 @@ export interface ChangeRow {
 export interface LineIdentity {
   content: string;
   unit: string;
+  /** The category it stored, or null (plan 0298). */
+  categoryId: string | null;
 }
 
 /** One row of {@link MARKED_CHANGES_SQL}. */
 export interface MarkedChangeRow extends ChangeRow {
   /**
-   * What the line was before a rename, or null when it was not in the basket
-   * then and for every other kind.
+   * What the line was before a rename or a category edit, or null when it was
+   * not in the basket then and for every other kind.
    */
   stoodAs: LineIdentity | null;
-  /** What the rename made of it. Set exactly when {@link stoodAs} is. */
+  /** What the change made of it. Set exactly when {@link stoodAs} is. */
   becameAs: LineIdentity | null;
 }
 

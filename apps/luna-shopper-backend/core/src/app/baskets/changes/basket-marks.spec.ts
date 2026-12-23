@@ -110,8 +110,8 @@ function rename(
     kind: LineChangeKind.RENAMED,
     contentBefore: from,
     contentAfter: to,
-    stoodAs: { content: from, unit: 'UNIT' },
-    becameAs: { content: to, unit: 'UNIT' },
+    stoodAs: { content: from, unit: 'UNIT', categoryId: null },
+    becameAs: { content: to, unit: 'UNIT', categoryId: null },
     ...over,
   });
 }
@@ -403,6 +403,61 @@ describe('a rename that moves a line to another row (plan 0297)', () => {
       'text:milk:UNIT': BasketRowMark.CHANGED,
     });
     expect(removed).toEqual([]);
+  });
+});
+
+describe('a category edit that moves a line to another row (plan 0298)', () => {
+  const edit = (lineId: string, from: string | null, to: string | null) =>
+    change({
+      lineId,
+      kind: LineChangeKind.CATEGORY_CHANGED,
+      categoryIdBefore: from,
+      categoryIdAfter: to,
+      stoodAs: { content: 'Milk', unit: 'UNIT', categoryId: from },
+      becameAs: { content: 'Milk', unit: 'UNIT', categoryId: to },
+    });
+
+  it.each([
+    ['set', null, 'c-1'],
+    ['changed', 'c-1', 'c-2'],
+    ['cleared', 'c-1', null],
+  ])(
+    'marks the row the line left and the row it went to when it is %s',
+    (_label, from, to) => {
+      const flat = line({ listId: 'list-a', categoryId: from });
+      const parents = line({ listId: 'list-b', categoryId: to });
+
+      const { byKey } = fold([edit(parents.id, from, to)], [flat, parents]);
+
+      expect(byKey.size).toBe(2);
+      expect(byKey.get(textKey(flat))).toBe(BasketRowMark.CHANGED);
+      expect(byKey.get(textKey(parents))).toBe(BasketRowMark.CHANGED);
+    }
+  );
+
+  it('draws nothing for a row that no line carries any more', () => {
+    const milk = line({ categoryId: 'c-1' });
+
+    const { byKey, removed } = fold([edit(milk.id, null, 'c-1')], [milk]);
+
+    expect([...byKey.keys()]).toEqual([textKey(milk)]);
+    expect(removed).toEqual([]);
+  });
+
+  it('moves nothing for a line that counts as a product', () => {
+    const flat = line({ listId: 'list-a' });
+    const parents = line({ listId: 'list-b', categoryId: 'c-1' });
+    const keys = keysWith({ [parents.id]: ['i1'] }, [flat, parents]);
+
+    const { byKey } = fold(
+      [edit(parents.id, null, 'c-1')],
+      [flat, parents],
+      [],
+      keys.keyOf,
+      keys.keyAs
+    );
+
+    expect([...byKey.keys()]).toEqual(['item:i1:UNIT']);
   });
 });
 

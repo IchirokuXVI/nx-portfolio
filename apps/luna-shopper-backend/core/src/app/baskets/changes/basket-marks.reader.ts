@@ -340,15 +340,16 @@ export const NO_BASKET_MARKS: BasketMarks = {
  *   second is a removed row, and {@link foldRemoved} builds those from a read
  *   of their own since plan 0203.
  *
- * **A rename that moved a line to another row also marks the row it left** (the
- * owner, 2026-12-23), when a covered row still has that key. It is `CHANGED`,
+ * **A rename or a category edit that moved a line to another row also marks the
+ * row it left** (the owner, 2026-12-23), when a covered row still has that key. It is `CHANGED`,
  * which is what a delete of the line gives that row: one of its entries went
  * and its `left` fell. With no such row nothing is drawn for it. A removed row
- * is a line that is not covered, and this one is covered under its new name.
+ * is a line that is not covered, and this one is covered under its new name
+ * or category.
  *
- * A category edit on a line that is not covered never arrives here, and nor
- * does a rename of a line that was in the basket on neither side of it:
- * `MARKED_CHANGES_SQL` leaves both out (plan 0297).
+ * A rename or a category edit of a line that was in the basket on neither side
+ * of it, and is not covered now, never arrives here: `MARKED_CHANGES_SQL`
+ * leaves it out (plans 0297 and 0298).
  */
 export function foldMarks(
   marked: readonly MarkedChangeRow[],
