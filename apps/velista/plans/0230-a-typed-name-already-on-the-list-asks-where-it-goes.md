@@ -366,7 +366,6 @@ Built on 2026-12-23. Each point below is a choice of the build, unless it names 
   pointer that a pending row of the people picker and of the buy sheet has.
 - **Every other failure of a new line also stays on the step**, on both pages, with "The new Cream
   line could not be saved." (`list.addChoice.step.failed`). This holds for a 403 of a new line too.
-  Since velista `0228` only a failure that can pass later says this sentence. A refusal says why.
   One failure closes the question: a shopping list that is finished, because the field goes with it.
 - **The sentence of the step goes** when a next press is sent and when the step is left. Which
   categories are taken stays known.
