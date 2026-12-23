@@ -265,3 +265,22 @@ The price of one of a product is never drawn as if it were the price of a line.
 9. `line-memory.spec.ts`: an add in grams of a product sold by the kilo onto a `UNIT` line at
    0 with an estimate raises it, and with no estimate is refused, as the server's spec says.
 10. `npx nx build velista` and `npx nx affected -t lint test` are green.
+
+## 7. With the plans that merged first (2026-12-23)
+
+Plans `0225`, `0226`, `0230` and backend `0297`, `0298`, `0300` reached `dev` before this one.
+Where they meet this plan:
+
+- **The add question promises the converted amount.** A chosen product that meets lines of
+  another unit is asked about with "from → to" in the unit of each line, and the choice adds that
+  number, also on a line above 0 (backend `0299`, section 5.3). `memory-add.ts` computes both with
+  one function, as core does. A typed name states no amount, so it adds one step.
+- **`BasketMemory` still refuses a product add between units.** `LineMemory` converts.
+- **A shopping list row counts in one unit.** velista's copy of the row rule
+  (`basket-row-fold.ts`) compares the unit too. Without that, 500 g and 2 pieces of one product
+  were one row of 502 after an add or a product chosen on this device.
+- **A category and a price never stand on one row.** Only a row with no product has a category on
+  the shopping list, and only a row with a product has a price, so the new row key moves no
+  amount of `askAmount` or `basketTotal`.
+- **On the line sheet** the unit, the amount and the weight come first and the category after
+  them. A line shows both only when it lost its products and still holds a weight.

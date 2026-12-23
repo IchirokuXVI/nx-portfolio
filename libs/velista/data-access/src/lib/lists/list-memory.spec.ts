@@ -1,6 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { LINE_QUANTITY_MAX } from '@portfolio/velista/models';
+import {
+  type AddLineOptions,
+  LINE_QUANTITY_MAX,
+} from '@portfolio/velista/models';
 import { provideVelistaTesting } from '@portfolio/velista/platform';
 import { ApiUrl } from '../api-url';
 import { TokenStore } from '../auth/token-store';
@@ -8,6 +11,7 @@ import { CatalogMemory } from '../catalog/catalog-memory';
 import { CATALOG_SERVICE } from '../catalog/catalog-service';
 import { GatewayError } from '../errors';
 import { LineMemory } from '../lines/line-memory';
+import { toAddChoice } from '../mapping/add-choice-mappers';
 import { MembershipMemory } from '../memberships/membership-memory';
 import { ZoneMemory } from '../zones/zone-memory';
 import { ListMemory } from './list-memory';
@@ -1243,6 +1247,51 @@ describe('LineMemory converts an add between units (velista 0227, criterion 9; b
   it('raises by one step when the add states no amount', async () => {
     const { lines } = await pieces(0, 125);
     expect((await addGrams(lines)).line).toMatchObject({ quantity: 1 });
+  });
+
+  it('writes on a chosen line above 0 the number the question promised (backend 0299, section 5.3; 0300)', async () => {
+    const { lines, made } = await pieces(2, 125);
+    const second = await lines.addLine(OWNED_LIST, 'Arroz de sobra', 1, [
+      'item-rice-loose',
+    ]);
+    await lines.updateLine(second.id, {
+      pieceEstimate: { amount: 250, unit: 'GRAM' },
+    });
+    const add = (options: AddLineOptions) =>
+      lines.addLineResult(
+        OWNED_LIST,
+        'Arroz redondo a granel',
+        500,
+        ['item-rice-loose'],
+        false,
+        options,
+        'GRAM'
+      );
+
+    const asked = await add({ askIfAmbiguous: true }).catch(
+      (error: unknown) => error
+    );
+    const choice = toAddChoice(asked);
+    const promised = new Map(
+      choice?.lines.map((line) => [line.lineId, line.resultingQuantity])
+    );
+    // 500 g is four pieces of 125 g and two of 250 g.
+    expect(promised).toEqual(
+      new Map([
+        [made.id, 6],
+        [second.id, 3],
+      ])
+    );
+
+    for (const id of [made.id, second.id]) {
+      const met = await add({ intoLineId: id });
+      expect(met.outcome).toBe('raised');
+      expect(met.line).toMatchObject({
+        id,
+        quantity: promised.get(id),
+        unit: 'UNIT',
+      });
+    }
   });
 
   it('refuses an estimate the server refuses, and clears one on null', async () => {

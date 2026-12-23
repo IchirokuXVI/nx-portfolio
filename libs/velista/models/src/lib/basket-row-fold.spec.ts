@@ -314,6 +314,32 @@ describe('withHeldChoices', () => {
     );
   });
 
+  it('keeps a held line apart from a row of the product in another unit (velista 0227)', () => {
+    const pieces = row('a', [entry('a', { unit: 'UNIT' })], { unit: 'UNIT' });
+    const grams = row(
+      'b',
+      [entry('b', { unit: 'GRAM', left: 500, itemIds: ['p-milk', 'p-oat'] })],
+      { unit: 'GRAM', productId: 'p-oat' }
+    );
+    const rows = withHeldChoices(
+      [pieces, grams],
+      new Map([['b', 'p-milk']]),
+      SERVED
+    );
+
+    expect(
+      rows.map(({ rowKey, productId, unit, left }) => [
+        rowKey,
+        productId,
+        unit,
+        left,
+      ])
+    ).toEqual([
+      ['a', 'p-milk', 'UNIT', 2],
+      ['b', 'p-milk', 'GRAM', 500],
+    ]);
+  });
+
   it('changes nothing with no choice held', () => {
     const rows = [milk];
     expect(withHeldChoices(rows, new Map(), SERVED)).toBe(rows);
@@ -379,6 +405,28 @@ describe('foldBasketEntries: a line with no product and its category', () => {
     ).toEqual([
       ['dish', 'a'],
       ['ingredient', 'c'],
+    ]);
+  });
+
+  it('makes a row of its own for the same name and category in another unit', () => {
+    const typed = { content: 'Jamón', itemIds: [], categoryId: 'c-meat' };
+    const rows = foldBasketEntries(
+      [
+        row('a', [entry('a', { ...typed, unit: 'UNIT' })], {
+          content: 'Jamón',
+          productId: null,
+          categoryId: 'c-meat',
+          unit: 'UNIT',
+        }),
+      ],
+      [entry('b', { ...typed, unit: 'GRAM', left: 500 })],
+      ['b'],
+      SERVED
+    );
+
+    expect(rows.map(({ unit, left }) => [unit, left])).toEqual([
+      ['UNIT', 2],
+      ['GRAM', 500],
     ]);
   });
 

@@ -30,9 +30,9 @@ import {
  *   taken to zero with no buy that keeps it. It is taken off its row, and a row
  *   left with no entry is dropped.
  * - **A line the page did not hold** is an add, or a list raised from zero. It
- *   joins the row of the product it counts as, or of its name and its category when
- *   it holds no product (velista `0226`), and makes a row of its own when no row is
- *   either. Its name comes from
+ *   joins the row of its unit and the product it counts as, or of its unit, its
+ *   name and its category when it holds no product (velista `0226`), and makes a row
+ *   of its own when no row is either. Its name comes from
  *   the catalog only after the read, so until then it draws its own words.
  * - **The anchor can leave.** A row keyed by a line that left is keyed by its
  *   oldest remaining line, which is what the server does too; a sheet over it
@@ -86,13 +86,18 @@ export function foldBasketEntries(
     }
     const productId = lineProductOf(entry);
     const categoryId = rowCategoryOf(entry, productId);
-    const at = next.findIndex((row) =>
-      productId === null
-        ? row.productId === null &&
-          row.state !== 'REMOVED' &&
-          row.categoryId === categoryId &&
-          sameRowName(row.content, entry.content)
-        : row.productId === productId
+    // A row counts in one unit, and a line of any product can count in any of them
+    // (velista `0227`): 500 g of a ham and two pieces of it are two rows, and never
+    // the sum of the two numbers.
+    const at = next.findIndex(
+      (row) =>
+        row.unit === entry.unit &&
+        (productId === null
+          ? row.productId === null &&
+            row.state !== 'REMOVED' &&
+            row.categoryId === categoryId &&
+            sameRowName(row.content, entry.content)
+          : row.productId === productId)
     );
     if (at === -1) {
       next.push(rowOfOne(entry, productId, categoryId));
