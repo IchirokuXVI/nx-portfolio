@@ -404,6 +404,16 @@ Built on 2026-12-23. Each point below is a choice of the build, unless it names 
   for it. The roots appear in the open step when that read succeeds.
 - **The catalog down stays with specs and browser checks, and has no e2e.** The seeded stack cannot
   be put there from outside.
+- **Both memories follow the backend's predicate for a choice** (backend `0300`, rule 5): it adds
+  nothing when the line is full, when the amount added is 0, or when the line is above 0 and the
+  quantity route would refuse this person. `LineMemory` asks the permissions of `ListMemory`, list
+  by list. `BasketMemory` has one switch, `managesLists`, for every list it serves, so it cannot
+  model a person who approves on one list and not on another. The memories also hold no approval
+  that a choice could move, because the backend moves none.
+- **On the shopping list, two rules can disagree on one line.** The plus of a row asks what the owner
+  of the basket may do, and the question asks what the person adding may do (backend `0300`). A
+  writer in the basket of somebody who approves can raise a row with its plus, and the question then
+  only shows that line. This is recorded and not changed.
 - **An observation, not a task.** The row of a line that holds two products shows one name and then
   another when the product lookups answer. Step 7 of `generated.spec.ts` compared that name and now
   compares the numbers.
