@@ -2,6 +2,8 @@
 
 # 0298: a basket row with no product is its name and its category
 
+> Changed on 2026-12-23 by backend plan `0300` (`0300-a-typed-name-already-on-the-list-asks-and-a-choice-adds.md`): an add writes no category on a line that exists, `newLineOffered` is true for every typed name, and an add makes no second line unless it is asked for one.
+
 > Asked for by the owner on 2026-12-20: "On the basket list, two lines with same name and
 > different category will be displayed separately." His example: "Sopa" for the cooked dish and
 > "Sopa" for the ingredient, on lists of different groups, where neither author can know of the
