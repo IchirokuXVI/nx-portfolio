@@ -5,7 +5,7 @@ import {
   output,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
-import type { AddChoiceRow } from '@portfolio/velista/models';
+import type { AddChoiceRow, AddChoiceStep } from '@portfolio/velista/models';
 import { AddChoice } from './add-choice';
 import {
   AnchoredPopover,
@@ -24,8 +24,8 @@ export interface ListPickerRow {
 }
 
 /**
- * The second question, after a list was picked (velista `0170`, target 6): the typed
- * name is already on two or more of its lines, and which one takes it.
+ * The second question, after a list was picked (velista `0170`, target 6): the name is
+ * already on that list, and which line takes it.
  */
 export interface ListPickerChoice {
   /** The name the title says, as the first line stores it. */
@@ -36,8 +36,10 @@ export interface ListPickerChoice {
    */
   readonly listName: string | null;
   readonly rows: readonly AddChoiceRow[];
-  /** "A new line" is offered for typed words alone (the owner's ruling of 2026-11-16). */
-  readonly offerNewLine: boolean;
+  /** "A new line" and its categories, for typed words alone (velista `0230`). */
+  readonly step: AddChoiceStep | null;
+  /** An answer is on its way, which holds the question where it is. */
+  readonly busy: boolean;
 }
 
 /** Numbers each picker's title, so two on a page never share an id. */
@@ -71,8 +73,7 @@ let pickerCount = 0;
  *
  * ## A second question in the same place
  *
- * A typed name already on two or more lines of the picked list is refused with the
- * lines (velista `0170`). The page hands them in as {@link choice}, and the popover's
+ * A name already on the picked list is refused with the lines (velista `0170`). The page hands them in as {@link choice}, and the popover's
  * content becomes that question **in place**, held against the same button, with the
  * picked list above its title as the way back. No mark is drawn on a list before it
  * is picked (the plan's D3).
@@ -88,6 +89,7 @@ let pickerCount = 0;
         [labelledBy]="choice() === null ? titleId : choiceTitleId"
         [open]="true"
         [origin]="origin"
+        [push]="choice() !== null"
         [side]="side()"
         align="end"
       >
@@ -95,12 +97,14 @@ let pickerCount = 0;
           <lib-add-choice
             (chose)="choseLine.emit($event)"
             (dismissed)="close('escape', origin)"
-            (newLine)="choseNewLine.emit()"
+            (newLine)="choseNewLine.emit($event)"
             (returned)="backToLists.emit()"
+            (stepClosed)="stepClosed.emit()"
             [back]="asked.listName"
+            [busy]="asked.busy"
             [name]="asked.name"
-            [offerNewLine]="asked.offerNewLine"
             [rows]="asked.rows"
+            [step]="asked.step"
             [titleId]="choiceTitleId"
             scope="basket"
           />
@@ -163,8 +167,11 @@ export class ListPicker {
   /** A line of the second question was chosen, by id. */
   readonly choseLine = output<string>();
 
-  /** "A new line" was chosen. */
-  readonly choseNewLine = output<void>();
+  /** A new line was chosen, in this category or null for none. */
+  readonly choseNewLine = output<string | null>();
+
+  /** The category step was left for the question. */
+  readonly stepClosed = output<void>();
 
   /** The way back to the lists was pressed. */
   readonly backToLists = output<void>();
@@ -176,6 +183,11 @@ export class ListPicker {
   protected readonly choiceTitleId = `${this.titleId}-choice`;
 
   protected close(reason: AnchoredPopoverClose, origin: HTMLElement): void {
+    // The answer that is on its way is read here. A press outside still lets go of it,
+    // and the page then says the answer under the field.
+    if (reason === 'escape' && this.choice()?.busy === true) {
+      return;
+    }
     if (reason === 'escape') {
       origin.focus();
     }

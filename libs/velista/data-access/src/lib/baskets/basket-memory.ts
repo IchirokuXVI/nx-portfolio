@@ -1,10 +1,11 @@
 import { Injectable } from '@angular/core';
 import {
-  ADD_CHOICE_MAX,
   addAmount,
   basketEntryPatchOf,
+  compareLineOrder,
   isOpenBasket,
-  LINE_QUANTITY_MAX,
+  joinedNow,
+  joinsList,
   LINK_VISIT_HOURS,
   renameMeets,
   rowCategoryOf,
@@ -50,12 +51,14 @@ import {
   type LineApprovalStatus,
   type LineUnit,
   type LiveBasketSummary,
+  type OrderedLine,
   type ProductOffer,
 } from '@portfolio/velista/models';
 import { Subject } from 'rxjs';
 import { CatalogMemory } from '../catalog/catalog-memory';
 import { MEMORY_CATEGORIES, memoryCategory } from '../catalog/category-memory';
 import { GatewayError } from '../errors';
+import { landMemoryAdd, mayChangeMemoryAmount } from '../lines/memory-add';
 import type { BasketChangeContext } from '../mapping/basket-change-mappers';
 import type { RealtimeEvent } from '../realtime/realtime-events';
 import { memorySectionIdsAt } from '../shops/shop-sections-memory';
@@ -475,10 +478,10 @@ interface StoredLine {
   /** The products this line names, first one first. */
   itemIds: readonly string[];
   /**
-   * Where the line stands on its list. Absent is where it was made: the array is
-   * oldest first and a new line goes last, as on a list.
+   * When the line last joined its list, which is what its list is ordered by (backend
+   * `0296`). Absent is one of the first lines, which joined in the order of the array.
    */
-  position?: number;
+  joinedAt?: Date;
   /** The favourite of the line (backend `0199`), or null. */
   favoriteItemId?: string | null;
   /** Whether the household has agreed to it yet. */
@@ -703,7 +706,13 @@ export class BasketMemory implements BasketServiceI {
    * Whether the reader holds `DECIDE` or `MANAGE` on the served lists (backend
    * `0283`). True for the owner. False makes the reader a plain writer, whose
    * choice of a chain on an approved line would send it back for approval, so the
-   * basket refuses it and the prices popover is read only.
+   * basket refuses it and the prices popover is read only. A plain writer also adds
+   * nothing to an approved line they choose in the question of an add (backend `0300`,
+   * the owner on 2026-12-23).
+   *
+   * One answer for every served list, where the server asks list by list. It is also
+   * the reader's own permission and not the basket owner's, which is what decides the
+   * demand control of a row (`demandEditable`).
    */
   managesLists = true;
 
@@ -1009,6 +1018,7 @@ export class BasketMemory implements BasketServiceI {
       demandEditable: true,
       deleted: false,
       skippedAt: null,
+      joinedAt: this._joinsNow(),
     });
     this._moved(id);
     this._announce([id], true, false);
@@ -1899,6 +1909,9 @@ export class BasketMemory implements BasketServiceI {
     const applied = entry.asked - entry.left;
     const before = line.quantity;
     line.quantity = Math.max(0, body.quantity - applied);
+    if (joinsList(before, line.quantity)) {
+      line.joinedAt = this._joinsNow();
+    }
     if (line.quantity > before) {
       // A raise takes this basket's units above the ask into the ask, and the line
       // keeps the amount set (backend `0276`). Only this basket's buys are held
@@ -2208,7 +2221,7 @@ export class BasketMemory implements BasketServiceI {
     listId: string
   ): StoredLine | null | 'other' {
     const key = normalizeContent(row.content);
-    const named = this._inPositionOrder(
+    const named = this._inListOrder(
       this._lines.filter(
         (line) =>
           !line.deleted &&
@@ -2239,12 +2252,9 @@ export class BasketMemory implements BasketServiceI {
    * The name alone is not a match. Two products of one name that differ in brand
    * or in format are two lines.
    *
-   * Where an add lands follows backend `0260` since the owner's ruling of
-   * 2026-11-16, as `LineMemory.addLineResult` does: the matches (for typed text the
-   * free text line of that name and the lines that hold a product under it, minus
-   * the product lines on `newLine`), the chosen one of them on `intoLineId`, and
-   * then none makes a line, one is shown or raised, and two or more are a question
-   * when the add can ask, or shown as they stand when it cannot.
+   * Where an add lands follows backend `0300`, by the same {@link landMemoryAdd} as
+   * `LineMemory.addLineResult`. For typed text the matches are every line of that
+   * name, in any unit and any category, with a product or without.
    *
    * A list this reader was not served is refused, which is the redaction being a
    * rule rather than a caption: a target you were not told about is one you may
@@ -2271,92 +2281,56 @@ export class BasketMemory implements BasketServiceI {
         : Math.max(1, Math.trunc(body.quantity));
     const key = normalizeContent(content);
     const products = (body.itemIds ?? []).length > 0;
-    if (products && body.newLine === true) {
-      // An answer for typed words alone (backend `0260`, rule 7).
-      throw this._refuse(
-        'validation_failed',
-        400,
-        'newLine true is an answer for a typed name alone'
-      );
-    }
     const matches = products
       ? this._productAddTargets(body, key, unit)
       : this._typedAddTargets(body, key);
-
-    // What the add raises a line at zero by: its own amount when the units agree,
-    // one step of the line's unit otherwise (backend `0260`, rule 4). Capped as
-    // `raiseForAdd` caps it.
-    const raiseOf = (held: StoredLine) =>
-      Math.min(
-        LINE_QUANTITY_MAX,
-        held.quantity +
-          (body.quantity !== undefined && unit === (held.unit ?? 'UNIT')
-            ? quantity
-            : addAmount(held.unit ?? 'UNIT'))
-      );
-
-    let met = matches;
-    if (body.intoLineId !== undefined) {
-      const chosen = matches.find((held) => held.id === body.intoLineId);
-      if (chosen === undefined) {
-        throw this._refuse('not_found', 404, 'That line is not on the list');
+    const landing = landMemoryAdd(
+      matches.map((held) => ({
+        id: held.id,
+        content: held.content,
+        named: held.itemIds.length === 0,
+        quantity: held.quantity,
+        unit: held.unit ?? 'UNIT',
+        itemIds: held.itemIds,
+        productGroupId: null,
+        categoryId: held.categoryId ?? null,
+        approvalStatus: held.approved ? 'APPROVED' : 'PENDING',
+        amountIsTheirs: mayChangeMemoryAmount(
+          this.managesLists,
+          held.approved ? 'APPROVED' : 'PENDING'
+        ),
+      })),
+      {
+        content,
+        quantity: body.quantity === undefined ? undefined : quantity,
+        unit: body.unit,
+        typed: !products,
+        askIfAmbiguous: body.askIfAmbiguous,
+        intoLineId: body.intoLineId,
+        newLine: body.newLine,
+        categoryId: body.categoryId,
       }
-      met = [chosen];
-    }
+    );
 
-    if (met.length > 1) {
-      const shown = met.slice(0, ADD_CHOICE_MAX);
-      if (body.askIfAmbiguous === true) {
-        throw new GatewayError({
-          code: 'line_add_needs_choice',
-          status: 409,
-          correlationId: 'memory',
-          detail: 'That add meets more than one line of the list',
-          details: {
-            lines: shown.map((held) => ({
-              lineId: held.id,
-              content: held.content,
-              named: held.itemIds.length === 0,
-              quantity: held.quantity,
-              unit: held.unit ?? 'UNIT',
-              itemIds: [...held.itemIds],
-              categoryId: held.categoryId ?? null,
-              productGroupId: null,
-              approvalStatus: held.approved ? 'APPROVED' : 'PENDING',
-              outcome: held.quantity > 0 ? 'ALREADY_ON_LIST' : 'RAISED',
-              resultingQuantity:
-                held.quantity > 0 ? held.quantity : raiseOf(held),
-            })),
-            // Backend `0298`: a new line leaves out the product lines, and with two
-            // others of the name it would only be asked about again.
-            newLineOffered:
-              !products &&
-              matches.filter((held) => held.itemIds.length === 0).length < 2,
-          },
-        });
-      }
-      // Nothing is written (rule 5). The entries are the matches that are rows,
-      // which `_result` reads off the rows: a line at zero with no buy has none,
-      // and an answer whose every match is such a line has no entry at all.
+    if (landing.kind === 'met') {
+      // Nothing is written. The entries are the lines that are rows, which `_result`
+      // reads off the rows: a line at zero with no buy has none.
       return {
-        ...(await this._result(shown.map((h) => h.id))),
+        ...(await this._result(landing.lineIds)),
         addOutcome: 'alreadyOnList',
       };
     }
-
-    const held = met[0];
-    if (held !== undefined && held.quantity > 0) {
-      // A line already asked for takes nothing (backend `0260`, A1).
-      return {
-        ...(await this._result([held.id])),
-        addOutcome: 'alreadyOnList',
-      };
-    }
-    if (held !== undefined) {
-      // Kept at zero: raised (rule 4), taking this basket's units above the ask
-      // into the ask (backend `0276`).
+    const held = matches.find(
+      (each) => landing.kind === 'raise' && each.id === landing.lineId
+    );
+    if (landing.kind === 'raise' && held !== undefined) {
+      // The raise takes this basket's units above the ask into the ask (backend
+      // `0276`).
       const before = held.quantity;
-      held.quantity = raiseOf(held);
+      held.quantity = landing.quantity;
+      if (joinsList(before, held.quantity)) {
+        held.joinedAt = this._joinsNow();
+      }
       const extra =
         held.quantity > before
           ? this._absorb(held, held.quantity - before)
@@ -2377,12 +2351,14 @@ export class BasketMemory implements BasketServiceI {
       quantity,
       unit,
       itemIds: body.itemIds === undefined ? [] : [...body.itemIds],
+      ...(body.categoryId == null ? {} : { categoryId: body.categoryId }),
       // Every list this fake serves auto approves, which is the ordinary case.
       // The `zl-2` fixture is where a screen meets a line waiting for one.
       approved: true,
       demandEditable: true,
       deleted: false,
       skippedAt: null,
+      joinedAt: this._joinsNow(),
     };
     this._lines.push(line);
     this._announce([line.id], true, false);
@@ -2462,6 +2438,7 @@ export class BasketMemory implements BasketServiceI {
       demandEditable: true,
       deleted: false,
       skippedAt: null,
+      joinedAt: this._joinsNow(),
     };
     if (found === undefined) {
       this._lines.push(line);
@@ -2540,6 +2517,7 @@ export class BasketMemory implements BasketServiceI {
       demandEditable: true,
       deleted: false,
       skippedAt: null,
+      joinedAt: this._joinsNow(),
     };
     if (found === null) {
       this._lines.push(line);
@@ -2564,7 +2542,7 @@ export class BasketMemory implements BasketServiceI {
   ): readonly StoredLine[] {
     const wanted = productSetKey(body.itemIds ?? []);
     const itemIds = body.itemIds ?? [];
-    const met = this._inPositionOrder(
+    const met = this._inListOrder(
       this._lines.filter(
         (line) =>
           !line.deleted &&
@@ -2598,34 +2576,46 @@ export class BasketMemory implements BasketServiceI {
   }
 
   /**
-   * The lines a typed add meets on its list, in position order (backend `0260`): the
-   * free text line of that name and the lines that hold a product under it.
-   * `newLine` leaves out the product lines only.
+   * The lines a typed add meets on its list, in list order (backend `0300`):
+   * every line of that name, in any unit and any category, with a product or without.
    */
   private _typedAddTargets(
     body: BasketAddLineRequest,
     key: string
   ): readonly StoredLine[] {
-    return this._inPositionOrder(
+    return this._inListOrder(
       this._lines.filter(
         (line) =>
           !line.deleted &&
           line.listId === body.targetListId &&
-          normalizeContent(line.content) === key &&
-          (line.itemIds.length === 0 || body.newLine !== true)
+          normalizeContent(line.content) === key
       )
     );
   }
 
   /**
-   * Lines in the order their list draws them (backend `0260`, `isEarlierLine`): by
-   * {@link StoredLine.position}, and a line with none where it was made.
+   * Lines in the order their list draws them, the newest join first: the order of
+   * core's `readLineRows` and of `LineMemory` (backend `0296`), so an add with two or
+   * more matches names the same first line everywhere.
    */
-  private _inPositionOrder(
-    lines: readonly StoredLine[]
-  ): readonly StoredLine[] {
-    const at = (line: StoredLine) => line.position ?? this._lines.indexOf(line);
-    return [...lines].sort((a, b) => at(a) - at(b));
+  private _inListOrder(lines: readonly StoredLine[]): readonly StoredLine[] {
+    const ordered = (line: StoredLine): OrderedLine => ({
+      id: line.id,
+      approvalStatus: line.approved ? 'APPROVED' : 'PENDING',
+      joinedAt: this._joinedAt(line),
+    });
+    return [...lines].sort((a, b) => compareLineOrder(ordered(a), ordered(b)));
+  }
+
+  private _joinedAt(line: StoredLine): Date {
+    return line.joinedAt ?? new Date(this._lines.indexOf(line));
+  }
+
+  /** The time of a line that joins its list now: later than every other. */
+  private _joinsNow(): Date {
+    return joinedNow(
+      this._lines.map((line) => ({ joinedAt: this._joinedAt(line) }))
+    );
   }
 
   /**
@@ -2710,7 +2700,7 @@ export class BasketMemory implements BasketServiceI {
       categoryId: held.categoryId ?? null,
     });
     return (
-      this._inPositionOrder(this._lines).find(
+      this._inListOrder(this._lines).find(
         (held) =>
           !held.deleted &&
           !named.has(held.id) &&

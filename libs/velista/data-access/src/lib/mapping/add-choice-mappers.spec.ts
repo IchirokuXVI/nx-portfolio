@@ -2,6 +2,7 @@ import { ADD_CHOICE_MAX } from '@portfolio/velista/models';
 import { GatewayError } from '../errors';
 import {
   toAddChoice,
+  toAddChoiceProblem,
   toAddUnitRefusal,
   toRefusedLine,
 } from './add-choice-mappers';
@@ -123,6 +124,33 @@ describe('toAddChoice', () => {
     ]);
   });
 
+  it('reads a wanted line the choice adds to as one that is raised (backend 0300)', () => {
+    const choice = toAddChoice(
+      refusal({
+        lines: [
+          { ...ENTRY, outcome: 'RAISED', resultingQuantity: 3 },
+          {
+            ...ENTRY,
+            lineId: 'line-full',
+            quantity: 99_999,
+            outcome: 'ALREADY_ON_LIST',
+            resultingQuantity: 99_999,
+          },
+        ],
+      })
+    );
+
+    expect(
+      choice?.lines.map(({ outcome, resultingQuantity }) => [
+        outcome,
+        resultingQuantity,
+      ])
+    ).toEqual([
+      ['raised', 3],
+      ['alreadyOnList', 99_999],
+    ]);
+  });
+
   it('holds a raise it works out itself to the ceiling of 99 999, never under what the line holds (velista 0188, S6)', () => {
     const choice = toAddChoice(
       refusal({
@@ -227,6 +255,31 @@ describe('toAddChoice', () => {
     }));
 
     expect(toAddChoice(refusal({ lines }))?.lines).toHaveLength(ADD_CHOICE_MAX);
+  });
+});
+
+/** Velista `0230`, targets 12 and 16: what the category step can say about a refusal. */
+describe('toAddChoiceProblem', () => {
+  const failed = (code: GatewayError['code'], status: number) =>
+    new GatewayError({ code, status, correlationId: 'ref' });
+
+  it.each([
+    [failed('line_category_taken', 409), 'taken'],
+    [failed('catalog_unavailable', 503), 'noCatalog'],
+    [failed('validation_failed', 400), 'noCatalog'],
+    [failed('forbidden', 403), 'failed'],
+    [failed('internal', 500), 'failed'],
+    [new Error('offline'), 'failed'],
+  ])('reads %s as %s', (error, problem) => {
+    expect(toAddChoiceProblem(error, 'c-1')).toBe(problem);
+  });
+
+  it('never blames the catalog for a refusal of "No category", which does not need it', () => {
+    for (const status of [400, 503]) {
+      expect(
+        toAddChoiceProblem(failed('catalog_unavailable', status), null)
+      ).toBe('failed');
+    }
   });
 });
 

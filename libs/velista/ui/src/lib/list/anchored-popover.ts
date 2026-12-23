@@ -252,6 +252,7 @@ function samePositions(
       (overlayKeydown)="onKey($event)"
       (overlayOutsideClick)="closed.emit('outside')"
       (positionChange)="onPosition($event)"
+      [cdkConnectedOverlayDisableClose]="true"
       [cdkConnectedOverlayOpen]="open()"
       [cdkConnectedOverlayOrigin]="origin()"
       [cdkConnectedOverlayPositions]="positions()"
@@ -441,6 +442,7 @@ export class AnchoredPopover {
   );
 
   constructor() {
+    this.followSize();
     // While a popover with a pointer is open, it follows its row: a scroll of any
     // container (velista's pages scroll inside one, which the overlay's own scroll
     // strategy never hears), a resize, or a change of the row's or the anchor's
@@ -480,6 +482,33 @@ export class AnchoredPopover {
           view.cancelAnimationFrame(frame);
         }
       });
+    });
+  }
+
+  /**
+   * A frame of rows changes its size while it is open: a question becomes another one,
+   * or a sentence comes under it (velista `0230`). The overlay places it once, so a
+   * taller one would run off the foot of a small screen. Each change of its size has
+   * the overlay place it again.
+   */
+  private followSize(): void {
+    effect((onCleanup) => {
+      const pop = this.popRef()?.nativeElement;
+      const Observer = globalThis.ResizeObserver;
+      if (
+        !this.open() ||
+        this.pointer() ||
+        this.frame() !== 'choice' ||
+        pop === undefined ||
+        Observer === undefined
+      ) {
+        return;
+      }
+      const observer = new Observer(() =>
+        this.overlay()?.overlayRef?.updatePosition()
+      );
+      observer.observe(pop);
+      onCleanup(() => observer.disconnect());
     });
   }
 
@@ -562,7 +591,11 @@ export class AnchoredPopover {
     this.pointerLeft.set(centre - pop.clientLeft - half);
   }
 
-  /** Escape closes it, and the keypress goes no further. */
+  /**
+   * Escape asks the container to close it, and the keypress goes no further. The
+   * overlay's own Escape is off, because it takes the popover down also when the
+   * container keeps it open, as while an answer is on its way (velista `0230`).
+   */
   protected onKey(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault();

@@ -25,6 +25,10 @@
 .pop.choice {
   gap: 0;
   inline-size: var(--app-add-choice-width);
+  // Its rows give way before it is taller than the screen, as on a phone on its side.
+  // The margin is VIEWPORT_MARGIN of anchored-popover.ts on both sides: the overlay is
+  // not pushed onto the screen at all when it is taller than what they leave.
+  max-block-size: calc(100svh - 2 * var(--app-space-5));
   padding: var(--app-space-3) 0 var(--app-space-2);
   overflow: hidden;
 }

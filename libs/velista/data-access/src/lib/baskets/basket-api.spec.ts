@@ -701,6 +701,9 @@ describe('BasketApi, the writes on a row', () => {
       content: 'Milk',
       quantity: 1,
       intoLineId: 'zl-1',
+      // Never sent beside a choice: the gateway would ask the catalog about it, and
+      // refuse the choice while the catalog is down.
+      categoryId: 'c-dish',
     });
     const into = httpMock.expectOne(`${GATEWAY}/v1/baskets/${BASKET}/lines`);
     expect(into.request.body).toEqual({
@@ -750,6 +753,27 @@ describe('BasketApi, the writes on a row', () => {
     refusedNew.flush(ANSWER);
     await fresh;
   });
+
+  it.each(['cat-1', null])(
+    'sends the category %s of a new line beside newLine (velista 0230)',
+    async (categoryId) => {
+      const made = api.addLine(BASKET, {
+        targetListId: 'list-weekly',
+        content: 'Milk',
+        newLine: true,
+        categoryId,
+      });
+      const req = httpMock.expectOne(`${GATEWAY}/v1/baskets/${BASKET}/lines`);
+      expect(req.request.body).toEqual({
+        targetListId: 'list-weekly',
+        content: 'Milk',
+        newLine: true,
+        categoryId,
+      });
+      req.flush(ANSWER);
+      await made;
+    }
+  );
 
   it('sends a suggestion\u2019s product set as itemIds', async () => {
     const done = api.addLine(BASKET, {
