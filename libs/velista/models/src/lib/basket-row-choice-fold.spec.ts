@@ -37,6 +37,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     commentCount: 4,
     commentListId: null,
     preferredSupermarketId: 'chain-1',
@@ -64,6 +65,7 @@ function row(rowKey: string, entries: readonly BasketRowEntry[]): BasketRow {
     touchedAt: null,
     entries,
     usual: null,
+    categoryId: null,
   };
 }
 
@@ -78,11 +80,13 @@ function basket(rows: readonly BasketRow[]): Basket {
     rows,
     lists: [],
     commentLists: [],
+    categories: new Map(),
     participants: [],
     me: { id: 'p-me' } as Basket['me'],
     products: new Map(),
     scopes: new Map(),
     scopesIncomplete: false,
+    categories: new Map(),
     shop: null,
     lockedShopId: null,
     readAt: null,

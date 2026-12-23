@@ -14,6 +14,8 @@ import {
 } from '../entities';
 import { ListsModule } from '../lists/lists.module';
 import { ZonesModule } from '../zones/zones.module';
+import { AdminCategoryUsageController } from './admin-category-usage.controller';
+import { AdminCategoryUsageService } from './admin-category-usage.service';
 import { AdminInviteLinkService } from './admin-invite-link.service';
 import { AdminItemUsageController } from './admin-item-usage.controller';
 import { AdminItemUsageService } from './admin-item-usage.service';
@@ -64,11 +66,17 @@ import { CorePlatformAdminService } from './platform-admin.service';
     // reading rows of its own any more.
     BasketsModule,
   ],
-  // Plan 0239: what names a catalog product, before catalog deletes it.
-  controllers: [CoreAdminController, AdminItemUsageController],
+  controllers: [
+    CoreAdminController,
+    // Plan 0239: what names a catalog product, before catalog deletes it.
+    AdminItemUsageController,
+    // Plan 0297, D8: how many lines draw a category, before its root goes.
+    AdminCategoryUsageController,
+  ],
   providers: [
     CorePlatformAdminService,
     AdminItemUsageService,
+    AdminCategoryUsageService,
     AdminZoneService,
     // A zone's invite links (plan 0287, section 12).
     AdminInviteLinkService,

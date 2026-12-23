@@ -27,7 +27,8 @@
 // an amber warning are hard to tell apart, and on a shopping list row that
 // ambiguity does the most damage. What a warning would have covered is split into
 // `danger` (destructive, and NOT_AVAILABLE) and `attention` (anything awaiting a
-// human decision, which is the far commoner case here).
+// human decision, which is the far commoner case here). The one exception has a
+// token of its own, `--app-row-namesake-mark-fg` below.
 
 // Breakpoints. Base is the phone; these are the only two that exist, because
 // nothing above them is designed (section 8). `lg` and `xl` are absent on purpose
@@ -671,6 +672,12 @@ $app-landing-short: 700px;
   // find it. Both values are intentionally the same in both themes.
   --app-google-button-bg: var(--app-neutral-50);
   --app-google-button-fg: var(--app-ink-900);
+
+  // The warning mark of a shopping list row that shares its name with a row in another
+  // category (velista `0226`). The one exception to "no `warning` role" at the top of
+  // this file: the owner asked for a warning there and kept the amber on 2026-12-22.
+  // Violet already says "cheaper elsewhere" on that row. A glyph and never a fill.
+  --app-row-namesake-mark-fg: var(--app-action-quiet-fg);
 
   // The code to scan on the invite sheet (velista `0215`), the second surface that
   // must not follow the theme: a camera reads dark modules on a light ground, so the

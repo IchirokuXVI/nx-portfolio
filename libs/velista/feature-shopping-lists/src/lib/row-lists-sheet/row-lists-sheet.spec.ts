@@ -120,6 +120,7 @@ function entry(over: Partial<BasketRowEntry> = {}): BasketRowEntry {
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -143,6 +144,7 @@ function row(entries: readonly BasketRowEntry[]): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries,
   };
 }
@@ -179,6 +181,7 @@ const THREE = () =>
       listId: null,
       canWrite: false,
       demandEditable: false,
+      categoryId: null,
       left: 1,
       bought: 1,
       asked: 2,
@@ -713,6 +716,7 @@ describe('RowListsSheet (velista 0200)', () => {
             listId: null,
             unit: 'GRAM',
             demandEditable: false,
+            categoryId: null,
             asked: 250,
             left: 250,
             bought: 0,

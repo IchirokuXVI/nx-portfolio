@@ -16,6 +16,7 @@ import {
   type ProductSizing,
 } from '@portfolio/luna-shopper/contracts';
 import {
+  ConflictException,
   ERROR_CODES,
   LINE_UNIT_DIFFERS_ADD_VARIANT,
   LineAddNeedsChoiceException,
@@ -117,6 +118,8 @@ interface Seed {
   unit?: LineUnit;
   /** What one piece of it is (plan 0299). Nothing when absent. */
   pieceEstimate?: PieceEstimate;
+  /** The category it stores (plan 0297), none when absent. */
+  categoryId?: string | null;
 }
 
 /** The `joinedAt` of a seed at this place on the list, 1 at the top. */
@@ -126,6 +129,8 @@ function placeJoinedAt(place: number): Date {
 
 interface Harness {
   service: LineService;
+  /** The transaction the service opens, for a method that takes its manager. */
+  transaction: DataSource['transaction'];
   saved: Partial<ListLine>[];
   events: { event: RealtimeEvent; line: LineView }[];
   items: ReturnType<typeof fakeLineItems>;
@@ -155,6 +160,12 @@ function build(options: {
   goneAfterFind?: string[];
   /** What a locked read finds changed since the read that took no lock. */
   changedBeforeLock?: Record<string, Partial<ListLine>>;
+  /**
+   * The category each of these lines stores on any whole read, locked or not,
+   * after the read of a few columns found it with another: an edit between the
+   * two, which takes the lock of the line and not of the list.
+   */
+  recategorized?: Record<string, string | null>;
 }): Harness {
   const list = {
     id: LIST_ID,
@@ -185,6 +196,7 @@ function build(options: {
             .map((row) => row.itemId)
         ),
         productGroupId: seed.productGroupId ?? null,
+        categoryId: seed.categoryId ?? null,
         position: seed.position ?? index + 1,
         joinedAt: placeJoinedAt(seed.position ?? index + 1),
         approvalStatus: seed.approvalStatus ?? LineApprovalStatus.APPROVED,
@@ -213,23 +225,34 @@ function build(options: {
       where: { id: string };
       lock?: unknown;
     }) => {
-      if (
+      const found =
         (lock !== undefined && options.goneBeforeLock?.includes(where.id)) ||
         options.goneAfterFind?.includes(where.id)
-      ) {
-        return null;
+          ? null
+          : (held.find((row) => row.id === where.id) ?? null);
+      if (found !== null && lock !== undefined) {
+        Object.assign(found, options.changedBeforeLock?.[where.id]);
       }
-      const row = held.find((line) => line.id === where.id) ?? null;
-      return row !== null && lock !== undefined
-        ? Object.assign(row, options.changedBeforeLock?.[where.id])
-        : row;
+      const edited = options.recategorized?.[where.id];
+      return found && edited !== undefined
+        ? { ...found, categoryId: edited }
+        : found;
     },
     // What the add folds over to decide whether the name is already on the list.
     // In list order, newest join first, as the query asks for, which is what
     // decides the target when the list already holds two lines of one name.
-    find: async ({ where }: { where: { listId: string } }) =>
+    // The fit of a row with no product asks for several lists at once (`In`).
+    find: async ({
+      where,
+    }: {
+      where: { listId: string | { value: string[] } };
+    }) =>
       held
-        .filter((row) => row.listId === where.listId)
+        .filter((row) =>
+          typeof where.listId === 'string'
+            ? row.listId === where.listId
+            : where.listId.value.includes(row.listId)
+        )
         .sort(
           (a, b) =>
             b.joinedAt.getTime() - a.joinedAt.getTime() ||
@@ -363,7 +386,14 @@ function build(options: {
     announcer
   );
 
-  return { service, saved, events, items, recorded: changes.recorded };
+  return {
+    service,
+    transaction: dataSource.transaction,
+    saved,
+    events,
+    items,
+    recorded: changes.recorded,
+  };
 }
 
 function add(
@@ -379,6 +409,7 @@ function add(
     intoLineId?: string;
     newLine?: boolean;
     sizing?: Record<string, ProductSizing>;
+    categoryId?: string;
   } = {}
 ) {
   return harness.service.add({
@@ -843,6 +874,29 @@ describe('an add into a line of another unit converts when it can (plan 0299, se
       line: { id: 'li1', unit: 'UNIT', quantity: 4, pieceEstimate: PIECE },
     });
     expect(w.saved.map((row) => row.quantity)).toEqual([4]);
+  });
+
+  it('keeps the category of the line it converts onto (plan 0297, target 11)', async () => {
+    const w = holding({
+      id: 'li1',
+      content: 'Onions',
+      quantity: 0,
+      pieceEstimate: PIECE,
+      categoryId: 'fresh',
+    });
+
+    const result = await add(w, 'Onions', {
+      itemIds: [WHOLE],
+      unit: 'GRAM',
+      quantity: 500,
+      sizing: ONIONS,
+      categoryId: '02970297-1111-4000-a000-000000000001',
+    });
+
+    expect(result).toMatchObject({
+      outcome: 'RAISED',
+      line: { id: 'li1', quantity: 4, categoryId: 'fresh' },
+    });
   });
 
   it('raises by one step when the add states no amount', async () => {
@@ -1998,6 +2052,7 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
           unit: 'GRAM',
           itemIds: [WHOLE],
           productGroupId: null,
+          categoryId: null,
           approvalStatus: LineApprovalStatus.APPROVED,
           // The add said one piece and the line counts grams: one step of
           // grams (plan 0260 R4).
@@ -2012,6 +2067,7 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
           unit: 'UNIT',
           itemIds: [OAT],
           productGroupId: null,
+          categoryId: null,
           approvalStatus: LineApprovalStatus.PENDING,
           outcome: 'RAISED',
           resultingQuantity: 1,
@@ -2024,11 +2080,15 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
           unit: 'UNIT',
           itemIds: [],
           productGroupId: GROUP,
+          categoryId: null,
           approvalStatus: LineApprovalStatus.APPROVED,
           outcome: 'RAISED',
           resultingQuantity: 1,
         },
       ],
+      // No free text line of the name but the ones above, so a new line is
+      // still an answer (plan 0298, target 15).
+      newLineOffered: true,
     });
     // Nothing written and nothing announced.
     expect(w.saved).toEqual([]);
@@ -3357,6 +3417,98 @@ describe('the cap of an answer (plan 0260, review of the choice rule)', () => {
     const named = results[1].alreadyOnList.map((line) => line.id);
     expect(named).toHaveLength(LINE_ADD_CHOICE_MAX);
     expect(named).toContain(`li-${LINE_ADD_CHOICE_MAX + 1}`);
+  });
+});
+
+describe('a category edited between the read and the lock (plan 0298)', () => {
+  const DISH = '9b1d4c7e-3a52-4f68-8d0b-000000000001';
+  const INGREDIENT = '9b1d4c7e-3a52-4f68-8d0b-000000000002';
+  const soup = (over: Partial<Seed> = {}): Seed => ({
+    id: WHOLE_LINE,
+    content: 'Sopa',
+    ...over,
+  });
+
+  it.each([
+    ['wanted', 2],
+    ['kept', 0],
+  ])(
+    'creates a line rather than meet a %s one that stores another category by then',
+    async (_, quantity) => {
+      const w = build({
+        holds: [soup({ quantity })],
+        recategorized: { [WHOLE_LINE]: INGREDIENT },
+      });
+
+      const result = await add(w, 'sopa', { categoryId: DISH });
+
+      expect(result).toMatchObject({
+        outcome: 'CREATED',
+        line: { categoryId: DISH },
+      });
+      expect(result.line.id).not.toBe(WHOLE_LINE);
+      expect(w.saved.map((row) => row.id)).not.toContain(WHOLE_LINE);
+    }
+  );
+
+  it('answers 404 for a chosen line that stores another category by then', async () => {
+    const w = build({
+      holds: [soup()],
+      recategorized: { [WHOLE_LINE]: INGREDIENT },
+    });
+
+    await expect(
+      add(w, 'sopa', { categoryId: DISH, intoLineId: WHOLE_LINE })
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(w.saved).toEqual([]);
+  });
+
+  it('leaves such a line out of an answer over several', async () => {
+    const w = build({
+      holds: [soup(), soup({ id: OAT_LINE })],
+      recategorized: { [WHOLE_LINE]: INGREDIENT },
+    });
+
+    const result = await add(w, 'sopa', { categoryId: DISH });
+
+    expect(result).toMatchObject({
+      outcome: 'ALREADY_ON_LIST',
+      line: { id: OAT_LINE, categoryId: DISH },
+    });
+    expect(result.alreadyOnList).toHaveLength(1);
+  });
+
+  it('meets the line when an add states no category, whatever it stores by then', async () => {
+    const w = build({
+      holds: [soup()],
+      recategorized: { [WHOLE_LINE]: INGREDIENT },
+    });
+
+    expect(await add(w, 'sopa')).toMatchObject({
+      outcome: 'ALREADY_ON_LIST',
+      line: { id: WHOLE_LINE, categoryId: INGREDIENT },
+    });
+  });
+
+  it('refuses a buy for the list rather than land it on that line', async () => {
+    const w = build({
+      holds: [soup({ quantity: 0, categoryId: DISH })],
+      recategorized: { [WHOLE_LINE]: INGREDIENT },
+    });
+    const prepared = await w.service.prepareTextLineAtZero({
+      userId: ADDER,
+      listId: LIST_ID,
+      content: 'Sopa',
+      unit: 'UNIT',
+      categoryId: DISH,
+    });
+
+    await expect(
+      w.transaction((manager) =>
+        w.service.textLineAtZeroWithin(manager, prepared)
+      )
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(w.saved).toEqual([]);
   });
 });
 

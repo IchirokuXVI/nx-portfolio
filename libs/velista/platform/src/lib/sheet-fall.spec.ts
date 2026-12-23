@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import type {
-  ActivatedRouteSnapshot,
-  RouterStateSnapshot,
+import {
+  Router,
+  type ActivatedRouteSnapshot,
+  type RouterStateSnapshot,
 } from '@angular/router';
 import { OpenSheet, sheetFallGuard, type FallingSheet } from './sheet-fall';
 
@@ -83,6 +84,29 @@ describe('OpenSheet', () => {
 
     void open.fall();
     expect(newer.asks).toBe(1);
+  });
+});
+
+describe('OpenSheet: whether a sheet that left uncovered its page', () => {
+  const SHEET = '/en/lists/a/sheet/lines/l1';
+
+  it.each([
+    ['its page', SHEET, '/en/lists/a', true],
+    ['its page with another query', SHEET, '/en/lists/a?search=1', true],
+    ['another sheet over its page', SHEET, `${SHEET}/category`, true],
+    ['another page', SHEET, '/en/home', false],
+    ['the same page about another list', SHEET, '/en/lists/b', false],
+    ['a sheet over another page', SHEET, '/en/lists/b/sheet/lines/l1', false],
+    ['its own URL', SHEET, SHEET, false],
+    // A sheet that is not a route, which the shop map has.
+    ['a page it had no URL on', '/en/map?floor=1', '/en/map?floor=1', true],
+  ])('answers for %s', (_where, openedOn, url, uncovered) => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: Router, useValue: { url } }],
+    });
+    expect(TestBed.inject(OpenSheet).uncoveredItsPage(openedOn)).toBe(
+      uncovered
+    );
   });
 });
 

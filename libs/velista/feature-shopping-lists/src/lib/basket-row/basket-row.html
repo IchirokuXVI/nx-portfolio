@@ -143,13 +143,14 @@
       its accessible name: the quantity and the attribution are separate lines
       visually, and a reader moving by button would otherwise hear only the content.
     -->
-    <button
-      (click)="onBody()"
-      [attr.aria-label]="label()"
-      class="body"
-      type="button"
-    >
-      <!--
+    <div class="words">
+      <button
+        (click)="onBody()"
+        [attr.aria-label]="label()"
+        class="body"
+        type="button"
+      >
+        <!--
         The name (velista 0139, sections 1 and 2): the product on a row of one,
         cut to one line, and the line's own words on a row with none. The first
         match of a search is painted (velista 0074, section 4.5). The `<mark>` is
@@ -160,131 +161,131 @@
         interpolation into a real space, so a line break here would put one inside
         the word.
       -->
-      <span [class.is-product]="isProduct()" class="content">
-        <span class="name">
-          @if (highlighted(); as parts) {
-            <span>{{ parts.before }}</span
-            ><mark class="match">{{ parts.match }}</mark
-            ><span>{{ parts.after }}</span>
-          } @else {
-            {{ name() }}
-          }
-        </span>
+        <span [class.is-product]="isProduct()" class="content">
+          <span class="name">
+            @if (highlighted(); as parts) {
+              <span>{{ parts.before }}</span
+              ><mark class="match">{{ parts.match }}</mark
+              ><span>{{ parts.after }}</span>
+            } @else {
+              {{ name() }}
+            }
+          </span>
 
-        <!--
+          <!--
           What this viewer has not seen about this row (velista 0093, section 3).
           At the trailing end of the name line and inside it, so a marked row and
           an unmarked one are the same height. A dot and a word, in the accent
           role. `aria-hidden`, because the row's own accessible name already ends
           with it.
         -->
-        @if (markWord(); as word) {
-          <span aria-hidden="true" class="mark">
-            <span class="mark-dot"></span>{{ word | rokuT }}
-          </span>
-        }
-      </span>
+          @if (markWord(); as word) {
+            <span aria-hidden="true" class="mark">
+              <span class="mark-dot"></span>{{ word | rokuT }}
+            </span>
+          }
+        </span>
 
-      <!--
+        <!--
         The caption (velista 0139, section 1): the price, the price per kilo of
         a kilo piece (velista 0179), then the lists that
         ask, then what the chosen shop makes of it. One line: the lists give way
         and are cut at their end, so a mark after them is never the part that is
         lost. The separator is drawn by the stylesheet between the pieces.
       -->
-      @if (
-        productPrice() ||
-        unitPriceCaption() ||
-        listsText() ||
-        markCaption() ||
-        groupCaption()
-      ) {
-        <span class="caption">
-          @if (productPrice(); as price) {
-            <span class="caption-price"
-              ><span>{{ price.amount }}</span>
-              @if (price.per; as per) {
-                <span class="per">{{ per }}</span>
-              }
-            </span>
-          }
-          @if (unitPriceCaption(); as unit) {
-            <span class="caption-unit"
-              ><span>{{ unit.amount }}</span>
-              @if (unit.per; as per) {
-                <span class="per">{{ per }}</span>
-              }
-            </span>
-          }
-          @if (listsText(); as names) {
-            <span class="caption-lists">{{ names }}</span>
-          }
-          @if (markCaption(); as mark) {
-            <span
-              [class.is-cheaper]="priceMark()?.kind === 'cheaper'"
-              [class.is-unlisted]="
-                priceMark()?.kind === 'unlisted' ||
-                priceMark()?.kind === 'noPriceHere'
-              "
-              class="caption-mark"
-              >{{ mark }}</span
-            >
-          }
-          <!--
+        @if (
+          productPrice() ||
+          unitPriceCaption() ||
+          listsText() ||
+          markCaption() ||
+          groupCaption()
+        ) {
+          <span class="caption">
+            @if (productPrice(); as price) {
+              <span class="caption-price"
+                ><span>{{ price.amount }}</span>
+                @if (price.per; as per) {
+                  <span class="per">{{ per }}</span>
+                }
+              </span>
+            }
+            @if (unitPriceCaption(); as unit) {
+              <span class="caption-unit"
+                ><span>{{ unit.amount }}</span>
+                @if (unit.per; as per) {
+                  <span class="per">{{ per }}</span>
+                }
+              </span>
+            }
+            @if (listsText(); as names) {
+              <span class="caption-lists">{{ names }}</span>
+            }
+            @if (markCaption(); as mark) {
+              <span
+                [class.is-cheaper]="priceMark()?.kind === 'cheaper'"
+                [class.is-unlisted]="
+                  priceMark()?.kind === 'unlisted' ||
+                  priceMark()?.kind === 'noPriceHere'
+                "
+                class="caption-mark"
+                >{{ mark }}</span
+              >
+            }
+            <!--
             Another product of the same group is cheaper, in words, in the
             attention role a decision takes.
           -->
-          @if (groupCaption(); as cheaper) {
-            <span class="caption-mark is-cheaper">{{ cheaper }}</span>
-          }
-        </span>
-      }
+            @if (groupCaption(); as cheaper) {
+              <span class="caption-mark is-cheaper">{{ cheaper }}</span>
+            }
+          </span>
+        }
 
-      <!--
+        <!--
         The section of the shop it is found in (velista 0121, target 5), under the
         caption, so the row names what the shop's map calls it.
       -->
-      @if (section(); as section) {
-        <span class="section">{{ section }}</span>
-      }
+        @if (section(); as section) {
+          <span class="section">{{ section }}</span>
+        }
 
-      <!--
+        <!--
         What the chosen shop is known not to have (velista 0102). Under the caption
         and never instead of it: the row keeps its place, its controls and its
         number, because the shelf may be restocked. The danger role 0002 gives a
         shop that had none, with a glyph so the colour never carries it alone.
       -->
-      @if (shelfCaption(); as shelf) {
-        <span class="shelf is-unavailable">
-          <lib-slash-circle-icon class="shelf-glyph" />
-          {{ shelf | rokuT }}
-        </span>
-      }
+        @if (shelfCaption(); as shelf) {
+          <span class="shelf is-unavailable">
+            <lib-slash-circle-icon class="shelf-glyph" />
+            {{ shelf | rokuT }}
+          </span>
+        }
 
-      <!--
+        <!--
         Who got the bread. Drawn on the row rather than behind a tap, because that
         is the question in a shop where four people work one list.
       -->
-      @if (touched(); as caption) {
-        <span class="touched">{{ caption }}</span>
-      }
+        @if (touched(); as caption) {
+          <span class="touched">{{ caption }}</span>
+        }
 
-      <!--
+        <!--
         How often this was bought at the chosen shop's chain (velista 0104). Only
         with the usual filter on, and a shade brighter than the captions around it.
       -->
-      @if (usualCaption(); as said) {
-        <span class="usual">{{ said }}</span>
-      }
+        @if (usualCaption(); as said) {
+          <span class="usual">{{ said }}</span>
+        }
 
-      <!--
+        <!--
         Whether the household has agreed to this line yet.
       -->
-      @if (row().awaitingApproval) {
-        <span class="from">{{ 'basket.units.pending' | rokuT }}</span>
-      }
+        @if (row().awaitingApproval) {
+          <span class="from">{{ 'basket.units.pending' | rokuT }}</span>
+        }
 
-      <!--
+        <!--
         Put off for now, or put off earlier and ordinary again (velista 0092,
         section 3).
 
@@ -296,10 +297,18 @@
         The **name is never struck through** (velista 0043). A skipped row is
         still on a household's list and still a thing to buy tomorrow.
       -->
-      @if (skipCaption(); as said) {
-        <span class="skipped">{{ said }}</span>
-      }
-    </button>
+        @if (skipCaption(); as said) {
+          <span class="skipped">{{ said }}</span>
+        }
+      </button>
+
+      <!--
+      The category of a row that shares its name (velista 0226, target 19), a line
+      of its own under the lists. A sibling of the body, because a button cannot
+      hold a button.
+    -->
+      <ng-container [ngTemplateOutlet]="categoryTpl" />
+    </div>
 
     <!--
       The cheaper mark's control (velista 0140, section 1): it opens the change
@@ -525,6 +534,8 @@
               }
             </span>
           }
+        } @else {
+          <ng-container [ngTemplateOutlet]="categoryTpl" />
         }
       </div>
 
@@ -652,4 +663,41 @@
     }
     {{ line.after }}</span
   >
+</ng-template>
+
+<!--
+  The category of a row that shares its name with a row in another category
+  (velista 0226, targets 9 to 14): the words and the mark are one button, and it
+  opens the popover that lists the others. The mark stands alone while nobody can
+  name the category. Nothing on every other row.
+-->
+<ng-template #categoryTpl>
+  @if (namesakes().length > 0) {
+    <button
+      (click)="toggleNamesakes()"
+      [attr.aria-expanded]="namesakesOpen()"
+      [attr.aria-label]="categoryLabel()"
+      [class.took]="took()"
+      #categoryButton
+      aria-haspopup="dialog"
+      class="category"
+      type="button"
+      data-category-button
+    >
+      @if (category(); as words) {
+        <span class="category-name">{{ words }}</span>
+      }
+      <lib-warning-icon #categoryMark class="category-mark" />
+    </button>
+    @if (categoryOrigin(); as origin) {
+      <lib-row-namesakes
+        (chosen)="chooseNamesake($event)"
+        (closed)="namesakesOpen.set(false)"
+        [mark]="namesakesMark()"
+        [namesakes]="namesakes()"
+        [open]="namesakesOpen()"
+        [origin]="origin"
+      />
+    }
+  }
 </ng-template>

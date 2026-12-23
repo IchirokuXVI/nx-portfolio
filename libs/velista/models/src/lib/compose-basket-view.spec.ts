@@ -58,6 +58,7 @@ function row(
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [entry(null, { lineId: `zl-${rowKey}` })],
     ...extra,
   };
@@ -86,6 +87,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -185,6 +187,8 @@ const CONTEXT: BasketViewContext = {
   shop: null,
   sections: null,
   parents: PARENTS,
+  roots: new Map(),
+  categories: new Map(),
 };
 
 /** One offer at one scope, which is all the price marks read off it. */
@@ -1793,22 +1797,23 @@ describe('composeBasketView, grouped by aisle', () => {
     'Apples and pears'
   );
 
-  function aisle(id: string, en: string, es = en): ShopSection {
-    return {
-      id,
-      slug: id,
-      name: { en, es },
-      position: 0,
-      categoryIds: [],
-    };
+  function aisle(
+    id: string,
+    en: string,
+    es = en,
+    categoryIds: readonly string[] = []
+  ): ShopSection {
+    return { id, slug: id, name: { en, es }, position: 0, categoryIds };
   }
 
   const WALK: readonly ShopSection[] = [
-    aisle('sec-fruit', 'Fruit and vegetables', 'Fruta y verdura'),
-    aisle('sec-pizzas', 'Pizzas'),
-    aisle('sec-frozen', 'Frozen', 'Congelados'),
+    aisle('sec-fruit', 'Fruit and vegetables', 'Fruta y verdura', [
+      'cat-fruit-and-vegetables',
+    ]),
+    aisle('sec-pizzas', 'Pizzas', 'Pizzas', [FROZEN_LEAF.id]),
+    aisle('sec-frozen', 'Frozen', 'Congelados', ['cat-frozen']),
     // Holds nothing in this basket, so it draws nothing.
-    aisle('sec-bakery', 'Bakery', 'Horno'),
+    aisle('sec-bakery', 'Bakery', 'Horno', ['cat-bakery']),
   ];
 
   function inAisles(
@@ -1864,6 +1869,7 @@ describe('composeBasketView, grouped by aisle', () => {
       products: PRODUCTS,
       shop: shop(MERCA, 'Mercadona'),
       sections: WALK,
+      roots: new Map([[FROZEN_LEAF.id, FROZEN_LEAF.parentId]]),
       ...over,
     };
   }
@@ -1946,6 +1952,94 @@ describe('composeBasketView, grouped by aisle', () => {
           false,
         ],
         ['no-category', 'basket.group.noCategory', ['cat'], false],
+      ],
+    },
+    {
+      name: 'a typed line inside the aisle that covers its category, in the incoming order (velista 0226)',
+      rows: [
+        row('kiwi', 'Kiwis', { categoryId: 'cat-fruit-and-vegetables' }),
+        ...ROWS,
+        row('figs', 'Figs', { categoryId: 'cat-fruit-and-vegetables' }),
+      ],
+      expected: [
+        [
+          'aisle:sec-fruit',
+          'Fruit and vegetables',
+          ['kiwi', 'apple', 'figs'],
+          false,
+        ],
+        ['aisle:sec-pizzas', 'Pizzas', ['pizza'], false],
+        ['aisle:sec-frozen', 'Frozen', ['pizza', 'icecream'], false],
+        [
+          'category:cat-oils-sauces-and-spices',
+          'Oils, sauces and spices',
+          ['oil'],
+          true,
+        ],
+        [
+          'category:cat-rice-pasta-and-pulses',
+          'Rice, pasta and pulses',
+          ['pasta', 'spaghetti'],
+          false,
+        ],
+        ['no-category', 'basket.group.noCategory', ['cat'], false],
+      ],
+    },
+    {
+      name: 'an aisle that only a typed line is in (velista 0226)',
+      rows: [ROWS[5], row('rolls', 'Rolls', { categoryId: 'cat-bakery' })],
+      expected: [
+        ['aisle:sec-fruit', 'Fruit and vegetables', ['apple'], false],
+        ['aisle:sec-bakery', 'Bakery', ['rolls'], false],
+      ],
+    },
+    {
+      name: 'a typed line that two aisles cover once, in the one that covers the whole category (velista 0226)',
+      rows: [ROWS[1], row('cubes', 'Ice', { categoryId: 'cat-frozen' })],
+      expected: [
+        // Walked first, and it covers one leaf of Frozen food.
+        ['aisle:sec-pizzas', 'Pizzas', ['pizza'], false],
+        ['aisle:sec-frozen', 'Frozen', ['pizza', 'cubes'], false],
+      ],
+    },
+    {
+      name: 'a typed line that no aisle covers under its category after the aisles, with no band (velista 0226)',
+      rows: [
+        row('vinegar', 'Vinegar', { categoryId: 'cat-oils-sauces-and-spices' }),
+        ROWS[5],
+        ROWS[2],
+      ],
+      expected: [
+        ['aisle:sec-fruit', 'Fruit and vegetables', ['apple'], false],
+        [
+          'category:cat-oils-sauces-and-spices',
+          'Oils, sauces and spices',
+          ['vinegar'],
+          false,
+        ],
+        [
+          'category:cat-rice-pasta-and-pulses',
+          'Rice, pasta and pulses',
+          ['pasta'],
+          true,
+        ],
+      ],
+    },
+    {
+      name: 'the band over a category that holds a typed line beside a product (velista 0226)',
+      rows: [
+        ROWS[5],
+        row('vinegar', 'Vinegar', { categoryId: 'cat-oils-sauces-and-spices' }),
+        ROWS[0],
+      ],
+      expected: [
+        ['aisle:sec-fruit', 'Fruit and vegetables', ['apple'], false],
+        [
+          'category:cat-oils-sauces-and-spices',
+          'Oils, sauces and spices',
+          ['vinegar', 'oil'],
+          true,
+        ],
       ],
     },
   ])('draws $name', ({ rows, expected }) => {
@@ -2240,5 +2334,52 @@ describe('composeBasketView: bought outside this shopping list (velista 0142)', 
       'Apples',
     ]);
     expect(sections[0].rows[0].row.state).toBe('WANTED');
+  });
+});
+
+/** Velista `0226`, targets 4 to 6: a row with no product under its category. */
+describe('a row with no product in a category', () => {
+  const heads = (
+    context: Partial<BasketViewContext>,
+    rows: readonly BasketRow[]
+  ) =>
+    composeBasketView(
+      rows,
+      { ...DEFAULT_BASKET_VIEW_STATE, grouping: 'category' },
+      { ...CONTEXT, ...context }
+    ).map((section) => [
+      section.key,
+      section.heading?.kind === 'text'
+        ? section.heading.text
+        : section.heading?.kind,
+      section.rows.map((held) => held.row.rowKey),
+    ]);
+  const soup = (rowKey: string, categoryId: string | null) =>
+    row(rowKey, 'Soup', { categoryId });
+
+  it('goes under the root, named by the tree', () => {
+    expect(
+      heads({ categories: new Map([['cat-bakery', 'From the read']]) }, [
+        soup('a', 'cat-bakery'),
+        soup('b', null),
+      ])
+    ).toEqual([
+      ['category:cat-bakery', 'Bakery', ['a']],
+      [expect.any(String), expect.any(String), ['b']],
+    ]);
+  });
+
+  it('is named by the read when the tree does not hold the root', () => {
+    expect(
+      heads({ categories: new Map([['cat-new', 'Newest']]) }, [
+        soup('a', 'cat-new'),
+      ])[0]
+    ).toEqual(['category:cat-new', 'Newest', ['a']]);
+  });
+
+  it('goes to No category when nothing can name its category', () => {
+    const [only, ...more] = heads({}, [soup('a', 'cat-gone'), soup('b', null)]);
+    expect(more).toEqual([]);
+    expect(only[2]).toEqual(['a', 'b']);
   });
 });

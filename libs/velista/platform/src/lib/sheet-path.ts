@@ -44,3 +44,14 @@ export const SHEET_SEGMENT = 'sheet';
 export function sheetSegments(...segments: readonly string[]): string[] {
   return [SHEET_SEGMENT, ...segments];
 }
+
+/**
+ * The path of the page a URL shows: what stands before the marker when a sheet is
+ * open, and the whole path otherwise. Without the query, which is a state of the page
+ * and not another page.
+ */
+export function pageUnderSheet(url: string): string {
+  const path = url.split(/[?#]/, 1)[0];
+  const marker = path.indexOf(`/${SHEET_SEGMENT}/`);
+  return marker === -1 ? path : path.slice(0, marker);
+}

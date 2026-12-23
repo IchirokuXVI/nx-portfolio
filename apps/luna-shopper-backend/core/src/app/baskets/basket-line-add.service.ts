@@ -106,6 +106,9 @@ export class BasketLineAddService {
       // Whether a person typed the name, as it arrived (plan 0207, section
       // 1.3). `LineService.add` keeps the two rules about it.
       named: req.named,
+      // The category of a line this add creates (backend plan 0297), and part
+      // of which line of the name it meets (plan 0298).
+      categoryId: req.categoryId,
       // The answer to the question a typed name can raise (plan 0228), as it
       // arrived. The rule is the list's own, so the basket asks the same
       // question the list page does and reads the same refusal.

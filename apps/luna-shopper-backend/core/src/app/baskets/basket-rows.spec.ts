@@ -12,6 +12,7 @@ import {
   SettlementOutcome,
 } from '@portfolio/luna-shopper/contracts';
 import { canChangeDemand } from '../lists/list-acts';
+import { BasketLineKeys } from './basket-line-keys';
 import {
   allocateOldestFirst,
   boughtElsewhereOf,
@@ -342,6 +343,74 @@ describe('grouping (plan 0201, section 2)', () => {
     const [group] = groupEntries([older, newer]);
     expect(group.anchor).toBe(older);
     expect(toRowView(group, OPEN_CONTEXT).rowKey).toBe(older.lineId);
+  });
+});
+
+describe('a row with no product is its name and its category (plan 0298)', () => {
+  const context = {
+    servedListIds: new Set<string>(),
+    demandEditable: () => false,
+    facts: facts(),
+    marks: new Map(),
+  };
+  const drawn = (entries: BasketEntry[]) =>
+    groupEntries(entries).map((group) => {
+      const row = toRowView(group, context);
+      return [row.categoryId, row.entries.map((one) => one.categoryId)];
+    });
+  const sopa = (
+    categoryId: string | null,
+    over: Partial<BasketEntry> = {}
+  ): BasketEntry => entry({ content: 'Sopa', categoryId, ...over });
+
+  it('draws two categories of one name as two rows', () => {
+    expect(drawn([sopa('dish'), sopa('ingredient')])).toEqual([
+      ['dish', ['dish']],
+      ['ingredient', ['ingredient']],
+    ]);
+  });
+
+  it('draws a third row for a line with none beside two categories', () => {
+    expect(drawn([sopa('dish'), sopa(null), sopa('ingredient')])).toEqual([
+      ['dish', ['dish']],
+      [null, [null]],
+      ['ingredient', ['ingredient']],
+    ]);
+  });
+
+  it('keeps a line with none apart from the only category of its name', () => {
+    expect(drawn([sopa(null), sopa('dish'), sopa(null)])).toEqual([
+      [null, [null, null]],
+      ['dish', ['dish']],
+    ]);
+  });
+
+  it('gives a row with a product no category', () => {
+    expect(drawn([sopa('dish', { itemIds: ['i1'] }), sopa(null)])).toEqual([
+      [null, ['dish']],
+      [null, [null]],
+    ]);
+  });
+
+  it('groups by the keys the marks and the changes use', () => {
+    const entries = [
+      sopa('dish'),
+      sopa(null),
+      sopa('ingredient'),
+      sopa(null, { unit: 'GRAM' }),
+      entry({ content: 'Pan', categoryId: 'bakery' }),
+      entry({ content: 'pan' }),
+      entry({ itemIds: ['i1', 'i2'], categoryId: 'dish' }),
+    ];
+    const picks = new Map([[entries[6].lineId, 'i2']]);
+    const keys = new BasketLineKeys(picks).add(entries);
+
+    for (const group of groupEntries(entries, picks)) {
+      for (const one of group.entries) {
+        expect(keys.keyOf({ ...one, id: one.lineId })).toBe(group.key);
+        expect(keys.categoryOf(one.lineId)).toBe(group.categoryId);
+      }
+    }
   });
 });
 

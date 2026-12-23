@@ -235,6 +235,13 @@ export interface BasketRowEntryView {
    * every entry of a read with no reader.
    */
   canChooseSupermarket: boolean;
+  /**
+   * The category the line stores, or null (plan 0298). A root category of the
+   * catalog. On a row with no product every entry stores the same one, or none,
+   * and it is the row's {@link BasketRowView.categoryId}. A line with a product
+   * can store one too, and its row does not count it.
+   */
+  categoryId: string | null;
 }
 
 /** What {@link BasketEntryAct.outcome} says for a skip, which is no settlement. */
@@ -340,6 +347,14 @@ export interface BasketRowView {
    */
   productId: string | null;
   /**
+   * The category every line of this row stores, or null when they store none
+   * (plan 0298). Part of what a row with no product is: two lines of one name
+   * and two categories are two rows, and so are one with a category and one
+   * with none. Always null on a row with a product. Its name is in
+   * {@link BasketView.categories}, unless the catalog does not know the id.
+   */
+  categoryId: string | null;
+  /**
    * What `left`, `bought` and `asked` count (plan 0246, section 3.4).
    *
    * A row is one unit (M6): the row key carries it, so two lines of one
@@ -435,6 +450,13 @@ export interface BasketProgress {
   pending: number;
 }
 
+/** The name of the category of a row (plan 0298). */
+export interface BasketCategoryRef {
+  id: string;
+  /** In the language of the request. */
+  name: string;
+}
+
 /** A basket, as core answers it (plan 0136, section 2). */
 export interface BasketView {
   id: string;
@@ -445,6 +467,15 @@ export interface BasketView {
   /** The column is still called `generatedAt` until plan 0144. */
   createdAt: string;
   rows: BasketRowView[];
+  /**
+   * The categories of the rows, each once (plan 0298). Served to every
+   * reader, guests included, so a row can be named without the category tree.
+   *
+   * **The gateway fills it**: core holds the ids and never asks the catalog, so
+   * its own answer is always empty. An id the catalog does not know is left
+   * out, and the list is empty when the catalog does not answer.
+   */
+  categories: BasketCategoryRef[];
   /** The covered lists this reader writes themselves, and no others. */
   lists: BasketListRef[];
   /**
@@ -833,9 +864,10 @@ export interface BasketProductListsView {
  * answered as {@link BasketProductListsView}.
  *
  * Every covered list the actor may write that is not an entry of the row, and
- * on which the list's own free text add of the row's name would meet nothing,
- * or only a line of the row's name and unit that holds no product. Core reads
- * the row's name from the row: the request carries no text.
+ * that does not hold the row's name on a product or in another unit. A line
+ * with no product that stores another category than the row is another thing
+ * (plan 0298) and does not count: its list is named as one with no line. Core
+ * reads the name and the category from the row: the request carries no text.
  */
 export interface GetBasketRowListsRequest {
   basketId: string;
@@ -1146,6 +1178,8 @@ export interface AddBasketLineRequest {
    * the add of a list line as it arrived, and absent means true.
    */
   named?: boolean;
+  /** The same category the list's own add carries (backend plan 0297). */
+  categoryId?: string | null;
   /** Handed to the list's own add as it arrived (plan 0228). */
   askIfAmbiguous?: boolean;
   /** The same field the list's own add carries (plan 0228). */
@@ -1337,7 +1371,12 @@ export interface RenameBasketRowRequest {
   rowKey: string;
   lineIds: string[];
   content: string;
-  /** Agree to the fold a rename onto an existing name would cause. */
+  /**
+   * Agree to the merge the rename would cause on a list where another line
+   * already holds the name. A line with no product holds it only when it stores
+   * the same category as the renamed line (plan 0297, D7). Two of the named
+   * lines on one list meet each other by the same rule.
+   */
   confirmMerge?: boolean;
 }
 

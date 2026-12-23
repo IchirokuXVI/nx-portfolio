@@ -38,7 +38,14 @@ import {
  * fold two **basket** lines together when the new name collided inside the
  * basket. There are no basket lines any more, so that half is gone: two rows
  * that end up sharing a name are one row on the next read, by the key of the
- * row, with nothing to fold.
+ * row, with nothing to fold. Two that store different categories stay two rows
+ * of one name (plan 0298), and none is a category of its own.
+ *
+ * The same holds on **one** list. `planListRename` asks to merge
+ * (`line_merge_required`) only with a line that stores the same category, or
+ * with a line that holds a product (plan 0297, D7). So "Sopas" with no
+ * category, renamed to "Sopa" beside a "Sopa" of dairy, asks nothing and
+ * leaves two lines and two rows.
  *
  * ## Only a row with no product has a name to change (plan 0201, section 4)
  *

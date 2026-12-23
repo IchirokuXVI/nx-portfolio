@@ -114,6 +114,13 @@ export interface ProblemResponseOptions {
    */
   lineAddChoice?: boolean;
   /**
+   * The route writes the category of a line (backend plan 0297), so a catalog
+   * that cannot say whether the id is a root category answers 503
+   * `catalog_unavailable` and nothing is written. Only a body that states a
+   * category can meet it.
+   */
+  lineCategory?: boolean;
+  /**
    * The route moves a number in the unit the body names, so a unit that is
    * not the line's answers 409 `line_unit_mismatch` (plan 0246, section 3.2).
    * Told apart from a plain conflict because the client reads the line again.
@@ -335,6 +342,9 @@ export function ApiProblemResponses(
       ERROR_CODES.LINE_MERGE_NEEDS_APPROVAL,
       ERROR_CODES.LINE_MERGE_TOO_MANY_PRODUCTS
     );
+  }
+  if (options.lineCategory) {
+    codes.push(ERROR_CODES.CATALOG_UNAVAILABLE);
   }
   if (options.lineAddChoice) {
     codes.push(ERROR_CODES.LINE_ADD_NEEDS_CHOICE);

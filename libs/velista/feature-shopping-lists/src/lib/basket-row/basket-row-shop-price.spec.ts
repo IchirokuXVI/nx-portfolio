@@ -49,6 +49,7 @@ function line(overrides: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [
       {
         lineId: 'zl-1',
@@ -68,6 +69,7 @@ function line(overrides: Partial<BasketRow> = {}): BasketRow {
         state: 'WANTED',
         awaitingApproval: false,
         demandEditable: true,
+        categoryId: null,
         version: 1,
       },
     ],

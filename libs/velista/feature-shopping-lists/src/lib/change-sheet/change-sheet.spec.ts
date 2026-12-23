@@ -145,6 +145,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...overrides,
   };
@@ -167,6 +168,7 @@ function rowOf(entries: readonly BasketRowEntry[]): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries,
   };
 }

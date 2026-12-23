@@ -11,8 +11,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  *
  * `down` drops the check and the two columns, which loses every estimate.
  */
-export class LinePieceEstimate1756005000000 implements MigrationInterface {
-  name = 'LinePieceEstimate1756005000000';
+export class LinePieceEstimate1756005200000 implements MigrationInterface {
+  name = 'LinePieceEstimate1756005200000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

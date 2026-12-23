@@ -57,6 +57,52 @@
   font-variant-numeric: tabular-nums;
 }
 
+// The category of a line with no product (velista 0225): the amount's row, with a value
+// and a chevron where the stepper is, because a press opens a sheet.
+.category {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-4);
+  inline-size: 100%;
+  min-block-size: var(--app-touch-target);
+  margin-block-start: var(--app-space-4);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--app-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .label {
+    flex: none;
+    margin-block-end: 0;
+  }
+
+  @include form.focus-ring;
+}
+
+.category-value {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  min-inline-size: 0;
+  font-size: var(--app-text-sm);
+  text-align: end;
+}
+
+.category-chevron {
+  flex: none;
+  font-size: var(--app-icon-sm);
+  color: var(--app-text-muted);
+}
+
 // What a rename is about to do, in the sheet's caution tone rather than its error
 // colour: nothing has gone wrong, and the reader is doing this on purpose.
 .notice {

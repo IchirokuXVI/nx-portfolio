@@ -115,7 +115,9 @@ export default defineConfig({
      * apps/damoclesSword-e2e/playwright.config.ts for the full account. */
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
-    trace: 'on-first-retry',
+    /* A local run has no retry, so 'on-first-retry' would keep no trace of a
+     * failure. CI has one, and keeps the trace of that retry. */
+    trace: process.env['CI'] ? 'on-first-retry' : 'retain-on-failure',
   },
   projects: [
     // Chromium alone, in CI and locally. Each spec here is one long trip through

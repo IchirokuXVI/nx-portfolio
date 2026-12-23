@@ -1,0 +1,161 @@
+<title>Velista: a typed name that is already on the list always asks</title>
+
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 0 56px;
+    background: #11141f;
+    color: #f7f8fc;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+  header { padding: 0 28px; max-width: 860px; }
+  h1 {
+    margin: 0 0 8px;
+    font-family: 'Marcellus', Georgia, serif;
+    font-weight: 400;
+    font-size: 32px;
+    letter-spacing: 0.03em;
+  }
+  .lede { margin: 0; font-size: 14px; line-height: 1.6; color: #98a0bb; }
+  .lede code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #c2c8db; }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 22px 28px 14px;
+    font-size: 13px;
+    color: #98a0bb;
+  }
+  .controls button {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: transparent;
+    color: #c2c8db;
+    font: inherit;
+    cursor: pointer;
+  }
+  .controls button[aria-pressed='true'] { border-color: #ffb454; color: #ffb454; }
+
+  /* The canvas scrolls inside itself so the page body never scrolls sideways. */
+  .viewport { overflow-x: auto; overflow-y: hidden; padding: 0 28px 28px; }
+  .canvas { position: relative; transform-origin: top left; }
+  .board { position: absolute; margin: 0; }
+  figcaption {
+    margin-bottom: 9px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #98a0bb;
+  }
+  .frame {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    background: #0a0c14;
+    overflow: hidden;
+    position: relative;
+  }
+  .note {
+    position: absolute;
+    padding: 14px 16px;
+    border: 1px solid rgba(255, 180, 84, 0.28);
+    border-radius: 10px;
+    background: rgba(255, 180, 84, 0.07);
+    color: #e4e7f1;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .note p { margin: 0 0 7px; }
+  .note p:last-child { margin-bottom: 0; }
+#ab-Today .shot { display: block; width: 390px; height: 560px; }
+#ab-One .shot { display: block; width: 390px; height: 560px; }
+#ab-OneCategory .shot { display: block; width: 390px; height: 560px; }
+#ab-Two .shot { display: block; width: 390px; height: 560px; }
+#ab-Step .shot { display: block; width: 390px; height: 560px; }
+#ab-StepEnd .shot { display: block; width: 390px; height: 560px; }
+</style>
+
+<header>
+  <h1>Velista: a typed name that is already on the list always asks</h1>
+  <p class="lede">You type a name and press the plus. If a line with no product already has that name, the plus asks: add to that line, or make a new one. Each row names its category, or says No category. Every frame is a screenshot of the app on a local slot on 2026-12-22 with test data, at the tip of pull request 1243. The first is the app as it is. The others are the same live page with the design applied: cloned rows of the popover and of the category sheet, no drawing. The name is Cream, which is cooking cream to one person and body cream to another. Generated from the committed <code>*.dc.html</code> artboards and the notes in <code>canvas.json</code>.</p>
+</header>
+
+<div class="controls">
+  <span>Scale</span>
+  <button type="button" data-scale="1" aria-pressed="true">100%</button>
+  <button type="button" data-scale="0.66" aria-pressed="false">66%</button>
+  <button type="button" data-scale="0.4" aria-pressed="false">40%</button>
+</div>
+
+<div class="viewport">
+  <div class="canvas" id="canvas" style="width: 2740px; height: 850px;">
+      <figure class="board" style="left: 0px; top: 290px; width: 390px;">
+        <figcaption>Today: two lines of the name</figcaption>
+        <div class="frame" id="ab-Today" style="width: 390px; height: 560px;">
+          <img class="shot" src="shots/Today.png" width="390" height="560" alt="The app today, at the tip of pull request 1243. Screenshot of the app on a local slot on 2026-12-22, nothing changed">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 290px; width: 390px;">
+        <figcaption>1. One line, no category</figcaption>
+        <div class="frame" id="ab-One" style="width: 390px; height: 560px;">
+          <img class="shot" src="shots/One.png" width="390" height="560" alt="One line of the name with no category: the plus asks. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 290px; width: 390px;">
+        <figcaption>2. One line, in a category</figcaption>
+        <div class="frame" id="ab-OneCategory" style="width: 390px; height: 560px;">
+          <img class="shot" src="shots/OneCategory.png" width="390" height="560" alt="One line of the name in a category: the plus asks. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 290px; width: 390px;">
+        <figcaption>3. Two lines of the name</figcaption>
+        <div class="frame" id="ab-Two" style="width: 390px; height: 560px;">
+          <img class="shot" src="shots/Two.png" width="390" height="560" alt="Two lines of the name: the one with no category first. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 290px; width: 390px;">
+        <figcaption>4. A new line: which category</figcaption>
+        <div class="frame" id="ab-Step" style="width: 390px; height: 560px;">
+          <img class="shot" src="shots/Step.png" width="390" height="560" alt="After A new line: the popover lists the categories, five rows high, with an arrow for more. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2350px; top: 290px; width: 390px;">
+        <figcaption>4. Scrolled to the end</figcaption>
+        <div class="frame" id="ab-StepEnd" style="width: 390px; height: 560px;">
+          <img class="shot" src="shots/StepEnd.png" width="390" height="560" alt="The category list scrolled to its end: no arrow. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <aside class="note" style="left: 0px; top: 0px; width: 390px;"><p>TODAY. The question opens only when two or more lines have the name. With one line the plus shows that line and asks nothing. The two rows read the same, and there is no "A new line". A choice shows the line and changes nothing (the ruling of 2026-11-16).</p><p>ALSO TODAY, not part of this mock: on the list page the two Cream rows behind the popover look the same too. A list row never says its category.</p></aside>
+      <aside class="note" style="left: 470px; top: 0px; width: 390px;"><p>THE RULING (owner, 2026-12-22). A typed name that is already on the list never makes a new line by itself. The plus asks, also when only one line has the name.</p><p>The row says the category under the name, where a product row says its brand and size. A choice adds the amount of the field to the line: 1 → 2.</p><p>QUESTION A. That replaces the ruling of 2026-11-16 (a choice only shows the line). Confirm.</p></aside>
+      <aside class="note" style="left: 940px; top: 0px; width: 390px;"><p>A line in a category is asked about in the same way.</p><p>QUESTION B. The label. The app says "No category" in the line page, the sheet and the basket row, so this mock keeps it. "Uncategorized" is spelled right, but it would be a second word for one thing.</p></aside>
+      <aside class="note" style="left: 1410px; top: 0px; width: 390px;"><p>The line with no category comes first and takes the focus, so Enter adds to it. An add that nobody answers (an older app, the assistant, a batch) lands on it.</p><p>QUESTION C. When every line of the name has a category, an unanswered add lands on the first of them in list order, never on a new line. Confirm.</p></aside>
+      <aside class="note" style="left: 1880px; top: 0px; width: 390px;"><p>THE CATEGORY STEP (owner, 2026-12-22: in the popover, not too big, with its own scroll and an arrow). "A new line" swaps the popover to the root categories, with the way back on top. The list is five rows high and scrolls inside the popover; the popover never grows. One press adds the line in that category.</p><p>A category that a line of the name already has is shown and cannot be chosen, or the list would hold the same thing twice.</p></aside>
+      <aside class="note" style="left: 2350px; top: 0px; width: 390px;"><p>The arrow sits on a fade over the last row and says there is more below. It is not a control: the list scrolls by touch, wheel and arrow keys. At the end of the list the arrow and the fade go.</p><p>If the catalog cannot be read, "A new line" is not offered and the popover says why.</p></aside>
+  </div>
+</div>
+
+<script>
+  // The only script on the page. It scales the canvas for reading on a laptop and
+  // does nothing else: these are artboards, not an editor.
+  (function () {
+    var canvas = document.getElementById('canvas');
+    var w = 2740;
+    var h = 850;
+    var buttons = document.querySelectorAll('.controls button');
+    buttons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        var scale = parseFloat(button.dataset.scale);
+        canvas.style.transform = 'scale(' + scale + ')';
+        canvas.style.width = w * scale + 'px';
+        canvas.style.height = h * scale + 'px';
+        buttons.forEach(function (other) {
+          other.setAttribute('aria-pressed', String(other === button));
+        });
+      });
+    });
+  })();
+</script>

@@ -548,6 +548,12 @@ describeIntegration('what every write records (real Postgres)', () => {
         contentAfter: 'Milk',
         quantityBefore: 1,
         quantityAfter: 3,
+        // The survivor as it was, which its `after` values no longer say.
+        survivorContentBefore: 'Milk',
+        survivorQuantityBefore: 2,
+        survivorUnitBefore: 'UNIT',
+        survivorCategoryIdBefore: null,
+        survivorHeldProductBefore: false,
       });
     });
 
@@ -572,6 +578,39 @@ describeIntegration('what every write records (real Postgres)', () => {
         lineId: milk.id,
         mergedIntoLineId: leche.id,
         contentAfter: 'Milk',
+        survivorContentBefore: 'Leche',
+        survivorQuantityBefore: 1,
+        survivorApprovalBefore: leche.approvalStatus,
+      });
+    });
+
+    it('records the old name of a survivor that a basket row rename gave a new one', async () => {
+      const listId = await list('Merges from a basket row');
+      const leche = await line(listId, 'Leche', 1);
+      const milk = await line(listId, 'Milk', 2);
+
+      await dataSource.transaction(async (manager) => {
+        const locked = await lines.lockListsForRename(manager, [listId]);
+        const plan = await lines.planListRename(
+          manager,
+          locked.get(listId) as ShoppingList,
+          [leche.id],
+          'Milk',
+          new Set([ListPermission.MANAGE]),
+          { userId: ids.owner, participantId: null, basketId: null }
+        );
+        await lines.writeListRename(manager, plan);
+      });
+
+      const written = await changesOf(listId);
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatchObject({
+        kind: LineChangeKind.MERGED,
+        lineId: milk.id,
+        mergedIntoLineId: leche.id,
+        contentAfter: 'Milk',
+        survivorContentBefore: 'Leche',
+        survivorQuantityBefore: 1,
       });
     });
 

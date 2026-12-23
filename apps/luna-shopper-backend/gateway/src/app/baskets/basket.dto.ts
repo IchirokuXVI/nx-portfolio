@@ -32,8 +32,10 @@ import {
 } from 'class-validator';
 import {
   ADD_CHOICE_DOCS,
+  asLowerCaseId,
   AsSpelledNumber,
   AtMostExpect,
+  LINE_CATEGORY_DOCS,
   LINE_UNIT_DOCS,
   NotBesideNewLine,
   OnTypedNameOnly,
@@ -203,7 +205,7 @@ export class BuyForListBasketRowDto {
   @ApiPropertyOptional({
     format: 'uuid',
     description:
-      'That list’s line of the product, the `lineId` of `GET :id/products/:itemId/lists`, when it has one. It must be on `targetListId` and hold the row’s product. A line that is already an entry of the row answers 409 `basket_line_already_in_row`: buy on it with the settle. Left out, the list’s line of the product is found as the list’s own add finds it, and made at quantity 0 when there is none.',
+      'That list’s line of the product, the `lineId` of `GET :id/products/:itemId/lists`, when it has one. It must be on `targetListId` and hold the row’s product. A line that is already an entry of the row answers 409 `basket_line_already_in_row`: buy on it with the settle. Left out, the list’s line of the product is found as the list’s own add finds it, and made at quantity 0 when there is none. On a row with no product it is the `lineId` of `GET :id/rows/:rowKey/lists`: a line with no product of the row’s name and unit that stores another category than the row answers 409 `conflict` (plan 0298).',
   })
   @IsOptional()
   @IsUUID()
@@ -420,6 +422,17 @@ export class AddBasketLineDto {
   @IsBoolean()
   named?: boolean;
 
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: LINE_CATEGORY_DOCS.add,
+  })
+  @Transform(asLowerCaseId)
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string | null;
+
   // The three fields of plan 0228, as the list's own add takes them: the
   // basket's add is that add, so it asks the same question.
   @ApiPropertyOptional({ description: ADD_CHOICE_DOCS.askIfAmbiguous })
@@ -576,7 +589,7 @@ export class RenameBasketRowDto {
 
   @ApiPropertyOptional({
     description:
-      'Agree to the fold the new name would cause on a list that already holds it. Anything but true refuses the rename with `line_merge_required`, and the refusal writes nothing.',
+      'Agree to the merge the new name would cause on a list where another line already holds it. A line with no product holds the name only when it stores the same category as the renamed line, and no category counts as the same as no category. A line with a product or a product group holds it by its name alone (backend plan 0297, D7). Two of the named lines on one list meet each other by the same rule. When two lines would merge, anything but true refuses the rename with `line_merge_required`, and the refusal writes nothing. When none would, the rename asks nothing.',
   })
   @IsOptional()
   @IsBoolean()
