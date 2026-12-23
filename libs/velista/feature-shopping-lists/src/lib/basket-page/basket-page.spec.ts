@@ -3998,6 +3998,23 @@ describe('the composer and the list it adds to', () => {
           expect(field(fixture).value).toBe('Leche entera');
         });
 
+        it.each([
+          ['forbidden', 403, 'basket.error.accessChanged'],
+          ['conflict', 409, 'basket.error.refused'],
+        ] as const)(
+          'stays on the step and says why for a refusal: %s (plan 0228)',
+          async (code, status, words) => {
+            const { fixture, store } = await onStep();
+            refuse(store, code, status);
+
+            await press(1, fixture);
+
+            expect(note()).toBe(words);
+            expect(radios()[1].getAttribute('aria-disabled')).toBeNull();
+            expect(field(fixture).value).toBe('Leche entera');
+          }
+        );
+
         it('forgets the sentence once the step is left', async () => {
           const { fixture, store } = await onStep();
           refuse(store, 'line_category_taken', 409);
