@@ -226,6 +226,11 @@ describe('what the recorder inserts (section 3)', () => {
         categoryIdBefore: null,
         categoryIdAfter: null,
         mergedIntoLineId: null,
+        survivorContentBefore: null,
+        survivorQuantityBefore: null,
+        survivorUnitBefore: null,
+        survivorApprovalBefore: null,
+        survivorCategoryIdBefore: null,
         actorUserId: 'u-1',
         actorParticipantId: null,
         basketId: null,
@@ -279,6 +284,7 @@ describe('what the recorder inserts (section 3)', () => {
       LIST,
       { id: 'll-gone', ...snapshot({ content: 'Leche', quantity: 1 }) },
       lineFor({ id: 'll-stays', content: 'Milk', quantity: 3 }),
+      snapshot({ content: 'Mlik', categoryId: 'c-1' }),
       ACTOR
     );
 
@@ -293,6 +299,12 @@ describe('what the recorder inserts (section 3)', () => {
       contentAfter: 'Milk',
       quantityBefore: 1,
       quantityAfter: 3,
+      // What the survivor was, which no other column says (plan 0297, D9).
+      survivorContentBefore: 'Mlik',
+      survivorQuantityBefore: 2,
+      survivorUnitBefore: 'UNIT',
+      survivorApprovalBefore: LineApprovalStatus.APPROVED,
+      survivorCategoryIdBefore: 'c-1',
     });
   });
 });
@@ -312,6 +324,7 @@ describe('the category an add, a delete and a merge record (backend plan 0297)',
       LIST,
       { id: 'll-gone', ...snapshot({ categoryId: 'c-2' }) },
       line,
+      snapshot(),
       ACTOR
     );
 
@@ -422,6 +435,11 @@ describe('a buy and a taken back buy (plan 0203, section 1)', () => {
         categoryIdBefore: null,
         categoryIdAfter: null,
         mergedIntoLineId: null,
+        survivorContentBefore: null,
+        survivorQuantityBefore: null,
+        survivorUnitBefore: null,
+        survivorApprovalBefore: null,
+        survivorCategoryIdBefore: null,
         // A guest: a participant and a basket, and no account.
         actorUserId: null,
         actorParticipantId: 'p-1',

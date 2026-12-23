@@ -275,10 +275,18 @@ All taken when this plan was written, on the owner's "take sensible defaults".
     is the row of the line that stays. A line that was at zero with no purchase in the six hours
     before, and so in no basket, adds nothing to the row it goes to. That merge marks nothing and
     is not counted.
-  - **When the renamed line is the one that stays, the row it left is not marked.** No column holds
-    its old name. That half needs a new column and is not built. The row of the new name is marked,
-    as before. With both lines at zero and the line that stays in no basket, the merge marks
-    nothing and is not counted (2026-12-23, after a second review).
+  - **When the renamed line is the one that stays, the row it left is marked too** (the owner
+    changed this on 2026-12-23: "Is it better to have a new column or a new history entry ? This
+    should be done either way, with the best approach"). The row is marked when it still exists and
+    the line was in the basket just before the merge. The row of the new name is marked, as before.
+    With both lines at zero and the line that stays in no basket, the merge marks nothing and is not
+    counted (2026-12-23, after a second review).
+  - **The planner chose columns and not a second history entry** (2026-12-23). A merge records on its
+    one change what the line that stays was before it. A second entry would count 2 for one merge,
+    show two entries for one act, and reverse plan `0138`, which writes no second row for the line
+    that stays.
+  - **A merge written before the columns is read as it was read before them.** Nothing fills in old
+    rows, because what the line was is recorded nowhere.
 
 ## 3. Questions for the owner
 
@@ -321,6 +329,13 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 - **A merge marks the row the absorbed line left** (2026-12-23, after a review). Its change is `MERGED`, and it carries the name, the amount, the unit and the approval of the line that went, as they stood before the write. No migration was needed. A merge of two lines by their ids follows the same rule, because it writes the same change.
 - **"The amount moved by nothing" is read as "the absorbed line was at zero, and no purchase of it stood in the six hours before"** (2026-12-23). A rejected line is in no basket either, but the merge adds its units to the line that stays, so that row is marked and counted. A line at zero that gets an amount in the same rename joins the list anew, so it is above the other line and is the one that stays.
 - **The purchases of an absorbed line are read from its `BOUGHT` and `BUY_REVERTED` changes** (2026-12-23). The purchases themselves move to the line that stays, where nothing says whose they were.
-- **A merge where both lines have one name is marked and counted when the line that stays can have a row** (2026-12-23). A merge whose renamed line stays reads the same way in its change, and that one moved a row. The two cannot be told apart without the new column. The line that stays must have an amount after the merge or be covered now. The first build did not ask this, so a merge of two lines at zero was counted with no mark.
+- **A merge where both lines have one name is marked and counted when the line that stays can have a row** (2026-12-23). A merge whose renamed line stays reads the same way in its change, and that one moved a row. A change written before the survivor columns cannot tell the two apart, and the rule is kept for newer changes too, because nobody asked to change it. The line that stays must have an amount after the merge or be covered now. The first build did not ask this, so a merge of two lines at zero was counted with no mark.
 - **A merge into a line with a product marks no row that was left** (2026-12-23). No change records a product, and the products of the line that went are now on the line that stays, so the row it stood in cannot be told. The survivor is marked as before.
 - **The marks are also tested with changes that `LineService` writes** (2026-12-23), for two readers with a cursor each, up to the moment that both marks clear.
+- **A merge records what the line that stayed was just before it** (the owner changed this on 2026-12-23, D9). Migration `1756005100000-LineChangeSurvivor` adds five nullable columns to `list_line_changes`: `survivorContentBefore`, `survivorQuantityBefore`, `survivorUnitBefore`, `survivorApprovalBefore` and `survivorCategoryIdBefore`. It fills in no row. The name, the unit and the category say which row the line stood in, and the amount and the approval say if it was in the basket.
+- **The amount and the approval of the line that stayed have columns because nothing else says them** (2026-12-23). The amount after the merge less the amount of the line that went is wrong when the same rename set an amount and when the sum met the maximum. A rejected line that a rename merges is pending or approved after it.
+- **The timestamp of that migration is above `1756005000000`** (2026-12-23), which `LineChangeCategory` and `LinePieceEstimate` of plan `0299` both have. The order is thus right whichever plan is merged first.
+- **The three callers of a merge each say what the line that stays was**, because each one can give it a new name before the merge runs: the rename of a line, the rename of a basket row and the merge by id.
+- **A name that the line that stays gets in a merge by id follows the same rule** (2026-12-23). That happens when nobody typed its own name and somebody typed the other.
+- **A rename that merges and also changes the unit marks the row of the old unit** (2026-12-23), because the unit is part of a row.
+- **No view serves the new columns.** The marks read them, and `GET /v1/baskets/:id/changes` answers what it answered, so the OpenAPI document and the wire types did not change.
