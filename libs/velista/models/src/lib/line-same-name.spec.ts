@@ -55,26 +55,51 @@ describe('linesWithSameName (velista 0221, target 14)', () => {
     ).toEqual([pending]);
   });
 
-  it('leaves out a line of another category, and offers one with none or the same (velista 0225)', () => {
-    const me = line('l1', { categoryId: 'dairy' });
-    const other = line('l2', { categoryId: 'cleaning' });
-    const none = line('l3');
-    const same = line('l4', { categoryId: 'dairy' });
-    const all = [me, other, none, same];
+  it.each([
+    ['none on both', null, null, true],
+    ['the same on both', 'dairy', 'dairy', true],
+    ['one on this line alone', 'dairy', null, false],
+    ['one on the other line alone', null, 'dairy', false],
+    ['two different ones', 'dairy', 'cleaning', false],
+  ])(
+    'compares the categories of two lines with no product: %s (the owner, 2026-12-23)',
+    (_case, mine, theirs, offered) => {
+      const me = line('l1', { categoryId: mine });
+      const other = line('l2', { categoryId: theirs });
 
-    expect(linesWithSameName(me, all, drawn)).toEqual([none, same]);
-    expect(linesWithSameName(none, all, drawn)).toEqual([me, other, same]);
+      expect(linesWithSameName(me, [me, other], drawn)).toEqual(
+        offered ? [other] : []
+      );
+    }
+  );
+
+  it('offers by name alone with a product or a group on either side (the owner, 2026-12-23)', () => {
+    const typed = line('l1', { categoryId: 'cleaning' });
+    const plain = line('l2');
+    const product = line('l3', { categoryId: 'dairy', itemIds: ['milk-a'] });
+    const group = line('l4', { categoryId: 'dairy', productGroupId: 'g' });
+    const all = [typed, plain, product, group];
+
+    expect(linesWithSameName(typed, all, drawn)).toEqual([product, group]);
+    expect(linesWithSameName(plain, all, drawn)).toEqual([product, group]);
+    expect(linesWithSameName(product, all, drawn)).toEqual([
+      typed,
+      plain,
+      group,
+    ]);
+    expect(linesWithSameName(group, all, drawn)).toEqual([
+      typed,
+      plain,
+      product,
+    ]);
   });
 
-  it('reads no stored category on a line with a product, where no screen draws it (velista 0225)', () => {
-    const held = line('l1', { categoryId: 'dairy', itemIds: ['milk-a'] });
-    const other = line('l2', { categoryId: 'cleaning', itemIds: ['milk-b'] });
-    const typed = line('l3', { categoryId: 'cleaning' });
+  it('leaves out a line of another unit in the same category and with a product too', () => {
+    const me = line('l1', { categoryId: 'dairy' });
+    const same = line('l2', { categoryId: 'dairy', unit: 'GRAM' });
+    const product = line('l3', { itemIds: ['milk-a'], unit: 'GRAM' });
 
-    // Two lines with a product, and a line with one against a typed line, both ways.
-    expect(linesWithSameName(held, [held, other], drawn)).toEqual([other]);
-    expect(linesWithSameName(held, [held, typed], drawn)).toEqual([typed]);
-    expect(linesWithSameName(typed, [held, typed], drawn)).toEqual([held]);
+    expect(linesWithSameName(me, [me, same, product], drawn)).toEqual([]);
   });
 
   it('offers the merge between two lines that only show the name of their product (the owner, 2026-12-18)', () => {
