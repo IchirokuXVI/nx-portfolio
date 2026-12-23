@@ -1,3 +1,5 @@
+> **PR:** [#1252](https://github.com/IchirokuXVI/nx-portfolio/pull/1252)
+
 # 0230: a typed name that is already on the list asks where it goes
 
 > Asked for by the owner on 2026-12-22, relayed by the review session of pull requests 1240 to
