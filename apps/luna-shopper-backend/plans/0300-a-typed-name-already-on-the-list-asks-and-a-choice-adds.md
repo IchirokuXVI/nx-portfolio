@@ -1,3 +1,5 @@
+> **PR:** [#1251](https://github.com/IchirokuXVI/nx-portfolio/pull/1251)
+
 # 0300: a typed name that is already on the list asks, and a choice adds
 
 > Asked for by the owner on 2026-12-22, relayed by the review session of pull requests 1240 to 1243. His words: "the user just wants to add units most of the time to the line that already
