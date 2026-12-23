@@ -418,6 +418,8 @@ the owner's. The rest was taken when this plan was written, from round 3 of the 
 - **The memory basket cannot show a merge that gives a line a category** (2026-12-23). Its only
   merge is a rename, which meets a line of its own category alone, and it has no merge by id.
   Backend `0298` D8 has that rule and its tests.
+  Its rename also merges a line that holds a product only when both lines store one category,
+  and backend `0298` lets a product meet the name alone.
 - **A local run of `velista-luna-e2e` keeps the trace of a failed test** (the owner, 2026-12-23:
   "Fine"), under `dist/.playwright`, which git ignores, and a CI run keeps what it kept.
 - **A row that is reached stops below the pinned field.** The page measures the field and hands

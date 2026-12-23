@@ -392,7 +392,10 @@ point about "Juntar" changed again on 2026-12-23. The rest stand.
   holds no rejected line, so that half of the rule has no copy here. With both lines at zero and
   the line that stays outside the shopping list, the merge is not counted. The row that the
   renamed line left is marked too when that line is the one that stays, as backend `0297` D9
-  does it (the owner asked for this on 2026-12-23).
+  does it (the owner asked for this on 2026-12-23). A line that stays and gets its first product
+  from the merge left the row of its name, and a merge that takes the line that stays to zero is
+  counted only when the row it left is still there (2026-12-23, after a review). This fake has no
+  merge by id and no merge that changes the unit, so those cases have no copy here.
 
 ## Known defects
 
