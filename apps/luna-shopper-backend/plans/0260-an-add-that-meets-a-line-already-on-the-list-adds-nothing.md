@@ -4,6 +4,8 @@
 
 # 0260: an add that meets a line already on the list adds nothing
 
+> Changed on 2026-12-23 by backend plan `0300` (`0300-a-typed-name-already-on-the-list-asks-and-a-choice-adds.md`): a typed name on the list asks, and a choice adds. It replaces A1 for a typed name, M3, M5, M6, M7 and M8, and the ruling of 2026-11-16 on a chosen line.
+
 > **Amended on 2026-11-11** from the owner's decisions of 2026-11-10 and 2026-11-11 (section 0).
 > The plan of 2026-11-09 made an add raise the line it met by one default of its unit (R5) and
 > refuse an add of another unit. The amendment keeps the refusal (U1, U2) and replaces the raise:

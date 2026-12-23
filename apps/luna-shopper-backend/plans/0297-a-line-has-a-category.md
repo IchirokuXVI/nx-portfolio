@@ -256,6 +256,20 @@ All taken when this plan was written, on the owner's "take sensible defaults".
   - Core answers the count and the gateway asks it for an operator only. Catalog asks nobody.
   - A delete asks about every category and not a root only (2026-12-22, after a review). A root
     that was moved inside another keeps its id, and so do the lines that store it.
+- **D9. A rename marks the rows of a basket it touched, and no other.** The owner changed this on
+  2026-12-23. Two rules follow.
+  - **A rename of a line outside the basket marks no row and is not counted.** The covered row
+    that already has the new name did not change. A line that left the basket in the same change
+    (the rename also set the amount to zero, or rejected the line) or later (a delete after the
+    rename) still marks the row of its name, as before.
+  - **A rename that moves a line from one row to another also marks the row it left**, when that
+    row still exists. The mark is `CHANGED`, because that is what a delete of the line gives the
+    same row: one of its entries went and its amount fell. There was no reason to use another.
+  - When the row it left no longer exists, nothing is drawn for it. A delete draws a removed row
+    only for a line that is not covered, and this line is covered under its new name. A removed
+    row would also carry the id of the same line as the row of the new name.
+  - The same rule for an edit of a category is in backend `0298`, which makes the category part
+    of a row.
 
 ## 3. Questions for the owner
 
@@ -291,3 +305,8 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 - **A rename looks at the category again after it locks the line it found** (2026-12-22). An edit of a category takes the lock of the line and not of the list. `line-category.integration.spec.ts` holds such an edit open on a second connection until the rename waits on the row.
 - **A basket row rename that covers lines of several categories on one list folds each category by itself** (2026-12-22).
 - **The usage of a category answers 0 for an id that no line stores**, and does not ask catalog whether the category exists.
+- **A rename marks a row only when its line was in the basket** (the owner changed this on 2026-12-23, D9). The line counts when it is covered now, or was in the basket just before or just after the rename. "In the basket" is not rejected, and above zero or bought to zero in the six hours before the rename. The marks and the count both ask it in SQL (`renameTouchedBasket`), as for a category edit.
+- **What the line was at the time is read from its later changes** (2026-12-23). A change records only what it moved, so any other value is the `before` of the first later change that moved it, else the line's own. Changes the viewer is not shown are read too. No migration was needed: a `RENAMED` row already carries the old name in `contentBefore`.
+- **The row that lost the line to a rename is marked `CHANGED`** (the owner changed this on 2026-12-23, D9), the kind a delete gives it. `ADDED` still wins on a row that has both. A line with a product stays in the row of its product, so its rename marks that row alone.
+- **A rename that also takes the line off the basket marks both rows** (2026-12-23): the row of the new name, as before, and the row it stood in, which lost it.
+- **A rename that merges two lines still marks the survivor alone.** Its change is `MERGED` and not `RENAMED`. When the renamed line is the one that stays, no column holds its old name, so the row it left cannot be found without a new record.

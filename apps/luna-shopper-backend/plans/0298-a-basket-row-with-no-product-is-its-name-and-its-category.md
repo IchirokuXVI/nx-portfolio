@@ -2,6 +2,8 @@
 
 # 0298: a basket row with no product is its name and its category
 
+> Changed on 2026-12-23 by backend plan `0300` (`0300-a-typed-name-already-on-the-list-asks-and-a-choice-adds.md`): an add writes no category on a line that exists, `newLineOffered` is true for every typed name, and an add makes no second line unless it is asked for one.
+
 > Asked for by the owner on 2026-12-20: "On the basket list, two lines with same name and
 > different category will be displayed separately." His example: "Sopa" for the cooked dish and
 > "Sopa" for the ingredient, on lists of different groups, where neither author can know of the
@@ -277,6 +279,15 @@ him on 2026-12-20 and 2026-12-21.
 - **D6. A category the catalog no longer has still separates rows.** The id is stored and the
   key uses it. The client draws such a row under "No category".
 - **D7. `addMany` does not learn to ask.** It has no answer shape for a question.
+- **D8. A row that loses a line to another row is marked.** The owner changed this on 2026-12-23.
+  An edit of a category moves a line from one row to another, as a rename does (`0297` D9). The
+  row it left is marked when it still exists, and the row it went to is marked as before.
+  - The mark is `CHANGED`. A delete of the line gives the same row `CHANGED`, for the same
+    reason: one of its entries went and its amount fell. Nothing asked for another kind.
+  - When the row it left no longer exists, nothing is drawn for it. A delete draws a removed row
+    only for a line that is not covered, and this line is covered in its new row.
+  - An edit of a category follows the rule of a rename for a line outside the basket: it marks
+    nothing when the line was in the basket neither before nor after it and is not covered now.
 
 ## 3. Questions for the owner
 
@@ -312,3 +323,8 @@ him on 2026-12-20 and 2026-12-21.
 - **The guard on the root ids fails for a root that joins the tree too**, with a message that asks for the id in the list. A root that is not in the list could leave later with nobody told.
 - **The patch of `basket.linesChanged` carries no category**: an edit of a category already makes the covering baskets read again.
 - **Two specs of other plans changed**: `settlement-applied.migration.integration.spec.ts` adds the column of `0297` to its probe database, because it runs today's read over an older schema, and `basket-patch.integration.spec.ts` lists the field a patch leaves out.
+- **A category edit marks the row its line left as `CHANGED`** (the owner changed this on 2026-12-23, D8), the kind a delete gives that row. The key of the old row comes from `categoryIdBefore`, with the name and the unit the line had then. `ADDED` still wins on a row that has both. A line with a product stays in the row of its product.
+- **A rename is keyed by the category the line stored at the time** (2026-12-23), and a category edit by the name of the time. Both are read from the later changes of the line, as `0297` says.
+- **A category edit of a line that left the basket since is counted and marked again** (2026-12-23). `0297` left out every category edit of a line that is not covered now. An edit made while the line was in the basket did take it out of a row, so that row is marked, also when the line was deleted later. The row the line went to is marked too, as after a rename. A line at zero or rejected at the time of the edit still marks nothing.
+- **An add that sets its category on a line with none still marks no row.** It writes no change row, as decided above, so there is nothing to mark from.
+- **A change of the unit alone marks the new row only.** It moves a line to another row as well, but the owner named the category edit and the rename.

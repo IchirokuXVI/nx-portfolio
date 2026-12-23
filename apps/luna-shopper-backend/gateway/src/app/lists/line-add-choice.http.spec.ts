@@ -8,6 +8,7 @@ import {
   createValidationPipe,
   GlobalExceptionFilter,
   LineAddNeedsChoiceException,
+  LineCategoryTakenException,
 } from '@portfolio/luna-shopper/platform';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -50,10 +51,10 @@ const SOPAS = {
     productGroupId: null,
     categoryId,
     approvalStatus: 'APPROVED',
-    outcome: 'ALREADY_ON_LIST',
-    resultingQuantity: 1,
+    outcome: 'RAISED',
+    resultingQuantity: 2,
   })),
-  newLineOffered: false,
+  newLineOffered: true,
 };
 
 async function boot() {
@@ -86,7 +87,17 @@ async function boot() {
                 subject,
                 payload: JSON.parse(JSON.stringify(payload)),
               });
-              const body = payload as { content?: string; categoryId?: string };
+              const body = payload as {
+                content?: string;
+                categoryId?: string | null;
+                newLine?: boolean;
+              };
+              if (body.newLine && body.categoryId === null) {
+                throw new LineCategoryTakenException('Taken', {
+                  details: { lineId: LINE, categoryId: null },
+                  messageArgs: { content: 'Sopa' },
+                });
+              }
               if (body.content === 'Sopa' && !body.categoryId) {
                 throw new LineAddNeedsChoiceException('Which "Sopa"?', {
                   details: SOPAS,
@@ -209,7 +220,7 @@ describe('POST /v1/lists/:id/lines asks which line (plan 0228)', () => {
     expect(app.sent[0].payload).not.toHaveProperty('newLine');
   });
 
-  it('answers the question with the category of each line, and says that no new line is on offer (plan 0298)', async () => {
+  it('answers the question with the category of each line, and says that a new line is on offer (plan 0300)', async () => {
     const response = await post({ content: 'Sopa', askIfAmbiguous: true });
 
     expect(response.status).toBe(409);
@@ -231,6 +242,30 @@ describe('POST /v1/lists/:id/lines asks which line (plan 0228)', () => {
       categoryId: DISH,
       askIfAmbiguous: true,
     });
+  });
+
+  it('answers a category that is taken with its own code and its line (plan 0300)', async () => {
+    const response = await post({
+      content: 'Sopa',
+      newLine: true,
+      categoryId: null,
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: 'line_category_taken',
+      details: { lineId: LINE, categoryId: null },
+    });
+  });
+
+  it('tells core a null category from an absent one beside newLine (plan 0300, rules 6 and 7)', async () => {
+    await post({ content: 'Leche', newLine: true });
+    await post({ content: 'Leche', newLine: true, categoryId: null });
+    await post({ content: 'Leche', newLine: true, categoryId: DISH });
+
+    expect(app.sent[0].payload).not.toHaveProperty('categoryId');
+    expect(app.sent[1].payload).toHaveProperty('categoryId', null);
+    expect(app.sent[2].payload).toHaveProperty('categoryId', DISH);
   });
 
   it('refuses intoLineId beside newLine true, and sends nothing', async () => {
@@ -345,6 +380,14 @@ describe('POST /v1/baskets/:id/lines takes the same fields (plan 0228)', () => {
       plainToInstance(AddBasketLineDto, { ...base, askIfAmbiguous: false })
         .askIfAmbiguous
     ).toBe(false);
+  });
+
+  it('keeps a null category apart from an absent one (plan 0300, rules 6 and 7)', () => {
+    expect(
+      plainToInstance(AddBasketLineDto, { ...base, categoryId: null })
+        .categoryId
+    ).toBeNull();
+    expect(plainToInstance(AddBasketLineDto, base).categoryId).toBeUndefined();
   });
 
   it('refuses intoLineId beside newLine true', async () => {
