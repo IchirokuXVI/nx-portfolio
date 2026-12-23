@@ -1,12 +1,14 @@
 import {
   LINE_QUANTITY_MAX,
   LineApprovalStatus,
+  ListPermission,
   MembershipStatus,
   ZoneRole,
   ZoneStatus,
   type LineAddNeedsChoiceDetails,
 } from '@portfolio/luna-shopper/contracts';
 import {
+  ForbiddenException,
   LineAddNeedsChoiceException,
   LineUnitDiffersException,
   NotFoundException,
@@ -69,7 +71,16 @@ describeIntegration(
     let dataSource: DataSource;
     let lines: LineService;
 
-    const ids = { zone: '', list: '', other: '', owner: randomUUID() };
+    const ids = {
+      zone: '',
+      list: '',
+      other: '',
+      owner: randomUUID(),
+      /** WRITE and neither DECIDE nor MANAGE (plan 0300, rule 5). */
+      writer: randomUUID(),
+      /** WRITE and DECIDE. */
+      decider: randomUUID(),
+    };
     const WHOLE = randomUUID();
     const OAT = randomUUID();
 
@@ -147,6 +158,30 @@ describeIntegration(
           })
         )
       ).id;
+
+      const write = [ListPermission.READ, ListPermission.WRITE];
+      for (const [userId, username, permissions] of [
+        [ids.writer, 'Writer', write],
+        [ids.decider, 'Decider', [...write, ListPermission.DECIDE]],
+      ] as const) {
+        const member = await membershipRepo.save(
+          membershipRepo.create({
+            zoneId: zone.id,
+            userId,
+            username,
+            role: ZoneRole.MEMBER,
+            status: MembershipStatus.APPROVED,
+          })
+        );
+        const access = dataSource.getRepository(ListAccess);
+        await access.save(
+          access.create({
+            listId: ids.list,
+            membershipId: member.id,
+            permissions: [...permissions],
+          })
+        );
+      }
     });
 
     afterAll(async () => {
@@ -767,6 +802,87 @@ describeIntegration(
           line: { id: full, quantity: LINE_QUANTITY_MAX, version: 1 },
         });
         expect(await changesOf(full)).toBe(0);
+      });
+
+      it('writes nothing for a writer who chooses an approved line, as the quantity route refuses them (rule 5)', async () => {
+        const dish = await textLine(DISH);
+        const before = await snapshot();
+        announcer.reset();
+
+        const asked = await askedOf({
+          userId: ids.writer,
+          askIfAmbiguous: true,
+        });
+        expect(asked.lines[0]).toMatchObject({
+          lineId: dish,
+          approvalStatus: LineApprovalStatus.APPROVED,
+          quantity: 1,
+          outcome: 'ALREADY_ON_LIST',
+          resultingQuantity: 1,
+        });
+        expect(
+          await add({ userId: ids.writer, intoLineId: dish, quantity: 500 })
+        ).toMatchObject({
+          outcome: 'ALREADY_ON_LIST',
+          merged: true,
+          line: { id: dish, quantity: 1, version: 1 },
+        });
+        await expect(
+          lines.addQuantity({
+            userId: ids.writer,
+            lineId: dish,
+            delta: 1,
+            unit: 'UNIT',
+          })
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(await snapshot()).toEqual(before);
+        expect(await changesOf(dish)).toBe(0);
+        expect(announcer.calls.linesChanged).toEqual([]);
+      });
+
+      it.each([
+        ['a DECIDE holder, on an approved line', 'decider', 'APPROVED'],
+        ['a writer, on a pending line', 'writer', 'PENDING'],
+      ] as const)(
+        'raises the chosen line for %s, and its approval stays (rule 5)',
+        async (_, who, status) => {
+          const approvalStatus = LineApprovalStatus[status];
+          const dish = await textLine(DISH);
+          await dataSource
+            .getRepository(ListLine)
+            .update({ id: dish }, { approvalStatus });
+          const userId = ids[who];
+
+          const asked = await askedOf({ userId, askIfAmbiguous: true });
+          expect(asked.lines[0]).toMatchObject({
+            outcome: 'RAISED',
+            resultingQuantity: 2,
+          });
+          expect(await add({ userId, intoLineId: dish })).toMatchObject({
+            outcome: 'RAISED',
+            line: { id: dish, quantity: 2, approvalStatus },
+          });
+          expect(await rowOf(dish)).toMatchObject({
+            quantity: 2,
+            approvalStatus,
+          });
+          expect(await changesOf(dish)).toBe(1);
+        }
+      );
+
+      it('raises an approved line at zero for a writer, asked and chosen (rule 5)', async () => {
+        const kept = await textLine(DISH, 0);
+        const userId = ids.writer;
+
+        const asked = await askedOf({ userId, askIfAmbiguous: true });
+        expect(asked.lines[0]).toMatchObject({
+          outcome: 'RAISED',
+          resultingQuantity: 1,
+        });
+        expect(await add({ userId, intoLineId: kept })).toMatchObject({
+          outcome: 'RAISED',
+          line: { quantity: 1, approvalStatus: LineApprovalStatus.APPROVED },
+        });
       });
 
       it('writes nothing for a choice of quantity 0', async () => {
