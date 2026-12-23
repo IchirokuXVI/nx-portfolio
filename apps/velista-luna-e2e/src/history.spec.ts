@@ -14,6 +14,7 @@ import {
   purchaseSessions,
   readLine,
   resetAliceWorld,
+  setPieceEstimate,
   type Session,
 } from './support/api';
 import {
@@ -45,7 +46,9 @@ import {
  * cheapest price of the line's product across the buyer's shops (backend
  * `0202`, section 2), so Bread, which names the seeded bread, is never bought
  * with no price. Eggs names no product, so nothing can price it, and Milk is
- * the line the demo store prices at the shop.
+ * the line the demo store prices at the shop, once it says what one piece holds:
+ * the seeded milk is sold by the litre and counted in pieces (backend `0299`,
+ * section 4).
  *
  * Every number is read as this spec left it. The session is six hours wide and
  * other specs buy in it too, so the entry and its rows are found by what this
@@ -60,10 +63,16 @@ test.describe('purchases with no basket made for them', () => {
   test.beforeAll(async () => {
     alice = await login(ALICE_EMAIL);
     await resetAliceWorld(alice);
+    await setPieceEstimate(alice, LINE_MILK_ID, {
+      amount: 1000,
+      unit: 'MILLILITER',
+    });
   });
 
   test.afterAll(async () => {
-    await alice?.dispose();
+    if (alice === undefined) return;
+    await setPieceEstimate(alice, LINE_MILK_ID, null);
+    await alice.dispose();
   });
 
   test('a buy from the live basket and one by hand make one dated session', async ({

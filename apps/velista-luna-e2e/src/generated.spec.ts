@@ -13,6 +13,7 @@ import {
   login,
   resetAliceWorld,
   setLineQuantity,
+  setPieceEstimate,
   type Session,
 } from './support/api';
 import {
@@ -57,12 +58,21 @@ test.describe('a generated basket, shared, to a named trip', () => {
     alice = await login(ALICE_EMAIL);
     dana = await login(DANA_EMAIL);
     await resetAliceWorld(alice);
+    // The seeded milk is sold by the litre and its line counts pieces, so a buy of
+    // it has a price only once the line says what one holds (backend `0299`,
+    // section 4).
+    await setPieceEstimate(alice, LINE_MILK_ID, {
+      amount: 1000,
+      unit: 'MILLILITER',
+    });
   });
 
   test.afterAll(async () => {
     await danaPage?.context().close();
     await dana?.dispose();
-    await alice?.dispose();
+    if (alice === undefined) return;
+    await setPieceEstimate(alice, LINE_MILK_ID, null);
+    await alice.dispose();
   });
 
   test('is shared with a person, follows its lists, and ends as a named trip', async ({

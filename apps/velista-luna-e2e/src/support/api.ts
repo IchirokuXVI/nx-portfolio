@@ -248,6 +248,18 @@ export async function setLineQuantity(
   return s.patch<LineView>(`/v1/lines/${lineId}`, { quantity });
 }
 
+/**
+ * `PATCH /v1/lines/:id`: what one piece of a line weighs or holds (backend
+ * `0299`), or null for no estimate.
+ */
+export async function setPieceEstimate(
+  s: Session,
+  lineId: string,
+  pieceEstimate: { amount: number; unit: 'GRAM' | 'MILLILITER' } | null
+): Promise<LineView> {
+  return s.patch<LineView>(`/v1/lines/${lineId}`, { pieceEstimate });
+}
+
 /** `PATCH /v1/lines/:id`: the whole product set of a zone line, replaced. */
 export async function setLineProducts(
   s: Session,
@@ -832,6 +844,9 @@ async function resetWorld(alice: Session, dana: Session): Promise<void> {
   await alice.patch(`/v1/lines/${LINE_MILK_ID}`, {
     favoriteItemId: ITEM_MILK_ID,
   });
+  // No estimate of what one milk holds, so its row has no price (backend `0299`).
+  // The specs that need a price state one, and a run that stopped early leaves it.
+  await setPieceEstimate(alice, LINE_MILK_ID, null);
   // Bread names Bread alone in the seed, with no favourite. The change of
   // product spec gives it Milk too, and a change of product moves its favourite.
   await setLineProducts(alice, LINE_BREAD_ID, [ITEM_BREAD_ID]);
