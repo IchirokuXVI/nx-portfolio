@@ -1144,6 +1144,46 @@ describe('LineDetailSheet', () => {
         expect(fixture.componentInstance.mergeAsk()).toBeNull();
         expect(fixture.componentInstance.writeError()).toBeNull();
         expect(lines.linesIn(LIST_ID)).toHaveLength(2);
+        // Nor is the merge offered after it (the owner, 2026-12-23).
+        expect(fixture.componentInstance.sameName()).toEqual([]);
+        expect(fixture.nativeElement.querySelector('.same-name')).toBeNull();
+      });
+
+      it('offers the merge as the categories of the two lines come to agree (the owner, 2026-12-23)', async () => {
+        const mine = line({ content: 'Sopa', itemIds: [] });
+        const other = (overrides: Partial<Line>): Line =>
+          line({
+            id: 'ln-2',
+            content: 'Sopa',
+            itemIds: [],
+            position: 0,
+            ...overrides,
+          });
+        const { fixture, lines } = await render({
+          lines: [mine, other({ categoryId: DAIRY.id })],
+        });
+        const offered = () =>
+          fixture.componentInstance.sameName().map((offer) => offer.id);
+        expect(offered()).toEqual([]);
+
+        lines.set([
+          { ...mine, categoryId: DAIRY.id, version: 2 },
+          other({ categoryId: DAIRY.id }),
+        ]);
+        await settle(fixture);
+        expect(offered()).toEqual(['ln-2']);
+
+        // A product on the other line: the name decides alone.
+        lines.set([
+          { ...mine, version: 3 },
+          other({
+            categoryId: DAIRY.id,
+            itemIds: ['item-milk-a'],
+            version: 2,
+          }),
+        ]);
+        await settle(fixture);
+        expect(offered()).toEqual(['ln-2']);
       });
 
       it('sends a refused rename once more with the flag, when the store did not hold the other line', async () => {

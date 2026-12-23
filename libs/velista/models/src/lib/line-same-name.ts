@@ -27,10 +27,11 @@ export type SameNameLine = Pick<
  * The names are compared as the app draws them, `textOf` (which is `lineName().text`),
  * folded with {@link foldName}: case, accents and spaces do not count. Left out are the
  * line itself, a rejected line, and a line that counts in another unit, which the server
- * refuses to merge (`line_unit_differs`). Left out too is a line put in another category
- * than this one (velista `0225`, D5): the categories say they are different things. A
- * line with no category is offered against any, and so is a line with a product, whose
- * stored category says nothing and is drawn nowhere. Two lines that only show the names
+ * refuses to merge (`line_unit_differs`). Left out too is a line that a rename to this
+ * name would not meet ({@link renameMeets}; velista `0225`, D5, the owner, 2026-12-23):
+ * between two lines with no product, one that stores another category, or one that
+ * stores none where the other stores one. The server would merge those two by id, and
+ * the sheet does not offer it. Two lines that only show the names
  * of their products do offer the merge (the owner's ruling of 2026-12-18, which reversed
  * decision D4 of the plan).
  */
@@ -50,7 +51,7 @@ export function linesWithSameName<T extends SameNameLine>(
         other.id !== line.id &&
         other.approvalStatus !== 'REJECTED' &&
         other.unit === line.unit &&
-        !categoriesDiffer(line, other) &&
+        renameMeets(line, other) &&
         foldName(textOf(other)) === name
     )
     .sort(
@@ -61,21 +62,6 @@ export function linesWithSameName<T extends SameNameLine>(
     .slice(0, Math.max(0, max));
 }
 
-/** Whether both lines say a category and it is not the same one. */
-function categoriesDiffer(line: SameNameLine, other: SameNameLine): boolean {
-  const mine = saidCategory(line);
-  const theirs = saidCategory(other);
-  return mine !== null && theirs !== null && mine !== theirs;
-}
-
-/**
- * The category a line says it is in, or null. A stored one counts only on a line with
- * no product: the server keeps it through a product add, and the product then decides.
- */
-function saidCategory(line: SameNameLine): string | null {
-  return line.itemIds.length === 0 ? line.categoryId : null;
-}
-
 /** What a line is besides its name, as a rename compares two of them. */
 export type RenameSide = Pick<
   Line,
@@ -84,8 +70,8 @@ export type RenameSide = Pick<
 
 /**
  * Whether a renamed line meets a line that holds its new name: core's `renameMeets`
- * (backend `0297`, D7; the owner, 2026-12-22), for the memory fakes and for
- * {@link nameTakenOnList}.
+ * (backend `0297`, D7; the owner, 2026-12-22), for the memory fakes, for
+ * {@link nameTakenOnList} and for {@link linesWithSameName}.
  *
  * Two lines with no product meet only when they store the same category, and none is
  * the same as none. With a product or a product group on either side the name decides
