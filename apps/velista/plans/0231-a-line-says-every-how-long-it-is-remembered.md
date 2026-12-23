@@ -1,3 +1,5 @@
+> **PR:** [#1258](https://github.com/IchirokuXVI/nx-portfolio/pull/1258)
+
 # 0231: a line says every how long it is remembered
 
 > Asked for by the owner on 2026-12-22: "In the sheet and line page you will see the time it
