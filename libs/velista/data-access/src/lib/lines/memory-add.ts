@@ -75,15 +75,15 @@ export function landMemoryAdd(
   }
 
   const unit = add.unit ?? 'UNIT';
+  const amountOnto = (line: MemoryAddMatch) =>
+    line.unit === unit
+      ? (add.quantity ?? addAmount(unit))
+      : addAmount(line.unit);
   const raised = (line: MemoryAddMatch) =>
-    Math.min(
-      LINE_QUANTITY_MAX,
-      line.quantity +
-        (line.unit === unit
-          ? (add.quantity ?? addAmount(unit))
-          : addAmount(line.unit))
-    );
-  const atCap = (line: MemoryAddMatch) => line.quantity >= LINE_QUANTITY_MAX;
+    Math.min(LINE_QUANTITY_MAX, line.quantity + amountOnto(line));
+  // Core's `choiceAddsNothing`: the line is full, or the add states 0 in its unit.
+  const addsNothing = (line: MemoryAddMatch) =>
+    line.quantity >= LINE_QUANTITY_MAX || amountOnto(line) === 0;
   const raise = (line: MemoryAddMatch): MemoryAddLanding => ({
     kind: 'raise',
     lineId: line.id,
@@ -103,7 +103,7 @@ export function landMemoryAdd(
     if (chosen === undefined) {
       throw refusal('not_found', 404);
     }
-    return atCap(chosen) ? met(chosen) : raise(chosen);
+    return addsNothing(chosen) ? met(chosen) : raise(chosen);
   }
 
   if (add.newLine === true) {
@@ -145,8 +145,8 @@ export function landMemoryAdd(
         categoryId: line.categoryId,
         productGroupId: line.productGroupId,
         approvalStatus: line.approvalStatus,
-        outcome: atCap(line) ? 'ALREADY_ON_LIST' : 'RAISED',
-        resultingQuantity: atCap(line) ? line.quantity : raised(line),
+        outcome: addsNothing(line) ? 'ALREADY_ON_LIST' : 'RAISED',
+        resultingQuantity: addsNothing(line) ? line.quantity : raised(line),
       })),
       newLineOffered: add.typed,
     });

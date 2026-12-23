@@ -597,6 +597,26 @@ export function describeLineTypedAddContract(
       });
     });
 
+    it('writes nothing for a chosen line that 0 is added to, and the question says so', async () => {
+      const id = await soup('cat-1');
+      const before = (await service.listLines(listId, { limit: 100 })).items;
+      const zero = (options: AddLineOptions) =>
+        service.addLineResult(listId, 'soup', 0, undefined, undefined, options);
+
+      expect(await detailsOf(zero({ askIfAmbiguous: true }))).toMatchObject({
+        lines: [
+          { lineId: id, outcome: 'ALREADY_ON_LIST', resultingQuantity: 1 },
+        ],
+      });
+      expect(await zero({ intoLineId: id })).toMatchObject({
+        outcome: 'alreadyOnList',
+        line: { id, quantity: 1 },
+      });
+      expect((await service.listLines(listId, { limit: 100 })).items).toEqual(
+        before
+      );
+    });
+
     it('refuses to add into a line that is no match', async () => {
       await soup(null);
       const other = await service.addLine(listId, 'Contract cumin', 1);
