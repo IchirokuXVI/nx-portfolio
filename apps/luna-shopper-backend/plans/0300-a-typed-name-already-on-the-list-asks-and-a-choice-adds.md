@@ -298,6 +298,34 @@ Their text is otherwise left as the record of what was decided then.
 - The assistant does not learn to ask through the batch (backend `0298`, D7). It matches names
   itself before it adds.
 
+The rest are the reviewer's findings of 2026-12-23. None of them is built.
+
+- **Rule 5 is open.** Today a member with `WRITE` alone who chooses an approved line above 0
+  raises it by any amount and it stays approved: quantity 500 onto a line at 1 makes 501. The
+  quantity route refuses the same person. See "Open: rule 5" below.
+- **A choice is not idempotent.** When its answer is lost and the client sends it again, it adds
+  twice. The add has no `expect`, which the quantity route has, so the server cannot tell the
+  second request from a second wish.
+- **With two or more matches the promise can be stale.** The question then names lines from a read
+  with no lock on them, and an edit of a line can commit before the answer is drawn. The choice
+  adds to what the line holds then, not to the number that the person saw.
+- **The assistant can land on a line of two without asking**, against the owner's "a question,
+  never a guess". "300 g of queso" that no line named "queso" meets becomes the name "queso
+  300 g". Two lines of that name that hold a product are not found by the tool, which takes the
+  amount off the name of a line with no product only. Core meets both. When the line that rule 9
+  picks is at 0 it is raised, and the tool says `increased`. When that line is above 0 nothing is
+  written and the tool asks.
+- **The sentence of `line_add_needs_choice` is wrong for a product add.** It offers a new line,
+  and `newLine` is refused there (`newLineOffered` is false).
+- **The basket judges two people.** Whatever the owner picks for rule 5, a change of the demand on
+  a basket row asks what the **owner of the basket** may do (`ownerMayChange` in
+  `basket-demand.service.ts`), and an add asks what the actor may do. With rule 5 as written, a
+  writer without `DECIDE` in the basket of somebody who has it could press the plus on the row,
+  and the question would refuse the same line.
+- **An add of 0 that nobody chose still writes.** On a line at 0 it answers `RAISED`, takes a
+  version and announces, and the quantity stays 0. It is older than this plan (backend `0260`).
+  The build decided only the choice, below.
+
 ## What the build decided
 
 ### Open: rule 5 is not built for a line above 0
@@ -333,8 +361,17 @@ it and gets the 403. The two answers that the owner can give:
    not theirs, which the refusal has no field for today.
 2. Leave the choice with `WRITE` alone, as the add of a line at 0 already is.
 
+What happens today is held by three tests of `line-add-merge.spec.ts`, under "RULE 5 IS OPEN, today
+a plain writer who chooses a wanted line". The owner's answer flips them or renames them.
+
 ### Choices of the build
 
+- **A choice that adds 0 answers `ALREADY_ON_LIST` and writes nothing** (review of 2026-12-23): no
+  quantity, no version, no change record and no event, on a line above 0 and on a line at 0. It
+  applies when the add states quantity 0 and the unit of the add, `UNIT` when absent, is the unit
+  of the chosen line. On a line of another unit the add still is one step of that unit, whatever
+  it states. The candidate of the question says the same, with the quantity the line has. Only the
+  list route can send 0: the basket's add takes 1 or more. Before, it answered `RAISED`.
 - **A question about one line reads that line again under its lock.** A line deleted between the
   two reads is no match, and the add creates. With two or more matches the question names what the
   first read found, as before.
@@ -352,8 +389,9 @@ it and gets the 403. The two answers that the owner can give:
 
 ### The assistant
 
-No code changed. `upsert_lines` matches names itself before it adds, so rule 9 reaches it only
-when its read of the list is stale. One outcome moves there: a typed item that meets two lines or
+No code changed. `upsert_lines` matches names itself before it adds, so rule 9 reaches it when its
+read of the list is stale, and when it folds an amount into the name of a new line and two lines
+that hold a product have that name (section 5). One outcome moves there: a typed item that meets two lines or
 more, and lands on one at 0, now answers `RAISED`, and the tool says `increased` where it asked
 which line. `assistant.service.spec.ts` already proves that a `RAISED` slot reads `increased`. A
 slot that answers `ALREADY_ON_LIST` with two lines or more still makes the tool ask.
@@ -364,37 +402,41 @@ Unit is `core/src/app/lists/line-add-merge.spec.ts`, describe "a typed name that
 asks, and a choice adds (plan 0300)". Typed is `line-add-typed-name.integration.spec.ts`, describe
 "a typed name asks, and a choice adds (plan 0300)", against a real Postgres.
 
-| Row                                            | Unit                                                                                                                              | Integration                                                                            |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| nothing of the name, can ask                   | "creates a line when none has the name"                                                                                           |                                                                                        |
-| one Sopa, no category                          | "is asked about one line with no category"                                                                                        | same name: "asks between two plain lines"                                              |
-| one Sopa in Soups                              | "is asked about one line in a category"                                                                                           | typed: "asks about one line"                                                           |
-| one product line, 1                            | "is not asked about one line that holds a product, wanted"                                                                        | typed: "asks nothing about one line that holds a product"                              |
-| the same at 0                                  | "is not asked about one line that holds a product, at zero"                                                                       | the same test                                                                          |
-| a product line and a plain line                | "is asked about a product line and a plain line"                                                                                  | typed: "asks about a product line and plain ones"                                      |
-| Sopa 1000 g                                    | "is told one step of the unit of the line"                                                                                        |                                                                                        |
-| Sopa, 1, approved, chosen                      | "adds one step to a wanted line and records it as an edit", for a caller with `DECIDE`; the approval of the other callers is open | typed: "raises a chosen line, and leaves its category"                                 |
-| at the cap, chosen                             | "writes nothing on a full line"                                                                                                   | typed: "raises a chosen product line and a chosen line at zero, and leaves a full one" |
-| at 0, chosen                                   | "raises a line at zero, approved, for a writer who cannot approve"                                                                | the same test                                                                          |
-| a product line, chosen                         | "adds a step to the wanted product line the person chose"                                                                         | the same test                                                                          |
-| two lines of one product, quantity 3           | "adds the amount a product add states, as its candidate said"                                                                     | typed: "takes intoLineId on a product add"                                             |
-| chosen, another category stated                | "leaves the category as it is, and does not read the one stated"                                                                  | typed: "raises a chosen line, and leaves its category"                                 |
-| `newLine`, Soups, beside none                  | "is made beside a line that stores none"                                                                                          | typed: "makes a new line in a category beside a line with none"                        |
-| `newLine`, null, beside none                   | "is refused where a line of the name already stores none"                                                                         | typed: "refuses a new line in a category the name already stores"                      |
-| `newLine`, Soups, beside Soups                 | "is refused where a line of the name already stores a category"                                                                   | the same test                                                                          |
-| `newLine`, null, beside Soups                  | "is made beside a line that stores a category"                                                                                    | typed: "makes a new line in none beside a line in a category"                          |
-| `newLine`, no field, beside Soups              | "with no category field is made with none"                                                                                        | typed: "never refuses a new line that states no category field"                        |
-| `newLine`, no field, beside none at 1 and at 0 | "with no category field meets the line with none"                                                                                 | the same test                                                                          |
-| only a product line, `newLine`                 | "creates a line on a newLine answer, beside the one product line"                                                                 | the same test                                                                          |
-| cannot ask, Soups and none                     | "lands on the line with no category"                                                                                              | typed: "lands on one line when nobody can be asked"                                    |
-| cannot ask, Soups and Pasta                    | "lands on the first in list order"                                                                                                | the same test                                                                          |
-| the same, the first at 0                       | "raises that first line when it is at zero"                                                                                       | the same test                                                                          |
-| cannot ask, Soups stated                       | "lands on the line of the category it states"                                                                                     | the same test                                                                          |
-| Sopa with none, Soups stated                   | "never writes its category on a line"                                                                                             | category: "writes no category on a line that stores none"                              |
-| the same as a batch item                       | the last five rows run for a single add and for a batch item                                                                      | typed, both                                                                            |
-| two adds at once                               |                                                                                                                                   | typed: "makes one line of two racing new lines"                                        |
-| through the basket add                         | `basket-line-add.service.spec.ts`: the fields and the refusal pass as they arrived                                                | `basket-writes.integration.spec.ts`: "a typed name added from the basket (plan 0300)"  |
+| Row                                            | Unit                                                                                                                                                              | Integration                                                                            |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| nothing of the name, can ask                   | "creates a line when none has the name"                                                                                                                           |                                                                                        |
+| one Sopa, no category                          | "is asked about one line with no category"                                                                                                                        | same name: "asks between two plain lines"                                              |
+| one Sopa in Soups                              | "is asked about one line in a category"                                                                                                                           | typed: "asks about one line"                                                           |
+| one product line, 1                            | "is not asked about one line that holds a product, wanted"                                                                                                        | typed: "asks nothing about one line that holds a product"                              |
+| the same at 0                                  | "is not asked about one line that holds a product, at zero"                                                                                                       | the same test                                                                          |
+| a product line and a plain line                | "is asked about a product line and a plain line"                                                                                                                  | typed: "asks about a product line and plain ones"                                      |
+| Sopa 1000 g                                    | "is told one step of the unit of the line"                                                                                                                        |                                                                                        |
+| Sopa, 1, approved, chosen                      | "adds one step to a wanted line and records it as an edit", for a caller with `DECIDE`; "RULE 5 IS OPEN" for a plain writer, on an approved and on a pending line | typed: "raises a chosen line, and leaves its category"                                 |
+| at the cap, chosen                             | "writes nothing on a full line"                                                                                                                                   | typed: "raises a chosen product line and a chosen line at zero, and leaves a full one" |
+| at 0, chosen                                   | "raises a line at zero, approved, for a writer who cannot approve"                                                                                                | the same test                                                                          |
+| a product line, chosen                         | "adds a step to the wanted product line the person chose"                                                                                                         | the same test                                                                          |
+| two lines of one product, quantity 3           | "adds the amount a product add states, as its candidate said"                                                                                                     | typed: "takes intoLineId on a product add"                                             |
+| chosen, another category stated                | "leaves the category as it is, and does not read the one stated"                                                                                                  | typed: "raises a chosen line, and leaves its category"                                 |
+| `newLine`, Soups, beside none                  | "is made beside a line that stores none"                                                                                                                          | typed: "makes a new line in a category beside a line with none"                        |
+| `newLine`, null, beside none                   | "is refused where a line of the name already stores none"                                                                                                         | typed: "refuses a new line in a category the name already stores"                      |
+| `newLine`, Soups, beside Soups                 | "is refused where a line of the name already stores a category"                                                                                                   | the same test                                                                          |
+| `newLine`, null, beside Soups                  | "is made beside a line that stores a category"                                                                                                                    | typed: "makes a new line in none beside a line in a category"                          |
+| `newLine`, no field, beside Soups              | "with no category field is made with none"                                                                                                                        | typed: "never refuses a new line that states no category field"                        |
+| `newLine`, no field, beside none at 1 and at 0 | "with no category field meets the line with none"                                                                                                                 | the same test                                                                          |
+| only a product line, `newLine`                 | "creates a line on a newLine answer, beside the one product line"                                                                                                 | the same test                                                                          |
+| cannot ask, Soups and none                     | "lands on the line with no category"                                                                                                                              | typed: "lands on one line when nobody can be asked"                                    |
+| cannot ask, Soups and Pasta                    | "lands on the first in list order"                                                                                                                                | the same test                                                                          |
+| the same, the first at 0                       | "raises that first line when it is at zero"                                                                                                                       | the same test                                                                          |
+| cannot ask, Soups stated                       | "lands on the line of the category it states"                                                                                                                     | the same test                                                                          |
+| Sopa with none, Soups stated                   | "never writes its category on a line"                                                                                                                             | category: "writes no category on a line that stores none"                              |
+| the same as a batch item                       | the last five rows run for a single add and for a batch item                                                                                                      | typed, both                                                                            |
+| two adds at once                               |                                                                                                                                                                   | typed: "makes one line of two racing new lines"                                        |
+| through the basket add                         | `basket-line-add.service.spec.ts`: the fields and the refusal pass as they arrived                                                                                | `basket-writes.integration.spec.ts`: "a typed name added from the basket (plan 0300)"  |
 
-An absent `categoryId` and a null one stay apart on every hop: the two DTOs of the gateway, the
-JSON message, and the basket's add (`line-add-choice.http.spec.ts` and
+An add that cannot ask and is sent again meets the line it raised, with several matches too: unit
+"meets that line and writes nothing when the same add is sent again", and the typed test "lands on
+one line when nobody can be asked".
+
+An absent `categoryId` and a null one stay apart on every hop: the two DTOs of the gateway, its two
+controllers over HTTP, the JSON message, and the basket's add (`line-add-choice.http.spec.ts` and
 `basket-line-add.service.spec.ts`).

@@ -819,8 +819,9 @@ export interface AddLineRequest {
    * falls back to a new line. The line is raised by the add's amount, or by one
    * step of its own unit when that is not the unit of the add, wanted or at
    * zero, and the answer is `RAISED` (plan 0300, rule 4). A line that holds
-   * `LINE_QUANTITY_MAX` already answers `ALREADY_ON_LIST` and nothing is
-   * written. Its category stays. Refused beside `newLine: true`.
+   * `LINE_QUANTITY_MAX` already, and an add of 0 in the unit of the line,
+   * answer `ALREADY_ON_LIST` and nothing is written. Its category stays.
+   * Refused beside `newLine: true`.
    */
   intoLineId?: string;
   /**
@@ -871,8 +872,9 @@ export interface LineAddChoice {
   /**
    * What the add answers when this line is chosen (plan 0300, rule 3).
    * `RAISED`, wanted or at zero: it is raised to {@link resultingQuantity}.
-   * `ALREADY_ON_LIST` only for a line that holds `LINE_QUANTITY_MAX` already,
-   * which nothing changes.
+   * `ALREADY_ON_LIST` only for a line that the choice does not change: one
+   * that holds `LINE_QUANTITY_MAX` already, or any line of the add's unit when
+   * the add states quantity 0.
    */
   outcome: LineAddChoiceOutcome;
   /**
@@ -927,8 +929,9 @@ export const ADD_LINE_OUTCOMES = [
  * What an add did (plan 0260, R1). `CREATED` made a line at the add's amount.
  * `RAISED` put the add's amount on a line: one kept at zero (R2), or the one a
  * person chose with `intoLineId`, wanted or not (plan 0300, rule 4).
- * `ALREADY_ON_LIST` met a wanted line nobody chose, a line that is full, or two
- * or more lines of a product it could not choose between, and wrote nothing.
+ * `ALREADY_ON_LIST` met a wanted line nobody chose, a chosen line that is full
+ * or that the add states 0 for, or two or more lines of a product it could not
+ * choose between, and wrote nothing.
  */
 export type AddLineOutcome = (typeof ADD_LINE_OUTCOMES)[number];
 
