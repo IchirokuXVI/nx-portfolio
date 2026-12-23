@@ -166,6 +166,74 @@ function movedCategory(alias: string): string {
 }
 
 /**
+ * "This merge says something about a row" (plan 0297; the owner, 2026-12-23).
+ *
+ * A merge says something when the line that went was in the basket just before
+ * it. When it was not, the row of the survivor changed in one of two cases:
+ *
+ * - **It brought units.** A rejected line is in no basket, and the merge still
+ *   adds its amount to the survivor. A line at zero that is given an amount in
+ *   the same write is never the one that goes: it joins the list anew, above
+ *   the other line, and the line above survives.
+ * - **The two names are one name.** That is also how a merge reads when the
+ *   renamed line is the one that **stayed**, and then the survivor moved to
+ *   another row. No column says which of the two it was, so the row is marked.
+ *
+ * A condition of the statements for the reason {@link identityEditTouchedBasket}
+ * gives. It needs {@link absorbedJoin}. A row that lacks a value counts.
+ */
+const MERGE_TOUCHED_BASKET = `(
+      ch.kind <> 'MERGED'
+      OR COALESCE(
+        "absorbed"."before" OR ch."quantityBefore" > 0 OR "absorbed"."sameName",
+        true
+      )
+    )`;
+
+/**
+ * A name as `normalizeContent` folds it, which is how two lines meet: no
+ * accents, no case, and one space for each run of white space.
+ */
+function foldedName(column: string): string {
+  return `lower(btrim(regexp_replace(
+        regexp_replace(normalize(${column}, NFD), '[\\u0300-\\u036f]', '', 'g'),
+        '\\s+', ' ', 'g')))`;
+}
+
+/**
+ * What the line that a `MERGED` took away was just before it, joined to `ch`.
+ * `gapParam` is `PURCHASE_SESSION_GAP_MS`. Every other kind gets nulls, and its
+ * subqueries do not run.
+ *
+ * The line is gone, but its change carries its name, amount, unit and approval
+ * as they stood before the write. Its purchases moved to the survivor, where
+ * they cannot be told from the survivor's own. The `BOUGHT` and `BUY_REVERTED`
+ * changes still name the line that was bought, so they say if a buy stood.
+ */
+function absorbedJoin(gapParam: string): string {
+  return `
+  LEFT JOIN LATERAL (
+    SELECT
+      ch."approvalBefore" <> 'REJECTED'
+        AND (
+          ch."quantityBefore" > 0
+          OR (
+            SELECT count(*) FILTER (WHERE b.kind = 'BOUGHT')
+                 > count(*) FILTER (WHERE b.kind = 'BUY_REVERTED')
+            FROM "list_line_changes" b
+            WHERE b."lineId" = ch."lineId"
+              AND b.kind IN ${BUY_KINDS}
+              AND b."createdAt" <= ch."createdAt"
+              AND b."createdAt"
+                  >= ch."createdAt" - (${gapParam}::double precision * interval '1 millisecond')
+          )
+        ) AS "before",
+      ${foldedName('ch."contentBefore"')} = ${foldedName('ch."contentAfter"')} AS "sameName"
+    WHERE ch.kind = 'MERGED'
+  ) "absorbed" ON true`;
+}
+
+/**
  * What the line of a rename or a category edit was just before and just after
  * it, joined to `ch` and `v`. `gapParam` is `PURCHASE_SESSION_GAP_MS`. Every
  * other kind gets nulls, and its subqueries do not run.
@@ -228,27 +296,39 @@ function identityJoins(gapParam: string): string {
           OR "bought"."lately"
         ) AS "after"
     WHERE ch.kind IN ${IDENTITY_KINDS}
-  ) "held" ON true`;
+  ) "held" ON true
+  ${absorbedJoin(gapParam)}`;
 }
 
 /** The category of the line just after a change that did not move it. */
 const CATEGORY_AFTER_CHANGE = `CASE WHEN "later"."categoryMoved" THEN "later"."categoryId" ELSE ll."categoryId" END`;
 
 /**
- * The two sides of what a rename or a category edit made of its line, for the
- * fold to key: the row the line stood in and the one it went to (the owner,
- * 2026-12-23).
+ * The two sides of what a rename, a category edit or a merge made of its line,
+ * for the fold to key: the row the line stood in and the one it went to (the
+ * owner, 2026-12-23). A merge took its line to the row of the survivor, and its
+ * change carries both sides whole.
  *
  * `"stoodAs"` is null when the line was not in the basket before the change,
  * because then no row lost it.
  */
 const IDENTITY_COLUMNS = `
-    CASE WHEN "held"."before" THEN jsonb_build_object(
+    CASE WHEN "absorbed"."before" THEN jsonb_build_object(
+      'content', ch."contentBefore",
+      'unit', ch."unitBefore",
+      'categoryId', ch."categoryIdBefore"
+    )
+    WHEN "held"."before" THEN jsonb_build_object(
       'content', COALESCE(ch."contentBefore", "later"."content", ll.content),
       'unit', COALESCE(ch."unitBefore", "later"."unit", ll."unit"),
       'categoryId', CASE WHEN ${movedCategory('ch')} THEN ch."categoryIdBefore" ELSE ${CATEGORY_AFTER_CHANGE} END
     ) END AS "stoodAs",
-    CASE WHEN "held"."before" THEN jsonb_build_object(
+    CASE WHEN "absorbed"."before" THEN jsonb_build_object(
+      'content', ch."contentAfter",
+      'unit', ch."unitAfter",
+      'categoryId', ch."categoryIdAfter"
+    )
+    WHEN "held"."before" THEN jsonb_build_object(
       'content', COALESCE(ch."contentAfter", "later"."content", ll.content),
       'unit', COALESCE(ch."unitAfter", "later"."unit", ll."unit"),
       'categoryId', CASE WHEN ${movedCategory('ch')} THEN ch."categoryIdAfter" ELSE ${CATEGORY_AFTER_CHANGE} END
@@ -325,6 +405,7 @@ export const MARKED_CHANGES_SQL = `
     AND ${WITHIN_RETENTION}
     AND ${SHOWN_TO_VIEWER}
     AND ${identityEditTouchedBasket('$6')}
+    AND ${MERGE_TOUCHED_BASKET}
     AND ${stillMarked('$4')}
   ORDER BY ch."createdAt" DESC, ch.id DESC
   LIMIT $5
@@ -415,6 +496,7 @@ export const UNSEEN_CHANGE_COUNT_SQL = `
       AND ${WITHIN_RETENTION}
       AND ${SHOWN_TO_VIEWER}
       AND ${identityEditTouchedBasket('$5')}
+      AND ${MERGE_TOUCHED_BASKET}
       AND ch."createdAt" > v."through"
     LIMIT $4
   ) "capped"
@@ -600,8 +682,8 @@ export interface LineIdentity {
 /** One row of {@link MARKED_CHANGES_SQL}. */
 export interface MarkedChangeRow extends ChangeRow {
   /**
-   * What the line was before a rename or a category edit, or null when it was
-   * not in the basket then and for every other kind.
+   * What the line was before a rename, a category edit or a merge took it, or
+   * null when it was not in the basket then and for every other kind.
    */
   stoodAs: LineIdentity | null;
   /** What the change made of it. Set exactly when {@link stoodAs} is. */
