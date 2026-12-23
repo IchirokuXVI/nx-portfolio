@@ -49,6 +49,7 @@ export function fakeLineChanges(): {
       list: ListRef,
       absorbed: LineSnapshot & { id: string },
       survivor: Pick<ListLine, 'id'>,
+      stood: LineSnapshot,
       actor: LineChangeActor
     ) => {
       recorded.push({
@@ -56,6 +57,7 @@ export function fakeLineChanges(): {
         list,
         lineId: absorbed.id,
         mergedIntoLineId: survivor.id,
+        survivorBefore: stood,
         actor,
       });
     },
@@ -119,6 +121,8 @@ export interface RecordedChange {
   list: ListRef;
   lineId: string;
   mergedIntoLineId?: string;
+  /** What the survivor of a merge was just before it (plan 0297, D9). */
+  survivorBefore?: LineSnapshot;
   before?: LineSnapshot;
   after?: LineSnapshot;
   /** The quantity pair of a buy and of a taken back buy (plan 0203). */

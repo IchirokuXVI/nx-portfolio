@@ -169,21 +169,25 @@ function renameTouchedBasket(coveredParam: string): string {
  * "This merge says something about a row" (plan 0297; the owner, 2026-12-23).
  *
  * A merge says something when the line that went was in the basket just before
- * it. When it was not, the row of the survivor changed in one of two cases:
+ * it. When it was not, the row of the survivor changed in one of three cases:
  *
  * - **It brought units.** A rejected line is in no basket, and the merge still
  *   adds its amount to the survivor. A line at zero that is given an amount in
  *   the same write is never the one that goes: it joins the list anew, above
  *   the other line, and the line above survives.
+ * - **The survivor went to another row** while it was in the basket
+ *   ({@link survivorJoin}). It left the row it stood in, so that row is marked
+ *   too.
  * - **The two names are one name.** That is also how a merge reads when the
- *   renamed line is the one that **stayed**, and then the survivor moved to
- *   another row. No column says which of the two it was, so the row is marked.
+ *   renamed line is the one that **stayed**. A change written before the
+ *   survivor columns cannot say which of the two it was, so the row is marked.
  *   It must be there to mark: with nothing left to buy after the merge, and a
  *   survivor that is not covered now, the merge moved no row (2026-12-23).
  *
  * A condition of the statements for the reason {@link categoryEditIsCovered}
- * gives, with the same `coveredParam`. It needs {@link absorbedJoin}. A row that
- * lacks a value counts.
+ * gives, with the same `coveredParam`. It needs {@link absorbedJoin} and
+ * {@link survivorJoin}. A row that lacks a value of the line that went counts,
+ * and one that lacks the survivor columns is read without them.
  */
 function mergeTouchedBasket(coveredParam: string): string {
   return `(
@@ -191,6 +195,7 @@ function mergeTouchedBasket(coveredParam: string): string {
       OR COALESCE(
         "absorbed"."before"
           OR ch."quantityBefore" > 0
+          OR COALESCE("survivor"."before" AND "survivor"."moved", false)
           OR (
             "absorbed"."sameName"
             AND (
@@ -214,14 +219,34 @@ function foldedName(column: string): string {
 }
 
 /**
+ * "A purchase of this line stood at the moment of the change", read from the
+ * changes of the line. `lineId` is an SQL expression.
+ *
+ * For the two lines of a merge alone. Their purchases are all on the survivor
+ * after it, where nothing says whose they were. The `BOUGHT` and `BUY_REVERTED`
+ * changes still name the line that was bought.
+ */
+function boughtByItsChanges(lineId: string, gapParam: string): string {
+  return `(
+            SELECT count(*) FILTER (WHERE b.kind = 'BOUGHT')
+                 > count(*) FILTER (WHERE b.kind = 'BUY_REVERTED')
+            FROM "list_line_changes" b
+            WHERE b."lineId" = ${lineId}
+              AND b.kind IN ${BUY_KINDS}
+              AND b."createdAt" <= ch."createdAt"
+              AND b."createdAt"
+                  >= ch."createdAt" - (${gapParam}::double precision * interval '1 millisecond')
+          )`;
+}
+
+/**
  * What the line that a `MERGED` took away was just before it, joined to `ch`.
  * `gapParam` is `PURCHASE_SESSION_GAP_MS`. Every other kind gets nulls, and its
  * subqueries do not run.
  *
  * The line is gone, but its change carries its name, amount, unit and approval
- * as they stood before the write. Its purchases moved to the survivor, where
- * they cannot be told from the survivor's own. The `BOUGHT` and `BUY_REVERTED`
- * changes still name the line that was bought, so they say if a buy stood.
+ * as they stood before the write, and {@link boughtByItsChanges} says if a buy
+ * stood.
  */
 function absorbedJoin(gapParam: string): string {
   return `
@@ -230,20 +255,45 @@ function absorbedJoin(gapParam: string): string {
       ch."approvalBefore" <> 'REJECTED'
         AND (
           ch."quantityBefore" > 0
-          OR (
-            SELECT count(*) FILTER (WHERE b.kind = 'BOUGHT')
-                 > count(*) FILTER (WHERE b.kind = 'BUY_REVERTED')
-            FROM "list_line_changes" b
-            WHERE b."lineId" = ch."lineId"
-              AND b.kind IN ${BUY_KINDS}
-              AND b."createdAt" <= ch."createdAt"
-              AND b."createdAt"
-                  >= ch."createdAt" - (${gapParam}::double precision * interval '1 millisecond')
-          )
+          OR ${boughtByItsChanges('ch."lineId"', gapParam)}
         ) AS "before",
       ${foldedName('ch."contentBefore"')} = ${foldedName('ch."contentAfter"')} AS "sameName"
     WHERE ch.kind = 'MERGED'
   ) "absorbed" ON true`;
+}
+
+/**
+ * What the line that a `MERGED` kept was just before it, joined to `ch` (the
+ * owner, 2026-12-23). `gapParam` is `PURCHASE_SESSION_GAP_MS`. It gives nulls
+ * for every other kind, and for a merge written before the survivor columns
+ * existed, which is then read as it always was.
+ *
+ * `"before"` is whether it was in the basket, by the same rule as the line that
+ * went. `"moved"` is whether the merge took it to another row, which it does by
+ * giving it a name or a unit. A line that holds a product is in the row of that
+ * product, so it did not move. No change records a product, so that is the one
+ * it holds now, as in the fold.
+ */
+function survivorJoin(gapParam: string): string {
+  return `
+  LEFT JOIN LATERAL (
+    SELECT
+      ch."survivorApprovalBefore" <> 'REJECTED'
+        AND (
+          ch."survivorQuantityBefore" > 0
+          OR ${boughtByItsChanges('ch."mergedIntoLineId"', gapParam)}
+        ) AS "before",
+      (
+        ${foldedName('ch."survivorContentBefore"')} <> ${foldedName('ch."contentAfter"')}
+        OR ch."survivorUnitBefore" <> ch."unitAfter"
+      )
+      AND EXISTS (
+        SELECT 1
+        FROM "list_lines" sl
+        WHERE sl.id = ch."mergedIntoLineId" AND sl."itemSetHash" IS NULL
+      ) AS "moved"
+    WHERE ch.kind = 'MERGED' AND ch."survivorContentBefore" IS NOT NULL
+  ) "survivor" ON true`;
 }
 
 /**
@@ -307,7 +357,8 @@ function identityJoins(gapParam: string): string {
         ) AS "after"
     WHERE ch.kind = 'RENAMED'
   ) "held" ON true
-  ${absorbedJoin(gapParam)}`;
+  ${absorbedJoin(gapParam)}
+  ${survivorJoin(gapParam)}`;
 }
 
 /**
@@ -317,7 +368,9 @@ function identityJoins(gapParam: string): string {
  * carries both sides whole.
  *
  * `"stoodAs"` is null when the line was not in the basket before the change,
- * because then no row lost it.
+ * because then no row lost it. `"survivorStoodAs"` is the same for the line that
+ * a merge kept: both lines of a merge end in one row, so `"becameAs"` serves
+ * the two.
  */
 const IDENTITY_COLUMNS = `
     CASE WHEN "absorbed"."before" THEN jsonb_build_object(
@@ -328,7 +381,11 @@ const IDENTITY_COLUMNS = `
       'content', COALESCE(ch."contentBefore", "later"."content", ll.content),
       'unit', COALESCE(ch."unitBefore", "later"."unit", ll."unit")
     ) END AS "stoodAs",
-    CASE WHEN "absorbed"."before" THEN jsonb_build_object(
+    CASE WHEN "survivor"."before" THEN jsonb_build_object(
+      'content', ch."survivorContentBefore",
+      'unit', ch."survivorUnitBefore"
+    ) END AS "survivorStoodAs",
+    CASE WHEN "absorbed"."before" OR "survivor"."before" THEN jsonb_build_object(
       'content', ch."contentAfter",
       'unit', ch."unitAfter"
     )
@@ -688,7 +745,16 @@ export interface MarkedChangeRow extends ChangeRow {
    * not in the basket then and for every other kind.
    */
   stoodAs: LineIdentity | null;
-  /** What the change made of it. Set exactly when {@link stoodAs} is. */
+  /**
+   * What the line that a merge kept was before it, or null when it was not in
+   * the basket then, for every other kind, and for a merge that did not record
+   * it.
+   */
+  survivorStoodAs: LineIdentity | null;
+  /**
+   * What the change made of it. Set exactly when {@link stoodAs} or
+   * {@link survivorStoodAs} is.
+   */
   becameAs: LineIdentity | null;
 }
 
