@@ -1971,7 +1971,7 @@
     },
     "group": {
       "noCategory": "Sin categoría",
-      "noCategoryHint": "líneas sin producto",
+      "noCategoryHint": "todo lo que no tiene categoría",
       "uncovered": "Categorías que no encontramos en esta tienda",
       "uncoveredInfo": "Sobre estas categorías",
       "uncoveredWhy": "Estos productos están agrupados por su categoría.",
@@ -2364,6 +2364,13 @@
       "notInGroup": "Esta lista es de un grupo del que no formas parte. Solo sus miembros pueden cambiar lo que pide.",
       "ownGroup": "Lo que pide esta lista no se puede cambiar desde esta lista de la compra. Cámbialo en la propia lista.",
       "changeProduct": "Cambiar producto"
+    },
+    "category": {
+      "also": "También en otras categorías",
+      "none": "Sin categoría",
+      "unknown": "Categoría desconocida",
+      "label": "{{- category}}. Otra línea llamada {{- name}} está en otra categoría",
+      "labelUnnamed": "Otra línea llamada {{- name}} está en otra categoría"
     },
     "defaultRow": {
       "noPriceAt": "Sin precio en {{- chain}}",

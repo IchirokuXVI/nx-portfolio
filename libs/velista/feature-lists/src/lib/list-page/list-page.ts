@@ -24,6 +24,7 @@ import {
   type AssistantServiceI,
   CATALOG_SERVICE,
   type CatalogServiceI,
+  CategoryStore,
   type DroppedWrite,
   DroppedWrites,
   DueLineStore,
@@ -63,11 +64,13 @@ import {
   addUnitRefusalKey,
   APP_BASE_PATH,
   type CatalogSuggestion,
+  categoryParents,
   DUE_LINE_ADDS_ON_STEP,
   type DueLineRowVm,
   type Line,
   LINE_UNITS,
   LINE_VOICE_MAX_SECONDS,
+  lineCategoryLabel,
   lineName,
   type LineName,
   type LineRowVm,
@@ -155,6 +158,7 @@ import {
   type CloseWriteOutcome,
   LineSheetEvents,
 } from '../line-detail-sheet/line-sheet-events';
+import { lineCategoryText } from '../line-page/line-category';
 import {
   correlationIdOf,
   listErrorEffect,
@@ -371,6 +375,9 @@ export class ListPage {
 
   /** The products on the lines, for their categories, names and prices (section 3). */
   private readonly _itemNames = inject(ItemNames);
+
+  /** The catalog's tree, which names the categories of the add question. */
+  private readonly _categories = inject(CategoryStore);
 
   /**
    * How the rows are drawn, the default view or the compact one, as this device chose
@@ -2778,10 +2785,13 @@ export class ListPage {
 
   /**
    * Whether the question offers "A new line": for typed words alone (the owner's
-   * ruling of 2026-11-16). A chosen product never makes a second line of itself.
+   * ruling of 2026-11-16), and only when the server says it is an answer (backend
+   * `0298`). A chosen product never makes a second line of itself.
    */
   readonly choiceOffersNewLine = computed(
-    () => (this.addChoice()?.entry.itemIds ?? []).length === 0
+    () =>
+      (this.addChoice()?.entry.itemIds ?? []).length === 0 &&
+      this.addChoice()?.choice.newLineOffered !== false
   );
 
   /** The name the question's title says, as the first line stores it. */
@@ -2810,8 +2820,27 @@ export class ListPage {
         lines.find((line) => line.id === lineId)?.favoriteItemId ?? null,
       locale: facts.locale,
       brandSizeOf: facts.brandSizeOf,
+      categoryNameOf: (categoryId) => this._choiceCategory(categoryId),
     });
   });
+
+  /**
+   * The category of a line of the question, in words (velista `0226`), or null while
+   * the tree is not read: "No category" there would be false, and a person picks a
+   * line by it.
+   */
+  private _choiceCategory(categoryId: string | null): string | null {
+    const locale = this._locale();
+    return lineCategoryText(
+      lineCategoryLabel(categoryId, {
+        parents: this._categories.loaded()
+          ? categoryParents(this._categories.tree())
+          : null,
+        locale,
+      }),
+      (key) => this._translator.t(key, undefined, locale)
+    );
+  }
 
   /** A line of the question was chosen: the same add, into that line. */
   chooseLine(lineId: string): void {
@@ -2864,6 +2893,10 @@ export class ListPage {
     // One lookup of the products this page does not hold, for the rows' brand and
     // size. Lines that are loaded already have theirs.
     void this._itemNames.ensure(choice.lines.flatMap((line) => line.itemIds));
+    // Names the categories of the lines with no product (velista `0226`).
+    if (choice.lines.some((line) => line.categoryId !== null)) {
+      void this._categories.ensure();
+    }
     this.addChoice.set({ listId, entry, anchor, choice });
   }
 

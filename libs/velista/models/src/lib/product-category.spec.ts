@@ -1,6 +1,7 @@
 import {
   buildCategoryTree,
   categoryName,
+  categoryRoots,
   EMPTY_CATEGORY_TREE,
   inCategoryOrder,
   lineCategoryLabel,
@@ -143,6 +144,21 @@ describe('categoryName', () => {
   });
 });
 
+describe('categoryRoots', () => {
+  it('answers the root of each leaf, and no root', () => {
+    const tree = buildCategoryTree([
+      node('dairy', null, 0),
+      node('milk', 'dairy', 0),
+      node('cheese', 'dairy', 1),
+      node('bakery', null, 1),
+    ]);
+    expect([...categoryRoots(tree)]).toEqual([
+      ['cat-milk', 'cat-dairy'],
+      ['cat-cheese', 'cat-dairy'],
+    ]);
+  });
+});
+
 describe('lineCategoryLabel', () => {
   const parents = new Map([['cat-dairy', { en: 'Dairy', es: 'Lácteos' }]]);
   const label = (categoryId: string | null, held: typeof parents | null) =>
@@ -164,6 +180,26 @@ describe('lineCategoryLabel', () => {
     expect(label('cat-gone', parents)).toEqual({ kind: 'unknown' });
     expect(label('cat-gone', new Map())).toEqual({ kind: 'unknown' });
     expect(label('cat-gone', null)).toEqual({ kind: 'unread' });
+  });
+
+  it('takes the name the basket read brought when the tree has none (velista 0226)', () => {
+    const categories = new Map([
+      ['cat-dairy', 'Lácteos leídos'],
+      ['cat-gone', 'Platos'],
+    ]);
+    const from = { parents, categories, locale: 'es' };
+    expect(lineCategoryLabel('cat-dairy', from)).toEqual({
+      kind: 'named',
+      name: 'Lácteos',
+    });
+    expect(lineCategoryLabel('cat-gone', from)).toEqual({
+      kind: 'named',
+      name: 'Platos',
+    });
+    expect(lineCategoryLabel('cat-dairy', { ...from, parents: null })).toEqual({
+      kind: 'named',
+      name: 'Lácteos leídos',
+    });
   });
 });
 

@@ -338,6 +338,7 @@ describe('what a buy records and the total follow the row (velista 0211, D4)', (
       touchedAt: null,
       entries: prefer('chain-jamon'),
       usual: null,
+      categoryId: null,
     } as unknown as BasketRow;
     const products = new Map([['p-nocilla', nocilla()]]);
 
@@ -369,6 +370,7 @@ describe('what a buy records and the total follow the row (velista 0211, D4)', (
       touchedAt: null,
       entries: prefer('chain-jamon'),
       usual: null,
+      categoryId: null,
     } as unknown as BasketRow;
     const products = new Map([['p-nocilla', nocilla()]]);
 

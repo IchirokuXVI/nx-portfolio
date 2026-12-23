@@ -111,6 +111,7 @@ function row(
     touchedAt: null,
     entries: [],
     usual: null,
+    categoryId: null,
   };
 }
 

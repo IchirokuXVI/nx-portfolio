@@ -81,7 +81,7 @@ export function lineCategoryRow(
   }
 ): LineCategoryVm {
   return {
-    name: categoryValue(
+    name: lineCategoryText(
       input.categoryLabelOf(line.categoryId, input.locale),
       input.translate
     ),
@@ -89,7 +89,8 @@ export function lineCategoryRow(
   };
 }
 
-function categoryValue(
+/** A category in words, or null while nobody can name it. */
+export function lineCategoryText(
   label: LineCategoryLabel,
   translate: (key: string) => string
 ): string | null {

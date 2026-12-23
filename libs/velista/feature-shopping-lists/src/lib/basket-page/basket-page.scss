@@ -75,6 +75,17 @@
   background: var(--app-surface-ground);
 }
 
+// A row that is scrolled to stops under the pinned field and not behind it (velista
+// 0226). The page sets the field's measured height before it scrolls, because a
+// notice under the field makes it taller. No field, as for a guest, counts as nothing.
+// The small step past it is for the browser, which rounds a scroll to a whole pixel
+// and left a row half a pixel under the field.
+[data-line-ids] {
+  scroll-margin-block-start: calc(
+    var(--basket-dock-size, 0px) + var(--app-space-2)
+  );
+}
+
 lib-line-composer {
   // A component host is an inline box until something says otherwise. Set here
   // rather than on the component, so nothing else that renders a composer changes

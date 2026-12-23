@@ -47,6 +47,7 @@ describe('toAddChoice', () => {
           unit: 'UNIT',
           itemIds: ['item-a'],
           productGroupId: null,
+          categoryId: null,
           approvalStatus: 'APPROVED',
           // No outcome from an older backend: an amount is already on the list.
           outcome: 'alreadyOnList',
@@ -61,7 +62,26 @@ describe('toAddChoice', () => {
           resultingQuantity: 1,
         }),
       ],
+      // An older server does not say, and there a new line was always an answer.
+      newLineOffered: true,
     });
+  });
+
+  it('reads the category of a line, and whether a new line is on offer (backend 0298)', () => {
+    const choice = toAddChoice(
+      refusal({
+        lines: [
+          { ...ENTRY, categoryId: 'cat-dish' },
+          { ...ENTRY, categoryId: 7 },
+        ],
+        newLineOffered: false,
+      })
+    );
+    expect(choice?.lines.map((line) => line.categoryId)).toEqual([
+      'cat-dish',
+      null,
+    ]);
+    expect(choice?.newLineOffered).toBe(false);
   });
 
   it('reads what choosing each line does, as the server says it (the ruling of 2026-11-16)', () => {

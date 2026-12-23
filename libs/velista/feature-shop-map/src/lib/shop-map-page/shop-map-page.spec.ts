@@ -31,6 +31,7 @@ function row(rowKey: string, state: BasketRow['state']): BasketRow {
     touchedAt: null,
     entries: [],
     usual: null,
+    categoryId: null,
   };
 }
 

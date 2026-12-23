@@ -50,6 +50,7 @@ function line(overrides: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [entry(null)],
     ...overrides,
   };
@@ -69,6 +70,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -1508,7 +1510,9 @@ describe("BasketRow: the product's picture (velista 0164)", () => {
     const order = [...row.children].map((child) => child.classList[0]);
     expect(order.indexOf('status')).toBe(0);
     expect(order.indexOf('picture')).toBe(1);
-    expect(order.indexOf('body')).toBe(2);
+    // The body, and the category line under it (velista `0226`).
+    expect(order.indexOf('words')).toBe(2);
+    expect(row.querySelector('.words > .body')).not.toBeNull();
   });
 
   it('draws the product glyph for a product with no photo', async () => {

@@ -14,6 +14,7 @@ import {
   BASKET_PATCH_READ,
   basketEntryPatchOf,
   basketProgressOf,
+  basketRowNamesakes,
   foldBasketEntries,
   isOpenBasket,
   regroupBasketEntries,
@@ -57,6 +58,9 @@ import {
   HeldProductChoices,
   type HeldProductChoice,
 } from './held-product-choices';
+
+/** No category names: nothing read yet. */
+const NO_CATEGORY_NAMES: ReadonlyMap<string, string> = new Map();
 
 /**
  * How long the reads that events ask for gather after a read (velista `0143`,
@@ -671,6 +675,18 @@ export class BasketStore {
     return products;
   });
 
+  /** The name of the category of each row (velista `0226`), by id. */
+  readonly categoryNames = computed<ReadonlyMap<string, string>>(
+    () => this._basket()?.categories ?? NO_CATEGORY_NAMES
+  );
+
+  /**
+   * The rows of one name in other categories, for each row that has some, by row key
+   * (velista `0226`). Over every row of the basket and not the rows a filter leaves,
+   * because the row to be careful about is the one that is not on the screen.
+   */
+  readonly namesakes = computed(() => basketRowNamesakes(this.rows()));
+
   /** What this basket is (backend `0133`, section 2). Velista `0091` reads it. */
   readonly kind = computed(() => this._basket()?.kind ?? 'UNKNOWN');
 
@@ -1128,6 +1144,9 @@ export class BasketStore {
       scopes: held.scopes,
       scopesIncomplete: held.scopesIncomplete,
       shop: held.shop,
+      // The rows read names the categories itself (backend `0298`). A name it does
+      // not send is one the catalog could not give this time, so the held one stays.
+      categories: new Map([...held.categories, ...rows.categories]),
     };
   }
 
