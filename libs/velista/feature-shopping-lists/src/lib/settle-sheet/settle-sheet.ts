@@ -52,6 +52,7 @@ import {
   type BasketProductList,
   type BasketRow as BasketRowModel,
   type BasketRowResult,
+  type FailureCopy,
   type LineUnit,
   type QuantityStep,
   type RowChain,
@@ -72,14 +73,15 @@ import {
 import {
   CheckIcon,
   ChevronRightIcon,
+  FailureMessage,
   lineAmountWords,
   SheetShell,
   SpinnerIcon,
 } from '@portfolio/velista/ui';
 import {
-  basketErrorArgs,
   basketErrorKey,
   correlationIdOf,
+  withCount,
   type BasketOperation,
 } from '../basket-error-copy';
 import {
@@ -160,8 +162,7 @@ type HistoryLoad = 'idle' | 'loading' | 'loaded' | 'failed';
  * later read that clears the store's error cannot turn it into another one.
  */
 interface FrozenFailure {
-  readonly key: string;
-  readonly count: number;
+  readonly copy: FailureCopy;
   readonly correlationId: string | null;
 }
 
@@ -234,6 +235,7 @@ interface FrozenFailure {
 @Component({
   selector: 'lib-settle-sheet',
   imports: [
+    FailureMessage,
     CheckIcon,
     ChevronRightIcon,
     RouterLink,
@@ -314,7 +316,7 @@ export class SettleSheet {
    * Which act failed, or null if none has (plan 0052, section 7.2).
    *
    * An **operation and not a boolean**, which is the whole of the change. This was
-   * `_failed: signal(false)` and drew one sentence, `basket.settle.failed`, for every
+   * `_failed: signal(false)` and drew one sentence for every
    * failure the screen can suffer: the backend said something specific and the screen
    * said "That did not save. Try again." `forbidden` and `conflict` each mean several
    * things here, so the copy is keyed on the code **and** what was being attempted,
@@ -405,26 +407,18 @@ export class SettleSheet {
    * What to say about the last failure, or null when there has not been one.
    *
    * The code comes from {@link BasketStore.error}, which already holds the last
-   * failure and is already exposed, and the operation from {@link _failedOp}. The
-   * server's own `message` is deliberately not used: the gateway's catalog gives every
-   * code one message, so it reads identically for every conflict in the product.
+   * failure and is already exposed, and the operation from {@link _failedOp}. This
+   * screen's own sentence comes first, and the server's stands in for a refusal it has
+   * no words for (plan 0228).
    */
-  protected readonly errorKey = computed<string | null>(() => {
+  protected readonly failure = computed<FailureCopy | null>(() => {
     const operation = this._failedOp();
     if (operation === null) {
       return null;
     }
     return typeof operation === 'object'
-      ? operation.key
+      ? operation.copy
       : basketErrorKey(this._store.error(), operation);
-  });
-
-  /** What the sentence interpolates: the count a frozen failure took. */
-  protected readonly errorArgs = computed<{ count?: number }>(() => {
-    const operation = this._failedOp();
-    return typeof operation === 'object' && operation !== null
-      ? { count: operation.count }
-      : {};
   });
 
   /** The support reference, drawn beside a failure that has one. */
@@ -1154,8 +1148,10 @@ export class SettleSheet {
         .rowFor(this._rowKey)
         ?.entries.find((held) => held.lineId === lineId);
       this._failedOp.set({
-        key: basketErrorKey(error, 'basket.originSettled'),
-        count: line?.bought ?? entry.bought,
+        copy: withCount(
+          basketErrorKey(error, 'basket.originSettled'),
+          line?.bought ?? entry.bought
+        ),
         correlationId: correlationIdOf(error),
       });
       return false;
@@ -1220,8 +1216,7 @@ export class SettleSheet {
     if (result === null) {
       const error = this._store.error();
       this._failedOp.set({
-        key: basketErrorKey(error, 'basket.buyForList'),
-        count: 0,
+        copy: withCount(basketErrorKey(error, 'basket.buyForList'), 0),
         correlationId: correlationIdOf(error),
       });
       return false;
@@ -1459,10 +1454,7 @@ export class SettleSheet {
   protected readonly saved = signal(false);
 
   /** The refusal under Save, or null. A merge question is a pane instead. */
-  protected readonly renameErrorKey = signal<string | null>(null);
-  protected readonly renameErrorArgs = signal<
-    Readonly<Record<string, unknown>>
-  >({});
+  protected readonly renameFailure = signal<FailureCopy | null>(null);
   /** The support reference, beside the generic sentence only. */
   protected readonly renameReference = signal<string | null>(null);
 
@@ -1559,8 +1551,7 @@ export class SettleSheet {
 
     this.saving.set(true);
     this._failedOp.set(null);
-    this.renameErrorKey.set(null);
-    this.renameErrorArgs.set({});
+    this.renameFailure.set(null);
     this.renameReference.set(null);
 
     const result = await this._store.renameRow(
@@ -1628,11 +1619,12 @@ export class SettleSheet {
 
     this.merge.set(null);
     this._pane.set('settle');
-    const key = basketErrorKey(error, 'basket.rename');
-    this.renameErrorKey.set(key);
-    this.renameErrorArgs.set(basketErrorArgs(error));
+    const copy = basketErrorKey(error, 'basket.rename');
+    this.renameFailure.set(copy);
     this.renameReference.set(
-      key === 'basket.error.failed' ? correlationIdOf(error) : null
+      copy.key === 'basket.error.failed' || copy.key === 'basket.error.refused'
+        ? correlationIdOf(error)
+        : null
     );
     this._keepFocusInside();
   }

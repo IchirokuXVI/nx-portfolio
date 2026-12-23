@@ -46,6 +46,8 @@ import {
 import { AppResumed, ConnectionState } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import { GatewayError, hasResponse } from '../errors';
+import type { LineCountResult } from '../lines/line-store';
+import type { WriteOutcome } from '../mutations';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -1456,17 +1458,20 @@ export class BasketStore {
    *
    * **Never sent again by itself**, and never a dropped write: a count replayed
    * later would lower a line on numbers the person no longer sees.
+   *
+   * The error is this count's own, null when nothing was sent, and never what
+   * {@link error} still holds of an older write (plan 0228).
    */
   async countExtra(
     rowKey: string,
     lineId: string,
     amount: number,
     expect: number
-  ): Promise<'counted' | 'stale' | 'failed'> {
+  ): Promise<LineCountResult> {
     const row = this.rowFor(lineId) ?? this.rowFor(rowKey);
     const entry = row?.entries.find((held) => held.lineId === lineId);
     if (row === null || entry === undefined) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
     const before = basketEntryPatchOf(entry);
     const lowered = {
@@ -1475,20 +1480,25 @@ export class BasketStore {
       asked: Math.max(0, entry.asked - amount),
     };
     this._applyPatch([lineId], [lowered]);
+    let error: unknown = null;
     const result = await this._write(row.rowKey, async (id) => {
-      const answer = await this._service.countExtra(id, {
-        lineId,
-        unit: entry.unit,
-        amount,
-        expect,
-      });
-      this._fold(answer, [lineId]);
-      return answer;
+      try {
+        const answer = await this._service.countExtra(id, {
+          lineId,
+          unit: entry.unit,
+          amount,
+          expect,
+        });
+        this._fold(answer, [lineId]);
+        return answer;
+      } catch (caught) {
+        error = caught;
+        throw caught;
+      }
     });
     if (result !== null) {
-      return 'counted';
+      return { state: 'counted' };
     }
-    const error = this._error();
     // Put back only what this count drew: a newer state of the entry stays. A
     // stale count was read again by the write, which then holds the server's
     // entry; a read that failed too left the lowered one, and nothing was counted.
@@ -1504,8 +1514,8 @@ export class BasketStore {
       this._applyPatch([lineId], [before]);
     }
     return error instanceof GatewayError && error.code === 'stale_quantity'
-      ? 'stale'
-      : 'failed';
+      ? { state: 'stale' }
+      : { state: 'failed', error };
   }
 
   /**
@@ -1901,23 +1911,23 @@ export class BasketStore {
   /**
    * Add one of the owner's contacts (velista `0085`, section 4).
    *
-   * **False rather than a throw**, because the caller is a checkbox that has to be put
+   * **An outcome rather than a throw**, because the caller is a checkbox that has to be put
    * back by hand when the write does not land, not a sheet that stays open on an
    * error. The participant list is read again on success, so the ticks and the joined
    * count follow the answer rather than a guess.
    */
-  async addParticipant(userId: string): Promise<boolean> {
+  async addParticipant(userId: string): Promise<WriteOutcome> {
     const id = this._id;
     if (id === null) {
-      return false;
+      return { state: 'failed', error: null };
     }
     try {
       await this._service.addParticipant(id, userId);
-    } catch {
-      return false;
+    } catch (error) {
+      return { state: 'failed', error };
     }
     await this.refresh();
-    return true;
+    return { state: 'succeeded' };
   }
 
   /**
@@ -1925,23 +1935,23 @@ export class BasketStore {
    * `0085`, section 7).
    *
    * The stored session goes with it, so nothing on this device still presents a
-   * credential for a basket the reader walked away from. False on failure, for the
-   * people sheet to stay where it is.
+   * credential for a basket the reader walked away from. On a failure the people
+   * sheet stays where it is and says why.
    */
-  async leaveBasket(): Promise<boolean> {
+  async leaveBasket(): Promise<WriteOutcome> {
     const id = this._id;
     if (id === null) {
-      return false;
+      return { state: 'failed', error: null };
     }
     this._leaving = true;
     try {
       await this._service.leaveBasket(id);
-    } catch {
+    } catch (error) {
       this._leaving = false;
-      return false;
+      return { state: 'failed', error };
     }
     this._sessions.forget(id);
-    return true;
+    return { state: 'succeeded' };
   }
 
   // --- Internals -------------------------------------------------------------

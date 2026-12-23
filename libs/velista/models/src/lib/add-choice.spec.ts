@@ -1,6 +1,7 @@
 import {
   ADD_CHOICE_STEP_FRESH,
   addChoiceName,
+  addChoiceProblemCopy,
   addChoiceRows,
   addChoiceStep,
   addChoiceStepLeft,
@@ -10,8 +11,10 @@ import {
   addMayMeetLine,
   addMayMeetProduct,
   type AddChoice,
+  type AddChoiceProblem,
 } from './add-choice';
 import type { CatalogItem } from './domain';
+import type { FailureCopy } from './failure-copy';
 import { LINE_QUANTITY_MAX } from './limits';
 
 const MILK: CatalogItem = {
@@ -133,6 +136,7 @@ describe('addChoiceRows', () => {
         state: 'ready',
         catalogDown: false,
         problem: null,
+        failure: null,
         categories: [
           {
             categoryId: null,
@@ -166,7 +170,12 @@ describe('addChoiceRows', () => {
     it('marks what the server said is taken since', () => {
       const step = addChoiceStep(
         SOUPS,
-        { taken: ['fruit'], catalogDown: false, problem: 'taken' },
+        {
+          taken: ['fruit'],
+          catalogDown: false,
+          problem: 'taken',
+          failure: null,
+        },
         read
       );
       expect(step?.categories.every((each) => each.taken)).toBe(true);
@@ -183,6 +192,9 @@ describe('addChoiceRows', () => {
         addChoiceStep(SOUPS, ADD_CHOICE_STEP_FRESH, { ...read, tree })?.state
       ).toBe(state);
     });
+
+    /** What a page says of a refusal. */
+    const COPY: FailureCopy = { key: null, text: 'No.', kind: 'refused' };
 
     /** The same name with no line that has no category, so "No category" is free. */
     const FILED: AddChoice = {
@@ -211,7 +223,8 @@ describe('addChoiceRows', () => {
       const down = addChoiceStepRefused(
         ADD_CHOICE_STEP_FRESH,
         'noCatalog',
-        'fruit'
+        'fruit',
+        COPY
       );
       const closed = (held: typeof down) =>
         addChoiceStep(FILED, held, read)?.categories.map((each) => each.closed);
@@ -224,15 +237,36 @@ describe('addChoiceRows', () => {
       expect(note(down)).toBe('list.addChoice.step.noCatalog');
       // A press on "No category" does not open them again, and its own refusal wins.
       expect(closed(addChoiceStepSent(down))).toEqual([false, true, true]);
-      const failed = addChoiceStepRefused(down, 'failed', null);
+      const failed = addChoiceStepRefused(down, 'failed', null, COPY);
       expect(closed(failed)).toEqual([false, true, true]);
-      expect(note(failed)).toBe('list.addChoice.step.failed');
-      expect(note(addChoiceStepRefused(down, 'taken', null))).toBe(
+      expect(addChoiceStep(FILED, failed, read)?.failure).toBe(COPY);
+      expect(addChoiceStepSent(failed).failure).toBeNull();
+      expect(addChoiceStepLeft(failed).failure).toBeNull();
+      expect(note(addChoiceStepRefused(down, 'taken', null, COPY))).toBe(
         'list.addChoice.step.noCatalogTaken'
       );
 
       expect(closed(addChoiceStepLeft(down))).toEqual([false, false, false]);
       expect(note(addChoiceStepLeft(down))).toBeNull();
+    });
+
+    it('says why a new line was refused, and only that it was not saved when it can pass later (plan 0228)', () => {
+      const words = (problem: AddChoiceProblem, copy: FailureCopy) =>
+        addChoiceProblemCopy(problem, copy, 'Soup');
+
+      expect(words('failed', COPY)).toBe(COPY);
+      expect(words('noCatalog', { ...COPY, kind: 'retry' })).toEqual({
+        key: 'list.addChoice.step.failed',
+        args: { name: 'Soup' },
+        text: null,
+        kind: 'retry',
+      });
+      expect(words('taken', COPY)).toEqual({
+        key: 'list.addChoice.step.categoryTaken',
+        args: { name: 'Soup' },
+        text: null,
+        kind: 'refused',
+      });
     });
 
     it('is null for a question a new line is no answer to', () => {

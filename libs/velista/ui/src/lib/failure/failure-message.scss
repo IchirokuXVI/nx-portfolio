@@ -1,0 +1,23 @@
+@use '../styles/tokens' as tokens;
+
+:host {
+  display: inline;
+}
+
+// Inline with the sentence, as the offer of the form error is: the control is the
+// answer to the words before it, and a screen reader hears both in one alert.
+.action {
+  // Not `inline`, which takes no minimum height.
+  display: inline-block;
+  min-block-size: var(--app-touch-target);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--app-action-quiet-fg);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+
+  @include tokens.app-focus-ring;
+}

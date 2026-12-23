@@ -1,11 +1,17 @@
-import { GatewayError } from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
+import { GatewayError } from '../errors';
+import { failureCopy, type OwnFailureWords } from '../failure-copy';
 
 /**
  * Which sentence a failure gets on this screen, keyed on the code **and the operation**.
  *
  * `zone-error-copy.ts` makes the argument at length and it holds here: the gateway's
  * catalog gives every code one message, so the server's `message` reads identically for
- * every 403 in the product and is unusable as copy. This is section 5.7's table.
+ * every 403 in the product. This is section 5.7's table. A refusal with no row in it
+ * does read that message, which still says more than a generic line (plan 0228).
+ *
+ * Here and not in `feature-lists`, because the catalog's picker and its plus write to a
+ * line too, and one feature library does not import another.
  *
  * The operation matters more here than anywhere else in the app, because `forbidden`
  * means four different things on four different calls: a list that was never readable,
@@ -25,33 +31,75 @@ export type ListOperation =
   | 'lines.merge'
   /** Approving or turning down. */
   | 'lines.decide'
-  /** Reading or adding a comment. */
+  /** Adding a comment. */
   | 'comments'
+  /** Reading the comments of a line. */
+  | 'comments.read'
   /** Renaming, sharing, deleting the list itself. */
   | 'list.manage';
 
-/** The message any failure falls back to, including one with no code at all. */
-const GENERIC = 'list.error.failed';
+/** What a failure with no words of its own says, by whether it can pass later. */
+const GENERIC = {
+  retry: 'list.error.failed',
+  refused: 'list.error.refused',
+};
 
 /**
- * The key to render, or `null` for a failure that must be **silent**.
- *
- * No failure is silent today. The one that was, a refused reorder, left with the reorder
- * mode (velista `0189`), and the callers keep their branch for the null.
+ * A read changes nothing, so "that was not saved" is not true of one. A refused read
+ * says that it could not be done, which is true of it and asks for no second try
+ * (plan 0228).
+ */
+const GENERIC_READ = {
+  retry: 'list.error.failed',
+  refused: 'zone.error.refused',
+};
+
+const READS: readonly ListOperation[] = ['lines.read', 'comments.read'];
+
+/** The writes that name one line, whose `not_found` may be that line. */
+const LINE_WRITES: readonly ListOperation[] = [
+  'lines.write',
+  'lines.decide',
+  'lines.merge',
+];
+
+/**
+ * The words of a failure and whether sending the same request again can work (plan
+ * 0228). Never null: no failure is silent here since the reorder mode left (velista
+ * `0189`).
  */
 export function listErrorKey(
   error: unknown,
   operation: ListOperation
-): string | null {
+): FailureCopy {
+  const key = ownKey(error, operation);
+  return failureCopy(
+    error,
+    key === null ? null : own(key, error),
+    READS.includes(operation) ? GENERIC_READ : GENERIC
+  );
+}
+
+/** The key with the bound of a refused merge, which one of the sentences names. */
+function own(key: string, error: unknown): OwnFailureWords {
+  const max =
+    error instanceof GatewayError ? error.details?.['max'] : undefined;
+  return typeof max === 'number' ? { key, args: { max } } : { key };
+}
+
+/** This screen's own sentence for a failure, or null when it has none. */
+function ownKey(error: unknown, operation: ListOperation): string | null {
   if (!(error instanceof GatewayError)) {
     // A `NetworkError`, or something that never reached the transport. The blocking
     // connection screen owns the first of those.
-    return GENERIC;
+    return null;
   }
 
   switch (error.code) {
     case 'not_found':
-      return operation === 'lines.merge' ? GENERIC : 'list.error.notAvailable';
+      // A write on a line answers this for a line that was deleted as well as for the
+      // list, so the sentence about the list may be false (plan 0228).
+      return LINE_WRITES.includes(operation) ? null : 'list.error.notAvailable';
 
     case 'forbidden':
       switch (operation) {
@@ -73,27 +121,22 @@ export function listErrorKey(
           return 'list.error.readOnly';
       }
 
-    case 'validation_failed':
-      // Caught in the field before the request, so reaching here on a write is the belt
-      // on top of the braces.
-      return GENERIC;
-
     case 'line_merge_needs_approval':
       // A pending line renamed onto an approved one, by somebody who cannot approve
       // (backend plan 0112). The sentence says why rather than that it failed.
       return 'list.error.mergeNeedsApproval';
 
     case 'line_merge_too_many_products':
-      // The bound travels in `details.max`, which the sheet interpolates. Without it the
-      // sentence would print a placeholder, so it falls back to the generic one.
+      // The bound travels in `details.max`, which the sentence interpolates. Without it
+      // it would print a placeholder, so the server's own sentence stands in.
       return typeof error.details?.['max'] === 'number'
         ? 'list.error.mergeTooManyProducts'
-        : GENERIC;
+        : null;
 
     case 'line_category_taken':
-      // The category step says this one itself (velista `0230`); this is the sentence
-      // for a caller that holds the refusal alone.
-      return 'list.addChoice.step.categoryTaken';
+      // The category step says this one itself (velista `0230`), with the name of the
+      // line. Its sentence would print a placeholder here, so the server's own stands in.
+      return null;
 
     case 'line_unit_differs':
       // A rename onto a line that counts in another unit (backend `0246`, 3.3). The
@@ -112,8 +155,9 @@ export function listErrorKey(
 
     default:
       // `unauthorized` is handled by the interceptor before it reaches a page, and
-      // `internal` gets the generic sentence with the correlation id beside it.
-      return GENERIC;
+      // `internal` gets a generic sentence. `validation_failed` is caught in the field
+      // before the request, so the server's sentence about it is the useful one.
+      return null;
   }
 }
 

@@ -355,9 +355,9 @@
         </button>
       }
 
-      @if (reopenFailed()) {
+      @if (reopenFailure(); as copy) {
         <p class="finished-failed" role="alert">
-          {{ 'basket.finish.failed' | rokuT }}
+          <lib-failure-message [copy]="copy" />
         </p>
       }
     </div>

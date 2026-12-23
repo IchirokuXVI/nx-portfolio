@@ -663,7 +663,7 @@ describe('ListSettingsSheet', () => {
 
       expect(saved).toEqual([]);
       expect(sheet.keepers()).toEqual({ names: 'Leo', count: 1 });
-      expect(sheet.errorKey()).toBeNull();
+      expect(sheet.failure()).toBeNull();
       expect(sheet.holders().map((holder) => holder.username)).toEqual([
         'Toni',
       ]);

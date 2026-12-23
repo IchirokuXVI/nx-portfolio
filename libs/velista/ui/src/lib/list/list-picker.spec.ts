@@ -155,6 +155,7 @@ describe('ListPicker', () => {
       step: {
         state: 'ready' as const,
         problem: null,
+        failure: null,
         categories: [
           { categoryId: null, name: 'No category', taken: true },
           { categoryId: 'dish', name: 'Prepared meals', taken: false },

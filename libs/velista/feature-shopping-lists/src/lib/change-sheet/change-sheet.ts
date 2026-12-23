@@ -40,6 +40,7 @@ import {
 import {
   CheckField,
   ChevronRightIcon,
+  FailureMessage,
   lineAmountWords,
   lineUnitCannotWords,
   ProductRow,
@@ -111,6 +112,7 @@ const CAPTION_KEYS = {
 @Component({
   selector: 'lib-change-sheet',
   imports: [
+    FailureMessage,
     CheckField,
     ChevronRightIcon,
     ProductRow,
@@ -363,7 +365,7 @@ export class ChangeSheet {
       .filter((row): row is ChoiceRow => row !== null);
   });
 
-  protected readonly errorKey = computed(() =>
+  protected readonly failure = computed(() =>
     this._failed() ? basketErrorKey(this._store.error(), 'basket.change') : null
   );
 

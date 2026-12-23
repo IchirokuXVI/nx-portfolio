@@ -9,8 +9,11 @@ import {
   RokuLocaleStore,
   RokuTranslatorService,
 } from '@portfolio/localization/rokutranslator-angular';
-import { ShoppingProfileStore } from '@portfolio/velista/data-access';
-import { APP_BASE_PATH } from '@portfolio/velista/models';
+import {
+  profileErrorKey,
+  ShoppingProfileStore,
+} from '@portfolio/velista/data-access';
+import { APP_BASE_PATH, type FailureCopy } from '@portfolio/velista/models';
 import { appPath, SheetNavigation } from '@portfolio/velista/platform';
 import { ConfirmSheet } from '@portfolio/velista/ui';
 
@@ -53,8 +56,8 @@ export class DeleteProfileSheet {
 
   protected readonly busy = signal(false);
 
-  /** The key of a failure's copy, or null. A failed delete stays on this sheet. */
-  protected readonly errorKey = signal<string | null>(null);
+  /** A failure's words, or null. A failed delete stays on this sheet. */
+  protected readonly failure = signal<FailureCopy | null>(null);
 
   /** The profile the page is editing, which is the one this sheet is about. */
   private readonly _profile = this._store.selected;
@@ -112,12 +115,14 @@ export class DeleteProfileSheet {
     }
 
     this.busy.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     try {
       const outcome = await this._store.remove(profile.id);
-      if (outcome === 'failed') {
-        this.errorKey.set('profiles.error.delete');
+      if (outcome.state === 'failed') {
+        this.failure.set(
+          profileErrorKey(outcome.error, 'profiles.error.delete')
+        );
         return;
       }
 

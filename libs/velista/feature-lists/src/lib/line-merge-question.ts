@@ -55,15 +55,3 @@ export function mergeQuestionOf(
     total: Math.min(LINE_QUANTITY_MAX, amount + otherQuantity),
   };
 }
-
-/** The bound a `line_merge_too_many_products` refusal names, or null. */
-export function mergeProductsMaxOf(error: unknown): number | null {
-  if (
-    !(error instanceof GatewayError) ||
-    error.code !== 'line_merge_too_many_products'
-  ) {
-    return null;
-  }
-  const max = error.details?.['max'];
-  return typeof max === 'number' && Number.isFinite(max) ? max : null;
-}

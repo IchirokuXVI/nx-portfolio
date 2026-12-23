@@ -307,11 +307,13 @@
 </ng-template>
 
 <ng-template #error>
-  @if (errorKey(); as key) {
+  @if (failure(); as copy) {
     <p class="error" role="alert">
       <lib-alert-icon aria-hidden="true" class="glyph" />
       <!-- A refusal about the terms links them (velista 0173). -->
-      <span><lib-linked-text [href]="termsUrl()" [text]="key | rokuT" /></span>
+      <span
+        ><lib-linked-text [href]="termsUrl()" [text]="copy | failureText"
+      /></span>
     </p>
   }
 </ng-template>

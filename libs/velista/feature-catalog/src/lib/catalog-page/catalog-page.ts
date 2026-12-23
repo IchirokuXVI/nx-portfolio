@@ -29,6 +29,7 @@ import {
   CategoryStore,
   ItemNames,
   LineStore,
+  listErrorKey,
   ProductPickStore,
   type CatalogBrowseServiceI,
   type ProductPickKind,
@@ -46,9 +47,11 @@ import {
   productSetChanged,
   scopesOfChain,
   unpricedStart,
+  withRetryWords,
   type CatalogBrowseContext,
   type CatalogOrder,
   type CatalogProduct,
+  type FailureCopy,
 } from '@portfolio/velista/models';
 import {
   appPath,
@@ -67,6 +70,7 @@ import {
   CloseIcon,
   ExtraAskHost,
   ExtraAskPopover,
+  FailureMessage,
   LeaveQuestion,
   OrderMenu,
   PageHeader,
@@ -223,6 +227,7 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 @Component({
   selector: 'lib-catalog-page',
   imports: [
+    FailureMessage,
     AddingBar,
     CatalogSelectors,
     ChoosingBar,
@@ -386,8 +391,11 @@ export class CatalogPage {
   /** A save of the set is out. */
   protected readonly saving = signal(false);
 
-  /** The last save of the set failed: said with a second try, the ticks kept. */
-  protected readonly saveFailed = signal(false);
+  /**
+   * Why the last save of the set failed, or null. The ticks are kept, and a second
+   * try is offered only when the same set can be saved later (plan 0228).
+   */
+  protected readonly saveFailure = signal<FailureCopy | null>(null);
 
   /** "Leave without saving?" is up. */
   protected readonly asking = signal(false);
@@ -753,7 +761,7 @@ export class CatalogPage {
    * in another unit (velista `0185`, section 4), and the generic one otherwise.
    */
   protected readonly addFailedText = computed(() =>
-    addFailedCopy(this._adds.refusal(), this._adds.met())
+    addFailedCopy(this._adds.refusal(), this._adds.met(), this._adds.error())
   );
 
   /**
@@ -1079,7 +1087,7 @@ export class CatalogPage {
       return;
     }
     this.pickNote.set(null);
-    this.saveFailed.set(false);
+    this.saveFailure.set(null);
 
     const line = this._liveLine();
     const live = line?.itemIds ?? this._pickBefore();
@@ -1108,7 +1116,12 @@ export class CatalogPage {
     }
     this.saving.set(false);
     if (outcome.state === 'failed') {
-      this.saveFailed.set(true);
+      this.saveFailure.set(
+        withRetryWords(
+          listErrorKey(outcome.error, 'lines.write'),
+          'catalog.pick.saveFailed'
+        )
+      );
       return;
     }
     this._pick.end();

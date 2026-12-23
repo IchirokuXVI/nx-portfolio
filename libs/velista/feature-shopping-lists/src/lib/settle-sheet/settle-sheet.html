@@ -88,9 +88,9 @@
             }}</span>
           </button>
 
-          @if (renameErrorKey(); as key) {
+          @if (renameFailure(); as copy) {
             <p class="failed" role="alert">
-              {{ key | rokuT: renameErrorArgs() }}
+              <lib-failure-message [copy]="copy" />
               @if (renameReference(); as reference) {
                 <span class="reference">
                   {{
@@ -480,7 +480,7 @@
   <!--
     What actually went wrong (plan 0052, section 7.2).
 
-    This drew one sentence, `basket.settle.failed`, for every failure the screen can
+    This drew one sentence for every failure the screen can
     suffer: the backend said something specific and the screen said "That did not
     save." `basket-error-copy.ts` keys the copy on the code **and** the operation,
     because `forbidden` and `conflict` each mean several things here.
@@ -488,9 +488,9 @@
     The correlation id rides along on the generic sentence only, since that is the one
     a person may have to quote to somebody: the named sentences are already the answer.
   -->
-  @if (errorKey(); as key) {
+  @if (failure(); as copy) {
     <p aria-live="assertive" class="failed" role="alert">
-      {{ key | rokuT: errorArgs() }}
+      <lib-failure-message [copy]="copy" />
       @if (correlationId(); as reference) {
         <span class="reference">
           {{ 'basket.error.reference' | rokuT: { correlationId: reference } }}

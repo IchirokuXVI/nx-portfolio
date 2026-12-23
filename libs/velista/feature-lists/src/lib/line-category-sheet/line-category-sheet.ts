@@ -18,17 +18,17 @@ import {
 import {
   CategoryStore,
   LineStore,
+  listErrorKey,
   ListStore,
 } from '@portfolio/velista/data-access';
-import { categoryName } from '@portfolio/velista/models';
+import { categoryName, type FailureCopy } from '@portfolio/velista/models';
 import { SheetNavigation } from '@portfolio/velista/platform';
-import { ChoiceKeys, SheetShell } from '@portfolio/velista/ui';
+import { ChoiceKeys, FailureMessage, SheetShell } from '@portfolio/velista/ui';
 import { LineWriteQueue } from '../line-detail-sheet/line-write-queue';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
 import { canSetLineCategory } from '../line-page/line-category';
 import { watchLineName } from '../line-page/line-name';
 import { lineUrls } from '../line-page/line-urls';
-import { listErrorKey } from '../list-error-copy';
 import { selectAbilities } from '../select-list-state';
 
 /** One radio row of the sheet. */
@@ -62,7 +62,13 @@ export interface CategoryChoiceVm {
  */
 @Component({
   selector: 'lib-line-category-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, ChoiceKeys, LineGoneNotice],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    SheetShell,
+    ChoiceKeys,
+    LineGoneNotice,
+  ],
   templateUrl: './line-category-sheet.html',
   styleUrl: './line-category-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -84,7 +90,7 @@ export class LineCategorySheet {
 
   /** The row being written, `undefined` for none, so every row can wait. */
   readonly saving = signal<string | null | undefined>(undefined);
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   readonly gone = watchLineGone({
     listId: this._urls.listId,
@@ -212,7 +218,7 @@ export class LineCategorySheet {
     // Every row is disabled while it saves, and a disabled control loses the focus.
     this._shell().focusPanel();
     this.saving.set(categoryId);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     const outcome = await this._queue.run(line.id, async () => {
       await this._lines.whenWritten(line.id);
@@ -222,9 +228,7 @@ export class LineCategorySheet {
     if (outcome.state === 'failed') {
       // The store already put the old value back, and the rows read the store.
       this.saving.set(undefined);
-      this.errorKey.set(
-        listErrorKey(outcome.error, 'lines.write') ?? 'list.error.failed'
-      );
+      this.failure.set(listErrorKey(outcome.error, 'lines.write'));
       return;
     }
 

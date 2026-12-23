@@ -30,6 +30,7 @@ const ROUTES: Routes = [
 
 describe('TermsGate (velista 0173)', () => {
   let gate: TermsGate;
+  const explain = () => ({ key: 'k', text: null, kind: 'retry' }) as const;
 
   function build(options: { support?: boolean } = {}): void {
     TestBed.configureTestingModule({
@@ -99,7 +100,7 @@ describe('TermsGate (velista 0173)', () => {
     build({ support: true });
     await TestBed.inject(Router).navigate(['/home']);
     const acceptor = jest.fn(async () => undefined);
-    gate.handleAccept(acceptor);
+    gate.handleAccept(acceptor, explain);
 
     gate.report(true, '2026-10-29');
     await gate.accept();
@@ -117,7 +118,7 @@ describe('TermsGate (velista 0173)', () => {
           finish = resolve;
         })
     );
-    gate.handleAccept(acceptor);
+    gate.handleAccept(acceptor, explain);
     gate.report(true, '2026-10-29');
 
     const first = gate.accept();
@@ -134,16 +135,23 @@ describe('TermsGate (velista 0173)', () => {
 
   it('says it failed when the acceptor rejects, and a new version clears that', async () => {
     build();
+    const offline = new Error('offline');
+    const failure = { key: 'k', text: null, kind: 'retry' } as const;
+    const asked = jest.fn(() => failure);
     gate.handleAccept(async () => {
-      throw new Error('offline');
-    });
+      throw offline;
+    }, asked);
     gate.report(true, '2026-10-29');
 
     await gate.accept();
     expect(gate.state()).toBe('failed');
+    // The error it caught goes to the app, which owns the words (plan 0228).
+    expect(asked).toHaveBeenCalledWith(offline);
+    expect(gate.failure()).toBe(failure);
 
     gate.report(true, '2026-10-29+2026-12-01', { acceptedBefore: true });
     expect(gate.state()).toBe('idle');
+    expect(gate.failure()).toBeNull();
     expect(gate.version()).toBe('2026-10-29+2026-12-01');
     expect(gate.acceptedBefore()).toBe(true);
   });

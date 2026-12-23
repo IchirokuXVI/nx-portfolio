@@ -24,6 +24,7 @@ import {
   GatewayError,
   ItemNames,
   LineStore,
+  listErrorKey,
   ListStore,
   MemberNames,
   REALTIME_CLIENT,
@@ -45,8 +46,10 @@ import {
   nameTakenOnList,
   priceWordsText,
   stepAt,
+  withRetryWords,
   type AbsorbedExtra,
   type BasketShop,
+  type FailureCopy,
   type Line,
   type LineName,
   type LineUnit,
@@ -72,21 +75,23 @@ import {
   CommentIcon,
   ExtraAskHost,
   ExtraAskPopover,
+  FailureMessage,
   LineUnitChip,
   ProductRow,
   QuantityStepper,
   SheetShell,
   SpinnerIcon,
+  type ExtraCountOutcome,
   type ProductRowView,
 } from '@portfolio/velista/ui';
+import { countOutcomeOf } from '../count-outcome';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
-import { mergeProductsMaxOf, type MergeQuestion } from '../line-merge-question';
+import { type MergeQuestion } from '../line-merge-question';
 import {
   canSetLineCategory,
   lineCategoryRow,
   watchCategoryLabels,
 } from '../line-page/line-category';
-import { listErrorKey } from '../list-error-copy';
 import {
   actionsFor,
   editScopeFor,
@@ -105,30 +110,30 @@ import { selectLineDetail } from './select-line-detail';
  */
 type Step = 'summary' | 'howMany' | 'shop';
 
-/** Whether a write of the sheet failed: thrown, or answered as failed. */
-function isFailed(outcome: unknown): boolean {
-  return (
-    outcome === 'failed' ||
-    (typeof outcome === 'object' &&
-      outcome !== null &&
-      (outcome as { state?: unknown }).state === 'failed')
-  );
+/** A write of the sheet that failed: thrown, or answered as failed. */
+interface FailedWrite {
+  readonly state: 'failed';
+  readonly error: unknown;
 }
 
-/** The error a failed write carries, or null for one that threw or carried none. */
-function errorOf(outcome: unknown): unknown {
-  return typeof outcome === 'object' && outcome !== null
-    ? ((outcome as { error?: unknown }).error ?? null)
-    : null;
+function isFailed(outcome: object | string): outcome is FailedWrite {
+  return (
+    typeof outcome === 'object' &&
+    (outcome as { state?: unknown }).state === 'failed'
+  );
 }
 
 /** How long a write may go unanswered before the sheet says "Saving" (target 11). */
 const SAYS_SAVING_AFTER_MS = 1000;
 
-/** Which of the two writes of the fields failed, and what to send again. */
+/** Which of the two writes of the fields failed, its words, and what to send again. */
 type WriteError =
-  | { readonly kind: 'amount'; readonly to: number }
-  | { readonly kind: 'name' };
+  | {
+      readonly kind: 'amount';
+      readonly to: number;
+      readonly copy: FailureCopy;
+    }
+  | { readonly kind: 'name'; readonly copy: FailureCopy };
 
 /** One line of the list with the same name, as the offer under the field draws it. */
 export interface SameNameOffer {
@@ -204,6 +209,7 @@ interface MergeAsk {
 @Component({
   selector: 'lib-line-detail-sheet',
   imports: [
+    FailureMessage,
     RokuTranslatorPipe,
     SheetShell,
     QuantityStepper,
@@ -253,14 +259,10 @@ export class LineDetailSheet {
 
   readonly step = signal<Step>('summary');
   /** Why the last settle failed, drawn above the settle actions. */
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   /** Why the last unit change was refused, drawn under the fields. */
-  readonly saveErrorKey = signal<string | null>(null);
-  /** The arguments `saveErrorKey` interpolates, when it has any. */
-  readonly saveErrorArgs = signal<Record<string, number> | undefined>(
-    undefined
-  );
+  readonly saveFailure = signal<FailureCopy | null>(null);
 
   /** A settle request is out. */
   private readonly _settling = signal(false);
@@ -303,10 +305,7 @@ export class LineDetailSheet {
   /** The merge question, while it is being asked. */
   readonly mergeAsk = signal<MergeAsk | null>(null);
   /** Why the merge was refused, drawn in the question's pane. */
-  readonly mergeErrorKey = signal<string | null>(null);
-  readonly mergeErrorArgs = signal<Record<string, number> | undefined>(
-    undefined
-  );
+  readonly mergeFailure = signal<FailureCopy | null>(null);
 
   /** Following the survivor of a merge, which is this sheet leaving on purpose. */
   private readonly _leaving = signal(false);
@@ -354,7 +353,7 @@ export class LineDetailSheet {
   private _failures = 0;
 
   /** A write that failed after the sheet closed, for the page under it. */
-  private _failedAfterClose = false;
+  private _failedAfterClose: FailedWrite | null = null;
 
   /** Whether the line was above 0 when the sheet opened (target 4). */
   private _openedAbove: boolean | null = null;
@@ -1057,9 +1056,7 @@ export class LineDetailSheet {
     this._settling.set(false);
 
     if (result.state === 'failed') {
-      this.errorKey.set(
-        listErrorKey(result.error, 'lines.write') ?? 'list.detail.failed'
-      );
+      this.failure.set(listErrorKey(result.error, 'lines.write'));
       // Left on the step it failed on, with the number still filled in. Sending
       // somebody back to the summary would make them re-enter what they just typed.
       return;
@@ -1190,7 +1187,10 @@ export class LineDetailSheet {
     }
   }
 
-  /** "Try again" under the fields (target 12): the lost change, sent again. */
+  /**
+   * "Try again" under the fields (target 12): the lost change, sent again. Offered
+   * only for a failure the same request can pass later (plan 0228).
+   */
   retryWrite(): void {
     const failed = this.writeError();
     const line = this._line();
@@ -1237,7 +1237,7 @@ export class LineDetailSheet {
           })
         : this._lines
             .addQuantity(lineId, delta, { reportDropped: true })
-            .then((state) => ({ state, extra: null, quantity: null }));
+            .then((result) => ({ ...result, extra: null, quantity: null }));
       // The store patched the line as the request left, in this task: the stepper
       // draws the stored amount from here on.
       if (this._sentRuns === sent) {
@@ -1245,8 +1245,17 @@ export class LineDetailSheet {
       }
       const answer = await writing;
       if (answer.state === 'failed') {
-        this.writeError.set({ kind: 'amount', to: run.to });
-        return 'failed' as const;
+        // The store put the line back, and the stepper draws the line.
+        this.writeError.set({
+          kind: 'amount',
+          to: run.to,
+          copy: withRetryWords(
+            listErrorKey(answer.error, 'lines.write'),
+            'list.detail.amountNotSaved',
+            { amount: this.wordsOf(run.to) }
+          ),
+        });
+        return { state: 'failed' as const, error: answer.error };
       }
       if (report && answer.extra !== null && answer.quantity !== null) {
         this._askAboutExtra(
@@ -1336,14 +1345,27 @@ export class LineDetailSheet {
     }).then((outcome) => {
       this._nameWrites--;
       if (isFailed(outcome)) {
-        this.writeError.set({ kind: 'name' });
+        const copy = withRetryWords(
+          listErrorKey(outcome.error, 'lines.write'),
+          'list.detail.nameNotSaved'
+        );
+        this.writeError.set({ kind: 'name', copy });
+        // A refused name goes back to the line's own, unless more was typed since
+        // (plan 0228). One that can be sent again stays, with "Try again" under it.
+        const held = this._line();
+        if (
+          copy.kind === 'refused' &&
+          held !== undefined &&
+          !this._closed &&
+          this.name() === typed
+        ) {
+          this._nameBase = this._nameOf(held).field;
+          this.name.set(this._nameBase);
+          this._stopEditing();
+        }
         return;
       }
-      if (
-        typeof outcome === 'string' ||
-        outcome.state === 'failed' ||
-        this._closed
-      ) {
+      if (typeof outcome === 'string' || this._closed) {
         return;
       }
       if (outcome.line.id !== this.lineId()) {
@@ -1366,10 +1388,9 @@ export class LineDetailSheet {
    * (target 11). A write that fails after the sheet closed is told to the page under
    * it as it closes.
    */
-  private _write<T extends LineUpdateOutcome | 'succeeded' | 'failed' | 'none'>(
-    lineId: string,
-    write: () => Promise<T>
-  ): Promise<T | 'failed'> {
+  private _write<
+    T extends LineUpdateOutcome | FailedWrite | 'succeeded' | 'none',
+  >(lineId: string, write: () => Promise<T>): Promise<T | FailedWrite> {
     if (this._savingTimer === null && !this._closed) {
       this._savingTimer = setTimeout(() => {
         this._savingTimer = null;
@@ -1380,13 +1401,13 @@ export class LineDetailSheet {
     }
     const failures = this._failures;
     return this._enqueue(lineId, write)
-      .catch(() => 'failed' as const)
+      .catch((error: unknown) => ({ state: 'failed' as const, error }))
       .then((outcome) => {
         const failed = isFailed(outcome);
         if (failed) {
           this._failures++;
           if (this._closed) {
-            this._failedAfterClose = true;
+            this._failedAfterClose = outcome;
           }
         }
         if (!this._closed && !this._queue.busy(lineId)) {
@@ -1456,8 +1477,12 @@ export class LineDetailSheet {
     // The page under the sheet moves focus off a row that left meanwhile.
     events.closed(lineId);
     void this._queue.idle(lineId).then(() => {
-      if (this._failedAfterClose && line !== undefined) {
-        events.closeWritten(lineId, { state: 'failed', line });
+      if (this._failedAfterClose !== null && line !== undefined) {
+        events.closeWritten(lineId, {
+          state: 'failed',
+          line,
+          error: this._failedAfterClose.error,
+        });
         return;
       }
       events.closeWritten(lineId, { state: lowered() ? 'lowered' : 'kept' });
@@ -1531,9 +1556,7 @@ export class LineDetailSheet {
     this.unitPending.set(false);
 
     if (isFailed(outcome)) {
-      this.saveErrorKey.set(
-        listErrorKey(errorOf(outcome), 'lines.write') ?? 'list.detail.failed'
-      );
+      this.saveFailure.set(listErrorKey(outcome.error, 'lines.write'));
     }
   }
 
@@ -1549,8 +1572,7 @@ export class LineDetailSheet {
     if (other === undefined) {
       return;
     }
-    this.mergeErrorKey.set(null);
-    this.mergeErrorArgs.set(undefined);
+    this.mergeFailure.set(null);
     this.mergeAsk.set({
       otherLineId,
       question: {
@@ -1577,14 +1599,13 @@ export class LineDetailSheet {
     }
     const lineId = this.lineId();
     this.merging.set(true);
-    this.mergeErrorKey.set(null);
-    this.mergeErrorArgs.set(undefined);
+    this.mergeFailure.set(null);
     this._flushQuietly(lineId);
 
     const outcome = await this._write(lineId, () =>
       this._lines.mergeLines(lineId, asked.otherLineId)
     );
-    if (outcome !== 'failed' && outcome.state !== 'failed') {
+    if (outcome.state !== 'failed') {
       if (outcome.line.id !== lineId) {
         // Before `merging` drops, so the watch never sees this line gone and unheld.
         this._leaving.set(true);
@@ -1592,13 +1613,8 @@ export class LineDetailSheet {
     }
     this.merging.set(false);
 
-    if (outcome === 'failed' || outcome.state === 'failed') {
-      const error = errorOf(outcome);
-      this.mergeErrorKey.set(
-        listErrorKey(error, 'lines.merge') ?? 'list.detail.failed'
-      );
-      const max = mergeProductsMaxOf(error);
-      this.mergeErrorArgs.set(max === null ? undefined : { max });
+    if (outcome.state === 'failed') {
+      this.mergeFailure.set(listErrorKey(outcome.error, 'lines.merge'));
       return;
     }
 
@@ -1688,17 +1704,16 @@ export class LineDetailSheet {
     lineId: string,
     amount: number,
     expect: number
-  ): Promise<'done' | 'stale' | 'failed'> {
+  ): Promise<ExtraCountOutcome> {
     const outcome = await this._enqueue(lineId, () =>
       this._lines.countExtra(lineId, amount, expect)
     );
-    return outcome === 'counted' ? 'done' : outcome;
+    return countOutcomeOf(outcome);
   }
 
   private _clearError(): void {
-    this.errorKey.set(null);
-    this.saveErrorKey.set(null);
-    this.saveErrorArgs.set(undefined);
+    this.failure.set(null);
+    this.saveFailure.set(null);
   }
 
   private _stopEditing(): void {

@@ -17,6 +17,7 @@ import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angul
 import {
   AlertIcon,
   EmailField,
+  FailureTextPipe,
   FormError,
   GoogleOption,
   LinkedText,
@@ -77,6 +78,7 @@ export interface AccountFormValue {
   imports: [
     AlertIcon,
     EmailField,
+    FailureTextPipe,
     FormError,
     GoogleOption,
     LinkedText,
@@ -312,8 +314,11 @@ export class AccountForm {
     this._focus(this.ids().email);
   }
 
-  private _refuse(copy: AuthErrorCopy): void {
-    this.localError.set(copy);
+  /** This form's own miss: nothing was sent, so nothing can be sent again as it is. */
+  private _refuse(
+    miss: Pick<AuthErrorCopy, 'placement'> & { key: string }
+  ): void {
+    this.localError.set({ ...miss, text: null, kind: 'refused' });
   }
 
   /** By id rather than by type, because the reveal toggle swaps a password's type. */

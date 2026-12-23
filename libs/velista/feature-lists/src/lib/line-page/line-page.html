@@ -146,8 +146,10 @@
             }
           </div>
 
-          @if (unitErrorKey(); as key) {
-            <p class="unit-error" role="alert">{{ key | rokuT }}</p>
+          @if (unitFailure(); as copy) {
+            <p class="unit-error" role="alert">
+              <lib-failure-message [copy]="copy" />
+            </p>
           }
         </div>
 

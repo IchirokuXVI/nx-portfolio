@@ -5,7 +5,12 @@ import {
   RokuLocaleStore,
   RokuTranslatorTestingModule,
 } from '@portfolio/localization/rokutranslator-angular';
-import { BasketStore, SessionStore } from '@portfolio/velista/data-access';
+import type { WriteOutcome } from '@portfolio/velista/data-access';
+import {
+  BasketStore,
+  NetworkError,
+  SessionStore,
+} from '@portfolio/velista/data-access';
 import type { BasketParticipant } from '@portfolio/velista/models';
 import {
   provideVelistaTesting,
@@ -84,8 +89,8 @@ async function render(
     dismiss: jest.fn().mockResolvedValue(undefined),
     leaveTo: jest.fn().mockResolvedValue(undefined),
   };
-  const leaveBasket = jest.fn().mockResolvedValue(leaves);
-  const addParticipant = jest.fn().mockResolvedValue(keeps);
+  const leaveBasket = jest.fn().mockResolvedValue(outcomeOf(leaves));
+  const addParticipant = jest.fn().mockResolvedValue(outcomeOf(keeps));
 
   const paramMap = convertToParamMap({ basketId: BASKET_ID });
 
@@ -496,3 +501,10 @@ describe('PeopleSheet: leaving', () => {
     ).toBe('basket.people.viaInvite');
   });
 });
+
+/** What the store answers a write that landed, or that got no answer. */
+function outcomeOf(landed: boolean): WriteOutcome {
+  return landed
+    ? { state: 'succeeded' }
+    : { state: 'failed', error: new NetworkError('c1', 'baskets.people') };
+}

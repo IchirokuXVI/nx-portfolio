@@ -1,4 +1,11 @@
-import { GatewayError } from '@portfolio/velista/data-access';
+import {
+  failureCopy,
+  GatewayError,
+  listErrorKey,
+  type LineCountResult,
+} from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
+import type { ExtraCountOutcome } from '@portfolio/velista/ui';
 
 /**
  * Which sentence a failure gets on the basket, keyed on the code **and the operation**
@@ -7,7 +14,8 @@ import { GatewayError } from '@portfolio/velista/data-access';
  * In the shape of `list-error-copy.ts`, for the reason `zone-error-copy.ts` sets out at
  * length: the gateway's catalog holds exactly one message per code, so
  * `GatewayError.serverMessage` reads identically for every conflict in the product and
- * is a fallback rather than copy. This screen writes its own.
+ * is a fallback rather than copy. This screen writes its own, and a refusal it has no
+ * words for says the server's (plan 0228).
  *
  * ## Why the operation is part of the key here
  *
@@ -39,12 +47,16 @@ export type BasketOperation =
   | 'basket.settle'
   /** Taking a finished line back to outstanding (section 6). */
   | 'basket.reopen'
+  /** Ending the trip, or opening it again: the owner's (plan 0228). */
+  | 'basket.status'
   /** Giving units of a line to other products, which splits it (velista 0069). */
   | 'basket.split'
   /** Minting the link, revoking it. */
   | 'basket.share'
   /** Removing somebody from the basket. */
   | 'basket.people'
+  /** Leaving the basket, as somebody who does not own it. */
+  | 'basket.leave'
   /** The summary: reading every list on a line, and changing what one asked for. */
   | 'basket.origins'
   /**
@@ -94,24 +106,57 @@ export type BasketOperation =
    */
   | 'basket.buyForList';
 
-/** The message any failure falls back to, including one with no code at all. */
-const GENERIC = 'basket.error.failed';
+/** What a failure with no words of its own says, by whether it can pass later. */
+const GENERIC = {
+  retry: 'basket.error.failed',
+  refused: 'basket.error.refused',
+};
 
 /**
- * The key to render for a failure on this screen. Never null and never empty.
+ * The words of a failure on this screen, and whether sending the same request again can
+ * work (plan 0228).
  *
- * Unlike `listErrorKey` there is no silent outcome. Every act on this screen is one
+ * There is no silent outcome. Every act on this screen is one
  * somebody in a shop performed on purpose and is waiting on, so a failure that said
  * nothing would leave them believing a line was settled that was not.
  */
 export function basketErrorKey(
   error: unknown,
   operation: BasketOperation
-): string {
+): FailureCopy {
+  const key = ownKey(error, operation);
+  return failureCopy(
+    error,
+    key === null ? null : { key, args: argsOf(error) },
+    GENERIC
+  );
+}
+
+/** The same words with the number they name: what the line now says, or what is left. */
+export function withCount(copy: FailureCopy, count: number): FailureCopy {
+  return { ...copy, args: { ...copy.args, count } };
+}
+
+/** What the extra's popover says of a count: done, stale, or why it failed. */
+export function basketCountOutcome(
+  counted: LineCountResult
+): ExtraCountOutcome {
+  switch (counted.state) {
+    case 'counted':
+      return 'done';
+    case 'stale':
+      return 'stale';
+    case 'failed':
+      return basketErrorKey(counted.error, 'basket.demand');
+  }
+}
+
+/** This screen's own sentence for a failure, or null when it has none. */
+function ownKey(error: unknown, operation: BasketOperation): string | null {
   if (!(error instanceof GatewayError)) {
     // A `NetworkError`, or something that never reached the transport. The blocking
     // connection screen owns the first of those.
-    return GENERIC;
+    return null;
   }
 
   switch (error.code) {
@@ -165,7 +210,7 @@ export function basketErrorKey(
           // ordinary case rather than the exotic one, so it gets its own sentence.
           return 'basket.error.alreadyFinished';
         default:
-          return GENERIC;
+          return null;
       }
 
     case 'validation_failed':
@@ -182,7 +227,7 @@ export function basketErrorKey(
           // another basket has claimed both arrive here, and the honest sentence is
           // whichever of the two the row says about itself once it has been read
           // again, so the sheet re-reads rather than picking one blind.
-          return GENERIC;
+          return null;
       }
 
     case 'forbidden':
@@ -222,16 +267,17 @@ export function basketErrorKey(
           return 'basket.error.renameForbidden';
         case 'basket.share':
         case 'basket.people':
+        case 'basket.status':
           // The one thing that stays the owner's, even for a registered participant
           // who passes the all or nothing rule everywhere else (`0044` section 4.1).
-          // Neither control is drawn for anybody else, so this is the belt.
+          // No such control is drawn for anybody else, so this is the belt.
           return 'basket.error.ownerOnly';
         default:
           // A refused read or a refused split. Neither has a reading specific
           // enough to be worth its own sentence: the options a split moves units
           // between are catalog data that everybody may use, so a 403 on one is a
           // server side surprise rather than something the reader did.
-          return GENERIC;
+          return null;
       }
 
     case 'line_merge_needs_approval':
@@ -243,19 +289,19 @@ export function basketErrorKey(
         : 'basket.error.mergeNeedsApproval';
 
     case 'line_category_taken':
-      // The category step says this one itself (velista `0230`); this is the sentence
-      // for a caller that holds the refusal alone.
-      return 'list.addChoice.step.categoryTaken';
+      // The category step says this one itself (velista `0230`), with the name of the
+      // line. Its sentence would print a placeholder here, so the server's own stands in.
+      return null;
 
     case 'line_unit_differs':
       // A rename onto a line that counts in another unit (backend `0246`, 3.3).
       return 'list.error.unitDiffers';
 
     case 'line_merge_too_many_products':
-      // Both sentences interpolate the bound, so without one this is the generic
-      // failure rather than a sentence with a hole in it.
+      // Both sentences interpolate the bound, so without one the server's sentence
+      // stands in rather than one with a hole in it.
       if (maxOf(error) === null) {
-        return GENERIC;
+        return null;
       }
       return listNameOf(error) === null
         ? 'list.error.mergeTooManyProducts'
@@ -283,9 +329,9 @@ export function basketErrorKey(
       return 'basket.error.tooFast';
 
     default:
-      // Neither 401 code reaches here; see the class comment. Everything else
-      // gets the generic sentence with the correlation id beside it.
-      return GENERIC;
+      // Neither 401 code reaches here; see the class comment. Everything else has no
+      // words here: a refusal says the server's, and a failure the generic ones.
+      return null;
   }
 }
 
@@ -293,11 +339,9 @@ export function basketErrorKey(
  * What a refusal's sentence interpolates: the list it names and the product bound.
  *
  * Read from `details`, the only machine readable half of a refusal. Absent keys stay
- * absent, and {@link basketErrorKey} only picks a sentence whose arguments are here.
+ * absent, and {@link ownKey} only picks a sentence whose arguments are here.
  */
-export function basketErrorArgs(
-  error: unknown
-): Readonly<Record<string, unknown>> {
+function argsOf(error: unknown): Readonly<Record<string, unknown>> {
   const list = listNameOf(error);
   const max = maxOf(error);
   return {
@@ -318,46 +362,15 @@ function maxOf(error: unknown): number | null {
   return typeof max === 'number' && Number.isFinite(max) ? max : null;
 }
 
-/**
- * The support reference to show beside a generic failure, when there is one.
- *
- * Plan 0052 section 7.2 asks for this to be reused from `list-error-copy.ts` rather
- * than copied, and it is **not**, for a reason the plan could not see: the only way to
- * reach that one is `@portfolio/velista/feature-lists`, whose barrel is a feature
- * library's worth of routed components. Importing it would put an edge from one
- * feature library to another into a module federation app to reuse three lines, and
- * pull the list page's chunk into the basket's.
- *
- * `zone-error-copy.ts` already answered the same question the same way, so this is the
- * house pattern rather than a new one: three identical copies, one per feature
- * library, none of which depends on another. The real deduplication is a home for it
- * beside `GatewayError` in `data-access`, which is its own change and touches two
- * libraries this plan does not.
- */
-export function correlationIdOf(error: unknown): string | null {
-  return error instanceof GatewayError ? error.correlationId : null;
-}
+export { correlationIdOf } from '@portfolio/velista/data-access';
 
 /**
- * The sentence for a comment read or write that failed on a row's comments sheet
- * (velista `0212`), in the list's copy, since a comment is the same act there.
- *
- * Its own small switch rather than `listErrorKey`, which `@portfolio/velista/feature-lists`
- * does export: reaching it would put an edge from this feature library to another,
- * which this library never takes, for the reason {@link correlationIdOf} gives.
+ * The words of a comment read or write that failed on a row's comments sheet (velista
+ * `0212`), in the list's copy, since a comment is the same act there.
  */
-export function rowCommentErrorKey(error: unknown): string {
-  if (!(error instanceof GatewayError)) {
-    return 'list.error.failed';
-  }
-  switch (error.code) {
-    case 'not_found':
-      return 'list.error.notAvailable';
-    case 'forbidden':
-      return 'list.error.readOnly';
-    case 'rate_limited':
-      return 'list.error.tooFast';
-    default:
-      return 'list.error.failed';
-  }
+export function rowCommentErrorKey(
+  error: unknown,
+  operation: 'comments' | 'comments.read' = 'comments'
+): FailureCopy {
+  return listErrorKey(error, operation);
 }

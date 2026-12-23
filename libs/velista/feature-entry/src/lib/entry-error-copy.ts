@@ -1,11 +1,17 @@
-import { GatewayError, termsRefusal } from '@portfolio/velista/data-access';
+import {
+  failureCopy,
+  GatewayError,
+  termsRefusal,
+} from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
 
 /**
  * Which sentence a failure gets, keyed on the error code **and the operation**.
  *
  * `ERROR_CATALOG` gives every code one message, so the server's `message` reads
- * identically for every 409 in the product and is unusable as copy: "already exists"
- * tells somebody joining a group nothing they can act on. Plan 0004 concluded the
+ * identically for every 409 in the product: "already exists" tells somebody joining a
+ * group nothing they can act on. It is read only for a refusal with no words here (plan
+ * 0228). Plan 0004 concluded the
  * client keys its own copy on code plus operation, and plan 0008 section 5.4 is that
  * table for these two calls.
  *
@@ -17,13 +23,22 @@ import { GatewayError, termsRefusal } from '@portfolio/velista/data-access';
  */
 export type EntryOperation = 'zones.create' | 'zones.join';
 
-/** The message any failure falls back to, including one with no code at all. */
-const GENERIC = 'entry.error.failed';
+/** What a failure with no words of its own says, by whether it can pass later. */
+const GENERIC = {
+  retry: 'entry.error.failed',
+  refused: 'entry.error.refused',
+};
 
 export function entryErrorKey(
   error: unknown,
   operation: EntryOperation
-): string {
+): FailureCopy {
+  const key = ownKey(error, operation);
+  return failureCopy(error, key === null ? null : { key }, GENERIC);
+}
+
+/** This screen's own sentence for a failure, or null when it has none. */
+function ownKey(error: unknown, operation: EntryOperation): string | null {
   // A refusal about the terms, on either route (velista `0173`, target 7). The
   // sentence links the terms, and the screen reads the settings again so the next
   // press sends the version the server now asks for.
@@ -38,7 +53,7 @@ export function entryErrorKey(
     // A `NetworkError`, or something that never reached the transport. The blocking
     // connection screen owns the first of those, so all that is needed here is a
     // sentence that does not claim to know why.
-    return GENERIC;
+    return null;
   }
 
   // Throttled at `THROTTLE_LIMITS.anonymousZone`, ten a minute, on both routes. The
@@ -62,11 +77,11 @@ export function entryErrorKey(
   if (operation === 'zones.create') {
     // The only specific one on a create, and it is not the person's fault: two zones
     // drew the same join code. So the copy says so, and the primary stays enabled.
-    return error.code === 'conflict' ? 'entry.error.createClash' : GENERIC;
+    return error.code === 'conflict' ? 'entry.error.createClash' : null;
   }
 
   // A 404 on a join is a dead link, which the link page draws as its own state before
-  // it asks for a sentence (velista `0216`), so it falls to the generic one here.
+  // it asks for a sentence (velista `0216`), so it has no words here.
   switch (error.code) {
     case 'conflict':
       // Already APPROVED here, or already PENDING. One message, because the person
@@ -78,6 +93,6 @@ export function entryErrorKey(
     default:
       // `validation_failed` lands here, and is unreachable from the field: it
       // enforces the shape before anything is sent.
-      return GENERIC;
+      return null;
   }
 }

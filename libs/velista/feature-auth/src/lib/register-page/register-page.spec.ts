@@ -263,6 +263,8 @@ describe('RegisterPage', () => {
 
       expect(form(fixture).shown()).toEqual({
         key: 'auth.error.passwordMismatch',
+        text: null,
+        kind: 'refused',
         placement: 'password',
       });
     });
@@ -330,6 +332,8 @@ describe('RegisterPage', () => {
 
       expect(fixture.componentInstance.error()).toEqual({
         key: 'auth.error.emailTaken',
+        text: null,
+        kind: 'refused',
         placement: 'email',
         action: 'signIn',
       });
@@ -396,6 +400,8 @@ describe('RegisterPage', () => {
 
       expect(form(fixture).shown()).toEqual({
         key: 'auth.error.badEmail',
+        text: null,
+        kind: 'refused',
         placement: 'email',
       });
       expect(query(fixture, 'lib-form-error')?.textContent).toContain(
@@ -419,6 +425,8 @@ describe('RegisterPage', () => {
 
       expect(form(fixture).shown()).toEqual({
         key: 'auth.error.shortPassword',
+        text: null,
+        kind: 'refused',
         placement: 'password',
       });
       expect(
@@ -489,6 +497,8 @@ describe('RegisterPage', () => {
 
       expect(form(fixture).shown()).toEqual({
         key: 'auth.error.shortPassword',
+        text: null,
+        kind: 'refused',
         placement: 'password',
       });
     });
@@ -513,6 +523,8 @@ describe('RegisterPage', () => {
 
       expect(form(fixture).shown()).toEqual({
         key: 'auth.error.badEmail',
+        text: null,
+        kind: 'refused',
         placement: 'email',
       });
     });
@@ -786,6 +798,8 @@ describe('RegisterPage', () => {
 
       expect(fixture.componentInstance.googleError()).toEqual({
         key: 'legal.accept.stale',
+        text: null,
+        kind: 'refused',
         placement: 'terms',
         link: 'terms',
       });

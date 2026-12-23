@@ -49,7 +49,9 @@
       </label>
 
       <p aria-live="polite" class="notice" role="status">
-        @if (notice(); as notice) {
+        @if (failure(); as copy) {
+          <lib-failure-message [copy]="copy" />
+        } @else if (notice(); as notice) {
           {{ 'shopWalks.settings.notice.' + notice | rokuT }}
         }
       </p>

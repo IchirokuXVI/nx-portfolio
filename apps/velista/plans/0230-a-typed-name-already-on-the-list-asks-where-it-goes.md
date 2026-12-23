@@ -163,7 +163,9 @@ Data access and models:
     outcomes, the refusal `line_category_taken` included. A shared spec proves the memory and
     the API classes agree where one exists today.
 23. `line_category_taken` joins `ERROR_CODES` (`libs/velista/models/src/lib/problem.ts`) and
-    the two copy files (`list-error-copy.ts`, `basket-error-copy.ts`).
+    the two copy files (`list-error-copy.ts`, `basket-error-copy.ts`). Changed on 2026-12-23 with
+    the owner's ruling that a refusal says why: the two files name the code and give it no key of
+    their own ("After the review").
 
 Words, in every locale file the app ships:
 
@@ -364,9 +366,18 @@ Built on 2026-12-23. Each point below is a choice of the build, unless it names 
   closed the popover whatever its owner decided. A press outside still closes the popover, so a slow network traps nobody.
 - **The pressed row is drawn as waiting**: the sunken ground, the opacity 0.6 and the progress
   pointer that a pending row of the people picker and of the buy sheet has.
-- **Every other failure of a new line also stays on the step**, on both pages, with "The new Cream
-  line could not be saved." (`list.addChoice.step.failed`). This holds for a 403 of a new line too.
-  One failure closes the question: a shopping list that is finished, because the field goes with it.
+- **Every other failure of a new line also stays on the step**, on both pages. One failure closes
+  the question: a shopping list that is finished, because the field goes with it.
+- **A new line that the server refuses says why** (the owner, 2026-12-23, with velista `0228`). The
+  step says the page's own words for the refusal, else the server's sentence, else the generic
+  refused key. A 403 is such a refusal. "The new Cream line could not be saved."
+  (`list.addChoice.step.failed`) stays for a failure that can pass later, such as a 500 or no
+  answer. The options stay open then, and a second press on the category is the retry. Before
+  this ruling the step said that sentence for a refusal too.
+- **`line_category_taken` has no key of its own in the two mappers** (`list-error-copy.ts`,
+  `basket-error-copy.ts`), which changes target 23. The step's own sentence needs the name of the
+  line, and a mapper does not know it, so a mapper gives the server's sentence. The step knows the
+  name and keeps its own sentence (`list.addChoice.step.categoryTaken`).
 - **The sentence of the step goes** when a next press is sent and when the step is left. Which
   categories are taken stays known.
 - **A chosen line that is gone has its own sentence**, "That line is no longer on the list."
@@ -395,8 +406,8 @@ Built on 2026-12-23. Each point below is a choice of the build, unless it names 
 - **The step reads its sentence out when it opens with the catalog down.** A live region says nothing
   about words that are there from the first moment, so the sentence also describes the group of
   options.
-- **"No category" is never refused because of the catalog.** A 503 or a 400 for it says "The new Cream
-  line could not be saved."
+- **"No category" is never refused because of the catalog.** A 503 for it says "The new Cream line
+  could not be saved.", and a 400 says why, as every refusal does.
 - **A refusal that arrives after the popover was closed with a press outside** says the same
   sentence when the reason was the catalog. No option is on the screen then, so the words about
   "No category" would point to nothing.

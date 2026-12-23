@@ -77,6 +77,7 @@ import {
 } from '../catalog/group-members';
 import { GroupNames } from '../catalog/group-names';
 import { ItemNames } from '../catalog/item-names';
+import { NetworkError } from '../errors';
 import { LineStore, type LineLoadState } from '../lines/line-store';
 import { ListStore, type ListLoadState } from '../lists/list-store';
 import { MemberNames } from '../memberships/member-names';
@@ -84,6 +85,7 @@ import {
   MEMBERSHIP_SERVICE,
   type MembershipServiceI,
 } from '../memberships/membership-service';
+import type { WriteOutcome } from '../mutations';
 import { PresenceStore } from '../presence/presence-store';
 import {
   ShoppingProfileStore,
@@ -910,6 +912,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       string,
       {
         readonly outcome: 'pending' | 'failed' | 'overwritten';
+        readonly error: unknown;
         readonly byUserId: string | null;
       }
     >
@@ -951,6 +954,14 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
 
   const calls: LineWriteCall[] = [];
   let outcome = options.writeOutcome ?? 'succeeded';
+  /**
+   * What a failed write failed with (plan 0228). A write that never reached the server
+   * unless a spec stages a refusal, so the ordinary failure is one a person can retry.
+   */
+  let writeError: unknown = new NetworkError('c-fake', 'lines.write');
+  /** The shape every plain write of the real store answers with. */
+  const written = (state: typeof outcome) =>
+    state === 'failed' ? { state, error: writeError } : { state };
   /** What an add answers with. APPROVED here makes rule L3's second call unnecessary. */
   let addedApproval: LineApprovalStatus = 'PENDING';
   /**
@@ -1013,7 +1024,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
   const countAnswers: (
     | { readonly state: 'counted' }
     | { readonly state: 'stale'; readonly quantity: number }
-    | { readonly state: 'failed' }
+    | { readonly state: 'failed'; readonly error?: unknown }
   )[] = [];
   /** Holds every count until released. */
   let countHeld: Promise<void> | null = null;
@@ -1203,7 +1214,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       }
 
       if (outcome === 'failed') {
-        return { state: 'failed' as const, error: new Error('add failed') };
+        return { state: 'failed' as const, error: writeError };
       }
 
       const added: Line = {
@@ -1369,7 +1380,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       }
 
       if (outcome === 'failed') {
-        return { state: 'failed' as const, error: new Error('update failed') };
+        return { state: 'failed' as const, error: writeError };
       }
 
       if (patch !== undefined) {
@@ -1454,7 +1465,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
           current.map((l) => (l.id === lineId ? before : l))
         );
       }
-      return fails ? ('failed' as const) : outcome;
+      return written(fails ? 'failed' : outcome);
     },
 
     /**
@@ -1474,7 +1485,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       const one = lines().find((l) => l.id === lineId);
       const other = lines().find((l) => l.id === otherLineId);
       if (outcome === 'failed' || one === undefined || other === undefined) {
-        return { state: 'failed' as const, error: new Error('merge failed') };
+        return { state: 'failed' as const, error: writeError };
       }
       const [survivor, absorbed] =
         compareLineOrder(one, other) <= 0 ? [one, other] : [other, one];
@@ -1522,7 +1533,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         lines.update((current) =>
           current.map((l) => (l.id === lineId && before ? before : l))
         );
-        return { state: 'failed' as const, extra: null, quantity: null };
+        return { ...written('failed'), extra: null, quantity: null };
       }
       // The line holds what it holds now, plus the delta, unless the answer names
       // another amount (somebody else's write that landed in between).
@@ -1533,7 +1544,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         );
       }
       const held = lines().find((l) => l.id === lineId)?.quantity ?? null;
-      return { state: outcome, extra: answer.extra, quantity: held };
+      return { ...written(outcome), extra: answer.extra, quantity: held };
     },
 
     /**
@@ -1546,7 +1557,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       calls.push({ kind: 'countExtra', lineId, amount, expect });
       const before = lines().find((l) => l.id === lineId);
       if (before === undefined) {
-        return 'failed' as const;
+        return { state: 'failed' as const, error: null };
       }
       const set = (quantity: number) =>
         lines.update((current) =>
@@ -1557,13 +1568,16 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       await (countHeld ?? Promise.resolve());
       if (answer.state === 'stale') {
         set(answer.quantity);
-        return 'stale' as const;
+        return { state: 'stale' as const };
       }
       if (answer.state === 'failed') {
         set(before.quantity);
-        return 'failed' as const;
+        return {
+          state: 'failed' as const,
+          error: answer.error ?? writeError,
+        };
       }
-      return 'counted' as const;
+      return { state: 'counted' as const };
     },
 
     settle: async (
@@ -1581,7 +1595,7 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
         await updateHeld;
       }
       if (outcome === 'failed') {
-        return { state: 'failed' as const, error: new Error('settle failed') };
+        return { state: 'failed' as const, error: writeError };
       }
 
       const bought =
@@ -1663,13 +1677,13 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
 
     setApproval: async (lineId: string, status: LineApprovalStatus) => {
       calls.push({ kind: 'approval', lineId, status });
-      return outcome;
+      return written(outcome);
     },
 
     deleteLine: async (lineId: string) => {
       calls.push({ kind: 'delete', lineId });
       if (outcome === 'failed') {
-        return { state: 'failed' as const, error: new Error('delete failed') };
+        return { state: 'failed' as const, error: writeError };
       }
       deletions.update((current) => new Map(current).set(lineId, 'mine'));
       lines.update((current) => current.filter((l) => l.id !== lineId));
@@ -1718,8 +1732,18 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       error.set(cause);
     },
     setComplete: (next: boolean) => complete.set(next),
-    setWriteOutcome: (next: 'succeeded' | 'failed' | 'overwritten') => {
+    setWriteOutcome: (
+      next: 'succeeded' | 'failed' | 'overwritten',
+      error?: unknown
+    ) => {
       outcome = next;
+      if (error !== undefined) {
+        writeError = error;
+      }
+    },
+    /** What the next failures fail with, for a spec of a refusal (plan 0228). */
+    setWriteError: (error: unknown) => {
+      writeError = error;
     },
     /** Stage what the next edit answers. See `updateAnswers`. */
     answerNextUpdate: (answer: (typeof updateAnswers)[number]) => {
@@ -1792,9 +1816,16 @@ export function fakeLineStore(options: FakeLineStateOptions = {}) {
       lineId: string,
       note: {
         readonly outcome: 'pending' | 'failed' | 'overwritten';
+        readonly error?: unknown;
         readonly byUserId: string | null;
       }
-    ) => writes.update((current) => new Map(current).set(lineId, note)),
+    ) =>
+      writes.update((current) =>
+        new Map(current).set(lineId, {
+          ...note,
+          error: note.error ?? (note.outcome === 'failed' ? writeError : null),
+        })
+      ),
   };
 }
 
@@ -2556,6 +2587,8 @@ export interface FakeShoppingProfileOptions {
   readonly unserved?: readonly string[];
   /** Which controls answer `failed` rather than saving. */
   readonly failing?: readonly ProfileField[];
+  /** What a failed save or delete fails with. A lost request unless stated. */
+  readonly failsWith?: unknown;
   /** Whether `create` fails rather than minting a profile. */
   readonly createFails?: boolean;
   /** Whether `remove` fails rather than deleting. */
@@ -2714,6 +2747,11 @@ export function fakeShoppingProfileStore(
     saveState: (profileId: string, field: ProfileField): FieldSaveState =>
       saves().get(`${profileId}:${field}`) ?? 'idle',
 
+    saveError: (profileId: string, field: ProfileField): unknown =>
+      saves().get(`${profileId}:${field}`) === 'failed'
+        ? (options.failsWith ?? new NetworkError('c-fake', 'profiles.save'))
+        : null,
+
     isUnserved: (postalCode: string): boolean => unserved.has(postalCode),
 
     nearbyAdded: nearbyAdded.asReadonly(),
@@ -2859,7 +2897,7 @@ export function fakeShoppingProfileStore(
       calls.push({ method: 'resolvePostalCode', latitude, longitude });
 
       if (options.resolvesTo === undefined) {
-        throw new Error('the lookup could not be made');
+        throw new NetworkError('c-fake', 'profiles.locate');
       }
 
       return { country: 'es', postalCode: options.resolvesTo };
@@ -2921,10 +2959,14 @@ export function fakeShoppingProfileStore(
       return 'saved';
     },
 
-    remove: async (profileId: string): Promise<'deleted' | 'failed'> => {
+    remove: async (profileId: string): Promise<WriteOutcome> => {
       calls.push({ method: 'remove', profileId });
       if (options.removeFails === true) {
-        return 'failed';
+        return {
+          state: 'failed',
+          error:
+            options.failsWith ?? new NetworkError('c-fake', 'profiles.remove'),
+        };
       }
 
       const successor = successorOf(profileId);
@@ -2942,7 +2984,7 @@ export function fakeShoppingProfileStore(
       if (selectedId() === profileId) {
         selectedId.set(null);
       }
-      return 'deleted';
+      return { state: 'succeeded' };
     },
 
     clear: () => {

@@ -15,6 +15,7 @@ import {
 import { TimeoutError } from 'rxjs';
 import { ItemNames } from '../catalog/item-names';
 import { GatewayError, NetworkError } from '../errors';
+import { listErrorKey } from '../lists/list-error-copy';
 import { DroppedWrites, Mutations } from '../mutations';
 import { REALTIME_CLIENT } from '../realtime/realtime-client';
 import { RealtimeMemory } from '../realtime/realtime-memory';
@@ -1051,7 +1052,7 @@ describe('LineStore', () => {
 
       const outcome = await store.addQuantity('a', 1);
 
-      expect(outcome).toBe('succeeded');
+      expect(outcome.state).toBe('succeeded');
       expect(store.writeNoteOf('a')).toBeNull();
     });
 
@@ -1061,8 +1062,81 @@ describe('LineStore', () => {
       const { store } = await build([line('a')]);
       await store.load(LIST);
 
-      expect(await store.addQuantity('a', 0)).toBe('failed');
+      expect((await store.addQuantity('a', 0)).state).toBe('failed');
       expect(store.writeNoteOf('a')).toBeNull();
+    });
+
+    /**
+     * Plan 0228: every write hands out what it failed with, and the note holds it, so
+     * the row and the page that waits say why the server refused.
+     */
+    describe('hands out the refusal (plan 0228)', () => {
+      const refused = new GatewayError({
+        code: 'conflict',
+        status: 409,
+        correlationId: 'c-228',
+        serverMessage: 'Esta línea ya no admite cambios.',
+      });
+      const said = {
+        key: null,
+        text: 'Esta línea ya no admite cambios.',
+        kind: 'refused',
+      };
+
+      it.each([
+        ['addQuantity', (store: LineStore) => store.addQuantity('a', 1)],
+        [
+          'raiseReportingExtra',
+          (store: LineStore) => store.raiseReportingExtra('a', 1),
+        ],
+        [
+          'setApproval',
+          (store: LineStore) => store.setApproval('a', 'REJECTED'),
+        ],
+        [
+          'updateLine',
+          (store: LineStore) => store.updateLine('a', { content: 'b' }),
+        ],
+        [
+          'settle',
+          (store: LineStore) => store.settle('a', 'BOUGHT', { quantity: 2 }),
+        ],
+      ] as const)('%s, and its note holds it', async (_name, write) => {
+        const { store, lines } = await build([line('a', { quantity: 4 })]);
+        await store.load(LIST);
+        lines.failNext(refused);
+
+        const result = await write(store);
+
+        expect(result).toMatchObject({ state: 'failed', error: refused });
+        const note = store.writeNoteOf('a');
+        expect(note).toMatchObject({ outcome: 'failed', error: refused });
+        expect(listErrorKey(note?.error, 'lines.write')).toEqual(said);
+      });
+
+      it('says on the note whether the write was a decision', async () => {
+        const { store, lines } = await build([line('a', { quantity: 4 })]);
+        await store.load(LIST);
+
+        lines.failNext(refused);
+        await store.setApproval('a', 'APPROVED');
+        expect(store.writeNoteOf('a')?.operation).toBe('lines.decide');
+
+        lines.failNext(refused);
+        await store.addQuantity('a', 1);
+        expect(store.writeNoteOf('a')?.operation).toBe('lines.write');
+      });
+
+      it('countExtra', async () => {
+        const { store, lines } = await build([line('a', { quantity: 4 })]);
+        await store.load(LIST);
+        lines.failNext(refused);
+
+        expect(await store.countExtra('a', 3, 4)).toEqual({
+          state: 'failed',
+          error: refused,
+        });
+      });
     });
 
     it('snaps the row back and leaves an inline note when it fails', async () => {
@@ -1072,7 +1146,7 @@ describe('LineStore', () => {
 
       const outcome = await store.addQuantity('a', 3);
 
-      expect(outcome).toBe('failed');
+      expect(outcome.state).toBe('failed');
       // Back to what it was **before this adjustment**, and not the negation of the
       // delta: somebody else's may have landed while ours was out.
       expect(store.linesIn(LIST)[0].quantity).toBe(2);
@@ -1091,9 +1165,9 @@ describe('LineStore', () => {
       await store.load(LIST);
       lines.failNext(new NetworkError('c1', 'lines.quantity', true));
 
-      expect(await store.addQuantity('a', 1, { reportDropped: true })).toBe(
-        'failed'
-      );
+      expect(
+        (await store.addQuantity('a', 1, { reportDropped: true })).state
+      ).toBe('failed');
 
       expect(TestBed.inject(DroppedWrites).take(`list:${LIST}`)).toEqual([
         expect.objectContaining({
@@ -1160,6 +1234,7 @@ describe('LineStore', () => {
 
         expect(await store.raiseReportingExtra('a', 1)).toEqual({
           state: 'failed',
+          error: new Error('offline'),
           extra: null,
           quantity: null,
         });
@@ -1207,7 +1282,7 @@ describe('LineStore', () => {
         expect(store.linesIn(LIST)[0].quantity).toBe(1);
         lines.releaseWrites();
 
-        expect(await counted).toBe('counted');
+        expect((await counted).state).toBe('counted');
         expect(lines.counts).toEqual([{ amount: 3, expect: 4, unit: 'UNIT' }]);
         expect(store.linesIn(LIST)[0]).toEqual(
           expect.objectContaining({ quantity: 1, version: 3 })
@@ -1222,7 +1297,7 @@ describe('LineStore', () => {
         lines.setServed([line('a', { quantity: 2, version: 5 })]);
         lines.failNext(refusal('stale_quantity'));
 
-        expect(await store.countExtra('a', 3, 4)).toBe('stale');
+        expect((await store.countExtra('a', 3, 4)).state).toBe('stale');
         expect(store.linesIn(LIST)[0].quantity).toBe(2);
         expect(store.writeNoteOf('a')).toBeNull();
       });
@@ -1235,7 +1310,7 @@ describe('LineStore', () => {
         await store.load(LIST);
         lines.failNext(error());
 
-        expect(await store.countExtra('a', 3, 4)).toBe('failed');
+        expect((await store.countExtra('a', 3, 4)).state).toBe('failed');
         expect(store.linesIn(LIST)[0].quantity).toBe(4);
       });
 
@@ -1247,7 +1322,7 @@ describe('LineStore', () => {
         await store.load(LIST);
         lines.failNext(new NetworkError('c1', 'lines.extra', true));
 
-        expect(await store.countExtra('a', 3, 4)).toBe('failed');
+        expect((await store.countExtra('a', 3, 4)).state).toBe('failed');
         expect(TestBed.inject(DroppedWrites).take(`list:${LIST}`)).toEqual([]);
       });
 
@@ -1269,7 +1344,7 @@ describe('LineStore', () => {
         lines.setServed([line('a', { quantity: 5, version: 2 })]);
         lines.releaseWrites();
 
-        expect(await counted).toBe('stale');
+        expect((await counted).state).toBe('stale');
         expect(store.linesIn(LIST)[0].quantity).toBe(5);
       });
 
@@ -1287,7 +1362,7 @@ describe('LineStore', () => {
         expect(store.linesIn(LIST)[0].quantity).toBe(1);
         lines.releaseWrites();
 
-        expect(await counted).toBe('counted');
+        expect((await counted).state).toBe('counted');
         expect(store.linesIn(LIST)[0]).toEqual(
           expect.objectContaining({ quantity: 1, version: 3 })
         );
@@ -1323,9 +1398,9 @@ describe('LineStore', () => {
         const { store, lines } = await build([line('a', { quantity: 4 })]);
         await store.load(LIST);
 
-        expect(await store.countExtra('a', 0, 4)).toBe('failed');
-        expect(await store.countExtra('a', 5, 4)).toBe('failed');
-        expect(await store.countExtra('gone', 1, 4)).toBe('failed');
+        expect((await store.countExtra('a', 0, 4)).state).toBe('failed');
+        expect((await store.countExtra('a', 5, 4)).state).toBe('failed');
+        expect((await store.countExtra('gone', 1, 4)).state).toBe('failed');
         expect(lines.counts).toEqual([]);
         expect(store.linesIn(LIST)[0].quantity).toBe(4);
       });
@@ -1358,7 +1433,7 @@ describe('LineStore', () => {
       await store.load(LIST);
       lines.failNext(new NetworkError('c1', 'lines.quantity', true));
 
-      expect(await store.addQuantity('a', 1)).toBe('failed');
+      expect((await store.addQuantity('a', 1)).state).toBe('failed');
 
       expect(TestBed.inject(DroppedWrites).take(`list:${LIST}`)).toEqual([]);
     });
@@ -1371,7 +1446,7 @@ describe('LineStore', () => {
 
       const outcome = await store.addQuantity('a', 1);
 
-      expect(outcome).toBe('overwritten');
+      expect(outcome.state).toBe('overwritten');
       expect(store.writeNoteOf('a')?.outcome).toBe('overwritten');
     });
 
@@ -1432,7 +1507,7 @@ describe('LineStore', () => {
 
         const outcome = await store.addQuantity('a', 1);
 
-        expect(outcome).toBe('overwritten');
+        expect(outcome.state).toBe('overwritten');
         expect(store.writeNoteOf('a')).toBeNull();
         expect(store.linesIn(LIST)[0]).toMatchObject({
           quantity: 750,
@@ -1479,7 +1554,7 @@ describe('LineStore', () => {
         const writing = store.addQuantity('a', 25);
 
         expect(store.linesIn(LIST)[0].quantity).toBe(1000);
-        expect(await writing).toBe('succeeded');
+        expect((await writing).state).toBe('succeeded');
         expect(lines.updates).toEqual([{ quantity: 1000, unit: 'GRAM' }]);
         expect(lines.deltas).toEqual([]);
       });
@@ -1634,8 +1709,8 @@ describe('LineStore', () => {
         expect(lines.deltas).toEqual([]);
 
         lines.releaseWrites();
-        expect(await first).toBe('succeeded');
-        expect(await second).toBe('succeeded');
+        expect((await first).state).toBe('succeeded');
+        expect((await second).state).toBe('succeeded');
         expect(lines.deltas).toEqual([{ delta: 250, unit: 'GRAM' }]);
       });
     });
@@ -2696,7 +2771,7 @@ describe('LineStore', () => {
       expect(drawn(store.linesIn(LIST))).toEqual(['z', 'a']);
 
       lines.releaseWrites();
-      expect(await writing).toBe('failed');
+      expect((await writing).state).toBe('failed');
 
       const back = store.linesIn(LIST).find((held) => held.id === 'z');
       expect(back?.quantity).toBe(0);

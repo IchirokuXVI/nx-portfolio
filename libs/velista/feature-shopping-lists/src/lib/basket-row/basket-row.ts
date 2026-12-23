@@ -393,6 +393,8 @@ export class BasketRow {
    */
   readonly notice = input<{
     readonly key: string;
+    /** The server's own sentence, drawn in place of the key (plan 0228). */
+    readonly text?: string | null;
     readonly count: number;
   } | null>(null);
 
@@ -1265,6 +1267,7 @@ export class BasketRow {
    */
   readonly supermarketNotice = input<{
     readonly key: string;
+    readonly text?: string | null;
     readonly chain: string | null;
     readonly lists: string;
     readonly undo: {
@@ -1723,10 +1726,11 @@ export class BasketRow {
     const notice = this.supermarketNotice();
     return notice === null
       ? null
-      : this._translator.t(notice.key, undefined, this._locale(), {
-          chain: notice.chain ?? '',
-          lists: notice.lists,
-        });
+      : (notice.text ??
+          this._translator.t(notice.key, undefined, this._locale(), {
+            chain: notice.chain ?? '',
+            lists: notice.lists,
+          }));
   });
 
   // --- The default block's second line ---------------------------------------

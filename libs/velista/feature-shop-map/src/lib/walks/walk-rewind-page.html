@@ -115,7 +115,11 @@
 
       @if (notice(); as notice) {
         <p class="notice" role="alert">
-          {{ 'shopWalks.rewind.notice.' + notice | rokuT }}
+          @if (failure(); as copy) {
+            <lib-failure-message [copy]="copy" />
+          } @else {
+            {{ 'shopWalks.rewind.notice.' + notice | rokuT }}
+          }
         </p>
       }
 

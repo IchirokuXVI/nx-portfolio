@@ -1123,7 +1123,7 @@ describe('SettleSheet: the trip is finished', () => {
 /**
  * Plan 0052, section 7.2: the failure gets a sentence.
  *
- * One `basket.settle.failed` used to be drawn for every failure the screen can suffer,
+ * One sentence used to be drawn for every failure the screen can suffer,
  * so the backend said something specific and the screen said "That did not save."
  */
 describe('SettleSheet: what a failure says', () => {
@@ -2272,7 +2272,7 @@ describe('SettleSheet: renaming the line', () => {
       );
 
       expect(said(fixture)).toContain('basket.error.mergeNeedsApproval');
-      expect(fixture.componentInstance['renameErrorArgs']()).toEqual({
+      expect(fixture.componentInstance['renameFailure']()?.args).toEqual({
         list: 'Weekly shop',
       });
     });
@@ -2301,7 +2301,7 @@ describe('SettleSheet: renaming the line', () => {
       );
 
       expect(said(fixture)).toContain('basket.error.mergeTooManyProducts');
-      expect(fixture.componentInstance['renameErrorArgs']()).toEqual({
+      expect(fixture.componentInstance['renameFailure']()?.args).toEqual({
         list: 'Weekly shop',
         max: 20,
       });
@@ -3851,7 +3851,7 @@ describe('SettleSheet: a buy somebody else moved first (velista 0151, 0201)', ()
       (fixture.nativeElement as HTMLElement).querySelector('.failed')
         ?.textContent ?? '';
     expect(failed()).toContain('basket.error.staleLine');
-    expect(fixture.componentInstance['errorArgs']()).toEqual({ count: 2 });
+    expect(fixture.componentInstance['failure']()?.args).toEqual({ count: 2 });
 
     // The quiet read the other person's change causes clears the store's error.
     store.error.set(null);
@@ -3859,7 +3859,7 @@ describe('SettleSheet: a buy somebody else moved first (velista 0151, 0201)', ()
 
     expect(failed()).toContain('basket.error.staleLine');
     expect(failed()).not.toContain('basket.error.failed');
-    expect(fixture.componentInstance['errorArgs']()).toEqual({ count: 2 });
+    expect(fixture.componentInstance['failure']()?.args).toEqual({ count: 2 });
   });
 });
 

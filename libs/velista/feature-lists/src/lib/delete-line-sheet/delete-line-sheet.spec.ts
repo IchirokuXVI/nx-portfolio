@@ -146,7 +146,7 @@ describe('DeleteLineSheet', () => {
     await settle(fixture);
 
     expect(sheets.dismiss).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.errorKey()).not.toBeNull();
+    expect(fixture.componentInstance.failure()).not.toBeNull();
   });
 
   it('says another user deleted the line, in place of the question', async () => {

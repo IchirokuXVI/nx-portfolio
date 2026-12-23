@@ -314,14 +314,14 @@
         {{ note.key | rokuT: note.args }}
       }
     </p>
-    @if (saveFailed()) {
+    @if (saveFailure(); as copy) {
       <p [attr.inert]="asking() ? '' : null" class="adds-failed" role="alert">
-        <span class="adds-failed-text">{{
-          'catalog.pick.saveFailed' | rokuT
-        }}</span>
-        <button (click)="usePick()" class="adds-failed-retry" type="button">
-          {{ 'catalog.error.retry' | rokuT }}
-        </button>
+        <lib-failure-message
+          (action)="usePick()"
+          [actionLabel]="'catalog.error.retry' | rokuT"
+          [copy]="copy"
+          class="adds-failed-text"
+        />
       </p>
     }
     <lib-choosing-bar
@@ -349,7 +349,7 @@
 -->
   <p aria-live="polite" class="add-failed" role="status">
     @if (addFailed()) {
-      {{ addFailedText().key | rokuT: addFailedText().args }}
+      <lib-failure-message [copy]="addFailedText()" />
     }
   </p>
 

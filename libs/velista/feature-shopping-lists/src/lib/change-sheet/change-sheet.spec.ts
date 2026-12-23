@@ -11,6 +11,7 @@ import {
   CATALOG_BROWSE_SERVICE,
   ChangeLandingStore,
   fakeGroupMembers,
+  GatewayError,
   ItemNames,
   ProductPickStore,
   provideFakeGroupMembers,
@@ -269,7 +270,16 @@ async function render(options: Options = {}): Promise<{
           lists: signal(LISTS),
           state: signal('ready'),
           shopRead: signal(null),
-          error: signal(null),
+          error: signal(
+            options.refuse === true
+              ? new GatewayError({
+                  code: 'conflict',
+                  status: 409,
+                  correlationId: 'c1',
+                  serverMessage: 'This row has changed.',
+                })
+              : null
+          ),
           changeProduct,
         },
       },
@@ -515,7 +525,7 @@ describe('ChangeSheet', () => {
       );
     });
 
-    it('stays open with the page’s own words when the change is refused', async () => {
+    it('stays open with why the change was refused', async () => {
       const { fixture, dismiss } = await render({
         lineId: 'zl-1',
         refuse: true,
@@ -528,7 +538,7 @@ describe('ChangeSheet', () => {
 
       expect(dismiss).not.toHaveBeenCalled();
       expect(host(fixture).querySelector('.error')?.textContent).toContain(
-        'basket.error.failed'
+        'This row has changed.'
       );
     });
   });

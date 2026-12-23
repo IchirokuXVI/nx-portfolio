@@ -9,8 +9,10 @@ import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angul
 import {
   INVITE_MAX_USES_CHOICES,
   INVITE_TTL_CHOICES,
+  type FailureCopy,
   type InviteLinkOptions,
 } from '@portfolio/velista/models';
+import { FailureMessage } from '../failure/failure-message';
 import { SelectField, type SelectChoice } from '../field/select-field';
 import { limitWords, ttlWords } from './invite-words';
 
@@ -31,7 +33,7 @@ const NO_LIMIT = 'none';
  */
 @Component({
   selector: 'lib-invite-options',
-  imports: [RokuTranslatorPipe, SelectField],
+  imports: [FailureMessage, RokuTranslatorPipe, SelectField],
   templateUrl: './invite-options.html',
   styleUrl: './invite-options.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -40,8 +42,8 @@ export class InviteOptions {
   /** The options to draw: the link's, or the one being saved. */
   readonly options = input.required<InviteLinkOptions>();
   readonly busy = input(false);
-  /** A refusal, as a key, said under the options. */
-  readonly errorKey = input<string | null>(null);
+  /** The words of a change that did not land, said under the options. */
+  readonly failure = input<FailureCopy | null>(null);
 
   readonly changed = output<Partial<InviteLinkOptions>>();
   readonly makeNew = output<void>();

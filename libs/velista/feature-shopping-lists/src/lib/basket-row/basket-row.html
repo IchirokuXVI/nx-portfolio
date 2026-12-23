@@ -366,7 +366,9 @@
   page's, so this is not a live region of its own: one per row would be a dozen.
 -->
 @if (notice(); as said) {
-  <p class="line-notice">{{ said.key | rokuT: { count: said.count } }}</p>
+  <p class="line-notice">
+    {{ said.text ?? (said.key | rokuT: { count: said.count }) }}
+  </p>
 }
 
 <!--

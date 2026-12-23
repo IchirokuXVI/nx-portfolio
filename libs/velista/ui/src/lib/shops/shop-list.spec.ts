@@ -17,7 +17,7 @@ function shop(id: string, chain: string, name: string | null) {
     postalCode: '14008',
     excluded: false,
     excludedChain: false,
-    failed: false,
+    failure: null,
   };
 }
 

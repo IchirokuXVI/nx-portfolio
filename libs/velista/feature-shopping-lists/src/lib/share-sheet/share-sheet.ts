@@ -25,6 +25,8 @@ import {
   groupContacts,
   isLinkVisitor,
   isNamedPerson,
+  withRetryWords,
+  type FailureCopy,
 } from '@portfolio/velista/models';
 import {
   BrowserFacade,
@@ -32,11 +34,13 @@ import {
   SheetNavigation,
 } from '@portfolio/velista/platform';
 import {
+  FailureMessage,
   PeoplePicker,
   ShareIcon,
   SheetShell,
   type PeoplePickerToggle,
 } from '@portfolio/velista/ui';
+import { basketErrorKey } from '../basket-error-copy';
 import { visitTime } from '../basket-labels';
 import { basketPath, basketShareUrl } from '../basket-paths';
 
@@ -120,7 +124,13 @@ type LinkState = 'unknown' | 'none' | 'working' | 'ended';
  */
 @Component({
   selector: 'lib-share-sheet',
-  imports: [RokuTranslatorPipe, PeoplePicker, ShareIcon, SheetShell],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    PeoplePicker,
+    ShareIcon,
+    SheetShell,
+  ],
   templateUrl: './share-sheet.html',
   styleUrl: './share-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -284,8 +294,8 @@ export class ShareSheet {
   /** People being removed while the request is out, drawn unticked. */
   private readonly _removing = signal<ReadonlySet<string>>(new Set());
 
-  /** The key of the failure under the section, or null. */
-  protected readonly peopleError = signal<string | null>(null);
+  /** What the failure under the section says, or null. */
+  protected readonly peopleFailure = signal<FailureCopy | null>(null);
 
   protected readonly contactGroups = computed(() => {
     const names = new Map(
@@ -436,15 +446,15 @@ export class ShareSheet {
    * because the row kept its id.
    */
   protected async togglePerson(toggle: PeoplePickerToggle): Promise<void> {
-    this.peopleError.set(null);
+    this.peopleFailure.set(null);
     const { userId } = toggle;
 
     if (toggle.selected) {
       this._adding.update((held) => new Set(held).add(userId));
       const saved = await this._store.addParticipant(userId);
       this._adding.update((held) => without(held, userId));
-      if (!saved) {
-        this.peopleError.set('share.people.failed');
+      if (saved.state === 'failed') {
+        this.peopleFailure.set(peopleFailureOf(saved.error));
       }
       return;
     }
@@ -456,8 +466,8 @@ export class ShareSheet {
     this._removing.update((held) => new Set(held).add(userId));
     try {
       await this._store.removeParticipant(member.id);
-    } catch {
-      this.peopleError.set('share.people.failed');
+    } catch (error) {
+      this.peopleFailure.set(peopleFailureOf(error));
     } finally {
       this._removing.update((held) => without(held, userId));
     }
@@ -561,4 +571,12 @@ function without(held: ReadonlySet<string>, id: string): ReadonlySet<string> {
   const next = new Set(held);
   next.delete(id);
   return next;
+}
+
+/** Why a tick on the people did not save, with this sheet's words for a retry. */
+function peopleFailureOf(error: unknown): FailureCopy {
+  return withRetryWords(
+    basketErrorKey(error, 'basket.people'),
+    'share.people.failed'
+  );
 }

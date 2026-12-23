@@ -41,6 +41,7 @@ import {
   ContactApi,
   DUE_LINE_SERVICE,
   DueLineApi,
+  failureCopy,
   gatewayInterceptor,
   ImpersonationSession,
   INVITE_LINK_SERVICE,
@@ -514,7 +515,14 @@ export const appProviders: (Provider | EnvironmentProviders)[] = [
     // route, not in this list (`app-root-route.ts`).
     const injector = inject(Injector);
 
-    gate.handleAccept((version) => profile.acceptTerms(version));
+    gate.handleAccept(
+      (version) => profile.acceptTerms(version),
+      (error) =>
+        failureCopy(error, null, {
+          retry: 'legal.prompt.failed',
+          refused: 'account.error.refused',
+        })
+    );
     gate.handleSignOut(() => {
       tokens.clear();
       profile.clear();

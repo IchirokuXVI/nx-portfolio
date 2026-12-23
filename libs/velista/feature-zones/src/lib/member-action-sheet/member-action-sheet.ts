@@ -19,6 +19,7 @@ import {
   APP_BASE_PATH,
   USERNAME_MAX_LENGTH,
   USERNAME_MIN_LENGTH,
+  type FailureCopy,
 } from '@portfolio/velista/models';
 import {
   appPath,
@@ -26,13 +27,14 @@ import {
   SheetNavigation,
   zoneIdOf,
 } from '@portfolio/velista/platform';
-import { ConfirmSheet, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
-import { MemberListRefresh } from '../member-list-refresh';
 import {
-  retryAfterClock,
-  shouldRefetch,
-  zoneErrorKey,
-} from '../zone-error-copy';
+  ConfirmSheet,
+  FailureMessage,
+  SheetShell,
+  SpinnerIcon,
+} from '@portfolio/velista/ui';
+import { MemberListRefresh } from '../member-list-refresh';
+import { shouldRefetch, zoneErrorKey } from '../zone-error-copy';
 
 /** The four actions that need something in front of them before they happen. */
 export type MemberSheetAction = 'remove' | 'ban' | 'transfer' | 'rename';
@@ -53,7 +55,13 @@ export type MemberSheetAction = 'remove' | 'ban' | 'transfer' | 'rename';
  */
 @Component({
   selector: 'lib-member-action-sheet',
-  imports: [RokuTranslatorPipe, ConfirmSheet, SheetShell, SpinnerIcon],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    ConfirmSheet,
+    SheetShell,
+    SpinnerIcon,
+  ],
   templateUrl: './member-action-sheet.html',
   styleUrl: './member-action-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -103,21 +111,7 @@ export class MemberActionSheet {
 
   readonly typedName = signal('');
   readonly busy = signal(false);
-  readonly errorKey = signal<string | null>(null);
-
-  /**
-   * The wait the server named on a refusal, as `m:ss`, or the empty string.
-   *
-   * **Rule A4** (plan 0015, section 5.4). `zone.error.tooManyRenames` used to read "Too
-   * many changes. Wait a minute and try again" while the bucket behind it,
-   * `usernameChange`, is **five per hour**. A countdown that said a minute would run
-   * out, invite the tap, and fail again. The key now takes `{{wait}}` and this is what
-   * fills it, from `retryAfterSeconds` in the problem body.
-   *
-   * Empty when the server named none, which is a real state rather than a missing
-   * value: rule C3 has no invented duration to fall back on.
-   */
-  readonly errorWait = signal('');
+  readonly failure = signal<FailureCopy | null>(null);
 
   readonly canRename = computed(() => {
     const next = this.typedName().trim();
@@ -186,8 +180,7 @@ export class MemberActionSheet {
     }
 
     this.busy.set(true);
-    this.errorKey.set(null);
-    this.errorWait.set('');
+    this.failure.set(null);
 
     const operation =
       this.action === 'rename' ? 'member.rename' : 'member.govern';
@@ -201,8 +194,7 @@ export class MemberActionSheet {
       this._refresh.record();
       await this.dismiss();
     } catch (error) {
-      this.errorKey.set(zoneErrorKey(error, operation));
-      this.errorWait.set(retryAfterClock(error));
+      this.failure.set(zoneErrorKey(error, operation));
 
       if (shouldRefetch(error, operation)) {
         void this._zones.loadZone(this.zoneId());

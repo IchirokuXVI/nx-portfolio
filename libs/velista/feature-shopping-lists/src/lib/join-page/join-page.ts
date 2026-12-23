@@ -12,6 +12,7 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   BASKET_SERVICE,
+  failureCopy,
   GatewayError,
   SessionStore,
   type BasketServiceI,
@@ -20,8 +21,10 @@ import {
   APP_BASE_PATH,
   LINK_VISIT_HOURS,
   type BasketLinkPreview,
+  type FailureCopy,
 } from '@portfolio/velista/models';
 import { appPath, InstallStore } from '@portfolio/velista/platform';
+import { FailureMessage } from '@portfolio/velista/ui';
 import { basketPath } from '../basket-paths';
 
 /**
@@ -93,7 +96,7 @@ const WHOLE_SECRET = /^[A-Za-z0-9_-]{43}$/;
  */
 @Component({
   selector: 'lib-join-page',
-  imports: [RokuTranslatorPipe],
+  imports: [FailureMessage, RokuTranslatorPipe],
   templateUrl: './join-page.html',
   styleUrl: './join-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -117,6 +120,10 @@ export class JoinPage {
 
   private readonly _state = signal<JoinState>('checking');
   private readonly _preview = signal<BasketLinkPreview>({ joinable: false });
+
+  /** Why the last join failed: read only in the state `failed` (plan 0228). */
+  private readonly _failure = signal<FailureCopy | null>(null);
+  protected readonly failure = this._failure.asReadonly();
 
   protected readonly state = this._state.asReadonly();
   protected readonly preview = this._preview.asReadonly();
@@ -218,6 +225,12 @@ export class JoinPage {
         })
       );
     } catch (error) {
+      this._failure.set(
+        failureCopy(error, null, {
+          retry: 'basket.join.failed',
+          refused: 'zone.error.refused',
+        })
+      );
       this._state.set(this._failedJoin(error));
     }
   }

@@ -21,6 +21,7 @@ import {
   CatalogBrowseMemory,
   fakeCategoryStore,
   MEMORY_CATEGORIES,
+  NetworkError,
   ProductPickStore,
   provideFakeCategoryStore,
   type FakeCategoryStore,
@@ -1337,7 +1338,9 @@ describe('CatalogPage', () => {
       expect(live?.getAttribute('role')).toBe('status');
       expect(live?.getAttribute('aria-live')).toBe('polite');
 
-      lines.addLineResult.mockRejectedValueOnce(new Error('offline'));
+      lines.addLineResult.mockRejectedValueOnce(
+        new NetworkError('c1', 'lines.write')
+      );
       plusOf(fixture, OIL)?.click();
       await settle(fixture);
 
@@ -1360,7 +1363,9 @@ describe('CatalogPage', () => {
     it('says a failed step too, and puts the line back at the quantity it had', async () => {
       const { fixture, lines } = await render('priced', { lines: [OIL_LINE] });
 
-      lines.addQuantity.mockRejectedValueOnce(new Error('offline'));
+      lines.addQuantity.mockRejectedValueOnce(
+        new NetworkError('c1', 'lines.write')
+      );
       heldLines(fixture, OIL)[0]?.plus?.click();
       await quiet(fixture);
 
@@ -1930,7 +1935,7 @@ describe('CatalogPage: a card that raises a line asks about the extra already bo
 
     expect(lines.linesHoldingItem).toHaveBeenLastCalledWith('item-oil');
     expect(heldLines(fixture, OIL)[0]?.quantity).toBe('5');
-    expect(extraHost(fixture).notice()?.key).toBe('list.extra.stale');
+    expect(extraHost(fixture).notice()?.copy.key).toBe('list.extra.stale');
   });
 
   it('"Still need" sends nothing and the card keeps Y', async () => {

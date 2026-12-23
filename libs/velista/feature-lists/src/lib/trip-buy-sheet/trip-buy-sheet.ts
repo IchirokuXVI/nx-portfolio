@@ -378,8 +378,8 @@ export class TripBuySheet {
     void this._lines
       .addQuantity(lineId, amount, { reportDropped: true })
       .then((outcome) => {
-        if (outcome === 'failed') {
-          this._events.failed(lineId);
+        if (outcome.state === 'failed') {
+          this._events.failed(lineId, outcome.error);
         } else {
           this._events.added(lineId);
         }

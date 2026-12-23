@@ -1,3 +1,4 @@
+import { GatewayError, NetworkError } from '@portfolio/velista/data-access';
 import {
   composeListView,
   DEFAULT_LIST_VIEW_STATE,
@@ -1445,7 +1446,9 @@ describe('selectListState', () => {
       // A second tap supersedes the first. Blocking it would make the app feel slow
       // on exactly the connection it was designed for.
       const state = select({
-        writes: new Map([['ln-1', { outcome: 'pending', byUserId: null }]]),
+        writes: new Map([
+          ['ln-1', { outcome: 'pending', error: null, byUserId: null }],
+        ]),
       });
 
       expect(loaded(state).lines[0]).toMatchObject({
@@ -1454,10 +1457,67 @@ describe('selectListState', () => {
       });
     });
 
+    it('says the role changed under a refused approval, not that the list is read only (plan 0228)', () => {
+      const error = new GatewayError({
+        code: 'forbidden',
+        status: 403,
+        correlationId: 'c1',
+      });
+      const state = select({
+        writes: new Map([
+          [
+            'ln-1',
+            {
+              outcome: 'failed',
+              error,
+              operation: 'lines.decide',
+              byUserId: null,
+            },
+          ],
+        ]),
+      });
+
+      expect(loaded(state).lines[0].failure).toEqual({
+        key: 'list.error.roleChanged',
+        text: null,
+        kind: 'refused',
+      });
+    });
+
+    it('says why a write failed, and to open the line when it can pass later (plan 0228)', () => {
+      const failed = (error: unknown) =>
+        loaded(
+          select({
+            writes: new Map([
+              ['ln-1', { outcome: 'failed', error, byUserId: null }],
+            ]),
+          })
+        ).lines[0].failure;
+
+      expect(failed(new NetworkError('c1', 'lines.quantity'))).toEqual({
+        key: 'list.line.failed',
+        text: null,
+        kind: 'retry',
+      });
+      expect(
+        failed(
+          new GatewayError({
+            code: 'forbidden',
+            status: 403,
+            correlationId: 'c1',
+          })
+        )
+      ).toEqual({ key: 'list.error.readOnly', text: null, kind: 'refused' });
+      expect(loaded(select()).lines[0].failure).toBeNull();
+    });
+
     it('names whoever overwrote a row, when the name resolves', () => {
       const state = select({
         writes: new Map([
-          ['ln-1', { outcome: 'overwritten', byUserId: 'user-toni' }],
+          [
+            'ln-1',
+            { outcome: 'overwritten', error: null, byUserId: 'user-toni' },
+          ],
         ]),
         nameOf: (userId) => (userId === 'user-toni' ? 'Toni' : null),
       });
@@ -1471,7 +1531,10 @@ describe('selectListState', () => {
     it('leaves the name null rather than showing an id', () => {
       const state = select({
         writes: new Map([
-          ['ln-1', { outcome: 'overwritten', byUserId: 'user-gone' }],
+          [
+            'ln-1',
+            { outcome: 'overwritten', error: null, byUserId: 'user-gone' },
+          ],
         ]),
       });
 

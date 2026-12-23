@@ -247,7 +247,9 @@ async function render(
       // confirm, so what matters is that the injection resolves.
       {
         provide: BasketListStore,
-        useValue: { setStatus: jest.fn().mockResolvedValue(true) },
+        useValue: {
+          setStatus: jest.fn().mockResolvedValue({ state: 'succeeded' }),
+        },
       },
       // The share sheet's people (velista `0085`). Nobody to choose, since these
       // tests never tick anyone: what matters is that the injections resolve.

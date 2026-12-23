@@ -42,6 +42,8 @@ export * from './lib/choice/check-field';
 export * from './lib/entry/account-lost-panel';
 export * from './lib/entry/asked-notice';
 export * from './lib/entry/sheet-shell';
+export * from './lib/failure/failure-message';
+export * from './lib/failure/failure-text-pipe';
 export * from './lib/field/clears-field';
 export * from './lib/field/select-field';
 export * from './lib/home/app-bar';

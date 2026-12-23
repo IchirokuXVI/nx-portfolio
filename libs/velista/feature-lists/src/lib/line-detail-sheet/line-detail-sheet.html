@@ -43,8 +43,10 @@
         </p>
         <p class="merge-keeps">{{ 'list.merge.keeps' | rokuT }}</p>
 
-        @if (mergeErrorKey(); as key) {
-          <p class="error" role="alert">{{ key | rokuT: mergeErrorArgs() }}</p>
+        @if (mergeFailure(); as copy) {
+          <p class="error" role="alert">
+            <lib-failure-message [copy]="copy" />
+          </p>
         }
 
         <!-- The solid button here, because in this pane merging is the only thing to do. -->
@@ -237,28 +239,25 @@
 
         <!--
           A write of the fields that failed (target 12): which change was lost, and
-          "Try again", which sends it again.
+          "Try again", which sends it again. One that cannot pass says why, and has no
+          button (plan 0228).
         -->
         @if (writeError(); as failed) {
           <div class="write-error" role="alert">
             <p class="write-error-text">
-              @if (failed.kind === 'amount') {
-                {{
-                  'list.detail.amountNotSaved'
-                    | rokuT: { amount: wordsOf(failed.to) }
-                }}
-              } @else {
-                {{ 'list.detail.nameNotSaved' | rokuT }}
-              }
+              <lib-failure-message
+                (action)="retryWrite()"
+                [actionLabel]="'list.detail.retry' | rokuT"
+                [copy]="failed.copy"
+              />
             </p>
-            <button (click)="retryWrite()" class="link" type="button">
-              {{ 'list.detail.retry' | rokuT }}
-            </button>
           </div>
         }
 
-        @if (saveErrorKey(); as key) {
-          <p class="error" role="alert">{{ key | rokuT: saveErrorArgs() }}</p>
+        @if (saveFailure(); as copy) {
+          <p class="error" role="alert">
+            <lib-failure-message [copy]="copy" />
+          </p>
         }
 
         <!-- The rule between what this sheet changes and what it says about the line. -->
@@ -399,8 +398,8 @@
         }
       </dl>
 
-      @if (errorKey(); as key) {
-        <p class="error" role="alert">{{ key | rokuT }}</p>
+      @if (failure(); as copy) {
+        <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
       }
 
       <!--
@@ -628,8 +627,8 @@
         </div>
       </div>
 
-      @if (errorKey(); as key) {
-        <p class="error" role="alert">{{ key | rokuT }}</p>
+      @if (failure(); as copy) {
+        <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
       }
 
       <div class="actions">

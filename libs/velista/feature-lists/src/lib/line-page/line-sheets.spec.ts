@@ -1321,6 +1321,48 @@ describe('LineCategorySheet (velista 0225)', () => {
     expect(radios(fixture)).toHaveLength(3);
   });
 
+  it('says why a save was refused, in the words of the server, and offers no retry (plan 0228)', async () => {
+    const { fixture, lines } = await open();
+    lines.setWriteOutcome(
+      'failed',
+      new GatewayError({
+        code: 'validation_failed',
+        status: 400,
+        serverMessage: 'Esa categoría ya no existe.',
+      })
+    );
+
+    await fixture.componentInstance.pick('dairy');
+    await drain(fixture);
+
+    const alert = (fixture.nativeElement as HTMLElement).querySelector(
+      '[role="alert"]'
+    );
+    expect(alert?.textContent?.trim()).toBe('Esa categoría ya no existe.');
+    expect(alert?.querySelector('button')).toBeNull();
+    expect(fixture.componentInstance.failure()?.kind).toBe('refused');
+  });
+
+  it('says to try again when the catalog could not answer the save (plan 0228)', async () => {
+    const { fixture, lines } = await open();
+    lines.setWriteOutcome(
+      'failed',
+      new GatewayError({
+        code: 'catalog_unavailable',
+        status: 503,
+        correlationId: 'corr-1',
+      })
+    );
+
+    await fixture.componentInstance.pick('dairy');
+    await drain(fixture);
+
+    expect(fixture.componentInstance.failure()).toMatchObject({
+      key: 'list.error.failed',
+      kind: 'retry',
+    });
+  });
+
   it('stays open and says so when the write is refused', async () => {
     const { fixture, lines, sheets } = await open();
     lines.setWriteOutcome('failed');

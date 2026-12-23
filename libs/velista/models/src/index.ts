@@ -29,6 +29,7 @@ export * from './lib/contacts';
 export * from './lib/domain';
 export * from './lib/due-lines';
 export * from './lib/enums';
+export * from './lib/failure-copy';
 export * from './lib/home-view';
 export * from './lib/invite-link';
 export * from './lib/invite-link-preview';

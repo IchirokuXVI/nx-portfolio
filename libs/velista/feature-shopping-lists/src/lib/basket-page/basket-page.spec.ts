@@ -31,6 +31,7 @@ import {
   MemberNames,
   MEMORY_CATEGORIES,
   MEMORY_SHOP_MAPS,
+  NetworkError,
   provideFakeCategoryStore,
   provideFakeGroupMembers,
   provideFakeItemNames,
@@ -540,7 +541,14 @@ async function render(options: Options = {}): Promise<{
     navigate: jest.fn().mockResolvedValue(true),
     finished: signal(options.finished ?? false),
     pending: signal(options.unsettled ?? options.lines?.length ?? 0),
-    setStatus: jest.fn().mockResolvedValue(options.statusWriteLands ?? true),
+    setStatus: jest.fn().mockResolvedValue(
+      (options.statusWriteLands ?? true)
+        ? { state: 'succeeded' }
+        : {
+            state: 'failed',
+            error: new NetworkError('c1', 'generated.setStatus'),
+          }
+    ),
     refresh: jest.fn().mockResolvedValue(undefined),
     readAt,
     readAtShop: jest.fn((locationId: string | null) => {
@@ -571,7 +579,7 @@ async function render(options: Options = {}): Promise<{
       (body: { content: string }): Promise<BasketRowResult | null> =>
         Promise.resolve(rowResult(line(body.content)))
     ),
-    countExtra: jest.fn().mockResolvedValue('counted'),
+    countExtra: jest.fn().mockResolvedValue({ state: 'counted' }),
   };
 
   const paramMap = convertToParamMap({ basketId: 'basket-saturday' });
@@ -3989,6 +3997,23 @@ describe('the composer and the list it adds to', () => {
           expect(note()).toBe('list.addChoice.step.failed');
           expect(field(fixture).value).toBe('Leche entera');
         });
+
+        it.each([
+          ['forbidden', 403, 'basket.error.accessChanged'],
+          ['conflict', 409, 'basket.error.refused'],
+        ] as const)(
+          'stays on the step and says why for a refusal: %s (plan 0228)',
+          async (code, status, words) => {
+            const { fixture, store } = await onStep();
+            refuse(store, code, status);
+
+            await press(1, fixture);
+
+            expect(note()).toBe(words);
+            expect(radios()[1].getAttribute('aria-disabled')).toBeNull();
+            expect(field(fixture).value).toBe('Leche entera');
+          }
+        );
 
         it('forgets the sentence once the step is left', async () => {
           const { fixture, store } = await onStep();

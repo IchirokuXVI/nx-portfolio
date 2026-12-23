@@ -74,8 +74,8 @@
       {{ 'basket.change.keep' | rokuT }}
     </lib-check-field>
 
-    @if (errorKey(); as key) {
-      <p class="error" role="alert">{{ key | rokuT }}</p>
+    @if (failure(); as copy) {
+      <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
     }
 
     <button

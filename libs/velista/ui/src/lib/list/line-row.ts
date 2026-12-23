@@ -28,6 +28,7 @@ import {
   type QuantityStep,
 } from '@portfolio/velista/models';
 import { formatAmount } from '@portfolio/velista/platform';
+import { FailureMessage } from '../failure/failure-message';
 import {
   CommentIcon,
   PlusIcon,
@@ -133,6 +134,7 @@ export type LineRowAction = 'approve' | 'reject' | 'restore';
 @Component({
   selector: 'lib-line-row',
   imports: [
+    FailureMessage,
     RokuTranslatorPipe,
     CommentIcon,
     PlusIcon,
