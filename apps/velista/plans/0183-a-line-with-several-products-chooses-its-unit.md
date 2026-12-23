@@ -14,6 +14,10 @@
 > three words on sheets that exist, and the member cards gain one line of words each. If the
 > owner wants to see it first, `apps/velista/plans/mocks/` has the canvas recipe.
 >
+> Note of 2026-12-22 (the owner): velista `0227` replaces target states 2 and 4. The chip is
+> drawn on every line with a product and offers the three units, and a member with no
+> conversion shows no price for the line. The order of target state 5 stands.
+>
 > Prerequisite reading: backend `0246` sections 0 (W1, W3, M4, M5), 1, 2 and 4.3; velista
 > `0182`; velista `0137` section 2 (the word CHEAPEST on a card of the line page); velista
 > `0115` (why groups left the typeahead); the basket change sheet
