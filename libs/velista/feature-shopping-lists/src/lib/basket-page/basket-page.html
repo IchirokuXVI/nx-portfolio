@@ -252,15 +252,16 @@
         results (velista 0189).
       -->
       <!--
-        After a pick, a typed name already on two or more lines of that list turns the
-        same popover into the question of which line (velista 0170).
+        After a pick, a name that list already holds turns the same popover into the
+        question of which line takes it (velista 0170, 0230).
       -->
       <lib-list-picker
         (backToLists)="backToLists()"
         (choseLine)="chooseLine($event)"
         (chosen)="pickList($event)"
-        (choseNewLine)="chooseNewLine()"
+        (choseNewLine)="chooseNewLine($event)"
         (dismissed)="dismissPicker()"
+        (stepClosed)="leaveChoiceStep()"
         [anchor]="pickerAnchor()"
         [choice]="pickerChoice()"
         [rows]="pickerRows()"

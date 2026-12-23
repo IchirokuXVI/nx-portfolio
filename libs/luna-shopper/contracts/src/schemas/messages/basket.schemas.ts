@@ -1076,7 +1076,8 @@ const addLineRequest = object(
     // As the list's own add takes it (plan 0299): written by the gateway.
     sizing: sizingByItem(),
     named: boolean(),
-    // As the list's own add takes it (backend plan 0297).
+    // As the list's own add takes it (backend plan 0297), absent and null apart
+    // (plan 0300, rules 6 and 7).
     categoryId: nullableString(),
     // Handed to the list's own add as they arrived (plan 0228).
     askIfAmbiguous: boolean(),

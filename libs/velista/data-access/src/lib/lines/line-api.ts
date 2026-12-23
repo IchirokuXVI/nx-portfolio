@@ -50,11 +50,17 @@ import type {
  * `products` says the add carries products. `newLine` is then never sent: it is an
  * answer for typed words alone, and the gateway refuses it beside products (backend
  * `0260`, rule 7). The other two go with a product add as with typed words.
+ *
+ * `categoryId` goes beside `newLine` alone (velista `0230`), a null as a null: absent
+ * and null are two answers to the server (backend `0300`, rules 6 and 8).
  */
 export function addLineOptionsRequest(
   options: AddLineOptions | undefined,
   products = false
-): Pick<AddLineRequest, 'askIfAmbiguous' | 'intoLineId' | 'newLine'> {
+): Pick<
+  AddLineRequest,
+  'askIfAmbiguous' | 'intoLineId' | 'newLine' | 'categoryId'
+> {
   if (options === undefined) {
     return {};
   }
@@ -62,7 +68,12 @@ export function addLineOptionsRequest(
     return { intoLineId: options.intoLineId };
   }
   if (options.newLine === true) {
-    return products ? {} : { newLine: true };
+    if (products) {
+      return {};
+    }
+    return options.categoryId === undefined
+      ? { newLine: true }
+      : { newLine: true, categoryId: options.categoryId };
   }
   return options.askIfAmbiguous === true ? { askIfAmbiguous: true } : {};
 }

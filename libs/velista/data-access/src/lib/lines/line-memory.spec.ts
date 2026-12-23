@@ -1,9 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import type { AddLineOptions } from '@portfolio/velista/models';
+import type { AddLineOptions, ListPermission } from '@portfolio/velista/models';
 import { provideVelistaTesting } from '@portfolio/velista/platform';
 import { ApiUrl } from '../api-url';
 import { TokenStore } from '../auth/token-store';
+import type { GatewayError } from '../errors';
 import { ListMemory } from '../lists/list-memory';
 import { MembershipMemory } from '../memberships/membership-memory';
 import { ZoneMemory } from '../zones/zone-memory';
@@ -12,6 +13,7 @@ import {
   describeLineCategoryContract,
   describeLineOrderContract,
   describeLineSameNameContract,
+  describeLineTypedAddContract,
 } from './line-service.shared-spec';
 
 async function harness() {
@@ -36,6 +38,97 @@ async function harness() {
 describeLineOrderContract('LineMemory', harness);
 describeLineSameNameContract('LineMemory', harness);
 describeLineCategoryContract('LineMemory', harness);
+describeLineTypedAddContract('LineMemory', harness);
+
+describe('LineMemory: a choice obeys the rule of a changed amount (backend 0300)', () => {
+  // The seeded caller makes the lines, which are approved, or wait when they are made
+  // by a plain writer.
+  async function soupAs(
+    made: readonly ListPermission[],
+    chosen: readonly ListPermission[],
+    quantity = 1
+  ) {
+    const { service, listId } = await harness();
+    const caller = jest.spyOn(TestBed.inject(ListMemory), 'permissionsFor');
+    caller.mockReturnValue(made);
+    const line = await service.addLine(listId, 'Soup', 1);
+    // Set by the owner, so the line keeps its approval.
+    caller.mockReturnValue(['READ', 'WRITE', 'DECIDE', 'MANAGE']);
+    const { approvalStatus } = (await service.updateLine(line.id, { quantity }))
+      .line;
+    caller.mockReturnValue(chosen);
+    const add = (options: AddLineOptions) =>
+      service.addLineResult(
+        listId,
+        'soup',
+        undefined,
+        undefined,
+        undefined,
+        options
+      );
+    const asked = await add({ askIfAmbiguous: true }).catch(
+      (error: GatewayError) =>
+        (error.details as { lines: Record<string, unknown>[] }).lines[0]
+    );
+    // What the quantity route says to the same caller, which the choice agrees with.
+    const chose = await add({ intoLineId: line.id });
+    const changed = await service
+      .updateLine(line.id, { quantity: chose.line.quantity + 1 })
+      .then(
+        () => true,
+        (error: GatewayError) => error.code
+      );
+    return { approvalStatus, asked, chose, changed };
+  }
+  const OWNER: readonly ListPermission[] = [
+    'READ',
+    'WRITE',
+    'DECIDE',
+    'MANAGE',
+  ];
+  const WRITER: readonly ListPermission[] = ['READ', 'WRITE'];
+
+  it('adds nothing to an approved line for a plain writer, and the question says so', async () => {
+    const { approvalStatus, asked, chose, changed } = await soupAs(
+      OWNER,
+      WRITER
+    );
+    expect(approvalStatus).toBe('APPROVED');
+    expect(asked).toMatchObject({
+      outcome: 'ALREADY_ON_LIST',
+      quantity: 1,
+      resultingQuantity: 1,
+    });
+    expect(chose).toMatchObject({
+      outcome: 'alreadyOnList',
+      line: { quantity: 1, approvalStatus: 'APPROVED' },
+    });
+    expect(changed).toBe('forbidden');
+  });
+
+  it.each([
+    ['an approved line, for one who decides', OWNER, [...WRITER, 'DECIDE'], 1],
+    ['an approved line, for one who manages', OWNER, [...WRITER, 'MANAGE'], 1],
+    ['a pending line, for a plain writer', WRITER, WRITER, 1],
+    ['a line at 0, for a plain writer', OWNER, WRITER, 0],
+  ] as const)('raises %s', async (_, made, chosen, quantity) => {
+    const { approvalStatus, asked, chose } = await soupAs(
+      made,
+      chosen,
+      quantity
+    );
+    expect(asked).toMatchObject({
+      outcome: 'RAISED',
+      resultingQuantity: quantity + 1,
+    });
+    expect(chose).toMatchObject({
+      outcome: 'raised',
+      // A raise moves no approval.
+      line: { quantity: quantity + 1, approvalStatus },
+    });
+    expect(approvalStatus).toBe(made === OWNER ? 'APPROVED' : 'PENDING');
+  });
+});
 
 describe('LineMemory: the category as the server keeps it (backend 0297)', () => {
   it("gives a merged line the survivor's category, else the other line's", async () => {
@@ -52,87 +145,6 @@ describe('LineMemory: the category as the server keeps it (backend 0297)', () =>
     await service.updateLine(third.id, { categoryId: 'cat-new' });
     const kept = await service.mergeLines(newer.id, third.id);
     expect(kept.line).toMatchObject({ id: third.id, categoryId: 'cat-new' });
-  });
-
-  describe('a typed add of a name the list holds (backend 0298)', () => {
-    /** A list with a "Soup" for each category, and the add of one more. */
-    async function soups(...categories: readonly (string | null)[]) {
-      const { service, listId } = await harness();
-      const held: string[] = [];
-      for (const categoryId of categories) {
-        // The bare create, which meets no line of the name.
-        const made = await service.addLine(listId, 'Soup', 1);
-        await service.updateLine(made.id, { categoryId });
-        held.push(made.id);
-      }
-      const add = (options: AddLineOptions) =>
-        service.addLineResult(
-          listId,
-          'Soup',
-          undefined,
-          undefined,
-          undefined,
-          options
-        );
-      const stored = async () =>
-        (await service.listLines(listId)).items
-          .filter((line) => line.content === 'Soup')
-          .map((line) => [line.id, line.categoryId, line.quantity])
-          .sort();
-      return { held, add, stored };
-    }
-
-    it.each([[[null]], [['cat-dairy']], [['cat-other']]])(
-      'meets the one line of the name, stored in %j, and writes nothing',
-      async (categories) => {
-        const { held, add, stored } = await soups(...categories);
-        const before = await stored();
-
-        expect(await add({ askIfAmbiguous: true })).toMatchObject({
-          outcome: 'alreadyOnList',
-          line: { id: held[0], categoryId: categories[0] },
-        });
-        expect(await stored()).toEqual(before);
-      }
-    );
-
-    it.each([
-      [['cat-dairy', 'cat-other']],
-      [['cat-other', 'cat-third']],
-      [[null, null]],
-      [['cat-dairy', 'cat-dairy']],
-      [[null, 'cat-dairy']],
-      [[null, 'cat-other']],
-    ])(
-      'asks over lines in %j, with no new line on offer',
-      async (categories) => {
-        const { add, stored } = await soups(...categories);
-        const before = await stored();
-
-        await expect(add({ askIfAmbiguous: true })).rejects.toMatchObject({
-          code: 'line_add_needs_choice',
-          details: {
-            newLineOffered: false,
-            lines: expect.arrayContaining(
-              categories.map((categoryId) =>
-                expect.objectContaining({ categoryId })
-              )
-            ),
-          },
-        });
-        expect(await stored()).toEqual(before);
-      }
-    );
-
-    it('makes no second line for "A new line" beside one with a category', async () => {
-      const { held, add, stored } = await soups('cat-dairy');
-
-      expect(await add({ newLine: true })).toMatchObject({
-        outcome: 'alreadyOnList',
-        line: { id: held[0] },
-      });
-      expect(await stored()).toHaveLength(1);
-    });
   });
 
   it('keeps the approval on an edit of the category alone, and not on a new name', async () => {

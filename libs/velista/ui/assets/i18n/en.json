@@ -990,9 +990,19 @@
       "newLine": "A new line",
       "row": "Add {{added}} to {{name}}, {{product}}: {{from}} to {{to}}",
       "rowNoProduct": "Add {{added}} to {{name}}: {{from}} to {{to}}",
-      "onList": "Already on the list. Choose it to see it.",
-      "rowOnList": "{{name}}, {{product}}: already on the list with {{amount}}. Choose it to see it on the list",
-      "rowOnListNoProduct": "{{name}}: already on the list with {{amount}}. Choose it to see it on the list",
+      "rowShown": "{{name}}, {{product}}: on the list with {{from}}. Choose it to see it on the list",
+      "rowShownNoProduct": "{{name}}: on the list with {{from}}. Choose it to see it on the list",
+      "lineGone": "That line is no longer on the list.",
+      "step": {
+        "title": "A new {{name}} line in",
+        "back": "Back to the lines called {{name}}",
+        "taken": "On your list",
+        "takenLabel": "{{category}}: {{name}} is already on your list in this category",
+        "categoryTaken": "{{name}} is already on your list in that category.",
+        "noCatalog": "Categories can't be loaded right now. You can still add the line with no category.",
+        "noCatalogTaken": "Categories can't be loaded right now, and {{name}} with no category is already on your list. You can add to that line.",
+        "failed": "The new {{name}} line could not be saved."
+      },
       "merged": "{{name}}, {{quantity}}"
     },
     "empty": {

@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import {
+  BASKET_PATTERNS,
   CATEGORY_PATTERNS,
   ITEM_PATTERNS,
   LINE_PATTERNS,
@@ -8,12 +9,17 @@ import {
   createValidationPipe,
   GlobalExceptionFilter,
   LineAddNeedsChoiceException,
+  LineCategoryTakenException,
 } from '@portfolio/luna-shopper/platform';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import type { AddressInfo } from 'node:net';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { BasketCatalogService } from '../baskets/basket-catalog.service';
+import { BasketController } from '../baskets/basket.controller';
 import { AddBasketLineDto } from '../baskets/basket.dto';
+import { ParticipantThrottlerGuard } from '../baskets/participant-throttler.guard';
+import { ParticipantGuard } from '../baskets/participant.guard';
 import { SettlePriceService } from '../baskets/settle-price.service';
 import { NatsClient } from '../messaging/nats-client';
 import { CommentTranscriptionService } from './comment-transcription.service';
@@ -34,6 +40,7 @@ import { VoiceRecordingInterceptor } from './voice-recording.interceptor';
 const LIST = 'cf000000-0000-4000-a000-0000000000b1';
 const LINE = 'cf000000-0000-4000-a000-0000000000b2';
 const ITEM = 'cf000000-0000-4000-a000-0000000000b3';
+const BASKET = 'cf000000-0000-4000-a000-0000000000b6';
 /** Two root categories (plan 0298). */
 const DISH = 'cf000000-0000-4000-a000-0000000000b4';
 const INGREDIENT = 'cf000000-0000-4000-a000-0000000000b5';
@@ -50,10 +57,10 @@ const SOPAS = {
     productGroupId: null,
     categoryId,
     approvalStatus: 'APPROVED',
-    outcome: 'ALREADY_ON_LIST',
-    resultingQuantity: 1,
+    outcome: 'RAISED',
+    resultingQuantity: 2,
   })),
-  newLineOffered: false,
+  newLineOffered: true,
 };
 
 async function boot() {
@@ -61,7 +68,7 @@ async function boot() {
 
   const nest = (
     await Test.createTestingModule({
-      controllers: [ListsController, LinesController],
+      controllers: [ListsController, LinesController, BasketController],
       providers: [
         {
           provide: NatsClient,
@@ -86,7 +93,17 @@ async function boot() {
                 subject,
                 payload: JSON.parse(JSON.stringify(payload)),
               });
-              const body = payload as { content?: string; categoryId?: string };
+              const body = payload as {
+                content?: string;
+                categoryId?: string | null;
+                newLine?: boolean;
+              };
+              if (body.newLine && body.categoryId === null) {
+                throw new LineCategoryTakenException('Taken', {
+                  details: { lineId: LINE, categoryId: null },
+                  messageArgs: { content: 'Sopa' },
+                });
+              }
               if (body.content === 'Sopa' && !body.categoryId) {
                 throw new LineAddNeedsChoiceException('Which "Sopa"?', {
                   details: SOPAS,
@@ -99,6 +116,7 @@ async function boot() {
         },
         { provide: CommentTranscriptionService, useValue: {} },
         { provide: SettlePriceService, useValue: {} },
+        { provide: BasketCatalogService, useValue: {} },
       ],
     })
       .overrideGuard(JwtAuthGuard)
@@ -110,6 +128,21 @@ async function boot() {
           return true;
         },
       })
+      .overrideGuard(ParticipantGuard)
+      .useValue({
+        canActivate: (context: {
+          switchToHttp(): { getRequest(): Record<string, unknown> };
+        }) => {
+          context.switchToHttp().getRequest()['participant'] = {
+            participantId: 'participant-1',
+            basketId: BASKET,
+            userId: 'user-1',
+          };
+          return true;
+        },
+      })
+      .overrideGuard(ParticipantThrottlerGuard)
+      .useValue({ canActivate: () => true })
       .overrideInterceptor(VoiceRecordingInterceptor)
       .useValue({
         intercept: (_: unknown, next: { handle(): unknown }) => next.handle(),
@@ -209,7 +242,7 @@ describe('POST /v1/lists/:id/lines asks which line (plan 0228)', () => {
     expect(app.sent[0].payload).not.toHaveProperty('newLine');
   });
 
-  it('answers the question with the category of each line, and says that no new line is on offer (plan 0298)', async () => {
+  it('answers the question with the category of each line, and says that a new line is on offer (plan 0300)', async () => {
     const response = await post({ content: 'Sopa', askIfAmbiguous: true });
 
     expect(response.status).toBe(409);
@@ -231,6 +264,30 @@ describe('POST /v1/lists/:id/lines asks which line (plan 0228)', () => {
       categoryId: DISH,
       askIfAmbiguous: true,
     });
+  });
+
+  it('answers a category that is taken with its own code and its line (plan 0300)', async () => {
+    const response = await post({
+      content: 'Sopa',
+      newLine: true,
+      categoryId: null,
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: 'line_category_taken',
+      details: { lineId: LINE, categoryId: null },
+    });
+  });
+
+  it('tells core a null category from an absent one beside newLine (plan 0300, rules 6 and 7)', async () => {
+    await post({ content: 'Leche', newLine: true });
+    await post({ content: 'Leche', newLine: true, categoryId: null });
+    await post({ content: 'Leche', newLine: true, categoryId: DISH });
+
+    expect(app.sent[0].payload).not.toHaveProperty('categoryId');
+    expect(app.sent[1].payload).toHaveProperty('categoryId', null);
+    expect(app.sent[2].payload).toHaveProperty('categoryId', DISH);
   });
 
   it('refuses intoLineId beside newLine true, and sends nothing', async () => {
@@ -329,6 +386,64 @@ describe('POST /v1/lists/:id/lines asks which line (plan 0228)', () => {
   });
 });
 
+describe('POST /v1/baskets/:id/lines hands the category on as it arrived (plan 0300, rules 6, 7 and 12)', () => {
+  let app: Awaited<ReturnType<typeof boot>>;
+
+  const post = (body: object) =>
+    fetch(`${app.origin}/v1/baskets/${BASKET}/lines`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ targetListId: LIST, ...body }),
+    });
+
+  beforeAll(async () => {
+    app = await boot();
+  });
+
+  afterAll(async () => {
+    await app.nest.close();
+  });
+
+  beforeEach(() => {
+    app.sent.length = 0;
+  });
+
+  it('tells core a null category from an absent one and from a stated one', async () => {
+    await post({ content: 'Leche', newLine: true });
+    await post({ content: 'Leche', newLine: true, categoryId: null });
+    await post({ content: 'Leche', newLine: true, categoryId: DISH });
+
+    expect(app.sent.map((entry) => entry.subject)).toEqual([
+      BASKET_PATTERNS.lineAdd,
+      BASKET_PATTERNS.lineAdd,
+      BASKET_PATTERNS.lineAdd,
+    ]);
+    expect(app.sent[0].payload).not.toHaveProperty('categoryId');
+    expect(app.sent[1].payload).toMatchObject({
+      basketId: BASKET,
+      participantId: 'participant-1',
+      targetListId: LIST,
+      newLine: true,
+      categoryId: null,
+    });
+    expect(app.sent[2].payload).toHaveProperty('categoryId', DISH);
+  });
+
+  it('answers the refusal of a null category with its own code and its line', async () => {
+    const response = await post({
+      content: 'Sopa',
+      newLine: true,
+      categoryId: null,
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: 'line_category_taken',
+      details: { lineId: LINE, categoryId: null },
+    });
+  });
+});
+
 describe('POST /v1/baskets/:id/lines takes the same fields (plan 0228)', () => {
   const errors = async (body: object): Promise<string[]> =>
     (await validate(plainToInstance(AddBasketLineDto, body))).map(
@@ -345,6 +460,14 @@ describe('POST /v1/baskets/:id/lines takes the same fields (plan 0228)', () => {
       plainToInstance(AddBasketLineDto, { ...base, askIfAmbiguous: false })
         .askIfAmbiguous
     ).toBe(false);
+  });
+
+  it('keeps a null category apart from an absent one (plan 0300, rules 6 and 7)', () => {
+    expect(
+      plainToInstance(AddBasketLineDto, { ...base, categoryId: null })
+        .categoryId
+    ).toBeNull();
+    expect(plainToInstance(AddBasketLineDto, base).categoryId).toBeUndefined();
   });
 
   it('refuses intoLineId beside newLine true', async () => {

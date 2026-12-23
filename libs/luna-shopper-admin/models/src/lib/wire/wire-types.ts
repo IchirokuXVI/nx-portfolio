@@ -777,6 +777,7 @@ export type ProblemDetails = {
     | 'line_merge_needs_approval'
     | 'line_merge_too_many_products'
     | 'line_add_needs_choice'
+    | 'line_category_taken'
     | 'line_unit_mismatch'
     | 'line_unit_differs'
     | 'brand_label_empty'

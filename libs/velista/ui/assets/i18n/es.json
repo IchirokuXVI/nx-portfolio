@@ -990,9 +990,19 @@
       "newLine": "Una línea nueva",
       "row": "Añadir {{added}} a {{name}}, {{product}}: de {{from}} a {{to}}",
       "rowNoProduct": "Añadir {{added}} a {{name}}: de {{from}} a {{to}}",
-      "onList": "Ya está en la lista. Elígela para verla.",
-      "rowOnList": "{{name}}, {{product}}: ya está en la lista con {{amount}}. Elígela para verla en la lista",
-      "rowOnListNoProduct": "{{name}}: ya está en la lista con {{amount}}. Elígela para verla en la lista",
+      "rowShown": "{{name}}, {{product}}: en la lista con {{from}}. Elígela para verla en la lista",
+      "rowShownNoProduct": "{{name}}: en la lista con {{from}}. Elígela para verla en la lista",
+      "lineGone": "Esa línea ya no está en la lista.",
+      "step": {
+        "title": "Una línea nueva de {{name}} en",
+        "back": "Volver a las líneas llamadas {{name}}",
+        "taken": "En tu lista",
+        "takenLabel": "{{category}}: {{name}} ya está en tu lista en esta categoría",
+        "categoryTaken": "{{name}} ya está en tu lista en esa categoría.",
+        "noCatalog": "Ahora no se pueden cargar las categorías. Puedes añadir la línea sin categoría.",
+        "noCatalogTaken": "Ahora no se pueden cargar las categorías, y {{name}} sin categoría ya está en tu lista. Puedes añadir a esa línea.",
+        "failed": "No se ha podido guardar la línea nueva de {{name}}."
+      },
       "merged": "{{name}}, {{quantity}}"
     },
     "empty": {

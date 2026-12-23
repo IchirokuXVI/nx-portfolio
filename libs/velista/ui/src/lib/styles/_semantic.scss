@@ -544,6 +544,11 @@ $app-landing-short: 700px;
   --app-add-choice-title: 15px;
   --app-add-choice-name: 14.5px;
   --app-add-choice-rows-max: 45svh;
+  // The category step behind it (velista 0230, board `add-asks/Step`): five rows and
+  // the edge of a sixth, which is as tall as the question with five rows. The fade
+  // over its foot starts under the words of the fifth.
+  --app-add-choice-step-max: 252px;
+  --app-add-choice-step-fade: 26px;
   // The view picker (velista 0202), in the same frame, as the board
   // `compact-reel/Picker.dc.html` draws it: rows of 52 px, a name of 15 px with its
   // 13 px line under it, and glyphs of 22 px.

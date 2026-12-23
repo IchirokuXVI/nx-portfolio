@@ -1712,6 +1712,11 @@ export interface BasketAddLineRequest {
   readonly intoLineId?: string;
   readonly newLine?: true;
   /**
+   * The root category of the new line, or null for none (velista `0230`). Read only
+   * beside {@link newLine}, as `AddLineOptions.categoryId` is.
+   */
+  readonly categoryId?: string | null;
+  /**
    * Ask the answer what an add that raised a line took into the ask (backend
    * `0276`, velista `0208` target state 19): the result's `extra`.
    */

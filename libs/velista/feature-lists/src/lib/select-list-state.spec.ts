@@ -124,6 +124,54 @@ function loaded(state: ListPageState) {
 }
 
 describe('selectListState', () => {
+  // Velista `0230`, target 17: two lines of one name and no product say their category.
+  describe('the category that tells two lines of one name apart', () => {
+    const soup = (id: string, overrides: Partial<Line> = {}) =>
+      line({ id, content: 'Soup', categoryId: null, ...overrides });
+    const categoriesOf = (
+      lines: readonly Line[],
+      overrides: Partial<ListStateInput> = {}
+    ) =>
+      new Map(
+        loaded(
+          select({
+            lines,
+            categoryNameOf: (id) => id ?? 'No category',
+            ...overrides,
+          })
+        ).lines.map((row) => [row.id, row.category])
+      );
+
+    it('says it on both, "No category" too, whatever the case and the unit', () => {
+      const said = categoriesOf([
+        soup('a'),
+        soup('b', { content: 'SOUP', categoryId: 'dish', unit: 'GRAM' }),
+        soup('c', { content: 'Bread', categoryId: 'bakery' }),
+      ]);
+      expect(said.get('a')).toBe('No category');
+      expect(said.get('b')).toBe('dish');
+      expect(said.get('c')).toBeNull();
+    });
+
+    it('counts no line with a product, and says none on one', () => {
+      const said = categoriesOf([
+        soup('a', { categoryId: 'dish' }),
+        soup('b', { itemIds: ['item-1'] }),
+      ]);
+      expect([...said.values()]).toEqual([null, null]);
+    });
+
+    it('says nothing while the tree is not read', () => {
+      const said = categoriesOf(
+        [soup('a'), soup('b', { categoryId: 'dish' })],
+        {
+          categoryNameOf: undefined,
+        }
+      );
+      expect([...said.values()]).toEqual([null, null]);
+    });
+  });
+
   // Plan 0022, section 3.4. The two indicators this screen earns, and the rule that
   // neither of them is allowed to decide anything.
   describe('presence', () => {

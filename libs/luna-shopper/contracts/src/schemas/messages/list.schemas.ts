@@ -587,9 +587,8 @@ const commentAudioView = object(
 
 // What an add did: the line as it now stands, whether it landed on a line that
 // was already there (plan 0091, section 4), which of the three things happened
-// and every line it met and left as it was (plan 0260, section 2): one wanted
-// line, or two or more lines of any amount it could not choose between (the
-// owner, 2026-11-16).
+// and every line it met and left as it was (plan 0260, section 2), of which
+// `line` is the one it landed on (plan 0300, rule 9).
 const addLineResult = object(
   LIST_SCHEMA_IDS.addLineResult,
   {
@@ -710,10 +709,12 @@ const addLineRequest = object(
     productGroupId: nonEmptyString(),
     // Whether a person typed the name (plan 0207, section 1.3). Absent is true.
     named: boolean(),
-    // The root category (backend plan 0297). Absent and null both mean none.
+    // The root category (backend plan 0297). Beside `newLine: true` an absent
+    // one and a null one are two requests (plan 0300, rules 6 and 7), so a hop
+    // may not turn one into the other.
     categoryId: nullableString(),
-    // The question a typed name can raise, and its two answers (plan 0228).
-    // Read on a free text add alone.
+    // The question an add can raise, and its two answers (plan 0228; plan
+    // 0300). `newLine` is an answer for a typed name alone.
     askIfAmbiguous: boolean(),
     intoLineId: nonEmptyString(),
     newLine: boolean(),

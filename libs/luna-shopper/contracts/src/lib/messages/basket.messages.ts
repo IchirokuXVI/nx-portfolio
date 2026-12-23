@@ -1178,9 +1178,13 @@ export interface AddBasketLineRequest {
    * the add of a list line as it arrived, and absent means true.
    */
   named?: boolean;
-  /** The same category the list's own add carries (backend plan 0297). */
+  /**
+   * The same category the list's own add carries (backend plan 0297). Absent
+   * and null reach it as they arrived, because beside {@link newLine} they are
+   * two requests (plan 0300, rules 6 and 7).
+   */
   categoryId?: string | null;
-  /** Handed to the list's own add as it arrived (plan 0228). */
+  /** Handed to the list's own add as it arrived (plan 0228; plan 0300). */
   askIfAmbiguous?: boolean;
   /** The same field the list's own add carries (plan 0228). */
   intoLineId?: string;
@@ -1503,7 +1507,9 @@ export interface BasketRowResult {
    * every line the add met that is a row, so the shopping list can find the
    * rows to mark. Two or more matches name lines at zero too when the add
    * could not ask (the owner, 2026-11-16), and one with no buy that keeps it
-   * a row has no entry.
+   * a row has no entry. `RAISED` is also the answer to a chosen line that was
+   * wanted already (plan 0300, rule 4), and `ALREADY_ON_LIST` to a chosen line
+   * that the account adding it may not raise (rule 5).
    */
   addOutcome?: AddLineOutcome;
   /**

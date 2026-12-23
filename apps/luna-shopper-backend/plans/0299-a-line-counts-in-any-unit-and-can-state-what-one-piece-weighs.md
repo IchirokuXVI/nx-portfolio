@@ -385,6 +385,23 @@ The result is capped at `LINE_QUANTITY_MAX` as every sum of a line is.
 - The change row of a raise is in the line's unit, as every change row is. Nothing records
   that the amount was converted.
 
+### 5.3 With the plans that merged first (2026-12-23)
+
+Plans `0297`, `0298` and `0300` reached `dev` before this one. Where they meet this plan:
+
+- **A chosen line takes the converted amount, also above 0.** Plan `0300` (rule 13, "The amount
+  of a choice") says that a choice adds what `amountOnto` gives, this plan's adds included, and
+  the question promises the same number. "The line is wanted: nothing written" stays for a line
+  that nobody chose.
+- **An edit of the category beside the estimate asks for approval again.** Only an edit of the
+  category alone does not (`0297`, target 8).
+- **A converted add writes no category** on the line it meets (`0300`, rule 11).
+- **The gateway checks the category before it reads the sizes**, so a refused add reads none.
+
+Open for the owner: a product add that states an amount of 0 in another unit and names a line
+with `intoLineId`. Section 5.2 converts it, and 0 converts to 0. The build notes of `0300` say
+that on a line of another unit such an add is one step.
+
 ## 6. The gateway
 
 - `UpdateLineDto` gains `pieceEstimate`: a nested object validated as section 3.2 says, or
