@@ -800,7 +800,7 @@ lunaShopperBackend:
   #
   # The postgres password comes from each instance's pre created Secret.
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     storageClassName: local-path
     storageSize: 2Gi
     # Requests equal limits, which is what makes the pod Guaranteed QoS: evicted
@@ -1047,7 +1047,7 @@ lunaShopperBackend:
     secret: luna-shopper-backend-backup-secret
     # The same image the instance runs, which is what guarantees pg_dump matches
     # the server version. The awscli package is added at Job start.
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     # A missed window (node down at 02:17) still runs when the node returns,
     # within this many seconds.
     startingDeadlineSeconds: 3600
