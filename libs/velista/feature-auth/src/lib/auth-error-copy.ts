@@ -1,11 +1,17 @@
-import { GatewayError, termsRefusal } from '@portfolio/velista/data-access';
+import {
+  failureCopy,
+  GatewayError,
+  termsRefusal,
+} from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
 
 /**
  * Which sentence a rejected credential form gets, keyed on the error code **and the
  * operation**.
  *
  * `ERROR_CATALOG` gives every code one message, so the server's `message` reads
- * identically for every 409 in the product and is unusable as copy. Plan 0004 concluded
+ * identically for every 409 in the product, and is read only for a refusal with no
+ * words here (plan 0228). Plan 0004 concluded
  * the client keys its own copy on code plus operation, and plan 0009 section 5.5 is
  * that table for these three calls (the same shape `entry-error-copy.ts` is for
  * plan 0008's two).
@@ -30,9 +36,7 @@ export type AuthOperation =
  */
 export type AuthErrorPlacement = 'pair' | 'email' | 'password' | 'terms';
 
-export interface AuthErrorCopy {
-  /** The translation key of the sentence. Never a string from the server. */
-  readonly key: string;
+export interface AuthErrorCopy extends FailureCopy {
   /** Which field or fields it is about, and therefore what it is described by. */
   readonly placement: AuthErrorPlacement;
   /**
@@ -68,35 +72,59 @@ export function termsRefusalCopy(error: unknown): AuthErrorCopy | null {
   }
 
   return {
-    key:
-      refusal.kind === 'stale' ? 'legal.accept.stale' : 'legal.accept.missing',
+    ...failureCopy(
+      error,
+      {
+        key:
+          refusal.kind === 'stale'
+            ? 'legal.accept.stale'
+            : 'legal.accept.missing',
+      },
+      GENERIC
+    ),
     placement: 'terms',
     link: 'terms',
   };
 }
 
-/** The message any failure falls back to, including one with no code at all. */
-const GENERIC: AuthErrorCopy = {
-  key: 'entry.error.failed',
-  placement: 'pair',
+/** What a failure with no words of its own says, by whether it can pass later. */
+const GENERIC = {
+  retry: 'entry.error.failed',
+  refused: 'entry.error.refused',
 };
+
+/** This table's own answer: a key, and where the sentence belongs. */
+type OwnCopy = { readonly key: string } & Pick<
+  AuthErrorCopy,
+  'placement' | 'action'
+>;
 
 export function authErrorCopy(
   error: unknown,
   operation: AuthOperation
 ): AuthErrorCopy {
-  if (!(error instanceof GatewayError)) {
-    // A `NetworkError`, or something that never reached the transport. The blocking
-    // connection screen owns the first of those, so all that is needed here is a
-    // sentence that does not claim to know why.
-    return GENERIC;
-  }
-
   // The terms, before anything else: the same answer on every operation (velista
   // `0173`).
   const terms = termsRefusalCopy(error);
   if (terms !== null) {
     return terms;
+  }
+
+  const own = ownCopy(error, operation);
+  if (own === null) {
+    return { ...failureCopy(error, null, GENERIC), placement: 'pair' };
+  }
+  const { key, ...where } = own;
+  return { ...failureCopy(error, { key }, GENERIC), ...where };
+}
+
+/** This table's own words for a failure, or null when it has none. */
+function ownCopy(error: unknown, operation: AuthOperation): OwnCopy | null {
+  if (!(error instanceof GatewayError)) {
+    // A `NetworkError`, or something that never reached the transport. The blocking
+    // connection screen owns the first of those, so all that is needed here is a
+    // sentence that does not claim to know why.
+    return null;
   }
 
   // A support session asked for something only the person may do (backend `0194`):
@@ -125,7 +153,7 @@ export function authErrorCopy(
       // deliberate privacy decision in the service (section 5.4).
       return error.code === 'unauthorized'
         ? { key: 'auth.error.badCredentials', placement: 'pair' }
-        : GENERIC;
+        : null;
 
     case 'auth.register':
       return error.code === 'conflict'
@@ -134,7 +162,7 @@ export function authErrorCopy(
             placement: 'email',
             action: 'signIn',
           }
-        : GENERIC;
+        : null;
 
     case 'auth.upgrade':
       // Two different things produce this one code: the address is taken, or the
@@ -143,19 +171,19 @@ export function authErrorCopy(
       // 3.2), so what is left here is the first.
       return error.code === 'conflict'
         ? { key: 'auth.error.emailTaken', placement: 'email' }
-        : GENERIC;
+        : null;
 
     case 'auth.forgotPassword':
     case 'auth.resetPassword':
     case 'auth.recoverySignIn':
-      return GENERIC;
+      return null;
 
     case 'auth.google':
       // Nothing the person typed is involved, so nothing here is about a field. An
       // `unauthorized` is a guest token the interceptor could not refresh, and
       // `not_configured` is a gateway with no Google client: neither is something to
-      // explain, and both are worth one more tap (velista `0171`).
-      return GENERIC;
+      // explain, and neither works on a second tap (plan 0228).
+      return null;
   }
 }
 
@@ -167,7 +195,7 @@ export function authErrorCopy(
  * strings are the DTO's own untranslated validator output, and the keys are what say
  * which of the two boxes the person needs to look at.
  */
-function fieldCopy(error: GatewayError): AuthErrorCopy {
+function fieldCopy(error: GatewayError): OwnCopy {
   const fields = Object.keys(error.fieldErrors ?? {});
 
   if (fields.includes('password')) {

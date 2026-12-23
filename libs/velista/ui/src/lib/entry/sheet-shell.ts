@@ -92,9 +92,12 @@ const SPEED_WINDOW = 120;
  * `role="dialog"`, `aria-modal="true"` and a label from the title the caller renders,
  * addressed by id. Focus moves to the panel on open, or to its first control when the
  * sheet asks for that through {@link initialFocus}, and returns to the control that opened
- * it on close, which the browser does for free here: the sheet is a route, so closing
- * it restores the page beneath with its focus intact, and the explicit restore below
- * covers the case where it does not.
+ * it on every close that leaves the page beneath on the screen (velista `0225`):
+ *
+ * - Escape, the scrim, a drag and a native back press hand it back as the fall starts;
+ * - every other exit (a save, a sheet that closes itself, the browser's back button)
+ *   hands it back once the sheet is destroyed, because only then is it known where the
+ *   navigation went. See {@link _restoreFocus}.
  *
  * ## Nothing browser-only at construction
  *
@@ -212,6 +215,9 @@ export class SheetShell implements FallingSheet {
   /** Whatever had focus when the sheet opened, so it can be handed back. */
   private _returnFocusTo: HTMLElement | null = null;
 
+  /** The URL the sheet opened on, which says what page is beneath it. */
+  private _openedOn = '';
+
   /** Whether a fall has been started, so a second ask cannot restart it. */
   private _fallStarted = false;
 
@@ -264,7 +270,13 @@ export class SheetShell implements FallingSheet {
     // render, because a navigation can be decided before the first frame is drawn and
     // an unregistered sheet is one the guard cannot animate.
     this._openSheet.register(this);
-    inject(DestroyRef).onDestroy(() => this._openSheet.release(this));
+    inject(DestroyRef).onDestroy(() => {
+      this._openSheet.release(this);
+      // After the router is done with the whole navigation: it destroys the sheet
+      // before the page beneath it, so at this point that page is always still there.
+      // A promise and not `queueMicrotask`, which Jest's fake timers hold back.
+      void Promise.resolve().then(() => this._restoreFocus());
+    });
 
     // A native back press is the same gesture as Escape (velista `0166`). Taken even
     // while the sheet may not close, so the press does not fall through to the page
@@ -285,6 +297,7 @@ export class SheetShell implements FallingSheet {
       const doc = this._host.nativeElement.ownerDocument;
       const active = doc.activeElement;
       this._returnFocusTo = active instanceof HTMLElement ? active : null;
+      this._openedOn = this._openSheet.url();
 
       if (this.initialFocus() === 'first') {
         this._focusable()[0]?.focus();
@@ -318,6 +331,33 @@ export class SheetShell implements FallingSheet {
 
     this._returnFocusTo?.focus();
     this._afterFall(() => this.dismiss.emit());
+  }
+
+  /**
+   * Hand focus back to the opener, once the sheet is gone.
+   *
+   * Only onto the page that opened it, and only when the focus fell to the document
+   * with the sheet. Focus that is anywhere else was put there by a person, by the page
+   * or by the next sheet, and it stays. An opener that is gone gets nothing, as on a
+   * dismiss.
+   *
+   * A sheet that opens another sheet over the same page is replaced by it, and hands
+   * focus to its own opener for a moment. The next sheet then remembers that control,
+   * so the chain ends where it began.
+   */
+  private _restoreFocus(): void {
+    const opener = this._returnFocusTo;
+    const doc = this._host.nativeElement.ownerDocument;
+    if (
+      opener === null ||
+      !opener.isConnected ||
+      (doc.activeElement !== null && doc.activeElement !== doc.body) ||
+      !this._openSheet.uncoveredItsPage(this._openedOn)
+    ) {
+      return;
+    }
+
+    opener.focus();
   }
 
   /**
@@ -589,6 +629,9 @@ export class SheetShell implements FallingSheet {
    * Queried per use rather than cached, because the set changes as the sheet does: the
    * cancel row disappears while a request is in flight, and a rejected code adds
    * nothing focusable but could. A stale list would trap focus on a removed element.
+   *
+   * A control with a negative tabindex is left out, as Tab leaves it out: a group of
+   * radios has one stop, and an end of the trap on another of its rows is never reached.
    */
   private _focusable(): HTMLElement[] {
     const panel = this._panel();
@@ -600,7 +643,7 @@ export class SheetShell implements FallingSheet {
       panel.querySelectorAll<HTMLElement>(
         'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
       )
-    );
+    ).filter((control) => control.tabIndex >= 0);
   }
 
   /** The dialog element, which is what takes focus when the sheet opens. */

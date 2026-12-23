@@ -238,6 +238,8 @@ function line(
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    pieceEstimate: null,
+    categoryId: null,
     approvalStatus: 'APPROVED',
     // Nothing has ever happened to it, which is the honest default and the one that
     // draws no indicator. The helpers below are what say otherwise.

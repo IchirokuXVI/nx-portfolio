@@ -4,7 +4,9 @@ import type {
   ListPermission,
   ZoneRole,
 } from './enums';
+import type { FailureCopy } from './failure-copy';
 import type { LineUnit } from './line-unit';
+import type { PieceQuestion } from './piece-field';
 import type { PriceWords } from './sold-as';
 
 /**
@@ -152,9 +154,23 @@ export interface LineRowShownProduct {
   /**
    * The price of one as two words (velista `0179`): the piece price of a kilo
    * piece, a price per kilo with its "/ kg", or the price. Null for "No price",
-   * also for a kilo piece with no piece price.
+   * also for a kilo piece with no piece price, and for a line whose amount the
+   * product cannot price (velista `0227`, target state 5).
    */
   readonly price: PriceWords | null;
+  /**
+   * What one piece costs at the line's own estimate of it (velista `0227`), as
+   * words with its "/ u", or null where the catalog prices the piece or the line
+   * holds no estimate. The compact row draws it with "≈" in the place of
+   * {@link price}, which stays the price of a kilo.
+   */
+  readonly pieceEstimatePrice?: PriceWords | null;
+  /**
+   * What the row asks when the line has no price until the shopper says what one
+   * piece weighs or holds (velista `0227`, section 4), or null to ask nothing:
+   * the line has its price, no estimate helps, or the reader may not set one.
+   */
+  readonly question?: PieceQuestion | null;
   /**
    * The product's brand, trimmed, or null when it has none (velista `0191`). The
    * compact row draws it beside the label; {@link brandSize} stays for the row of
@@ -164,7 +180,8 @@ export interface LineRowShownProduct {
   /**
    * How big the product is, as `productSizeText` words ("1000 ml", "12 uds",
    * "~2,5 kg"), or null for a loose product and for a count of one (velista
-   * `0191`, section 2.1).
+   * `0191`, section 2.1). A loose product the line counts in pieces has the
+   * line's estimate of one here, "~125 g" (velista `0227`).
    */
   readonly size: string | null;
   /**
@@ -264,6 +281,13 @@ export interface LineRowVm {
    */
   readonly detail?: string | null;
   /**
+   * The category of a line with no product, when another line of the list with no
+   * product has its name: "No category", the category's name, or "Unknown category"
+   * (velista `0230`, target 17). It is what tells the two apart, as {@link detail}
+   * does for products. Null, or absent, draws nothing.
+   */
+  readonly category?: string | null;
+  /**
    * How many are wanted, which is the row's state and the stepper's value.
    *
    * Drawn on **every** row now, zero included, where `0012` drew it only above
@@ -325,6 +349,11 @@ export interface LineRowVm {
   readonly captionKey: string | null;
   /** How a write in flight on this row is going. Drives the 70% and the notices. */
   readonly write: LineWriteState;
+  /**
+   * The words of the write that failed (plan 0228). Null unless `write` is `failed`.
+   * The row draws no retry: a tap opens the line.
+   */
+  readonly failure: FailureCopy | null;
   /**
    * Who overwrote this row, for the notice. Null unless `write` is `overwritten`,
    * and null even then when the name cannot be resolved (section 5.4).

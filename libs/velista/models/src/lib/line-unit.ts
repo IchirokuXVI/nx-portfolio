@@ -13,6 +13,27 @@ export type LineUnit = 'UNIT' | 'GRAM' | 'MILLILITER';
 
 export const LINE_UNITS: readonly LineUnit[] = ['UNIT', 'GRAM', 'MILLILITER'];
 
+/** The units a {@link PieceEstimate} can be in: a weight or a volume. */
+export const PIECE_ESTIMATE_UNITS = ['GRAM', 'MILLILITER'] as const;
+
+/**
+ * What one piece weighs or holds, as the shopper of a line estimates it
+ * (velista `0227`, backend `0299`): a whole number of grams or millilitres. It
+ * belongs to one line and corrects nothing in the catalog.
+ */
+export interface PieceEstimate {
+  readonly amount: number;
+  readonly unit: (typeof PIECE_ESTIMATE_UNITS)[number];
+}
+
+/** Whether two estimates of one piece say the same. */
+export function sameEstimate(
+  a: PieceEstimate | null | undefined,
+  b: PieceEstimate | null | undefined
+): boolean {
+  return a?.amount === b?.amount && a?.unit === b?.unit;
+}
+
 /** What a line counts when nothing says otherwise: a free text line, an old row. */
 export const LINE_UNIT_FALLBACK: LineUnit = 'UNIT';
 
@@ -46,60 +67,6 @@ export function lineUnitOfProduct(
   } | null
 ): LineUnit {
   return lineUnitOf(soldAsOf(offer, product));
-}
-
-/** A product's record, as far as reading what it is sold as needs it. */
-interface UnitRecord {
-  readonly unit: string | null;
-  readonly size: number | null;
-  readonly approxWeight: number | null;
-}
-
-/**
- * The unit a legacy line is corrected to, or null for a line that is not one
- * (backend `0246` M2).
- *
- * The migration left exactly one kind of row behind: a line for one product
- * sold by the kilo or the litre, stored in `UNIT`. That is the only case. Any
- * other disagreement between a line and its product (a loose product a curator
- * turned into a pack or a kilo piece, a line with several products) is the
- * server's to keep, so the line stays in its stored unit on screen and on the
- * wire. A product not read yet is no evidence either way.
- */
-export function legacyLineUnit(
-  line: { readonly unit: LineUnit; readonly itemIds: readonly string[] },
-  productOf: (itemId: string) => UnitRecord | null
-): LineUnit | null {
-  if (line.unit !== 'UNIT' || line.itemIds.length !== 1) {
-    return null;
-  }
-  const product = productOf(line.itemIds[0]);
-  if (product === null) {
-    return null;
-  }
-  const unit = lineUnitOfProduct(null, product);
-  return isMeasured(unit) ? unit : null;
-}
-
-/**
- * The unit a line is drawn and stepped in (backend `0246` M2 and section 3.2).
- *
- * The stored unit, except on a {@link legacyLineUnit legacy line} at nothing,
- * which is drawn in its product's unit ("0 g"): zero is zero in every unit.
- * Above zero the stored number counts pieces, so it is drawn as stored ("×3"),
- * and its first write sends {@link defaultQuantity} in the product's unit
- * rather than read the old number in a new unit.
- */
-export function shownLineUnit(
-  line: {
-    readonly unit: LineUnit;
-    readonly quantity: number;
-    readonly itemIds: readonly string[];
-  },
-  productOf: (itemId: string) => UnitRecord | null
-): LineUnit {
-  const legacy = legacyLineUnit(line, productOf);
-  return legacy !== null && line.quantity === 0 ? legacy : line.unit;
 }
 
 /**
@@ -346,7 +313,7 @@ export interface QuantityStep {
 }
 
 /**
- * A product as {@link lineUnits} reads it (velista `0183`, section 1): the
+ * A product as {@link unitsServedBy} reads it (velista `0183`, section 1): the
  * fields `soldAs` reads, plus the size. `unit` is the unit the product was
  * created in, `size` its size in that unit, `approxWeight` one piece in grams.
  */
@@ -442,29 +409,7 @@ export function unitsServedBy(product: LineUnitProduct): LineUnit[] {
   }
 }
 
-/**
- * The units a line can count in, in the chip's order (`UNIT`, `GRAM`,
- * `MILLILITER`), for the products it holds (velista `0183`, target state 1;
- * backend `0246` W1, `lineUnitsOf`).
- *
- * The union of what each product serves. An empty set is a free text line,
- * which counts pieces, so it answers `UNIT` alone. Two entries or more is what
- * draws the chip.
- */
-export function lineUnits(products: readonly LineUnitProduct[]): LineUnit[] {
-  if (products.length === 0) {
-    return ['UNIT'];
-  }
-  const served = new Set<LineUnit>();
-  for (const product of products) {
-    for (const unit of unitsServedBy(product)) {
-      served.add(unit);
-    }
-  }
-  return LINE_UNITS.filter((unit) => served.has(unit));
-}
-
-/** Whether this product can serve a line counted in `unit`. */
+/** Whether this product can serve a line counted in `unit`, by its own record. */
 export function servesLineUnit(
   product: LineUnitProduct,
   unit: LineUnit

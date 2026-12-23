@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  convertLineQuantity,
   defaultQuantityOf,
   LINE_ADD_CHOICE_MAX,
   LINE_BATCH_MAX_ITEMS,
@@ -29,19 +30,20 @@ import {
   type DeleteLineRequest,
   type ExtraBuyer,
   type LineAddNeedsChoiceDetails,
+  type LineCategoryTakenDetails,
   type LineClaim,
   type LineMergeRequiredDetails,
   type LineOrder,
   type LinePage,
   type LineSettlementSummary,
   type LineUnit,
-  type LineUnitBasis,
-  type LineUnitBasisRequest,
   type LineUnitDiffersDetails,
   type LineView,
   type LineWriteVia,
   type ListLinesRequest,
   type MergeLinesRequest,
+  type PieceEstimate,
+  type ProductSizing,
   type ReorderLinesRequest,
   type SetLineApprovalRequest,
   type UpdateLineRequest,
@@ -58,6 +60,7 @@ import {
   isUuid,
   LINE_UNIT_DIFFERS_ADD_VARIANT,
   LineAddNeedsChoiceException,
+  LineCategoryTakenException,
   LineMergeNeedsApprovalException,
   LineMergeRequiredException,
   LineMergeTooManyProductsException,
@@ -135,6 +138,7 @@ import {
 import { ListAccessService } from './list-access.service';
 import { canChangeDemand, editReopensApproval } from './list-acts';
 import { toLineView } from './list.mappers';
+import { applyPieceEstimate, pieceEstimateOf } from './piece-estimate';
 import { readLineSettlementSummaries } from './settlement.sql';
 
 /**
@@ -163,6 +167,15 @@ interface Absorbed {
 
 /** A write that raised nothing, or took nothing in. */
 const NOTHING_ABSORBED: Absorbed = { above: 0, buys: [] };
+
+/**
+ * Who chose a wanted line for an add, on which list (plan 0300, rule 5): what
+ * {@link LineService.reopenAfterEdit} reads of a quantity edit.
+ */
+interface QuantityEditor {
+  list: ShoppingList;
+  permissions: ReadonlySet<ListPermission>;
+}
 
 /** What a raise of {@link LineService.raiseForAdd} wrote and took in. */
 interface RaisedLine {
@@ -260,6 +273,8 @@ export interface LineAtZeroRequest {
    * in no language.
    */
   content: string | null;
+  /** The product's size fields, as `AddLineRequest.sizing` (plan 0299). */
+  sizing?: Record<string, ProductSizing>;
   /**
    * Catalog did not answer for the name, so a null {@link content} says
    * nothing about the product (plan 0273, amended again on 2026-11-22).
@@ -276,6 +291,7 @@ export interface PreparedLineAtZero {
   itemId: string;
   unit: LineUnit;
   content: string | null;
+  sizing?: Record<string, ProductSizing>;
   catalogUnanswered: boolean;
   approval: { decides: boolean; autoApproves: boolean };
   actor: LineChangeActor;
@@ -292,6 +308,8 @@ export interface TextLineAtZeroRequest {
   /** The row's name, as its anchor line holds it. Never a client's text. */
   content: string;
   unit: LineUnit;
+  /** The category the row's anchor stores (plan 0298), or null. */
+  categoryId: string | null;
   /** The basket the buy is made through, for the change row. */
   via: LineWriteVia;
 }
@@ -302,6 +320,7 @@ export interface PreparedTextLineAtZero {
   userId: string;
   content: string;
   unit: LineUnit;
+  categoryId: string | null;
   approval: { decides: boolean; autoApproves: boolean };
   actor: LineChangeActor;
 }
@@ -331,7 +350,17 @@ interface FoldLine {
   /** What the quantity counts (plan 0246): two units never fold into one. */
   unit: LineUnit;
   approvalStatus: LineApprovalStatus;
+  /** The stored category and the products, which decide what it meets. */
+  categoryId: string | null;
+  itemSetHash: string | null;
+  productGroupId: string | null;
 }
+
+/** What a line is besides its name, as a rename compares two of them. */
+type RenameSide = Pick<
+  ListLine,
+  'categoryId' | 'itemSetHash' | 'productGroupId'
+>;
 
 /**
  * What an operator edits with (plan 0077, section 5.2).
@@ -354,7 +383,7 @@ const OPERATOR_PERMISSIONS: ReadonlySet<ListPermission> = new Set([
  * stating what an edit is **about** is what lets the two paths share a body
  * (plan 0077, section 5.2).
  */
-interface LineEdit {
+export interface LineEdit {
   content?: string;
   quantity?: number;
   itemIds?: string[];
@@ -365,6 +394,11 @@ interface LineEdit {
    */
   favoriteItemId?: string | null;
   preferredSupermarketId?: string | null;
+  /**
+   * The root category (backend plan 0297). Null clears, and absent leaves
+   * alone. The operator path does not name it.
+   */
+  categoryId?: string | null;
   /**
    * Whether a person typed the name (plan 0207, section 1.3). Absent beside a
    * `content` names the line, and absent alone leaves the flag as it is. The
@@ -394,6 +428,11 @@ interface LineEdit {
    * change must name the quantity it starts from, or the edit is refused.
    */
   unit?: LineUnit;
+  /**
+   * What one piece weighs or holds (plan 0299 E4). Null clears it, and absent
+   * leaves it alone. The operator path never names it.
+   */
+  pieceEstimate?: PieceEstimate | null;
   /**
    * Answer what a raise of the quantity took into the ask (plan 0276). Only a
    * member's edit can ask; the operator path never names it.
@@ -444,7 +483,12 @@ function inUnit(identity: string, unit: LineUnit): string {
 type AddOutcome =
   | { kind: 'CREATED'; line: ListLine }
   | { kind: 'RAISED'; written: WrittenLine; extra?: AbsorbedExtra }
-  | { kind: 'ALREADY_ON_LIST'; views: LineView[] };
+  | {
+      kind: 'ALREADY_ON_LIST';
+      /** The line the add landed on, one of {@link views}. */
+      line: LineView;
+      views: LineView[];
+    };
 
 /**
  * A line one item of {@link LineService.addMany} met and left as it was: the
@@ -455,9 +499,20 @@ type BatchMet = { view: LineView } | { raised: string } | { created: number };
 
 /**
  * What one item of {@link LineService.addMany} did: met lines and added
- * nothing (`ALREADY_ON_LIST`), or created or raised the line it names.
+ * nothing (`ALREADY_ON_LIST`), or created or raised the line it names. A typed
+ * item lands on one of the lines it met (plan 0300, rule 10), which is not
+ * always the first of them.
  */
-type BatchSlot = { met: BatchMet[] } | { created: number } | { raised: string };
+type BatchSlot =
+  | { met: BatchMet[]; landed?: BatchMet }
+  | { created: number }
+  | { raised: string };
+
+/**
+ * A line {@link LineService.addMany} planned to create, by its place among the
+ * creations, with what tells it apart from the others of its name.
+ */
+type PlannedLine = RenameSide & { created: number };
 
 /** The lines of a list that hold a product or a group, with their products. */
 interface ProductLines {
@@ -474,28 +529,143 @@ function isWanted(line: Pick<ListLine, 'quantity'>): boolean {
   return line.quantity > 0;
 }
 
+/** Whether a line stands for a product or a group, and not for its name alone. */
+function holdsProduct(
+  line: Pick<ListLine, 'itemSetHash' | 'productGroupId'>
+): boolean {
+  return (
+    (line.itemSetHash ?? null) !== null ||
+    (line.productGroupId ?? null) !== null
+  );
+}
+
+/**
+ * Whether a line stores this category, or none when it is null (plan 0298).
+ *
+ * What a buy for another list asks. Two lines of one name with no product are
+ * one row of a basket only when they do, so none is never read as "the same as
+ * the other one" (the owner, 2026-12-22).
+ */
+function storesCategory(
+  line: { categoryId?: string | null },
+  categoryId: string | null
+): boolean {
+  return (line.categoryId ?? null) === categoryId;
+}
+
+/**
+ * Whether a renamed line meets a line that holds its new name (backend plan
+ * 0297, D7; the owner, 2026-12-22).
+ *
+ * Two lines with no product meet only when they store the same category, and
+ * none is the same as none. The stored category of a line with a product is
+ * hidden and says nothing, so with a product on either side the name decides
+ * alone, as it always did.
+ */
+function renameMeets(renamed: RenameSide, holder: RenameSide): boolean {
+  return (
+    holdsProduct(renamed) ||
+    holdsProduct(holder) ||
+    storesCategory(holder, renamed.categoryId ?? null)
+  );
+}
+
+/**
+ * The line a typed name lands on when nobody can be asked (plan 0300, rule 9),
+ * out of the lines of that name in list order: the line with no product that
+ * stores the stated category, else the one with no category, else the first
+ * with no product, else the first. A line with no product is closer to a typed
+ * name than an earlier line that holds one (D13).
+ */
+function landingOf<T extends RenameSide>(
+  lines: readonly T[],
+  categoryId: string | null
+): T | undefined {
+  const plain = lines.filter((line) => !holdsProduct(line));
+  return (
+    (categoryId === null
+      ? undefined
+      : plain.find((line) => storesCategory(line, categoryId))) ??
+    plain.find((line) => storesCategory(line, null)) ??
+    plain[0] ??
+    lines[0]
+  );
+}
+
+/** Whether a line holds as much as a line can, so an add adds nothing to it. */
+function isAtCap(line: Pick<ListLine, 'quantity'>): boolean {
+  return line.quantity >= LINE_QUANTITY_MAX;
+}
+
 /** What a line counts, `UNIT` for a row of before plan 0246. */
 function unitOf(line: Pick<ListLine, 'unit'>): LineUnit {
   return line.unit ?? 'UNIT';
 }
 
+/** How much an add asks for, and what is known about its products (plan 0299). */
+interface AddAmount {
+  unit: LineUnit;
+  quantity: number;
+  /** Whether the request said the quantity, or it is one step of the unit. */
+  stated: boolean;
+  itemIds: readonly string[];
+  sizing: Record<string, ProductSizing> | undefined;
+}
+
+/** What {@link convertedOnto} reads of a line. */
+type ConvertibleLine = Pick<
+  ListLine,
+  'unit' | 'pieceEstimate' | 'pieceEstimateUnit'
+>;
+
 /**
- * What an add raises a kept line by (plan 0260, section 1): its own amount on
- * a line of its unit, and one step of the line's unit on a line of another,
- * which only a free text add reaches (R4).
+ * The amount of an add said in the unit of a line of another unit (plan 0299
+ * E5), or null when nothing converts it. The first product of the add that
+ * converts decides, in the add's own order. A product with no sizing converts
+ * nothing: catalog did not answer for it, or the add names no product.
  */
-function amountOnto(
-  line: Pick<ListLine, 'unit'>,
-  unit: LineUnit,
-  quantity: number
-): number {
-  return unitOf(line) === unit ? quantity : defaultQuantityOf(unitOf(line));
+function convertedOnto(line: ConvertibleLine, add: AddAmount): number | null {
+  for (const itemId of add.itemIds) {
+    const sizing = add.sizing?.[itemId];
+    const converted =
+      sizing === undefined
+        ? null
+        : convertLineQuantity(
+            add.quantity,
+            add.unit,
+            unitOf(line),
+            sizing,
+            pieceEstimateOf(line)
+          );
+    if (converted !== null) {
+      return converted.quantity;
+    }
+  }
+  return null;
+}
+
+/**
+ * What an add raises a line by (plan 0260, section 1), a line somebody chose
+ * included (plan 0300, "The amount of a choice"): its own amount on a line of
+ * its unit. On a line of another unit it is the amount converted (plan 0299,
+ * section 5.2), where 0 stays 0, and one step of the line's unit for a typed
+ * name or an add that stated no amount (R4). A product add that stated one
+ * and no longer converts is refused before this ({@link assertStillTakes}).
+ */
+function amountOnto(line: ConvertibleLine, add: AddAmount): number {
+  if (unitOf(line) === add.unit) {
+    return add.quantity;
+  }
+  return (
+    (add.stated ? convertedOnto(line, add) : null) ??
+    defaultQuantityOf(unitOf(line))
+  );
 }
 
 /**
  * The refusal of a product add that met only lines of another unit (plan
- * 0260, section 3), naming the line it met, what the add counted in and the
- * batch item, or null on a single add.
+ * 0260, section 3) and converts to none of them (plan 0299), naming the line it
+ * met, what the add counted in and the batch item, or null on a single add.
  */
 function lineUnitDiffers(
   line: Pick<ListLine, 'id' | 'content' | 'unit' | 'quantity'>,
@@ -526,6 +696,22 @@ function lineUnitDiffers(
   );
 }
 
+/**
+ * Refuse a product add whose match, read again under its lock, no longer takes
+ * it (plan 0299 E5). The read that found the line takes no lock, so its
+ * estimate can be cleared or its unit changed in between, and a raise by one
+ * step of the line's unit is then an amount nobody asked for.
+ */
+function assertStillTakes(
+  line: ListLine,
+  add: AddAmount,
+  index: number | null
+): void {
+  if (unitOf(line) !== add.unit && convertedOnto(line, add) === null) {
+    throw lineUnitDiffers(line, add.unit, index);
+  }
+}
+
 /** The first of these lines on the list, or none. */
 function firstOnList(
   lines: readonly (ListLine | undefined)[]
@@ -550,8 +736,8 @@ function inListOrder(lines: readonly ListLine[]): ListLine[] {
 }
 
 /**
- * The product lines whose name {@link normalizeContent} folds to the typed
- * name's (plan 0228, target 1.4), in the order they were read.
+ * The lines whose name {@link normalizeContent} folds to the typed name's
+ * (plan 0228, target 1.4), in the order they were read.
  */
 function namedIn(rows: readonly ListLine[], content: string): ListLine[] {
   const folded = normalizeContent(content);
@@ -576,17 +762,47 @@ function holdingIn(
  * Whether an edit names the quantity of a line and nothing else about it (plan
  * 0204, section 3).
  *
- * An edit that also names the text, the products, the favourite, the chain or
- * the flag of plan 0207 is not one, even when it leaves them as they were: the
- * question is what the request may have moved, and the answer has to be safe
- * without a comparison.
+ * An edit that also names the text, the products, the favourite, the chain, the
+ * category or the flag of plan 0207 is not one, even when it leaves them as they
+ * were: the question is what the request may have moved, and the answer has to
+ * be safe without a comparison.
  */
-function movesQuantityAlone(req: LineEdit): boolean {
+export function movesQuantityAlone(req: LineEdit): boolean {
   return (
     req.quantity !== undefined &&
     req.content === undefined &&
     req.itemIds === undefined &&
     (req.adoptItemIds ?? []).length === 0 &&
+    req.favoriteItemId === undefined &&
+    req.preferredSupermarketId === undefined &&
+    req.categoryId === undefined &&
+    req.named === undefined &&
+    // A basket room does not carry the estimate, and it moves prices (plan
+    // 0299), so the baskets read again.
+    req.pieceEstimate === undefined
+  );
+}
+
+/**
+ * Whether an edit names the category of a line and nothing else about it
+ * (backend plan 0297, target 8). Such an edit leaves the approval as it is: the
+ * category says where the line is drawn, and an approver agreed to what is asked
+ * for and how much.
+ *
+ * It asks what the request names, as {@link movesQuantityAlone} does. A field
+ * that changes nothing about the line (`from`, `reportExtra`, `confirmMerge`,
+ * `allowSameName`) does not count as one. The estimate of one piece does (plan
+ * 0299 F6).
+ */
+export function movesCategoryAlone(req: LineEdit): boolean {
+  return (
+    req.categoryId !== undefined &&
+    req.content === undefined &&
+    req.quantity === undefined &&
+    req.unit === undefined &&
+    req.pieceEstimate === undefined &&
+    req.itemIds === undefined &&
+    req.adoptItemIds === undefined &&
     req.favoriteItemId === undefined &&
     req.preferredSupermarketId === undefined &&
     req.named === undefined
@@ -765,8 +981,8 @@ export class LineService {
   }
 
   /**
-   * Write the favourite product and the chain of an edit onto the line, in
-   * memory (plan 0199, section 2).
+   * Write the favourite product, the chain and the category of an edit onto the
+   * line, in memory (plan 0199, section 2; backend plan 0297).
    *
    * `nextItemIds` is the set this same edit replaces the products with, or
    * `undefined` when the edit leaves the set alone. An adoption leaves it alone:
@@ -788,6 +1004,11 @@ export class LineService {
    * Written when the edit names it and never otherwise (rule 4). It does not
    * depend on the products, so no set, empty or not, clears it.
    *
+   * ## The category
+   *
+   * As the chain: written when the edit names it and never otherwise, on a line
+   * with products too (backend plan 0297, target 6).
+   *
    * It only assigns. Every refusal here happens before the caller writes a row,
    * and a caller that is refused discards the object.
    */
@@ -805,9 +1026,13 @@ export class LineService {
       req.preferredSupermarketId,
       'preferredSupermarketId'
     );
+    const category = this.validateReference(req.categoryId, 'categoryId');
 
     if (supermarket !== undefined) {
       line.preferredSupermarketId = supermarket;
+    }
+    if (category !== undefined) {
+      line.categoryId = category;
     }
 
     if (favorite === undefined) {
@@ -830,7 +1055,7 @@ export class LineService {
   }
 
   /**
-   * An optional, nullable catalog id of an edit: `undefined`, null or a UUID.
+   * An optional, nullable id of a write: `undefined`, null or a UUID.
    *
    * The gateway checks the same shape. It is checked here again because core is
    * also reached in process, and because the value is written to a `uuid`
@@ -841,6 +1066,7 @@ export class LineService {
     field:
       | 'favoriteItemId'
       | 'preferredSupermarketId'
+      | 'categoryId'
       | 'intoLineId'
       | 'otherLineId'
   ): string | null | undefined {
@@ -1189,15 +1415,13 @@ export class LineService {
    * somebody has been to the shop are different questions, and auto approving the
    * first answers nothing about the second.
    *
-   * ## An add that meets a line already on the list adds nothing (plan 0260)
+   * ## An add that is not a choice adds nothing to a wanted line (plan 0260)
    *
-   * **A zone list holds one line per name and product combination** (plan
-   * 0091). An add of a thing the list already asks for writes nothing: no row,
-   * no change record, no version and no event. It answers `ALREADY_ON_LIST`
-   * with the lines it met, so the client can show them and the person changes
-   * the amount there (A1). A line kept at zero asks for nothing, so an add
-   * that meets only kept lines raises one of them by the add's amount and
-   * answers `RAISED` (R2). An add that meets nothing creates a line at its
+   * An add of a thing the list already asks for, from a caller that was not
+   * asked, writes nothing: no row, no change record, no version and no event.
+   * It answers `ALREADY_ON_LIST` with the lines it met. A line kept at zero
+   * asks for nothing, so an add that lands on one raises it by the add's amount
+   * and answers `RAISED` (R2). An add that meets nothing creates a line at its
    * amount, one step of its unit when it states none (A2), and answers
    * `CREATED`. The name is folded by {@link normalizeContent}, shared with the
    * generation run so the two agree, and it is conservative: "milk" and
@@ -1218,29 +1442,47 @@ export class LineService {
    * {@link raiseForAdd}. The answer says which of the three happened, because
    * a caller reading it back to a person cannot tell from the line alone.
    *
-   * ## A typed name meets the line that holds that product (plan 0228)
+   * ## A typed name that is on the list asks, and a choice adds (plan 0300)
    *
-   * A free text add, with no product and no group, meets the free text line of
-   * the name and the lines that hold a product or a group under the typed name
-   * ({@link findNamedProductLines}). A `newLine` answer leaves out the second
-   * kind, and never the first, because a list holds one free text line per
-   * name.
+   * A free text add, with no product and no group, meets every line of its
+   * name, of any unit and any category, with or without a product
+   * ({@link matchesOfName}). With none it creates. With one or more:
    *
-   * ## Two or more matches are never guessed between (the owner, 2026-11-16)
+   * - `intoLineId` names one of them, and the add's amount goes onto it,
+   *   wanted or not. So it does on a product add, which is refused with
+   *   `line_unit_differs` when the amount it states no longer converts to the
+   *   line's unit (the owner, 2026-12-23). A choice that adds nothing
+   *   ({@link choiceAddsNothing}) writes nothing, and one of those is a wanted
+   *   line whose quantity the caller may not edit.
+   * - `newLine` makes a line with no product in the category it states, null
+   *   for none, and is refused with `line_category_taken` when a line of the
+   *   name with no product stores that one. With no `categoryId` field, which
+   *   is what a client of before this plan sends, it makes a line with no
+   *   category or meets the one there is, and never fails. It wins over
+   *   `askIfAmbiguous`.
+   * - A caller that can ask is refused with `line_add_needs_choice`, for one
+   *   line too. The one exception is a single line that holds a product, which
+   *   is met with no question.
+   * - Any other caller lands on one line ({@link landingOf}), which is met when
+   *   wanted and raised when kept.
    *
-   * The matches of an add are every line it could land on, wanted and kept
-   * alike. None creates. One is met when wanted and raised when kept. Two or
-   * more refuse the add with `line_add_needs_choice` naming all of them when
-   * the caller set `askIfAmbiguous`, and otherwise answer `ALREADY_ON_LIST`
-   * with all of them and write nothing. `intoLineId` names one of the
-   * matches, on any add. `newLine` is refused on an add of a product or a
-   * group.
+   * The category an add states goes on a line it creates and on no other.
+   *
+   * ## Two or more lines of a product are never guessed between
+   *
+   * A product add that meets two or more lines is refused with
+   * `line_add_needs_choice` naming all of them when the caller set
+   * `askIfAmbiguous`, and otherwise answers `ALREADY_ON_LIST` with all of them
+   * and writes nothing (the owner, 2026-11-16). `newLine` is refused on an add
+   * of a product or a group.
    *
    * ## A unit is never summed, and never a question (plan 0260 U2, R4)
    *
    * A product add meets a line of its own unit first: its identity line, or a
    * line that holds the product. When no line of its unit holds the product
-   * and a line of another unit does, the add is refused with
+   * and a line of another unit does, that line is a match when the amount
+   * converts to its unit (plan 0299 E5), and is met or raised as any match is.
+   * When nothing converts, the add is refused with
    * `line_unit_differs` before any write, whatever `newLine` says. A free text
    * add counts pieces (U1) and is never refused for a unit: it meets a line of
    * any unit by name, and a raise of a kept line of another unit is one step
@@ -1253,6 +1495,9 @@ export class LineService {
       ListPermission.WRITE
     );
     const itemIds = this.validateItemIds(req.itemIds ?? []);
+    // Asked before the transaction for the same reason, since an add that meets
+    // a line never builds a row to refuse it on (backend plan 0297, target 5).
+    this.validateReference(req.categoryId, 'categoryId');
     // Validated out here rather than inside {@link newLine}, because the raise
     // path needs the same number and never builds a row to put it on. The bound
     // is on what the request asked for; what a raise does to a line already near
@@ -1265,6 +1510,13 @@ export class LineService {
     const quantity = this.validateQuantity(
       req.quantity ?? defaultQuantityOf(unit)
     );
+    const amount: AddAmount = {
+      unit,
+      quantity,
+      stated: req.quantity !== undefined,
+      itemIds,
+      sizing: req.sizing,
+    };
     const approval = {
       decides: permissions.has(ListPermission.DECIDE),
       autoApproves: list.autoApproveLines,
@@ -1287,30 +1539,34 @@ export class LineService {
     // A basket's add sets `via`, and then the actor is the participant who typed
     // it rather than the account the write was checked against.
     const actor = actorOf(req);
-    // The question of plan 0228 is asked of every add that meets two or more
-    // lines, and `intoLineId` answers it on every add (the owner,
-    // 2026-11-16). `newLine` is an answer for a typed name alone: a second
-    // line of one product in one unit is what plan 0260 prevents.
+    // `intoLineId` answers the question on every add (the owner, 2026-11-16).
+    // `newLine` is an answer for a typed name alone: a second line of one
+    // product in one unit is what plan 0260 prevents.
     const freeText = itemIds.length === 0 && productGroupId === null;
     const choice = this.validateAddChoice(req, freeText);
     const outcome = await this.dataSource.transaction(
       async (manager): Promise<AddOutcome> => {
         await this.lockList(manager, req.listId);
-        // A kept line is raised by the add's amount, or by one step of its own
-        // unit when that is not the add's (plan 0260 R4): only a free text add
-        // reaches a line of another unit, and its amount was said in pieces.
+        // A line is raised by the add's amount. On a line of another unit that
+        // is the amount converted, or one step of the line's own unit for a
+        // typed name or an add that states none (plan 0260 R4; plan 0299,
+        // section 5.2).
         //
         // The raise takes the units bought above the ask into the ask (plan
         // 0276, section 1). An add learns that it raises only here, under the
         // lock, so the covering baskets are read through this transaction's
         // manager, which holds no second connection.
-        const raise = async (line: ListLine): Promise<AddOutcome> => {
+        const raise = async (
+          line: ListLine,
+          asEdit?: QuantityEditor
+        ): Promise<AddOutcome> => {
           const raised = await this.raiseForAdd(
             manager,
             line,
-            amountOnto(line, unit, quantity),
+            amountOnto(line, amount),
             { list: this.listRef(list), actor },
-            await this.countersOf(manager, req.listId)
+            await this.countersOf(manager, req.listId),
+            asEdit
           );
           return {
             kind: 'RAISED',
@@ -1330,33 +1586,53 @@ export class LineService {
         };
         // Met lines are left as they were (A1): read for the answer, with no
         // save, no change record and no event. A line deleted since the read
-        // that found it is no line, and with none left the add goes on.
+        // that found it is left out. The line the add landed on is locked, so
+        // it stands, and it is always one of the lines the answer names.
         const met = async (
-          lines: readonly ListLine[]
-        ): Promise<AddOutcome | null> => {
+          landed: ListLine,
+          lines: readonly ListLine[] = [landed]
+        ): Promise<AddOutcome> => {
           const views = await this.viewsOfMet(manager, lines);
-          return views.length > 0 ? { kind: 'ALREADY_ON_LIST', views } : null;
+          let line = views.find((view) => view.id === landed.id);
+          if (line === undefined) {
+            [line] = await this.viewsOfMet(manager, [landed]);
+            views.splice(LINE_ADD_CHOICE_MAX - 1, 1, line);
+          }
+          return { kind: 'ALREADY_ON_LIST', line, views };
         };
-        // A whole, locked line: wanted is met, kept is raised (R2).
-        const meet = async (line: ListLine): Promise<AddOutcome> =>
-          isWanted(line) ? ((await met([line])) as AddOutcome) : raise(line);
+        const create = async (): Promise<AddOutcome> => ({
+          kind: 'CREATED',
+          line: await this.createAddedLine(manager, {
+            item: { ...req, quantity, unit },
+            list,
+            userId: req.userId,
+            approval,
+            productGroupId,
+            itemIds,
+            source,
+            actor,
+          }),
+        });
 
-        // The flag the new line would carry, so an add that is not named meets
-        // a line that is not named by its products alone (plan 0214, section 1).
         const matches = await this.matchesOfAdd(manager, {
           listId: req.listId,
           content: req.content,
           named: req.named,
           itemIds,
           productGroupId,
-          unit,
+          amount,
           freeText,
-          newLine: choice.newLine,
+          intoLineId: choice.intoLineId,
         });
 
         // The person chose a line (plan 0228, target 1.1): one of the add's
-        // matches, a product add's included (the owner, 2026-11-16). It is
-        // met or raised, and the add never falls back to a new line.
+        // matches, a product add's included (the owner, 2026-11-16), whatever
+        // category it stores. The amount goes onto it, wanted or not (plan
+        // 0300, rule 4), and the add never falls back to a new line.
+        //
+        // A choice of a wanted line is a quantity edit (plan 0300, rule 5; the
+        // owner, 2026-12-23). Where the quantity route refuses this caller, the
+        // line is met and nothing is written.
         if (choice.intoLineId !== undefined) {
           const chosen = await this.lockChosenLine(
             manager,
@@ -1366,51 +1642,93 @@ export class LineService {
           if (!matches.some((line) => line.id === chosen.id)) {
             throw new NotFoundException('Line not found');
           }
-          return meet(chosen);
+          // The question promised the amount converted. When it no longer
+          // converts, the add is refused and never written as one step (the
+          // owner, 2026-12-23). An add that stated none was promised a step.
+          if (!freeText && amount.stated) {
+            assertStillTakes(chosen, amount, null);
+          }
+          if (this.choiceAddsNothing(chosen, amount, permissions)) {
+            return met(chosen);
+          }
+          return isWanted(chosen)
+            ? raise(chosen, { list, permissions })
+            : raise(chosen);
         }
 
-        // Two or more are never guessed between (the owner, 2026-11-16): the
-        // caller that can ask is asked about all of them, and any other is
-        // answered with all of them, and nothing is written. Lines deleted
-        // since the read are no matches, so one left over is one match.
-        let single = matches.length === 1 ? matches[0] : undefined;
-        if (matches.length > 1) {
-          if (choice.askIfAmbiguous) {
-            throw await this.needsChoice(manager, req.content.trim(), matches, {
-              unit,
-              quantity,
-            });
-          }
-          const views = await this.viewsOfMet(manager, matches);
-          if (views.length > 1) {
-            return { kind: 'ALREADY_ON_LIST', views };
-          }
-          single = matches.find((line) => line.id === views[0]?.id);
-        }
-        // One match is met when it is wanted and raised when it is kept. It
-        // is read again whole and locked, and one deleted since is no match.
-        if (single !== undefined) {
-          const line = await this.lockCandidateLine(
+        // The person asked for a new line (plan 0300, rules 6 to 8). One name
+        // has one line with no product in a category. A client that states no
+        // category at all is one of before that plan, and is never refused.
+        if (choice.newLine) {
+          const holder = await this.lockPlainLineStoring(
             manager,
             req.listId,
-            single.id
+            matches,
+            req.categoryId ?? null
           );
-          if (line !== null) {
-            return meet(line);
+          if (holder === null) {
+            return create();
           }
+          if (req.categoryId !== undefined) {
+            throw this.categoryTaken(req.content.trim(), holder);
+          }
+          return isWanted(holder) ? met(holder) : raise(holder);
         }
 
-        const line = await this.createAddedLine(manager, {
-          item: { ...req, quantity, unit },
-          list,
-          userId: req.userId,
-          approval,
-          productGroupId,
-          itemIds,
-          source,
-          actor,
-        });
-        return { kind: 'CREATED', line };
+        // A caller that can ask is asked about a typed name that one line
+        // holds (plan 0300, rule 2), and any add about two lines or more. One
+        // line that holds a product is met with no question. A single line
+        // deleted since the read is no match, and the add creates.
+        const [only] = matches;
+        if (
+          choice.askIfAmbiguous &&
+          (matches.length > 1 ||
+            (freeText && only !== undefined && !holdsProduct(only)))
+        ) {
+          const asked =
+            matches.length > 1
+              ? matches
+              : [
+                  await this.lockCandidateLine(manager, req.listId, only.id),
+                ].filter((line): line is ListLine => line !== null);
+          if (asked.length === 0) {
+            return create();
+          }
+          throw await this.needsChoice(
+            manager,
+            req.content.trim(),
+            asked,
+            { ...amount, freeText },
+            permissions
+          );
+        }
+
+        // Two or more lines of a product are never guessed between: they are
+        // all named and nothing is written. Lines deleted since the read are
+        // no matches, so one left over is one match.
+        let standing: readonly ListLine[] = matches;
+        if (!freeText && matches.length > 1) {
+          const views = await this.viewsOfMet(manager, matches);
+          if (views.length > 1) {
+            return { kind: 'ALREADY_ON_LIST', line: views[0], views };
+          }
+          standing = matches.filter((line) => line.id === views[0]?.id);
+        }
+        // The one line the add lands on is met when it is wanted and raised
+        // when it is kept (plan 0300, rule 9).
+        const landed = await this.lockLanding<never>(
+          manager,
+          req.listId,
+          standing,
+          req.categoryId ?? null
+        );
+        if (landed === null) {
+          return create();
+        }
+        if (!freeText) {
+          assertStillTakes(landed, amount, null);
+        }
+        return isWanted(landed) ? met(landed, standing) : raise(landed);
       }
     );
 
@@ -1418,7 +1736,7 @@ export class LineService {
       // Nothing was written, so nothing is announced: no list event and no
       // basket nudge.
       return {
-        line: outcome.views[0],
+        line: outcome.line,
         merged: true,
         outcome: 'ALREADY_ON_LIST',
         alreadyOnList: outcome.views,
@@ -1469,8 +1787,9 @@ export class LineService {
   /**
    * The lines an add could land on (the owner, 2026-11-16): every match,
    * wanted and kept alike, once each and in list order. A product add
-   * that meets only lines of another unit is refused here with
-   * `line_unit_differs` (plan 0260 U2).
+   * that meets only lines of another unit answers the ones its amount
+   * converts to (plan 0299 E5), and is refused here with `line_unit_differs`
+   * when there is none (plan 0260 U2).
    *
    * Read under the list lock the caller already holds. {@link add} asks it,
    * and so does {@link lineAtZeroWithin}, so the two cannot disagree on which
@@ -1484,11 +1803,15 @@ export class LineService {
       named: boolean | undefined;
       itemIds: readonly string[];
       productGroupId: string | null;
-      unit: LineUnit;
+      amount: AddAmount;
       freeText: boolean;
-      newLine: boolean;
+      /** The line the person chose, when the add answers the question. */
+      intoLineId?: string;
     }
   ): Promise<ListLine[]> {
+    if (add.freeText) {
+      return this.matchesOfName(manager, add.listId, add.content);
+    }
     // The flag the new line would carry, so an add that is not named meets
     // a line that is not named by its products alone (plan 0214, section 1).
     const identities = lineIdentities({
@@ -1503,40 +1826,138 @@ export class LineService {
         .map((key) => targets.get(key))
         .filter((line): line is ListLine => line !== undefined);
 
-    if (add.freeText) {
-      // The free text line of the name, of any unit (R4), and the lines
-      // that hold a product under the name (plan 0228, target 1.4), unless
-      // the person already chose a new line. The free text line of the
-      // name meets even a `newLine` answer (plan 0228, target 1.2).
-      const own = linesUnder(identities);
-      return add.newLine
-        ? inListOrder(own)
-        : inListOrder([
-            ...own,
-            ...(await this.findNamedProductLines(
-              manager,
-              add.listId,
-              add.content
-            )),
-          ]);
-    }
     // The identity line of the add's unit (plan 0246 M5) and every line
     // of its unit that holds every product of the add (R5). Only when
     // no line of its unit holds the product does a line of another unit
-    // answer, and then as the refusal (plan 0260 U2; the owner,
-    // 2026-11-12: "only").
+    // answer (plan 0260 U2; the owner, 2026-11-12: "only"): as a match when
+    // the amount converts to its unit (plan 0299 E5), else as the refusal.
+    const { unit } = add.amount;
     const held = await this.findLinesHolding(manager, add.listId, add.itemIds);
     const matches = inListOrder([
-      ...linesUnder(identities.map((identity) => inUnit(identity, add.unit))),
-      ...held.filter((line) => unitOf(line) === add.unit),
+      ...linesUnder(identities.map((identity) => inUnit(identity, unit))),
+      ...held.filter((line) => unitOf(line) === unit),
     ]);
+    const others = [...linesUnder(identities), ...held];
+    // The chosen line can lose its conversion while another line keeps one, or
+    // now counts in the unit of the add. The refusal then names the unit, and
+    // is not that of a line not found. Beside a line of the add's unit only a
+    // stated amount is refused: an add that states none was promised a step.
+    const chosen = others.find((line) => line.id === add.intoLineId);
+    if (chosen !== undefined && (add.amount.stated || matches.length === 0)) {
+      assertStillTakes(chosen, add.amount, null);
+    }
     if (matches.length === 0) {
-      const refused = firstOnList([...linesUnder(identities), ...held]);
+      const converting = others.filter(
+        (line) => convertedOnto(line, add.amount) !== null
+      );
+      if (converting.length > 0) {
+        return inListOrder(converting);
+      }
+      const refused = firstOnList(others);
       if (refused !== undefined) {
-        throw lineUnitDiffers(refused, add.unit, null);
+        throw lineUnitDiffers(refused, unit, null);
       }
     }
     return matches;
+  }
+
+  /**
+   * The lines a free text add could land on (plan 0228; plan 0300), in list
+   * order: every line of the name, of any unit (plan 0260 R4) and any category,
+   * and every line that holds a product or a group under the name. A category
+   * the add states leaves none of them out.
+   *
+   * The name is compared as {@link normalizeContent} folds it, against
+   * `content` as the row holds it, whatever `named` says: for a line that is
+   * not named that is the product's name in the adder's locale (plan 0228,
+   * section 2). Every quantity counts, so a bought line at zero is a match
+   * (D2). A `REJECTED` line is not, for the reason {@link findMergeTarget}
+   * gives, and a deleted one is kept out by the repository read.
+   *
+   * Read under the list lock the add already holds, so no other add to this
+   * list can change the answer before the add writes. A delete does not take
+   * that lock, which is why a match that is written is read again by
+   * {@link lockCandidateLine}.
+   */
+  private async matchesOfName(
+    manager: EntityManager,
+    listId: string,
+    content: string
+  ): Promise<ListLine[]> {
+    return namedIn(await this.readLineRows(manager, listId), content);
+  }
+
+  /**
+   * The line {@link landingOf} picks, whole and locked, or null when none of
+   * the lines is left.
+   *
+   * The lines were read with no lock, and neither a delete nor an edit of a
+   * category takes the list lock. So the pick is made again over what each lock
+   * read, until it is a line this transaction holds. A line the batch planned
+   * needs no lock.
+   */
+  private async lockLanding<P extends PlannedLine = never>(
+    manager: EntityManager,
+    listId: string,
+    lines: readonly (ListLine | P)[],
+    categoryId: string | null
+  ): Promise<ListLine | P | null> {
+    const left = [...lines];
+    const locked = new Set<ListLine | P>();
+    for (;;) {
+      const pick = landingOf(left, categoryId);
+      if (pick === undefined) {
+        return null;
+      }
+      if (!('id' in pick) || locked.has(pick)) {
+        return pick;
+      }
+      const at = left.indexOf(pick);
+      const line = await this.lockCandidateLine(manager, listId, pick.id);
+      if (line === null) {
+        left.splice(at, 1);
+      } else {
+        left.splice(at, 1, line);
+        locked.add(line);
+      }
+    }
+  }
+
+  /**
+   * The first of these lines with no product that stores this category, null
+   * for none, whole and locked, or null when there is none (plan 0300, rules 6
+   * and 7). Asked again of the locked row, as {@link lockLanding} does.
+   */
+  private async lockPlainLineStoring(
+    manager: EntityManager,
+    listId: string,
+    lines: readonly ListLine[],
+    categoryId: string | null
+  ): Promise<ListLine | null> {
+    const stores = (line: ListLine): boolean =>
+      !holdsProduct(line) && storesCategory(line, categoryId);
+    for (const candidate of lines.filter(stores)) {
+      const line = await this.lockCandidateLine(manager, listId, candidate.id);
+      if (line !== null && stores(line)) {
+        return line;
+      }
+    }
+    return null;
+  }
+
+  /** The refusal of a second line of one name in one category (plan 0300). */
+  private categoryTaken(
+    content: string,
+    holder: ListLine
+  ): LineCategoryTakenException {
+    const details: LineCategoryTakenDetails = {
+      lineId: holder.id,
+      categoryId: holder.categoryId ?? null,
+    };
+    return new LineCategoryTakenException(
+      `"${content}" is already on the list in that category`,
+      { details: { ...details }, messageArgs: { content } }
+    );
   }
 
   /**
@@ -1622,6 +2043,7 @@ export class LineService {
       itemId,
       unit: this.validateUnit(req.unit) ?? 'UNIT',
       content: req.content?.trim() || null,
+      sizing: req.sizing,
       catalogUnanswered: req.catalogUnanswered === true,
       approval: {
         decides: permissions.has(ListPermission.DECIDE),
@@ -1640,7 +2062,10 @@ export class LineService {
    * already, at zero or not, gets no second line. Where the add would meet
    * one line or ask between several, this takes the first on the list and
    * creates nothing; a line deleted since the read is no match. A line of
-   * another unit alone refuses with `line_unit_differs`, as the add does.
+   * another unit alone is answered when a piece of the product converts to its
+   * unit (plan 0299, section 5.2), and the caller then records the buy in the
+   * line's unit. It refuses with `line_unit_differs` otherwise, as the add
+   * does.
    *
    * With no match the line is created at zero through the add's own create,
    * so it gets the list's next position, joins the list now (it stays hidden
@@ -1659,9 +2084,16 @@ export class LineService {
       named: false,
       itemIds: [prepared.itemId],
       productGroupId: null,
-      unit: prepared.unit,
+      // Which line the product already has is the same for every amount, so
+      // any amount asks it.
+      amount: {
+        unit: prepared.unit,
+        quantity: 1,
+        stated: false,
+        itemIds: [prepared.itemId],
+        sizing: prepared.sizing,
+      },
       freeText: false,
-      newLine: false,
     });
     for (const match of matches) {
       const line = await this.lockCandidateLine(
@@ -1737,11 +2169,17 @@ export class LineService {
    * The list's own free text add of a name meets the line of the name with no
    * product **in any unit** (plan 0260 R4), and every line that holds a product
    * or a group under the name (plan 0228). Those are exactly the lines whose
-   * name folds to this one, so this reads them all and sorts them: a line with
-   * no product and no group in this unit is the one a basket row with no
-   * product can take, and any other line means the list has the name in a
-   * shape of another row. A `REJECTED` line is no line, as for the add, and a
-   * deleted one is kept out by the repository read.
+   * name folds to this one, so this reads them all and sorts them:
+   *
+   * - A line with no product and no group that stores another category than the
+   *   row is another thing of the name (plan 0298), and is passed over. A list
+   *   that holds no other line of the name has none of the row's.
+   * - A line with no product and no group in this unit that stores the row's
+   *   category, none for a row with none, is the one the row can take.
+   * - Any other line means the list has the name in another shape.
+   *
+   * A `REJECTED` line is no line, as for the add, and a deleted one is kept out
+   * by the repository read.
    *
    * The basket read of a row's lists asks it outside any transaction, and the
    * buy asks it again under the list lock, so both answer by one rule.
@@ -1750,7 +2188,9 @@ export class LineService {
     manager: EntityManager,
     listIds: readonly string[],
     content: string,
-    unit: LineUnit
+    unit: LineUnit,
+    /** The category the row's lines store (plan 0298), or null. */
+    categoryId: string | null
   ): Promise<Map<string, TextLineFit>> {
     const fits = new Map<string, TextLineFit>(
       listIds.map((listId) => [listId, { kind: 'NONE' }])
@@ -1769,6 +2209,7 @@ export class LineService {
         unit: true,
         itemSetHash: true,
         productGroupId: true,
+        categoryId: true,
         approvalStatus: true,
         joinedAt: true,
       },
@@ -1777,23 +2218,18 @@ export class LineService {
     for (const row of rows) {
       if (
         row.approvalStatus === LineApprovalStatus.REJECTED ||
-        normalizeContent(row.content) !== folded
+        normalizeContent(row.content) !== folded ||
+        (!holdsProduct(row) && !storesCategory(row, categoryId)) ||
+        fits.get(row.listId)?.kind === 'LINE'
       ) {
         continue;
       }
-      const current = fits.get(row.listId);
-      if (current === undefined || current.kind === 'LINE') {
-        continue;
-      }
-      const same =
-        row.itemSetHash === null &&
-        row.productGroupId === null &&
-        unitOf(row) === unit;
-      if (same) {
-        fits.set(row.listId, { kind: 'LINE', line: row });
-      } else {
-        fits.set(row.listId, { kind: 'OTHER' });
-      }
+      fits.set(
+        row.listId,
+        !holdsProduct(row) && unitOf(row) === unit
+          ? { kind: 'LINE', line: row }
+          : { kind: 'OTHER' }
+      );
     }
     return fits;
   }
@@ -1816,6 +2252,7 @@ export class LineService {
       userId: req.userId,
       content: req.content,
       unit: req.unit,
+      categoryId: req.categoryId,
       approval: {
         decides: permissions.has(ListPermission.DECIDE),
         autoApproves: list.autoApproveLines,
@@ -1829,12 +2266,13 @@ export class LineService {
    * caller's transaction and under the list lock (plan 0280, target 4).
    *
    * {@link textLineFits} again, now under the lock. A line with no product of
-   * the name and the unit is used. A list that has the name in another shape
-   * answers 409 `conflict`: it changed since the client read it, and the
-   * client reads again. With no line of the name, the line is made through the
-   * add's own create with the row's name and nothing else: quantity 0, the
-   * row's unit, no product, no group, `named` as the free text add sets it and
-   * the approval the add gives this actor.
+   * the name, the unit and the category is used as it is. A list that has the
+   * name in another shape answers 409 `conflict`: it changed since the client
+   * read it, and the client reads again. With no line of the row, also when the
+   * list has the name under another category, the line is made through the
+   * add's own create with the row's name and category (plan 0298) and nothing
+   * else: quantity 0, the row's unit, no product, no group, `named` as the free
+   * text add sets it and the approval the add gives this actor.
    */
   async textLineAtZeroWithin(
     manager: EntityManager,
@@ -1846,7 +2284,8 @@ export class LineService {
         manager,
         [prepared.list.id],
         prepared.content,
-        prepared.unit
+        prepared.unit,
+        prepared.categoryId
       )
     ).get(prepared.list.id);
     if (fit?.kind === 'OTHER') {
@@ -1860,6 +2299,12 @@ export class LineService {
         prepared.list.id,
         fit.line.id
       );
+      if (line !== null && !storesCategory(line, prepared.categoryId)) {
+        // Edited since the read above into another thing of the name.
+        throw new ConflictException(
+          'Somebody else changed this while you were looking at it'
+        );
+      }
       if (line !== null) {
         return { line, created: false };
       }
@@ -1872,6 +2317,7 @@ export class LineService {
         quantity: 0,
         unit: prepared.unit,
         itemIds: [],
+        categoryId: prepared.categoryId,
       },
       list: prepared.list,
       userId: prepared.userId,
@@ -1922,9 +2368,10 @@ export class LineService {
    *
    * **It follows the single add per item, and never sums** (plan 0260 R6). An
    * item that meets one wanted line adds nothing and answers `ALREADY_ON_LIST`.
-   * One that meets one kept line raises it. One that meets two or more lines,
-   * kept ones included, writes nothing and answers `ALREADY_ON_LIST` with all
-   * of them, because a batch cannot ask which (the owner, 2026-11-16). A line
+   * One that meets one kept line raises it. A typed item that meets two or more
+   * lands on one of them by its category ({@link landingOf}; plan 0300, rule
+   * 10), and a product item writes nothing and answers `ALREADY_ON_LIST` with
+   * all of them, because a batch cannot ask which (the owner, 2026-11-16). A line
    * an earlier item of this batch created or raised is wanted by then, so a
    * later item that meets it adds nothing either: two items naming one thing
    * make one line at the first item's amount, and both slots of the answer
@@ -1967,6 +2414,9 @@ export class LineService {
     const itemSets = items.map((item) =>
       this.validateItemIds(item.itemIds ?? [])
     );
+    for (const item of items) {
+      this.validateReference(item.categoryId, 'categoryId');
+    }
     // What each quantity counts (plan 0246, section 3.2). Absent is `UNIT`,
     // and an item with no quantity starts at one step of its unit (plan 0260
     // A2).
@@ -1974,9 +2424,18 @@ export class LineService {
     const quantities = items.map((item, index) =>
       this.validateQuantity(item.quantity ?? defaultQuantityOf(units[index]))
     );
-    // What each item is, by the rule a single add follows. A batch item names no
-    // group (`AddLinesItem` carries none), so it can be met in exactly one way:
-    // by its product set, or as free text.
+    const amounts = items.map(
+      (item, index): AddAmount => ({
+        unit: units[index],
+        quantity: quantities[index],
+        stated: item.quantity !== undefined,
+        itemIds: itemSets[index],
+        sizing: item.sizing,
+      })
+    );
+    // What each product item is, by the rule a single add follows. A batch item
+    // names no group (`AddLinesItem` carries none). A typed item is met by its
+    // name and its category, so its key is not asked for.
     const keys = items.map(
       (item, index) =>
         lineIdentities({
@@ -1997,10 +2456,16 @@ export class LineService {
       // whole batch (plan 0091, section 3.2).
       await this.lockList(manager, req.listId);
       const repo = manager.getRepository(ListLine);
-      const targets = await this.findAddTarget(manager, req.listId, keys);
-      // The product lines of the list, read once for every item that needs
-      // them: the lines that hold an item's products (R5), and the lines
-      // that hold a product under a typed name (plan 0228).
+      const targets = await this.findAddTarget(
+        manager,
+        req.listId,
+        keys.filter((_, index) => itemSets[index].length > 0)
+      );
+      // The lines of the list, read once for every typed item, and the ones
+      // that hold a product, read once for every product item (R5).
+      let lineRows: ListLine[] | undefined;
+      const readLineRows = async () =>
+        (lineRows ??= await this.readLineRows(manager, req.listId));
       let productLines: ProductLines | undefined;
       const readProductLines = async () =>
         (productLines ??= await this.readProductLines(manager, req.listId));
@@ -2008,9 +2473,8 @@ export class LineService {
       // Planned before anything is written, because a line this batch creates
       // or raises is met by a later item of the same batch, which then adds
       // nothing (R6).
-      const creations: { key: string; index: number }[] = [];
+      const creations: { index: number }[] = [];
       const raises = new Map<string, { line: ListLine; delta: number }>();
-      const byKey = new Map<string, number>();
       const slots: BatchSlot[] = [];
       // A whole, locked line: one this batch raises already is met, a wanted
       // one is met, and a kept one is raised by the item's amount.
@@ -2021,24 +2485,53 @@ export class LineService {
         if (raises.has(line.id)) {
           return { met: [{ raised: line.id }] };
         }
+        if (itemSets[index].length > 0) {
+          assertStillTakes(line, amounts[index], index);
+        }
         if (isWanted(line)) {
           const views = await this.viewsOfMet(manager, [line]);
           return { met: views.map((view) => ({ view })) };
         }
         raises.set(line.id, {
           line,
-          delta: amountOnto(line, units[index], quantities[index]),
+          delta: amountOnto(line, amounts[index]),
         });
         return { raised: line.id };
       };
-      // The matches of one item (the owner, 2026-11-16): lines already on
-      // the list, in list order, and the creations this batch planned that
-      // the item meets, which come before them: a created line joins the top
-      // of the list (backend plan 0296, target 2). None is null, and the
-      // item creates. One is met, or raised when it is a kept line this batch
-      // has not raised. Two or more are answered with all of them and nothing
-      // is written for the item, never a guess at which to raise: a batch
-      // cannot ask. A line deleted since the read is no match.
+      // Every line an item met, as the answer names them: lines already on the
+      // list, in list order, and the creations this batch planned that the item
+      // meets, which come before them, because a created line joins the top of
+      // the list (backend plan 0296, target 2).
+      //
+      // A line this batch raised or creates is always named, because it is the
+      // one the caller just made; the lines already on the list fill what the
+      // cap leaves. A line deleted since the read is no match.
+      const metOf = async (
+        lines: readonly ListLine[],
+        planned: readonly number[]
+      ): Promise<BatchMet[]> => {
+        const ownCount =
+          lines.filter((line) => raises.has(line.id)).length + planned.length;
+        const room = Math.max(LINE_ADD_CHOICE_MAX - ownCount, 0);
+        const met: BatchMet[] = planned.map((created) => ({ created }));
+        let viewed = 0;
+        for (const line of lines) {
+          if (raises.has(line.id)) {
+            met.push({ raised: line.id });
+          } else if (viewed < room) {
+            const [view] = await this.viewsOfMet(manager, [line]);
+            if (view !== undefined) {
+              met.push({ view });
+              viewed += 1;
+            }
+          }
+        }
+        return met.slice(0, LINE_ADD_CHOICE_MAX);
+      };
+      // What a product item did (the owner, 2026-11-16). No match is null, and
+      // the item creates. One is met, or raised when it is a kept line this
+      // batch has not raised. Two or more are answered with all of them and
+      // nothing is written for the item: a batch cannot ask.
       const resolve = async (
         lines: readonly ListLine[],
         index: number,
@@ -2058,28 +2551,7 @@ export class LineService {
           );
           return line === null ? null : meet(line, index);
         }
-        // A line this batch raised or creates is always named, because it is
-        // the one the caller just made; the lines already on the list fill
-        // what the cap leaves.
-        const ownCount =
-          lines.filter((line) => raises.has(line.id)).length + planned.length;
-        const room = Math.max(LINE_ADD_CHOICE_MAX - ownCount, 0);
-        const met: BatchMet[] = [];
-        let viewed = 0;
-        for (const line of lines) {
-          if (raises.has(line.id)) {
-            met.push({ raised: line.id });
-          } else if (viewed < room) {
-            const [view] = await this.viewsOfMet(manager, [line]);
-            if (view !== undefined) {
-              met.push({ view });
-              viewed += 1;
-            }
-          }
-        }
-        // A planned line joins above every line already on the list, so it
-        // comes first in list order (backend plan 0296, target 2).
-        met.unshift(...planned.map((created) => ({ created })));
+        const met = await metOf(lines, planned);
         // The others deleted since the read leave one match.
         const [only] = met;
         if (met.length === 1 && 'view' in only) {
@@ -2090,30 +2562,94 @@ export class LineService {
           );
           return line === null ? null : meet(line, index);
         }
-        return met.length > 0
-          ? { met: met.slice(0, LINE_ADD_CHOICE_MAX) }
-          : null;
+        return met.length > 0 ? { met } : null;
+      };
+      // What a typed item did (plan 0300, rule 10): it lands on one line of its
+      // name, those this batch creates included, and creates only when there is
+      // none. It never writes its category on a line that is there.
+      const land = async (index: number): Promise<BatchSlot | null> => {
+        const folded = normalizeContent(items[index].content);
+        const lines = namedIn(await readLineRows(), items[index].content);
+        const planned = creations.flatMap(
+          (creation, created): PlannedLine[] => {
+            const item = items[creation.index];
+            return normalizeContent(item.content) === folded
+              ? [
+                  {
+                    created,
+                    categoryId: item.categoryId ?? null,
+                    itemSetHash: itemSetHash(itemSets[creation.index]),
+                    productGroupId: null,
+                  },
+                ]
+              : [];
+          }
+        );
+        const landed = await this.lockLanding<PlannedLine>(
+          manager,
+          req.listId,
+          // A line this batch raised joined the top of the list, as one it
+          // creates does, so it comes before the lines that were there.
+          [
+            ...lines.filter((line) => raises.has(line.id)),
+            ...planned,
+            ...lines.filter((line) => !raises.has(line.id)),
+          ],
+          items[index].categoryId ?? null
+        );
+        if (landed === null) {
+          return null;
+        }
+        if ('id' in landed && !raises.has(landed.id) && !isWanted(landed)) {
+          return meet(landed, index);
+        }
+        const met = await metOf(
+          lines,
+          planned.map((line) => line.created)
+        );
+        const isLanded = (entry: BatchMet): boolean =>
+          'id' in landed
+            ? 'view' in entry
+              ? entry.view.id === landed.id
+              : 'raised' in entry && entry.raised === landed.id
+            : 'created' in entry && entry.created === landed.created;
+        let at = met.findIndex(isLanded);
+        if (at < 0) {
+          // Below the lines the cap leaves room for. It is the line the answer
+          // is about, so it takes the last place.
+          const [own] = await metOf(
+            'id' in landed ? [landed] : [],
+            'id' in landed ? [] : [landed.created]
+          );
+          at = Math.min(met.length, LINE_ADD_CHOICE_MAX - 1);
+          met.splice(at, 1, own);
+        }
+        return { met, landed: met[at] };
       };
       // The creations this batch planned that a single add of this item
-      // would meet once they were saved: a product line of the typed name
-      // for a free text item (plan 0228), a product line of the item's unit
-      // that holds every product of a product item (R5). A planned line of
-      // another unit is left alone here, because it has no row the refusal
-      // could name: {@link clashOf} refuses an item that would create beside
-      // it.
-      const plannedFor = (index: number): number[] =>
+      // would meet once they were saved: a product line of the item's unit
+      // that holds every product of a product item (R5). With `converting`, a
+      // product line of another unit the item's amount converts to (plan 0299
+      // E5); a planned line states no estimate, so catalog alone converts. Any
+      // other planned line of another unit is left alone here, because it has
+      // no row the refusal could name: {@link clashOf} refuses an item that
+      // would create beside it.
+      const plannedFor = (index: number, converting = false): number[] =>
         creations.flatMap((creation, planned) => {
           const set = itemSets[creation.index];
-          if (set.length === 0) {
-            return [];
-          }
-          const meets =
-            itemSets[index].length === 0
-              ? normalizeContent(items[creation.index].content) ===
-                normalizeContent(items[index].content)
-              : units[creation.index] === units[index] &&
-                itemSets[index].every((id) => set.includes(id));
-          return meets ? [planned] : [];
+          const unit = units[creation.index];
+          const takes = converting
+            ? unit !== units[index] &&
+              convertedOnto(
+                { unit, pieceEstimate: null, pieceEstimateUnit: null },
+                amounts[index]
+              ) !== null
+            : unit === units[index];
+          return set.length > 0 &&
+            itemSets[index].every((id) => set.includes(id)) &&
+            takes
+            ? [planned]
+            : [];
         });
       // The first creation this batch planned in another unit that holds
       // every product of a product item: a single add of the item after it
@@ -2131,32 +2667,19 @@ export class LineService {
         const unit = units[index];
         const product = itemSets[index].length > 0;
         let slot: BatchSlot | null = null;
-        const lines = await readProductLines();
         if (!product) {
-          // The free text line of the name, of any unit (R4), and the lines
-          // that hold a product under the name; then the free text line this
-          // batch creates under the name and the product lines it creates
-          // under it.
-          const target = targets.get(key);
-          const created = byKey.get(key);
-          slot = await resolve(
-            inListOrder([
-              ...(target === undefined ? [] : [target]),
-              ...namedIn(lines.rows, items[index].content),
-            ]),
-            index,
-            [...(created === undefined ? [] : [created]), ...plannedFor(index)]
-          );
+          slot = await land(index);
         } else {
           // The identity line of the item's unit (plan 0246 M5) and every
           // line of its unit that holds every product (R5), those already on
           // the list and those this batch creates. Only when no line of its
-          // unit holds the product does a line of another unit answer: one
-          // already on the list refuses the batch with `line_unit_differs`
-          // (R7; the owner, 2026-11-12), and one this batch creates with the
-          // 400 on `items`.
+          // unit holds the product does a line of another unit answer. One the
+          // amount converts to is a match (plan 0299 E5). Any other already on
+          // the list refuses the batch with `line_unit_differs` (R7; the
+          // owner, 2026-11-12), and one this batch creates with the 400 on
+          // `items`.
           const target = targets.get(inUnit(key, unit));
-          const held = holdingIn(lines, itemSets[index]);
+          const held = holdingIn(await readProductLines(), itemSets[index]);
           slot = await resolve(
             inListOrder([
               ...(target === undefined ? [] : [target]),
@@ -2165,10 +2688,20 @@ export class LineService {
             index,
             plannedFor(index)
           );
+          const others = held.filter((line) => unitOf(line) !== unit);
+          const converts = (line: ListLine): boolean =>
+            convertedOnto(line, amounts[index]) !== null;
+          if (slot === null) {
+            slot = await resolve(
+              inListOrder(others.filter(converts)),
+              index,
+              plannedFor(index, true)
+            );
+          }
           if (slot === null) {
             const refused = firstOnList([
               targets.get(key),
-              ...held.filter((line) => unitOf(line) !== unit),
+              ...others.filter((line) => !converts(line)),
             ]);
             if (refused !== undefined) {
               throw lineUnitDiffers(refused, unit, index);
@@ -2183,9 +2716,8 @@ export class LineService {
           }
         }
         if (slot === null) {
-          byKey.set(key, creations.length);
           slot = { created: creations.length };
-          creations.push({ key, index });
+          creations.push({ index });
         }
         slots.push(slot);
       }
@@ -2312,7 +2844,7 @@ export class LineService {
       if ('met' in slot) {
         const met = slot.met.map(viewOf);
         return {
-          line: met[0],
+          line: slot.landed === undefined ? met[0] : viewOf(slot.landed),
           merged: true,
           outcome: 'ALREADY_ON_LIST',
           alreadyOnList: met,
@@ -2356,6 +2888,9 @@ export class LineService {
       productGroupId,
       content: item.content,
       named: namedOnAdd(item.named, (item.itemIds ?? []).length > 0),
+      // On any line, also one with products (backend plan 0297, target 6). An
+      // add that meets a line never gets here, so it changes no category.
+      categoryId: this.validateReference(item.categoryId, 'categoryId') ?? null,
       quantity: this.validateQuantity(
         item.quantity ??
           defaultQuantityOf(this.validateUnit(item.unit) ?? 'UNIT')
@@ -2463,13 +2998,14 @@ export class LineService {
   }
 
   /**
-   * The line a person chose for a free text add, locked (plan 0228, target 4).
+   * The line a person chose for an add, locked (plan 0228, target 4).
    *
    * A line of the same list that is not `REJECTED`, and nothing else: an id of
    * another list, a deleted line and a rejected line are all the one line not
    * found refusal, so the route says nothing about lines the list does not
-   * hold. The line need not carry the typed name, because the person picked
-   * it. A value that is not a uuid never gets here ({@link validateAddChoice}).
+   * hold. That it is one of the lines the add meets is the caller's to check:
+   * {@link add} refuses any other line the same way. A value that is not a uuid
+   * never gets here ({@link validateAddChoice}).
    */
   private async lockChosenLine(
     manager: EntityManager,
@@ -2494,7 +3030,7 @@ export class LineService {
    * The one candidate of a typed name, read again whole and locked (plan 0228,
    * target 1.4), or null when it is gone.
    *
-   * {@link findNamedProductLines} reads with no lock, and a delete does not
+   * {@link matchesOfName} reads with no lock, and a delete does not
    * take the list lock, so the line can be deleted between that read and this
    * one. A miss is then no candidate and the add creates, as
    * {@link findFirstLines} does on the same miss: the person asked for a
@@ -2521,31 +3057,6 @@ export class LineService {
   }
 
   /**
-   * The lines of a list that hold a product or a group under a typed name
-   * (plan 0228, target 1.4), in list order.
-   *
-   * The name is compared as {@link normalizeContent} folds it, against
-   * `content` as the row holds it, whatever `named` says: for a line that is
-   * not named that is the product's name in the adder's locale (section 2).
-   * Every quantity counts, so a bought line at zero is a candidate (D2), and
-   * every unit does (plan 0260 R4). A `REJECTED` line is not, for the reason
-   * {@link findMergeTarget} gives, and a deleted one is kept out by the
-   * repository read.
-   *
-   * The same rows {@link findFirstLines} reads, read under the list lock the
-   * add already holds, so no other add to this list can change the answer
-   * before the add writes. A delete does not take that lock, which is why a
-   * candidate that is raised is read again by {@link lockCandidateLine}.
-   */
-  private async findNamedProductLines(
-    manager: EntityManager,
-    listId: string,
-    content: string
-  ): Promise<ListLine[]> {
-    return namedIn(await this.readProductLineRows(manager, listId), content);
-  }
-
-  /**
    * The lines of a list that hold every one of these products (plan 0260 R5),
    * in list order: the same set, or a set of several products that
    * includes them (velista 0183). Read after the identity target of the add's
@@ -2565,10 +3076,21 @@ export class LineService {
   }
 
   /**
-   * The lines of a list that hold a product or a group, a few columns of each,
-   * with no lock and in list order. `REJECTED` lines are left out.
+   * The lines of a list that hold a product or a group, as
+   * {@link readLineRows} reads them.
    */
   private async readProductLineRows(
+    manager: EntityManager,
+    listId: string
+  ): Promise<ListLine[]> {
+    return (await this.readLineRows(manager, listId)).filter(holdsProduct);
+  }
+
+  /**
+   * The lines of a list, a few columns of each, with no lock and in list
+   * order. `REJECTED` lines are left out.
+   */
+  private async readLineRows(
     manager: EntityManager,
     listId: string
   ): Promise<ListLine[]> {
@@ -2583,8 +3105,13 @@ export class LineService {
         // What each line counts, so a question names the line's own unit and
         // an add can tell a line of its unit from one of another (plan 0260).
         unit: true,
+        // What an amount said in another unit converts with (plan 0299).
+        pieceEstimate: true,
+        pieceEstimateUnit: true,
         itemSetHash: true,
         productGroupId: true,
+        // What tells two lines of one name with no product apart (plan 0298).
+        categoryId: true,
         approvalStatus: true,
         joinedAt: true,
       },
@@ -2594,8 +3121,7 @@ export class LineService {
       .filter(
         (row) =>
           row.listId === listId &&
-          row.approvalStatus !== LineApprovalStatus.REJECTED &&
-          (row.itemSetHash !== null || row.productGroupId !== null)
+          row.approvalStatus !== LineApprovalStatus.REJECTED
       )
       .sort((a, b) => (isAboveLine(a, b) ? -1 : 1));
   }
@@ -2658,46 +3184,84 @@ export class LineService {
   }
 
   /**
+   * Whether choosing this line changes nothing (plan 0300, rules 4 and 5): it
+   * is full, it is raised by 0 ({@link amountOnto}), or the line is wanted and
+   * the quantity route refuses this caller on it. The question and the choice
+   * both ask it, so a candidate says what its choice answers.
+   *
+   * A line at 0 asks for nothing, so raising it is the add that `WRITE` already
+   * allows, whatever its approval.
+   */
+  private choiceAddsNothing(
+    line: ListLine,
+    add: AddAmount,
+    permissions: ReadonlySet<ListPermission>
+  ): boolean {
+    return (
+      isAtCap(line) ||
+      amountOnto(line, add) === 0 ||
+      (isWanted(line) &&
+        this.editRefusal({ quantity: line.quantity }, line, permissions) !==
+          null)
+    );
+  }
+
+  /**
    * The refusal that asks which line an add means (plan 0228, section 3),
-   * asked of every add that meets two or more lines, wanted and kept alike
-   * (the owner, 2026-11-16), and never of a unit.
+   * asked of a typed name that is on the list and of every add that meets two
+   * or more lines, wanted and kept alike (plan 0300), and never of a unit.
    *
    * The first {@link LINE_ADD_CHOICE_MAX} matches, each with its products, its
-   * own unit and what choosing it does: a wanted line answers
-   * `ALREADY_ON_LIST` and keeps its quantity, and a kept one is raised by the
-   * add's amount onto it, as {@link raiseForAdd} would raise it. The products
-   * are read in one query. Nothing has been written when this is thrown, so
-   * the transaction rolls back an add that changed nothing.
+   * own unit, its category and what choosing it does: it is raised by the add's
+   * amount onto it, or stays as it is ({@link choiceAddsNothing}), also when it
+   * is this caller who may not raise it. The line with no product and no
+   * category is named also when it stands below the cap, because it is where an
+   * add that nobody answers lands. The products are read in one
+   * query. Nothing has been written when this is thrown, so the transaction
+   * rolls back an add that changed nothing.
+   *
+   * A new line is an answer to every typed name (plan 0300, D12). Core cannot
+   * know that every category is taken, because the categories are catalog's.
    */
   private async needsChoice(
     manager: EntityManager,
     content: string,
     candidates: readonly ListLine[],
-    add: { unit: LineUnit; quantity: number }
+    add: AddAmount & { freeText: boolean },
+    permissions: ReadonlySet<ListPermission>
   ): Promise<LineAddNeedsChoiceException> {
     const shown = candidates.slice(0, LINE_ADD_CHOICE_MAX);
+    const plain = candidates.find(
+      (line) => !holdsProduct(line) && storesCategory(line, null)
+    );
+    if (plain !== undefined && !shown.includes(plain)) {
+      shown.splice(-1, 1, plain);
+    }
     const rows = await manager.getRepository(ListLineItem).find({
       where: { lineId: In(shown.map((line) => line.id)) },
       order: { position: 'ASC', id: 'ASC' },
     });
     const details: LineAddNeedsChoiceDetails = {
-      lines: shown.map((line) => ({
-        lineId: line.id,
-        content: line.content,
-        named: line.named,
-        quantity: line.quantity,
-        unit: unitOf(line),
-        itemIds: toLineItemSet(rows.filter((row) => row.lineId === line.id))
-          .itemIds,
-        productGroupId: line.productGroupId ?? null,
-        approvalStatus: line.approvalStatus,
-        outcome: isWanted(line) ? 'ALREADY_ON_LIST' : 'RAISED',
-        resultingQuantity: isWanted(line)
-          ? line.quantity
-          : this.capQuantity(
-              line.quantity + amountOnto(line, add.unit, add.quantity)
-            ),
-      })),
+      lines: shown.map((line) => {
+        const stays = this.choiceAddsNothing(line, add, permissions);
+        return {
+          lineId: line.id,
+          content: line.content,
+          named: line.named,
+          quantity: line.quantity,
+          unit: unitOf(line),
+          itemIds: toLineItemSet(rows.filter((row) => row.lineId === line.id))
+            .itemIds,
+          productGroupId: line.productGroupId ?? null,
+          categoryId: line.categoryId ?? null,
+          approvalStatus: line.approvalStatus,
+          outcome: stays ? 'ALREADY_ON_LIST' : 'RAISED',
+          resultingQuantity: stays
+            ? line.quantity
+            : this.capQuantity(line.quantity + amountOnto(line, add)),
+        };
+      }),
+      newLineOffered: add.freeText,
     };
     return new LineAddNeedsChoiceException(
       `${candidates.length} lines of this list match "${content}"`,
@@ -2706,8 +3270,12 @@ export class LineService {
   }
 
   /**
-   * The line each of these names would merge into, locked and ready to be
-   * raised (plan 0091, sections 1 and 3.1).
+   * The line a renamed line would merge into under its new name, locked (plan
+   * 0091, sections 1 and 3.1), or undefined when the name is free.
+   *
+   * Only a line that {@link renameMeets} accepts is one, so a rename passes
+   * over a line of the name that stores another category and lands on the first
+   * one below it that is the same thing.
    *
    * ## The fold happens here rather than in the query
    *
@@ -2741,14 +3309,25 @@ export class LineService {
   private async findMergeTarget(
     manager: EntityManager,
     listId: string,
-    contents: readonly string[]
-  ): Promise<Map<string, ListLine>> {
-    return this.findFirstLines(
-      manager,
-      listId,
-      contents.map((content) => normalizeContent(content)),
-      (candidate) => [normalizeContent(candidate.content)]
-    );
+    content: string,
+    renamed: RenameSide
+  ): Promise<ListLine | undefined> {
+    const key = normalizeContent(content);
+    for (;;) {
+      const found = (
+        await this.findFirstLines(manager, listId, [key], (candidate) =>
+          renameMeets(renamed, candidate)
+            ? [normalizeContent(candidate.content)]
+            : []
+        )
+      ).get(key);
+      // Asked again of the locked row: an edit of a category takes the lock of
+      // the line and not of the list, so the match can store another one by
+      // now. The row is locked, so the next read passes over it.
+      if (!found || renameMeets(renamed, found)) {
+        return found;
+      }
+    }
   }
 
   /**
@@ -2758,8 +3337,9 @@ export class LineService {
    * {@link findMergeTarget}'s rules about which line wins, asked of
    * {@link lineIdentities} rather than of the name: an add meets a line only
    * when the two name the same thing **and** mean the same products by it. A
-   * rename still asks the name alone, because it asks a person before it merges
-   * (plan 0112), and an add asks nobody.
+   * rename compares no products, because it asks a person before it merges (plan
+   * 0112), and an add asks nobody. What a rename does compare beside the name is
+   * the category of two lines with no product ({@link renameMeets}).
    *
    * ## The first line in each unit as well (plan 0246 M5)
    *
@@ -2806,7 +3386,12 @@ export class LineService {
     keysOf: (
       candidate: Pick<
         ListLine,
-        'content' | 'named' | 'itemSetHash' | 'productGroupId' | 'unit'
+        | 'content'
+        | 'named'
+        | 'itemSetHash'
+        | 'productGroupId'
+        | 'unit'
+        | 'categoryId'
       >
     ) => readonly string[]
   ): Promise<Map<string, ListLine>> {
@@ -2827,6 +3412,8 @@ export class LineService {
         named: true,
         itemSetHash: true,
         productGroupId: true,
+        // What a rename compares between two lines with no product.
+        categoryId: true,
         // What an add asks first: a line of its own unit (plan 0246 M5).
         unit: true,
         approvalStatus: true,
@@ -2872,19 +3459,26 @@ export class LineService {
   /**
    * Raise a line by what an add asked for (plan 0091, section 3).
    *
-   * ## It is not an edit, and deliberately does not reach the edit's machinery
+   * ## On a line at zero it is not an edit
    *
    * {@link authorizeEdit} is not asked, because the caller already holds `WRITE`
-   * on the list and that is what an add needs. Routing a merge through the edit
-   * check instead would refuse a plain writer adding "milk" to a list whose Milk
-   * line is approved, which is a refusal of an ordinary add for a reason no
-   * screen could explain: they did not ask to change a number, they asked for
-   * milk.
+   * on the list and that is what an add needs. For an add that lands on a line
+   * at zero, the edit check would refuse a plain writer adding "milk" to a list
+   * whose Milk line is approved, for a reason no screen could explain: they did
+   * not ask to change a number, they asked for milk.
    *
    * {@link reopenAfterEdit} is not called either, so a pending line stays
    * pending and an approved one stays approved (plan 0047, section 7: a quantity
    * change never re-triggers approval). The household agreed to buy this thing;
    * somebody asking for more of it has not changed what they agreed to.
+   *
+   * ## On a wanted line somebody chose it is one
+   *
+   * They were shown its number and asked for more of it (plan 0300, rule 5; the
+   * owner, 2026-12-23). {@link choiceAddsNothing} has asked what
+   * {@link addQuantity} asks before the raise, and the caller passes itself as
+   * `asEdit`, so the approval moves through {@link reopenAfterEdit} as it does
+   * there.
    *
    * ## What it leaves alone
    *
@@ -2896,8 +3490,9 @@ export class LineService {
    * is nothing of the request's to write: a free text add met a free text line,
    * and an add of a product met the line holding that product. Nothing is put
    * in a household's list on the strength of a name (plan 0065, section 3).
-   * A free text add can also reach a line that holds a product (plan 0228):
-   * the one line of that name, or the line the person chose. It carries no
+   * A free text add can also reach a line that holds a product (plan 0228),
+   * or one of another category than it states (plan 0300): the line of that
+   * name it lands on, or the line the person chose. It carries no
    * product, so there is still nothing of the request's to write.
    *
    * ## The ceiling clamps rather than refuses
@@ -2918,7 +3513,8 @@ export class LineService {
     line: ListLine,
     added: number,
     record: { list: ListRef; actor: LineChangeActor },
-    counters: readonly CountingBasket[]
+    counters: readonly CountingBasket[],
+    asEdit?: QuantityEditor
   ): Promise<RaisedLine> {
     // Before the raise, since the change says what the list asked for and what
     // it asks for now. A raise is an **edit** rather than an add (plan 0091 made
@@ -2929,6 +3525,9 @@ export class LineService {
     // An add asks for the line: one that lands on a line at 0 or less joins
     // it to the top of the list again (backend plan 0296, target 3).
     markJoin(line, before.quantity, line.quantity, new Date());
+    if (asEdit) {
+      this.reopenAfterEdit(line, asEdit.list, asEdit.permissions);
+    }
     line.version += 1;
     const written = await this.writeEdit(manager, line);
     await this.changes.edited(
@@ -3067,7 +3666,9 @@ export class LineService {
    * ## A rename onto a name the list holds merges (plan 0112)
    *
    * Plan 0091 made an add land on the line already holding its name, and a
-   * rename is the other way a second line of one name could appear. So a rename
+   * rename is the other way a second line of one name could appear. A rename
+   * collides with a line that {@link renameMeets} accepts: between two lines with
+   * no product, one of the same category (backend plan 0297, D7). A rename
    * that collides is refused with `line_merge_required` until the caller
    * confirms, and then the two lines become one. {@link applyRename} is that
    * path, and the answer then names the line that went away.
@@ -3121,10 +3722,12 @@ export class LineService {
    * The line is checked against the list it was addressed under, so an id from
    * another list is a 404 rather than an edit of somebody else's row.
    *
-   * A rename onto a name the list already holds is refused with
-   * `line_merge_required` and never merged here (plan 0112): the operator route
-   * carries no confirmation, and writing the duplicate instead would break the
-   * rule a household's own rename now keeps.
+   * A rename that meets a line of the new name, by {@link renameMeets}, is
+   * refused with `line_merge_required` and never merged here (plan 0112): the
+   * operator route carries no confirmation, and writing the duplicate instead
+   * would break the rule a household's own rename keeps. Beside a line of that
+   * name which stores another category, with no product on either side, the
+   * rename is written and the list has two lines of one name (plan 0297, D7).
    */
   async updateAsOperator(
     listId: string,
@@ -3335,12 +3938,13 @@ export class LineService {
       // An amount set asks for the line (backend plan 0296, target 3).
       markJoin(line, before.quantity, line.quantity, new Date());
     }
-    // What the quantity counts (plan 0246, section 3.2). The gateway checked
-    // that the line's products offer it; core stores what it is told.
+    // What the quantity counts (plan 0246, section 3.2). Any unit, whatever
+    // the line's products: core stores what it is told (plan 0299 E1).
     const unit = this.validateUnit(req.unit);
     if (unit !== undefined) {
       line.unit = unit;
     }
+    applyPieceEstimate(line, req.pieceEstimate);
     // `undefined` leaves the set alone; `[]` clears it back to free text.
     //
     // The count is checked against what the line **currently** holds, which is
@@ -3366,13 +3970,18 @@ export class LineService {
     if (nextItemIds !== undefined) {
       line.itemSetHash = itemSetHash(nextItemIds);
     }
-    // The favourite and the chain (plan 0199). Neither is part of the hash.
+    // The favourite and the chain (plan 0199), and the category (backend plan
+    // 0297). None of them is part of the hash.
     await this.applyLineChoices(line, req, nextItemIds, manager);
     // Whether a person typed the name (plan 0207, section 1.2). The hash is
     // null exactly while the line holds no product, and it already says what
     // this edit leaves.
     line.named = namedAfterEdit(line.named, req, line.itemSetHash !== null);
-    this.reopenAfterEdit(line, list, permissions);
+    // A category alone is not a new question for the approver (backend plan
+    // 0297, target 8).
+    if (!movesCategoryAlone(req)) {
+      this.reopenAfterEdit(line, list, permissions);
+    }
     line.version += 1;
 
     return {
@@ -3526,6 +4135,9 @@ export class LineService {
    *
    * ## Under the list lock, and decided again once it is held
    *
+   * A name is taken only by a line that {@link renameMeets}: between two lines
+   * with no product, one that stores the same category (backend plan 0297, D7).
+   *
    * The collision is a fact about the whole list, so the edit takes the lock an
    * add takes (plan 0091, section 3.2) and reads the line and the list again
    * under it. Two renames onto one name then run one after the other: the first
@@ -3624,12 +4236,23 @@ export class LineService {
         const target =
           normalizeContent(line.content) === key || req.allowSameName === true
             ? undefined
-            : (await this.findMergeTarget(manager, list.id, [content])).get(
-                key
-              );
+            : await this.findMergeTarget(manager, list.id, content, {
+                // As the edit leaves the line: a category the request states
+                // is on the row already, and so decides here, and the products
+                // are the ones it will hold.
+                categoryId: line.categoryId,
+                itemSetHash:
+                  nextItemIds === undefined
+                    ? line.itemSetHash
+                    : itemSetHash(nextItemIds),
+                productGroupId: line.productGroupId,
+              });
 
         // What the quantity counts after the edit (plan 0246, section 3.2).
         const unit = this.validateUnit(req.unit);
+        // On the renamed line in both branches: a merge keeps the estimate of
+        // the line that survives (plan 0299 F5).
+        applyPieceEstimate(line, req.pieceEstimate);
 
         if (target === undefined) {
           line.content = content;
@@ -3763,10 +4386,12 @@ export class LineService {
         // `absorbedBefore` is the renamed line as it stood before the three
         // assignments above, and it is what keeps the name that disappeared in
         // the record: the renamed line is already carrying the new one.
+        // `survivorBefore` does the same when it is the line that stays.
         await this.merges.merge(manager, survivor, absorbed, {
           list: this.listRef(locked),
           actor,
           absorbedBefore: absorbed.id === line.id ? before : undefined,
+          survivorBefore: survivor.id === line.id ? before : undefined,
         });
 
         // Read again rather than answering from the object the merge saved: the
@@ -3817,10 +4442,10 @@ export class LineService {
    * Merge two lines of one list by their ids (backend plan 0293, targets 5 to
    * 8).
    *
-   * A person chose the two lines, so the names are never compared: the same
-   * person can already merge any two by a rename (target 8). Two lines that
-   * share a name cannot be merged by a rename, because a rename to the name a
-   * line already has changes nothing, and this is the way they meet.
+   * A person chose the two lines, so neither the names nor the categories are
+   * compared (target 8, and plan 0297, D7). Two lines that share a name cannot be
+   * merged by a rename, because a rename to the name a line already has changes
+   * nothing, and this is the way they meet.
    *
    * ## Under the list lock, with both rows locked
    *
@@ -3901,12 +4526,14 @@ export class LineService {
       // The survivor keeps its own name, except when nobody typed it and
       // somebody typed the other: that is the only name a person chose
       // (target 7). The merge then names the survivor.
+      const survivorBefore = snapshotOf(survivor);
       if (!survivor.named && absorbed.named) {
         survivor.content = absorbed.content;
       }
       await this.merges.merge(manager, survivor, absorbed, {
         list: this.listRef(locked),
         actor,
+        survivorBefore,
       });
       return {
         written: await this.readWritten(manager, survivor.id),
@@ -4019,7 +4646,8 @@ export class LineService {
    * that collides merges into the first line on the list holding the name at
    * that moment. That
    * is the rule {@link applyRename} applies to one line, asked of every line
-   * without writing between them.
+   * without writing between them. A line meets only what {@link renameMeets}
+   * accepts, so one of another category keeps its name to itself.
    *
    * ## Every refusal first
    *
@@ -4054,17 +4682,21 @@ export class LineService {
       order: LIST_LINE_ORDER,
     });
     const wanted = new Set(lineIds);
-    // The first line on the list holding the name that this rename does not
-    // rename. A lower one can never be a target, because a merge keeps the line
-    // above.
-    const holder = rows.find(
-      (row) =>
-        !wanted.has(row.id) &&
-        row.approvalStatus !== LineApprovalStatus.REJECTED &&
-        normalizeContent(row.content) === key
+    // Every line holding the name that this rename does not rename. All of
+    // them and not the first alone, because which one a line meets depends on
+    // the category of both, and that is read under the lock below.
+    const holders = new Set(
+      rows
+        .filter(
+          (row) =>
+            !wanted.has(row.id) &&
+            row.approvalStatus !== LineApprovalStatus.REJECTED &&
+            normalizeContent(row.content) === key
+        )
+        .map((row) => row.id)
     );
     const ids = rows
-      .filter((row) => wanted.has(row.id) || row.id === holder?.id)
+      .filter((row) => wanted.has(row.id) || holders.has(row.id))
       .map((row) => row.id);
     // Whole and locked, in id order, since these are the rows every step below
     // decides from.
@@ -4090,6 +4722,9 @@ export class LineService {
       quantity: line.quantity,
       unit: line.unit ?? 'UNIT',
       approvalStatus: line.approvalStatus,
+      categoryId: line.categoryId ?? null,
+      itemSetHash: line.itemSetHash ?? null,
+      productGroupId: line.productGroupId ?? null,
     });
     // The approval a rename that merges nothing leaves, asked of a copy.
     const reopened = (line: ListLine): LineApprovalStatus => {
@@ -4110,11 +4745,9 @@ export class LineService {
 
     // Every line that holds the name at the moment a step is asked, as a single
     // rename would find it.
-    const pool: FoldLine[] = [];
-    const held = locked.find((line) => line.id === holder?.id);
-    if (held) {
-      pool.push(fold(held));
-    }
+    const pool: FoldLine[] = locked
+      .filter((line) => holders.has(line.id))
+      .map((line) => fold(line));
     for (const line of renamed) {
       if (
         line.approvalStatus !== LineApprovalStatus.REJECTED &&
@@ -4146,11 +4779,11 @@ export class LineService {
         continue;
       }
 
-      const target = pool.reduce<FoldLine | undefined>(
-        (first, candidate) =>
-          !first || isAboveLine(candidate, first) ? candidate : first,
-        undefined
-      );
+      const target = pool
+        .filter((candidate) => renameMeets(line, candidate))
+        .reduce<
+          FoldLine | undefined
+        >((first, candidate) => (!first || isAboveLine(candidate, first) ? candidate : first), undefined);
       if (!target) {
         steps.push({ kind: 'rename', lineId: line.id });
         pool.push({ ...fold(line), content, approvalStatus: reopened(line) });
@@ -4210,6 +4843,13 @@ export class LineService {
           target.approvalStatus === LineApprovalStatus.APPROVED
             ? LineApprovalStatus.APPROVED
             : LineApprovalStatus.PENDING,
+        // What the merge leaves on it, which the next line is compared with.
+        categoryId: survivor.categoryId ?? absorbed.categoryId,
+        itemSetHash: itemSetHash(union),
+        productGroupId:
+          survivor.productGroupId === absorbed.productGroupId
+            ? survivor.productGroupId
+            : null,
       });
       itemSets.set(survivor.id, union);
     }
@@ -4301,9 +4941,10 @@ export class LineService {
       const survivor = await load(step.survivorId);
       const absorbed = await load(step.absorbedId);
       // Read before the assignment below, for the reason `applyRename` gives:
-      // the line that goes away may be the renamed one, and the change has to
-      // keep the name it had rather than the one it is being given.
+      // either line may be the renamed one, and the change has to keep the name
+      // it had rather than the one it is being given.
       const absorbedBefore = snapshotOf(absorbed);
+      const survivorBefore = snapshotOf(survivor);
       // The renamed line carries the new spelling into the merge, which keeps it
       // only when the renamed line is the survivor (plan 0112, section 3).
       const renamed = survivor.id === step.renamedId ? survivor : absorbed;
@@ -4315,6 +4956,7 @@ export class LineService {
         list: listRef,
         actor: plan.actor,
         absorbedBefore,
+        survivorBefore,
       });
       absorbedLineIds.push(absorbed.id);
       const gone = standing.indexOf(absorbed.id);
@@ -4848,22 +5490,6 @@ export class LineService {
   }
 
   /**
-   * What a line counts in and the products it holds, for the gateway's unit
-   * check (plan 0246, section 4.2). `READ`: a reader of the list sees both on
-   * the line already.
-   */
-  async unitBasis(req: LineUnitBasisRequest): Promise<LineUnitBasis> {
-    const line = await this.listAccess.getLine(req.lineId);
-    await this.listAccess.requireAccess(
-      line.listId,
-      req.userId,
-      ListPermission.READ
-    );
-    const items = await this.itemSetOf(line.id);
-    return { unit: line.unit ?? 'UNIT', itemIds: [...items.itemIds] };
-  }
-
-  /**
    * A non zero integer, bounded in both directions (plan 0040, section 3.3).
    *
    * Zero is refused because a delta of zero is a request that means nothing and
@@ -4895,8 +5521,9 @@ export class LineService {
    * ## `REJECTED` to `PENDING`, on any edit
    *
    * ...which is what makes a rejection a conversation rather than a dead end. On
-   * **any** edit, including a quantity-only one, a delta, and one on a list that
-   * auto approves: that option decides what a **new** line starts as, and a
+   * **any** edit but one of the category alone ({@link movesCategoryAlone}, asked
+   * by {@link prepareEdit}), including a quantity-only one, a delta, and one on
+   * a list that auto approves: that option decides what a **new** line starts as, and a
    * rejection somebody made on purpose is not undone by an edit.
    *
    * ## `APPROVED` to `PENDING`, unless the caller decides or the list auto
@@ -5051,7 +5678,10 @@ export class LineService {
 
   /**
    * Which of the answers above applies to this request (0036, section 4.1; 0076,
-   * section 4.1).
+   * section 4.1): the refusal of the edit, or null when the caller may make it.
+   * {@link authorizeEdit} throws it. {@link choiceAddsNothing} asks it without
+   * throwing (plan 0300, rule 5), so a choice and the quantity route cannot
+   * disagree.
    *
    * Written as one method rather than inline so the branch reads in the order the
    * plan states it, and so the refusal for "you may edit this line and you tried
@@ -5084,13 +5714,13 @@ export class LineService {
    * `PENDING` line either, so there is no end state for the exemption to save
    * requests on.
    */
-  private authorizeEdit(
+  private editRefusal(
     req: LineEdit,
     line: ListLine,
     permissions: ReadonlySet<ListPermission>
-  ): void {
+  ): ForbiddenException | null {
     if (permissions.has(ListPermission.MANAGE)) {
-      return;
+      return null;
     }
     const approved = line.approvalStatus === LineApprovalStatus.APPROVED;
     const decides = permissions.has(ListPermission.DECIDE);
@@ -5111,27 +5741,43 @@ export class LineService {
       // names either one drops through to the write check.
       req.favoriteItemId === undefined &&
       req.preferredSupermarketId === undefined &&
+      req.categoryId === undefined &&
       // The flag of plan 0207 is about the name, so it is guarded as the
       // content is.
       req.named === undefined
     ) {
-      return;
+      return null;
     }
     if (!permissions.has(ListPermission.WRITE)) {
-      throw new ForbiddenException('You need write access to this list');
+      return new ForbiddenException('You need write access to this list');
     }
     // Asked through the rule rather than restated here (plan 0131): the basket
     // asks the same question of the same person, and two copies of it are two
     // things to keep in step. The answer is identical to the test this replaced,
     // `approved && !decides`, because `MANAGE` returned above and the `WRITE`
     // an unapproved line needs was checked immediately above it.
+    //
+    // The estimate of one piece is guarded as the quantity is (plan 0299 F6).
     if (
-      req.quantity !== undefined &&
+      (req.quantity !== undefined || req.pieceEstimate !== undefined) &&
       !canChangeDemand(permissions, line.approvalStatus)
     ) {
-      throw new ForbiddenException(
+      return new ForbiddenException(
         'Only somebody who can approve lines can change the quantity of an approved line. Change something else on it first, which puts it back to pending'
       );
+    }
+    return null;
+  }
+
+  /** Refuse an edit this caller may not make ({@link editRefusal}). */
+  private authorizeEdit(
+    req: LineEdit,
+    line: ListLine,
+    permissions: ReadonlySet<ListPermission>
+  ): void {
+    const refusal = this.editRefusal(req, line, permissions);
+    if (refusal !== null) {
+      throw refusal;
     }
   }
 

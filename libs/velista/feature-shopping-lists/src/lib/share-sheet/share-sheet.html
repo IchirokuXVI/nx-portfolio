@@ -130,8 +130,10 @@
             [selected]="ticked()"
           />
           <p class="people-note">{{ 'share.people.removeNote' | rokuT }}</p>
-          @if (peopleError(); as key) {
-            <p class="people-error" role="alert">{{ key | rokuT }}</p>
+          @if (peopleFailure(); as copy) {
+            <p class="people-error" role="alert">
+              <lib-failure-message [copy]="copy" />
+            </p>
           }
         </section>
       }

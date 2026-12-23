@@ -151,6 +151,7 @@ const basketView = (
   status: BasketStatus.OPEN,
   createdAt: '2026-09-01T08:00:00.000Z',
   rows,
+  categories: [],
   lists: [],
   commentLists: [],
   participants: [],

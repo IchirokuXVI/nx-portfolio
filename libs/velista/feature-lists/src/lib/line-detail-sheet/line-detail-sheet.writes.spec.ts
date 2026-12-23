@@ -13,6 +13,8 @@ import {
   LINE_SERVICE,
   LineStore,
   Mutations,
+  NetworkError,
+  provideFakeCategoryStore,
   provideFakeItemNames,
   provideFakeListStore,
   provideFakeMemberNames,
@@ -66,6 +68,7 @@ function line(overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     named: true,
     position: 1,
     joinedAt: new Date(Date.UTC(2026, 0, 1)),
@@ -206,6 +209,7 @@ async function render(seed: readonly Line[] = [line()]): Promise<{
       provideFakeMemberNames(fakeMemberNames({})),
       provideFakeItemNames(fakeItemNames({ items: [] })),
       provideFakeSessionStore('REGISTERED'),
+      provideFakeCategoryStore(),
       { provide: BrowserFacade, useValue: fakeBrowserFacade(new Map()) },
       {
         provide: SheetNavigation,
@@ -301,14 +305,17 @@ describe('LineDetailSheet over the real LineStore: one write of a line at a time
     server.answer('raise', line({ quantity: 6, version: 2 }));
     await settle(fixture);
     expect(server.kinds()).toEqual(['raise', 'update']);
-    server.fail('update', new Error('offline'));
+    server.fail('update', new NetworkError('c1', 'lines.write'));
     await settle(fixture);
 
     expect(store.linesIn(LIST_ID)[0]).toEqual(
       expect.objectContaining({ content: 'Milk', quantity: 6, version: 2 })
     );
     expect(fixture.componentInstance.amount()).toBe(6);
-    expect(fixture.componentInstance.writeError()).toEqual({ kind: 'name' });
+    expect(fixture.componentInstance.writeError()).toMatchObject({
+      kind: 'name',
+      copy: { kind: 'retry' },
+    });
   });
 
   it('4. reads no change by somebody else after two writes of the sheet in a row', async () => {

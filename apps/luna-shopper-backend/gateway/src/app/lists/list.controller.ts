@@ -81,7 +81,8 @@ import {
 import { ApiContractResponse, ApiProblemResponses } from '../docs';
 import { NatsClient } from '../messaging/nats-client';
 import { CommentTranscriptionService } from './comment-transcription.service';
-import { LineUnitCheck } from './line-unit-check';
+import { LineCategoryCheck } from './line-category-check';
+import { LineSizing, sizingField } from './line-sizing';
 import {
   AddCommentDto,
   AddLineDto,
@@ -266,13 +267,16 @@ export class ItemHistoryController {
 @ApiProblemResponses({ auth: true, membership: true })
 @Controller({ path: 'lists', version: '1' })
 export class ListsController {
-  /** The unit a line is allowed (plan 0246, section 4.2). */
-  private readonly units: LineUnitCheck;
+  /** What an add converts with in core (plan 0299, section 5.2). */
+  private readonly sizing: LineSizing;
+  /** The category a line is allowed (backend plan 0297). */
+  private readonly categories: LineCategoryCheck;
   /** The shops and photos of one old buy (plan 0295, target 6). */
   private readonly tripLineCatalog: TripLineCatalog;
 
   constructor(private readonly nats: NatsClient) {
-    this.units = new LineUnitCheck(nats);
+    this.sizing = new LineSizing(nats);
+    this.categories = new LineCategoryCheck(nats);
     this.tripLineCatalog = new TripLineCatalog(nats);
   }
 
@@ -490,19 +494,18 @@ export class ListsController {
   @ApiProblemResponses({
     body: true,
     lineAddChoice: true,
+    lineCategory: true,
     lineUnitDiffers: true,
-    lineUnitNotOffered: true,
   })
   async addLine(
     @AuthUser() user: CurrentUser,
     @UuidParam('id') id: string,
     @Body() dto: AddLineDto
   ): Promise<AddLineResult> {
-    // Absent is `UNIT` (plan 0246, section 3.2), and the products sent must
-    // offer the unit (section 4.2).
-    await this.units.assertOffered([
-      { unit: dto.unit ?? 'UNIT', itemIds: dto.itemIds ?? [] },
-    ]);
+    await this.categories.assertRoots(user.userId, [dto.categoryId]);
+    // Any unit, whatever the products (plan 0299 E1). Core is told their size
+    // fields, so an add that meets a line of another unit can convert.
+    const sizing = await this.sizing.sizingOf(dto.itemIds ?? []);
     return this.nats.send<AddLineResult>(LINE_PATTERNS.add, {
       userId: user.userId,
       listId: id,
@@ -510,8 +513,10 @@ export class ListsController {
       quantity: dto.quantity,
       unit: dto.unit,
       itemIds: dto.itemIds,
+      ...sizingField(sizing, dto.itemIds),
       productGroupId: dto.productGroupId,
       named: dto.named,
+      categoryId: dto.categoryId,
       askIfAmbiguous: dto.askIfAmbiguous,
       intoLineId: dto.intoLineId,
       newLine: dto.newLine,
@@ -537,27 +542,30 @@ export class ListsController {
   @ApiContractResponse(LINE_PATTERNS.addMany, { status: HttpStatus.CREATED })
   @ApiProblemResponses({
     body: true,
+    lineCategory: true,
     lineUnitDiffers: true,
-    lineUnitNotOffered: true,
   })
   async addLines(
     @AuthUser() user: CurrentUser,
     @UuidParam('id') id: string,
     @Body() dto: AddLinesDto
   ): Promise<AddLineResult[]> {
-    // Every item, in one catalog read (plan 0246, section 4.2). One item that
-    // asks for a unit its products do not offer refuses the batch, as any
-    // other bad item does.
-    await this.units.assertOffered(
-      dto.items.map((item) => ({
-        unit: item.unit ?? 'UNIT',
-        itemIds: item.itemIds ?? [],
-      }))
+    // Every item, in one read of the tree (backend plan 0297).
+    await this.categories.assertRoots(
+      user.userId,
+      dto.items.map((item) => item.categoryId)
+    );
+    // The products of every item, in one catalog read (plan 0299).
+    const sizing = await this.sizing.sizingOf(
+      dto.items.flatMap((item) => item.itemIds ?? [])
     );
     return this.nats.send<AddLineResult[]>(LINE_PATTERNS.addMany, {
       userId: user.userId,
       listId: id,
-      items: dto.items,
+      items: dto.items.map((item) => ({
+        ...item,
+        ...sizingField(sizing, item.itemIds),
+      })),
     });
   }
 
@@ -584,8 +592,8 @@ export class ListsController {
 @ApiProblemResponses({ auth: true, membership: true })
 @Controller({ path: 'lines', version: '1' })
 export class LinesController {
-  /** The unit a line is allowed (plan 0246, section 4.2). */
-  private readonly units: LineUnitCheck;
+  /** The category a line is allowed (backend plan 0297). */
+  private readonly categories: LineCategoryCheck;
 
   constructor(
     private readonly nats: NatsClient,
@@ -593,12 +601,13 @@ export class LinesController {
     /** What a settle cost, read here and never sent by a client (plan 0143). */
     private readonly prices: SettlePriceService
   ) {
-    this.units = new LineUnitCheck(nats);
+    this.categories = new LineCategoryCheck(nats);
   }
 
   /**
    * Edit a line (plan 0007, section 2), and merge it on a rename that collides
-   * (plan 0112).
+   * (plan 0112). Between two lines with no product, a rename collides only with
+   * a line that stores the same category (plan 0297, D7).
    *
    * The answer is always the line as it now stands, which after a merge is the
    * surviving line and can carry a different `id` from the path. A client that
@@ -609,42 +618,29 @@ export class LinesController {
   @ApiContractResponse(LINE_PATTERNS.update)
   @ApiProblemResponses({
     body: true,
+    lineCategory: true,
     lineMerge: true,
     staleQuantity: true,
     lineUnitDiffers: true,
-    lineUnitNotOffered: true,
   })
   async update(
     @AuthUser() user: CurrentUser,
     @UuidParam('id') id: string,
     @Body() dto: UpdateLineDto
   ): Promise<UpdateLineResult> {
-    // An edit that names the unit or the products is checked against what the
-    // line will count in and hold after it (plan 0246, section 4.2). Core is
-    // asked for whichever half the edit leaves as it is.
-    if (
-      dto.unit !== undefined ||
-      dto.itemIds !== undefined ||
-      (dto.adoptItemIds ?? []).length > 0
-    ) {
-      const basis =
-        dto.unit !== undefined && dto.itemIds !== undefined
-          ? null
-          : await this.units.basisOf(user.userId, id);
-      const unit = dto.unit ?? basis?.unit;
-      const itemIds = dto.itemIds ?? basis?.itemIds;
-      if (unit !== undefined && itemIds !== undefined) {
-        await this.units.assertOffered([{ unit, itemIds }]);
-      }
-    }
+    await this.categories.assertRoots(user.userId, [dto.categoryId]);
     return this.nats.send<UpdateLineResult>(LINE_PATTERNS.update, {
       userId: user.userId,
       lineId: id,
       content: dto.content,
       quantity: dto.quantity,
       // What the quantity counts, which core refuses without a quantity
-      // beside it (plan 0246, section 3.2).
+      // beside it (plan 0246, section 3.2). Nothing asks whether the products
+      // of the line sell in it (plan 0299 E1).
       unit: dto.unit,
+      // As it arrived (plan 0299): null clears, and an absent key is
+      // `undefined` here and is dropped on the way to core.
+      pieceEstimate: dto.pieceEstimate,
       // The quantity the client saw (plan 0209), checked in core under the
       // lock of the write.
       from: dto.from,
@@ -654,6 +650,7 @@ export class LinesController {
       // `undefined` here and is dropped on the way to core.
       favoriteItemId: dto.favoriteItemId,
       preferredSupermarketId: dto.preferredSupermarketId,
+      categoryId: dto.categoryId,
       named: dto.named,
       confirmMerge: dto.confirmMerge,
       // Keep both lines on a taken name (backend plan 0293). Core reads only
@@ -824,15 +821,18 @@ export class LinesController {
     // no shop and no chain. `dto.priceScopeId` is not read. A shop that has no
     // price for the product records no shop, so naming a shop never fails a
     // purchase (velista `0114`).
+    //
+    // Core is asked about the line also when the product is named, because the
+    // price of one piece can need the line's own estimate of what a piece
+    // weighs (plan 0299, section 4), and only core holds that.
+    const pick = await this.settlePick(user.userId, id);
     const choice = await this.prices.choose({
       userId: user.userId,
       profileId: undefined,
-      itemId: pricedItemId(
-        dto.itemId,
-        dto.itemId === undefined
-          ? await this.settlePick(user.userId, id)
-          : undefined
-      ),
+      itemId: pricedItemId(dto.itemId, pick),
+      lineEstimates: [
+        { lineId: id, pieceEstimate: pick?.pieceEstimate ?? null },
+      ],
       supermarketLocationId: dto.supermarketLocationId,
       servedLocations: true,
       // The price of one of the line's unit (plan 0246 M7). Core refuses a

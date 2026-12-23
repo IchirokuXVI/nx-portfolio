@@ -37,7 +37,10 @@
       addresses are registered (section 5.4).
     -->
     @if (error(); as rejection) {
-      <lib-form-error [message]="rejection.key | rokuT" [messageId]="errorId" />
+      <lib-form-error
+        [message]="rejection | failureText"
+        [messageId]="errorId"
+      />
     }
 
     <!-- Keeps its accessible name and gains `aria-busy` rather than swapping its
@@ -78,7 +81,7 @@
     @if (googleError(); as rejection) {
       <lib-form-error
         [linkUrl]="rejection.link === 'terms' ? terms.termsUrl() : null"
-        [message]="rejection.key | rokuT"
+        [message]="rejection | failureText"
         [messageId]="googleErrorId"
       />
     }

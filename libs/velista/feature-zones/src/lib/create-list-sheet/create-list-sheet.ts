@@ -11,13 +11,17 @@ import {
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
 import { ListStore } from '@portfolio/velista/data-access';
-import { APP_BASE_PATH, LIST_NAME_MAX_LENGTH } from '@portfolio/velista/models';
+import {
+  APP_BASE_PATH,
+  LIST_NAME_MAX_LENGTH,
+  type FailureCopy,
+} from '@portfolio/velista/models';
 import {
   appPath,
   SheetNavigation,
   zoneIdOf,
 } from '@portfolio/velista/platform';
-import { SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
+import { FailureMessage, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
 import { zoneErrorKey } from '../zone-error-copy';
 
 /**
@@ -46,7 +50,7 @@ import { zoneErrorKey } from '../zone-error-copy';
  */
 @Component({
   selector: 'lib-create-list-sheet',
-  imports: [RokuTranslatorPipe, SheetShell, SpinnerIcon],
+  imports: [FailureMessage, RokuTranslatorPipe, SheetShell, SpinnerIcon],
   templateUrl: './create-list-sheet.html',
   styleUrl: './create-list-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -75,7 +79,7 @@ export class CreateListSheet {
   readonly shareWithZone = signal(true);
 
   readonly submitting = signal(false);
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   /** Non empty is the whole rule. A name is a name; nothing here judges it. */
   readonly canSubmit = computed(
@@ -88,7 +92,7 @@ export class CreateListSheet {
     }
 
     this.submitting.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     const outcome = await this._lists.createList(
       this.zoneId(),
@@ -104,7 +108,7 @@ export class CreateListSheet {
     }
 
     this.submitting.set(false);
-    this.errorKey.set(zoneErrorKey(outcome.error, 'list.create'));
+    this.failure.set(zoneErrorKey(outcome.error, 'list.create'));
   }
 
   /** Cancel, Escape, the scrim, and the back button all arrive here. */

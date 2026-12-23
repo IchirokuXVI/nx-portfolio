@@ -1,3 +1,5 @@
+> **PR:** [#1245](https://github.com/IchirokuXVI/nx-portfolio/pull/1245), built by Claude Opus
+
 # 0299: a line counts in any unit and can state what one piece weighs
 
 > Asked for by the owner on 2026-12-22, after a shopper in production could not put a product
@@ -280,7 +282,10 @@ no pick is sent and core uses `lineProductOf`.
 
 ### 3.1 The column
 
-Migration `1756004900000-LinePieceEstimate`, added to `CORE_MIGRATIONS` in order:
+Migration `1756005200000-LinePieceEstimate`, added to `CORE_MIGRATIONS` in order. It was
+`1756005000000` until plans `0297` and `0298` merged into `dev` first with `1756004900000`,
+`1756005000000` and `1756005100000`, so it took the next free number after them on 2026-12-23. It
+had run on no cluster:
 
 ```sql
 ALTER TABLE "list_lines" ADD COLUMN "pieceEstimate" integer NULL;
@@ -372,13 +377,48 @@ The result is capped at `LINE_QUANTITY_MAX` as every sum of a line is.
   - two or more matches: the rule of `0260` for several matches, unchanged.
 - With no conversion the add is refused with `line_unit_differs` exactly as today, with the
   same `details`.
-- An add with `intoLineId` onto a line of another unit raises by the converted amount when
-  there is a conversion, and by one step of the line's unit otherwise, which is today's rule.
+- An add with `intoLineId` onto a line of another unit raises by the converted amount when it
+  states one, and 0 converts to 0. A product add that states no amount raises by one step of
+  the line's unit, and so does a typed name, which converts nothing. When a product add states
+  an amount and that amount no longer converts once the line is locked, it is refused with
+  `line_unit_differs` and nothing is written (the owner, 2026-12-23, section 5.3).
 - A batch is decided item by item. An item that converts no longer refuses the batch. An
   item that does not still does.
 - A free text add is never refused for a unit, as today.
 - The change row of a raise is in the line's unit, as every change row is. Nothing records
   that the amount was converted.
+
+### 5.3 With the plans that merged first (2026-12-23)
+
+Plans `0297`, `0298` and `0300` reached `dev` before this one. Where they meet this plan:
+
+- **A chosen line takes the converted amount, also above 0.** Plan `0300` (rule 13, "The amount
+  of a choice") says that a choice adds what `amountOnto` gives, this plan's adds included, and
+  the question promises the same number. "The line is wanted: nothing written" stays for a line
+  that nobody chose.
+- **An edit of the category beside the estimate asks for approval again.** Only an edit of the
+  category alone does not (`0297`, target 8).
+- **A converted add writes no category** on the line it meets (`0300`, rule 11).
+- **The gateway checks the category before it reads the sizes**, so a refused add reads none.
+
+Decided by the owner on 2026-12-23, where this plan and `0300` did not agree:
+
+- **Zero stays zero.** A product add that states an amount of 0 in another unit and names a
+  line it converts to with `intoLineId` adds 0. It answers `ALREADY_ON_LIST` and writes
+  nothing. 0 in any unit is 0.
+- **A promised amount that no longer converts is refused.** The line "Jamón" counts pieces, has
+  2 and states 125 g a piece. An add of 500 g names it, because the question promised 4 more.
+  The estimate is cleared after the add read the line and before it locked it. The add answers
+  `line_unit_differs` with the `details` of every other such refusal, and the line keeps its 2.
+  The first build wrote one step when the line had another name than the add. A line of the
+  add's own name is locked by the read that finds it, so it refused already, as the other adds
+  that meet a line do in this race. The refusal is the same when another line of the product
+  still converts, or counts in the unit of the add by then, where the first build answered 404
+  for the chosen one.
+  The single add of a list and the add of a basket are the two routes that take `intoLineId`,
+  and both run the same code. An add that states no amount was promised one step and still adds
+  it when the line is locked after the read that found it. On a line of the add's own name the
+  read under the lock finds no conversion, and the add is refused as any add with none is.
 
 ## 6. The gateway
 
@@ -444,7 +484,8 @@ The result is capped at `LINE_QUANTITY_MAX` as every sum of a line is.
    `line_unit_not_offered`.
 5. `settle-price.service.spec.ts`: the four rows of section 4, with 124 cents for one piece
    of 125 g at 9,95 € the kilo and no price without an estimate.
-6. The migration spec lists `LinePieceEstimate1756004900000`, and the check constraint
+6. The migration spec lists `LinePieceEstimate1756005200000` (section 3.1 says why that
+   number), and the check constraint
    refuses an amount with no unit.
 7. `line-convert.spec.ts`: every row of the table in section 5.1, a pack of 500 g (2 packs
    are 1000 g, exact; 750 g are 2 packs), a kilo piece, a product sold by the kilo with and

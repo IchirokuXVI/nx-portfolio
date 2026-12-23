@@ -14,9 +14,11 @@ import {
   BASKET_PATCH_READ,
   basketEntryPatchOf,
   basketProgressOf,
+  basketRowNamesakes,
   foldBasketEntries,
   isOpenBasket,
   regroupBasketEntries,
+  sameEstimate,
   withHeldChoices,
   type Basket,
   type BasketAccessEnded,
@@ -41,10 +43,14 @@ import {
   type BasketSettleInput,
   type BasketShareLink,
   type CatalogSuggestion,
+  type PieceEstimate,
 } from '@portfolio/velista/models';
 import { AppResumed, ConnectionState } from '@portfolio/velista/platform';
 import { SessionStore } from '../auth/session-store';
 import { GatewayError, hasResponse } from '../errors';
+import type { LineServiceI } from '../lines/line-service';
+import type { LineCountResult } from '../lines/line-store';
+import type { WriteOutcome } from '../mutations';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -57,6 +63,9 @@ import {
   HeldProductChoices,
   type HeldProductChoice,
 } from './held-product-choices';
+
+/** No category names: nothing read yet. */
+const NO_CATEGORY_NAMES: ReadonlyMap<string, string> = new Map();
 
 /**
  * How long the reads that events ask for gather after a read (velista `0143`,
@@ -671,6 +680,18 @@ export class BasketStore {
     return products;
   });
 
+  /** The name of the category of each row (velista `0226`), by id. */
+  readonly categoryNames = computed<ReadonlyMap<string, string>>(
+    () => this._basket()?.categories ?? NO_CATEGORY_NAMES
+  );
+
+  /**
+   * The rows of one name in other categories, for each row that has some, by row key
+   * (velista `0226`). Over every row of the basket and not the rows a filter leaves,
+   * because the row to be careful about is the one that is not on the screen.
+   */
+  readonly namesakes = computed(() => basketRowNamesakes(this.rows()));
+
   /** What this basket is (backend `0133`, section 2). Velista `0091` reads it. */
   readonly kind = computed(() => this._basket()?.kind ?? 'UNKNOWN');
 
@@ -1128,6 +1149,9 @@ export class BasketStore {
       scopes: held.scopes,
       scopesIncomplete: held.scopesIncomplete,
       shop: held.shop,
+      // The rows read names the categories itself (backend `0298`). A name it does
+      // not send is one the catalog could not give this time, so the held one stays.
+      categories: new Map([...held.categories, ...rows.categories]),
     };
   }
 
@@ -1437,17 +1461,20 @@ export class BasketStore {
    *
    * **Never sent again by itself**, and never a dropped write: a count replayed
    * later would lower a line on numbers the person no longer sees.
+   *
+   * The error is this count's own, null when nothing was sent, and never what
+   * {@link error} still holds of an older write (plan 0228).
    */
   async countExtra(
     rowKey: string,
     lineId: string,
     amount: number,
     expect: number
-  ): Promise<'counted' | 'stale' | 'failed'> {
+  ): Promise<LineCountResult> {
     const row = this.rowFor(lineId) ?? this.rowFor(rowKey);
     const entry = row?.entries.find((held) => held.lineId === lineId);
     if (row === null || entry === undefined) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
     const before = basketEntryPatchOf(entry);
     const lowered = {
@@ -1456,20 +1483,25 @@ export class BasketStore {
       asked: Math.max(0, entry.asked - amount),
     };
     this._applyPatch([lineId], [lowered]);
+    let error: unknown = null;
     const result = await this._write(row.rowKey, async (id) => {
-      const answer = await this._service.countExtra(id, {
-        lineId,
-        unit: entry.unit,
-        amount,
-        expect,
-      });
-      this._fold(answer, [lineId]);
-      return answer;
+      try {
+        const answer = await this._service.countExtra(id, {
+          lineId,
+          unit: entry.unit,
+          amount,
+          expect,
+        });
+        this._fold(answer, [lineId]);
+        return answer;
+      } catch (caught) {
+        error = caught;
+        throw caught;
+      }
     });
     if (result !== null) {
-      return 'counted';
+      return { state: 'counted' };
     }
-    const error = this._error();
     // Put back only what this count drew: a newer state of the entry stays. A
     // stale count was read again by the write, which then holds the server's
     // entry; a read that failed too left the lowered one, and nothing was counted.
@@ -1485,8 +1517,81 @@ export class BasketStore {
       this._applyPatch([lineId], [before]);
     }
     return error instanceof GatewayError && error.code === 'stale_quantity'
-      ? 'stale'
-      : 'failed';
+      ? { state: 'stale' }
+      : { state: 'failed', error };
+  }
+
+  /**
+   * What one piece of a line weighs or holds, from the sheet of its row (velista
+   * `0227`, section 4), or null to clear it. The estimate is a field of the zone list
+   * line, so the reader's own `WRITE` on that list decides, and the sheet offers it
+   * only where the server answered that they have it.
+   *
+   * The entry takes it at once, unless the server picks the row's product by its cost,
+   * which only a read can answer. A failure puts the old estimate back where nothing
+   * newer arrived. The error is this write's own.
+   *
+   * @param lines The zone list lines, which the sheet holds and this store does not.
+   */
+  async setPieceEstimate(
+    rowKey: string,
+    lineId: string,
+    pieceEstimate: PieceEstimate | null,
+    lines: Pick<LineServiceI, 'updateLine'>
+  ): Promise<
+    { readonly state: 'saved' } | { readonly state: 'failed'; error: unknown }
+  > {
+    const row = this.rowFor(lineId) ?? this.rowFor(rowKey);
+    const entry = row?.entries.find((held) => held.lineId === lineId);
+    if (row === null || entry === undefined) {
+      return { state: 'failed', error: null };
+    }
+    const before = basketEntryPatchOf(entry);
+    this._applyPatch([lineId], [{ ...before, pieceEstimate }]);
+    let error: unknown = null;
+    const saved = await this._write(row.rowKey, async () => {
+      try {
+        return await lines.updateLine(lineId, { pieceEstimate });
+      } catch (caught) {
+        error = caught;
+        throw caught;
+      }
+    });
+    const now = this.rowFor(lineId)?.entries.find(
+      (held) => held.lineId === lineId
+    );
+    if (saved === null) {
+      if (
+        now !== undefined &&
+        now.version === before.version &&
+        sameEstimate(now.pieceEstimate, pieceEstimate)
+      ) {
+        this._applyPatch(
+          [lineId],
+          [{ ...basketEntryPatchOf(now), pieceEstimate: before.pieceEstimate }]
+        );
+      }
+      return { state: 'failed', error };
+    }
+    if (
+      now !== undefined &&
+      !this._applyPatch(
+        [lineId],
+        [
+          {
+            ...basketEntryPatchOf(now),
+            version: Math.max(now.version, saved.line.version),
+            pieceEstimate:
+              saved.line.version >= now.version
+                ? saved.line.pieceEstimate
+                : now.pieceEstimate,
+          },
+        ]
+      )
+    ) {
+      this._eventReads.ask();
+    }
+    return { state: 'saved' };
   }
 
   /**
@@ -1882,23 +1987,23 @@ export class BasketStore {
   /**
    * Add one of the owner's contacts (velista `0085`, section 4).
    *
-   * **False rather than a throw**, because the caller is a checkbox that has to be put
+   * **An outcome rather than a throw**, because the caller is a checkbox that has to be put
    * back by hand when the write does not land, not a sheet that stays open on an
    * error. The participant list is read again on success, so the ticks and the joined
    * count follow the answer rather than a guess.
    */
-  async addParticipant(userId: string): Promise<boolean> {
+  async addParticipant(userId: string): Promise<WriteOutcome> {
     const id = this._id;
     if (id === null) {
-      return false;
+      return { state: 'failed', error: null };
     }
     try {
       await this._service.addParticipant(id, userId);
-    } catch {
-      return false;
+    } catch (error) {
+      return { state: 'failed', error };
     }
     await this.refresh();
-    return true;
+    return { state: 'succeeded' };
   }
 
   /**
@@ -1906,23 +2011,23 @@ export class BasketStore {
    * `0085`, section 7).
    *
    * The stored session goes with it, so nothing on this device still presents a
-   * credential for a basket the reader walked away from. False on failure, for the
-   * people sheet to stay where it is.
+   * credential for a basket the reader walked away from. On a failure the people
+   * sheet stays where it is and says why.
    */
-  async leaveBasket(): Promise<boolean> {
+  async leaveBasket(): Promise<WriteOutcome> {
     const id = this._id;
     if (id === null) {
-      return false;
+      return { state: 'failed', error: null };
     }
     this._leaving = true;
     try {
       await this._service.leaveBasket(id);
-    } catch {
+    } catch (error) {
       this._leaving = false;
-      return false;
+      return { state: 'failed', error };
     }
     this._sessions.forget(id);
-    return true;
+    return { state: 'succeeded' };
   }
 
   // --- Internals -------------------------------------------------------------

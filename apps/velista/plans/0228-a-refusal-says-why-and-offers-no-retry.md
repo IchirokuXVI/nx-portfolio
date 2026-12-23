@@ -1,3 +1,5 @@
+> **PR:** [#1246](https://github.com/IchirokuXVI/nx-portfolio/pull/1246), built by Claude Opus
+
 # 0228: a refusal says why and offers no retry
 
 > Asked for by the owner on 2026-12-22: "any error that comes from the server and cannot be

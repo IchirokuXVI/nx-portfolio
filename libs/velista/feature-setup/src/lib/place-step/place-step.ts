@@ -12,11 +12,12 @@ import {
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
 import {
+  profileErrorKey,
   SHOP_SERVICE,
   ShoppingProfileStore,
   type ShopServiceI,
 } from '@portfolio/velista/data-access';
-import { PROFILE_LIMITS } from '@portfolio/velista/models';
+import { PROFILE_LIMITS, type FailureCopy } from '@portfolio/velista/models';
 import {
   GEOLOCATION_READER,
   PageNavigation,
@@ -24,6 +25,7 @@ import {
 } from '@portfolio/velista/platform';
 import {
   CheckFilledIcon,
+  FailureMessage,
   InfoIcon,
   SetupStepHeader,
   SlashCircleIcon,
@@ -99,6 +101,7 @@ interface Reach {
   imports: [
     RokuTranslatorPipe,
     CheckFilledIcon,
+    FailureMessage,
     InfoIcon,
     SetupStepHeader,
     SlashCircleIcon,
@@ -126,7 +129,7 @@ export class PlaceStep {
   protected readonly reach = signal<Reach | null>(null);
   protected readonly askingSkip = signal(false);
   protected readonly saving = signal(false);
-  protected readonly saveFailed = signal(false);
+  protected readonly saveFailure = signal<FailureCopy | null>(null);
 
   /** Which reach request is the latest, so a slow answer for an old code is dropped. */
   private _reachAsked = 0;
@@ -182,7 +185,7 @@ export class PlaceStep {
     }
 
     this.state.set('locating');
-    this.saveFailed.set(false);
+    this.saveFailure.set(null);
 
     const outcome = await this._reader.read();
     if (outcome.state === 'denied') {
@@ -221,7 +224,7 @@ export class PlaceStep {
   /** Typing replaces a resolved code: the field is the person's latest word. */
   protected onInput(event: Event): void {
     this.typed.set((event.target as HTMLInputElement).value);
-    this.saveFailed.set(false);
+    this.saveFailure.set(null);
     this.reach.set(null);
     this._reachAsked += 1;
 
@@ -262,13 +265,18 @@ export class PlaceStep {
 
     const profile = this._flow.shoppingProfile();
     if (profile === null) {
-      this.saveFailed.set(true);
+      // Nothing was sent: the profile is read again, and then the same press works.
+      this.saveFailure.set({
+        key: 'profiles.error.save',
+        text: null,
+        kind: 'retry',
+      });
       this._flow.loadProfiles();
       return;
     }
 
     this.saving.set(true);
-    this.saveFailed.set(false);
+    this.saveFailure.set(null);
     try {
       const outcome = await this._profiles.addPostalCode(profile.id, {
         postalCode: code,
@@ -277,7 +285,9 @@ export class PlaceStep {
       });
 
       if (outcome === 'failed') {
-        this.saveFailed.set(true);
+        this.saveFailure.set(
+          profileErrorKey(this._profiles.saveError(profile.id, 'postalCodes'))
+        );
         return;
       }
     } finally {

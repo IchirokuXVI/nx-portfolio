@@ -16,7 +16,7 @@
     [cancelLabel]="'invite.revoke.keep' | rokuT"
     [confirmLabel]="'invite.revoke.action' | rokuT"
     [destructive]="true"
-    [errorKey]="revokeErrorKey()"
+    [failure]="revokeFailure()"
     [title]="'invite.revoke.title' | rokuT"
     titleId="invite-revoke-title"
   />
@@ -112,7 +112,7 @@
               (changed)="changeOption($event)"
               (makeNew)="makeNew()"
               [busy]="saving()"
-              [errorKey]="optionsErrorKey()"
+              [failure]="optionsFailure()"
               [options]="options"
               id="invite-options"
             />

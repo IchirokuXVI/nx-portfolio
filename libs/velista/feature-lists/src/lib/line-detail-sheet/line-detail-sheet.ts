@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -24,6 +25,7 @@ import {
   GatewayError,
   ItemNames,
   LineStore,
+  listErrorKey,
   ListStore,
   MemberNames,
   REALTIME_CLIENT,
@@ -45,8 +47,10 @@ import {
   nameTakenOnList,
   priceWordsText,
   stepAt,
+  withRetryWords,
   type AbsorbedExtra,
   type BasketShop,
+  type FailureCopy,
   type Line,
   type LineName,
   type LineUnit,
@@ -58,6 +62,7 @@ import {
   formatAmount,
   lineIdOf,
   listIdOf,
+  openedByPieceQuestion,
   quantityRuns,
   SheetNavigation,
   sheetSegments,
@@ -72,18 +77,29 @@ import {
   CommentIcon,
   ExtraAskHost,
   ExtraAskPopover,
+  FailureMessage,
   LineUnitChip,
+  PieceField,
+  pieceKey,
   ProductRow,
   QuantityStepper,
   SheetShell,
   SpinnerIcon,
+  type ExtraCountOutcome,
   type ProductRowView,
 } from '@portfolio/velista/ui';
+import { countOutcomeOf } from '../count-outcome';
 import { LineGoneNotice, watchLineGone } from '../line-gone/line-gone';
-import { mergeProductsMaxOf, type MergeQuestion } from '../line-merge-question';
-import { listErrorKey } from '../list-error-copy';
+import { type MergeQuestion } from '../line-merge-question';
+import {
+  canSetLineCategory,
+  lineCategoryRow,
+  watchCategoryLabels,
+} from '../line-page/line-category';
+import { selectPieceField } from '../line-page/select-line-page';
 import {
   actionsFor,
+  canSetPieceEstimate,
   editScopeFor,
   indicatorsFor,
   selectAbilities,
@@ -100,30 +116,36 @@ import { selectLineDetail } from './select-line-detail';
  */
 type Step = 'summary' | 'howMany' | 'shop';
 
-/** Whether a write of the sheet failed: thrown, or answered as failed. */
-function isFailed(outcome: unknown): boolean {
-  return (
-    outcome === 'failed' ||
-    (typeof outcome === 'object' &&
-      outcome !== null &&
-      (outcome as { state?: unknown }).state === 'failed')
-  );
+/** A write of the sheet that failed: thrown, or answered as failed. */
+interface FailedWrite {
+  readonly state: 'failed';
+  readonly error: unknown;
 }
 
-/** The error a failed write carries, or null for one that threw or carried none. */
-function errorOf(outcome: unknown): unknown {
-  return typeof outcome === 'object' && outcome !== null
-    ? ((outcome as { error?: unknown }).error ?? null)
-    : null;
+function isFailed(outcome: object | string): outcome is FailedWrite {
+  return (
+    typeof outcome === 'object' &&
+    (outcome as { state?: unknown }).state === 'failed'
+  );
 }
 
 /** How long a write may go unanswered before the sheet says "Saving" (target 11). */
 const SAYS_SAVING_AFTER_MS = 1000;
 
-/** Which of the two writes of the fields failed, and what to send again. */
+/** Which of the two writes of the fields failed, its words, and what to send again. */
 type WriteError =
-  | { readonly kind: 'amount'; readonly to: number }
-  | { readonly kind: 'name' };
+  | {
+      readonly kind: 'amount';
+      readonly to: number;
+      readonly copy: FailureCopy;
+    }
+  | { readonly kind: 'name'; readonly copy: FailureCopy }
+  | {
+      /** What one piece weighs or holds (velista `0227`), 0 for none. */
+      readonly kind: 'estimate';
+      readonly to: number;
+      readonly copy: FailureCopy;
+    };
 
 /** One line of the list with the same name, as the offer under the field draws it. */
 export interface SameNameOffer {
@@ -192,17 +214,20 @@ interface MergeAsk {
  *   the sheet open while their own write is out. A write of the name or the amount
  *   disables nothing.
  *
- * Comments and delete are pushed, with `navigateByUrl`, so that closing them pops back
+ * Comments, the category and delete are pushed, with `navigateByUrl`, so that closing them pops back
  * here. `leaveTo` would replace this sheet's entry and closing them would land on the
  * list.
  */
 @Component({
   selector: 'lib-line-detail-sheet',
   imports: [
+    NgTemplateOutlet,
+    FailureMessage,
     RokuTranslatorPipe,
     SheetShell,
     QuantityStepper,
     LineUnitChip,
+    PieceField,
     SpinnerIcon,
     CheckIcon,
     ChevronRightIcon,
@@ -248,14 +273,10 @@ export class LineDetailSheet {
 
   readonly step = signal<Step>('summary');
   /** Why the last settle failed, drawn above the settle actions. */
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   /** Why the last unit change was refused, drawn under the fields. */
-  readonly saveErrorKey = signal<string | null>(null);
-  /** The arguments `saveErrorKey` interpolates, when it has any. */
-  readonly saveErrorArgs = signal<Record<string, number> | undefined>(
-    undefined
-  );
+  readonly saveFailure = signal<FailureCopy | null>(null);
 
   /** A settle request is out. */
   private readonly _settling = signal(false);
@@ -298,10 +319,7 @@ export class LineDetailSheet {
   /** The merge question, while it is being asked. */
   readonly mergeAsk = signal<MergeAsk | null>(null);
   /** Why the merge was refused, drawn in the question's pane. */
-  readonly mergeErrorKey = signal<string | null>(null);
-  readonly mergeErrorArgs = signal<Record<string, number> | undefined>(
-    undefined
-  );
+  readonly mergeFailure = signal<FailureCopy | null>(null);
 
   /** Following the survivor of a merge, which is this sheet leaving on purpose. */
   private readonly _leaving = signal(false);
@@ -349,7 +367,7 @@ export class LineDetailSheet {
   private _failures = 0;
 
   /** A write that failed after the sheet closed, for the page under it. */
-  private _failedAfterClose = false;
+  private _failedAfterClose: FailedWrite | null = null;
 
   /** Whether the line was above 0 when the sheet opened (target 4). */
   private _openedAbove: boolean | null = null;
@@ -525,6 +543,35 @@ export class LineDetailSheet {
     );
   });
 
+  /** The line, when this reader may put it in a category (velista `0225`). */
+  private readonly _categoryLine = computed(() => {
+    const line = this._line();
+    return line !== undefined && canSetLineCategory(line, this._abilities())
+      ? line
+      : undefined;
+  });
+
+  private readonly _categoryLabelOf = watchCategoryLabels(this._categoryLine);
+
+  /**
+   * The category row under the amount, or null for a line with a product and for a
+   * reader who may not write the list. It opens a sheet that saves by itself.
+   */
+  readonly category = computed(() => {
+    const line = this._categoryLine();
+    if (line === undefined) {
+      return null;
+    }
+    const locale = this._localeStore.locale();
+    this._translator.loaded();
+    return lineCategoryRow(line, {
+      categoryLabelOf: this._categoryLabelOf,
+      canSetCategory: true,
+      locale,
+      translate: (key) => this._translator.t(key, undefined, locale),
+    });
+  });
+
   /** The line's comment count, the same number its row shows. */
   readonly commentCount = computed(() =>
     this._lines.commentCountOf(this.lineId())
@@ -688,6 +735,52 @@ export class LineDetailSheet {
     });
   });
 
+  /**
+   * What one piece weighs or holds, as the last run handed to the queue left it, until
+   * its write starts and the store draws it. As {@link _queuedAmount} for the amount.
+   */
+  private readonly _queuedEstimate = signal<number | null>(null);
+
+  /** The newest estimate write of this sheet, numbered. */
+  private _sentEstimates = 0;
+
+  /**
+   * The field that says what one piece weighs (velista `0227`, section 4), or null for
+   * no field. For whoever may change the amount (`canSetPieceEstimate`), which is also
+   * a reader with no other field here. Its price follows both steppers as they move.
+   */
+  readonly pieceField = computed(() => {
+    const line = this._line();
+    if (line === undefined || !canSetPieceEstimate(line, this._abilities())) {
+      return null;
+    }
+    const locale = this._localeStore.locale();
+    this._translator.loaded();
+    return selectPieceField(
+      line,
+      {
+        quantity: this.amount(),
+        estimate:
+          this.estimateRuns.pending().get(line.id) ?? this._queuedEstimate(),
+      },
+      {
+        priceOf: this._itemNames.pricesOf,
+        productOf: this._itemNames.sizingOf,
+        locale,
+        translate: (key, args) =>
+          this._translator.t(key, undefined, locale, args),
+      }
+    );
+  });
+
+  private readonly _pieceField = viewChild(PieceField);
+
+  /**
+   * Whether the sheet was opened by the question under a row (velista `0227`, Row C),
+   * so the field it asks about takes the caret once it is drawn.
+   */
+  private _asksForPiece = openedByPieceQuestion();
+
   /** Whether the sheet has closed: nothing it asks after that is drawn. */
   private _closed = false;
 
@@ -697,6 +790,9 @@ export class LineDetailSheet {
    */
   private _amountStepper: QuantityStepper | null = null;
 
+  /** The weight field's stepper, kept from its first keystroke for the same reason. */
+  private _weightTyped: QuantityStepper | null = null;
+
   /**
    * The steps of the stepper, gathered into one write per run (velista `0188`,
    * section 4), keyed by the line, as the list writes its rows (target 1). Made in
@@ -704,6 +800,9 @@ export class LineDetailSheet {
    * writes the run before the run's own hook would.
    */
   readonly runs: QuantityRuns<string>;
+
+  /** The steps of the weight field, gathered and written as the amount's are. */
+  readonly estimateRuns: QuantityRuns<string>;
 
   constructor() {
     this._extraHost.connect({
@@ -718,6 +817,18 @@ export class LineDetailSheet {
     this.runs = quantityRuns<string>((lineId, run) =>
       this._sendRun(lineId, run)
     );
+    this.estimateRuns = quantityRuns<string>((lineId, run) =>
+      this._sendEstimate(lineId, run)
+    );
+    effect(() => {
+      const field = this._pieceField();
+      if (field === undefined || !this._asksForPiece) {
+        return;
+      }
+      this._asksForPiece = false;
+      // After the sheet put focus on its panel, which it does in the same render.
+      afterNextRender(() => field.focusField(), { injector: this._injector });
+    });
     // Blur and focus do not bubble, so they are read in the capture phase, ahead of
     // the listeners of the fields. A blur always comes before the focus it gives.
     const host = this._host.nativeElement;
@@ -748,6 +859,7 @@ export class LineDetailSheet {
         this._nameBase = null;
         this._openedAbove = null;
         this._queuedAmount.set(null);
+        this._queuedEstimate.set(null);
         this.writeError.set(null);
         // The approval sentence and "Saved" were about the other line.
         this._nameTouched.set(false);
@@ -955,7 +1067,10 @@ export class LineDetailSheet {
    */
   private async _written(lineId: string): Promise<void> {
     while (!this._closed && this.lineId() === lineId) {
-      if (this.runs.pending().has(lineId)) {
+      if (
+        this.runs.pending().has(lineId) ||
+        this.estimateRuns.pending().has(lineId)
+      ) {
         this._flushQuietly(lineId);
       }
       if (!this._busy(lineId)) {
@@ -986,6 +1101,7 @@ export class LineDetailSheet {
     try {
       this._commitTyping();
       this.runs.flush(lineId);
+      this.estimateRuns.flush(lineId);
     } finally {
       this._quiet = false;
     }
@@ -1023,9 +1139,7 @@ export class LineDetailSheet {
     this._settling.set(false);
 
     if (result.state === 'failed') {
-      this.errorKey.set(
-        listErrorKey(result.error, 'lines.write') ?? 'list.detail.failed'
-      );
+      this.failure.set(listErrorKey(result.error, 'lines.write'));
       // Left on the step it failed on, with the number still filled in. Sending
       // somebody back to the summary would make them re-enter what they just typed.
       return;
@@ -1134,6 +1248,72 @@ export class LineDetailSheet {
     }
   }
 
+  /**
+   * One step of the weight field (velista `0227`, section 4), into the line's run. A
+   * typed weight is written at once, as a typed amount is.
+   */
+  stepEstimate(step: QuantityStep): void {
+    const lineId = this.lineId();
+    this.startEditing();
+    this._changed();
+    if (this.writeError()?.kind === 'estimate') {
+      this.writeError.set(null);
+    }
+    this.estimateRuns.step(lineId, step);
+    if (step.typed === true) {
+      this.estimateRuns.flush(lineId);
+    }
+  }
+
+  /** The weight field was typed into: an edit, before it is committed. */
+  onEstimateTyping(stepper: QuantityStepper): void {
+    this._weightTyped = stepper;
+    this.startEditing();
+    this._changed();
+  }
+
+  /**
+   * A run of the weight field, through the queue: the estimate alone, never beside the
+   * amount, and null for 0. The store draws it at once and puts the old one back when
+   * the write fails, and the failure says so with "Try again".
+   */
+  private _sendEstimate(lineId: string, run: QuantityRun): void {
+    const field = this.pieceField();
+    if (field === null) {
+      return;
+    }
+    const { unit } = field;
+    const words = this._translator.t(
+      pieceKey('label', field),
+      undefined,
+      this._localeStore.locale()
+    );
+    const sent = ++this._sentEstimates;
+    this._queuedEstimate.set(run.to);
+    void this._write(lineId, async () => {
+      const writing = this._lines.updateLine(lineId, {
+        pieceEstimate: run.to > 0 ? { amount: run.to, unit } : null,
+      });
+      if (this._sentEstimates === sent) {
+        this._queuedEstimate.set(null);
+      }
+      return writing;
+    }).then((outcome) => {
+      if (isFailed(outcome) && this._sentEstimates === sent) {
+        this._queuedEstimate.set(null);
+        this.writeError.set({
+          kind: 'estimate',
+          to: run.to,
+          copy: withRetryWords(
+            listErrorKey(outcome.error, 'lines.write'),
+            'line.estimate.notSaved',
+            { words }
+          ),
+        });
+      }
+    });
+  }
+
   /** The amount field was typed into: an edit, before it is committed. */
   onAmountTyping(stepper?: QuantityStepper): void {
     this._amountStepper = stepper ?? this._amountStepper;
@@ -1156,7 +1336,10 @@ export class LineDetailSheet {
     }
   }
 
-  /** "Try again" under the fields (target 12): the lost change, sent again. */
+  /**
+   * "Try again" under the fields (target 12): the lost change, sent again. Offered
+   * only for a failure the same request can pass later (plan 0228).
+   */
   retryWrite(): void {
     const failed = this.writeError();
     const line = this._line();
@@ -1166,6 +1349,18 @@ export class LineDetailSheet {
     this.writeError.set(null);
     if (failed.kind === 'name') {
       this._writeName('retry');
+      return;
+    }
+    if (failed.kind === 'estimate') {
+      const held = this.pieceField()?.value ?? 0;
+      if (failed.to !== held) {
+        this.estimateRuns.step(line.id, {
+          from: held,
+          to: failed.to,
+          repeat: false,
+        });
+        this.estimateRuns.flush(line.id);
+      }
       return;
     }
     // The change to that amount, from what the line holds now.
@@ -1203,7 +1398,7 @@ export class LineDetailSheet {
           })
         : this._lines
             .addQuantity(lineId, delta, { reportDropped: true })
-            .then((state) => ({ state, extra: null, quantity: null }));
+            .then((result) => ({ ...result, extra: null, quantity: null }));
       // The store patched the line as the request left, in this task: the stepper
       // draws the stored amount from here on.
       if (this._sentRuns === sent) {
@@ -1211,8 +1406,17 @@ export class LineDetailSheet {
       }
       const answer = await writing;
       if (answer.state === 'failed') {
-        this.writeError.set({ kind: 'amount', to: run.to });
-        return 'failed' as const;
+        // The store put the line back, and the stepper draws the line.
+        this.writeError.set({
+          kind: 'amount',
+          to: run.to,
+          copy: withRetryWords(
+            listErrorKey(answer.error, 'lines.write'),
+            'list.detail.amountNotSaved',
+            { amount: this.wordsOf(run.to) }
+          ),
+        });
+        return { state: 'failed' as const, error: answer.error };
       }
       if (report && answer.extra !== null && answer.quantity !== null) {
         this._askAboutExtra(
@@ -1302,14 +1506,27 @@ export class LineDetailSheet {
     }).then((outcome) => {
       this._nameWrites--;
       if (isFailed(outcome)) {
-        this.writeError.set({ kind: 'name' });
+        const copy = withRetryWords(
+          listErrorKey(outcome.error, 'lines.write'),
+          'list.detail.nameNotSaved'
+        );
+        this.writeError.set({ kind: 'name', copy });
+        // A refused name goes back to the line's own, unless more was typed since
+        // (plan 0228). One that can be sent again stays, with "Try again" under it.
+        const held = this._line();
+        if (
+          copy.kind === 'refused' &&
+          held !== undefined &&
+          !this._closed &&
+          this.name() === typed
+        ) {
+          this._nameBase = this._nameOf(held).field;
+          this.name.set(this._nameBase);
+          this._stopEditing();
+        }
         return;
       }
-      if (
-        typeof outcome === 'string' ||
-        outcome.state === 'failed' ||
-        this._closed
-      ) {
+      if (typeof outcome === 'string' || this._closed) {
         return;
       }
       if (outcome.line.id !== this.lineId()) {
@@ -1332,10 +1549,9 @@ export class LineDetailSheet {
    * (target 11). A write that fails after the sheet closed is told to the page under
    * it as it closes.
    */
-  private _write<T extends LineUpdateOutcome | 'succeeded' | 'failed' | 'none'>(
-    lineId: string,
-    write: () => Promise<T>
-  ): Promise<T | 'failed'> {
+  private _write<
+    T extends LineUpdateOutcome | FailedWrite | 'succeeded' | 'none',
+  >(lineId: string, write: () => Promise<T>): Promise<T | FailedWrite> {
     if (this._savingTimer === null && !this._closed) {
       this._savingTimer = setTimeout(() => {
         this._savingTimer = null;
@@ -1346,13 +1562,13 @@ export class LineDetailSheet {
     }
     const failures = this._failures;
     return this._enqueue(lineId, write)
-      .catch(() => 'failed' as const)
+      .catch((error: unknown) => ({ state: 'failed' as const, error }))
       .then((outcome) => {
         const failed = isFailed(outcome);
         if (failed) {
           this._failures++;
           if (this._closed) {
-            this._failedAfterClose = true;
+            this._failedAfterClose = outcome;
           }
         }
         if (!this._closed && !this._queue.busy(lineId)) {
@@ -1396,6 +1612,18 @@ export class LineDetailSheet {
       }
     }
     this.runs.flush(lineId);
+    if (line !== undefined && !this._leaving()) {
+      const typed = this._weightTyped?.draftAmount();
+      const held = this.pieceField()?.value;
+      if (typeof typed === 'number' && held !== undefined && typed !== held) {
+        this.estimateRuns.step(lineId, {
+          from: held,
+          to: typed,
+          repeat: false,
+        });
+      }
+    }
+    this.estimateRuns.flush(lineId);
     if (!this._leaving()) {
       this._writeName('close');
     } else {
@@ -1422,8 +1650,12 @@ export class LineDetailSheet {
     // The page under the sheet moves focus off a row that left meanwhile.
     events.closed(lineId);
     void this._queue.idle(lineId).then(() => {
-      if (this._failedAfterClose && line !== undefined) {
-        events.closeWritten(lineId, { state: 'failed', line });
+      if (this._failedAfterClose !== null && line !== undefined) {
+        events.closeWritten(lineId, {
+          state: 'failed',
+          line,
+          error: this._failedAfterClose.error,
+        });
         return;
       }
       events.closeWritten(lineId, { state: lowered() ? 'lowered' : 'kept' });
@@ -1497,9 +1729,7 @@ export class LineDetailSheet {
     this.unitPending.set(false);
 
     if (isFailed(outcome)) {
-      this.saveErrorKey.set(
-        listErrorKey(errorOf(outcome), 'lines.write') ?? 'list.detail.failed'
-      );
+      this.saveFailure.set(listErrorKey(outcome.error, 'lines.write'));
     }
   }
 
@@ -1515,8 +1745,7 @@ export class LineDetailSheet {
     if (other === undefined) {
       return;
     }
-    this.mergeErrorKey.set(null);
-    this.mergeErrorArgs.set(undefined);
+    this.mergeFailure.set(null);
     this.mergeAsk.set({
       otherLineId,
       question: {
@@ -1543,14 +1772,13 @@ export class LineDetailSheet {
     }
     const lineId = this.lineId();
     this.merging.set(true);
-    this.mergeErrorKey.set(null);
-    this.mergeErrorArgs.set(undefined);
+    this.mergeFailure.set(null);
     this._flushQuietly(lineId);
 
     const outcome = await this._write(lineId, () =>
       this._lines.mergeLines(lineId, asked.otherLineId)
     );
-    if (outcome !== 'failed' && outcome.state !== 'failed') {
+    if (outcome.state !== 'failed') {
       if (outcome.line.id !== lineId) {
         // Before `merging` drops, so the watch never sees this line gone and unheld.
         this._leaving.set(true);
@@ -1558,13 +1786,8 @@ export class LineDetailSheet {
     }
     this.merging.set(false);
 
-    if (outcome === 'failed' || outcome.state === 'failed') {
-      const error = errorOf(outcome);
-      this.mergeErrorKey.set(
-        listErrorKey(error, 'lines.merge') ?? 'list.detail.failed'
-      );
-      const max = mergeProductsMaxOf(error);
-      this.mergeErrorArgs.set(max === null ? undefined : { max });
+    if (outcome.state === 'failed') {
+      this.mergeFailure.set(listErrorKey(outcome.error, 'lines.merge'));
       return;
     }
 
@@ -1654,17 +1877,16 @@ export class LineDetailSheet {
     lineId: string,
     amount: number,
     expect: number
-  ): Promise<'done' | 'stale' | 'failed'> {
+  ): Promise<ExtraCountOutcome> {
     const outcome = await this._enqueue(lineId, () =>
       this._lines.countExtra(lineId, amount, expect)
     );
-    return outcome === 'counted' ? 'done' : outcome;
+    return countOutcomeOf(outcome);
   }
 
   private _clearError(): void {
-    this.errorKey.set(null);
-    this.saveErrorKey.set(null);
-    this.saveErrorArgs.set(undefined);
+    this.failure.set(null);
+    this.saveFailure.set(null);
   }
 
   private _stopEditing(): void {
@@ -1687,6 +1909,18 @@ export class LineDetailSheet {
       return;
     }
     await this._router.navigateByUrl(this._lineUrl(this.lineId(), 'comments'));
+  }
+
+  /**
+   * Open the category sheet over this sheet, pushed for the same reason. What this
+   * sheet has pending is written as it goes, and the category after it. Not while a
+   * buy, a unit change or a merge is out, which closes or moves this sheet itself.
+   */
+  async openCategory(): Promise<void> {
+    if (this.holding()) {
+      return;
+    }
+    await this._router.navigateByUrl(this._lineUrl(this.lineId(), 'category'));
   }
 
   /** Open the delete confirmation over this sheet, pushed for the same reason. */

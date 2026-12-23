@@ -23,6 +23,8 @@ import {
 import { from, type Observable } from 'rxjs';
 import { ApiUrl } from '../api-url';
 import { TokenStore } from '../auth/token-store';
+import { CatalogMemory } from '../catalog/catalog-memory';
+import { CATALOG_SERVICE } from '../catalog/catalog-service';
 import { VELISTA_DATA_ACCESS_PROVIDERS } from '../data-access-providers';
 import { GatewayError } from '../errors';
 import { gatewayInterceptor } from '../gateway-interceptor';
@@ -32,8 +34,11 @@ import { ZoneMemory } from '../zones/zone-memory';
 import { addLineOptionsRequest, LineApi } from './line-api';
 import { LineMemory } from './line-memory';
 import {
+  describeLineCategoryContract,
   describeLineOrderContract,
+  describeLineProductChoiceContract,
   describeLineSameNameContract,
+  describeLineTypedAddContract,
 } from './line-service.shared-spec';
 
 /**
@@ -70,7 +75,7 @@ class LineGatewayStandIn implements HttpBackend {
           ...(limit === null ? {} : { limit: Number(limit) }),
         });
       } else if (onList !== null && request.method === 'POST') {
-        answer = await memory.addLineResult(
+        const added = await memory.addLineResult(
           onList[1],
           body.content,
           body.quantity,
@@ -80,9 +85,17 @@ class LineGatewayStandIn implements HttpBackend {
             askIfAmbiguous: body.askIfAmbiguous,
             intoLineId: body.intoLineId,
             newLine: body.newLine,
+            categoryId: body.categoryId,
           },
           body.unit
         );
+        // In the words of the wire, which are not the model's (rule D4).
+        const outcome = {
+          created: 'CREATED',
+          raised: 'RAISED',
+          alreadyOnList: 'ALREADY_ON_LIST',
+        }[added.outcome];
+        answer = { ...added, outcome };
       } else if (onLine !== null && onLine[2] === undefined) {
         const result = await memory.updateLine(onLine[1], body);
         answer = { ...result.line, absorbedLineId: result.absorbedLineId };
@@ -106,7 +119,11 @@ class LineGatewayStandIn implements HttpBackend {
       if (error instanceof GatewayError) {
         throw new HttpErrorResponse({
           status: error.status,
-          error: { code: error.code, correlationId: 'stand-in' },
+          error: {
+            code: error.code,
+            correlationId: 'stand-in',
+            details: error.details,
+          },
           url: request.url,
         });
       }
@@ -129,6 +146,8 @@ async function apiHarness() {
       TokenStore,
       ZoneMemory,
       MembershipMemory,
+      CatalogMemory,
+      { provide: CATALOG_SERVICE, useExisting: CatalogMemory },
       ListMemory,
       LineMemory,
       LineApi,
@@ -140,6 +159,9 @@ async function apiHarness() {
 
 describeLineOrderContract('LineApi', apiHarness);
 describeLineSameNameContract('LineApi', apiHarness);
+describeLineCategoryContract('LineApi', apiHarness);
+describeLineTypedAddContract('LineApi', apiHarness);
+describeLineProductChoiceContract('LineApi', apiHarness);
 
 /**
  * What a typed add says about a name the list holds, as the request carries it
@@ -147,6 +169,26 @@ describeLineSameNameContract('LineApi', apiHarness);
  * or an empty id is never sent, so an absent field keeps the server's default.
  */
 describe('addLineOptionsRequest', () => {
+  it('sends the category of a new line, a null as a null, and beside nothing else (velista 0230)', () => {
+    expect(
+      addLineOptionsRequest({ newLine: true, categoryId: 'cat-1' })
+    ).toEqual({ newLine: true, categoryId: 'cat-1' });
+    // Absent and null are two answers to the server (backend `0300`, rule 8).
+    expect(addLineOptionsRequest({ newLine: true, categoryId: null })).toEqual({
+      newLine: true,
+      categoryId: null,
+    });
+    expect('categoryId' in addLineOptionsRequest({ newLine: true })).toBe(
+      false
+    );
+    expect(
+      addLineOptionsRequest({ intoLineId: 'line-a', categoryId: 'cat-1' })
+    ).toEqual({ intoLineId: 'line-a' });
+    expect(
+      addLineOptionsRequest({ askIfAmbiguous: true, categoryId: 'cat-1' })
+    ).toEqual({ askIfAmbiguous: true });
+  });
+
   it('sends nothing for no options', () => {
     expect(addLineOptionsRequest(undefined)).toEqual({});
     expect(addLineOptionsRequest({})).toEqual({});
@@ -179,6 +221,9 @@ describe('addLineOptionsRequest', () => {
       intoLineId: 'line-a',
     });
     expect(addLineOptionsRequest({ newLine: true }, true)).toEqual({});
+    expect(
+      addLineOptionsRequest({ newLine: true, categoryId: 'cat-1' }, true)
+    ).toEqual({});
   });
 });
 
@@ -305,6 +350,7 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
       { askIfAmbiguous: true as const },
       { intoLineId: 'ln-1' },
       { newLine: true as const },
+      { newLine: true as const, categoryId: null },
     ]) {
       const typed = api.addLineResult(
         'list-1',
@@ -389,6 +435,53 @@ describe('LineApi, the unit on every write (velista 0182)', () => {
     expect(second.request.body).toEqual({ content: 'Bananas' });
     second.flush(LINE);
     await alone;
+  });
+
+  it('sends what one piece weighs, null to clear it, and nothing when it is not named (velista 0227)', async () => {
+    const said = api.updateLine('ln-1', {
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    const first = next();
+    expect(first.request.body).toEqual({
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    first.flush({ ...LINE, pieceEstimate: { amount: 125, unit: 'GRAM' } });
+    expect((await said).line.pieceEstimate).toEqual({
+      amount: 125,
+      unit: 'GRAM',
+    });
+
+    const cleared = api.updateLine('ln-1', { pieceEstimate: null });
+    const second = next();
+    expect(second.request.body).toEqual({ pieceEstimate: null });
+    second.flush(LINE);
+    await cleared;
+
+    const other = api.updateLine('ln-1', { quantity: 3, unit: 'UNIT' });
+    const third = next();
+    expect(third.request.body).toEqual({ quantity: 3, unit: 'UNIT' });
+    third.flush(LINE);
+    await other;
+  });
+
+  it('sends a null category on a clear, and no key when it is not stated (velista 0225)', async () => {
+    const cleared = api.updateLine('ln-1', { categoryId: null });
+    const first = next();
+    expect(first.request.body).toEqual({ categoryId: null });
+    first.flush(LINE);
+    await cleared;
+
+    const set = api.updateLine('ln-1', { categoryId: 'cat-1' });
+    const second = next();
+    expect(second.request.body).toEqual({ categoryId: 'cat-1' });
+    second.flush({ ...LINE, categoryId: 'cat-1' });
+    expect((await set).line.categoryId).toBe('cat-1');
+
+    const other = api.updateLine('ln-1', { content: 'Leche' });
+    const third = next();
+    expect('categoryId' in third.request.body).toBe(false);
+    third.flush(LINE);
+    await other;
   });
 
   describe('a taken name and a merge by id (velista 0221, backend 0293)', () => {

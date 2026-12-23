@@ -8,11 +8,14 @@ import {
 } from '@portfolio/localization/rokutranslator-angular';
 import {
   boughtShopRecord,
+  fakeCategoryStore,
   fakeItemNames,
   fakeLineStore,
   fakeListStore,
   fakeMemberNames,
   GatewayError,
+  NetworkError,
+  provideFakeCategoryStore,
   provideFakeItemNames,
   provideFakeLineStore,
   provideFakeListStore,
@@ -20,6 +23,8 @@ import {
   provideFakeSessionStore,
   REALTIME_CLIENT,
   RealtimeMemory,
+  type FakeCategoryStore,
+  type FakeIdentity,
   type FakeItemNames,
 } from '@portfolio/velista/data-access';
 import {
@@ -27,6 +32,7 @@ import {
   QUANTITY_STEP_QUIET_MS,
   type BasketShop,
   type CatalogItem,
+  type CategoryNode,
   type Line,
   type LineSettlement,
   type ListPermission,
@@ -35,12 +41,14 @@ import {
 import {
   BrowserFacade,
   fakeBrowserFacade,
+  PIECE_ASKED_STATE,
   provideVelistaTesting,
   SheetNavigation,
   StorageKeys,
 } from '@portfolio/velista/platform';
 import {
   ExtraAskHost,
+  PieceField,
   QuantityStepper,
   SheetShell,
 } from '@portfolio/velista/ui';
@@ -78,6 +86,15 @@ const MILK: CatalogItem = {
   approxWeight: null,
 };
 
+const DAIRY: CategoryNode = {
+  id: 'cat-dairy',
+  parentId: null,
+  slug: 'dairy',
+  name: { en: 'Dairy', es: 'Lácteos' },
+  position: 1,
+  itemCount: 4,
+};
+
 function line(overrides: Partial<Line> = {}): Line {
   return {
     id: LINE_ID,
@@ -90,6 +107,7 @@ function line(overrides: Partial<Line> = {}): Line {
     favoriteItemId: null,
     named: true,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
     // One minute older per position, so a spec that orders by position reads
     // the same in the list order (velista `0223`).
@@ -133,6 +151,11 @@ interface Options {
   readonly state?: 'loading' | 'loaded';
   /** This device's storage, for the remembered shop (velista `0114`). */
   readonly storage?: Map<string, string>;
+  /** Opened by "How much does one weigh?" under a row (velista `0227`). */
+  readonly pieceAsked?: boolean;
+  /** The category tree, holding the one root by default. */
+  readonly categories?: FakeCategoryStore;
+  readonly identity?: FakeIdentity;
 }
 
 async function render(options: Options = {}): Promise<{
@@ -142,8 +165,12 @@ async function render(options: Options = {}): Promise<{
   lines: ReturnType<typeof fakeLineStore>;
   realtime: RealtimeMemory;
   router: { navigate: jest.Mock; navigateByUrl: jest.Mock };
+  /** Each time the weight field took the caret. */
+  focused: jest.SpyInstance;
 }> {
   TestBed.resetTestingModule();
+  jest.restoreAllMocks();
+  const focused = jest.spyOn(PieceField.prototype, 'focusField');
 
   const lines = fakeLineStore({
     lines: options.lines ?? [line()],
@@ -158,6 +185,8 @@ async function render(options: Options = {}): Promise<{
   const router = {
     navigate: jest.fn().mockResolvedValue(true),
     navigateByUrl: jest.fn().mockResolvedValue(true),
+    currentNavigation: () =>
+      options.pieceAsked ? { extras: { state: PIECE_ASKED_STATE } } : null,
   };
 
   const sheets = {
@@ -200,7 +229,10 @@ async function render(options: Options = {}): Promise<{
       ),
       provideFakeMemberNames(fakeMemberNames({ 'user-ana': 'Ana' })),
       provideFakeItemNames(itemNames),
-      provideFakeSessionStore('REGISTERED'),
+      provideFakeSessionStore(options.identity ?? 'REGISTERED'),
+      provideFakeCategoryStore(
+        options.categories ?? fakeCategoryStore([DAIRY])
+      ),
       { provide: REALTIME_CLIENT, useValue: realtime },
       {
         provide: BrowserFacade,
@@ -225,7 +257,7 @@ async function render(options: Options = {}): Promise<{
   await fixture.whenStable();
   fixture.detectChanges();
 
-  return { fixture, itemNames, sheets, lines, realtime, router };
+  return { fixture, itemNames, sheets, lines, realtime, router, focused };
 }
 
 /** Let every awaited promise settle, then draw. */
@@ -336,6 +368,16 @@ function mergeRefusal(): GatewayError {
 const textOf = (fixture: ComponentFixture<LineDetailSheet>): string =>
   fixture.nativeElement.textContent ?? '';
 
+/** A 409 with the sentence the server wrote, which this app has no words for. */
+function refusedWrite(): GatewayError {
+  return new GatewayError({
+    code: 'conflict',
+    status: 409,
+    correlationId: 'c',
+    serverMessage: 'Esta línea ya no admite cambios.',
+  });
+}
+
 describe('LineDetailSheet', () => {
   it('asks the service for the line products, once, as a set', async () => {
     // One request for the set rather than one per product, which is the acceptance
@@ -403,6 +445,87 @@ describe('LineDetailSheet', () => {
 
     expect(textOf(fixture)).toContain('line.indicator.claimedBy');
     expect(fixture.componentInstance.detail()?.claimedBy).toBe('Ana');
+  });
+
+  describe('the category of a line with no product (velista 0225)', () => {
+    const FREE = { itemIds: [] };
+    const row = (
+      fixture: ComponentFixture<LineDetailSheet>
+    ): HTMLButtonElement | null =>
+      fixture.nativeElement.querySelector('button.category');
+
+    it('says No category and opens the sheet over the list, pushed', async () => {
+      const { fixture, router } = await render({ lines: [line(FREE)] });
+
+      expect(row(fixture)?.textContent).toContain('list.page.category');
+      expect(row(fixture)?.textContent).toContain('list.page.categoryNone');
+
+      row(fixture)?.click();
+      await settle(fixture);
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        `/velista/en/zones/${ZONE_ID}/lists/${LIST_ID}/sheet/lines/${LINE_ID}/category`
+      );
+    });
+
+    it('names the root the line is in, once the tree is read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: DAIRY.id })],
+        categories,
+      });
+
+      expect(categories.ensured()).toBe(1);
+      expect(row(fixture)?.textContent).not.toContain('list.page.categoryNone');
+
+      categories.land([DAIRY]);
+      await settle(fixture);
+      expect(row(fixture)?.textContent).toContain('Dairy');
+    });
+
+    it('says Unknown category for an id the tree does not hold, once it is read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: 'deleted' })],
+        categories,
+      });
+      expect(row(fixture)?.textContent).not.toContain(
+        'list.page.categoryUnknown'
+      );
+
+      categories.land([DAIRY]);
+      await settle(fixture);
+      expect(row(fixture)?.textContent).toContain('list.page.categoryUnknown');
+      expect(row(fixture)?.textContent).not.toContain('list.page.categoryNone');
+    });
+
+    it('is not drawn for a line with a product, and reads no tree', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ categoryId: DAIRY.id })],
+        categories,
+      });
+
+      expect(row(fixture)).toBeNull();
+      expect(categories.ensured()).toBe(0);
+    });
+
+    it('is drawn for a writer on an approved line, a guest too, and not for a reader', async () => {
+      const writer = await render({ lines: [line(FREE)], permissions: WRITER });
+      expect(row(writer.fixture)).not.toBeNull();
+
+      const guest = await render({
+        lines: [line(FREE)],
+        permissions: WRITER,
+        identity: 'TEMPORARY',
+      });
+      expect(row(guest.fixture)).not.toBeNull();
+
+      const reader = await render({
+        lines: [line(FREE)],
+        permissions: READ_ONLY,
+      });
+      expect(row(reader.fixture)).toBeNull();
+    });
   });
 
   /**
@@ -568,7 +691,7 @@ describe('LineDetailSheet', () => {
         await settle(fixture);
 
         expect(fixture.componentInstance.amount()).toBe(2);
-        expect(fixture.componentInstance.writeError()).toEqual({
+        expect(fixture.componentInstance.writeError()).toMatchObject({
           kind: 'amount',
           to: 3,
         });
@@ -585,6 +708,47 @@ describe('LineDetailSheet', () => {
         ]);
         expect(fixture.componentInstance.amount()).toBe(3);
         expect(fixture.nativeElement.querySelector('.write-error')).toBeNull();
+      });
+
+      it('says why a refused amount was refused, puts it back, and offers no second try (plan 0228)', async () => {
+        const { fixture, lines } = await render();
+        lines.setWriteError(refusedWrite());
+        lines.failNextQuantity();
+
+        moveReel(fixture, 3);
+        writeRun(fixture);
+        await settle(fixture);
+
+        expect(fixture.componentInstance.amount()).toBe(2);
+        const alert = fixture.nativeElement.querySelector('.write-error');
+        expect(alert?.textContent).toContain(
+          'Esta línea ya no admite cambios.'
+        );
+        expect(alert?.textContent).not.toContain('list.detail.amountNotSaved');
+        expect(button(fixture, 'list.detail.retry')).toBeUndefined();
+        expect(quantities(lines.calls)).toHaveLength(1);
+      });
+
+      it('offers a second try for an amount the server could not take now (plan 0228)', async () => {
+        const { fixture, lines } = await render();
+        lines.setWriteError(
+          new GatewayError({
+            code: 'internal',
+            status: 503,
+            correlationId: 'c',
+            serverMessage: 'Something went wrong.',
+          })
+        );
+        lines.failNextQuantity();
+
+        moveReel(fixture, 3);
+        writeRun(fixture);
+        await settle(fixture);
+
+        const alert = fixture.nativeElement.querySelector('.write-error');
+        expect(alert?.textContent).toContain('list.detail.amountNotSaved');
+        expect(alert?.textContent).not.toContain('Something went wrong.');
+        expect(button(fixture, 'list.detail.retry')).toBeDefined();
       });
 
       it('2. writes a name and an amount changed together one after the other', async () => {
@@ -789,7 +953,11 @@ describe('LineDetailSheet', () => {
         const { fixture, lines } = await render();
         lines.answerNextUpdate({
           state: 'failed',
-          error: new Error('offline'),
+          error: new GatewayError({
+            code: 'internal',
+            status: 503,
+            correlationId: 'c',
+          }),
         });
 
         type(fixture, 'Oat milk');
@@ -807,6 +975,23 @@ describe('LineDetailSheet', () => {
         expect(updates(lines.calls)).toHaveLength(2);
         expect(lines.linesIn(LIST_ID)[0]?.content).toBe('Oat milk');
         expect(fixture.nativeElement.querySelector('.write-error')).toBeNull();
+      });
+
+      it('says why a refused name was refused, puts it back, and offers no second try (plan 0228)', async () => {
+        const { fixture, lines } = await render();
+        lines.answerNextUpdate({ state: 'failed', error: refusedWrite() });
+
+        type(fixture, 'Oat milk');
+        enter(fixture);
+        await settle(fixture);
+
+        expect(nameField(fixture)?.value).toBe('Milk');
+        const alert = fixture.nativeElement.querySelector('.write-error');
+        expect(alert?.textContent).toContain(
+          'Esta línea ya no admite cambios.'
+        );
+        expect(button(fixture, 'list.detail.retry')).toBeUndefined();
+        expect(updates(lines.calls)).toHaveLength(1);
       });
     });
 
@@ -1017,6 +1202,73 @@ describe('LineDetailSheet', () => {
         ]);
       });
 
+      it('renames beside a line of the name in another category with no flag and no question (the owner, 2026-12-22)', async () => {
+        const { fixture, lines } = await render({
+          lines: [
+            line({ content: 'Sopas', itemIds: [] }),
+            line({
+              id: 'ln-2',
+              content: 'Sopa',
+              itemIds: [],
+              categoryId: 'cat-1',
+              position: 0,
+            }),
+          ],
+        });
+
+        type(fixture, 'Sopa');
+        enter(fixture);
+        await settle(fixture);
+
+        // The server looks for no line to merge with, so the flag has nothing to say.
+        expect(updates(lines.calls)).toEqual([
+          { kind: 'update', lineId: LINE_ID, content: 'Sopa' },
+        ]);
+        expect(fixture.componentInstance.mergeAsk()).toBeNull();
+        expect(fixture.componentInstance.writeError()).toBeNull();
+        expect(lines.linesIn(LIST_ID)).toHaveLength(2);
+        // Nor is the merge offered after it (the owner, 2026-12-23).
+        expect(fixture.componentInstance.sameName()).toEqual([]);
+        expect(fixture.nativeElement.querySelector('.same-name')).toBeNull();
+      });
+
+      it('offers the merge as the categories of the two lines come to agree (the owner, 2026-12-23)', async () => {
+        const mine = line({ content: 'Sopa', itemIds: [] });
+        const other = (overrides: Partial<Line>): Line =>
+          line({
+            id: 'ln-2',
+            content: 'Sopa',
+            itemIds: [],
+            position: 0,
+            ...overrides,
+          });
+        const { fixture, lines } = await render({
+          lines: [mine, other({ categoryId: DAIRY.id })],
+        });
+        const offered = () =>
+          fixture.componentInstance.sameName().map((offer) => offer.id);
+        expect(offered()).toEqual([]);
+
+        lines.set([
+          { ...mine, categoryId: DAIRY.id, version: 2 },
+          other({ categoryId: DAIRY.id }),
+        ]);
+        await settle(fixture);
+        expect(offered()).toEqual(['ln-2']);
+
+        // A product on the other line: the name decides alone.
+        lines.set([
+          { ...mine, version: 3 },
+          other({
+            categoryId: DAIRY.id,
+            itemIds: ['item-milk-a'],
+            version: 2,
+          }),
+        ]);
+        await settle(fixture);
+        expect(offered()).toEqual(['ln-2']);
+      });
+
       it('sends a refused rename once more with the flag, when the store did not hold the other line', async () => {
         const { fixture, lines } = await render();
         lines.answerNextUpdate({ state: 'failed', error: mergeRefusal() });
@@ -1215,8 +1467,8 @@ describe('LineDetailSheet', () => {
           'list.error.mergeTooManyProducts',
         ],
         ['line_unit_differs', undefined, 'list.error.unitDiffers'],
-        // An older gateway answers 404 to the route: the ordinary failure.
-        ['not_found', undefined, 'list.error.failed'],
+        // An older gateway answers 404 to the route: it was not accepted.
+        ['not_found', undefined, 'list.error.refused'],
       ])(
         'says why a merge was refused (%s), in the question',
         async (code, details, key) => {
@@ -1237,13 +1489,13 @@ describe('LineDetailSheet', () => {
           button(fixture, 'list.merge.confirm')?.click();
           await settle(fixture);
 
-          expect(fixture.componentInstance.mergeErrorKey()).toBe(key);
+          expect(fixture.componentInstance.mergeFailure()?.key).toBe(key);
           expect(
             fixture.nativeElement.querySelector('[role="alert"]')?.textContent
           ).toContain(key);
           expect(fixture.componentInstance.mergeAsk()).not.toBeNull();
           expect(sheets.leaveTo).not.toHaveBeenCalled();
-          expect(fixture.componentInstance.mergeErrorArgs()).toEqual(
+          expect(fixture.componentInstance.mergeFailure()?.args).toEqual(
             code === 'line_merge_too_many_products' ? { max: 100 } : undefined
           );
         }
@@ -1572,6 +1824,195 @@ describe('LineDetailSheet', () => {
   });
 });
 
+describe('LineDetailSheet: what one piece weighs (velista 0227)', () => {
+  const HAM = {
+    ...MILK,
+    id: 'item-ham',
+    name: { es: 'Jamón cocido', en: 'Cooked ham' },
+    size: null,
+    unit: 'KILOGRAM',
+    chainPrices: [
+      {
+        chain: { id: 'sm-1', name: { es: 'Mercadona', en: 'Mercadona' } },
+        offer: {
+          price: 9.95,
+          currency: 'EUR',
+          piecePrice: null,
+          unitPrice: 9.95,
+          priceScopeId: 's1',
+        },
+      },
+    ],
+  } as unknown as CatalogItem;
+  const ham = (over: Partial<Line> = {}, options: Options = {}) =>
+    render({
+      lines: [
+        line({
+          itemIds: [HAM.id],
+          quantity: 3,
+          unit: 'UNIT',
+          pieceEstimate: null,
+          ...over,
+        }),
+      ],
+      itemNames: fakeItemNames({ items: [HAM] }),
+      ...options,
+    });
+  const field = (fixture: ComponentFixture<LineDetailSheet>) =>
+    fixture.debugElement.query(By.directive(PieceField));
+  const step = (
+    fixture: ComponentFixture<LineDetailSheet>,
+    from: number,
+    to: number,
+    typed = false
+  ) => {
+    field(fixture).triggerEventHandler('stepped', {
+      from,
+      to,
+      repeat: false,
+      ...(typed ? { typed: true } : {}),
+    });
+    fixture.detectChanges();
+  };
+
+  it('keeps "To buy" on the stepper alone, with the unit above it', async () => {
+    const { fixture } = await ham();
+    const amount = fixture.nativeElement.querySelector(
+      '.amount'
+    ) as HTMLElement;
+
+    expect(amount.textContent).toContain('list.detail.askedFor');
+    expect(amount.querySelector('lib-quantity-stepper')).not.toBeNull();
+    expect(amount.querySelector('lib-line-unit-chip')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('lib-line-unit-chip.unit')
+    ).not.toBeNull();
+  });
+
+  it('sets, changes and clears it, each in a write of its own', async () => {
+    const { fixture, lines } = await ham();
+
+    step(fixture, 0, 125, true);
+    await settle(fixture);
+    expect(field(fixture).componentInstance.field()).toMatchObject({
+      value: 125,
+      noPrice: false,
+    });
+    step(fixture, 125, 150, true);
+    await settle(fixture);
+    step(fixture, 150, 0, true);
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      {
+        kind: 'update',
+        lineId: LINE_ID,
+        pieceEstimate: { amount: 125, unit: 'GRAM' },
+      },
+      {
+        kind: 'update',
+        lineId: LINE_ID,
+        pieceEstimate: { amount: 150, unit: 'GRAM' },
+      },
+      { kind: 'update', lineId: LINE_ID, pieceEstimate: null },
+    ]);
+    expect(field(fixture).componentInstance.field()).toMatchObject({
+      value: 0,
+      noPrice: true,
+    });
+  });
+
+  it('puts the old value back on a failure, says so, and tries again', async () => {
+    const { fixture, lines } = await ham({
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    lines.answerNextUpdate({ state: 'failed', error: new NetworkError() });
+
+    step(fixture, 125, 150, true);
+    await settle(fixture);
+    expect(field(fixture).componentInstance.field().value).toBe(125);
+    expect(fixture.nativeElement.textContent).toContain(
+      'line.estimate.notSaved'
+    );
+
+    fixture.componentInstance.retryWrite();
+    await settle(fixture);
+    expect(updates(lines.calls).at(-1)).toMatchObject({
+      pieceEstimate: { amount: 150, unit: 'GRAM' },
+    });
+    expect(field(fixture).componentInstance.field().value).toBe(150);
+  });
+
+  it('writes a waiting step when the sheet closes', async () => {
+    const { fixture, lines } = await ham();
+
+    step(fixture, 0, 125);
+    expect(updates(lines.calls)).toEqual([]);
+    fixture.destroy();
+    await settle(fixture);
+
+    expect(updates(lines.calls)).toEqual([
+      {
+        kind: 'update',
+        lineId: LINE_ID,
+        pieceEstimate: { amount: 125, unit: 'GRAM' },
+      },
+    ]);
+  });
+
+  it('is not drawn for who may not change the amount, or on a pack', async () => {
+    const reader = await ham({}, { permissions: READ_ONLY });
+    expect(field(reader.fixture)).toBeNull();
+    const writer = await ham({}, { permissions: WRITER });
+    expect(field(writer.fixture)).toBeNull();
+    const pack = await render();
+    expect(field(pack.fixture)).toBeNull();
+  });
+
+  it('lets a reader who only approves set it on an approved line, and nothing else', async () => {
+    const { fixture, lines } = await ham(
+      { approvalStatus: 'APPROVED' },
+      { permissions: ['READ', 'DECIDE'], state: 'loaded', pieceAsked: true }
+    );
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('#line-detail-name')).toBeNull();
+    expect(host.querySelector('.amount')).toBeNull();
+    lines.answerNextUpdate({ state: 'failed', error: new NetworkError() });
+
+    step(fixture, 0, 125, true);
+    await settle(fixture);
+    expect(host.textContent).toContain('line.estimate.notSaved');
+
+    fixture.componentInstance.retryWrite();
+    await settle(fixture);
+    expect(updates(lines.calls).at(-1)).toEqual({
+      kind: 'update',
+      lineId: LINE_ID,
+      pieceEstimate: { amount: 125, unit: 'GRAM' },
+    });
+    expect(field(fixture).componentInstance.field().value).toBe(125);
+  });
+
+  it('is not drawn for that reader on a line that waits for approval', async () => {
+    const { fixture } = await ham(
+      { approvalStatus: 'PENDING' },
+      { permissions: ['READ', 'DECIDE'] }
+    );
+    expect(field(fixture)).toBeNull();
+  });
+
+  it('takes the caret when the question of a row opened the sheet', async () => {
+    const asked = await ham({}, { state: 'loaded', pieceAsked: true });
+    document.body.appendChild(asked.fixture.nativeElement);
+    await settle(asked.fixture);
+
+    expect(asked.focused).toHaveBeenCalledTimes(1);
+    asked.fixture.nativeElement.remove();
+    const plain = await ham();
+    expect(plain.focused).not.toHaveBeenCalled();
+  });
+});
+
 describe('LineDetailSheet: the unit chip (velista 0183)', () => {
   // Loose bananas by the kilo, and a bunch sold as a kilo piece of 700 g.
   const LOOSE: CatalogItem = {
@@ -1684,12 +2125,18 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     });
   });
 
-  it('draws no chip on a line of one product of one unit', async () => {
-    const { fixture } = await render({
+  it('draws no chip on a line of free text, and all three units on a line of one product (velista 0227)', async () => {
+    const typed = await render({
+      lines: [line({ itemIds: [], unit: 'GRAM', quantity: 500 })],
+    });
+    expect(segments(typed.fixture)).toEqual([]);
+
+    TestBed.resetTestingModule();
+    const loose = await render({
       lines: [line({ itemIds: [LOOSE.id], unit: 'GRAM', quantity: 500 })],
       itemNames: fakeItemNames({ items: [LOOSE] }),
     });
-    expect(segments(fixture)).toEqual([]);
+    expect(segments(loose.fixture)).toHaveLength(3);
   });
 
   it('draws pieces and weight above the reel, the line unit chosen', async () => {
@@ -1697,6 +2144,7 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     expect(segments(fixture).map((s) => s.textContent?.trim())).toEqual([
       'line.unit.UNIT',
       'line.unit.GRAM',
+      'line.unit.MILLILITER',
     ]);
     expect(segments(fixture)[0].getAttribute('aria-checked')).toBe('true');
   });
@@ -1717,6 +2165,7 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     expect(segments(fixture).map((s) => s.textContent?.trim())).toEqual([
       'line.unit.UNIT',
       'line.unit.GRAM',
+      'line.unit.MILLILITER',
     ]);
   });
 
@@ -1766,15 +2215,14 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
     ).toBe(false);
   });
 
-  it('puts the segment and the amount back on line_unit_not_offered, with the error line', async () => {
+  it('puts the segment and the amount back when the server refuses, with the error line', async () => {
     const { fixture, lines } = await bananas();
     lines.answerNextUpdate({
       state: 'failed',
       error: new GatewayError({
-        code: 'line_unit_not_offered',
-        status: 422,
-        correlationId: 'cid-422',
-        details: { offered: ['UNIT'] },
+        code: 'forbidden',
+        status: 403,
+        correlationId: 'cid-403',
       }),
     });
 
@@ -1783,12 +2231,12 @@ describe('LineDetailSheet: the unit chip (velista 0183)', () => {
 
     expect(
       segments(fixture).map((s) => s.getAttribute('aria-checked'))
-    ).toEqual(['true', 'false']);
+    ).toEqual(['true', 'false', 'false']);
     expect(fixture.componentInstance.amount()).toBe(2);
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('.error')
         ?.textContent
-    ).toContain('line.unit.notOffered');
+    ).toContain('list.error.readOnly');
   });
 });
 
@@ -2071,7 +2519,14 @@ describe('LineDetailSheet: what is pending is written when the sheet closes (vel
     await settle(fixture);
 
     expect(written.mock.calls).toEqual([
-      [LINE_ID, { state: 'failed', line: line({ quantity: 0 }) }],
+      [
+        LINE_ID,
+        {
+          state: 'failed',
+          line: line({ quantity: 0 }),
+          error: expect.any(NetworkError),
+        },
+      ],
     ]);
   });
 

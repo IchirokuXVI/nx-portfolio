@@ -33,6 +33,7 @@ const READ_ONLY = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c05';
 const ELSEWHERE = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c06';
 const ROW = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c07';
 const MILK = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c08';
+const DAIRY = '5b0f6f7e-6c7c-4d55-9f4e-3a8b2f9d1c10';
 
 /** The row key's line as the resolver loads it, holding milk or nothing. */
 const entry = (itemIds: string[]) => ({
@@ -45,6 +46,7 @@ const entry = (itemIds: string[]) => ({
   unit: 'UNIT',
   quantity: 1,
   settlements: [],
+  categoryId: DAIRY,
 });
 
 function build(
@@ -182,7 +184,7 @@ describe('a buy for a list that did not ask (plan 0273)', () => {
     expect(touched).toEqual(['row']);
   });
 
-  it('prepares the line of a row with no product by the row’s name and unit, never the body’s (plan 0280, spec 6)', async () => {
+  it('prepares the line of a row with no product by the row’s name, unit and category, never the body’s (plan 0280, spec 6; plan 0298)', async () => {
     const { service, touched, prepared } = build({ rowItemIds: [] });
 
     // The fake transaction writes nothing, so the write ends in its own
@@ -197,6 +199,7 @@ describe('a buy for a list that did not ask (plan 0273)', () => {
         listId: WRITTEN,
         content: 'Milk from the corner shop',
         unit: 'UNIT',
+        categoryId: DAIRY,
       }),
     ]);
   });
@@ -230,6 +233,36 @@ describe('a buy for a list that did not ask (plan 0273)', () => {
         itemId: MILK,
         content: 'Whole milk',
       }),
+    ]);
+  });
+
+  it('reads the size fields the offer carries when the separate read of them failed (plan 0299, section 4)', async () => {
+    const { service, prepared } = build();
+    const sizing = {
+      defaultUnit: 'KILOGRAM' as never,
+      unitSize: null,
+      approxWeight: null,
+    };
+
+    await service
+      .buyForList(
+        request({
+          offer: {
+            priceScopeId: 'b4e2c6a8-1f37-4d95-8a0b-2c6e4f9a1d73',
+            supermarketLocationId: null,
+            supermarketId: null,
+            pricePaidCurrency: 'EUR',
+            price: 9.95,
+            piecePrice: null,
+            sizing,
+          },
+        })
+      )
+      .catch(() => undefined);
+
+    // The price itself is the integration spec's, where a line exists.
+    expect(prepared).toEqual([
+      expect.objectContaining({ sizing: { [MILK]: sizing } }),
     ]);
   });
 

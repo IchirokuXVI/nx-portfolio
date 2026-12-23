@@ -1,15 +1,16 @@
 import { computed, signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { RokuLocaleStore } from '@portfolio/localization/rokutranslator-angular';
-import type {
-  BasketListRef,
-  BasketParticipant,
-  BasketPriceScope,
-  BasketProduct,
-  BasketRow,
-  BasketRowEntry,
-  BasketShop,
-  CategoryNode,
+import {
+  basketRowNamesakes,
+  type BasketListRef,
+  type BasketParticipant,
+  type BasketPriceScope,
+  type BasketProduct,
+  type BasketRow,
+  type BasketRowEntry,
+  type BasketShop,
+  type CategoryNode,
 } from '@portfolio/velista/models';
 import {
   provideFakeBrowserFacade,
@@ -64,6 +65,7 @@ function row(
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries,
   };
 }
@@ -87,6 +89,7 @@ function entry(listId: string | null, lineId: string): BasketRowEntry {
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
   };
 }
@@ -209,12 +212,15 @@ function harness(
         provide: BasketStore,
         useValue: {
           rows: held,
+          categoryNames: signal<ReadonlyMap<string, string>>(new Map()),
+          namesakes: computed(() => basketRowNamesakes(held())),
           products: signal(products),
           me: signal<BasketParticipant | null>(ME),
           // The scopes travel on the basket rather than on its rows, so the double
           // answers the whole read the way the store reaches for it.
           basket: computed(() => ({
             scopes: scopes(),
+            categories: new Map(),
             shop: own(),
             lockedShopId: own()?.id ?? null,
             readAt: own()?.id ?? readAt(),
@@ -1451,6 +1457,26 @@ describe('BasketViewStore: the aisles of the shop', () => {
     );
   });
 
+  // Velista `0226`: the aisle names one leaf, and the line stores the root of it.
+  it('puts a line with no product in the aisle that covers a leaf of its category', () => {
+    const { view, rows, sections } = atTejares();
+    const milk = memoryCategory('milk');
+    sections.land('loc-tejares', [{ ...DAIRY, categoryIds: [milk.id] }]);
+    rows.set([
+      { ...row('l-0', 'Kefir'), categoryId: milk.parentId },
+      ...basket,
+    ]);
+
+    expect(
+      view
+        .sections()
+        .map((part) => [part.key, part.rows.map((one) => one.row.rowKey)])
+    ).toEqual([
+      ['aisle:sec-dairy', ['l-0', 'l-1']],
+      ['category:cat-other', ['l-2']],
+    ]);
+  });
+
   // Velista `0138`: the pipeline draws the rows ungrouped until the tree names the
   // parents, so the chip waits for the tree as well as for the aisles. The radio
   // states what the shop offers and does not wait, even for a read that failed.
@@ -1662,6 +1688,31 @@ describe('BasketViewStore: parent headings', () => {
 
     expect(view.grouping()).toBe('category');
     expect(categories.ensured()).toBe(3);
+  });
+
+  it('asks again for a tree that failed when the basket changes, and not on the failure itself', () => {
+    const categories = fakeCategoryStore();
+    const { view, scopes } = harness(
+      basket,
+      products,
+      new Map(),
+      {},
+      categories
+    );
+    view.setGrouping('category');
+    TestBed.tick();
+    categories.fail();
+    TestBed.tick();
+    expect(categories.state()).toBe('failed');
+
+    // The next read of the basket, which is a new basket object.
+    scopes.set(new Map());
+    TestBed.tick();
+    expect(categories.state()).toBe('loading');
+
+    categories.fail();
+    TestBed.tick();
+    expect(categories.state()).toBe('failed');
   });
 
   it('moves a row to its new parent when the rows change under it', () => {
@@ -1949,7 +2000,17 @@ describe('BasketViewStore: the estimated total', () => {
     const harnessed = withLists(harness(basket, products));
 
     harnessed.rows.set([
-      { ...basket[0], left: 0, bought: 1, state: 'DONE' },
+      {
+        ...basket[0],
+        left: 0,
+        bought: 1,
+        state: 'DONE',
+        entries: basket[0].entries.map((one) => ({
+          ...one,
+          left: 0,
+          bought: 1,
+        })),
+      },
       ...basket.slice(1),
     ]);
 

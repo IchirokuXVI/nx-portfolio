@@ -5,7 +5,12 @@ import {
   RokuLocaleStore,
   RokuTranslatorTestingModule,
 } from '@portfolio/localization/rokutranslator-angular';
-import { BasketListStore, BasketStore } from '@portfolio/velista/data-access';
+import {
+  BasketListStore,
+  BasketStore,
+  GatewayError,
+  NetworkError,
+} from '@portfolio/velista/data-access';
 import {
   provideVelistaTesting,
   SheetNavigation,
@@ -41,6 +46,8 @@ interface World {
   readonly unsettled?: number;
   /** Whether the status write lands. False keeps the sheet open. */
   readonly lands?: boolean;
+  /** What it failed with, when it does not land. */
+  readonly error?: unknown;
 }
 
 async function render(world: World = {}) {
@@ -61,7 +68,14 @@ async function render(world: World = {}) {
     refresh: jest.fn().mockResolvedValue(undefined),
   };
   const generated = {
-    setStatus: jest.fn().mockResolvedValue(world.lands ?? true),
+    setStatus: jest.fn().mockResolvedValue(
+      (world.lands ?? true)
+        ? { state: 'succeeded' }
+        : {
+            state: 'failed',
+            error: world.error ?? new NetworkError('c1', 'generated.setStatus'),
+          }
+    ),
   };
   const sheets = {
     dismiss: jest.fn().mockResolvedValue(undefined),
@@ -203,8 +217,31 @@ describe('FinishSheet', () => {
       expect(sheets.dismiss).not.toHaveBeenCalled();
       expect(basket.refresh).not.toHaveBeenCalled();
       expect(
-        (fixture.nativeElement as HTMLElement).querySelector('.failed')
-      ).not.toBeNull();
+        (fixture.nativeElement as HTMLElement)
+          .querySelector('.failed')
+          ?.textContent?.trim()
+      ).toBe('basket.finish.failed');
+    });
+
+    it('says why a finish was refused, and not to try again (plan 0228)', async () => {
+      const { fixture } = await render({
+        lands: false,
+        error: new GatewayError({
+          code: 'forbidden',
+          status: 403,
+          correlationId: 'c1',
+        }),
+      });
+
+      footer(fixture)[1].click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(
+        (fixture.nativeElement as HTMLElement)
+          .querySelector('.failed')
+          ?.textContent?.trim()
+      ).toBe('basket.error.ownerOnly');
     });
   });
 });

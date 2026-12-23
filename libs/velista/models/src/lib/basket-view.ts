@@ -11,7 +11,8 @@ import type {
   SettlementOutcome,
 } from './enums';
 import { isOpenBasket } from './enums';
-import type { LineUnit } from './line-unit';
+import type { LineAsk } from './line-products';
+import type { LineUnit, PieceEstimate } from './line-unit';
 import type { ProductCategory } from './product-category';
 import type { AbsorbedExtra } from './requests';
 import type { ShopSectionName } from './shop';
@@ -600,6 +601,11 @@ export interface BasketRowEntry {
    * since a row is one unit (backend `0246` M6).
    */
   readonly unit: LineUnit;
+  /**
+   * The line's own estimate of one piece (velista `0227`, backend `0299`), or
+   * null. Two lines of one row can state two, so a row is priced line by line.
+   */
+  readonly pieceEstimate: PieceEstimate | null;
   readonly left: number;
   readonly bought: number;
   readonly asked: number;
@@ -656,6 +662,12 @@ export interface BasketRowEntry {
    * approval, and the basket is open. False for a guest and for an older server.
    */
   readonly canChooseSupermarket: boolean;
+  /**
+   * The category the line stores, or null (backend `0298`): a root of the catalog's
+   * tree. The row says the same one, see {@link BasketRow.categoryId}, except that a
+   * line with a product can store one that its row does not count.
+   */
+  readonly categoryId: string | null;
 }
 
 /**
@@ -703,6 +715,12 @@ export interface BasketRow {
    * first), and merges the lines that agree.
    */
   readonly productId: string | null;
+  /**
+   * The category every line of this row stores, or null (backend `0298`): beside the name,
+   * what a row with no product is. Always null on a row with a product. Its name is
+   * in {@link Basket.categories}. The rule is in `basket-row-category.ts`.
+   */
+  readonly categoryId: string | null;
   /**
    * What `left`, `bought` and `asked` count (velista `0182`, backend `0246`
    * section 3.4). A row is one unit, so two lines of one product in two units
@@ -1274,6 +1292,13 @@ export interface Basket {
    * the comments of their lines. Empty for a guest and for an older server.
    */
   readonly commentLists: readonly BasketCommentListRef[];
+  /**
+   * The name of the category of each row, by id, in the language of the read
+   * (backend `0298`). For every reader, so a row is named without the category
+   * tree. A category the catalog does not know is absent, and the map is empty for
+   * an older server and when the catalog did not answer.
+   */
+  readonly categories: ReadonlyMap<string, string>;
   readonly participants: readonly BasketParticipant[];
   /** The reader's own row, so the screen can tell "you" from everybody else. */
   readonly me: BasketParticipant;
@@ -1693,6 +1718,11 @@ export interface BasketAddLineRequest {
   readonly intoLineId?: string;
   readonly newLine?: true;
   /**
+   * The root category of the new line, or null for none (velista `0230`). Read only
+   * beside {@link newLine}, as `AddLineOptions.categoryId` is.
+   */
+  readonly categoryId?: string | null;
+  /**
    * Ask the answer what an add that raised a line took into the ask (backend
    * `0276`, velista `0208` target state 19): the result's `extra`.
    */
@@ -2060,4 +2090,27 @@ export interface LiveBasketSummary {
   readonly progress: BasketProgress;
   /** `total - done - unavailable`, by the server, as {@link Basket.pending} is. */
   readonly pending: number;
+}
+
+/** The numbers a row and each of its entries both carry. */
+type BasketCounts = Pick<BasketRowEntry, 'left' | 'bought' | 'asked'>;
+
+/**
+ * What a row asks for, line by line (velista `0227`, target state 8; backend
+ * `0299` F7), for the amount rule and the comparisons that read it. `amountOf`
+ * says which of the counts is meant: what is left, what was bought, or the ask.
+ */
+export function basketRowAsk(
+  row: Pick<BasketRow, 'unit' | 'entries'> & BasketCounts,
+  amountOf: (counts: BasketCounts) => number
+): LineAsk {
+  return {
+    quantity: amountOf(row),
+    unit: row.unit,
+    pieceEstimate: null,
+    lines: (row.entries ?? []).map((entry) => ({
+      quantity: amountOf(entry),
+      pieceEstimate: entry.pieceEstimate ?? null,
+    })),
+  };
 }

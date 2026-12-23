@@ -11,6 +11,9 @@
  * before.
  */
 export * from './line-amount';
+// An amount said in another unit (plan 0299), which names `LINE_QUANTITY_MAX`
+// of the list messages: that file imports types alone.
+export * from './line-convert';
 export * from './line-unit';
 // The step of a product sold by the kilo (plan 0261), which
 // reaches only `line-unit`.

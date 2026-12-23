@@ -19,6 +19,9 @@ import {
 import {
   CATALOG_BROWSE_SERVICE,
   type CatalogBrowseServiceI,
+  fakeCategoryStore,
+  type FakeCategoryStore,
+  type FakeIdentity,
   fakeItemNames,
   fakeLineStore,
   type FakeLineStore,
@@ -28,7 +31,9 @@ import {
   GatewayError,
   LINE_SERVICE,
   type LineServiceI,
+  NetworkError,
   ProductPickStore,
+  provideFakeCategoryStore,
   provideFakeItemNames,
   provideFakeLineStore,
   provideFakeListStore,
@@ -41,6 +46,7 @@ import {
   type CatalogBrowseContext,
   type CatalogItem,
   type CatalogScopeOffer,
+  type CategoryNode,
   type Line,
   type ListPermission,
   type MyZone,
@@ -54,7 +60,7 @@ import {
   provideVelistaTesting,
   SheetNavigation,
 } from '@portfolio/velista/platform';
-import { ExtraAskHost } from '@portfolio/velista/ui';
+import { ExtraAskHost, QuantityStepper } from '@portfolio/velista/ui';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { of } from 'rxjs';
@@ -91,6 +97,7 @@ function line(overrides: Partial<Line> = {}): Line {
     groupItemIds: [],
     favoriteItemId: null,
     preferredSupermarketId: null,
+    categoryId: null,
     position: 1,
     // One minute older per position, so a spec that orders by position reads
     // the same in the list order (velista `0223`).
@@ -152,6 +159,15 @@ function item(id: string, en: string): CatalogItem {
   } as unknown as CatalogItem;
 }
 
+const DAIRY: CategoryNode = {
+  id: 'cat-dairy',
+  parentId: null,
+  slug: 'dairy',
+  name: { en: 'Dairy', es: 'Lácteos' },
+  position: 1,
+  itemCount: 4,
+};
+
 const CONTEXT: CatalogBrowseContext = {
   state: 'priced',
   postalCodes: ['28001'],
@@ -192,6 +208,9 @@ interface Options {
   readonly alsoOn?: AlsoOnVm;
   /** The catalog's records, in place of the two shampoos. */
   readonly items?: readonly CatalogItem[];
+  /** The category tree, holding the one root by default. */
+  readonly categories?: FakeCategoryStore;
+  readonly identity?: FakeIdentity;
 }
 
 async function render(options: Options = {}): Promise<{
@@ -315,7 +334,8 @@ function pageProviders(
         ],
       })
     ),
-    provideFakeSessionStore('REGISTERED'),
+    provideFakeSessionStore(options.identity ?? 'REGISTERED'),
+    provideFakeCategoryStore(options.categories ?? fakeCategoryStore([DAIRY])),
     {
       provide: CATALOG_BROWSE_SERVICE,
       useValue: browse as unknown as CatalogBrowseServiceI,
@@ -682,8 +702,12 @@ describe('LinePage', () => {
       ).toBe('900');
     });
 
-    it('draws no chip on a line whose products offer one unit', async () => {
-      // Two counted packs: six eggs and a dozen, which serve a count alone.
+    it('draws no chip on a line of free text', async () => {
+      const { fixture } = await render({ lines: [line({ itemIds: [] })] });
+      expect(segments(fixture)).toEqual([]);
+    });
+
+    it('draws all three on a line of two counted packs (velista 0227)', async () => {
       const { fixture } = await render({
         items: [
           {
@@ -698,18 +722,19 @@ describe('LinePage', () => {
           } as CatalogItem,
         ],
       });
-      expect(segments(fixture)).toEqual([]);
+      expect(segments(fixture)).toHaveLength(3);
     });
 
-    it('draws pieces and volume for two bottles sized in millilitres', async () => {
+    it('draws all three for two bottles sized in millilitres (velista 0227)', async () => {
       const { fixture } = await render();
       expect(segments(fixture).map((s) => s.textContent?.trim())).toEqual([
         'line.unit.UNIT',
+        'line.unit.GRAM',
         'line.unit.MILLILITER',
       ]);
     });
 
-    it('draws pieces and weight on a line of a loose product and a kilo piece', async () => {
+    it('draws all three on a line of a loose product and a kilo piece', async () => {
       const { fixture } = await render({
         items: [LOOSE, PIECE],
         lines: [line({ unit: 'UNIT', quantity: 2 })],
@@ -717,12 +742,13 @@ describe('LinePage', () => {
       expect(segments(fixture).map((s) => s.textContent?.trim())).toEqual([
         'line.unit.UNIT',
         'line.unit.GRAM',
+        'line.unit.MILLILITER',
       ]);
       expect(
         segments(fixture).map((s) => s.getAttribute('aria-checked'))
-      ).toEqual(['true', 'false']);
-      // The loose product cannot serve a count, so its card says so.
-      expect(textOf(fixture)).toContain('line.unit.cannot.UNIT');
+      ).toEqual(['true', 'false', 'false']);
+      // The loose product has no price for a count until one is weighed.
+      expect(textOf(fixture)).toContain('line.unit.noPrice');
     });
 
     it('sends one updateLine with the unit and the amount it starts at', async () => {
@@ -740,7 +766,7 @@ describe('LinePage', () => {
       expect(segments(fixture)[1].getAttribute('aria-checked')).toBe('true');
     });
 
-    it('puts the segment back and says why on line_unit_not_offered', async () => {
+    it('puts the segment back and says why when the server refuses', async () => {
       const { fixture, lines } = await render({
         items: [LOOSE, PIECE],
         lines: [line({ unit: 'UNIT', quantity: 2 })],
@@ -748,9 +774,9 @@ describe('LinePage', () => {
       lines.answerNextUpdate({
         state: 'failed',
         error: new GatewayError({
-          code: 'line_unit_not_offered',
-          status: 422,
-          correlationId: 'cid-422',
+          code: 'forbidden',
+          status: 403,
+          correlationId: 'cid-403',
         }),
       });
 
@@ -759,10 +785,10 @@ describe('LinePage', () => {
 
       expect(
         segments(fixture).map((s) => s.getAttribute('aria-checked'))
-      ).toEqual(['true', 'false']);
+      ).toEqual(['true', 'false', 'false']);
       expect(
         fixture.nativeElement.querySelector('.unit-error')?.textContent
-      ).toContain('line.unit.notOffered');
+      ).toContain('list.error.readOnly');
     });
 
     it('takes the refusal away once a step lands', async () => {
@@ -773,9 +799,9 @@ describe('LinePage', () => {
       lines.answerNextUpdate({
         state: 'failed',
         error: new GatewayError({
-          code: 'line_unit_not_offered',
-          status: 422,
-          correlationId: 'cid-422',
+          code: 'forbidden',
+          status: 403,
+          correlationId: 'cid-403',
         }),
       });
       segments(fixture)[1].click();
@@ -833,6 +859,190 @@ describe('LinePage', () => {
       expect(lines.calls.filter((call) => call.kind === 'update')).toEqual([
         { kind: 'update', lineId: LINE_ID, unit: 'GRAM', quantity: 1000 },
       ]);
+    });
+  });
+
+  describe('what one piece weighs (velista 0227)', () => {
+    const HAM = {
+      ...item('normal', 'Loose ham'),
+      size: null,
+      unit: 'KILOGRAM',
+      approxWeight: null,
+    } as CatalogItem;
+    const ham = (over: Partial<Line> = {}, options: Partial<Options> = {}) =>
+      render({
+        items: [HAM],
+        lines: [
+          line({ itemIds: ['normal'], unit: 'UNIT', quantity: 3, ...over }),
+        ],
+        ...options,
+      });
+    const estimates = (lines: FakeLineStore) =>
+      lines.calls.filter((call) => call.kind === 'update');
+    const fieldValue = (fixture: ComponentFixture<LinePage>) =>
+      fixture.nativeElement
+        .querySelector('lib-piece-field lib-quantity-stepper')
+        ?.getAttribute('data-value');
+
+    it('labels the amount stepper alone, and draws both steppers in one size', async () => {
+      const { fixture } = await ham();
+      const amount = fixture.nativeElement.querySelector(
+        '.amount'
+      ) as HTMLElement;
+
+      expect(amount.textContent).toContain('list.detail.askedFor');
+      expect(amount.querySelector('lib-line-unit-chip')).toBeNull();
+      expect(
+        fixture.nativeElement.querySelector('lib-line-unit-chip')
+      ).not.toBeNull();
+      expect(
+        fixture.debugElement
+          .queryAll(By.css('.fields lib-quantity-stepper'))
+          .map((one) => (one.componentInstance as QuantityStepper).variant())
+      ).toEqual(['sheet', 'sheet']);
+    });
+
+    it('sets, changes and clears the estimate, with null for none', async () => {
+      const { fixture, lines } = await ham();
+      const page = fixture.componentInstance;
+
+      page.stepEstimate({ from: 0, to: 125, repeat: false, typed: true });
+      await drain(fixture);
+      expect(fieldValue(fixture)).toBe('125');
+      page.stepEstimate({ from: 125, to: 150, repeat: false, typed: true });
+      await drain(fixture);
+      page.stepEstimate({ from: 150, to: 0, repeat: false, typed: true });
+      await drain(fixture);
+
+      expect(estimates(lines).map((call) => call.pieceEstimate)).toEqual([
+        { amount: 125, unit: 'GRAM' },
+        { amount: 150, unit: 'GRAM' },
+        null,
+      ]);
+    });
+
+    it('puts the old value back and says so when the write fails', async () => {
+      const { fixture, lines } = await ham({
+        pieceEstimate: { amount: 125, unit: 'GRAM' },
+      });
+      lines.answerNextUpdate({ state: 'failed', error: new NetworkError() });
+
+      fixture.componentInstance.stepEstimate({
+        from: 125,
+        to: 150,
+        repeat: false,
+        typed: true,
+      });
+      await drain(fixture);
+
+      expect(fieldValue(fixture)).toBe('125');
+      expect(textOf(fixture)).toContain('line.estimate.notSaved');
+    });
+
+    it('keeps a typed weight while the write of the amount is out, and steps on from it', async () => {
+      const { fixture, lines } = await ham();
+      const page = fixture.componentInstance;
+      let answer: () => void = () => undefined;
+      jest.spyOn(lines, 'raiseReportingExtra').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            answer = () =>
+              resolve({ state: 'succeeded', extra: null, quantity: 4 });
+          })
+      );
+
+      page.step({ from: 3, to: 4, repeat: false, typed: true });
+      page.stepEstimate({ from: 0, to: 125, repeat: false, typed: true });
+      await drain(fixture);
+      expect(estimates(lines)).toEqual([]);
+      expect(fieldValue(fixture)).toBe('125');
+
+      (
+        fixture.nativeElement.querySelectorAll(
+          'lib-piece-field button'
+        ) as NodeListOf<HTMLButtonElement>
+      )[1].click();
+      page.estimateRuns.flush(LINE_ID);
+      await drain(fixture);
+      const stepped = Number(fieldValue(fixture));
+      expect(stepped).toBeGreaterThan(125);
+
+      answer();
+      await drain(fixture);
+      expect(estimates(lines).map((call) => call.pieceEstimate)).toEqual([
+        { amount: 125, unit: 'GRAM' },
+        { amount: stepped, unit: 'GRAM' },
+      ]);
+      expect(fieldValue(fixture)).toBe(String(stepped));
+    });
+
+    it('keeps the refusal of a weight when an amount saves, until the weight is written again', async () => {
+      const { fixture, lines } = await ham();
+      const page = fixture.componentInstance;
+      lines.answerNextUpdate({ state: 'failed', error: new NetworkError() });
+      page.stepEstimate({ from: 0, to: 125, repeat: false, typed: true });
+      await drain(fixture);
+
+      page.step({ from: 3, to: 4, repeat: false, typed: true });
+      await drain(fixture);
+      expect(textOf(fixture)).toContain('line.estimate.notSaved');
+
+      page.stepEstimate({ from: 0, to: 125, repeat: false, typed: true });
+      await drain(fixture);
+      expect(textOf(fixture)).not.toContain('line.estimate.notSaved');
+    });
+
+    it('writes an amount and a weight typed and not committed when the page goes', async () => {
+      const { fixture, lines } = await ham();
+      const type = (selector: string, text: string) => {
+        const input = fixture.nativeElement.querySelector(
+          `${selector} input`
+        ) as HTMLInputElement;
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        fixture.detectChanges();
+      };
+
+      type('.amount', '5');
+      type('lib-piece-field', '125');
+      expect(lines.calls).toEqual([]);
+      fixture.destroy();
+      for (let turn = 0; turn < 10; turn += 1) {
+        await Promise.resolve();
+      }
+
+      expect(lines.calls).toEqual([
+        { kind: 'quantity', lineId: LINE_ID, delta: 2 },
+        {
+          kind: 'update',
+          lineId: LINE_ID,
+          pieceEstimate: { amount: 125, unit: 'GRAM' },
+        },
+      ]);
+    });
+
+    it('is offered to a reader who only approves, on an approved line alone', async () => {
+      const decider: readonly ListPermission[] = ['READ', 'DECIDE'];
+      const approved = await ham({}, { permissions: decider });
+      expect(fieldValue(approved.fixture)).toBe('0');
+      const pending = await ham(
+        { approvalStatus: 'PENDING' },
+        { permissions: decider }
+      );
+      expect(
+        pending.fixture.nativeElement.querySelector('lib-piece-field')
+      ).toBeNull();
+    });
+
+    it('is not offered to a reader, or on a line that has its price', async () => {
+      const reader = await ham({}, { permissions: READER });
+      expect(
+        reader.fixture.nativeElement.querySelector('lib-piece-field')
+      ).toBeNull();
+      const priced = await render();
+      expect(
+        priced.fixture.nativeElement.querySelector('lib-piece-field')
+      ).toBeNull();
     });
   });
 
@@ -1046,6 +1256,117 @@ describe('LinePage', () => {
 
       expect(textOf(fixture)).toContain('list.page.supermarket');
       expect(buttonWith(fixture, 'list.page.supermarket')).toBeNull();
+    });
+  });
+
+  describe('the category row (velista 0225)', () => {
+    const FREE = { itemIds: [] };
+
+    it('is drawn for a line with no product, and says No category', async () => {
+      const { fixture, router } = await render({ lines: [line(FREE)] });
+
+      const row = buttonWith(fixture, 'list.page.category');
+      expect(row?.textContent).toContain('list.page.categoryNone');
+      expect(textOf(fixture)).not.toContain('list.page.supermarket');
+
+      row?.click();
+      await drain(fixture);
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        `${LINE_URL}/sheet/category`
+      );
+    });
+
+    it('is not drawn for a line with a product, whatever it stores', async () => {
+      const { fixture } = await render({
+        lines: [line({ categoryId: DAIRY.id })],
+      });
+
+      expect(textOf(fixture)).not.toContain('list.page.category');
+    });
+
+    it('names the root the line is in', async () => {
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: DAIRY.id })],
+      });
+
+      expect(buttonWith(fixture, 'list.page.category')?.textContent).toContain(
+        'Dairy'
+      );
+    });
+
+    it('says Unknown category for an id the tree does not hold', async () => {
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: 'deleted' })],
+      });
+
+      const row = buttonWith(fixture, 'list.page.category');
+      expect(row?.textContent).toContain('list.page.categoryUnknown');
+      expect(row?.textContent).not.toContain('list.page.categoryNone');
+    });
+
+    it('claims nothing about the category when the tree could not be read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: 'deleted' })],
+        categories,
+      });
+      categories.fail();
+      await drain(fixture);
+
+      expect(textOf(fixture)).toContain('list.page.category');
+      expect(textOf(fixture)).not.toContain('list.page.categoryUnknown');
+      expect(textOf(fixture)).not.toContain('list.page.categoryNone');
+    });
+
+    it('asks for the tree and claims nothing until it lands', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: DAIRY.id })],
+        categories,
+      });
+
+      expect(categories.ensured()).toBe(1);
+      expect(textOf(fixture)).toContain('list.page.category');
+      expect(textOf(fixture)).not.toContain('list.page.categoryNone');
+
+      categories.land([DAIRY]);
+      await drain(fixture);
+      expect(textOf(fixture)).toContain('Dairy');
+    });
+
+    it('is text with no button for a reader', async () => {
+      const { fixture } = await render({
+        lines: [line({ ...FREE, categoryId: DAIRY.id })],
+        permissions: READER,
+      });
+
+      expect(textOf(fixture)).toContain('Dairy');
+      expect(buttonWith(fixture, 'list.page.category')).toBeNull();
+    });
+
+    it('opens for a guest who may write the list, as for a member', async () => {
+      const { fixture, router } = await render({
+        lines: [line(FREE)],
+        permissions: ['READ', 'WRITE'],
+        identity: 'TEMPORARY',
+      });
+
+      buttonWith(fixture, 'list.page.category')?.click();
+      await drain(fixture);
+      expect(router.navigateByUrl).toHaveBeenCalledWith(
+        `${LINE_URL}/sheet/category`
+      );
+    });
+
+    it('is text with no button for a guest who may only read the list', async () => {
+      const { fixture } = await render({
+        lines: [line(FREE)],
+        permissions: READER,
+        identity: 'TEMPORARY',
+      });
+
+      expect(textOf(fixture)).toContain('list.page.categoryNone');
+      expect(buttonWith(fixture, 'list.page.category')).toBeNull();
     });
   });
 

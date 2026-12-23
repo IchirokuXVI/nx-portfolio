@@ -11,6 +11,7 @@
           "rowKey": "l-milk",
           "content": "Milk",
           "productId": "i-milk",
+          "categoryId": null,
           "left": 1,
           "bought": 0,
           "asked": 1,
@@ -44,7 +45,8 @@
               "demandEditable": true,
               "commentCount": 3,
               "preferredSupermarketId": "mercadona",
-              "canChooseSupermarket": true
+              "canChooseSupermarket": true,
+              "categoryId": null
             }
           ],
           "usual": null
@@ -53,6 +55,7 @@
           "rowKey": "l-two",
           "content": "Oat drink",
           "productId": "i-soy",
+          "categoryId": null,
           "left": 1,
           "bought": 0,
           "asked": 1,
@@ -86,7 +89,8 @@
               "demandEditable": true,
               "commentCount": 0,
               "preferredSupermarketId": null,
-              "canChooseSupermarket": true
+              "canChooseSupermarket": true,
+              "categoryId": null
             }
           ],
           "usual": null
@@ -95,6 +99,7 @@
           "rowKey": "l-text",
           "content": "Something for dinner",
           "productId": null,
+          "categoryId": "c-ready",
           "left": 1,
           "bought": 0,
           "asked": 1,
@@ -128,7 +133,8 @@
               "demandEditable": true,
               "commentCount": 1,
               "preferredSupermarketId": null,
-              "canChooseSupermarket": true
+              "canChooseSupermarket": true,
+              "categoryId": "c-ready"
             }
           ],
           "usual": null
@@ -137,6 +143,7 @@
           "rowKey": "l-bread-a",
           "content": "Bread",
           "productId": "i-bread",
+          "categoryId": null,
           "left": 2,
           "bought": 0,
           "asked": 2,
@@ -170,7 +177,8 @@
               "demandEditable": true,
               "commentCount": 0,
               "preferredSupermarketId": null,
-              "canChooseSupermarket": true
+              "canChooseSupermarket": true,
+              "categoryId": null
             },
             {
               "lineId": "l-bread-b",
@@ -193,10 +201,17 @@
               "demandEditable": true,
               "commentCount": 0,
               "preferredSupermarketId": null,
-              "canChooseSupermarket": true
+              "canChooseSupermarket": true,
+              "categoryId": null
             }
           ],
           "usual": null
+        }
+      ],
+      "categories": [
+        {
+          "id": "c-ready",
+          "name": "Ready meals"
         }
       ],
       "lists": [
@@ -466,6 +481,7 @@
       "basket.priceChoices",
       "item.getMany",
       "basket.get",
+      "category.tree",
       "item.getMany",
       "supermarket.list",
       "supermarketLocation.search"
@@ -483,6 +499,7 @@
           "rowKey": "l-milk",
           "content": "Milk",
           "productId": "i-milk",
+          "categoryId": null,
           "left": 1,
           "bought": 0,
           "asked": 1,
@@ -516,7 +533,8 @@
               "demandEditable": true,
               "commentCount": 3,
               "preferredSupermarketId": "mercadona",
-              "canChooseSupermarket": true
+              "canChooseSupermarket": true,
+              "categoryId": null
             }
           ],
           "usual": {
@@ -529,6 +547,7 @@
           "rowKey": "l-two",
           "content": "Oat drink",
           "productId": "i-oat",
+          "categoryId": null,
           "left": 1,
           "bought": 0,
           "asked": 1,
@@ -562,7 +581,8 @@
               "demandEditable": true,
               "commentCount": 0,
               "preferredSupermarketId": null,
-              "canChooseSupermarket": true
+              "canChooseSupermarket": true,
+              "categoryId": null
             }
           ],
           "usual": {
@@ -575,6 +595,7 @@
           "rowKey": "l-text",
           "content": "Something for dinner",
           "productId": null,
+          "categoryId": "c-ready",
           "left": 1,
           "bought": 0,
           "asked": 1,
@@ -608,7 +629,8 @@
               "demandEditable": true,
               "commentCount": 1,
               "preferredSupermarketId": null,
-              "canChooseSupermarket": true
+              "canChooseSupermarket": true,
+              "categoryId": "c-ready"
             }
           ],
           "usual": {
@@ -621,6 +643,7 @@
           "rowKey": "l-bread-a",
           "content": "Bread",
           "productId": "i-bread",
+          "categoryId": null,
           "left": 2,
           "bought": 0,
           "asked": 2,
@@ -654,7 +677,8 @@
               "demandEditable": true,
               "commentCount": 0,
               "preferredSupermarketId": null,
-              "canChooseSupermarket": true
+              "canChooseSupermarket": true,
+              "categoryId": null
             },
             {
               "lineId": "l-bread-b",
@@ -677,7 +701,8 @@
               "demandEditable": true,
               "commentCount": 0,
               "preferredSupermarketId": null,
-              "canChooseSupermarket": true
+              "canChooseSupermarket": true,
+              "categoryId": null
             }
           ],
           "usual": {
@@ -685,6 +710,12 @@
             "bought": 2,
             "of": 3
           }
+        }
+      ],
+      "categories": [
+        {
+          "id": "c-ready",
+          "name": "Ready meals"
         }
       ],
       "lists": [
@@ -1013,6 +1044,7 @@
       "basket.get",
       "supermarketLocation.shopAvailability",
       "section.itemsAtLocation",
+      "category.tree",
       "item.getMany",
       "supermarket.list",
       "supermarketLocation.search"
@@ -1288,6 +1320,7 @@
         "basket.searchScope",
         "basket.priceChoices",
         "basket.get",
+        "category.tree",
         "item.getMany"
       ]
     }
@@ -1341,6 +1374,7 @@
         "basket.get",
         "supermarketLocation.shopAvailability",
         "section.itemsAtLocation",
+        "category.tree",
         "item.getMany"
       ]
     }
@@ -1364,6 +1398,7 @@
         "basket.searchScope",
         "basket.priceChoices",
         "basket.get",
+        "category.tree",
         "item.getMany"
       ]
     }
@@ -1429,6 +1464,7 @@
         "basket.get",
         "supermarketLocation.shopAvailability",
         "section.itemsAtLocation",
+        "category.tree",
         "item.getMany"
       ]
     }
@@ -1452,6 +1488,7 @@
         "basket.searchScope",
         "basket.priceChoices",
         "basket.get",
+        "category.tree",
         "item.getMany"
       ]
     }
@@ -1466,6 +1503,7 @@
         "basket.get",
         "supermarketLocation.shopAvailability",
         "section.itemsAtLocation",
+        "category.tree",
         "item.getMany",
         "supermarket.list",
         "supermarketLocation.search"
@@ -1489,6 +1527,7 @@
         "basket.searchScope",
         "basket.priceChoices",
         "basket.get",
+        "category.tree",
         "item.getMany",
         "supermarket.list",
         "supermarketLocation.search"
@@ -1599,6 +1638,7 @@
         "basket.get",
         "supermarketLocation.shopAvailability",
         "section.itemsAtLocation",
+        "category.tree",
         "item.getMany"
       ]
     }
@@ -1622,6 +1662,7 @@
         "basket.searchScope",
         "basket.priceChoices",
         "basket.get",
+        "category.tree",
         "item.getMany"
       ]
     }
@@ -1640,6 +1681,7 @@
         "basket.get",
         "supermarketLocation.shopAvailability",
         "section.itemsAtLocation",
+        "category.tree",
         "item.getMany",
         "supermarket.list",
         "supermarketLocation.search"
@@ -1942,6 +1984,18 @@
       "answer.scopesIncomplete": true
     }
   },
+  ":id: owner, at a shop, catalog: the categories fails": {
+    "differsFrom": ":id: owner, at a shop",
+    "at": {
+      "answer.categories": []
+    }
+  },
+  ":id: guest, no shop, catalog: the categories fails": {
+    "differsFrom": ":id: guest, no shop",
+    "at": {
+      "answer.categories": []
+    }
+  },
   "live: owner, no shop": {
     "differsFrom": ":id: owner, no shop",
     "at": {
@@ -1983,6 +2037,7 @@
         "basket.live.priceChoices",
         "basket.searchScope",
         "basket.live",
+        "category.tree",
         "item.getMany"
       ]
     }
@@ -2037,6 +2092,7 @@
         "basket.live",
         "supermarketLocation.shopAvailability",
         "section.itemsAtLocation",
+        "category.tree",
         "item.getMany"
       ]
     }
@@ -2051,6 +2107,7 @@
         "basket.searchScope",
         "supermarketLocation.shopAvailability",
         "section.itemsAtLocation",
+        "category.tree",
         "item.getMany",
         "supermarket.list",
         "supermarketLocation.search"
@@ -2138,6 +2195,7 @@
         "basket.live",
         "supermarketLocation.shopAvailability",
         "section.itemsAtLocation",
+        "category.tree",
         "item.getMany"
       ]
     }
@@ -2156,6 +2214,7 @@
         "basket.live",
         "supermarketLocation.shopAvailability",
         "section.itemsAtLocation",
+        "category.tree",
         "item.getMany",
         "supermarket.list",
         "supermarketLocation.search"
@@ -2361,6 +2420,12 @@
         }
       ],
       "answer.scopesIncomplete": true
+    }
+  },
+  "live: owner, at a shop, catalog: the categories fails": {
+    "differsFrom": "live: owner, at a shop",
+    "at": {
+      "answer.categories": []
     }
   }
 }

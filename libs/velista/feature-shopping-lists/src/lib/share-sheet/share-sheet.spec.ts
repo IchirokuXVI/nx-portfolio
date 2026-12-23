@@ -9,6 +9,7 @@ import {
   BasketStore,
   ContactStore,
   fakeZoneStore,
+  NetworkError,
   provideFakeZoneStore,
 } from '@portfolio/velista/data-access';
 import {
@@ -170,7 +171,10 @@ async function render(
     participants,
     addParticipant: jest.fn(async (userId: string) => {
       if (people.addSaves === false) {
-        return false;
+        return {
+          state: 'failed',
+          error: new NetworkError('c1', 'baskets.people'),
+        };
       }
       participants.update((held) => [
         // A person already on the basket is **promoted** rather than added
@@ -188,11 +192,11 @@ async function render(
           ? []
           : [participant({ id: `p-${userId}`, kind: 'REGISTERED', userId })]),
       ]);
-      return true;
+      return { state: 'succeeded' };
     }),
     removeParticipant: jest.fn(async (participantId: string) => {
       if (people.removeFails) {
-        throw new Error('refused');
+        throw new NetworkError('c1', 'baskets.people');
       }
       participants.update((held) =>
         held.filter((person) => person.id !== participantId)

@@ -1,4 +1,7 @@
-import type { LineApprovalStatus } from '@portfolio/luna-shopper/contracts';
+import type {
+  LineApprovalStatus,
+  LineUnit,
+} from '@portfolio/luna-shopper/contracts';
 import { WRITABLE_LIST } from '../baskets/basket.sql';
 import { basketLineBuys } from '../lists/trips/basket-asked.sql';
 import { OPEN_GENERATED_BASKET } from './open-basket.sql';
@@ -164,10 +167,13 @@ export function coveredLinesSql(narrow: CoveredLineNarrowing): string {
     ll.content AS "content",
     ll.quantity AS "quantity",
     ll."unit"::text AS "unit",
+    ll."pieceEstimate" AS "pieceEstimate",
+    ll."pieceEstimateUnit"::text AS "pieceEstimateUnit",
     ll.version AS "version",
     ll."itemSetHash" AS "itemSetHash",
     ll."favoriteItemId" AS "favoriteItemId",
     ll."preferredSupermarketId" AS "preferredSupermarketId",
+    ll."categoryId" AS "categoryId",
     ll."approvalStatus" AS "approvalStatus",
     ll."createdAt" AS "createdAt"
   FROM "list_lines" ll
@@ -256,10 +262,13 @@ export const FROZEN_LINES_SQL = `
     GREATEST(r."asked" - b."applied", 0)::int AS "quantity",
     -- What "asked" counts, frozen beside it (plan 0246, section 3.4).
     r."unit"::text AS "unit",
+    ll."pieceEstimate" AS "pieceEstimate",
+    ll."pieceEstimateUnit"::text AS "pieceEstimateUnit",
     ll.version AS "version",
     ll."itemSetHash" AS "itemSetHash",
     ll."favoriteItemId" AS "favoriteItemId",
     ll."preferredSupermarketId" AS "preferredSupermarketId",
+    ll."categoryId" AS "categoryId",
     ll."approvalStatus" AS "approvalStatus",
     ll."createdAt" AS "createdAt"
   FROM "basket_trip_rows" r
@@ -284,6 +293,9 @@ export interface CoveredLineRow {
   quantity: number;
   /** What `quantity` counts (plan 0246, section 3.4). */
   unit: string;
+  /** What the line says one piece weighs or holds (plan 0299), or null. */
+  pieceEstimate: number | null;
+  pieceEstimateUnit: LineUnit | null;
   /** `list_lines.version`, which orders two patches of one line (plan 0204). */
   version: number;
   itemSetHash: string | null;
@@ -293,6 +305,8 @@ export interface CoveredLineRow {
   preferredSupermarketId: string | null;
   approvalStatus: LineApprovalStatus;
   createdAt: Date;
+  /** The category the line stores (plan 0297), part of its row (plan 0298). */
+  categoryId: string | null;
 }
 
 /**

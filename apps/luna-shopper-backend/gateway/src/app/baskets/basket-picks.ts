@@ -92,7 +92,13 @@ export function picksOf(
       }
     }
     // A core older than plan 0246 sends no unit, and its lines count pieces.
-    const amount = { unit: line.unit ?? 'UNIT', quantity: line.quantity ?? 1 };
+    const amount = {
+      unit: line.unit ?? 'UNIT',
+      quantity: line.quantity ?? 1,
+      // Beside the unit, because it makes a product a candidate where the
+      // catalog has no conversion (plan 0299). The page picks with it too.
+      pieceEstimate: line.pieceEstimate ?? null,
+    };
     const itemId = cheapestOf(inStock, amount) ?? cheapestOf(prices, amount);
     if (itemId !== null) {
       picks.push({ lineId: line.lineId, itemId });

@@ -40,9 +40,9 @@ describe('basketErrorKey', () => {
       // The sharpest of the ten reports. Two people work one list in a shop, so
       // somebody else finishing a line between the sheet opening and the tap landing
       // is the ordinary case, and it used to read as an unexplained failure.
-      expect(basketErrorKey(gateway('conflict', 409), 'basket.settle')).toBe(
-        'basket.error.alreadyFinished'
-      );
+      expect(
+        basketErrorKey(gateway('conflict', 409), 'basket.settle').key
+      ).toBe('basket.error.alreadyFinished');
     });
 
     it('says the same thing against a backend before luna 0054', () => {
@@ -51,45 +51,45 @@ describe('basketErrorKey', () => {
       // makes it a conflict; until it ships this row is what the person reads, and
       // after it ships this row is what an older deployment still reads.
       expect(
-        basketErrorKey(gateway('validation_failed', 400), 'basket.settle')
+        basketErrorKey(gateway('validation_failed', 400), 'basket.settle').key
       ).toBe('basket.error.alreadyFinished');
     });
 
     it('does not claim a line is finished on any other act', () => {
       // The sentence is about a settle. A conflict on a reopen means something else
       // entirely, and borrowing the copy would be a confident wrong answer.
-      expect(basketErrorKey(gateway('conflict', 409), 'basket.reopen')).toBe(
-        'basket.error.failed'
-      );
+      expect(
+        basketErrorKey(gateway('conflict', 409), 'basket.reopen').key
+      ).toBe('basket.error.refused');
     });
   });
 
   describe('forbidden, which means several things here', () => {
     it('tells somebody settling that their access to a list changed', () => {
-      expect(basketErrorKey(gateway('forbidden', 403), 'basket.settle')).toBe(
-        'basket.error.accessChanged'
-      );
-      expect(basketErrorKey(gateway('forbidden', 403), 'basket.reopen')).toBe(
-        'basket.error.accessChanged'
-      );
+      expect(
+        basketErrorKey(gateway('forbidden', 403), 'basket.settle').key
+      ).toBe('basket.error.accessChanged');
+      expect(
+        basketErrorKey(gateway('forbidden', 403), 'basket.reopen').key
+      ).toBe('basket.error.accessChanged');
     });
 
     it('tells somebody sharing that only the owner may', () => {
       // A different sentence for the same code, which is the whole reason the
       // operation is half of the key.
-      expect(basketErrorKey(gateway('forbidden', 403), 'basket.share')).toBe(
-        'basket.error.ownerOnly'
-      );
-      expect(basketErrorKey(gateway('forbidden', 403), 'basket.people')).toBe(
-        'basket.error.ownerOnly'
-      );
+      expect(
+        basketErrorKey(gateway('forbidden', 403), 'basket.share').key
+      ).toBe('basket.error.ownerOnly');
+      expect(
+        basketErrorKey(gateway('forbidden', 403), 'basket.people').key
+      ).toBe('basket.error.ownerOnly');
     });
   });
 
   describe('the rows that do not care which act it was', () => {
     it('says the list is gone, whatever was being attempted', () => {
       for (const operation of OPERATIONS) {
-        expect(basketErrorKey(gateway('not_found', 404), operation)).toBe(
+        expect(basketErrorKey(gateway('not_found', 404), operation).key).toBe(
           'basket.error.gone'
         );
       }
@@ -97,22 +97,24 @@ describe('basketErrorKey', () => {
 
     it('asks somebody tapping through an aisle to slow down', () => {
       for (const operation of OPERATIONS) {
-        expect(basketErrorKey(gateway('rate_limited', 429), operation)).toBe(
-          'basket.error.tooFast'
-        );
+        expect(
+          basketErrorKey(gateway('rate_limited', 429), operation).key
+        ).toBe('basket.error.tooFast');
       }
     });
   });
 
   describe('everything else', () => {
-    it('gives the generic sentence to a failure that never reached the gateway', () => {
+    it('says to try again when nothing came back, and that a bug was not accepted', () => {
       expect(
         basketErrorKey(
           new NetworkError('ref-net', 'basket.settle'),
           'basket.settle'
-        )
+        ).key
       ).toBe('basket.error.failed');
-      expect(basketErrorKey(null, 'basket.read')).toBe('basket.error.failed');
+      expect(basketErrorKey(null, 'basket.read').key).toBe(
+        'basket.error.refused'
+      );
     });
 
     it('gives it to a 401 too, because the screen has already said better', () => {
@@ -121,8 +123,8 @@ describe('basketErrorKey', () => {
       // rather than a sentence. Reaching a row here would draw copy over a
       // better answer.
       expect(
-        basketErrorKey(gateway('unauthorized', 401), 'basket.settle')
-      ).toBe('basket.error.failed');
+        basketErrorKey(gateway('unauthorized', 401), 'basket.settle').key
+      ).toBe('basket.error.refused');
     });
 
     it('answers every operation for every code, and never with nothing', () => {
@@ -130,9 +132,8 @@ describe('basketErrorKey', () => {
       // that renders an empty paragraph where a sentence belongs.
       for (const code of ERROR_CODES) {
         for (const operation of OPERATIONS) {
-          const key = basketErrorKey(gateway(code), operation);
-          expect(typeof key).toBe('string');
-          expect(key).not.toBe('');
+          const copy = basketErrorKey(gateway(code), operation);
+          expect(copy.key).toMatch(/^[\w.]+$/);
         }
       }
     });
@@ -167,22 +168,22 @@ describe('basketErrorKey: the three codes that used to read as a conflict', () =
     // has already refetched by the time this is read, so the count the screen
     // interpolates is the number as it now stands.
     for (const operation of OPERATIONS) {
-      expect(basketErrorKey(gateway('stale_quantity', 409), operation)).toBe(
-        'basket.error.staleLine'
-      );
+      expect(
+        basketErrorKey(gateway('stale_quantity', 409), operation).key
+      ).toBe('basket.error.staleLine');
     }
   });
 
   it('names the floor when a contribution goes under what was bought', () => {
     expect(
-      basketErrorKey(gateway('below_settled', 409), 'basket.origins')
+      basketErrorKey(gateway('below_settled', 409), 'basket.origins').key
     ).toBe('basket.error.belowSettled');
   });
 
   it('says the trip is over rather than that the save failed', () => {
     // Distinct from `alreadyFinished`, which is about one line. This is the basket.
     expect(
-      basketErrorKey(gateway('basket_finished', 409), 'basket.settle')
+      basketErrorKey(gateway('basket_finished', 409), 'basket.settle').key
     ).toBe('basket.error.basketFinished');
   });
 
@@ -209,7 +210,7 @@ describe('basketErrorKey: the three codes that used to read as a conflict', () =
     'basket.people',
     'basket.origins',
   ] as const)('names the finished trip on a refused %s', (operation) => {
-    expect(basketErrorKey(gateway('basket_finished', 409), operation)).toBe(
+    expect(basketErrorKey(gateway('basket_finished', 409), operation).key).toBe(
       'basket.error.basketFinished'
     );
   });
@@ -222,10 +223,10 @@ describe('basketErrorKey: raising a list on a line', () => {
     // re-reads and draws whichever the row then says about itself (velista `0068`,
     // section 5), and a generic answer here is what makes that the only sentence.
     expect(
-      basketErrorKey(gateway('validation_failed', 400), 'basket.origins')
-    ).toBe('basket.error.failed');
-    expect(basketErrorKey(gateway('conflict', 409), 'basket.origins')).toBe(
-      'basket.error.failed'
+      basketErrorKey(gateway('validation_failed', 400), 'basket.origins').key
+    ).toBe('basket.error.refused');
+    expect(basketErrorKey(gateway('conflict', 409), 'basket.origins').key).toBe(
+      'basket.error.refused'
     );
   });
 });
@@ -235,9 +236,9 @@ describe('basketErrorKey: access that moved on the zone surfaces', () => {
     // The origins route refuses a guest and a reader who has lost `WRITE` outright
     // rather than answering an empty sheet, so a 403 on it is the same fact the
     // settle already reports.
-    expect(basketErrorKey(gateway('forbidden', 403), 'basket.origins')).toBe(
-      'basket.error.accessChanged'
-    );
+    expect(
+      basketErrorKey(gateway('forbidden', 403), 'basket.origins').key
+    ).toBe('basket.error.accessChanged');
   });
 });
 
@@ -250,13 +251,13 @@ describe('basketErrorKey: a buy for another list (velista 0201, backend 0273)', 
     ['conflict', 409, 'basket.entries.buyChanged'],
     ['forbidden', 403, 'basket.error.accessChanged'],
   ] as const)('says %s as its own sentence', (code, status, key) => {
-    expect(basketErrorKey(gateway(code, status), 'basket.buyForList')).toBe(
+    expect(basketErrorKey(gateway(code, status), 'basket.buyForList').key).toBe(
       key
     );
   });
 
   it('keeps the settle’s sentence for a conflict on a settle', () => {
-    expect(basketErrorKey(gateway('conflict', 409), 'basket.settle')).toBe(
+    expect(basketErrorKey(gateway('conflict', 409), 'basket.settle').key).toBe(
       'basket.error.alreadyFinished'
     );
   });
@@ -265,7 +266,7 @@ describe('basketErrorKey: a buy for another list (velista 0201, backend 0273)', 
 describe('basketErrorKey: a supermarket choice (velista 0211)', () => {
   it('gives a forbidden supermarket choice the existing forbidden sentence', () => {
     // The page asks with `basket.settle` for a refused chain choice.
-    expect(basketErrorKey(gateway('forbidden', 403), 'basket.settle')).toBe(
+    expect(basketErrorKey(gateway('forbidden', 403), 'basket.settle').key).toBe(
       'basket.error.accessChanged'
     );
   });

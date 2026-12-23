@@ -393,6 +393,8 @@ export class BasketReadService {
       status: basket.status,
       createdAt: basket.generatedAt.toISOString(),
       rows,
+      // The gateway's to fill (plan 0298): core never asks the catalog.
+      categories: [],
       lists: refs.lists,
       commentLists: refs.commentLists,
       participants: people.participants,
@@ -675,7 +677,7 @@ export class BasketReadService {
     const keys = new BasketLineKeys(picks)
       .add(entries)
       .add(toEntries(departed, items, []));
-    const marks = foldBasketMarks(changes, lines, keys.keyOf);
+    const marks = foldBasketMarks(changes, lines, keys.keyOf, keys.keyAs);
     const groups = groupEntries(entries, picks);
 
     const context = {
@@ -712,9 +714,9 @@ export class BasketReadService {
     // 4). It lives for six hours since plan 0203, where it lived for minutes.
     const orderable = [
       ...groups.map((group) => orderableOf(toRowView(group, context), group)),
-      ...removedRows(marks.removed, settlements).map((row) =>
-        orderableOf(row, null)
-      ),
+      ...removedRows(marks.removed, settlements, (lineId) =>
+        keys.categoryOf(lineId)
+      ).map((row) => orderableOf(row, null)),
     ];
 
     // Asked on **every** read rather than once at creation, which reverses plan

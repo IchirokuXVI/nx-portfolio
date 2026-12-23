@@ -34,7 +34,9 @@ import {
   type PreparedTextLineAtZero,
 } from '../lists/line.service';
 import { toLineSettlementView, toLineView } from '../lists/list.mappers';
+import { pieceEstimateOf } from '../lists/piece-estimate';
 import {
+  buyOnLine,
   itemSnapshotColumn,
   paidColumns,
   paidColumnsFor,
@@ -93,11 +95,15 @@ import { LineClaimService } from './line-claim.service';
  * ## A row with no product (plan 0280)
  *
  * Is bought by name. Core reads the row's name and unit off its anchor, and
- * never from the body. The target is the list's line with no product of that
- * name and unit, or a new one made from the name alone through
- * {@link LineService.textLineAtZeroWithin}; a list that has the name in
- * another shape answers 409 `conflict`. The settlement names no product and
- * carries no price and no snapshot: nothing was priced.
+ * never from the body, and the category its anchor stores (plan 0298). The
+ * target is the list's line with no product of that name, that unit and that
+ * category, or a new one made of the three through
+ * {@link LineService.textLineAtZeroWithin}. A line of the name that stores
+ * another category, or none where the row has one, is another thing: the buy
+ * leaves it alone and makes a line beside it. A buy never writes a category on
+ * a line that exists (the owner, 2026-12-22). A list that has the name on a
+ * product, or in another unit, answers 409 `conflict`. The settlement names no
+ * product and carries no price and no snapshot: nothing was priced.
  */
 @Injectable()
 export class BasketBuyForListService {
@@ -172,6 +178,13 @@ export class BasketBuyForListService {
     );
     const itemSnapshot =
       itemId === null ? null : itemSnapshotColumn(req.itemSnapshot);
+    // The offer carries the size fields of the product it was read from, so a
+    // price is not lost when the gateway's separate read of them failed (plan
+    // 0299, section 4). A named line keeps its unit and reads neither.
+    const sizing =
+      itemId === null || req.lineId !== undefined
+        ? undefined
+        : (req.offer?.sizing ?? req.sizing?.[itemId]);
     // Read before the transaction, on the pool, for the reason every read of
     // the context is (plan 0130, section 13).
     const scope = await basketScopeOf(this.baskets, opened.basket);
@@ -182,10 +195,11 @@ export class BasketBuyForListService {
           ? await this.lines.prepareTextLineAtZero({
               userId: req.userId,
               listId: req.targetListId,
-              // The row's name and unit, as its anchor holds them. The
-              // anchor is a line of the row, so its name folds to the key.
+              // The row's name, unit and category, as its anchor holds them.
+              // The anchor is a line of the row, so the three are its key.
               content: row.anchor.content,
               unit: row.anchor.unit,
+              categoryId: row.anchor.categoryId,
               via: opened.via(),
             })
           : await this.lines.prepareLineAtZero({
@@ -194,6 +208,7 @@ export class BasketBuyForListService {
               itemId,
               unit,
               content: nameOf(req),
+              sizing: sizing && { [itemId]: sizing },
               catalogUnanswered: req.catalogUnanswered === true,
               via: opened.via(),
             });
@@ -233,7 +248,23 @@ export class BasketBuyForListService {
           'That line is already on the row, so the buy is a settle'
         );
       }
-      assertLineUnit(line, unit);
+      // The list's line of the product can count in another unit when a piece
+      // of the product converts to it (plan 0299, section 5.2), and it can
+      // state an estimate the gateway could not read. The buy is recorded in
+      // the line's own unit, at the price section 4 gives on that line.
+      const landed =
+        sizing === undefined
+          ? null
+          : buyOnLine(
+              { quantity, unit, paid },
+              { unit: line.unit ?? 'UNIT', estimate: pieceEstimateOf(line) },
+              sizing,
+              req.offer
+            );
+      if (landed === null) {
+        assertLineUnit(line, unit);
+      }
+      const bought = landed ?? { quantity, paid };
 
       // A buy is a change of the line, as a settle's is even on a line at
       // zero (`basket-settle.service.ts`), so every event after it carries a
@@ -261,7 +292,7 @@ export class BasketBuyForListService {
           listId: line.listId,
           itemId,
           outcome: SettlementOutcome.BOUGHT,
-          quantity,
+          quantity: bought.quantity,
           // The line asked for nothing, so none of the units met an ask
           // (backend 0274, section 2): the read keeps the ask at 0.
           applied: 0,
@@ -273,7 +304,7 @@ export class BasketBuyForListService {
           revertedByParticipantId: null,
           basketId: opened.basket.id,
           // `estimated` takes M3's second half for this row (plan 0259).
-          ...paidColumnsFor(paid, quantity),
+          ...paidColumnsFor(bought.paid, bought.quantity),
           itemSnapshot,
           replacesSettlementId: null,
         })
@@ -377,9 +408,14 @@ export class BasketBuyForListService {
   /**
    * The line the request named for a row with no product, locked (plan 0280,
    * target 4): on the target list, not deleted, not rejected, holding no
-   * product and no group, and of the row's name and unit. Any other line is
-   * the one "Line not found". A line that is an entry of the row is refused
-   * after this, by the caller, with `basket_line_already_in_row`.
+   * product and no group, of the row's name and unit. Any other line is the
+   * one "Line not found".
+   *
+   * A line that is all of that and stores another category than the row, none
+   * against one included, answers 409 `conflict` (plan 0298): it is another
+   * row of the name, so the client named it from a read that is no longer
+   * true. A line that is an entry of the row is refused after this, by the
+   * caller, with `basket_line_already_in_row`.
    */
   private async lockNamedTextLine(
     manager: EntityManager,
@@ -407,6 +443,11 @@ export class BasketBuyForListService {
       .count({ where: { lineId: line.id } });
     if (holds > 0) {
       throw new NotFoundException('Line not found');
+    }
+    if ((line.categoryId ?? null) !== row.anchor.categoryId) {
+      throw new ConflictException(
+        'Somebody else changed this while you were looking at it'
+      );
     }
     return line;
   }

@@ -9,6 +9,7 @@ import {
   LINE_QUANTITY_MIN,
   LIST_PATTERNS,
 } from '../../lib/messages/list.messages';
+import { PIECE_ESTIMATE_UNITS } from '../../lib/units/line-amount';
 import {
   array,
   boolean,
@@ -71,8 +72,10 @@ export const LIST_SCHEMA_IDS = {
   setApprovalRequest: schemaId('msg/line.setApproval/request'),
   settleLineRequest: schemaId('msg/line.settle/request'),
   settlePickRequest: schemaId('msg/line.settlePick/request'),
-  unitBasisRequest: schemaId('msg/line.unitBasis/request'),
-  unitBasis: schemaId('list/LineUnitBasis'),
+  // What one piece weighs or holds, and the size fields an add converts with
+  // (plan 0299).
+  pieceEstimate: schemaId('list/PieceEstimate'),
+  productSizing: schemaId('list/ProductSizing'),
   lineSettlementsRequest: schemaId('msg/line.settlements/request'),
   itemSettlementsRequest: schemaId('msg/line.itemSettlements/request'),
   listHoldingItemView: schemaId('list/ListHoldingItemView'),
@@ -173,6 +176,40 @@ const listAccessView = object(
   ['listId', 'entries']
 );
 
+// What one piece weighs or holds, as the shopper of a line estimates it (plan
+// 0299). A weight or a volume, never a count.
+const pieceEstimate = object(
+  LIST_SCHEMA_IDS.pieceEstimate,
+  {
+    amount: integer({ minimum: 1, maximum: LINE_QUANTITY_MAX }),
+    unit: { type: 'string', enum: [...PIECE_ESTIMATE_UNITS] },
+  },
+  ['amount', 'unit']
+);
+
+/** An estimate, or null for a line that states none (plan 0299). */
+export const nullablePieceEstimate = (): JsonSchema => ({
+  anyOf: [ref(LIST_SCHEMA_IDS.pieceEstimate), { type: 'null' }],
+});
+
+// The size fields of one product, as the gateway read them from catalog (plan
+// 0299, section 5.2). Only messages to core carry it, never an HTTP body.
+const productSizing = object(
+  LIST_SCHEMA_IDS.productSizing,
+  {
+    defaultUnit: ref(CATALOG_SCHEMA_IDS.unitOfMeasure),
+    unitSize: { type: ['number', 'null'] },
+    approxWeight: { type: ['number', 'null'] },
+  },
+  ['defaultUnit', 'unitSize', 'approxWeight']
+);
+
+/** Size fields by item id (plan 0299, section 5.2). */
+export const sizingByItem = (): JsonSchema => ({
+  type: 'object',
+  additionalProperties: ref(LIST_SCHEMA_IDS.productSizing),
+});
+
 // Named on their own so the update's answer can state the same fields plus one
 // (plan 0112, section 6), rather than a second copy that drifts from this one.
 const lineViewProperties: Record<string, JsonSchema> = {
@@ -183,6 +220,9 @@ const lineViewProperties: Record<string, JsonSchema> = {
   // What `quantity` counts, in base units (plan 0246, section 3.1). Required:
   // an absent unit would read as pieces on one client and as nothing on another.
   unit: ref(ENUM_IDS.lineUnit),
+  // What one piece weighs or holds, as a shopper estimates it (plan 0299).
+  // Required and null on a line that states none.
+  pieceEstimate: nullablePieceEstimate(),
   // The product set and its digest (plan 0048, section 1.1). Both required and
   // both honest when empty: `[]` and `null` say "this is a free text line".
   itemIds: array(nonEmptyString()),
@@ -199,6 +239,8 @@ const lineViewProperties: Record<string, JsonSchema> = {
   // the fields around them are.
   favoriteItemId: nullableString(),
   preferredSupermarketId: nullableString(),
+  // The root category (backend plan 0297). Required and null when there is none.
+  categoryId: nullableString(),
   // Whether a person typed the name (plan 0207, section 1.5). Required: an
   // absent flag would read as "named" on one client and "not named" on another.
   named: boolean(),
@@ -239,12 +281,14 @@ const lineViewRequired = [
   'content',
   'quantity',
   'unit',
+  'pieceEstimate',
   'itemIds',
   'itemSetHash',
   'productGroupId',
   'groupItemIds',
   'favoriteItemId',
   'preferredSupermarketId',
+  'categoryId',
   'named',
   'position',
   'approvalStatus',
@@ -361,6 +405,8 @@ const settlePick = object(
   {
     pickedItemId: nullableString(),
     optionCount: integer({ minimum: 0 }),
+    // On the answer about one line (plan 0299, section 4). Optional.
+    pieceEstimate: nullablePieceEstimate(),
   },
   ['pickedItemId', 'optionCount']
 );
@@ -541,9 +587,8 @@ const commentAudioView = object(
 
 // What an add did: the line as it now stands, whether it landed on a line that
 // was already there (plan 0091, section 4), which of the three things happened
-// and every line it met and left as it was (plan 0260, section 2): one wanted
-// line, or two or more lines of any amount it could not choose between (the
-// owner, 2026-11-16).
+// and every line it met and left as it was (plan 0260, section 2), of which
+// `line` is the one it landed on (plan 0300, rule 9).
 const addLineResult = object(
   LIST_SCHEMA_IDS.addLineResult,
   {
@@ -656,13 +701,20 @@ const addLineRequest = object(
     // The cap is the right one here and stays: a new line starts empty, so
     // `max(LINE_ITEM_SET_MAX, 0)` is the cap itself (plan 0070, section 7.2).
     itemIds: { ...array(nonEmptyString()), maxItems: LINE_ITEM_SET_MAX },
+    // The size fields of those products by id (plan 0299, section 5.2).
+    // Written by the gateway. A client body has no field for it.
+    sizing: sizingByItem(),
     // Which group the set came from, subscribing the new line to it (plan 0070,
     // section 9). The set is taken as sent and never re-derived from the group.
     productGroupId: nonEmptyString(),
     // Whether a person typed the name (plan 0207, section 1.3). Absent is true.
     named: boolean(),
-    // The question a typed name can raise, and its two answers (plan 0228).
-    // Read on a free text add alone.
+    // The root category (backend plan 0297). Beside `newLine: true` an absent
+    // one and a null one are two requests (plan 0300, rules 6 and 7), so a hop
+    // may not turn one into the other.
+    categoryId: nullableString(),
+    // The question an add can raise, and its two answers (plan 0228; plan
+    // 0300). `newLine` is an answer for a typed name alone.
     askIfAmbiguous: boolean(),
     intoLineId: nonEmptyString(),
     newLine: boolean(),
@@ -682,7 +734,10 @@ const addLinesItem = object(
     // Absent is `UNIT`, and two items fold only in one unit (plan 0246).
     unit: ref(ENUM_IDS.lineUnit),
     itemIds: { ...array(nonEmptyString()), maxItems: LINE_ITEM_SET_MAX },
+    // As on the single add (plan 0299): written by the gateway.
+    sizing: sizingByItem(),
     named: boolean(),
+    categoryId: nullableString(),
   },
   ['content']
 );
@@ -750,6 +805,9 @@ const updateLineRequest = object(
     // `quantity` too. That rule is stated by the DTO and by core and not here,
     // for the reason the settle's `quantity` rule is not (plan 0047, section 4).
     unit: ref(ENUM_IDS.lineUnit),
+    // What one piece weighs or holds (plan 0299 E4). Null clears it, and an
+    // absent key leaves it alone.
+    pieceEstimate: nullablePieceEstimate(),
     // The quantity the client saw (plan 0209, section 2.2). Optional: absent,
     // the edit writes what it was given. What the line holds, and not a write,
     // so it has no ceiling, as the basket's `from` has none: a line stored
@@ -775,11 +833,15 @@ const updateLineRequest = object(
     // neither is required.
     favoriteItemId: nullableString(),
     preferredSupermarketId: nullableString(),
+    // The root category (backend plan 0297), nullable for the same reason.
+    categoryId: nullableString(),
     // Whether a person typed the name (plan 0207, section 1.3). Absent with a
     // `content` names the line, and absent with none leaves the flag alone.
     named: boolean(),
     // Merge onto the line that already holds the new name (plan 0112, section
-    // 2). Anything but `true` refuses such a rename and writes nothing.
+    // 2). Anything but `true` refuses such a rename and writes nothing. Between
+    // two lines with no product, only a line of the same category holds it
+    // (plan 0297, D7).
     confirmMerge: boolean(),
     // Keep both lines on a rename onto a taken name (backend plan 0293).
     // Only `true` counts, and beside `confirmMerge: true` it is refused.
@@ -841,24 +903,6 @@ const settlePickRequest = object(
     lineId: nonEmptyString(),
   },
   ['userId', 'lineId']
-);
-// What a line counts in and holds, for the gateway's unit check (plan 0246,
-// section 4.2).
-const unitBasisRequest = object(
-  LIST_SCHEMA_IDS.unitBasisRequest,
-  {
-    userId: nonEmptyString(),
-    lineId: nonEmptyString(),
-  },
-  ['userId', 'lineId']
-);
-const unitBasis = object(
-  LIST_SCHEMA_IDS.unitBasis,
-  {
-    unit: ref(ENUM_IDS.lineUnit),
-    itemIds: array(nonEmptyString()),
-  },
-  ['unit', 'itemIds']
 );
 const lineSettlementsRequest = object(
   LIST_SCHEMA_IDS.lineSettlementsRequest,
@@ -1359,8 +1403,8 @@ export const listSchemas: JsonSchema[] = [
   setApprovalRequest,
   settleLineRequest,
   settlePickRequest,
-  unitBasisRequest,
-  unitBasis,
+  pieceEstimate,
+  productSizing,
   lineSettlementsRequest,
   itemSettlementsRequest,
   listHoldingItemView,
@@ -1482,10 +1526,6 @@ export const listMessageContracts: Record<
   [LINE_PATTERNS.settlePick]: {
     request: LIST_SCHEMA_IDS.settlePickRequest,
     response: LIST_SCHEMA_IDS.settlePick,
-  },
-  [LINE_PATTERNS.unitBasis]: {
-    request: LIST_SCHEMA_IDS.unitBasisRequest,
-    response: LIST_SCHEMA_IDS.unitBasis,
   },
   [LINE_PATTERNS.settlements]: {
     request: LIST_SCHEMA_IDS.lineSettlementsRequest,

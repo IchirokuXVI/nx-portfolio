@@ -1,3 +1,5 @@
+@use 'add-choice-head' as head;
+
 // The add choice (velista 0170, alternative D), inside the anchored popover's
 // `choice` frame. The title stays put and the rows scroll under it once they pass
 // what fits above the keyboard.
@@ -7,58 +9,8 @@
   min-block-size: 0;
 }
 
-// Back to the basket's list picker: the list that was picked, quiet, above the title.
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  align-self: flex-start;
-  max-inline-size: 100%;
-  min-block-size: var(--app-touch-target);
-  margin-block: calc(var(--app-space-3) * -1) 0;
-  padding: 0 var(--app-space-3) 0 var(--app-space-2);
-  border: 0;
-  border-radius: var(--app-radius-sm);
-  background: transparent;
-  color: var(--app-text-secondary);
-  font: inherit;
-  font-size: var(--app-text-xs);
-  cursor: pointer;
-
-  &:active {
-    background: var(--app-surface-sunken);
-  }
-
-  &:focus-visible {
-    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
-    outline-offset: calc(var(--app-focus-ring-offset) * -1);
-  }
-}
-
-.back-glyph {
-  flex: none;
-  font-size: var(--app-icon-sm);
-}
-
-.back-name {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-// The typed name, whole. It wraps on as many lines as it needs and is never clamped,
-// and a word with no spaces breaks anywhere rather than pushing the frame wider.
-.title {
-  flex: none;
-  margin: 0;
-  padding: 0 var(--app-space-4) var(--app-space-3);
-  color: var(--app-text-primary);
-  font-size: var(--app-add-choice-title);
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
+// The way back to the basket's list picker, and the typed name.
+@include head.add-choice-head;
 
 .rows {
   display: flex;
@@ -91,7 +43,7 @@
   text-align: start;
   cursor: pointer;
 
-  &:active {
+  &:active:not([aria-disabled='true']) {
     background: var(--app-surface-sunken);
   }
 
@@ -158,13 +110,9 @@
   line-height: 1.35;
 }
 
-// A line already on the list: choosing it only shows it. Words under the name, so
-// the row reads differently without its colour.
-.state {
-  color: var(--app-text-secondary);
-  font-size: var(--app-text-xs);
-  font-style: italic;
-  line-height: 1.35;
+// The category that nobody can name yet keeps its line.
+.product:empty::before {
+  content: '\00a0';
 }
 
 // What the add makes of the line. It never shrinks: the name gives way first.
@@ -174,6 +122,25 @@
   font-size: var(--app-text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+// An answer is on its way: no row takes a press, and the one that was pressed is drawn
+// as every row of the app that saves is.
+.row[aria-disabled='true']:not(.sent) {
+  cursor: default;
+
+  .name,
+  .product,
+  .to,
+  .thumb {
+    color: var(--app-text-muted);
+  }
+}
+
+.row.sent {
+  background: var(--app-surface-sunken);
+  opacity: 0.6;
+  cursor: progress;
 }
 
 .to {

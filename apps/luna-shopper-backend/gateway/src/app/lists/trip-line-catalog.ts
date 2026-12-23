@@ -22,7 +22,7 @@ import type { NatsClient } from '../messaging/nats-client';
  * failed read is logged and the body is served as core gave it, so a shop
  * keeps its id with null names and a product has no photo.
  *
- * A plain class built by its controller, as `LineUnitCheck` is: it holds the
+ * A plain class built by its controller, as `LineSizing` is: it holds the
  * NATS client and nothing else, so it needs no provider.
  */
 export class TripLineCatalog {

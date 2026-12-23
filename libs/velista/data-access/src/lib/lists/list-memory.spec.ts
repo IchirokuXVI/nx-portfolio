@@ -1,11 +1,17 @@
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { LINE_QUANTITY_MAX } from '@portfolio/velista/models';
+import {
+  type AddLineOptions,
+  LINE_QUANTITY_MAX,
+} from '@portfolio/velista/models';
 import { provideVelistaTesting } from '@portfolio/velista/platform';
 import { ApiUrl } from '../api-url';
 import { TokenStore } from '../auth/token-store';
+import { CatalogMemory } from '../catalog/catalog-memory';
+import { CATALOG_SERVICE } from '../catalog/catalog-service';
 import { GatewayError } from '../errors';
 import { LineMemory } from '../lines/line-memory';
+import { toAddChoice } from '../mapping/add-choice-mappers';
 import { MembershipMemory } from '../memberships/membership-memory';
 import { ZoneMemory } from '../zones/zone-memory';
 import { ListMemory } from './list-memory';
@@ -36,6 +42,8 @@ async function build(): Promise<{ lists: ListMemory; lines: LineMemory }> {
       MembershipMemory,
       ListMemory,
       LineMemory,
+      // Read by an add that meets a line of another unit (velista `0227`).
+      { provide: CATALOG_SERVICE, useClass: CatalogMemory },
     ],
   }).compileComponents();
 
@@ -720,7 +728,7 @@ describe('LineMemory keeps the two rules of backend 0207 (velista 0144)', () => 
   });
 });
 
-describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 0170, 0185)', () => {
+describe('LineMemory mirrors where an add lands (backend 0228, 0260, 0300)', () => {
   /** The refusal an add answered, or null when it landed. */
   async function refusalOf(
     added: Promise<unknown>
@@ -888,7 +896,7 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
     ]);
   });
 
-  it('asks also when one of them is asked for, and says what choosing each does (the ruling of 2026-11-16)', async () => {
+  it('asks also when one of them is asked for, and says what choosing each does (backend 0300)', async () => {
     const { lines, whole, other } = await twoMilks();
     await lines.updateLine(other.id, { quantity: 3 });
 
@@ -910,8 +918,8 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
       expect.objectContaining({
         lineId: other.id,
         quantity: 3,
-        outcome: 'ALREADY_ON_LIST',
-        resultingQuantity: 3,
+        outcome: 'RAISED',
+        resultingQuantity: 4,
       }),
       expect.objectContaining({
         lineId: whole.id,
@@ -963,8 +971,8 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
       )
     ).toBe('validation_failed');
 
-    // Choosing the line above zero changes nothing and shows it.
-    const shown = await lines.addLineResult(
+    // Choosing the line above zero adds what the add states (backend `0300`, rule 4).
+    const raised = await lines.addLineResult(
       OWNED_LIST,
       'Pan',
       1,
@@ -973,24 +981,31 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
       { intoLineId: second.id },
       'UNIT'
     );
-    expect(shown).toMatchObject({
-      outcome: 'alreadyOnList',
-      line: { id: second.id, quantity: 2, version: 1 },
+    expect(raised).toMatchObject({
+      outcome: 'raised',
+      line: { id: second.id, quantity: 3, version: 2 },
     });
   });
 
-  it('shows every line it meets, at zero too, and writes nothing when nobody can be asked (rule 5)', async () => {
+  it('lands on the first line when nobody can be asked, raises it at zero and shows it above (backend 0300, rule 9)', async () => {
     const { lines, whole, other } = await twoMilks();
 
-    const result = await lines.addLineResult(OWNED_LIST, 'Leche entera');
-
-    expect(result.outcome).toBe('alreadyOnList');
     // In list order, the newer line first (velista `0223`).
-    expect(result.alreadyOnList.map((line) => line.id)).toEqual([
+    const raised = await lines.addLineResult(OWNED_LIST, 'Leche entera');
+    expect(raised).toMatchObject({
+      outcome: 'raised',
+      line: { id: other.id, quantity: 1 },
+    });
+
+    const met = await lines.addLineResult(OWNED_LIST, 'Leche entera');
+    expect(met).toMatchObject({
+      outcome: 'alreadyOnList',
+      line: { id: other.id, quantity: 1 },
+    });
+    expect(met.alreadyOnList.map((line) => line.id)).toEqual([
       other.id,
       whole.id,
     ]);
-    expect(result.alreadyOnList.map((line) => line.quantity)).toEqual([0, 0]);
   });
 
   it('refuses a chosen line the add does not meet', async () => {
@@ -1179,5 +1194,125 @@ describe('LineMemory mirrors where an add lands (backend 0228, 0260, velista 017
     expect(met.outcome).toBe('alreadyOnList');
     expect(met.alreadyOnList.map((line) => line.id)).toEqual([breakfast.id]);
     expect(met.line).toMatchObject({ quantity: 500, unit: 'MILLILITER' });
+  });
+});
+
+describe('LineMemory converts an add between units (velista 0227, criterion 9; backend 0299 E5)', () => {
+  /** Rice sold by the kilo, on a line of its own that counts pieces. */
+  async function pieces(quantity: number, grams: number | null) {
+    const built = await build();
+    const made = await built.lines.addLine(
+      OWNED_LIST,
+      'Arroz suelto',
+      quantity,
+      ['item-rice-loose']
+    );
+    if (grams !== null) {
+      await built.lines.updateLine(made.id, {
+        pieceEstimate: { amount: grams, unit: 'GRAM' },
+      });
+    }
+    return { ...built, made };
+  }
+  const addGrams = (lines: LineMemory, quantity?: number) =>
+    lines.addLineResult(
+      OWNED_LIST,
+      'Arroz redondo a granel',
+      quantity,
+      ['item-rice-loose'],
+      false,
+      undefined,
+      'GRAM'
+    );
+
+  it('refuses an add nothing converts', async () => {
+    const { lines } = await pieces(2, null);
+    expect(await codeOf(addGrams(lines, 500))).toBe('line_unit_differs');
+  });
+
+  it('takes no units on a line that is wanted', async () => {
+    const { lines, made } = await pieces(2, 125);
+    const met = await addGrams(lines, 500);
+    expect(met.outcome).toBe('alreadyOnList');
+    expect(met.line).toMatchObject({ id: made.id, quantity: 2, unit: 'UNIT' });
+  });
+
+  it('raises a line at nothing by the amount in its own unit, rounded up', async () => {
+    const { lines, made } = await pieces(0, 125);
+    const met = await addGrams(lines, 501);
+    expect(met.outcome).toBe('raised');
+    expect(met.line).toMatchObject({ id: made.id, quantity: 5, unit: 'UNIT' });
+  });
+
+  it('raises by one step when the add states no amount', async () => {
+    const { lines } = await pieces(0, 125);
+    expect((await addGrams(lines)).line).toMatchObject({ quantity: 1 });
+  });
+
+  it('writes on a chosen line above 0 the number the question promised (backend 0299, section 5.3; 0300)', async () => {
+    const { lines, made } = await pieces(2, 125);
+    const second = await lines.addLine(OWNED_LIST, 'Arroz de sobra', 1, [
+      'item-rice-loose',
+    ]);
+    await lines.updateLine(second.id, {
+      pieceEstimate: { amount: 250, unit: 'GRAM' },
+    });
+    const add = (options: AddLineOptions) =>
+      lines.addLineResult(
+        OWNED_LIST,
+        'Arroz redondo a granel',
+        500,
+        ['item-rice-loose'],
+        false,
+        options,
+        'GRAM'
+      );
+
+    const asked = await add({ askIfAmbiguous: true }).catch(
+      (error: unknown) => error
+    );
+    const choice = toAddChoice(asked);
+    const promised = new Map(
+      choice?.lines.map((line) => [line.lineId, line.resultingQuantity])
+    );
+    // 500 g is four pieces of 125 g and two of 250 g.
+    expect(promised).toEqual(
+      new Map([
+        [made.id, 6],
+        [second.id, 3],
+      ])
+    );
+
+    for (const id of [made.id, second.id]) {
+      const met = await add({ intoLineId: id });
+      expect(met.outcome).toBe('raised');
+      expect(met.line).toMatchObject({
+        id,
+        quantity: promised.get(id),
+        unit: 'UNIT',
+      });
+    }
+  });
+
+  it('refuses an estimate the server refuses, and clears one on null', async () => {
+    const { lines, made } = await pieces(1, 125);
+    for (const amount of [0, 1.5, 100000]) {
+      expect(
+        await codeOf(
+          lines.updateLine(made.id, { pieceEstimate: { amount, unit: 'GRAM' } })
+        )
+      ).toBe('validation_failed');
+    }
+    const cleared = await lines.updateLine(made.id, { pieceEstimate: null });
+    expect(cleared.line.pieceEstimate).toBeNull();
+  });
+
+  it('keeps the estimate through a change of unit (F5)', async () => {
+    const { lines, made } = await pieces(1, 125);
+    const moved = await lines.updateLine(made.id, {
+      quantity: 1000,
+      unit: 'GRAM',
+    });
+    expect(moved.line.pieceEstimate).toEqual({ amount: 125, unit: 'GRAM' });
   });
 });

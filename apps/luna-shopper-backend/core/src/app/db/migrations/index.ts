@@ -44,6 +44,10 @@ import { ZoneInviteLinks1756004500000 } from './1756004500000-ZoneInviteLinks';
 import { JoinCodeGoes1756004600000 } from './1756004600000-JoinCodeGoes';
 import { LineChangesKept1756004700000 } from './1756004700000-LineChangesKept';
 import { LineJoinedAt1756004800000 } from './1756004800000-LineJoinedAt';
+import { LineCategory1756004900000 } from './1756004900000-LineCategory';
+import { LineChangeCategory1756005000000 } from './1756005000000-LineChangeCategory';
+import { LineChangeSurvivor1756005100000 } from './1756005100000-LineChangeSurvivor';
+import { LinePieceEstimate1756005200000 } from './1756005200000-LinePieceEstimate';
 
 /**
  * Every core migration, in the order TypeORM must apply them (plan 0027,
@@ -239,4 +243,19 @@ export const CORE_MIGRATIONS = [
   // one index. It reads no other table and names no enum value (backend plan
   // 0296, targets 1 and 10).
   LineJoinedAt1756004800000,
+  // One nullable column on `list_lines`, which plan 0296's migration last
+  // touched. Every row is null, and it reads and writes no row (backend plan
+  // 0297, target 1).
+  LineCategory1756004900000,
+  // Two nullable columns on `list_line_changes` and one more value in its check
+  // of the kind, which is no enum type. It reads and writes no row (backend
+  // plan 0297, D3).
+  LineChangeCategory1756005000000,
+  // Five nullable columns on `list_line_changes`. It reads and writes no row
+  // and names no new enum value (backend plan 0297, D9).
+  LineChangeSurvivor1756005100000,
+  // Two nullable columns on `list_lines` and one check over them. It rewrites
+  // no row, and it uses the values of `line_unit` that plan 0246 created with
+  // the type, so it may share the one transaction (backend plan 0299).
+  LinePieceEstimate1756005200000,
 ];

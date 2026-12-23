@@ -36,6 +36,7 @@ import {
   StorageKeys,
 } from '@portfolio/velista/platform';
 import { HeldBuy } from '../held-buy';
+import { RowJump } from '../row-jump';
 import { ShopPickerSheet } from './shop-picker-sheet';
 
 const BASKET_ID = 'b4b1f0e2-1f5a-4c2e-9a4d-6f0e2b7c1d33';
@@ -147,6 +148,8 @@ function render(
     // How a sheet addresses its own basket since velista `0091`: off the store,
     // never off `paramMap`, which has no id under `shopping-lists/live`.
     address: signal({ basketId: BASKET_ID }),
+    categoryNames: signal(new Map()),
+    namesakes: signal(new Map()),
     products: signal(new Map()),
     lastAdded: signal(null),
     me: signal(options.me ?? null),
@@ -191,6 +194,7 @@ function render(
       provideFakeGeolocationReader(reader),
       provideFakeBrowserFacade(options.storage ?? new Map()),
       HeldBuy,
+      RowJump,
       { provide: SheetNavigation, useValue: sheets },
       { provide: Router, useValue: router },
       { provide: RokuLocaleStore, useValue: { locale: signal('en') } },

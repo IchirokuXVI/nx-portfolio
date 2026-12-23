@@ -1,10 +1,13 @@
 import {
   catalogName,
+  drawnPieceField,
   LINE_UNITS,
   lineCardOrder,
   lineName,
   lineStepOf,
-  lineUnits,
+  pieceFieldOf,
+  pricedBy,
+  pricedByEstimate,
   type AlsoOnVm,
   type CatalogItem,
   type Line,
@@ -13,19 +16,20 @@ import {
   type LineProductPrice,
   type LineProductPriceRead,
   type LineUnit,
-  type LineUnitProduct,
   type LineUnitProductRead,
+  type PieceFieldVm,
   type PriceWords,
   type ShoppingListSummary,
 } from '@portfolio/velista/models';
 import { formatAmount } from '@portfolio/velista/platform';
 import {
   lineAmountWords,
-  lineUnitCannotWords,
+  pieceFieldVm,
   priceWords,
   productDetailText,
   unitPriceWords,
 } from '@portfolio/velista/ui';
+import { lineCategoryRow, type CategoryLabelOf } from './line-category';
 
 /**
  * What the line page draws (velista plan `0135`, section 2).
@@ -62,10 +66,17 @@ export interface LinePageInput {
   readonly productOf: (itemId: string) => LineUnitProductRead;
   /** The name of a supermarket, in any language it has, or null if nobody can name it. */
   readonly supermarketNameOf: (supermarketId: string) => string | null;
+  /**
+   * The name of the line's category: null for none, `undefined` while nobody can
+   * say. See `lineCategoryLabel`.
+   */
+  readonly categoryLabelOf: CategoryLabelOf;
   readonly alsoOn: AlsoOnVm | null;
   readonly commentCount: number | null;
   /** Whether this caller may change the products, the favourite and the supermarket. */
   readonly canEdit: boolean;
+  /** Whether this caller may open the category sheet (velista `0225`). */
+  readonly canSetCategory: boolean;
   /** Whether this caller may move the number. `DECIDE`. */
   readonly canStep: boolean;
   /** Whether this caller may change the name of the line, as the menu decides it. */
@@ -121,6 +132,7 @@ export function selectLinePage(input: LinePageInput): LinePageVm | null {
             name: supermarketLabel(line.preferredSupermarketId, input),
             canChange: input.canEdit,
           },
+    category: line.itemIds.length === 0 ? lineCategoryRow(line, input) : null,
     boughtCount: line.boughtCount,
     commentCount: input.commentCount,
     alsoOn: input.alsoOn,
@@ -172,73 +184,95 @@ function cardOf(
     priceKind: unpriced ? 'noPrice' : price.kind,
     price: words,
     ...captionOf(price, item, line.preferredSupermarketId !== null, input),
-    ...lineCostOf(price, item, line, input),
+    ...lineCostOf(price, item, line, words !== null, input),
     cheapest: unpriced ? false : price.cheapest,
     favorite: line.favoriteItemId === itemId,
   };
 }
 
 /**
- * The units the chip offers (velista `0183`, target state 1): `lineUnits` over
- * the products whose records are read. While one is still being read the line's
- * own unit alone, so the chip does not appear and then grow a segment.
+ * The units the chip offers (velista `0227`, target state 3; backend `0299` E2):
+ * all three on a line with a product, whatever its kind, because the shopper
+ * picks what the line counts in. A line of free text keeps its own unit and
+ * draws no chip.
  *
- * The line's stored unit is always one of them, so a line whose products
- * serve none of its unit still draws the chip and has a way out.
- *
- * Only a line with several products chooses (backend `0246` W1 and W2): a line
- * with one product counts in that product's unit (a legacy row is corrected by
- * `legacyLineUnit`, not here) and draws no chip, even for a kilo piece that
- * could also serve grams.
+ * While a product is still being read the line's own unit alone, so the chip
+ * does not come and go with a read that finds no product.
  */
 export function offeredUnits(
   line: Pick<Line, 'itemIds' | 'unit'>,
   productOf: (itemId: string) => LineUnitProductRead
 ): readonly LineUnit[] {
-  if (line.itemIds.length < 2) {
-    return [line.unit];
-  }
-  const reads = line.itemIds.map((itemId) => productOf(itemId));
-  if (reads.some((read) => read === undefined)) {
-    return [line.unit];
-  }
-  const known = reads.filter(
-    (read): read is LineUnitProduct => read !== null && read !== undefined
-  );
-  if (known.length === 0) {
-    return [line.unit];
-  }
-  // The line's own unit is always on offer, also when no product serves it (a
-  // legacy line stored in pieces whose products are all loose): the chip is then
-  // drawn and the shopper can move to a unit the products serve. Choosing the
-  // stored unit again is refused by the gateway and put back as any refusal is.
-  const offered = new Set<LineUnit>([...lineUnits(known), line.unit]);
-  return LINE_UNITS.filter((unit) => offered.has(unit));
+  return line.itemIds.length === 0 ||
+    line.itemIds.some((itemId) => productOf(itemId) === undefined)
+    ? [line.unit]
+    : LINE_UNITS;
 }
 
 /**
- * The member's caption of the line's amount (velista `0183`, target states 4
- * and 6): what the amount costs with it, or the words for a product that cannot
- * serve the unit at all. Null on a line with one product, where there is no
- * choice to inform, and while nothing is known.
+ * The field that says what one piece weighs or holds (velista `0227`, section 4),
+ * for the line page and the line sheet, or null for no field.
+ *
+ * `drawn` is what the two steppers show, which can be ahead of the stored line
+ * while a run of presses is open, so the price under the label moves with them
+ * (`drawnPieceField`).
+ */
+export function selectPieceField(
+  line: Line,
+  drawn: { readonly quantity: number; readonly estimate: number | null },
+  input: {
+    readonly priceOf: (itemId: string) => LineProductPriceRead;
+    readonly productOf: (itemId: string) => LineUnitProductRead;
+    readonly locale: string;
+    readonly translate: (key: string, args?: Record<string, unknown>) => string;
+  }
+): PieceFieldVm | null {
+  const fieldOf = (asked: Line) =>
+    pieceFieldOf(
+      asked,
+      lineCardOrder(asked, input.priceOf, input.productOf),
+      input.productOf
+    );
+  const field = drawnPieceField(
+    fieldOf(line),
+    line.pieceEstimate ?? null,
+    drawn.estimate,
+    (pieceEstimate) =>
+      fieldOf({ ...line, quantity: drawn.quantity, pieceEstimate })
+  );
+  return field === null
+    ? null
+    : pieceFieldVm(field, input.locale, input.translate);
+}
+
+/**
+ * The member's caption of the line's amount (velista `0183`, target state 6;
+ * velista `0227`, target state 5): what the amount costs with it, or that the line
+ * has no price with it. Nothing on a card that already says it has no price, and
+ * nothing while the product is not known.
+ *
+ * A line with one product draws it only when it adds to the card: no price for the
+ * line, or a price that rests on the line's own estimate.
  */
 function lineCostOf(
   price: LineProductPrice,
   item: CatalogItem | null,
   line: Line,
+  hasPrice: boolean,
   input: Pick<LinePageInput, 'locale' | 'translate'>
 ): { readonly lineCost: string | null; readonly cannotServe: boolean } {
-  if (line.itemIds.length < 2) {
-    return { lineCost: null, cannotServe: false };
+  const none = { lineCost: null, cannotServe: price.serves === false };
+  if (item === null || price.offer === null || !hasPrice) {
+    return none;
   }
-  if (price.serves === false) {
+  if (pricedBy(line, { product: item, offer: price.offer }) !== 'amount') {
     return {
-      lineCost: lineUnitCannotWords(line.unit, input.translate),
+      lineCost: input.translate('line.unit.noPrice'),
       cannotServe: true,
     };
   }
-  if (item === null || price.offer === null) {
-    return { lineCost: null, cannotServe: false };
+  if (line.itemIds.length < 2 && pricedByEstimate(line, item) === null) {
+    return none;
   }
   return {
     lineCost: lineAmountWords(

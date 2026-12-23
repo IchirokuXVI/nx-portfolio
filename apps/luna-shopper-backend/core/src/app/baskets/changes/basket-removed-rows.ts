@@ -36,7 +36,9 @@ import type { RemovedGroup } from './basket-marks.reader';
  */
 export function removedRows(
   removed: readonly RemovedGroup[],
-  settlements: readonly BasketSettlementRow[]
+  settlements: readonly BasketSettlementRow[],
+  /** The category a gone line is keyed by (plan 0298), by its id. */
+  categoryOf: (lineId: string) => string | null
 ): BasketRowView[] {
   if (removed.length === 0) {
     return [];
@@ -81,6 +83,9 @@ export function removedRows(
       // A removed row holds no entries, so it counts as no product (plan
       // 0201). It is drawn under the name it had.
       productId: null,
+      // Every line of the group shares it, so two removed rows of one name can
+      // be told apart (plan 0298).
+      categoryId: categoryOf(group.rowKey),
       unit: group.unit,
       left: 0,
       bought,

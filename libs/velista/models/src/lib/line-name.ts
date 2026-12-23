@@ -33,7 +33,9 @@ export type LineNameSource = Pick<
   Line,
   'content' | 'named' | 'itemIds' | 'favoriteItemId'
 > &
-  Partial<Pick<Line, 'preferredSupermarketId' | 'quantity' | 'unit'>>;
+  Partial<
+    Pick<Line, 'preferredSupermarketId' | 'quantity' | 'unit' | 'pieceEstimate'>
+  >;
 
 /**
  * The one answer to "what is this line called" (velista `0144`, sections 1 and 2).
@@ -159,6 +161,7 @@ function shownItemId(
         preferredSupermarketId: line.preferredSupermarketId ?? null,
         quantity: line.quantity ?? 1,
         unit: line.unit ?? 'UNIT',
+        pieceEstimate: line.pieceEstimate ?? null,
       },
       pricesOf,
       productOf

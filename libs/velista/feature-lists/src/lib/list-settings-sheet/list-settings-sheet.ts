@@ -16,6 +16,7 @@ import {
   LineStore,
   LIST_ACCESS_READABLE,
   LIST_SERVICE,
+  listErrorKey,
   ListStore,
   MemberNames,
   ZoneStore,
@@ -24,6 +25,7 @@ import {
 import {
   APP_BASE_PATH,
   LIST_NAME_MAX_LENGTH,
+  type FailureCopy,
   type ListAccessEntry,
   type ListPermission,
   type ShareRowVm,
@@ -35,8 +37,12 @@ import {
   SheetNavigation,
   zoneIdOf,
 } from '@portfolio/velista/platform';
-import { ShareRow, SheetShell, SpinnerIcon } from '@portfolio/velista/ui';
-import { listErrorKey } from '../list-error-copy';
+import {
+  FailureMessage,
+  ShareRow,
+  SheetShell,
+  SpinnerIcon,
+} from '@portfolio/velista/ui';
 import { selectShareSummary } from '../select-share-summary';
 
 /**
@@ -150,7 +156,13 @@ function namesOf(names: readonly string[], locale: string): string {
  */
 @Component({
   selector: 'lib-list-settings-sheet',
-  imports: [RokuTranslatorPipe, ShareRow, SheetShell, SpinnerIcon],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    ShareRow,
+    SheetShell,
+    SpinnerIcon,
+  ],
   templateUrl: './list-settings-sheet.html',
   styleUrl: './list-settings-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -176,7 +188,7 @@ export class ListSettingsSheet {
 
   readonly name = signal('');
   readonly submitting = signal(false);
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
 
   /** Which delete confirmation is showing, if any. */
   readonly confirmingDelete = signal(false);
@@ -513,7 +525,7 @@ export class ListSettingsSheet {
     const previous = this.autoApprove();
 
     this.autoApprove.set(next);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     try {
       await this._listService.updateList(this.listId(), {
@@ -522,7 +534,7 @@ export class ListSettingsSheet {
       await this._lists.refresh(this.zoneId());
     } catch (error) {
       this.autoApprove.set(previous);
-      this.errorKey.set(listErrorKey(error, 'list.manage'));
+      this.failure.set(listErrorKey(error, 'list.manage'));
     }
   }
 
@@ -548,7 +560,7 @@ export class ListSettingsSheet {
     const previous = this.sharedWithZone();
 
     this.sharedWithZone.set(next);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     // Once the server took the flip, the switch and the tick follow it, also when the
     // reread of the store fails after it. Otherwise a turn on whose refresh failed puts
@@ -567,7 +579,7 @@ export class ListSettingsSheet {
       if (!landed) {
         this.sharedWithZone.set(previous);
       }
-      this.errorKey.set(listErrorKey(error, 'list.manage'));
+      this.failure.set(listErrorKey(error, 'list.manage'));
     }
     if (landed && next) {
       await this._loadAccess();
@@ -626,7 +638,7 @@ export class ListSettingsSheet {
     }
 
     this.submitting.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
     this.keepers.set(null);
 
     try {
@@ -669,7 +681,7 @@ export class ListSettingsSheet {
     } catch (error) {
       this.submitting.set(false);
       if (this.keepers() === null) {
-        this.errorKey.set(listErrorKey(error, 'list.manage'));
+        this.failure.set(listErrorKey(error, 'list.manage'));
       }
     }
   }
@@ -710,7 +722,7 @@ export class ListSettingsSheet {
     }
 
     this.submitting.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     try {
       await this._listService.deleteList(this.listId());
@@ -723,7 +735,7 @@ export class ListSettingsSheet {
       );
     } catch (error) {
       this.submitting.set(false);
-      this.errorKey.set(listErrorKey(error, 'list.manage'));
+      this.failure.set(listErrorKey(error, 'list.manage'));
     }
   }
 

@@ -8,6 +8,8 @@ import {
   output,
 } from '@angular/core';
 import { RokuTranslatorPipe } from '@portfolio/localization/rokutranslator-angular';
+import type { FailureCopy } from '@portfolio/velista/models';
+import { FailureMessage } from '../failure/failure-message';
 import { AlertIcon, SpinnerIcon } from '../icons/icons';
 import { LinkedText } from './linked-text';
 
@@ -30,7 +32,13 @@ import { LinkedText } from './linked-text';
  */
 @Component({
   selector: 'lib-terms-prompt',
-  imports: [AlertIcon, LinkedText, RokuTranslatorPipe, SpinnerIcon],
+  imports: [
+    AlertIcon,
+    FailureMessage,
+    LinkedText,
+    RokuTranslatorPipe,
+    SpinnerIcon,
+  ],
   template: `
     <section aria-labelledby="terms-prompt-title" class="prompt">
       <div class="content">
@@ -62,10 +70,10 @@ import { LinkedText } from './linked-text';
       </div>
 
       <div class="actions">
-        @if (state() === 'failed') {
+        @if (failure(); as copy) {
           <p class="error" id="terms-prompt-error" role="alert">
             <lib-alert-icon aria-hidden="true" class="glyph" />
-            {{ 'legal.prompt.failed' | rokuT }}
+            <lib-failure-message [copy]="copy" />
           </p>
         }
 
@@ -75,7 +83,7 @@ import { LinkedText } from './linked-text';
           (click)="accepted.emit()"
           [attr.aria-busy]="state() === 'accepting'"
           [attr.aria-describedby]="
-            state() === 'failed' ? 'terms-prompt-error' : null
+            failure() === null ? null : 'terms-prompt-error'
           "
           class="primary"
           type="button"
@@ -122,6 +130,9 @@ export class TermsPrompt {
 
   /** Where the press stands: `TermsGate.state()`. */
   readonly state = input<'idle' | 'accepting' | 'failed'>('idle');
+
+  /** The words of a press that failed: `TermsGate.failure()`. */
+  readonly failure = input<FailureCopy | null>(null);
 
   /** Whether "Sign out" is offered. Never for a guest. */
   readonly canSignOut = input(false);

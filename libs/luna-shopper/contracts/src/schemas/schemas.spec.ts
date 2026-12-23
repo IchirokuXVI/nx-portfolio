@@ -404,6 +404,7 @@ describe('contract schemas', () => {
             // A free text line, which is what most lines are: an empty set and a
             // null hash, both stated rather than left out (plan 0048, 1.1).
             itemIds: [],
+            pieceEstimate: null,
             itemSetHash: null,
             // Subscribed to nothing, stated rather than left out for the same
             // reason (plan 0070, section 9): a hand made line says so.
@@ -412,6 +413,7 @@ describe('contract schemas', () => {
             // A new line names no favourite and no chain (plan 0199, rule 7).
             favoriteItemId: null,
             preferredSupermarketId: null,
+            categoryId: null,
             // A line with no product is always named (plan 0207, rule 1).
             named: true,
             position: 1,
@@ -450,6 +452,7 @@ describe('contract schemas', () => {
             quantity: 0,
             unit: 'UNIT',
             itemIds: ['3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13'],
+            pieceEstimate: null,
             itemSetHash: 'h',
             // Subscribed to Milk, and the one product on it is still the
             // group's: nobody has adopted it, so a sync still looks after it
@@ -460,6 +463,7 @@ describe('contract schemas', () => {
             // (plan 0199, section 1).
             favoriteItemId: '3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13',
             preferredSupermarketId: '5d0e7a91-3c44-4b1e-9f27-000000000001',
+            categoryId: null,
             // Made from that product, and nobody typed its name (plan 0207).
             named: false,
             position: 1,
@@ -746,6 +750,7 @@ describe('contract schemas', () => {
         rowKey: 'l-1',
         content: 'Milk',
         productId: null,
+        categoryId: null,
         unit: 'UNIT',
         left: 1,
         bought: 0,
@@ -795,6 +800,7 @@ describe('contract schemas', () => {
         closed: false,
         act: null,
         tripItemId: null,
+        pieceEstimate: null,
         content: 'Milk',
         itemIds: [],
         favoriteItemId: null,
@@ -803,6 +809,7 @@ describe('contract schemas', () => {
         commentCount: null,
         preferredSupermarketId: null,
         canChooseSupermarket: false,
+        categoryId: null,
       };
       expect(
         elsewhere({
@@ -841,6 +848,7 @@ describe('contract schemas', () => {
         closed: false,
         act: null,
         tripItemId: 'i-9',
+        pieceEstimate: null,
         content: 'Milk',
         itemIds: ['i-1', 'i-2'],
         favoriteItemId: null,
@@ -850,11 +858,13 @@ describe('contract schemas', () => {
         commentListId: 'list-1',
         preferredSupermarketId: 'sm-1',
         canChooseSupermarket: true,
+        categoryId: 'c-1',
       };
       const row = {
         rowKey: 'l-1',
         content: 'Milk',
         productId: 'i-9',
+        categoryId: null,
         unit: 'UNIT',
         left: 1,
         bought: 1,
@@ -881,6 +891,9 @@ describe('contract schemas', () => {
       expect(rowValid({ unit: 'KILOGRAM' })).toBe(false);
       // Required and nullable: a row by name says so.
       expect(rowValid({ productId: undefined })).toBe(false);
+      // And its category, which is null when it has none (plan 0298).
+      expect(rowValid({ productId: null, categoryId: 'c-1' })).toBe(true);
+      expect(rowValid({ categoryId: undefined })).toBe(false);
       // The union of the product sets left the wire.
       expect(rowValid({ optionIds: ['i-1'] })).toBe(false);
       for (const field of [
@@ -892,6 +905,7 @@ describe('contract schemas', () => {
         'commentCount',
         'preferredSupermarketId',
         'canChooseSupermarket',
+        'categoryId',
       ]) {
         expect(rowValid({ entries: [{ ...entry, [field]: undefined }] })).toBe(
           false
@@ -1094,6 +1108,7 @@ describe('contract schemas', () => {
             itemIds: ['i-1', 'i-2'],
             unit: 'GRAM',
             quantity: 500,
+            pieceEstimate: { amount: 125, unit: 'GRAM' },
           },
         ],
       };
@@ -1197,6 +1212,8 @@ describe('contract schemas', () => {
         // The product of the buy, which can move the line to another row (plan
         // 0201, section 1). Required, and null when no buy named one.
         tripItemId: 'i-1',
+        // What the line says one piece is (plan 0299), null when nothing.
+        pieceEstimate: null,
       };
       const event = (payload: unknown) =>
         validateSchema(BASKET_SCHEMA_IDS.linesChangedEvent, payload).valid;
@@ -1630,11 +1647,13 @@ describe('contract schemas', () => {
         quantity: 1,
         unit: 'UNIT',
         itemIds: [],
+        pieceEstimate: null,
         itemSetHash: null,
         productGroupId: null,
         groupItemIds: [],
         favoriteItemId: null,
         preferredSupermarketId: null,
+        categoryId: null,
         named: true,
         position: 1,
         approvalStatus: 'PENDING',
@@ -1655,6 +1674,7 @@ describe('contract schemas', () => {
       for (const field of [
         'favoriteItemId',
         'preferredSupermarketId',
+        'categoryId',
         'named',
       ]) {
         const { [field]: _dropped, ...without } = line as Record<
@@ -1671,6 +1691,38 @@ describe('contract schemas', () => {
       ).toBe(false);
     });
 
+    it('a change states the category on both sides, an id or null (backend plan 0297)', () => {
+      const change = {
+        id: 'ch',
+        kind: 'CATEGORY_CHANGED',
+        at: '2026-01-01T00:00:00.000Z',
+        unseen: true,
+        rowKey: 'l',
+        contentBefore: null,
+        contentAfter: null,
+        quantityBefore: null,
+        quantityAfter: null,
+        approvalBefore: null,
+        approvalAfter: null,
+        categoryIdBefore: null,
+        categoryIdAfter: 'c',
+        actor: null,
+        origin: null,
+      };
+      const valid = (item: Record<string, unknown>) =>
+        validateMessageResponse('basket.changes.list', {
+          items: [item],
+          nextCursor: null,
+        }).valid;
+
+      expect(valid(change)).toBe(true);
+      expect(valid({ ...change, categoryIdAfter: 7 })).toBe(false);
+      for (const field of ['categoryIdBefore', 'categoryIdAfter'] as const) {
+        const { [field]: _dropped, ...without } = change;
+        expect(valid(without)).toBe(false);
+      }
+    });
+
     it('a line carries its comment count, a number or null and never absent (plan 0214)', () => {
       const line = {
         id: 'l',
@@ -1679,11 +1731,13 @@ describe('contract schemas', () => {
         quantity: 1,
         unit: 'UNIT',
         itemIds: [],
+        pieceEstimate: null,
         itemSetHash: null,
         productGroupId: null,
         groupItemIds: [],
         favoriteItemId: null,
         preferredSupermarketId: null,
+        categoryId: null,
         named: true,
         position: 1,
         approvalStatus: 'PENDING',
@@ -1716,11 +1770,13 @@ describe('contract schemas', () => {
         quantity: 1,
         unit: 'UNIT',
         itemIds: [],
+        pieceEstimate: null,
         itemSetHash: null,
         productGroupId: null,
         groupItemIds: [],
         favoriteItemId: null,
         preferredSupermarketId: null,
+        categoryId: null,
         named: true,
         position: 1,
         approvalStatus: 'PENDING',
@@ -1779,6 +1835,79 @@ describe('contract schemas', () => {
           false
         );
       }
+    });
+
+    it('every write of a line takes an optional, nullable `categoryId` (backend plan 0297)', () => {
+      const category = '5d0e7a91-3c44-4b1e-9f27-000000000009';
+      const item = { content: 'Bread' };
+      const requests: [
+        string,
+        (fields: Record<string, unknown>) => Record<string, unknown>,
+      ][] = [
+        ['line.add', (f) => ({ userId: 'u', listId: 'li', ...item, ...f })],
+        [
+          'line.addMany',
+          (f) => ({ userId: 'u', listId: 'li', items: [{ ...item, ...f }] }),
+        ],
+        ['line.update', (f) => ({ userId: 'u', lineId: 'l', ...f })],
+        [
+          'basket.line.add',
+          (f) => ({
+            basketId: 'b',
+            participantId: 'p',
+            userId: 'u',
+            targetListId: 'li',
+            ...item,
+            ...f,
+          }),
+        ],
+      ];
+      for (const [pattern, body] of requests) {
+        const valid = (fields: Record<string, unknown>) =>
+          validateMessageRequest(pattern, body(fields)).valid;
+
+        expect(valid({})).toBe(true);
+        expect(valid({ categoryId: category })).toBe(true);
+        expect(valid({ categoryId: null })).toBe(true);
+        expect(valid({ categoryId: 7 })).toBe(false);
+      }
+    });
+
+    it('a line answers its category, an id or null and never a number (backend plan 0297)', () => {
+      const line = {
+        id: 'l',
+        listId: 'li',
+        content: 'Bread',
+        quantity: 1,
+        unit: 'UNIT',
+        itemIds: [],
+        itemSetHash: null,
+        productGroupId: null,
+        groupItemIds: [],
+        favoriteItemId: null,
+        preferredSupermarketId: null,
+        categoryId: '5d0e7a91-3c44-4b1e-9f27-000000000009',
+        pieceEstimate: null,
+        named: true,
+        position: 1,
+        approvalStatus: 'PENDING',
+        createdByUserId: 'u',
+        approvedByUserId: null,
+        version: 1,
+        boughtCount: 0,
+        lastSettlementOutcome: null,
+        claimed: false,
+        claimedByUserId: null,
+        commentCount: null,
+        joinedAt: '2026-01-01T00:00:00.000Z',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      };
+      const valid = (value: unknown) =>
+        validateMessageResponse('line.update', value).valid;
+      expect(valid(line)).toBe(true);
+      expect(valid({ ...line, categoryId: null })).toBe(true);
+      expect(valid({ ...line, categoryId: 7 })).toBe(false);
     });
 
     it('catalog item.create request + item.search response (plan 0012)', () => {
@@ -3540,6 +3669,49 @@ describe('a line counts in a unit (plan 0246)', () => {
     ).toBe(true);
   });
 
+  it('an edit may say what one piece is, or clear it (plan 0299)', () => {
+    const update = (pieceEstimate: unknown) =>
+      validateMessageRequest('line.update', {
+        userId: 'u',
+        lineId: 'l',
+        pieceEstimate,
+      }).valid;
+    expect(update({ amount: 125, unit: 'GRAM' })).toBe(true);
+    expect(update({ amount: 250, unit: 'MILLILITER' })).toBe(true);
+    expect(update(null)).toBe(true);
+    for (const bad of [
+      { amount: 0, unit: 'GRAM' },
+      { amount: 1.5, unit: 'GRAM' },
+      { amount: 100000, unit: 'GRAM' },
+      { amount: 1, unit: 'UNIT' },
+      { amount: 125 },
+      125,
+    ]) {
+      expect(update(bad)).toBe(false);
+    }
+  });
+
+  it('the gateway may send core the sizes of the products of an add (plan 0299)', () => {
+    const sizing = {
+      'i-1': { defaultUnit: 'KILOGRAM', unitSize: null, approxWeight: null },
+    };
+    const add = { userId: 'u', listId: 'li', content: 'Onions', sizing };
+    expect(validateMessageRequest('line.add', add).valid).toBe(true);
+    expect(
+      validateMessageRequest('line.addMany', {
+        userId: 'u',
+        listId: 'li',
+        items: [{ content: 'Onions', sizing }],
+      }).valid
+    ).toBe(true);
+    expect(
+      validateMessageRequest('line.add', {
+        ...add,
+        sizing: { 'i-1': { defaultUnit: 'KILOGRAM' } },
+      }).valid
+    ).toBe(false);
+  });
+
   it('a delta and a settle name their unit, always (M8)', () => {
     const delta = { userId: 'u', lineId: 'l', delta: 250 };
     expect(
@@ -3563,11 +3735,13 @@ describe('a line counts in a unit (plan 0246)', () => {
       quantity: 1,
       unit: 'UNIT',
       itemIds: [],
+      pieceEstimate: null,
       itemSetHash: null,
       productGroupId: null,
       groupItemIds: [],
       favoriteItemId: null,
       preferredSupermarketId: null,
+      categoryId: null,
       named: true,
       position: 1,
       approvalStatus: 'APPROVED',
@@ -3995,5 +4169,25 @@ describe('a create from a queued row may state its piece count (plan 0285)', () 
     expect(valid(1)).toBe(false);
     expect(valid(10001)).toBe(false);
     expect(valid(2.5)).toBe(false);
+  });
+});
+
+describe('how many lines draw a category (plan 0297, D8)', () => {
+  it('asks about one category and answers a count', () => {
+    const ask = (body: object) =>
+      validateMessageRequest('adminCategory.usage', body).valid;
+    expect(ask({ userId: 'admin', adminToken: 't', categoryId: 'c' })).toBe(
+      true
+    );
+    expect(ask({ userId: 'admin', adminToken: 't' })).toBe(false);
+
+    const answer = (body: object) =>
+      validateMessageResponse('adminCategory.usage', body).valid;
+    expect(answer({ categoryId: 'c', listLineCount: 0 })).toBe(true);
+    expect(answer({ categoryId: 'c', listLineCount: -1 })).toBe(false);
+    // A count and nothing about a line.
+    expect(answer({ categoryId: 'c', listLineCount: 1, lines: [] })).toBe(
+      false
+    );
   });
 });

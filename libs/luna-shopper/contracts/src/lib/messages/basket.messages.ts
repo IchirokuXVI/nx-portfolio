@@ -12,7 +12,8 @@ import type {
   SettlementOutcome,
 } from '../enums/list.enums';
 import type { Paginated } from '../pagination';
-import type { LineUnit } from '../units/line-unit';
+import type { LineAmountOffer, PieceEstimate } from '../units/line-amount';
+import type { LineUnit, ProductSizing } from '../units/line-unit';
 import type { UserUsernameView } from './auth.messages';
 import type { BasketParticipantView } from './basket-sharing.messages';
 import type {
@@ -157,6 +158,8 @@ export interface BasketRowEntryView {
   itemIds: string[];
   /** The favourite of the line (plan 0199), or null. */
   favoriteItemId: string | null;
+  /** As {@link BasketEntryPatch.pieceEstimate}. */
+  pieceEstimate: PieceEstimate | null;
   /**
    * Whether the **reader** may edit this line: they hold `WRITE` on its list
    * themselves. False for a guest, who holds no list.
@@ -232,6 +235,13 @@ export interface BasketRowEntryView {
    * every entry of a read with no reader.
    */
   canChooseSupermarket: boolean;
+  /**
+   * The category the line stores, or null (plan 0298). A root category of the
+   * catalog. On a row with no product every entry stores the same one, or none,
+   * and it is the row's {@link BasketRowView.categoryId}. A line with a product
+   * can store one too, and its row does not count it.
+   */
+  categoryId: string | null;
 }
 
 /** What {@link BasketEntryAct.outcome} says for a skip, which is no settlement. */
@@ -283,6 +293,12 @@ export interface BasketEntryPatch {
    * row that holds the line**, as it does for {@link tripItemId}.
    */
   unit: LineUnit;
+  /**
+   * What the line says one piece weighs or holds, or null (plan 0299). On the
+   * entry and not on the row: the lines of a row can state different numbers,
+   * so a row is priced line by line (F7).
+   */
+  pieceEstimate: PieceEstimate | null;
   left: number;
   bought: number;
   /**
@@ -330,6 +346,14 @@ export interface BasketRowView {
    * row.
    */
   productId: string | null;
+  /**
+   * The category every line of this row stores, or null when they store none
+   * (plan 0298). Part of what a row with no product is: two lines of one name
+   * and two categories are two rows, and so are one with a category and one
+   * with none. Always null on a row with a product. Its name is in
+   * {@link BasketView.categories}, unless the catalog does not know the id.
+   */
+  categoryId: string | null;
   /**
    * What `left`, `bought` and `asked` count (plan 0246, section 3.4).
    *
@@ -426,6 +450,13 @@ export interface BasketProgress {
   pending: number;
 }
 
+/** The name of the category of a row (plan 0298). */
+export interface BasketCategoryRef {
+  id: string;
+  /** In the language of the request. */
+  name: string;
+}
+
 /** A basket, as core answers it (plan 0136, section 2). */
 export interface BasketView {
   id: string;
@@ -436,6 +467,15 @@ export interface BasketView {
   /** The column is still called `generatedAt` until plan 0144. */
   createdAt: string;
   rows: BasketRowView[];
+  /**
+   * The categories of the rows, each once (plan 0298). Served to every
+   * reader, guests included, so a row can be named without the category tree.
+   *
+   * **The gateway fills it**: core holds the ids and never asks the catalog, so
+   * its own answer is always empty. An id the catalog does not know is left
+   * out, and the list is empty when the catalog does not answer.
+   */
+  categories: BasketCategoryRef[];
   /** The covered lists this reader writes themselves, and no others. */
   lists: BasketListRef[];
   /**
@@ -764,6 +804,11 @@ export interface BasketPriceChoice {
    */
   unit: LineUnit;
   quantity: number;
+  /**
+   * What the line says one piece weighs or holds, or null (plan 0299), which
+   * the cost of its amount is read with where the catalog has no conversion.
+   */
+  pieceEstimate: PieceEstimate | null;
 }
 
 /**
@@ -819,9 +864,10 @@ export interface BasketProductListsView {
  * answered as {@link BasketProductListsView}.
  *
  * Every covered list the actor may write that is not an entry of the row, and
- * on which the list's own free text add of the row's name would meet nothing,
- * or only a line of the row's name and unit that holds no product. Core reads
- * the row's name from the row: the request carries no text.
+ * that does not hold the row's name on a product or in another unit. A line
+ * with no product that stores another category than the row is another thing
+ * (plan 0298) and does not count: its list is named as one with no line. Core
+ * reads the name and the category from the row: the request carries no text.
  */
 export interface GetBasketRowListsRequest {
   basketId: string;
@@ -895,9 +941,15 @@ export interface SettleBasketRowRequest {
    * and never by a client: the actor at the shelf can be a guest. At the shop
    * of the settle when it has one, else the cheapest across the owner's scopes
    * with no shop and no chain. The same values are written on every row this
-   * settle writes.
+   * settle writes, unless {@link paidByLine} is there.
    */
   paid?: SettlementPaid;
+  /**
+   * What one of it costs on each named line, when the lines do not agree
+   * because their estimates of one piece differ (plan 0299 F7). Written by the
+   * gateway. When present it names every line, and {@link paid} is not read.
+   */
+  paidByLine?: BasketLinePaid[];
   /**
    * What the product was called when it was bought (plan 0202, section 1). As
    * `SettleLineRequest.itemSnapshot`: written by the gateway, and absent when
@@ -952,11 +1004,25 @@ export interface ChangeBasketLinesProductRequest {
    * chooses one (plan 0202, section 2). Written by the gateway.
    */
   paid?: SettlementPaid;
+  /** As {@link SettleBasketRowRequest.paidByLine}, in place of {@link paid}. */
+  paidByLine?: BasketLinePaid[];
+}
+
+/** The price one line of a row records, or null for none (plan 0299 F7). */
+export interface BasketLinePaid {
+  lineId: string;
+  paid: SettlementPaid | null;
 }
 
 /** What one unit of a product costs at one scope, as the gateway read it. */
 export interface BasketScopePrice {
   priceScopeId: string;
+  /**
+   * The one line this price is for, when the lines of the change do not agree
+   * because their estimates of one piece differ (plan 0299 F7). Absent, the
+   * price is for every line.
+   */
+  lineId?: string;
   /**
    * The price of one, in the minor unit of {@link pricePaidCurrency}, where
    * {@link paidFor} says what one is (plan 0259).
@@ -1100,17 +1166,25 @@ export interface AddBasketLineRequest {
   quantity?: number;
   /**
    * What {@link quantity} counts (plan 0246, section 3.2), as the list's own
-   * add takes it. Absent is `UNIT`, and the gateway refuses a unit the
-   * products do not offer with `line_unit_not_offered`.
+   * add takes it. Absent is `UNIT`. No unit is refused for the products of the
+   * add (plan 0299 E1).
    */
   unit?: LineUnit;
   itemIds?: string[];
+  /** As `AddLineRequest.sizing` (plan 0299): written by the gateway. */
+  sizing?: Record<string, ProductSizing>;
   /**
    * Whether a person typed {@link content} (plan 0207, section 1.3). Handed to
    * the add of a list line as it arrived, and absent means true.
    */
   named?: boolean;
-  /** Handed to the list's own add as it arrived (plan 0228). */
+  /**
+   * The same category the list's own add carries (backend plan 0297). Absent
+   * and null reach it as they arrived, because beside {@link newLine} they are
+   * two requests (plan 0300, rules 6 and 7).
+   */
+  categoryId?: string | null;
+  /** Handed to the list's own add as it arrived (plan 0228; plan 0300). */
   askIfAmbiguous?: boolean;
   /** The same field the list's own add carries (plan 0228). */
   intoLineId?: string;
@@ -1121,6 +1195,29 @@ export interface AddBasketLineRequest {
    * the list's own add takes it.
    */
   reportExtra?: boolean;
+}
+
+/**
+ * The catalog's offer of a product and where it was read, for a buy whose line
+ * core has still to name (plan 0299, section 4). The figures are in currency
+ * units, as catalog holds them.
+ */
+export interface BuyForListOffer
+  extends
+    LineAmountOffer,
+    Pick<
+      SettlementPaid,
+      'priceScopeId' | 'supermarketLocationId' | 'supermarketId'
+    > {
+  /** ISO 4217. An offer with no currency is not sent. */
+  pricePaidCurrency: string;
+  /**
+   * The size fields of the product the offer was read from. They travel with
+   * the figures because a price means nothing without them, and because
+   * {@link BuyForListBasketRequest.sizing} is a read of its own that can fail
+   * while this one succeeds.
+   */
+  sizing: ProductSizing;
 }
 
 /**
@@ -1186,8 +1283,23 @@ export interface BuyForListBasketRequest {
    * holds is bought on as before, since it needs no name.
    */
   catalogUnanswered?: boolean;
+  /**
+   * As `AddLineRequest.sizing` (plan 0299, section 5.2), when the request names
+   * no line. The list's line of the product can count in another unit: a buy
+   * that converts is recorded on it in its own unit. The size fields of
+   * {@link offer} are read before these.
+   */
+  sizing?: Record<string, ProductSizing>;
   /** As {@link SettleBasketRowRequest.paid}: written by the gateway. */
   paid?: SettlementPaid;
+  /**
+   * The offer behind a missing {@link paid}, when the request names no line:
+   * the product has no price in {@link unit}, and the unit or the estimate of
+   * the line the buy lands on can give it one (plan 0299, section 4). Core
+   * reads it with the size fields it carries. Written by the gateway, never by
+   * a client.
+   */
+  offer?: BuyForListOffer;
   /** As {@link SettleBasketRowRequest.itemSnapshot}: written by the gateway. */
   itemSnapshot?: ItemSnapshot | null;
 }
@@ -1263,7 +1375,12 @@ export interface RenameBasketRowRequest {
   rowKey: string;
   lineIds: string[];
   content: string;
-  /** Agree to the fold a rename onto an existing name would cause. */
+  /**
+   * Agree to the merge the rename would cause on a list where another line
+   * already holds the name. A line with no product holds it only when it stores
+   * the same category as the renamed line (plan 0297, D7). Two of the named
+   * lines on one list meet each other by the same rule.
+   */
   confirmMerge?: boolean;
 }
 
@@ -1308,6 +1425,12 @@ export interface BasketTripBuys {
   unit?: LineUnit;
 }
 
+/** One line's estimate of what one piece weighs or holds (plan 0299). */
+export interface BasketLineEstimate {
+  lineId: string;
+  pieceEstimate: PieceEstimate | null;
+}
+
 /** Where a search inside this basket is priced. */
 export interface BasketSearchScope {
   ownerUserId: string;
@@ -1344,6 +1467,12 @@ export interface BasketSearchScope {
    * core, which is the one service that writes the answer.
    */
   pick?: SettlePick;
+  /**
+   * What each requested line says one piece weighs or holds (plan 0299, section
+   * 4), so the price of one piece is read with the estimate of the line it is
+   * recorded on. Present exactly when the request named `lineIds`.
+   */
+  lineEstimates?: BasketLineEstimate[];
   /** Present exactly when the request asked for it and named `lineIds`. */
   tripBuys?: BasketTripBuys;
 }
@@ -1378,7 +1507,9 @@ export interface BasketRowResult {
    * every line the add met that is a row, so the shopping list can find the
    * rows to mark. Two or more matches name lines at zero too when the add
    * could not ask (the owner, 2026-11-16), and one with no buy that keeps it
-   * a row has no entry.
+   * a row has no entry. `RAISED` is also the answer to a chosen line that was
+   * wanted already (plan 0300, rule 4), and `ALREADY_ON_LIST` to a chosen line
+   * that the account adding it may not raise (rule 5).
    */
   addOutcome?: AddLineOutcome;
   /**

@@ -81,10 +81,8 @@ export class ListLine extends BaseEntity {
    * What {@link quantity} counts (plan 0246, section 3.1): pieces or packs,
    * grams or millilitres. Base units only, so every amount is an integer.
    *
-   * A line with one product counts in that product's unit (W2) and a free
-   * text line counts pieces. Only a line several products can serve lets the
-   * shopper choose (W1). Core stores what it is told; the gateway checks that
-   * the line's products offer it (M3).
+   * Any of the three on any line, whatever products it holds (plan 0299 E2).
+   * Core stores what it is told, and nothing checks the products.
    */
   @Column({
     type: 'enum',
@@ -93,6 +91,29 @@ export class ListLine extends BaseEntity {
     default: 'UNIT',
   })
   unit!: LineUnit;
+
+  /**
+   * What one piece of the line weighs or holds, as a shopper estimates it, in
+   * {@link pieceEstimateUnit}, or null (plan 0299 E4). Read only where the
+   * catalog has no conversion between {@link unit} and the product (F4).
+   *
+   * One number for the line and not for a product. A change of products or of
+   * unit leaves it, and only an edit that says null clears it (F5).
+   */
+  @Column({ type: 'int', nullable: true })
+  pieceEstimate!: number | null;
+
+  /**
+   * `GRAM` or `MILLILITER`, and null exactly when {@link pieceEstimate} is:
+   * `CHK_list_lines_piece_estimate` holds both.
+   */
+  @Column({
+    type: 'enum',
+    enum: LINE_UNITS,
+    enumName: 'line_unit',
+    nullable: true,
+  })
+  pieceEstimateUnit!: LineUnit | null;
 
   /**
    * A digest of the sorted distinct ids in this line's product set, or null while
@@ -143,6 +164,18 @@ export class ListLine extends BaseEntity {
    */
   @Column({ type: 'uuid', nullable: true })
   preferredSupermarketId!: string | null;
+
+  /**
+   * The root category of the catalog a person put the line in, or null (backend
+   * plan 0297).
+   *
+   * Opaque and with no foreign key: the gateway checks that it is a root before
+   * the write, and core never reads the catalog. It is stored on any line and
+   * has an effect only on one with no product. Only an update clears it, so it
+   * outlives a product, a rename and the category itself.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  categoryId!: string | null;
 
   /**
    * Whether a person typed {@link content} (plan 0207, section 1.1).

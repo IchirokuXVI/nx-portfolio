@@ -25,6 +25,7 @@ import {
   BasketListStore,
   BasketStore,
   BasketViewStore,
+  CategoryStore,
   ChangeLandingStore,
   GatewayError,
   GroupMembers,
@@ -36,13 +37,21 @@ import {
   ShopDetailStore,
   ShopSectionsStore,
   toAddChoice,
+  toAddChoiceProblem,
   toAddUnitRefusal,
 } from '@portfolio/velista/data-access';
 import {
   type AbsorbedExtra,
+  ADD_CHOICE_STEP_FRESH,
   type AddChoice,
   addChoiceName,
+  addChoiceProblemCopy,
   addChoiceRows,
+  addChoiceStep,
+  addChoiceStepLeft,
+  addChoiceStepRefused,
+  addChoiceStepSent,
+  type AddChoiceStepState,
   type AddLineOptions,
   addUnitRefusalKey,
   APP_BASE_PATH,
@@ -50,6 +59,7 @@ import {
   type BasketPriceScope,
   type BasketProduct,
   type BasketProgressSentence,
+  basketRowAsk,
   type BasketRow as BasketRowModel,
   basketRowPick,
   basketRowProduct,
@@ -57,8 +67,11 @@ import {
   type BasketViewState,
   catalogName,
   type CatalogSuggestion,
+  categoryName,
   cheaperForLineInGroup,
   countableBasketRows,
+  type FailureCopy,
+  failureText,
   inLocale,
   isLinkVisitor,
   lineMemberOf,
@@ -69,6 +82,7 @@ import {
   SUGGEST_DEBOUNCE_MS,
   SUGGEST_MIN_CHARS,
   VISIT_WARNING_MINUTES,
+  withRetryWords,
 } from '@portfolio/velista/models';
 import {
   AppHistory,
@@ -78,6 +92,7 @@ import {
   formatAmount,
   ListSearchNavigation,
   PageReturn,
+  PIECE_ASKED_STATE,
   productPagePath,
   type QuantityRun,
   quantityRuns,
@@ -103,6 +118,7 @@ import {
   ExtraAskHost,
   ExtraAskPopover,
   type ExtraCountOutcome,
+  FailureMessage,
   InfoIcon,
   LineComposer,
   type LineComposerSubmit,
@@ -125,12 +141,21 @@ import {
   ViewPicker,
   VisitNotice,
 } from '@portfolio/velista/ui';
-import { basketErrorKey, type BasketOperation } from '../basket-error-copy';
+import {
+  basketCountOutcome,
+  basketErrorKey,
+  type BasketOperation,
+  withCount,
+} from '../basket-error-copy';
 import {
   basketRowName,
+  type DrawnRowRef,
   listPickerRows,
   listsSentence,
   participantInitials,
+  rowCategoryText,
+  type RowNamesake,
+  rowNamesakes,
   visitTime,
 } from '../basket-labels';
 import { basketLineStep, unreadLineProducts } from '../basket-line-step';
@@ -142,6 +167,7 @@ import {
   changeableLineIds,
 } from '../change-sheet/change-targets';
 import { HeldBuy } from '../held-buy';
+import { RowJump } from '../row-jump';
 import { ChangeAcknowledger } from './change-acknowledger';
 import { ExtraAskHandoff } from './extra-ask-handoff';
 import { SeenTarget } from './seen-target';
@@ -198,6 +224,9 @@ interface BasketPageReturn {
 function basketReturnKey(live: boolean, id: string): string {
   return `basket:${live ? 'live' : id}`;
 }
+
+/** The namesakes of a row that has none. */
+const NO_NAMESAKES: readonly RowNamesake[] = [];
 
 /** The scopes of a basket not read yet. */
 const NO_SCOPES: ReadonlyMap<string, BasketPriceScope> = new Map();
@@ -259,6 +288,7 @@ const NO_SCOPES: ReadonlyMap<string, BasketPriceScope> = new Map();
 @Component({
   selector: 'lib-basket-page',
   imports: [
+    FailureMessage,
     AnchoredPopover,
     BasketIcon,
     BasketRow,
@@ -303,7 +333,13 @@ const NO_SCOPES: ReadonlyMap<string, BasketPriceScope> = new Map();
   // The question about the extra already bought (velista `0208`, target states 18
   // and 19) here for the same reason: it goes with the page, and the handoff to
   // the row's "Lists and amounts" reaches that sheet, drawn in this page's outlet.
-  providers: [ChangeAcknowledger, HeldBuy, ExtraAskHost, ExtraAskHandoff],
+  providers: [
+    ChangeAcknowledger,
+    HeldBuy,
+    RowJump,
+    ExtraAskHost,
+    ExtraAskHandoff,
+  ],
 })
 export class BasketPage {
   private readonly _store = inject(BasketStore);
@@ -654,15 +690,15 @@ export class BasketPage {
   protected readonly statusBusy = this._statusBusy.asReadonly();
 
   /**
-   * Whether the last reopen did not land, said on the banner it was pressed from.
+   * Why the last reopen did not land, or null, said on the banner it was pressed from.
    *
    * On the banner rather than as a toast, which is `0012` section 3.3's rule: the
    * control is still there, the sentence belongs beside it, and the basket is still
    * the finished one it was.
    */
-  private readonly _reopenFailed = signal(false);
+  private readonly _reopenFailure = signal<FailureCopy | null>(null);
 
-  protected readonly reopenFailed = this._reopenFailed.asReadonly();
+  protected readonly reopenFailure = this._reopenFailure.asReadonly();
 
   /** The reader's own participant id, so their own edits can be named. */
   protected readonly meId = computed(() => this._store.me()?.id ?? null);
@@ -985,13 +1021,17 @@ export class BasketPage {
   private readonly _notice = signal<{
     readonly rowKey: string;
     readonly key: string;
+    /** The server's own sentence, drawn in place of the key (plan 0228). */
+    readonly text?: string | null;
     readonly count: number;
   } | null>(null);
 
   /** The notice for this row, or null. Identity is stable, so the row is not redrawn. */
-  protected noticeFor(
-    row: BasketRowModel
-  ): { readonly key: string; readonly count: number } | null {
+  protected noticeFor(row: BasketRowModel): {
+    readonly key: string;
+    readonly text?: string | null;
+    readonly count: number;
+  } | null {
     const notice = this._notice();
     return notice !== null && notice.rowKey === row.rowKey ? notice : null;
   }
@@ -1246,7 +1286,7 @@ export class BasketPage {
    * sentence said about the old one.
    */
   private _forget(): void {
-    this._reopenFailed.set(false);
+    this._reopenFailure.set(null);
     this._statusBusy.set(false);
     this._notice.set(null);
     this._say('');
@@ -1368,7 +1408,7 @@ export class BasketPage {
     return (
       members !== null &&
       cheaperForLineInGroup(
-        { quantity: row.asked, unit: row.unit },
+        basketRowAsk(row, (one) => one.asked),
         product.id,
         lineMemberOf(product),
         members.map((member) => ({ id: member.id, ...lineMemberOf(member) }))
@@ -1384,13 +1424,18 @@ export class BasketPage {
     });
   }
 
-  protected openRow(row: BasketRowModel): void {
+  /**
+   * The row's sheet. `askedForPiece` is "How much does one weigh?" under a row
+   * (velista `0227`): the same sheet, with the caret in the field that answers it.
+   */
+  protected openRow(row: BasketRowModel, askedForPiece = false): void {
     // Where a change of product from the row's "Lists and amounts" lands: this
     // page, under the settle sheet this pushes (`ChangeLandingStore.pageBelow`).
     this._landings.notePage(this._store.address(), row, this._history.depth());
     void this._router.navigate(sheetSegments('rows', row.rowKey, 'settle'), {
       relativeTo: this._route,
       queryParams: this._search.kept(this._route),
+      ...(askedForPiece ? { state: PIECE_ASKED_STATE } : {}),
     });
   }
 
@@ -1562,6 +1607,8 @@ export class BasketPage {
   private readonly _supermarketNotice = signal<{
     readonly rowKey: string;
     readonly key: string;
+    /** The server's own sentence, drawn in place of the key. */
+    readonly text?: string | null;
     readonly chain: string | null;
     readonly lists: string;
     readonly undo: {
@@ -1631,20 +1678,25 @@ export class BasketPage {
     if (result === null) {
       const error = this._store.error();
       const code = error instanceof GatewayError ? error.code : null;
-      const key =
+      const own =
         code === 'basket_row_supermarket_locked'
           ? 'basket.defaultRow.locked'
           : code === 'validation_failed'
             ? 'basket.defaultRow.invalid'
-            : basketErrorKey(error, 'basket.settle');
+            : null;
+      const copy: FailureCopy =
+        own === null
+          ? withCount(basketErrorKey(error, 'basket.settle'), 0)
+          : { key: own, text: null, kind: 'refused' };
       this._supermarketNotice.set({
         rowKey: found.rowKey,
-        key,
+        key: copy.key ?? '',
+        text: copy.text,
         chain: null,
         lists,
         undo: null,
       });
-      this._say(this._translator.t(key, undefined, locale, { count: 0 }));
+      this._say(this._wordsOf(copy));
       return;
     }
     // An Undo that landed leaves nothing to say.
@@ -1795,14 +1847,26 @@ export class BasketPage {
     rowKey: string,
     operation: BasketOperation = 'basket.settle'
   ): void {
-    const key = basketErrorKey(this._store.error(), operation);
+    const copy = basketErrorKey(this._store.error(), operation);
     const found = this._store.rowFor(rowKey);
     const count = found?.left ?? 0;
 
     if (found !== null) {
-      this._notice.set({ rowKey: found.rowKey, key, count });
+      this._notice.set({
+        rowKey: found.rowKey,
+        key: copy.key ?? '',
+        text: copy.text,
+        count,
+      });
     }
-    this._say(this._translator.t(key, undefined, this._locale(), { count }));
+    this._say(this._wordsOf(withCount(copy, count)));
+  }
+
+  /** The words of a failure as a string, for the polite region. */
+  private _wordsOf(copy: FailureCopy): string {
+    return failureText(copy, (key, args) =>
+      this._translator.t(key, undefined, this._locale(), args)
+    );
   }
 
   /** A repeated sentence waiting for its gap, which any newer message drops. */
@@ -1925,12 +1989,12 @@ export class BasketPage {
    */
   protected async reopenBasket(): Promise<void> {
     this._statusBusy.set(true);
-    this._reopenFailed.set(false);
+    this._reopenFailure.set(null);
 
     // The id off the basket rather than off the URL: this control is the owner's
     // on a generated basket, where the two agree, and one source cannot drift.
     const asked = this._id;
-    const landed = await this._generated.setStatus(
+    const outcome = await this._generated.setStatus(
       this._store.basket()?.id ?? this._id,
       'OPEN'
     );
@@ -1939,14 +2003,21 @@ export class BasketPage {
     if (this._id !== asked) {
       return;
     }
-    if (landed) {
+    if (outcome.state === 'succeeded') {
       await this._store.refresh();
     }
     if (this._id !== asked) {
       return;
     }
 
-    this._reopenFailed.set(!landed);
+    this._reopenFailure.set(
+      outcome.state === 'succeeded'
+        ? null
+        : withRetryWords(
+            basketErrorKey(outcome.error, 'basket.status'),
+            'basket.finish.failed'
+          )
+    );
     this._statusBusy.set(false);
   }
 
@@ -2464,9 +2535,11 @@ export class BasketPage {
 
   private readonly _itemNames = inject(ItemNames);
 
+  private readonly _categories = inject(CategoryStore);
+
   /**
    * The second question, once a list was picked and its answer was that the typed
-   * name is on two or more of its lines (velista `0170`, target 6). Null while the
+   * name is on that list already (velista `0170`, target 6). Null while the
    * picker asks for a list, and while it is shut.
    */
   private readonly _choice = signal<{
@@ -2480,6 +2553,8 @@ export class BasketPage {
      */
     readonly words: string;
     readonly choice: AddChoice;
+    /** What the category step holds (velista `0230`). The add in flight is `adding`. */
+    readonly step: AddChoiceStepState;
   } | null>(null);
 
   /** The second question as the picker draws it, rows and all. */
@@ -2496,17 +2571,107 @@ export class BasketPage {
     return {
       name: addChoiceName(asked.choice, asked.entry.content),
       listName: asked.listName,
-      // For typed words alone (the owner's ruling of 2026-11-16).
-      offerNewLine: (asked.entry.itemIds ?? []).length === 0,
+      busy: this.adding(),
+      // For typed words alone, and not when the server says a new line cannot be the
+      // answer (backend `0298`).
+      step:
+        (asked.entry.itemIds ?? []).length > 0
+          ? null
+          : addChoiceStep(asked.choice, asked.step, {
+              tree: this._categories.state(),
+              roots: this._categories.roots().map(({ root }) => ({
+                id: root.id,
+                name: categoryName(root, locale),
+              })),
+              none: translate('list.page.categoryNone'),
+            }),
       rows: addChoiceRows(asked.choice, {
         itemOf: (itemId) => this._itemNames.nameOf(itemId),
         // The basket holds no favourite, so a row shows the line's first product.
         favoriteOf: () => null,
         locale,
         brandSizeOf: (item) => productBrandSizeText(item, locale, translate),
+        // The question also names lines kept at 0, which the basket does not hold, so
+        // the read may not name their category and the tree does.
+        categoryNameOf: (categoryId) =>
+          rowCategoryText(categoryId, this._namesakeFacts()),
       }),
     };
   });
+
+  // --- The rows of one name (velista `0226`) ---------------------------------
+
+  private readonly _namesakeFacts = computed(() => {
+    // Read so the words redraw once the translations of a cold load arrive.
+    this._translator.loaded();
+    return {
+      lists: this._store.lists(),
+      categoryLabelOf: this._view.categoryLabelOf(),
+      byList: this._view.grouping() === 'list',
+      translator: this._translator,
+      locale: this._locale(),
+    };
+  });
+
+  /** The namesakes of each row that has some, in words, by row key. */
+  private readonly _namesakes = computed(() => {
+    const facts = this._namesakeFacts();
+    return new Map(
+      [...this._store.namesakes()].map(([rowKey, rows]) => [
+        rowKey,
+        rowNamesakes(rows, facts),
+      ])
+    );
+  });
+
+  protected namesakesOf(row: BasketRowModel): readonly RowNamesake[] {
+    return this._namesakes().get(row.rowKey) ?? NO_NAMESAKES;
+  }
+
+  /** The row's own category in words, which the row draws only beside a namesake. */
+  protected categoryOf(row: BasketRowModel): string | null {
+    return rowCategoryText(row.categoryId, this._namesakeFacts());
+  }
+
+  private readonly _jump = inject(RowJump);
+
+  /** The sheet went: go to the row it was asked for, if it was asked for one. */
+  protected onSheetClosed(): void {
+    const asked = this._jump.take();
+    if (asked !== null) {
+      this.goToRow(asked);
+    }
+  }
+
+  /**
+   * Bring a row into view and mark it, from the popover of a row or from its sheet
+   * (velista `0226`, target 16). Focus moves with it, to its own category button, so
+   * a keyboard goes on from the row that was reached.
+   *
+   * A list filter or the usual filter can hide the row that was asked for. They are
+   * put back first, because a press that goes nowhere reads as broken.
+   *
+   * Grouped by list, the row is drawn once for each of its lines, and only the one
+   * that was pressed is reached and marked.
+   */
+  protected goToRow({ rowKey, lineId }: DrawnRowRef): void {
+    const row = this._store.rows().find((each) => each.rowKey === rowKey);
+    if (row === undefined) {
+      return;
+    }
+    if (!this._view.visibleRows().some((each) => each.rowKey === rowKey)) {
+      this._view.resetProperty('lists');
+      this._view.resetProperty('usual');
+    }
+    this._markTook(
+      lineId === null ? row.entries.map((entry) => entry.lineId) : [lineId],
+      (reached) =>
+        reached
+          ?.querySelector<HTMLElement>('[data-category-button]')
+          ?.focus({ preventScroll: true }),
+      'nearest'
+    );
+  }
 
   /**
    * The lines a basket add just raised or met, whose rows' quantity carries the
@@ -2517,10 +2682,18 @@ export class BasketPage {
 
   private _tookTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Whether a row holds a line an add just raised or met. */
-  protected tookIn(row: BasketRowModel): boolean {
+  /** Whether a drawn row stands for a line an add just raised or met. */
+  protected tookIn(drawn: {
+    readonly row: BasketRowModel;
+    readonly entry: { readonly lineId: string } | null;
+  }): boolean {
     const took = this.tookLines();
-    return took.size > 0 && row.entries.some((held) => took.has(held.lineId));
+    if (took.size === 0) {
+      return false;
+    }
+    return drawn.entry === null
+      ? drawn.row.entries.some((held) => took.has(held.lineId))
+      : took.has(drawn.entry.lineId);
   }
 
   /**
@@ -2600,8 +2773,12 @@ export class BasketPage {
     );
   }
 
-  /** "A new line" was chosen. */
-  protected async chooseNewLine(): Promise<void> {
+  /**
+   * A category of "A new line" was chosen: the same add, as a line of its own there
+   * (velista `0230`, target 11). The picker stays open until the answer, as it does
+   * for every add it sends.
+   */
+  protected async chooseNewLine(categoryId: string | null): Promise<void> {
     const asked = this._choice();
     if (
       asked === null ||
@@ -2612,11 +2789,21 @@ export class BasketPage {
       // products.
       return;
     }
+    // What the last press said is over, and a second refusal of the same kind is said
+    // again.
+    this._choice.set({ ...asked, step: addChoiceStepSent(asked.step) });
     await this._addTo(
       asked.listId,
       asked.entry,
-      { newLine: true },
+      { newLine: true, categoryId },
       asked.words
+    );
+  }
+
+  /** Back from the category step to the question: what the step said last is over. */
+  protected leaveChoiceStep(): void {
+    this._choice.update((asked) =>
+      asked === null ? null : { ...asked, step: addChoiceStepLeft(asked.step) }
     );
   }
 
@@ -2707,12 +2894,13 @@ export class BasketPage {
   /**
    * Mark the rows of the lines an add raised or met (velista `0170`, target 4), and
    * bring the first marked row to the centre when it is out of view, as the zone
-   * list does (velista `0185`). `found` runs after the next render, with whether a
-   * drawn row holds any of them.
+   * list does (velista `0185`). `found` runs after the next render, with the drawn
+   * row that holds any of them, or null. `block` is where a row out of view lands.
    */
   private _markTook(
     lineIds: readonly string[],
-    found?: (drawn: boolean) => void
+    found?: (row: HTMLElement | null) => void,
+    block: ScrollLogicalPosition = 'center'
   ): void {
     if (this._tookTimer !== null) {
       clearTimeout(this._tookTimer);
@@ -2735,14 +2923,20 @@ export class BasketPage {
             .some((lineId) => lineIds.includes(lineId))
         );
         if (column === undefined || row === undefined) {
-          found?.(false);
+          found?.(null);
           return;
         }
-        if (!rowInView(row, column)) {
-          // Centred and instant: the edge is the news, not the trip.
-          row.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+        // The field is pinned over the top of the column, so a row behind it is out
+        // of view, and one scrolled to stops below it (velista `0226`).
+        const covered =
+          column.querySelector('.composer-dock')?.getBoundingClientRect()
+            .height ?? 0;
+        column.style.setProperty('--basket-dock-size', `${covered}px`);
+        if (!rowInView(row, column, covered)) {
+          // Instant: the edge is the news, not the trip.
+          row.scrollIntoView?.({ block, behavior: 'auto' });
         }
-        found?.(true);
+        found?.(row);
       },
       { injector: this._injector }
     );
@@ -2943,11 +3137,11 @@ export class BasketPage {
 
     if (result === null) {
       this._say(
-        this._translator.t(
-          basketErrorKey(this._store.error(), 'basket.demand'),
-          undefined,
-          this._locale(),
-          { count: change.from }
+        this._wordsOf(
+          withCount(
+            basketErrorKey(this._store.error(), 'basket.demand'),
+            change.from
+          )
         )
       );
       return;
@@ -3133,7 +3327,7 @@ export class BasketPage {
       amount,
       expect
     );
-    return outcome === 'counted' ? 'done' : outcome;
+    return basketCountOutcome(outcome);
   }
 
   /**
@@ -3275,7 +3469,13 @@ export class BasketPage {
         ? {}
         : { intoLineId: options.intoLineId }),
       ...(options?.newLine === true && itemIds.length === 0
-        ? { newLine: true }
+        ? {
+            newLine: true,
+            // Null is an answer of its own: "No category" (backend `0300`).
+            ...(options.categoryId === undefined
+              ? {}
+              : { categoryId: options.categoryId }),
+          }
         : {}),
       // An add that raises a line answers what the raise took into the ask
       // (velista `0208`, target state 19).
@@ -3304,6 +3504,9 @@ export class BasketPage {
         void this._itemNames.ensure(
           choice.lines.flatMap((line) => line.itemIds)
         );
+        // Names the category of each row, and a new line goes in one (velista `0230`,
+        // target 15). A tree that could not be read before is asked for again.
+        void this._categories.ensure();
         const listName = this._listNameOf(listId);
         this._choice.set({
           listId,
@@ -3311,6 +3514,7 @@ export class BasketPage {
           entry,
           words: typed ? entry.content : words,
           choice,
+          step: ADD_CHOICE_STEP_FRESH,
         });
         return;
       }
@@ -3320,10 +3524,43 @@ export class BasketPage {
         // again.
         return;
       }
+      const failure = this._store.error();
+      if (
+        options?.newLine === true &&
+        options.categoryId !== undefined &&
+        !(failure instanceof GatewayError && failure.code === 'basket_finished')
+      ) {
+        // Said where it was asked for, whatever the reason: on the category step
+        // (velista `0230`, targets 12 and 16), and under the field when the picker
+        // was waved away before the answer. A trip that is over takes the field and
+        // the picker with it, and is said below.
+        const problem = toAddChoiceProblem(failure, options.categoryId);
+        const asked = this._choice();
+        const copy = addChoiceProblemCopy(
+          problem,
+          basketErrorKey(failure, 'basket.addLine'),
+          asking && asked !== null
+            ? addChoiceName(asked.choice, asked.entry.content)
+            : entry.content
+        );
+        if (asking && asked !== null) {
+          this._choice.set({
+            ...asked,
+            step: addChoiceStepRefused(
+              asked.step,
+              problem,
+              options.categoryId,
+              copy
+            ),
+          });
+        } else if (stillHere()) {
+          this.composerNotice.set(this._wordsOf(copy));
+        }
+        return;
+      }
       if (asking) {
         this._closePicker();
       }
-      const failure = this._store.error();
       const lineGone =
         options?.intoLineId !== undefined &&
         failure instanceof GatewayError &&
@@ -3341,6 +3578,36 @@ export class BasketPage {
           this._query.set(words);
           this._composer()?.restore(words);
         }
+      }
+      if (
+        options?.intoLineId !== undefined &&
+        failure instanceof GatewayError &&
+        failure.code === 'forbidden'
+      ) {
+        // This person can no longer write on that list: the sentence every refused add
+        // gets, under the field. A line whose amount is not theirs to change answers
+        // `alreadyOnList` instead (backend `0300`, the owner on 2026-12-23).
+        if (stillHere()) {
+          this.composerNotice.set(
+            this._wordsOf(basketErrorKey(failure, 'basket.addLine'))
+          );
+        }
+        return;
+      }
+      if (lineGone) {
+        // The chosen line went while the question was open, or is no longer one the
+        // add meets (backend `0260`, rule 6): a sentence of its own under the field,
+        // not the basket being gone. The plus asks again with the lines as they are.
+        if (stillHere()) {
+          this.composerNotice.set(
+            this._translator.t(
+              'list.addChoice.lineGone',
+              undefined,
+              this._locale()
+            )
+          );
+        }
+        return;
       }
       const refusal = typed
         ? null
@@ -3368,17 +3635,7 @@ export class BasketPage {
         return;
       }
       this._say(
-        this._translator.t(
-          // A chosen line that went while the question was open, or is no longer
-          // one the add meets (backend `0260`, rule 6): the add's own failure, not
-          // the basket being gone. The plus asks again with the lines as they are.
-          basketErrorKey(
-            lineGone ? null : this._store.error(),
-            'basket.addLine'
-          ),
-          undefined,
-          this._locale()
-        )
+        this._wordsOf(basketErrorKey(this._store.error(), 'basket.addLine'))
       );
       return;
     }

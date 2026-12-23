@@ -141,6 +141,64 @@ export function categoryParents(
 }
 
 /**
+ * The root of every leaf of the tree, by the leaf's id (velista `0226`). What tells
+ * which aisles cover a root: an aisle may name only some of its leaves.
+ */
+export function categoryRoots(tree: CategoryTree): ReadonlyMap<string, string> {
+  return new Map(
+    tree.roots.flatMap(({ root, children }) =>
+      children.map((leaf) => [leaf.id, root.id] as const)
+    )
+  );
+}
+
+/**
+ * What can be said about the category a line stores (velista `0225`).
+ *
+ * - `none`: the line stores none.
+ * - `named`: by the tree, or by the basket's read when the tree cannot (velista
+ *   `0226`).
+ * - `unknown`: the line stores one, and the tree was read and does not hold it. The
+ *   catalog can delete a category a line still names.
+ * - `unread`: the line stores one, and the tree is not read or could not be. Nobody
+ *   can name it yet, and nobody can say that it is gone either.
+ */
+export type LineCategoryLabel =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'named'; readonly name: string }
+  | { readonly kind: 'unknown' }
+  | { readonly kind: 'unread' };
+
+/**
+ * What a screen says about the category a line stores. The one place that tells a
+ * line with no category from a line whose category is gone (the owner, 2026-12-22).
+ *
+ * `parents` is {@link categoryParents} of the tree, and null while it is not read.
+ * `categories` are the names a basket's read brings with it, in the reader's language.
+ */
+export function lineCategoryLabel(
+  categoryId: string | null,
+  from: {
+    readonly parents: ReadonlyMap<string, LocalizedName> | null;
+    readonly categories?: ReadonlyMap<string, string>;
+    readonly locale: string;
+  }
+): LineCategoryLabel {
+  if (categoryId === null) {
+    return { kind: 'none' };
+  }
+  const root = from.parents?.get(categoryId);
+  if (root !== undefined) {
+    return { kind: 'named', name: catalogName(root, from.locale) };
+  }
+  const read = from.categories?.get(categoryId);
+  if (read !== undefined) {
+    return { kind: 'named', name: read };
+  }
+  return { kind: from.parents === null ? 'unread' : 'unknown' };
+}
+
+/**
  * A category's name in the reader's language, never blank while it has one at all.
  *
  * {@link catalogName}'s rule, because a category name is catalog data and at least

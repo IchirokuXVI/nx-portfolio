@@ -11,7 +11,7 @@ import type {
   ZoneRole,
   ZoneStatus,
 } from './enums';
-import type { LineUnit } from './line-unit';
+import type { LineUnit, PieceEstimate } from './line-unit';
 import type { ProductCategory } from './product-category';
 import type { AccountPermission } from './shop-walks';
 import type { LocalizedName, Supermarket } from './shopping-profile';
@@ -261,9 +261,15 @@ export interface Line {
    * What {@link quantity} counts (velista `0182`, backend `0246` section 3.1).
    * A line for a product sold by the kilo is weighed in grams and one sold by
    * the litre measured in millilitres; everything else, a free text line
-   * included, is counted.
+   * included, is counted, until its shopper picks another unit (velista `0227`).
    */
   readonly unit: LineUnit;
+  /**
+   * What one piece weighs or holds, as the shopper estimates it (velista `0227`,
+   * backend `0299`), or null. Read only where the catalog has no conversion
+   * between {@link unit} and a product of the line.
+   */
+  readonly pieceEstimate: PieceEstimate | null;
   /**
    * The catalog products this line stands for, in the order they were attached
    * (backend plan 0048, section 1.1). Empty is a free text line, which stays
@@ -375,6 +381,16 @@ export interface Line {
    * reads the list sees the same one.
    */
   readonly preferredSupermarketId: string | null;
+  /**
+   * The root category of the catalog somebody put the line in, or null (velista
+   * `0225`, backend `0297`). An id and never a name: `CategoryStore` holds the
+   * names, and {@link lineCategoryLabel} reads one out of them.
+   *
+   * It says something only on a line with no product, since a product brings its
+   * own category. The server keeps it through a product add, and it can name a
+   * category the catalog has deleted since.
+   */
+  readonly categoryId: string | null;
   /**
    * How many comments the line has, as the server counted them, or null when the
    * answer did not say (backend `0214`, velista `0158` item 6).

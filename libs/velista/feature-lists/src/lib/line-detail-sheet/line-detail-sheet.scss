@@ -34,12 +34,16 @@
   }
 }
 
-// The unit chip above the stepper (velista 0183), both held to the end of the row.
-.amount-controls {
+// The unit has a row of its own above the amount's, held to the end as the steppers are
+// (velista 0227).
+.unit {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--app-space-3);
+  justify-content: flex-end;
+  margin-block-start: var(--app-space-4);
+}
+
+.piece {
+  margin-block-start: var(--app-space-4);
 }
 
 // The amount in `content` scope: present, readable, and plainly not a control. It sits
@@ -55,6 +59,52 @@
   font-size: var(--app-text-base);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+// The category of a line with no product (velista 0225): the amount's row, with a value
+// and a chevron where the stepper is, because a press opens a sheet.
+.category {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-4);
+  inline-size: 100%;
+  min-block-size: var(--app-touch-target);
+  margin-block-start: var(--app-space-4);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--app-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .label {
+    flex: none;
+    margin-block-end: 0;
+  }
+
+  @include form.focus-ring;
+}
+
+.category-value {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  min-inline-size: 0;
+  font-size: var(--app-text-sm);
+  text-align: end;
+}
+
+.category-chevron {
+  flex: none;
+  font-size: var(--app-icon-sm);
+  color: var(--app-text-muted);
 }
 
 // What a rename is about to do, in the sheet's caution tone rather than its error

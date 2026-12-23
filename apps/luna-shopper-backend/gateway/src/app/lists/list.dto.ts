@@ -1,4 +1,9 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ApiExtraModels,
+  ApiProperty,
+  ApiPropertyOptional,
+  getSchemaPath,
+} from '@nestjs/swagger';
 import {
   LINE_ADD_CHOICE_MAX,
   LINE_BATCH_MAX_ITEMS,
@@ -10,8 +15,10 @@ import {
   LINE_UNITS,
   LineApprovalStatus,
   ListPermission,
+  PIECE_ESTIMATE_UNITS,
   SettlementOutcome,
   type LineUnit,
+  type PieceEstimate,
 } from '@portfolio/luna-shopper/contracts';
 import { PageQueryDto } from '@portfolio/luna-shopper/platform';
 import { Transform, Type } from 'class-transformer';
@@ -26,6 +33,7 @@ import {
   IsIn,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -46,11 +54,29 @@ import {
  */
 export const LINE_UNIT_DOCS = {
   optional:
-    'What `quantity` counts: UNIT for pieces or packs, GRAM for a weight in grams, MILLILITER for a volume in millilitres (plan 0246). Base units only, so 750 g is 750 and 1.5 l is 1500. Absent is UNIT. A unit none of the line’s products can be counted in answers 422 `line_unit_not_offered`, with the units it does offer in `details.offered`. A line with one product counts in that product’s unit. A free text line, with no product, counts in whichever of the three it is given and is never refused for its unit.',
+    'What `quantity` counts: UNIT for pieces or packs, GRAM for a weight in grams, MILLILITER for a volume in millilitres (plan 0246). Base units only, so 750 g is 750 and 1.5 l is 1500. Absent is UNIT. Any line counts in any of the three, whatever products it holds, and no unit is refused for them (plan 0299). A product the unit does not convert to has no price on the line. An add of a product that meets only a line of another unit joins that line when its amount converts, and answers 409 `line_unit_differs` when it does not.',
   update:
-    'Change what `quantity` counts (plan 0246). It must come with `quantity`, the amount the line starts from in the new unit, or the edit answers 400. Absent leaves the unit alone. A unit none of the line’s products can be counted in answers 422 `line_unit_not_offered`, and so does an edit of the products that leaves the line with products that do not offer its unit: name the new unit and quantity in the same request. A free text line, with no product, takes any of the three.',
+    'Change what `quantity` counts (plan 0246). It must come with `quantity`, the amount the line starts from in the new unit, or the edit answers 400. Absent leaves the unit alone. Any line takes any of the three, whatever products it holds, and an edit of the products leaves the unit alone (plan 0299).',
   required:
     'The unit the number was made in, which must be the line’s (plan 0246). Required: a unit that is not the line’s answers 409 `line_unit_mismatch` and changes nothing, and the client reads the line again.',
+} as const;
+
+/**
+ * An id in the case the databases answer it in. `@IsUUID()` takes upper case,
+ * and core compares a category as text (backend plan 0298). Anything but text
+ * passes as it came, so null stays null and the validator refuses the rest.
+ */
+export const asLowerCaseId = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.toLowerCase() : value;
+
+/**
+ * What `categoryId` means on a write of a line (backend plan 0297), written
+ * once for the list's adds, the basket's add and the edit.
+ */
+export const LINE_CATEGORY_DOCS = {
+  add: 'The root category of the catalog the new line is in (backend plan 0297). Absent and null both mean none. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It is stored on a line with products too, and has an effect only on a line with none. It is written only on a line the add creates: an add that meets a line leaves the category of that line as it is (backend plan 0300). A typed name that cannot ask lands on the line with no product of that name that stores this category, if there is one. Beside newLine true, an absent field and null differ: null asks for a line with no category and can answer 409 line_category_taken, and an absent field is never refused.',
+  update:
+    'The root category of the catalog the line is in (backend plan 0297). Null clears it, and an absent field leaves it alone. An id that is unknown, or that is the id of a child category, answers 400 validation_failed whose detail names categoryId, and a catalog that cannot answer is 503 catalog_unavailable; neither writes anything. It needs WRITE on the list. An edit that names nothing else leaves the approval of the line as it is. It stays when a product is added, and has an effect only on a line with none.',
 } as const;
 
 /**
@@ -210,7 +236,7 @@ export class AddLinesItemDto {
     minimum: LINE_QUANTITY_MIN,
     maximum: LINE_QUANTITY_MAX,
     description:
-      'The amount of a line the add creates, or of the raise of a line at 0 (plan 0260). Never added to a wanted line: an add that meets one writes nothing and answers outcome ALREADY_ON_LIST. Absent is one step of the unit: 1 piece, 25 g or 25 ml.',
+      'The amount of a line the item creates, or of the raise of a line at 0 (plan 0260). An item that meets a line above 0 writes nothing and answers outcome ALREADY_ON_LIST. Absent is one step of the unit: 1 piece, 25 g or 25 ml.',
   })
   @IsOptional()
   @IsInt()
@@ -246,6 +272,17 @@ export class AddLinesItemDto {
   @IsOptional()
   @IsBoolean()
   named?: boolean;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: LINE_CATEGORY_DOCS.add,
+  })
+  @Transform(asLowerCaseId)
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string | null;
 }
 
 /**
@@ -253,11 +290,10 @@ export class AddLinesItemDto {
  * the basket's add, which take them alike because both are `LineService.add`.
  */
 export const ADD_CHOICE_DOCS = {
-  askIfAmbiguous: `The client can ask which line an add means (plan 0228). An add that meets one line above 0 writes nothing and answers 201 with outcome ALREADY_ON_LIST and that line in alreadyOnList; one line at 0 is raised and answers RAISED (plan 0260). An add that meets two or more lines, above 0 or at 0, a product add included: true refuses it with 409 line_add_needs_choice and every one of them in details.lines, at most ${LINE_ADD_CHOICE_MAX}, in list order (newest join first, backend plan 0296), each with its own unit, its quantity, the outcome choosing it answers (ALREADY_ON_LIST for a line above 0, which nothing changes; RAISED for a line at 0) and the resultingQuantity; absent or false writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included (the owner, 2026-11-16). Never asked about a unit.`,
-  intoLineId:
-    'The line the person chose, the answer to line_add_needs_choice (plan 0228), on a free text add or a product add. It must be one of the lines the add meets; any other id, a line of another list and a REJECTED line answer 404 not_found, and the add never falls back to a new line. Above 0, the add writes nothing and answers ALREADY_ON_LIST; at 0, it is raised by the add amount, or by one step of its own unit when that is not the unit of the add, and answers RAISED (plan 0260). Refused beside newLine true.',
+  askIfAmbiguous: `The client can ask which line an add means (plan 0228; backend plan 0300). True: a typed name that a line of the list already has answers 409 line_add_needs_choice, also when one line has it, and nothing is written; the one exception is a single line that holds a product, which is met with no question. An add of a product answers it only when it meets two or more lines. details.lines names the lines, at most ${LINE_ADD_CHOICE_MAX}, in list order (newest join first, backend plan 0296), and always the one with no product and no category; each has its own unit, its quantity, the categoryId it stores or null, the outcome choosing it answers (RAISED, or ALREADY_ON_LIST for a line that holds ${LINE_QUANTITY_MAX} already, for an add of 0 in the unit of the line or in one that converts to it, and for a line above 0 whose quantity the caller may not edit, which is an APPROVED line for a caller with neither DECIDE nor MANAGE) and the resultingQuantity. details.newLineOffered says whether newLine true is an answer: true for every typed name, false on an add of a product or a group. Absent or false: a typed name lands on one line, the one with no product that stores the stated categoryId, else the one with no category, else the first with no product, else the first; above 0 nothing is written and the answer is 201 ALREADY_ON_LIST, at 0 it is raised and the answer is RAISED. An add of a product that meets two or more lines writes nothing and answers 201 ALREADY_ON_LIST with every one of them in alreadyOnList, lines at 0 included. Never asked about a unit. Not read beside newLine true.`,
+  intoLineId: `The line the person chose, the answer to line_add_needs_choice (plan 0228), on a free text add or a product add. It must be one of the lines the add meets, whatever category it stores; any other id, a line of another list and a REJECTED line answer 404 not_found, and the add never falls back to a new line. The line is raised by the add amount, above 0 and at 0 alike, and the answer is RAISED (backend plan 0300). On a line of another unit that is the amount converted, or one step of the unit of the line for a typed name or an add that states no quantity (backend plan 0299). A product add whose stated quantity no longer converts to the unit of the line, because the line changed after the question, answers 409 line_unit_differs and nothing is written. A line that holds ${LINE_QUANTITY_MAX} already, an add of quantity 0 in the unit of the line or in one that converts to it, and a line above 0 whose quantity the caller may not edit, which is an APPROVED line for a caller with neither DECIDE nor MANAGE, answer ALREADY_ON_LIST and nothing is written; the last is never a 403. The stated categoryId is not read. Refused beside newLine true.`,
   newLine:
-    'The person chose a new line over the lines that hold a product under this typed name (plan 0228). A free text line of the same name still meets the add, because a list holds one free text line per name. A free text add only: true beside itemIds or a productGroupId answers 400 under newLine, because a second line of one product in one unit is what plan 0260 prevents (the owner, 2026-11-16).',
+    'The person asked for a new line of this typed name (plan 0228; backend plan 0300). With a categoryId in the body, null for no category, the line is created in it, or the answer is 409 line_category_taken when a line of that name with no product stores that one: details carries its lineId and the categoryId, and nothing is written. With no categoryId in the body it is never refused: a line with no category is created, or the one there is answers ALREADY_ON_LIST above 0 and is raised at 0. A free text add only: true beside itemIds or a productGroupId answers 400 under newLine, because a second line of one product in one unit is what plan 0260 prevents (the owner, 2026-11-16).',
 } as const;
 
 /**
@@ -326,6 +362,16 @@ export function OnTypedNameOnly(): PropertyDecorator {
  * set came from.
  */
 export class AddLineDto extends AddLinesItemDto {
+  // The bounds are the batch item's, inherited. Only the text differs: a batch
+  // item cannot choose a line.
+  @ApiPropertyOptional({
+    minimum: LINE_QUANTITY_MIN,
+    maximum: LINE_QUANTITY_MAX,
+    description:
+      'The amount of a line the add creates, or of the raise of a line at 0 (plan 0260) or of the line intoLineId names (backend plan 0300). An add that meets a line above 0 that nobody chose writes nothing and answers outcome ALREADY_ON_LIST, and so does a chosen line that 0 is added to or whose quantity the caller may not edit. Absent is one step of the unit: 1 piece, 25 g or 25 ml.',
+  })
+  override quantity?: number;
+
   @ApiPropertyOptional({
     format: 'uuid',
     description:
@@ -497,6 +543,26 @@ export function AtMostExpect(): PropertyDecorator {
   };
 }
 
+/** What one piece weighs or holds, as a shopper estimates it (plan 0299). */
+export class PieceEstimateDto {
+  @ApiProperty({
+    type: 'integer',
+    minimum: 1,
+    maximum: LINE_QUANTITY_MAX,
+    description:
+      'What one piece weighs or holds, a whole number of `unit`: 125 for a piece of about 125 g.',
+  })
+  @IsInt()
+  @Min(1)
+  @Max(LINE_QUANTITY_MAX)
+  amount!: number;
+
+  @ApiProperty({ enum: [...PIECE_ESTIMATE_UNITS] })
+  @IsIn([...PIECE_ESTIMATE_UNITS])
+  unit!: PieceEstimate['unit'];
+}
+
+@ApiExtraModels(PieceEstimateDto)
 export class UpdateLineDto {
   @ApiPropertyOptional({ maxLength: 400 })
   @IsOptional()
@@ -517,6 +583,24 @@ export class UpdateLineDto {
 
   @OptionalLineUnit(LINE_UNIT_DOCS.update)
   unit?: LineUnit;
+
+  /** Null reaches core as "clear", as {@link favoriteItemId} does. */
+  @ApiPropertyOptional({
+    anyOf: [
+      { $ref: getSchemaPath(PieceEstimateDto) },
+      // OpenAPI 3.1's null, which the 3.0 types of the decorator do not name.
+      { type: 'null' } as never,
+    ],
+    description:
+      'What one piece of the line weighs or holds, as the shopper estimates it (plan 0299). Null clears it, and an absent field leaves it alone. It is read only where the catalog has no conversion between the unit of the line and the product: a count of pieces of a product sold by the kilo or the litre, and a weight or a volume of a pack with no size. Every price made with it is an estimate. Who may change the quantity of the line may change it.',
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PieceEstimateDto)
+  // Typed by the interface: a class here is emitted into the schema beside the
+  // `anyOf`, and the null is lost again.
+  pieceEstimate?: PieceEstimate | null;
 
   @ApiPropertyOptional({
     minimum: LINE_QUANTITY_MIN,
@@ -582,8 +666,19 @@ export class UpdateLineDto {
   preferredSupermarketId?: string | null;
 
   @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: LINE_CATEGORY_DOCS.update,
+  })
+  @Transform(asLowerCaseId)
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string | null;
+
+  @ApiPropertyOptional({
     description:
-      'Whether a person typed the name of the line (plan 0207). Absent beside a content, the line becomes named. Absent with no content, the flag stays as it is. False beside a content takes the name away, and the content is then the name of a product; a content that another line of the list holds still answers 409 line_merge_required. False alone changes the flag and leaves the name. A line that the update leaves with no product is named, whatever this says.',
+      'Whether a person typed the name of the line (plan 0207). Absent beside a content, the line becomes named. Absent with no content, the flag stays as it is. False beside a content takes the name away, and the content is then the name of a product; a content that another line of the list holds, by the rule of confirmMerge, still answers 409 line_merge_required. False alone changes the flag and leaves the name. A line that the update leaves with no product is named, whatever this says.',
   })
   // As on the add: only a JSON true or false passes.
   @Transform(({ obj }: { obj: Record<string, unknown> }) => obj?.['named'])
@@ -593,7 +688,7 @@ export class UpdateLineDto {
 
   @ApiPropertyOptional({
     description:
-      'Merge this line with the line the new content already belongs to (plan 0112, section 2). A rename onto a name another line of the list holds answers 409 line_merge_required and writes nothing unless this is true; the refusal names the other line in details. With it, the line above on the list survives with the summed quantity and both lines’ products, comments, settlements and basket origins, and the answer names the removed line in absorbedLineId. It changes nothing on a rename to a free name.',
+      'Merge this line with the line that already holds the new content (plan 0112, section 2). Another line holds the new name when it has that name and stores the same category, and no category counts as the same as no category. When either line has a product or a product group, the name decides alone (backend plan 0297, D7). Such a rename answers 409 line_merge_required and writes nothing unless this is true; the refusal names the other line in details. A line of the same name under another category is not asked about, and the list then has two lines of that name. With it, the line above on the list survives with the summed quantity and both lines’ products, comments, settlements and basket origins, and the answer names the removed line in absorbedLineId. It changes nothing on a rename to a free name.',
   })
   @IsOptional()
   @IsBoolean()
@@ -601,7 +696,7 @@ export class UpdateLineDto {
 
   @ApiPropertyOptional({
     description:
-      'Keep both lines on a rename onto a name another line of the list holds (backend plan 0293). Only a JSON true counts. With it, such a rename is written as a rename onto a free name: the same approval rule, the same change row and the same line.updated event, and the answer carries no absorbedLineId. Without it, such a rename answers 409 line_merge_required as before. True beside confirmMerge true answers 400 under allowSameName. To merge two lines later, POST /v1/lines/{id}/merge.',
+      'Keep both lines on a rename onto a name another line of the list holds, by the rule of confirmMerge (backend plan 0293). Only a JSON true counts. With it, such a rename is written as a rename onto a free name: the same approval rule, the same change row and the same line.updated event, and the answer carries no absorbedLineId. Without it, such a rename answers 409 line_merge_required as before. True beside confirmMerge true answers 400 under allowSameName. To merge two lines later, POST /v1/lines/{id}/merge.',
   })
   // As `named`: only a JSON true or false passes.
   @Transform(

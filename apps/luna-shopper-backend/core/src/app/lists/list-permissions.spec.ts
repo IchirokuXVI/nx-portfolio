@@ -7,6 +7,10 @@ import {
   VOICE_COMMENT_CONTENT_TYPES,
   ZoneRole,
 } from '@portfolio/luna-shopper/contracts';
+import {
+  ForbiddenException,
+  ValidationException,
+} from '@portfolio/luna-shopper/platform';
 import type { DataSource } from 'typeorm';
 import { fakeBasketAnnouncer } from '../baskets/basket-announcer.fake';
 import { fakeLineClaims } from '../baskets/line-claims.fake';
@@ -786,6 +790,86 @@ describe('a member holding {READ, MANAGE} (acceptance 5)', () => {
     await expect(
       w.lines.delete({ userId: USER_ID, lineId: 'li1' })
     ).resolves.toEqual({ id: 'li1' });
+  });
+});
+
+describe('what one piece weighs is guarded as the quantity is (plan 0299 F6)', () => {
+  const APPROVED = {
+    approvalStatus: LineApprovalStatus.APPROVED,
+    approvedByUserId: 'boss',
+  };
+  const estimate = { amount: 125, unit: 'GRAM' } as const;
+  const both = [
+    ['the quantity', { quantity: 5 }],
+    ['the estimate', { pieceEstimate: estimate }],
+    ['a cleared estimate', { pieceEstimate: null }],
+  ] as const;
+
+  const cases: [
+    string,
+    ListPermission[],
+    Partial<ListLine>,
+    'admits' | 'refuses',
+  ][] = [
+    ['a reader, pending', READ_ONLY, {}, 'refuses'],
+    ['a reader, approved', READ_ONLY, APPROVED, 'refuses'],
+    ['a writer, pending', WRITER, {}, 'admits'],
+    ['a writer, approved', WRITER, APPROVED, 'refuses'],
+    ['a decider, pending', DECIDER, {}, 'refuses'],
+    ['a decider, approved', DECIDER, APPROVED, 'admits'],
+    ['a list admin, pending', LIST_ADMIN, {}, 'admits'],
+    ['a list admin, approved', LIST_ADMIN, APPROVED, 'admits'],
+  ];
+
+  for (const [name, permissions, line, answer] of cases) {
+    it.each(both)(`${name}: ${answer} %s`, async (_field, edit) => {
+      const w = world({ permissions, line });
+      const asked = w.lines.update({ userId: USER_ID, lineId: 'li1', ...edit });
+
+      if (answer === 'refuses') {
+        await expect(asked).rejects.toBeInstanceOf(ForbiddenException);
+        expect(w.saved).toEqual([]);
+      } else {
+        await expect(asked).resolves.toMatchObject({ id: 'li1' });
+      }
+    });
+  }
+
+  it('sets it, keeps it through a change of unit and of products, and clears it with null', async () => {
+    const w = world({ permissions: LIST_ADMIN, line: { unit: 'UNIT' } });
+    const update = (edit: object) =>
+      w.lines.update({ userId: USER_ID, lineId: 'li1', ...edit });
+
+    expect((await update({ pieceEstimate: estimate })).pieceEstimate).toEqual(
+      estimate
+    );
+    expect((await update({ content: 'Onions' })).pieceEstimate).toEqual(
+      estimate
+    );
+    expect(
+      (await update({ unit: 'GRAM', quantity: 500, from: 3 })).pieceEstimate
+    ).toEqual(estimate);
+    expect(
+      (await update({ itemIds: ['3f1a0c5e-2b7d-4a6f-8c91-0d2e4b6a8c13'] }))
+        .pieceEstimate
+    ).toEqual(estimate);
+    expect((await update({ pieceEstimate: null })).pieceEstimate).toBeNull();
+  });
+
+  it.each([
+    { amount: 0, unit: 'GRAM' },
+    { amount: 2, unit: 'UNIT' },
+  ])('refuses %j and writes nothing', async (bad) => {
+    const w = world({ permissions: LIST_ADMIN });
+
+    await expect(
+      w.lines.update({
+        userId: USER_ID,
+        lineId: 'li1',
+        pieceEstimate: bad as never,
+      })
+    ).rejects.toBeInstanceOf(ValidationException);
+    expect(w.saved).toEqual([]);
   });
 });
 

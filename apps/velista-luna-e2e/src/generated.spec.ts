@@ -13,6 +13,7 @@ import {
   login,
   resetAliceWorld,
   setLineQuantity,
+  setPieceEstimate,
   type Session,
 } from './support/api';
 import {
@@ -57,12 +58,21 @@ test.describe('a generated basket, shared, to a named trip', () => {
     alice = await login(ALICE_EMAIL);
     dana = await login(DANA_EMAIL);
     await resetAliceWorld(alice);
+    // The seeded milk is sold by the litre and its line counts pieces, so a buy of
+    // it has a price only once the line says what one holds (backend `0299`,
+    // section 4).
+    await setPieceEstimate(alice, LINE_MILK_ID, {
+      amount: 1000,
+      unit: 'MILLILITER',
+    });
   });
 
   test.afterAll(async () => {
     await danaPage?.context().close();
     await dana?.dispose();
-    await alice?.dispose();
+    if (alice === undefined) return;
+    await setPieceEstimate(alice, LINE_MILK_ID, null);
+    await alice.dispose();
   });
 
   test('is shared with a person, follows its lists, and ends as a named trip', async ({
@@ -73,7 +83,6 @@ test.describe('a generated basket, shared, to a named trip', () => {
     const tripName = `Shared trip ${stamp}`;
     const screws = `Screws ${stamp}`;
     let basketId = '';
-    let milkTripName = '';
 
     await test.step('1. generate with sources and a person', async () => {
       await signIn(page, ALICE_EMAIL);
@@ -250,18 +259,20 @@ test.describe('a generated basket, shared, to a named trip', () => {
       // names who bought it (velista `0222`). The name is the one the zone list
       // draws for the line, which is the product it shows at the prices it
       // reads (velista `0145`), and not the basket's favourite, so it is not
-      // asserted here: the row is found by its line.
+      // asserted here: the row is found by its line. It also changes when the
+      // catalog answers, a moment after the row is drawn.
       await expect(milk).toHaveAccessibleName(
         /, Bought, 2 bought, 2 asked for$/
       );
-      milkTripName = String(await milk.getAttribute('aria-label'));
     });
 
     await test.step('7. the numbers froze', async () => {
       await setLineQuantity(dana, LINE_MILK_ID, 7);
       await page.reload();
       const milk = await openTripMilk(page, tripName);
-      await expect(milk).toHaveAccessibleName(milkTripName);
+      await expect(milk).toHaveAccessibleName(
+        /, Bought, 2 bought, 2 asked for$/
+      );
     });
 
     await test.step('8. reopen', async () => {

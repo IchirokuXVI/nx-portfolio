@@ -42,6 +42,7 @@ function line(over: Partial<KeyedLine> = {}): KeyedLine {
     favoriteItemId: null,
     tripItemId: null,
     unit: 'UNIT',
+    categoryId: null,
     ...over,
   };
 }
@@ -49,7 +50,12 @@ function line(over: Partial<KeyedLine> = {}): KeyedLine {
 /** The key of a line as a caller with no prices works it out. */
 function keyOf(over: Partial<KeyedLine>): string {
   const keyed = line(over);
-  return rowKeyOf(keyed.content, productOf(keyed, NO_PICKS), keyed.unit);
+  return rowKeyOf(
+    keyed.content,
+    productOf(keyed, NO_PICKS),
+    keyed.unit,
+    keyed.categoryId
+  );
 }
 
 describe('rowKeyOf (plan 0201, section 2)', () => {
@@ -101,6 +107,16 @@ describe('rowKeyOf (plan 0201, section 2)', () => {
   it('does not merge a free text line into a line that names a product', () => {
     expect(keyOf({ content: 'Milk', itemIds: ['i1'] })).not.toBe(
       keyOf({ content: 'Milk' })
+    );
+  });
+
+  it('adds the category as a last part, and to no product (plan 0298)', () => {
+    expect(keyOf({ content: 'Sopa' })).toBe('text:sopa:UNIT');
+    expect(keyOf({ content: 'Sopa', categoryId: 'c1' })).toBe(
+      'text:sopa:UNIT:c1'
+    );
+    expect(keyOf({ content: 'Sopa', categoryId: 'c1', itemIds: ['i1'] })).toBe(
+      'item:i1:UNIT'
     );
   });
 });
@@ -162,5 +178,43 @@ describe('BasketLineKeys', () => {
 
     expect(keys.keyOf({ id: 'l-9', content: 'Milk' })).toBe('text:milk:UNIT');
     expect(keys.productOf('l-9')).toBeNull();
+  });
+
+  it('keys each line by the category it stores, and takes none from another line (plan 0298)', () => {
+    const keys = new BasketLineKeys()
+      .add([
+        line({ lineId: 'l-1', content: 'Sopa', categoryId: 'c1' }),
+        line({ lineId: 'l-2', content: 'Sopa' }),
+        line({ lineId: 'l-3', content: 'Sopa', unit: 'GRAM' }),
+        line({ lineId: 'l-4', itemIds: ['i1'], categoryId: 'c1' }),
+      ])
+      // Lines that left the basket, by the same rule.
+      .add([
+        line({ lineId: 'l-5', content: 'Sopa', categoryId: 'c2' }),
+        line({ lineId: 'l-6', content: 'Sopa' }),
+      ]);
+    const all = ['l-1', 'l-2', 'l-3', 'l-4', 'l-5', 'l-6'];
+
+    expect(all.map((id) => keys.keyOf({ id, content: 'Sopa' }))).toEqual([
+      'text:sopa:UNIT:c1',
+      'text:sopa:UNIT',
+      'text:sopa:GRAM',
+      'item:i1:UNIT',
+      'text:sopa:UNIT:c2',
+      'text:sopa:UNIT',
+    ]);
+    expect(all.map((id) => keys.categoryOf(id))).toEqual([
+      'c1',
+      null,
+      null,
+      null,
+      'c2',
+      null,
+    ]);
+    // A line nothing added is keyed by what it says of itself.
+    expect(keys.keyOf({ id: 'l-9', content: 'sopa' })).toBe('text:sopa:UNIT');
+    expect(keys.keyOf({ id: 'l-9', content: 'sopa', categoryId: 'c3' })).toBe(
+      'text:sopa:UNIT:c3'
+    );
   });
 });

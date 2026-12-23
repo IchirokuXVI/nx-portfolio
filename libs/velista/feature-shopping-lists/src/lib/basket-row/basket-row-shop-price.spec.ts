@@ -49,6 +49,7 @@ function line(overrides: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [
       {
         lineId: 'zl-1',
@@ -68,6 +69,7 @@ function line(overrides: Partial<BasketRow> = {}): BasketRow {
         state: 'WANTED',
         awaitingApproval: false,
         demandEditable: true,
+        categoryId: null,
         version: 1,
       },
     ],
@@ -264,6 +266,7 @@ describe('BasketRowComponent: prices from one shop', () => {
       const fixture = await render({
         atShop: true,
         product: LOOSE,
+        row: line({ unit: 'GRAM' }),
         echoValues: true,
         mark: { kind: 'cheaper', price: 0.79, currency: 'EUR', chain: 'Dia' },
       });

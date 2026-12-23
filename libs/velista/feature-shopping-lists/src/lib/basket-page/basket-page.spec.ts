@@ -5,6 +5,7 @@ import {
   ActivatedRoute,
   convertToParamMap,
   Router,
+  RouterOutlet,
   type NavigationExtras,
   type Params,
 } from '@angular/router';
@@ -30,6 +31,7 @@ import {
   MemberNames,
   MEMORY_CATEGORIES,
   MEMORY_SHOP_MAPS,
+  NetworkError,
   provideFakeCategoryStore,
   provideFakeGroupMembers,
   provideFakeItemNames,
@@ -43,27 +45,26 @@ import {
   type FakeShopSectionsStore,
   type ShopDetailRead,
 } from '@portfolio/velista/data-access';
-import type {
-  AbsorbedExtra,
-  BasketAccessEnded,
-  BasketListRef,
-  BasketParticipant,
-  BasketPresenceEntry,
-  BasketProduct,
-  BasketRow,
-  BasketRowEntry,
-  BasketRowResult,
-  BasketShop,
-  CatalogItem,
-  CatalogSuggestion,
-  CategoryNode,
-  ErrorCode,
-  LineUnit,
-} from '@portfolio/velista/models';
 import {
+  basketRowNamesakes,
   DEFAULT_BASKET_VIEW_STATE,
   QUANTITY_STEP_QUIET_MS,
   SUGGEST_DEBOUNCE_MS,
+  type AbsorbedExtra,
+  type BasketAccessEnded,
+  type BasketListRef,
+  type BasketParticipant,
+  type BasketPresenceEntry,
+  type BasketProduct,
+  type BasketRow,
+  type BasketRowEntry,
+  type BasketRowResult,
+  type BasketShop,
+  type CatalogItem,
+  type CatalogSuggestion,
+  type CategoryNode,
+  type ErrorCode,
+  type LineUnit,
 } from '@portfolio/velista/models';
 import {
   PageReturn,
@@ -86,6 +87,7 @@ import { BehaviorSubject } from 'rxjs';
 import { basketDoors } from '../basket-menu';
 import { BasketRow as BasketRowComponent } from '../basket-row/basket-row';
 import { HeldBuy } from '../held-buy';
+import { RowJump } from '../row-jump';
 import { BasketPage } from './basket-page';
 import { ExtraAskHandoff } from './extra-ask-handoff';
 
@@ -367,6 +369,7 @@ function line(content: string, overrides: Partial<BasketRow> = {}): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries: [entry(null, `zl-${content}`, left, { content })],
     ...overrides,
   };
@@ -396,6 +399,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -537,13 +541,24 @@ async function render(options: Options = {}): Promise<{
     navigate: jest.fn().mockResolvedValue(true),
     finished: signal(options.finished ?? false),
     pending: signal(options.unsettled ?? options.lines?.length ?? 0),
-    setStatus: jest.fn().mockResolvedValue(options.statusWriteLands ?? true),
+    setStatus: jest.fn().mockResolvedValue(
+      (options.statusWriteLands ?? true)
+        ? { state: 'succeeded' }
+        : {
+            state: 'failed',
+            error: new NetworkError('c1', 'generated.setStatus'),
+          }
+    ),
     refresh: jest.fn().mockResolvedValue(undefined),
     readAt,
     readAtShop: jest.fn((locationId: string | null) => {
       readAt.set(locationId);
       return Promise.resolve();
     }),
+    categoryNames: signal<ReadonlyMap<string, string>>(new Map()),
+    namesakes() {
+      return basketRowNamesakes(this.rows());
+    },
     products: signal<ReadonlyMap<string, BasketProduct>>(
       options.products ?? new Map()
     ),
@@ -564,7 +579,7 @@ async function render(options: Options = {}): Promise<{
       (body: { content: string }): Promise<BasketRowResult | null> =>
         Promise.resolve(rowResult(line(body.content)))
     ),
-    countExtra: jest.fn().mockResolvedValue('counted'),
+    countExtra: jest.fn().mockResolvedValue({ state: 'counted' }),
   };
 
   const paramMap = convertToParamMap({ basketId: 'basket-saturday' });
@@ -668,6 +683,7 @@ async function render(options: Options = {}): Promise<{
             me,
             products: new Map(),
             scopes: new Map(),
+            categories: new Map(),
             // The shop the read was made at, which names it (velista `0102`).
             shop: options.readAtShop ?? null,
             progress: options.progress ?? {
@@ -684,6 +700,8 @@ async function render(options: Options = {}): Promise<{
           rows: store.rows,
           lists: store.lists,
           products: store.products,
+          categoryNames: store.categoryNames,
+          namesakes: () => store.namesakes(),
           // The device's shop (velista `0102`), read at once by this double.
           readAt: store.readAt,
           shopRead: store.readAt,
@@ -3614,8 +3632,8 @@ describe('the composer and the list it adds to', () => {
     });
 
     /**
-     * Velista `0170`, target 6: after a pick, a typed name already on two or more
-     * lines of that list turns the same popover into the question of which line.
+     * Velista `0170`, target 6, and `0230`: after a pick, a name that list holds turns
+     * the same popover into the question of which line.
      */
     describe('a typed name already on the picked list (velista 0170)', () => {
       const refusal = () =>
@@ -3633,8 +3651,8 @@ describe('the composer and the list it adds to', () => {
                 itemIds: ['item-a'],
                 productGroupId: null,
                 approvalStatus: 'APPROVED',
-                outcome: 'ALREADY_ON_LIST',
-                resultingQuantity: 2,
+                outcome: 'RAISED',
+                resultingQuantity: 3,
               },
               {
                 lineId: 'zl-b',
@@ -3705,11 +3723,10 @@ describe('the composer and the list it adds to', () => {
         );
         // One row per line and "A new line" last.
         expect(choiceRows()).toHaveLength(3);
-        // Above zero: already on the list, said in words (the ruling of 2026-11-16).
-        expect(
-          choiceRows()[0].querySelector('.count')?.textContent?.trim()
-        ).toBe('2');
-        expect(choiceRows()[0].querySelector('.state')).not.toBeNull();
+        // Each row says what a choice makes of it, a wanted line too (velista 0230).
+        expect(choiceRows()[0].querySelector('.count')?.textContent).toMatch(
+          /2\s*→\s*3/
+        );
         expect(choiceRows()[1].querySelector('.count')?.textContent).toMatch(
           /0\s*→\s*1/
         );
@@ -3718,6 +3735,129 @@ describe('the composer and the list it adds to', () => {
         expect(itemNames.asked).toContainEqual(['item-a', 'item-b']);
         // The words wait in the field.
         expect(field(fixture).value).toBe('Leche entera');
+      });
+
+      /** Two soups with no product, one kept at 0, so the read names no category of it. */
+      async function askedAboutSoups() {
+        const categories = fakeCategoryStore();
+        const rendered = await render({ served, categories });
+        const { fixture, store } = rendered;
+        store.categoryNames.set(new Map([['cat-other', 'Other']]));
+        const soup = (
+          lineId: string,
+          quantity: number,
+          categoryId: unknown
+        ) => ({
+          lineId,
+          content: 'Soup',
+          named: true,
+          quantity,
+          itemIds: [],
+          productGroupId: null,
+          categoryId,
+          approvalStatus: 'APPROVED',
+          outcome: quantity === 0 ? 'RAISED' : 'ALREADY_ON_LIST',
+          resultingQuantity: 1,
+        });
+        store.addLine.mockImplementationOnce(() => {
+          store.error.set(
+            new GatewayError({
+              code: 'line_add_needs_choice',
+              status: 409,
+              correlationId: 'ref',
+              details: {
+                lines: [
+                  soup('zl-0', 0, 'cat-root'),
+                  soup('zl-1', 1, 'cat-other'),
+                  soup('zl-2', 1, null),
+                ],
+              },
+            })
+          );
+          return Promise.resolve(null);
+        });
+        typeInto(fixture, 'Soup');
+        expect(categories.ensured()).toBe(0);
+        plus(fixture).click();
+        fixture.detectChanges();
+        options()[0]?.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        return { ...rendered, categories };
+      }
+
+      const said = () => choiceRows().map((each) => each.textContent ?? '');
+
+      it('never says "No category" for a line that has one, and asks for the tree (velista 0226)', async () => {
+        const { fixture, categories } = await askedAboutSoups();
+
+        expect(categories.ensured()).toBe(1);
+        // Nothing can name the first yet, so it says nothing.
+        expect(said()[1]).not.toContain('basket.category.none');
+        expect(said()[2]).toContain('Other');
+        expect(said()[0]).toContain('basket.category.none');
+
+        categories.land(PAGE_TREE);
+        fixture.detectChanges();
+        expect(said()[1]).toContain('Groceries');
+      });
+
+      it('says "Unknown category" for one the tree was read without (velista 0226)', async () => {
+        const { fixture, categories } = await askedAboutSoups();
+        categories.land([]);
+        fixture.detectChanges();
+        expect(said()[1]).toContain('basket.category.unknown');
+        // The read of the basket names this one.
+        expect(said()[2]).toContain('Other');
+        expect(said()[0]).toContain('basket.category.none');
+      });
+
+      it('offers "No category" alone when the tree cannot be read, taken by the line that has none (velista 0230, D7)', async () => {
+        const { fixture, store, categories } = await askedAboutSoups();
+        categories.fail();
+        fixture.detectChanges();
+
+        expect(said()[3]).toContain('list.addChoice.newLine');
+        choiceRows()[3]?.click();
+        fixture.detectChanges();
+
+        const options = document.querySelectorAll<HTMLInputElement>(
+          '.pop [role="radiogroup"] input'
+        );
+        expect(options).toHaveLength(1);
+        expect(options[0].getAttribute('aria-disabled')).toBe('true');
+        expect(
+          document.querySelector('.pop [role="status"]')?.textContent?.trim()
+        ).toBe('list.addChoice.step.noCatalogTaken');
+        options[0].click();
+        await fixture.whenStable();
+        expect(store.addLine).toHaveBeenCalledTimes(1);
+      });
+
+      it('shows a chosen line the add could not raise, and says no error (velista 0230, target 6)', async () => {
+        const { fixture, store } = await askedAboutSoups();
+        expect(choiceRows()[0].getAttribute('aria-label')).toBe(
+          'list.addChoice.rowShown'
+        );
+        store.addLine.mockResolvedValueOnce({
+          entries: [entry(null, 'zl-2', 1, { content: 'Soup' })],
+          skippedCount: 0,
+          addOutcome: 'alreadyOnList',
+        });
+
+        choiceRows()[0]?.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        expect(store.addLine).toHaveBeenLastCalledWith(
+          expect.objectContaining({ intoLineId: 'zl-2' })
+        );
+        expect(document.querySelector('.pop')).toBeNull();
+        // No row of this basket draws the line, so it is said under the field.
+        const under = query(fixture, 'lib-line-composer')?.textContent;
+        expect(under).toContain('basket.add.alreadyOn');
+        expect(under).not.toContain('basket.error');
+        expect(field(fixture).value).toBe('');
       });
 
       it('sends the chosen line, then closes and clears the field', async () => {
@@ -3738,22 +3878,197 @@ describe('the composer and the list it adds to', () => {
         expect(field(fixture).value).toBe('');
       });
 
-      it('sends a new line when that is the answer', async () => {
-        const { fixture, store } = await asked();
+      describe('a new line goes in a category (velista 0230)', () => {
+        const radios = () => [
+          ...document.querySelectorAll<HTMLInputElement>(
+            '.pop [role="radiogroup"] input'
+          ),
+        ];
+        const note = () =>
+          document.querySelector('.pop [role="status"]')?.textContent?.trim();
+        async function onStep() {
+          const rendered = await asked();
+          choiceRows()[2]?.click();
+          rendered.fixture.detectChanges();
+          return rendered;
+        }
+        async function press(at: number, fixture: ComponentFixture<unknown>) {
+          radios()[at]?.click();
+          await fixture.whenStable();
+          fixture.detectChanges();
+        }
+        const refuse = (
+          store: Awaited<ReturnType<typeof asked>>['store'],
+          code: GatewayError['code'],
+          status: number
+        ) =>
+          store.addLine.mockImplementationOnce(() => {
+            store.error.set(
+              new GatewayError({ code, status, correlationId: 'ref' })
+            );
+            return Promise.resolve(null);
+          });
 
-        choiceRows()[2]?.click();
-        await fixture.whenStable();
+        it('asks which category first, in the same popover, and sends nothing', async () => {
+          const { store } = await onStep();
 
-        expect(store.addLine).toHaveBeenLastCalledWith({
-          targetListId: 'l-weekly',
-          content: 'Leche entera',
-          newLine: true,
-          // Every add asks what a raise took into the ask (velista `0208`).
-          reportExtra: true,
+          expect(document.querySelectorAll('.pop')).toHaveLength(1);
+          expect(radios().length).toBeGreaterThan(1);
+          expect(document.querySelector('.pop .title')?.textContent).toContain(
+            'list.addChoice.step.title'
+          );
+          expect(store.addLine).toHaveBeenCalledTimes(1);
+        });
+
+        it('sends "No category" as a null, then closes and clears the field', async () => {
+          const { fixture, store } = await onStep();
+
+          await press(0, fixture);
+
+          expect(store.addLine).toHaveBeenLastCalledWith({
+            targetListId: 'l-weekly',
+            content: 'Leche entera',
+            newLine: true,
+            categoryId: null,
+            // Every add asks what a raise took into the ask (velista `0208`).
+            reportExtra: true,
+          });
+          expect(document.querySelector('.pop')).toBeNull();
+          expect(field(fixture).value).toBe('');
+        });
+
+        it('sends the category that was pressed', async () => {
+          const { fixture, store } = await onStep();
+
+          await press(1, fixture);
+
+          expect(store.addLine).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+              newLine: true,
+              categoryId: expect.any(String),
+            })
+          );
+        });
+
+        it('stays on the step and marks a category taken meanwhile', async () => {
+          const { fixture, store } = await onStep();
+          refuse(store, 'line_category_taken', 409);
+
+          await press(1, fixture);
+
+          expect(note()).toBe('list.addChoice.step.categoryTaken');
+          expect(radios()[1].getAttribute('aria-disabled')).toBe('true');
+          expect(field(fixture).value).toBe('Leche entera');
+        });
+
+        it('stays on the step when the category cannot be checked', async () => {
+          const { fixture, store } = await onStep();
+          refuse(store, 'catalog_unavailable', 503);
+
+          await press(1, fixture);
+
+          expect(note()).toBe('list.addChoice.step.noCatalog');
+          expect(radios()[0].getAttribute('aria-disabled')).toBeNull();
+          expect(radios()[1].getAttribute('aria-disabled')).toBe('true');
+          await press(0, fixture);
+          expect(store.addLine).toHaveBeenLastCalledWith(
+            expect.objectContaining({ newLine: true, categoryId: null })
+          );
+          expect(document.querySelector('.pop')).toBeNull();
+        });
+
+        it('stays on the step for any other failure, and says the next one again', async () => {
+          const { fixture, store } = await onStep();
+          refuse(store, 'internal', 500);
+          await press(1, fixture);
+          expect(note()).toBe('list.addChoice.step.failed');
+
+          let answer: () => void = () => undefined;
+          store.addLine.mockImplementationOnce(
+            () => new Promise((resolve) => (answer = () => resolve(null)))
+          );
+          radios()[1]?.click();
+          fixture.detectChanges();
+          expect(note()).toBe('');
+
+          answer();
+          await fixture.whenStable();
+          fixture.detectChanges();
+          expect(note()).toBe('list.addChoice.step.failed');
+          expect(field(fixture).value).toBe('Leche entera');
+        });
+
+        it.each([
+          ['forbidden', 403, 'basket.error.accessChanged'],
+          ['conflict', 409, 'basket.error.refused'],
+        ] as const)(
+          'stays on the step and says why for a refusal: %s (plan 0228)',
+          async (code, status, words) => {
+            const { fixture, store } = await onStep();
+            refuse(store, code, status);
+
+            await press(1, fixture);
+
+            expect(note()).toBe(words);
+            expect(radios()[1].getAttribute('aria-disabled')).toBeNull();
+            expect(field(fixture).value).toBe('Leche entera');
+          }
+        );
+
+        it('forgets the sentence once the step is left', async () => {
+          const { fixture, store } = await onStep();
+          refuse(store, 'line_category_taken', 409);
+          await press(1, fixture);
+
+          document.querySelector<HTMLButtonElement>('.pop .back')?.click();
+          fixture.detectChanges();
+          choiceRows()[2]?.click();
+          fixture.detectChanges();
+
+          expect(note()).toBe('');
+          // What is taken stays taken.
+          expect(radios()[1].getAttribute('aria-disabled')).toBe('true');
+        });
+
+        it('says that the trip is over on the page, where the field and the picker go', async () => {
+          const { fixture, store } = await onStep();
+          refuse(store, 'basket_finished', 409);
+
+          await press(1, fixture);
+
+          expect(document.querySelector('.pop')).toBeNull();
+          expect(query(fixture, '.said')?.textContent).toContain(
+            'basket.error.basketFinished'
+          );
         });
       });
 
-      it('closes the question and says the add failed when the chosen line went', async () => {
+      it('closes the question and says that access changed, when it went while the question was open (velista 0230)', async () => {
+        const { fixture, store } = await asked();
+        store.addLine.mockImplementationOnce(() => {
+          store.error.set(
+            new GatewayError({
+              code: 'forbidden',
+              status: 403,
+              correlationId: 'ref',
+            })
+          );
+          return Promise.resolve(null);
+        });
+
+        choiceRows()[0]?.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        expect(document.querySelector('.pop')).toBeNull();
+        expect(query(fixture, 'lib-line-composer')?.textContent).toContain(
+          'basket.error.accessChanged'
+        );
+        expect(query(fixture, '.is-took')).toBeNull();
+        expect(field(fixture).value).toBe('Leche entera');
+      });
+
+      it('closes the question and says under the field that the chosen line went', async () => {
         const { fixture, store } = await asked();
         store.addLine.mockImplementationOnce(() => {
           store.error.set(
@@ -3771,10 +4086,13 @@ describe('the composer and the list it adds to', () => {
         fixture.detectChanges();
 
         expect(document.querySelector('.pop')).toBeNull();
-        const said = query(fixture, '.said')?.textContent ?? '';
-        // The add's own failure, not the basket being gone.
-        expect(said).not.toContain('basket.error.gone');
-        expect(said).toContain('basket.error');
+        // A sentence of its own, not the basket being gone, and never "try again".
+        expect(query(fixture, 'lib-line-composer')?.textContent).toContain(
+          'list.addChoice.lineGone'
+        );
+        expect(query(fixture, '.said')?.textContent ?? '').not.toContain(
+          'basket.error'
+        );
         expect(field(fixture).value).toBe('Leche entera');
       });
 
@@ -4174,6 +4492,97 @@ describe('the composer and the list it adds to', () => {
           } finally {
             Element.prototype.scrollIntoView = original;
           }
+        });
+
+        it('says why a chosen line in another unit was refused, marks it, and gives the focus back (backend 0299)', async () => {
+          const { fixture, store } = await render({
+            served,
+            lines: [milk],
+            products: new Map([['i-milk', WHOLE_MILK]]),
+            echoValues: true,
+          });
+          const refuseWith = (code: GatewayError['code'], details: object) =>
+            store.addLine.mockImplementationOnce(() => {
+              store.error.set(
+                new GatewayError({
+                  code,
+                  status: 409,
+                  correlationId: 'ref',
+                  details: { ...details },
+                })
+              );
+              return Promise.resolve(null);
+            });
+          const held = {
+            lineId: 'zl-milk',
+            content: 'Leche entera',
+            quantity: 8,
+            unit: 'MILLILITER',
+          };
+          refuseWith('line_add_needs_choice', {
+            lines: ['zl-milk', 'zl-other'].map((lineId) => ({
+              ...held,
+              lineId,
+              named: true,
+              itemIds: ['i-milk'],
+              productGroupId: null,
+              approvalStatus: 'APPROVED',
+              outcome: 'RAISED',
+              resultingQuantity: 9,
+            })),
+          });
+          const before = store.rows();
+          typeInto(fixture, 'lech');
+          const card = document.createElement('button');
+          document.body.append(card);
+          composer(fixture).submitted.emit({
+            content: 'Leche',
+            quantity: 1,
+            unit: 'UNIT',
+            itemIds: ['i-milk'],
+            named: false,
+            anchor: card,
+          });
+          fixture.detectChanges();
+          options()[0]?.click();
+          await fixture.whenStable();
+          fixture.detectChanges();
+
+          refuseWith('line_unit_differs', {
+            line: held,
+            unit: 'UNIT',
+            index: null,
+          });
+          const row = choiceRows()[0];
+          row?.focus();
+          row?.click();
+          await fixture.whenStable();
+          fixture.detectChanges();
+
+          expect(store.addLine).toHaveBeenLastCalledWith(
+            expect.objectContaining({ intoLineId: 'zl-milk' })
+          );
+          expect(document.querySelector('.pop')).toBeNull();
+          const host = fixture.nativeElement as HTMLElement;
+          const notice = host.querySelector('lib-line-composer .notice');
+          expect(notice?.textContent).toContain(
+            'basket.error.addUnitDiffers.MILLILITER'
+          );
+          expect(
+            notice?.querySelectorAll('button:not(.notice-dismiss)')
+          ).toHaveLength(0);
+          expect(
+            host.querySelector(
+              'li[data-line-ids~="zl-milk"] :is(.took, .is-took)'
+            )
+          ).not.toBeNull();
+          // The add and the choice, and nothing sent again after the refusal.
+          expect(store.addLine).toHaveBeenCalledTimes(2);
+          expect(store.rows()).toEqual(before);
+          // In the field with the words that found the card, as after a line that went.
+          expect(field(fixture).value).toBe('lech');
+          expect(document.activeElement).toBe(field(fixture));
+          card.remove();
         });
 
         it('says it under the field when no drawn row holds the line', async () => {
@@ -7052,5 +7461,343 @@ describe('BasketPage: the default row (velista 0211, specs 9 and 14)', () => {
       ).toContain('basket.defaultRow.locked');
       expect(query(fixture, 'lib-basket-row .notice-undo')).toBeNull();
     });
+  });
+});
+
+/** Velista `0226`, targets 16, 20 and 21. */
+describe('BasketPage: rows of one name in other categories (velista 0226)', () => {
+  const soup = (key: string, categoryId: string | null, listId: string) =>
+    line('Soup', {
+      rowKey: key,
+      categoryId,
+      entries: [entry(listId, `zl-${key}`, 1, { content: 'Soup' })],
+    });
+  const SOUPS = [
+    soup('dish', 'c-dish', 'l-groceries'),
+    line('Bread'),
+    soup('none', null, 'l-weekly'),
+  ];
+  const buttons = (fixture: ComponentFixture<BasketPage>) => [
+    ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(
+      '[data-category-button]'
+    ),
+  ];
+
+  async function soups() {
+    const rendered = await render({ lines: SOUPS, served: SERVED });
+    rendered.store.categoryNames.set(new Map([['c-dish', 'Prepared meals']]));
+    rendered.fixture.detectChanges();
+    return rendered;
+  }
+
+  afterEach(() => jest.useRealTimers());
+
+  it('names the category of the two rows, and nothing on the third', async () => {
+    const { fixture } = await soups();
+    expect(
+      buttons(fixture).map((each) =>
+        each.querySelector('.category-name')?.textContent?.trim()
+      )
+    ).toEqual(['Prepared meals', 'basket.category.none']);
+  });
+
+  it('goes to the row of a namesake: into view, marked for 2.5 s, with the focus', async () => {
+    const { fixture } = await soups();
+    jest.useFakeTimers();
+    const [dish, none] = buttons(fixture);
+    const target = none.closest('li') as HTMLElement;
+    const scrolled = jest.fn();
+    target.scrollIntoView = scrolled;
+    target.getBoundingClientRect = () =>
+      ({ top: 9000, bottom: 9100 }) as DOMRect;
+
+    dish.click();
+    fixture.detectChanges();
+    TestBed.tick();
+    const [namesake] = [
+      ...document.querySelectorAll<HTMLElement>('[data-row-namesakes] button'),
+    ];
+    expect(namesake.textContent).toContain('Weekly shop · Home');
+    namesake.click();
+    fixture.detectChanges();
+    TestBed.tick();
+
+    expect(document.querySelector('[data-row-namesakes]')).toBeNull();
+    expect(scrolled).toHaveBeenCalledWith({
+      block: 'nearest',
+      behavior: 'auto',
+    });
+    expect(none.classList).toContain('took');
+    expect(dish.classList).not.toContain('took');
+    expect(document.activeElement).toBe(none);
+
+    jest.advanceTimersByTime(2500);
+    fixture.detectChanges();
+    expect(none.classList).not.toContain('took');
+  });
+
+  /** Go to the second soup, whose row stands here on a column from 0 to 600. */
+  function jumpTo(fixture: ComponentFixture<BasketPage>, top: number) {
+    const column = query(fixture, 'main.page') as HTMLElement;
+    column.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect;
+    const [dish, none] = buttons(fixture);
+    const target = none.closest('li') as HTMLElement;
+    const scrolled = jest.fn();
+    target.scrollIntoView = scrolled;
+    target.getBoundingClientRect = () => ({ top, bottom: top + 60 }) as DOMRect;
+    dish.click();
+    fixture.detectChanges();
+    TestBed.tick();
+    document.querySelector<HTMLElement>('[data-row-namesakes] button')?.click();
+    fixture.detectChanges();
+    TestBed.tick();
+    return { column, scrolled };
+  }
+
+  /** The pinned field, 80 high at the top of the column. */
+  function pinned(fixture: ComponentFixture<BasketPage>) {
+    const dock = query(fixture, '.composer-dock') as HTMLElement;
+    dock.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 80, height: 80 }) as DOMRect;
+  }
+
+  it.each([
+    ['above the view', -500, true],
+    ['behind the pinned field', 30, true],
+    ['right under the pinned field', 80, false],
+  ])('keeps a row %s clear of the field', async (_where, top, scrolls) => {
+    const { fixture } = await soups();
+    pinned(fixture);
+
+    const { column, scrolled } = jumpTo(fixture, top);
+
+    expect(scrolled).toHaveBeenCalledTimes(scrolls ? 1 : 0);
+    // The rows keep the field's height clear above them when they are scrolled to.
+    expect(column.style.getPropertyValue('--basket-dock-size')).toBe('80px');
+    const css = readFileSync(join(__dirname, 'basket-page.scss'), 'utf8');
+    expect(css).toMatch(
+      /\[data-line-ids\]\s*\{[^}]*scroll-margin-block-start:\s*calc\(\s*var\(--basket-dock-size, 0px\) \+ var\(--app-space-2\)\s*\)/
+    );
+  });
+
+  it('keeps nothing clear on a page with no field', async () => {
+    // Served no list, as a guest is: there is nowhere to put a line.
+    const { fixture } = await render({ lines: SOUPS, served: [] });
+    expect(query(fixture, '.composer-dock')).toBeNull();
+
+    const { column, scrolled } = jumpTo(fixture, 30);
+
+    expect(scrolled).not.toHaveBeenCalled();
+    expect(column.style.getPropertyValue('--basket-dock-size')).toBe('0px');
+  });
+
+  it('puts the list filter back when it hides the row', async () => {
+    const { fixture } = await soups();
+    const view = TestBed.inject(BasketViewStore);
+    // The only list kept is the one of the first row.
+    view.toggleList('l-weekly');
+    fixture.detectChanges();
+    expect(buttons(fixture)).toHaveLength(1);
+
+    buttons(fixture)[0].click();
+    fixture.detectChanges();
+    TestBed.tick();
+    document.querySelector<HTMLElement>('[data-row-namesakes] button')?.click();
+    fixture.detectChanges();
+    TestBed.tick();
+
+    expect(buttons(fixture)).toHaveLength(2);
+    expect(buttons(fixture)[1].classList).toContain('took');
+  });
+
+  it('grouped by list, names each line of the other row with the amount it draws, and goes to that one', async () => {
+    const shared = line('Soup', {
+      rowKey: 'none',
+      categoryId: null,
+      asked: 5,
+      left: 5,
+      entries: [
+        entry('l-groceries', 'zl-one', 2, { content: 'Soup' }),
+        entry('l-weekly', 'zl-two', 3, { content: 'Soup' }),
+      ],
+    });
+    const { fixture, store } = await render({
+      lines: [SOUPS[0], shared],
+      served: SERVED,
+    });
+    store.categoryNames.set(new Map([['c-dish', 'Prepared meals']]));
+    TestBed.inject(BasketViewStore).setGrouping('list');
+    fixture.detectChanges();
+    expect(buttons(fixture)).toHaveLength(3);
+
+    buttons(fixture)[0].click();
+    fixture.detectChanges();
+    TestBed.tick();
+    const others = [
+      ...document.querySelectorAll<HTMLElement>('[data-row-namesakes] button'),
+    ];
+    expect(
+      others.map((each) => each.querySelector('.amount')?.textContent?.trim())
+    ).toEqual(['2', '3']);
+
+    others[1].click();
+    fixture.detectChanges();
+    TestBed.tick();
+    const marked = buttons(fixture).filter((each) =>
+      each.classList.contains('took')
+    );
+    expect(marked).toHaveLength(1);
+    expect(
+      marked[0].closest('[data-line-ids]')?.getAttribute('data-line-ids')
+    ).toBe('zl-two');
+  });
+
+  describe('a row whose category left the tree', () => {
+    const ORPHAN = [
+      soup('gone', 'c-gone', 'l-groceries'),
+      soup('none', null, 'l-weekly'),
+    ];
+    const named = (fixture: ComponentFixture<BasketPage>) =>
+      buttons(fixture).map((each) =>
+        each.querySelector('.category-name')?.textContent?.trim()
+      );
+
+    it('asks for the tree in any grouping, and says "Unknown category" once it is read', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: ORPHAN,
+        served: SERVED,
+        categories,
+      });
+      expect(categories.ensured()).toBe(1);
+      // Its mark stands alone until then: it has a category, and nobody can say it.
+      expect(named(fixture)).toEqual([undefined, 'basket.category.none']);
+
+      categories.land(PAGE_TREE);
+      fixture.detectChanges();
+      expect(named(fixture)).toEqual([
+        'basket.category.unknown',
+        'basket.category.none',
+      ]);
+
+      // The popover of the other row says it too.
+      buttons(fixture)[1].click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(
+        document.querySelector('[data-row-namesakes] button .category')
+          ?.textContent
+      ).toContain('basket.category.unknown');
+    });
+
+    it('says nothing of a category when the tree could not be read, on the row and in the popover', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: ORPHAN,
+        served: SERVED,
+        categories,
+      });
+      categories.fail();
+      fixture.detectChanges();
+      expect(named(fixture)).toEqual([undefined, 'basket.category.none']);
+      expect(categories.ensured()).toBe(1);
+
+      buttons(fixture)[1].click();
+      fixture.detectChanges();
+      TestBed.tick();
+      const other = document.querySelector('[data-row-namesakes] button');
+      expect(other?.querySelector('.category')).toBeNull();
+      expect(other?.querySelector('.where')?.textContent).toBe(
+        'Groceries · Home'
+      );
+    });
+
+    it('keeps the mark and the popover on two rows that both have no words', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture } = await render({
+        lines: [ORPHAN[0], soup('lost', 'c-lost', 'l-weekly')],
+        served: SERVED,
+        categories,
+      });
+      categories.fail();
+      fixture.detectChanges();
+      expect(named(fixture)).toEqual([undefined, undefined]);
+      for (const each of buttons(fixture)) {
+        expect(each.querySelector('lib-warning-icon')).not.toBeNull();
+        expect(each.getAttribute('aria-label')).toBe(
+          'basket.category.labelUnnamed'
+        );
+      }
+
+      buttons(fixture)[0].click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(
+        document.querySelectorAll('[data-row-namesakes] button')
+      ).toHaveLength(1);
+    });
+
+    it('asks for no tree when the read named every category', async () => {
+      const categories = fakeCategoryStore();
+      const { fixture, store } = await render({ served: SERVED, categories });
+      store.categoryNames.set(new Map([['c-dish', 'Prepared meals']]));
+      store.rows.set(SOUPS);
+      fixture.detectChanges();
+      expect(named(fixture)).toEqual([
+        'Prepared meals',
+        'basket.category.none',
+      ]);
+      expect(categories.ensured()).toBe(0);
+    });
+  });
+
+  it('goes to the row its sheet asked for, once the sheet has gone', async () => {
+    const { fixture } = await soups();
+    fixture.debugElement.injector
+      .get(RowJump)
+      .ask({ rowKey: 'none', lineId: null });
+    fixture.debugElement
+      .query(By.directive(RouterOutlet))
+      .injector.get(RouterOutlet)
+      .deactivateEvents.emit(null);
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(buttons(fixture)[1].classList).toContain('took');
+  });
+
+  it('grouped by list, goes to the one line its sheet asked for', async () => {
+    const plain = line('Soup', {
+      rowKey: 'none',
+      categoryId: null,
+      asked: 5,
+      left: 5,
+      entries: [
+        entry('l-groceries', 'zl-one', 2, { content: 'Soup' }),
+        entry('l-weekly', 'zl-two', 3, { content: 'Soup' }),
+      ],
+    });
+    const { fixture } = await render({
+      lines: [SOUPS[0], plain],
+      served: SERVED,
+    });
+    TestBed.inject(BasketViewStore).setGrouping('list');
+    fixture.detectChanges();
+    fixture.debugElement.injector
+      .get(RowJump)
+      .ask({ rowKey: 'none', lineId: 'zl-two' });
+    fixture.debugElement
+      .query(By.directive(RouterOutlet))
+      .injector.get(RouterOutlet)
+      .deactivateEvents.emit(null);
+    fixture.detectChanges();
+    TestBed.tick();
+
+    expect(
+      buttons(fixture)
+        .filter((each) => each.classList.contains('took'))
+        .map((each) =>
+          each.closest('[data-line-ids]')?.getAttribute('data-line-ids')
+        )
+    ).toEqual(['zl-two']);
   });
 });

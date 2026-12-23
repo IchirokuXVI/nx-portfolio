@@ -75,7 +75,12 @@ describe('zoneErrorKey', () => {
     ];
 
   it.each(rows)('maps %s on %s to %s (%s)', (code, operation, expected) => {
-    expect(zoneErrorKey(failure(code), operation)).toBe(expected);
+    expect(
+      zoneErrorKey(
+        failure(code, code === 'internal' ? 500 : undefined),
+        operation
+      )?.key ?? null
+    ).toBe(expected);
   });
 
   it('is silent only for an approval somebody else already answered', () => {
@@ -84,25 +89,25 @@ describe('zoneErrorKey', () => {
     const silent = rows.filter(([, , key]) => key === null);
 
     expect(silent).toHaveLength(1);
-    expect(zoneErrorKey(failure('validation_failed'), 'member.govern')).toBe(
-      'zone.error.failed'
-    );
+    expect(
+      zoneErrorKey(failure('validation_failed'), 'member.govern')?.key
+    ).toBe('zone.error.refused');
   });
 
   it('reads a forbidden on a read as the group being unavailable', () => {
     // Unreachable in practice: section 3.3 decides the pending branch from `myStatus`
     // before any request is made. It still has to say something sane if it is reached.
-    expect(zoneErrorKey(failure('forbidden', 403), 'zone.read')).toBe(
+    expect(zoneErrorKey(failure('forbidden', 403), 'zone.read')?.key).toBe(
       'zone.error.notAvailable'
     );
   });
 
   it('falls back for a failure that never reached the transport', () => {
     expect(
-      zoneErrorKey(new NetworkError('ref-1', 'zones.get'), 'zone.read')
+      zoneErrorKey(new NetworkError('ref-1', 'zones.get'), 'zone.read')?.key
     ).toBe('zone.error.failed');
-    expect(zoneErrorKey(new Error('boom'), 'list.create')).toBe(
-      'zone.error.failed'
+    expect(zoneErrorKey(new Error('boom'), 'list.create')?.key).toBe(
+      'zone.error.refused'
     );
   });
 });

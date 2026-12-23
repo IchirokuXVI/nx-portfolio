@@ -38,6 +38,9 @@ export type AnchoredPopoverSide = 'above' | 'below';
  */
 export type AnchoredPopoverFrame = 'note' | 'choice' | 'hint';
 
+/** How far a popover starts after its anchor's start edge, in pixels. */
+const START_OFFSET = 12;
+
 /**
  * Above the anchor and aligned with its start edge, since the anchors this is drawn
  * against sit at the foot of the screen and the room is upward; below it when the
@@ -49,7 +52,7 @@ const START: ConnectedPosition[] = [
     originY: 'top',
     overlayX: 'start',
     overlayY: 'bottom',
-    offsetX: 12,
+    offsetX: START_OFFSET,
     offsetY: -8,
   },
   {
@@ -57,7 +60,7 @@ const START: ConnectedPosition[] = [
     originY: 'bottom',
     overlayX: 'start',
     overlayY: 'top',
-    offsetX: 12,
+    offsetX: START_OFFSET,
     offsetY: 8,
   },
 ];
@@ -118,6 +121,9 @@ const VIEWPORT_MARGIN = 16;
  * how far it stands out are in `anchored-popover.scss`.
  */
 const POINTER_GAP = 12;
+
+/** The least a popover with a `pointAt` keeps from the screen's end edge, in pixels. */
+const SCREEN_EDGE = 8;
 
 /** A box on the screen, in the viewport's pixels. */
 interface Box {
@@ -182,7 +188,8 @@ function pointedPositions(
   align: AnchoredPopoverAlign,
   side: AnchoredPopoverSide,
   anchor: Box,
-  row: Box | null
+  row: Box | null,
+  startOffset: number
 ): ConnectedPosition[] {
   const x: Pick<ConnectedPosition, 'originX' | 'overlayX' | 'offsetX'> =
     align === 'end'
@@ -195,7 +202,7 @@ function pointedPositions(
         }
       : align === 'center'
         ? { originX: 'center', overlayX: 'center' }
-        : { originX: 'start', overlayX: 'start', offsetX: START[0].offsetX };
+        : { originX: 'start', overlayX: 'start', offsetX: startOffset };
   const over = row ? anchor.top - row.top : 0;
   const under = row ? row.top + row.height - (anchor.top + anchor.height) : 0;
   const above: ConnectedPosition = {
@@ -245,6 +252,7 @@ function samePositions(
       (overlayKeydown)="onKey($event)"
       (overlayOutsideClick)="closed.emit('outside')"
       (positionChange)="onPosition($event)"
+      [cdkConnectedOverlayDisableClose]="true"
       [cdkConnectedOverlayOpen]="open()"
       [cdkConnectedOverlayOrigin]="origin()"
       [cdkConnectedOverlayPositions]="positions()"
@@ -349,6 +357,20 @@ export class AnchoredPopover {
   readonly keepInSight = input<Element | null>(null);
 
   /**
+   * How far its start edge is from the anchor's, in pixels, with {@link pointer} and
+   * `align` `start` (velista `0226`). Below zero it starts before the anchor, so its
+   * edge does not cut through words that start where the anchor does.
+   */
+  readonly startOffset = input(START_OFFSET);
+
+  /**
+   * The part of the anchor the pointer aims at, such as the mark inside a button
+   * (velista `0226`). The anchor's own middle by default. With `align` `start`, a
+   * popover that has one also keeps clear of the screen's end edge.
+   */
+  readonly pointAt = input<Element | null>(null);
+
+  /**
    * Draws its border, and its pointer's, in the colour the caller sets on
    * `--anchored-popover-accent` (velista `0206`). No fill changes.
    */
@@ -380,6 +402,13 @@ export class AnchoredPopover {
     return this.side();
   });
 
+  /**
+   * How far a popover with {@link pointAt} was moved back from the screen's end edge, in
+   * pixels (velista `0226`). Nothing pushes it, so one that starts at a control in
+   * the middle of a 360 px screen would run past the edge.
+   */
+  private readonly shift = signal(0);
+
   /** The pointer's start edge inside the popover's border, in pixels. */
   protected readonly pointerLeft = signal(0);
 
@@ -401,7 +430,8 @@ export class AnchoredPopover {
         this.align(),
         this.side(),
         boxOf(this.origin()),
-        row ? boxOf(row) : null
+        row ? boxOf(row) : null,
+        this.startOffset() - this.shift()
       );
     },
     { equal: samePositions }
@@ -412,6 +442,7 @@ export class AnchoredPopover {
   );
 
   constructor() {
+    this.followSize();
     // While a popover with a pointer is open, it follows its row: a scroll of any
     // container (velista's pages scroll inside one, which the overlay's own scroll
     // strategy never hears), a resize, or a change of the row's or the anchor's
@@ -455,6 +486,33 @@ export class AnchoredPopover {
   }
 
   /**
+   * A frame of rows changes its size while it is open: a question becomes another one,
+   * or a sentence comes under it (velista `0230`). The overlay places it once, so a
+   * taller one would run off the foot of a small screen. Each change of its size has
+   * the overlay place it again.
+   */
+  private followSize(): void {
+    effect((onCleanup) => {
+      const pop = this.popRef()?.nativeElement;
+      const Observer = globalThis.ResizeObserver;
+      if (
+        !this.open() ||
+        this.pointer() ||
+        this.frame() !== 'choice' ||
+        pop === undefined ||
+        Observer === undefined
+      ) {
+        return;
+      }
+      const observer = new Observer(() =>
+        this.overlay()?.overlayRef?.updatePosition()
+      );
+      observer.observe(pop);
+      onCleanup(() => observer.disconnect());
+    });
+  }
+
+  /**
    * Hands the overlay the places measured now and has it apply them. The binding
    * only reaches the overlay on the next change detection, and a new list of places
    * alone does not move an open overlay.
@@ -476,7 +534,35 @@ export class AnchoredPopover {
     this.appliedSide.set(
       change.connectionPair.overlayY === 'bottom' ? 'above' : 'below'
     );
+    if (this.keepOnScreen()) {
+      this.reposition();
+    }
     this.placePointer();
+  }
+
+  /** Works {@link shift} out again, and says whether it changed. */
+  private keepOnScreen(): boolean {
+    const pop = this.popRef()?.nativeElement;
+    const view = this.document.defaultView;
+    if (
+      !this.pointer() ||
+      this.pointAt() === null ||
+      this.align() !== 'start' ||
+      !pop ||
+      !view
+    ) {
+      return false;
+    }
+    const end =
+      boxOf(this.origin()).left +
+      this.startOffset() +
+      pop.getBoundingClientRect().width;
+    const shift = Math.max(0, end - (view.innerWidth - SCREEN_EDGE));
+    if (shift === this.shift()) {
+      return false;
+    }
+    this.shift.set(shift);
+    return true;
   }
 
   /**
@@ -489,7 +575,7 @@ export class AnchoredPopover {
     if (!this.pointer() || !pop) {
       return;
     }
-    const anchor = boxOf(this.origin());
+    const anchor = boxOf(this.pointAt() ?? this.origin());
     const box = pop.getBoundingClientRect();
     const half = (this.pointerRef()?.nativeElement.offsetWidth ?? 0) / 2;
     const radius =
@@ -505,7 +591,11 @@ export class AnchoredPopover {
     this.pointerLeft.set(centre - pop.clientLeft - half);
   }
 
-  /** Escape closes it, and the keypress goes no further. */
+  /**
+   * Escape asks the container to close it, and the keypress goes no further. The
+   * overlay's own Escape is off, because it takes the popover down also when the
+   * container keeps it open, as while an answer is on its way (velista `0230`).
+   */
   protected onKey(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault();

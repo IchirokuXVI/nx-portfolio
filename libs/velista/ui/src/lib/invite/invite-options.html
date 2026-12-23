@@ -61,8 +61,8 @@
     moment it gains content is often not announced at all.
   -->
   <p aria-live="polite" class="error">
-    @if (errorKey(); as key) {
-      {{ key | rokuT }}
+    @if (failure(); as copy) {
+      <lib-failure-message [copy]="copy" />
     }
   </p>
 </div>

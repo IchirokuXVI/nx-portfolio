@@ -1,13 +1,14 @@
-import { isMeasured, type LineUnit } from './line-unit';
+import { isMeasured, type LineUnit, type PieceEstimate } from './line-unit';
 import { soldAs, type SoldAs } from './sold-as';
 
 /**
  * What a line's amount costs with one product (velista `0182`, section 1;
- * backend `0246`, section 2).
+ * backend `0246`, section 2, and `0299`, section 2).
  *
  * velista's mirror of `lineAmountOf` in the contracts, row for row, kept by
  * rule D4 as its own copy rather than an import. `line-amount.spec.ts` beside
- * this file is the same table as the backend's spec.
+ * this file is the same table as the backend's spec,
+ * `libs/luna-shopper/contracts/src/lib/units/line-amount.spec.ts`.
  */
 export interface LineAmount {
   /** Integer cents, rounded half up once at the end. */
@@ -60,12 +61,17 @@ export function lineAmountProductOf(product: {
  * - **A missing figure is a missing amount**, never zero. velista never
  *   derives a piece price: a kilo piece with no `piecePrice` answers null.
  * - **A weight served by pieces rounds up to whole pieces.**
+ * - **The line's estimate of one piece fills a gap and corrects nothing**
+ *   (backend `0299` F4). It is read only where the catalog has no bridge, it
+ *   must be in the unit the pairing needs ({@link estimateUnitFor}), and every
+ *   amount it gives is `estimated`.
  */
 export function lineAmount(
   quantity: number,
   unit: LineUnit,
   product: LineAmountProduct,
-  offer: LineAmountOffer
+  offer: LineAmountOffer,
+  pieceEstimate?: PieceEstimate | null
 ): LineAmount | null {
   if (!Number.isFinite(quantity) || quantity < 0) {
     return null;
@@ -78,7 +84,15 @@ export function lineAmount(
     if (kind === 'KILO_PIECE') {
       return estimate(offer.piecePrice, quantity, null);
     }
-    return null;
+    // Pieces of a product sold by weight or volume: only the line can say what
+    // one of them weighs or holds.
+    const each = estimateIn(
+      pieceEstimate,
+      kind === 'BY_THE_KILO' ? 'GRAM' : 'MILLILITER'
+    );
+    return each === null
+      ? null
+      : estimate(offer.price, (quantity * each) / 1000, null);
   }
   if (unit === 'GRAM' && kind === 'BY_THE_KILO') {
     return estimate(offer.price, quantity / 1000, null);
@@ -97,7 +111,14 @@ export function lineAmount(
   if (kind === 'PACK') {
     const bridge = packBridgeOf(product);
     if (bridge === null || bridge.unit !== unit) {
-      return null;
+      // The reverse of the count above: as many whole packs as the amount
+      // needs, at what the line says one holds.
+      const each = estimateIn(pieceEstimate, unit);
+      if (each === null) {
+        return null;
+      }
+      const packs = wholePieces(quantity, each);
+      return estimate(offer.price, packs, packs);
     }
     const pieces = wholePieces(quantity, bridge.amount);
     // A pack sized in grams or millilitres holds what it says, so its count is
@@ -110,11 +131,70 @@ export function lineAmount(
 }
 
 /**
+ * The unit a line's estimate of one piece must be in for a line in `unit` to
+ * convert to this product, or null where no estimate is read: the catalog says
+ * it already, or a weight meets a volume (backend `0299`, section 2).
+ */
+export function estimateUnitFor(
+  unit: LineUnit,
+  product: LineAmountProduct
+): PieceEstimate['unit'] | null {
+  const { kind } = product;
+  if (unit === 'UNIT') {
+    return kind === 'BY_THE_KILO'
+      ? 'GRAM'
+      : kind === 'BY_THE_LITRE'
+        ? 'MILLILITER'
+        : null;
+  }
+  return kind === 'PACK' && packBridgeOf(product)?.unit !== unit ? unit : null;
+}
+
+/**
+ * What one whole piece or pack serves of a line in `unit`, or null when the
+ * amount is not served by whole pieces: a count, a loose product, or a pack
+ * nothing sizes in that unit. The catalog's figure first, then the line's
+ * estimate, as {@link lineAmount} reads them.
+ */
+export function wholePieceIn(
+  unit: LineUnit,
+  product: LineAmountProduct,
+  pieceEstimate: PieceEstimate | null | undefined
+): number | null {
+  if (!isMeasured(unit)) {
+    return null;
+  }
+  if (product.kind === 'KILO_PIECE') {
+    return unit === 'GRAM' ? product.approxWeight : null;
+  }
+  if (product.kind !== 'PACK') {
+    return null;
+  }
+  const bridge = packBridgeOf(product);
+  return bridge !== null && bridge.unit === unit
+    ? bridge.amount
+    : estimateIn(pieceEstimate, unit);
+}
+
+/** The estimate's amount when it is in this unit, or null. */
+export function estimateIn(
+  pieceEstimate: PieceEstimate | null | undefined,
+  unit: LineUnit
+): number | null {
+  return pieceEstimate &&
+    pieceEstimate.unit === unit &&
+    Number.isFinite(pieceEstimate.amount) &&
+    pieceEstimate.amount > 0
+    ? pieceEstimate.amount
+    : null;
+}
+
+/**
  * What one pack or one piece of a `PACK` weighs or holds in a line unit, or
  * null when it bridges to none: a size in grams or millilitres bridges through
  * the size, a counted product with no size through its weight.
  */
-function packBridgeOf(
+export function packBridgeOf(
   product: LineAmountProduct
 ): { unit: 'GRAM' | 'MILLILITER'; amount: number } | null {
   const base = toBaseUnit(product.size, product.unit);
@@ -229,7 +309,7 @@ function amount(
 }
 
 /** Whole pieces or packs that serve `quantity`, rounded up. */
-function wholePieces(quantity: number, each: number): number {
+export function wholePieces(quantity: number, each: number): number {
   return quantity === 0 ? 0 : Math.ceil(quantity / each - 1e-9);
 }
 

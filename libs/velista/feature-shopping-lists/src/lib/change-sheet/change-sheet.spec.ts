@@ -11,6 +11,7 @@ import {
   CATALOG_BROWSE_SERVICE,
   ChangeLandingStore,
   fakeGroupMembers,
+  GatewayError,
   ItemNames,
   ProductPickStore,
   provideFakeGroupMembers,
@@ -138,6 +139,8 @@ function entry(
     skipped: false,
     closed: false,
     act: null,
+    unit: 'UNIT',
+    pieceEstimate: null,
     left: 1,
     bought: 0,
     asked: 1,
@@ -145,6 +148,7 @@ function entry(
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...overrides,
   };
@@ -154,6 +158,7 @@ function rowOf(entries: readonly BasketRowEntry[]): BasketRow {
   return {
     rowKey: 'zl-1',
     content: 'Milk',
+    unit: 'UNIT',
     left: entries.length,
     bought: 0,
     asked: entries.length,
@@ -167,6 +172,7 @@ function rowOf(entries: readonly BasketRowEntry[]): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries,
   };
 }
@@ -267,7 +273,16 @@ async function render(options: Options = {}): Promise<{
           lists: signal(LISTS),
           state: signal('ready'),
           shopRead: signal(null),
-          error: signal(null),
+          error: signal(
+            options.refuse === true
+              ? new GatewayError({
+                  code: 'conflict',
+                  status: 409,
+                  correlationId: 'c1',
+                  serverMessage: 'This row has changed.',
+                })
+              : null
+          ),
           changeProduct,
         },
       },
@@ -379,6 +394,31 @@ describe('ChangeSheet', () => {
         null,
         null,
       ]);
+    });
+
+    it('says a product has no price for the row where nothing converts (velista 0227)', async () => {
+      // A row that counts litres: the packs with no size have no cost for it.
+      const { fixture } = await render({
+        lineId: 'zl-1',
+        row: {
+          ...rowOf([
+            entry('zl-1', 'l-home', { unit: 'MILLILITER', asked: 500 }),
+          ]),
+          unit: 'MILLILITER',
+          asked: 500,
+        },
+      });
+      const labels = radios(fixture).map(
+        (radio) => radio.getAttribute('aria-label') ?? ''
+      );
+
+      expect(labels.find((label) => label.startsWith('Pascual'))).toBe(
+        'Pascual milk, €1.15, line.unit.noPrice'
+      );
+      // One with no price at all already says so.
+      expect(labels.find((label) => label.startsWith('Puleva'))).toBe(
+        'Puleva milk, catalog.row.noPrice'
+      );
     });
 
     it('names each radio by the whole card: name, brand, price and caption', async () => {
@@ -513,7 +553,7 @@ describe('ChangeSheet', () => {
       );
     });
 
-    it('stays open with the page’s own words when the change is refused', async () => {
+    it('stays open with why the change was refused', async () => {
       const { fixture, dismiss } = await render({
         lineId: 'zl-1',
         refuse: true,
@@ -526,7 +566,7 @@ describe('ChangeSheet', () => {
 
       expect(dismiss).not.toHaveBeenCalled();
       expect(host(fixture).querySelector('.error')?.textContent).toContain(
-        'basket.error.failed'
+        'This row has changed.'
       );
     });
   });

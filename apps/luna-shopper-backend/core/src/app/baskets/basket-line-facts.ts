@@ -6,6 +6,7 @@ import {
   PURCHASE_SESSION_GAP_MS,
   type SettlementOutcome,
 } from '@portfolio/luna-shopper/contracts';
+import { pieceEstimateOf } from '../lists/piece-estimate';
 import {
   BASKET_SESSION_LOOKBACK_MS,
   BASKET_SESSION_SQL,
@@ -226,6 +227,7 @@ export function toEntries(
       // What the quantity counts (plan 0246, section 3.4). A row read by a
       // statement written before the column reads as pieces.
       unit: isLineUnit(line.unit) ? line.unit : 'UNIT',
+      pieceEstimate: pieceEstimateOf(line),
       version: line.version,
       itemSetHash: line.itemSetHash,
       favoriteItemId: line.favoriteItemId ?? null,
@@ -241,6 +243,7 @@ export function toEntries(
       // purchases are already this basket's and in scope.
       tripItemId: tripItemIdOf(settled),
       elsewhere: elsewhereByLine.get(line.id) ?? null,
+      categoryId: line.categoryId ?? null,
     };
   });
 }

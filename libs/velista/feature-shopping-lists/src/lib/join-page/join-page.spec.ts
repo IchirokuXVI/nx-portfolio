@@ -244,6 +244,27 @@ describe('JoinPage: somebody already signed in', () => {
     expect(fixture.join).toHaveBeenCalledTimes(2);
   });
 
+  it('says why a join was refused, and offers the way home and no second try (plan 0228)', async () => {
+    const fixture = await render({
+      signedIn: true,
+      joinFails: new GatewayError({
+        code: 'conflict',
+        status: 409,
+        correlationId: 'spec',
+        serverMessage: 'Esta lista ya no admite más personas.',
+      }),
+    });
+    await settle(fixture);
+
+    expect(text(fixture, '[role="alert"]')).toBe(
+      'Esta lista ya no admite más personas.'
+    );
+    expect(buttons(fixture)).toEqual(['basket.join.home']);
+
+    press(fixture, 'basket.join.home');
+    expect(fixture.navigateByUrl).toHaveBeenCalledWith('/velista/en/home');
+  });
+
   it('reads a 404 on the join as the dead link', async () => {
     const fixture = await render({
       signedIn: true,

@@ -68,6 +68,7 @@ import {
   ChevronRightIcon,
   ExtraAskHost,
   ExtraAskPopover,
+  FailureMessage,
   InfoIcon,
   ListsTable,
   PageHeader,
@@ -150,6 +151,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 @Component({
   selector: 'lib-product-page',
   imports: [
+    FailureMessage,
     AddingBar,
     ChevronRightIcon,
     ExtraAskPopover,
@@ -469,7 +471,7 @@ export class ProductPage {
 
   /** The sentence of a failed add, as the catalog says it (velista `0185`). */
   protected readonly addFailedText = computed(() =>
-    addFailedCopy(this._adds.refusal(), this._adds.met())
+    addFailedCopy(this._adds.refusal(), this._adds.met(), this._adds.error())
   );
 
   constructor() {

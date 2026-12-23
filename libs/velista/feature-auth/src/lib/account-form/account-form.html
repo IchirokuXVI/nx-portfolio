@@ -54,7 +54,7 @@
           : null
       "
       [linkUrl]="rejection.link === 'terms' ? termsUrl() : null"
-      [message]="rejection.key | rokuT"
+      [message]="rejection | failureText"
       [messageId]="ids().error"
     />
   }
@@ -91,10 +91,10 @@
               <lib-linked-text
                 [href]="terms"
                 [keepQuery]="true"
-                [text]="problem.key | rokuT"
+                [text]="problem | failureText"
               />
             } @else {
-              {{ problem.key | rokuT }}
+              {{ problem | failureText }}
             }
           </span>
         </p>
@@ -139,7 +139,7 @@
   @if (googleError(); as rejection) {
     <lib-form-error
       [linkUrl]="rejection.link === 'terms' ? termsUrl() : null"
-      [message]="rejection.key | rokuT"
+      [message]="rejection | failureText"
       [messageId]="ids().google"
     />
   }

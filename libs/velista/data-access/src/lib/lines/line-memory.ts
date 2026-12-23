@@ -1,9 +1,9 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { inject, Injectable, Injector, signal } from '@angular/core';
 import {
-  ADD_CHOICE_MAX,
   addAmount,
   ALSO_ON_MAX_LISTS,
   compareLineOrder,
+  convertLineQuantity,
   defaultPaidFor,
   foldName,
   inLineOrder,
@@ -12,6 +12,7 @@ import {
   LINE_ITEM_SET_MAX,
   LINE_QUANTITY_MAX,
   LINE_QUANTITY_MIN,
+  renameMeets,
   type AbsorbedExtra,
   type AddLineOptions,
   type AlsoOnPlaceVm,
@@ -26,9 +27,14 @@ import {
   type LineUnit,
   type ListPermission,
   type Page,
+  type PieceEstimate,
   type SettleLineOptions,
   type SettlementOutcome,
 } from '@portfolio/velista/models';
+import {
+  CATALOG_SERVICE,
+  type CatalogServiceI,
+} from '../catalog/catalog-service';
 import { GatewayError } from '../errors';
 import { ListMemory } from '../lists/list-memory';
 import { ZoneMemory } from '../zones/zone-memory';
@@ -37,6 +43,7 @@ import type {
   LineServiceI,
   LineUpdateResult,
 } from './line-service';
+import { landMemoryAdd, mayChangeMemoryAmount } from './memory-add';
 import { SEED_LINES } from './static-line-data';
 
 /**
@@ -77,6 +84,8 @@ export class LineMemory implements LineServiceI {
   // For the one read that names a zone as well as a list (plan 0053, section 3). The
   // real gateway composes both names itself; here they live in two fakes.
   private readonly _zones = inject(ZoneMemory);
+  // For the catalog, asked only when an add meets a line of another unit.
+  private readonly _injector = inject(Injector);
 
   private readonly _byList = signal<ReadonlyMap<string, readonly Line[]>>(
     new Map(Object.entries(SEED_LINES))
@@ -138,22 +147,15 @@ export class LineMemory implements LineServiceI {
    */
   /**
    * The add that says what it did. Unlike {@link addLine} it models where an add
-   * lands, as backend `0260` resolves it since the owner's ruling of 2026-11-16.
+   * lands, as backend `0300` resolves it ({@link landMemoryAdd}).
    *
-   * - The matches: for a product add, the lines of its unit of the same name, of
-   *   exactly the same products, or holding every product of the add; a line of
-   *   another unit only refuses the add with `line_unit_differs`. For typed words,
-   *   the free text line of the name, then (unless the person asked for a new line)
-   *   the lines that hold a product under that name, in any unit. Never a turned
-   *   down line, first on the list first (backend `0296`, target 7).
-   * - `intoLineId` must name one of them, or the answer is `not_found`.
-   * - None makes a line, at one step of its unit when no amount is given.
-   * - One, or the chosen one: a line with an amount answers `alreadyOnList` and
-   *   changes nothing; a line at zero is raised.
-   * - Two or more refuse with `line_add_needs_choice` when the caller can ask, each
-   *   named with what choosing it does. Asked about lines above zero too.
-   * - Two or more with nobody to ask answer `alreadyOnList` with all of them, lines
-   *   at zero included, and change nothing.
+   * The matches it lands on: for a product add, the lines of its unit of the same
+   * name, of exactly the same products, or holding every product of the add. With
+   * none of its unit, the lines of another unit it converts to (backend `0299`, E5),
+   * and `line_unit_differs` when it converts to none, or not to the line the person
+   * chose. For typed words, every line of
+   * the name, in any unit and any category, with a product or without. Never a
+   * turned down line, first on the list first (backend `0296`, target 7).
    */
   async addLineResult(
     listId: string,
@@ -164,44 +166,36 @@ export class LineMemory implements LineServiceI {
     options?: AddLineOptions,
     unit?: LineUnit
   ): Promise<LineAddResult> {
-    this._require(listId, 'WRITE');
+    const permissions = this._require(listId, 'WRITE');
+    const decides =
+      permissions.includes('DECIDE') || permissions.includes('MANAGE');
 
     const products = (itemIds ?? []).length > 0;
-    if (products && options?.newLine === true) {
-      // An answer for typed words alone (backend `0260`, rule 7).
-      throw memoryFailure('validation_failed', 400);
-    }
-    const matches = products
-      ? this._productAddTargets(
+    const matches: readonly AddTarget[] = products
+      ? await this._productAddTargets(
           listId,
           content,
           itemIds ?? [],
           named,
-          unit ?? 'UNIT'
+          unit ?? 'UNIT',
+          quantity ?? addAmount(unit ?? 'UNIT'),
+          quantity !== undefined,
+          options?.intoLineId
         )
-      : this._typedAddTargets(listId, content, options);
+      : this._typedAddTargets(listId, content).map((line) => ({
+          line,
+          converted: null,
+        }));
+    const landing = landMemoryAdd(
+      matches.map(({ line, converted }) => ({
+        ...line,
+        converted,
+        amountIsTheirs: mayChangeMemoryAmount(decides, line.approvalStatus),
+      })),
+      { ...options, content, quantity, unit, typed: !products }
+    );
 
-    // What the add raises a line at zero by: its own amount when the units agree,
-    // one step of the line's unit otherwise (backend `0260`, rule 4).
-    const raiseOf = (line: Line) =>
-      Math.min(
-        LINE_QUANTITY_MAX,
-        line.quantity +
-          (quantity !== undefined && (unit ?? 'UNIT') === line.unit
-            ? quantity
-            : addAmount(line.unit))
-      );
-
-    let met: readonly Line[] = matches;
-    if (options?.intoLineId !== undefined) {
-      const chosen = matches.find((held) => held.id === options.intoLineId);
-      if (chosen === undefined) {
-        throw memoryFailure('not_found', 404);
-      }
-      met = [chosen];
-    }
-
-    if (met.length === 0) {
+    if (landing.kind === 'create') {
       const line = await this.addLine(
         listId,
         content,
@@ -215,55 +209,23 @@ export class LineMemory implements LineServiceI {
     }
 
     this._maybeFail();
-    if (met.length > 1) {
-      const shown = met.slice(0, ADD_CHOICE_MAX);
-      if (options?.askIfAmbiguous === true) {
-        throw new GatewayError({
-          code: 'line_add_needs_choice',
-          status: 409,
-          correlationId: `memory-${Math.random().toString(36).slice(2, 10)}`,
-          detail: 'produced by LineMemory, no request was sent',
-          details: {
-            lines: shown.map((line) => ({
-              lineId: line.id,
-              content: line.content,
-              named: line.named,
-              quantity: line.quantity,
-              unit: line.unit,
-              itemIds: [...line.itemIds],
-              productGroupId: line.productGroupId,
-              approvalStatus: line.approvalStatus,
-              outcome: line.quantity > 0 ? 'ALREADY_ON_LIST' : 'RAISED',
-              resultingQuantity:
-                line.quantity > 0 ? line.quantity : raiseOf(line),
-            })),
-          },
-        });
-      }
-      // Nothing is written and nothing is versioned (rule 5).
-      return {
-        line: shown[0],
-        merged: true,
-        outcome: 'alreadyOnList',
-        alreadyOnList: shown,
-      };
-    }
-
-    const only = met[0];
-    if (only.quantity > 0) {
-      // Nothing is written and nothing is versioned (backend `0260`, A1).
+    const lineOf = (id: string) =>
+      this._lines(listId).find((held) => held.id === id) as Line;
+    const only = lineOf(landing.lineId);
+    if (landing.kind === 'met') {
+      // Nothing is written and nothing is versioned.
       return {
         line: only,
         merged: true,
         outcome: 'alreadyOnList',
-        alreadyOnList: [only],
+        alreadyOnList: landing.lineIds.map(lineOf),
       };
     }
     const raised: Line = {
       ...only,
-      quantity: raiseOf(only),
+      quantity: landing.quantity,
       // An add asks for the line, so a raise from 0 joins it (backend `0296`).
-      ...(joinsList(only.quantity, raiseOf(only))
+      ...(joinsList(only.quantity, landing.quantity)
         ? { joinedAt: joinedNow(this._lines(listId)) }
         : {}),
       version: only.version + 1,
@@ -289,16 +251,25 @@ export class LineMemory implements LineServiceI {
    * `0260`, the matches of an add): its identity lines, by the backend's
    * `lineIdentities` ({@link lineIdentities} below), and every line that holds every
    * product of the add. A free text line of the same name is no match, and neither
-   * is a line of that name that holds other products. Throws the refusal the server
-   * sends when only lines of another unit would match.
+   * is a line of that name that holds other products.
+   *
+   * With no line of its own unit it meets every line of another unit the amount
+   * converts to, through the catalog or that line's estimate, each with the
+   * converted amount. Throws the refusal the server sends when it converts to none,
+   * and when it does not convert to the chosen line, whatever other line it converts
+   * to (backend `0299`, section 5.3). An add that states its amount gets the same
+   * refusal for a chosen line that converts to nothing beside a line of its own unit.
    */
-  private _productAddTargets(
+  private async _productAddTargets(
     listId: string,
     content: string,
     itemIds: readonly string[],
     named: false | undefined,
-    unit: LineUnit
-  ): readonly Line[] {
+    unit: LineUnit,
+    quantity: number,
+    stated: boolean,
+    intoLineId: string | undefined
+  ): Promise<readonly AddTarget[]> {
     const own = lineIdentities({
       content,
       // `namedOnAdd`: an add that holds products is named unless it says not.
@@ -315,49 +286,94 @@ export class LineMemory implements LineServiceI {
       )
       .sort(compareLineOrder);
     const inUnit = met.filter((held) => (held.unit ?? 'UNIT') === unit);
+    const chosen = met.find((held) => held.id === intoLineId);
     if (inUnit.length === 0 && met.length > 0) {
-      const other = met[0];
-      throw new GatewayError({
-        code: 'line_unit_differs',
-        status: 409,
-        correlationId: `memory-${Math.random().toString(36).slice(2, 10)}`,
-        detail: 'produced by LineMemory, no request was sent',
-        details: {
-          line: {
-            lineId: other.id,
-            content: other.content,
-            unit: other.unit,
-            quantity: other.quantity,
-          },
-          unit,
-          index: null,
-        },
-      });
+      const converting = await this._convertedTo(met, itemIds, unit, quantity);
+      const chosenConverts =
+        chosen === undefined ||
+        converting.some(({ line }) => line.id === chosen.id);
+      if (converting.length > 0 && chosenConverts) {
+        return converting;
+      }
+      throw this._unitDiffers(chosen ?? met[0], unit);
     }
-    return inUnit;
+    if (
+      stated &&
+      chosen !== undefined &&
+      (chosen.unit ?? 'UNIT') !== unit &&
+      (await this._convertedTo([chosen], itemIds, unit, quantity)).length === 0
+    ) {
+      throw this._unitDiffers(chosen, unit);
+    }
+    return inUnit.map((line) => ({ line, converted: null }));
+  }
+
+  /** The server's refusal of an add in `unit` that does not convert to `line`. */
+  private _unitDiffers(line: Line, unit: LineUnit): GatewayError {
+    return new GatewayError({
+      code: 'line_unit_differs',
+      status: 409,
+      correlationId: `memory-${Math.random().toString(36).slice(2, 10)}`,
+      detail: 'produced by LineMemory, no request was sent',
+      details: {
+        line: {
+          lineId: line.id,
+          content: line.content,
+          unit: line.unit,
+          quantity: line.quantity,
+        },
+        unit,
+        index: null,
+      },
+    });
   }
 
   /**
-   * The lines a typed add meets, first on the list first (backend `0260`): the free
-   * text line of the name, then the lines that hold a product under that name, in
-   * any unit. `newLine` leaves out the product lines only, so a new line asked for
-   * beside a free text line of that name still lands on it (backend `0228`, 1.2).
+   * The lines an amount converts to, in the order given, each with the amount in
+   * its own unit. The first product of the add that converts decides, and a catalog
+   * that does not answer converts nothing, as on the server.
    */
-  private _typedAddTargets(
-    listId: string,
-    content: string,
-    options: AddLineOptions | undefined
-  ): readonly Line[] {
-    const typed = foldName(content);
-    const holdsProduct = (line: Line) =>
-      line.itemIds.length > 0 || line.productGroupId !== null;
+  private async _convertedTo(
+    lines: readonly Line[],
+    itemIds: readonly string[],
+    unit: LineUnit,
+    quantity: number
+  ): Promise<readonly AddTarget[]> {
+    // The sizes of the add's products, as the gateway reads them for core (backend
+    // `0299`, section 5.2).
+    const catalog = this._injector.get<CatalogServiceI>(CATALOG_SERVICE);
+    const products = (await catalog.itemsByIds(itemIds)) ?? [];
+    return lines.flatMap((line) => {
+      for (const itemId of itemIds) {
+        const product = products.find((item) => item.id === itemId);
+        const converted =
+          product === undefined
+            ? null
+            : convertLineQuantity(
+                quantity,
+                unit,
+                line.unit ?? 'UNIT',
+                product,
+                line.pieceEstimate ?? null
+              );
+        if (converted !== null) {
+          return [{ line, converted: converted.quantity }];
+        }
+      }
+      return [];
+    });
+  }
 
+  /**
+   * The lines a typed add meets, first on the list first (backend `0300`): every line
+   * of the name, in any unit and any category, with a product or without.
+   */
+  private _typedAddTargets(listId: string, content: string): readonly Line[] {
+    const typed = foldName(content);
     return this._lines(listId)
       .filter(
         (held) =>
-          held.approvalStatus !== 'REJECTED' &&
-          foldName(held.content) === typed &&
-          (!holdsProduct(held) || options?.newLine !== true)
+          held.approvalStatus !== 'REJECTED' && foldName(held.content) === typed
       )
       .sort(compareLineOrder);
   }
@@ -369,8 +385,8 @@ export class LineMemory implements LineServiceI {
     itemIds?: readonly string[],
     named?: false,
     // Read by `addLineResult`, the add that models where a line lands. This one
-    // always makes a line, as it always has.
-    _options?: AddLineOptions,
+    // always makes a line, in the category the add states.
+    options?: AddLineOptions,
     unit?: LineUnit
   ): Promise<Line> {
     const permissions = this._require(listId, 'WRITE');
@@ -402,6 +418,9 @@ export class LineMemory implements LineServiceI {
       groupItemIds: [],
       favoriteItemId: null,
       preferredSupermarketId: null,
+      // A line is created, then told (backend `0299`, section 3.2).
+      pieceEstimate: null,
+      categoryId: options?.categoryId ?? null,
       // One past the highest, as the server still writes it for older bundles
       // (backend `0296`, target 9). Nothing here reads it for order.
       position: existing.reduce((top, l) => Math.max(top, l.position), 0) + 1,
@@ -453,6 +472,8 @@ export class LineMemory implements LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      pieceEstimate?: PieceEstimate | null;
+      categoryId?: string | null;
       confirmMerge?: boolean;
       reportExtra?: boolean;
       allowSameName?: boolean;
@@ -474,23 +495,38 @@ export class LineMemory implements LineServiceI {
       changes.itemIds === undefined &&
       changes.adoptItemIds === undefined &&
       changes.favoriteItemId === undefined &&
-      changes.preferredSupermarketId === undefined;
+      changes.preferredSupermarketId === undefined &&
+      changes.categoryId === undefined;
+    // The category alone is not a new question for the approver (backend `0297`,
+    // target 8), so an approved line and a rejected one stay as they are.
+    const categoryOnly =
+      changes.categoryId !== undefined &&
+      Object.entries(changes).every(
+        ([field, value]) => field === 'categoryId' || value === undefined
+      );
     if (!manages && !(approved && decides && quantityOnly)) {
       if (!permissions.includes('WRITE')) {
         throw memoryFailure('forbidden', 403);
       }
-      if (changes.quantity !== undefined && approved && !decides) {
+      // The estimate follows the amount (backend `0299`, F6).
+      if (
+        (changes.quantity !== undefined ||
+          changes.pieceEstimate !== undefined) &&
+        approved &&
+        !decides
+      ) {
         throw memoryFailure('forbidden', 403);
       }
     }
     // A writer's edit to an approved line asks the group again (backend plan
     // 0076), unless the caller decides or manages or the list approves by itself.
     const reopens =
-      line.approvalStatus === 'REJECTED' ||
-      (approved &&
-        !decides &&
-        !manages &&
-        this._lists.listById(line.listId)?.autoApproveLines !== true);
+      !categoryOnly &&
+      (line.approvalStatus === 'REJECTED' ||
+        (approved &&
+          !decides &&
+          !manages &&
+          this._lists.listById(line.listId)?.autoApproveLines !== true));
 
     // A floor of **zero**, which moved there with the trip status (backend plan
     // 0047). Zero is the household saying it is stocked rather than an empty line
@@ -523,14 +559,23 @@ export class LineMemory implements LineServiceI {
       throw memoryFailure('validation_failed', 400);
     }
 
+    if (changes.pieceEstimate != null) {
+      const { amount } = changes.pieceEstimate;
+      if (
+        !Number.isInteger(amount) ||
+        amount < 1 ||
+        amount > LINE_QUANTITY_MAX
+      ) {
+        throw memoryFailure('validation_failed', 400);
+      }
+    }
+
     this._maybeFail();
 
     // With `allowSameName` no line is looked for, so a taken name is saved as a free
     // one and both lines stay (backend `0293`, target 1).
     const other =
-      changes.allowSameName === true
-        ? null
-        : this._collision(line, changes.content);
+      changes.allowSameName === true ? null : this._collision(line, changes);
     if (other !== null) {
       if (changes.confirmMerge !== true) {
         throw new GatewayError({
@@ -579,6 +624,16 @@ export class LineMemory implements LineServiceI {
         changes.preferredSupermarketId === undefined
           ? current.preferredSupermarketId
           : changes.preferredSupermarketId,
+      // Never cleared by a change of unit or of products (backend `0299`, F5).
+      pieceEstimate:
+        changes.pieceEstimate === undefined
+          ? current.pieceEstimate
+          : changes.pieceEstimate,
+      // Kept through every other write, a product add too (backend `0297`, target 6).
+      categoryId:
+        changes.categoryId === undefined
+          ? current.categoryId
+          : changes.categoryId,
       ...(reopens
         ? {
             approvalStatus: 'PENDING' as LineApprovalStatus,
@@ -647,8 +702,19 @@ export class LineMemory implements LineServiceI {
    *
    * Case and surrounding space only, where the server also folds accents: enough for
    * a development fake to reach the question, and not a second normalization rule.
+   *
+   * Which line of the name it meets is `renameMeets`, asked of the line as this edit
+   * leaves it: the category or the products of the same request decide.
    */
-  private _collision(line: Line, content: string | undefined): Line | null {
+  private _collision(
+    line: Line,
+    changes: {
+      content?: string;
+      itemIds?: readonly string[];
+      categoryId?: string | null;
+    }
+  ): Line | null {
+    const { content } = changes;
     if (content === undefined) {
       return null;
     }
@@ -657,11 +723,18 @@ export class LineMemory implements LineServiceI {
       return null;
     }
 
+    const renamed = {
+      itemIds: changes.itemIds ?? line.itemIds,
+      productGroupId: line.productGroupId,
+      categoryId:
+        changes.categoryId === undefined ? line.categoryId : changes.categoryId,
+    };
     const others = this._lines(line.listId).filter(
       (candidate) =>
         candidate.id !== line.id &&
         candidate.approvalStatus !== 'REJECTED' &&
-        fold(candidate.content) === fold(content)
+        fold(candidate.content) === fold(content) &&
+        renameMeets(renamed, candidate)
     );
     return [...others].sort(compareLineOrder)[0] ?? null;
   }
@@ -682,6 +755,7 @@ export class LineMemory implements LineServiceI {
       named?: false;
       quantity?: number;
       itemIds?: readonly string[];
+      categoryId?: string | null;
     }
   ): LineUpdateResult {
     const renamed: Line = {
@@ -689,6 +763,9 @@ export class LineMemory implements LineServiceI {
       content: changes.content ?? line.content,
       named: namedAfter(line, changes),
       quantity: changes.quantity ?? line.quantity,
+      itemIds: changes.itemIds ?? line.itemIds,
+      categoryId:
+        changes.categoryId === undefined ? line.categoryId : changes.categoryId,
     };
     const [survivor, absorbed] =
       compareLineOrder(renamed, other) < 0
@@ -711,6 +788,8 @@ export class LineMemory implements LineServiceI {
       itemIds: [...new Set([...survivor.itemIds, ...absorbed.itemIds])],
       // Named when either line is, as `LineMergeService.merge` decides it.
       named: survivor.named || absorbed.named,
+      // The survivor's own, else the other line's (backend `0297`, target 10).
+      categoryId: survivor.categoryId ?? absorbed.categoryId,
       approvalStatus:
         survivor.approvalStatus === 'APPROVED' ||
         absorbed.approvalStatus === 'APPROVED'
@@ -1253,6 +1332,12 @@ export class LineMemory implements LineServiceI {
   private _write(listId: string, lines: readonly Line[]): void {
     this._byList.update((current) => new Map(current).set(listId, lines));
   }
+}
+
+/** A line an add meets, with the add's amount in its unit when that took a conversion. */
+interface AddTarget {
+  readonly line: Line;
+  readonly converted: number | null;
 }
 
 function order(lines: readonly Line[], by: LineOrder): readonly Line[] {

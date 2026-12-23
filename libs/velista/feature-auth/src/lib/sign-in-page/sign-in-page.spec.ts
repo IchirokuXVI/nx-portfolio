@@ -264,6 +264,8 @@ describe('SignInPage', () => {
       expect(errors).toHaveLength(1);
       expect(fixture.componentInstance.error()).toEqual({
         key: 'auth.error.badCredentials',
+        text: null,
+        kind: 'refused',
         placement: 'pair',
       });
     });

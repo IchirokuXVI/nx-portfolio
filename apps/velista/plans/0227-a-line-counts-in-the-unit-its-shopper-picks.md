@@ -1,3 +1,5 @@
+> **PR:** [#1247](https://github.com/IchirokuXVI/nx-portfolio/pull/1247), built by Claude Opus
+
 # 0227: a line counts in the unit its shopper picks
 
 > Asked for by the owner on 2026-12-22: "We will change the rule. The product will be added
@@ -22,6 +24,21 @@
 > No part of them is built before the owner approves a mock in
 > `apps/velista/plans/mocks/piece-estimate/`. Sections 1 and 2 have no new look and can be
 > built at once.
+>
+> **Picked by the owner on 2026-12-22**, word for word: "Row C. Field A, but "por comprar"
+> will be the label of just the stepper, not the unit selector (for the sheet and the page).
+> On the line page, the stepper sizes must be the same". So:
+>
+> - Every row takes letter C: "Sin precio", and the whole question on a line of its own under
+>   the row ("¿Cuánto pesa una unidad?"). A row that no weight helps says only "Sin precio".
+> - The field is letter A: a second row like "Por comprar" with the same stepper, and under
+>   its label what the weight gives. "Por comprar" stands beside its stepper alone, and the
+>   choice of unit has a row of its own above both.
+> - On the line page the mock drew the amount at 155 px and the weight at 191 px. Both are
+>   191 px now, because the weight has to be typed and the smaller stepper takes no typing.
+>
+> These picks win over the words of sections 3 and 4 where the two differ. The frames of
+> field A in the mock are redrawn from the built app with both changes.
 >
 > Every code fact below was read on `dev` at `71ee50696`.
 >
@@ -135,9 +152,9 @@ piece weighs, and show the price that estimate gives, marked as an estimate.
 ### Action boundaries
 
 - Proceed with target states 1 to 4 and 8.
-- Stop and ask before target states 5 to 7 if no mock in
-  `apps/velista/plans/mocks/piece-estimate/` carries the owner's approval. Make the mock with
-  the recipe of the other folders, show alternatives first, and wait.
+- Target states 5 to 7 waited for the owner's approval of a mock in
+  `apps/velista/plans/mocks/piece-estimate/`. It came on 2026-12-22: row C and field A, with
+  the two changes stated at the top of this file.
 - Stop and ask if backend `0299` is not on the slot's gateway.
 - Stop and ask if `lineAmount` and the server's `lineAmountOf` disagree on a line of the
   slot's seed.
@@ -248,3 +265,22 @@ The price of one of a product is never drawn as if it were the price of a line.
 9. `line-memory.spec.ts`: an add in grams of a product sold by the kilo onto a `UNIT` line at
    0 with an estimate raises it, and with no estimate is refused, as the server's spec says.
 10. `npx nx build velista` and `npx nx affected -t lint test` are green.
+
+## 7. With the plans that merged first (2026-12-23)
+
+Plans `0225`, `0226`, `0230` and backend `0297`, `0298`, `0300` reached `dev` before this one.
+Where they meet this plan:
+
+- **The add question promises the converted amount.** A chosen product that meets lines of
+  another unit is asked about with "from → to" in the unit of each line, and the choice adds that
+  number, also on a line above 0 (backend `0299`, section 5.3). `memory-add.ts` computes both with
+  one function, as core does. A typed name states no amount, so it adds one step.
+- **`BasketMemory` still refuses a product add between units.** `LineMemory` converts.
+- **A shopping list row counts in one unit.** velista's copy of the row rule
+  (`basket-row-fold.ts`) compares the unit too. Without that, 500 g and 2 pieces of one product
+  were one row of 502 after an add or a product chosen on this device.
+- **A category and a price never stand on one row.** Only a row with no product has a category on
+  the shopping list, and only a row with a product has a price, so the new row key moves no
+  amount of `askAmount` or `basketTotal`.
+- **On the line sheet** the unit, the amount and the weight come first and the category after
+  them. A line shows both only when it lost its products and still holds a weight.

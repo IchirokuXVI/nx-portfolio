@@ -1,0 +1,42 @@
+// The label with the price under it, and the stepper at the end of the row (velista
+// 0227, Field A). The words give way and wrap; the stepper never shrinks.
+:host {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-4);
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-1);
+  min-inline-size: 0;
+}
+
+.label {
+  font-size: var(--app-text-sm);
+  color: var(--app-text-secondary);
+}
+
+// The labels of the line sheet (`_sheet-form.scss`).
+:host(.caps) .label {
+  font-size: var(--app-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--app-text-muted);
+}
+
+.price {
+  font-size: var(--app-text-base);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text-primary);
+}
+
+.price.none {
+  font-size: var(--app-text-sm);
+  font-weight: 400;
+  color: var(--app-text-muted);
+}

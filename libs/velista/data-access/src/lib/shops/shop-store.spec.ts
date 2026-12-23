@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { OTHER_CHAINS, type Page, type Shop } from '@portfolio/velista/models';
+import { GatewayError } from '../errors';
+import { profileErrorKey } from '../profiles/profile-error-copy';
 import { ShoppingProfileStore } from '../profiles/shopping-profile-store';
 import { ShopMemory } from './shop-memory';
 import {
@@ -101,6 +103,36 @@ describe('ShopStore', () => {
     // than drawn over the whole screen.
     expect(store.shops()[0].excluded).toBe(false);
     expect(store.failed(shopId)).toBe(true);
+  });
+
+  it('keeps why a toggle was refused, for the words under the shop (plan 0228)', async () => {
+    const refused = new GatewayError({
+      code: 'conflict',
+      status: 409,
+      correlationId: 'c1',
+      serverMessage: 'Esta tienda ha cerrado.',
+    });
+    const memory = new ShopMemory();
+    const { store } = build({
+      summarizeChains: (profileId) => memory.summarizeChains(profileId),
+      searchShops: (query) => memory.searchShops(query),
+      setLocationPreferences: async () => {
+        throw refused;
+      },
+    });
+    await store.open(PROFILE);
+    await store.select('sm-dia');
+    const shopId = store.shops()[0].id;
+    expect(store.errorOf(shopId)).toBeNull();
+
+    await store.toggleShop(shopId);
+
+    expect(store.errorOf(shopId)).toBe(refused);
+    expect(profileErrorKey(store.errorOf(shopId), 'shops.error.save')).toEqual({
+      key: null,
+      text: 'Esta tienda ha cerrado.',
+      kind: 'refused',
+    });
   });
 
   it('moves the franchise count with the row it summarizes', async () => {

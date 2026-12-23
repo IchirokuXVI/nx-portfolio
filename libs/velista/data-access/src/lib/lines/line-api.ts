@@ -15,6 +15,7 @@ import type {
   LineUnit,
   MergeLinesRequest,
   Page,
+  PieceEstimate,
   SetLineApprovalRequest,
   SettleLineOptions,
   SettleLineRequest,
@@ -50,11 +51,17 @@ import type {
  * `products` says the add carries products. `newLine` is then never sent: it is an
  * answer for typed words alone, and the gateway refuses it beside products (backend
  * `0260`, rule 7). The other two go with a product add as with typed words.
+ *
+ * `categoryId` goes beside `newLine` alone (velista `0230`), a null as a null: absent
+ * and null are two answers to the server (backend `0300`, rules 6 and 8).
  */
 export function addLineOptionsRequest(
   options: AddLineOptions | undefined,
   products = false
-): Pick<AddLineRequest, 'askIfAmbiguous' | 'intoLineId' | 'newLine'> {
+): Pick<
+  AddLineRequest,
+  'askIfAmbiguous' | 'intoLineId' | 'newLine' | 'categoryId'
+> {
   if (options === undefined) {
     return {};
   }
@@ -62,7 +69,12 @@ export function addLineOptionsRequest(
     return { intoLineId: options.intoLineId };
   }
   if (options.newLine === true) {
-    return products ? {} : { newLine: true };
+    if (products) {
+      return {};
+    }
+    return options.categoryId === undefined
+      ? { newLine: true }
+      : { newLine: true, categoryId: options.categoryId };
   }
   return options.askIfAmbiguous === true ? { askIfAmbiguous: true } : {};
 }
@@ -215,6 +227,8 @@ export class LineApi implements LineServiceI {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      pieceEstimate?: PieceEstimate | null;
+      categoryId?: string | null;
       confirmMerge?: boolean;
       reportExtra?: boolean;
       allowSameName?: boolean;
@@ -260,6 +274,14 @@ export class LineApi implements LineServiceI {
       (
         request as { preferredSupermarketId?: string | null }
       ).preferredSupermarketId = changes.preferredSupermarketId;
+    }
+    if (changes.pieceEstimate !== undefined) {
+      (request as { pieceEstimate?: PieceEstimate | null }).pieceEstimate =
+        changes.pieceEstimate;
+    }
+    if (changes.categoryId !== undefined) {
+      (request as { categoryId?: string | null }).categoryId =
+        changes.categoryId;
     }
     // Only ever `true` on the wire. A rename that has not been confirmed says nothing,
     // so the server refuses the collision and names the other line (plan 0112).

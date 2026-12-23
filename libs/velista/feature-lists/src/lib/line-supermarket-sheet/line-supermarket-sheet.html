@@ -17,11 +17,15 @@
       {{ 'list.supermarket.body' | rokuT: { list: listName() } }}
     </p>
 
-    <!-- Real radios in one group, so the arrow keys move between the rows. -->
+    <!--
+      Real radios in one group, for a screen reader. `libChoiceKeys` keeps an arrow
+      key from checking a row, which would save it.
+    -->
     <div
       [attr.aria-busy]="loading()"
       aria-labelledby="line-supermarket-title"
       class="choices"
+      libChoiceKeys
       role="radiogroup"
     >
       @for (choice of choices(); track choice.supermarketId) {
@@ -64,8 +68,8 @@
       </p>
     }
 
-    @if (errorKey(); as key) {
-      <p class="error" role="alert">{{ key | rokuT }}</p>
+    @if (failure(); as copy) {
+      <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
     }
   }
 </lib-sheet-shell>

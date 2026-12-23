@@ -291,11 +291,20 @@ describe('ExtraAskHost (velista 0208, target state 10)', () => {
   });
 
   it.each([
-    ['stale', 'list.extra.stale'],
-    ['failed', 'list.extra.countFailed'],
+    ['stale', 'stale', 'list.extra.stale'],
+    [
+      'lost',
+      { key: 'list.error.failed', text: null, kind: 'retry' },
+      'list.extra.countFailed',
+    ],
+    [
+      'refused',
+      { key: 'list.error.readOnly', text: null, kind: 'refused' },
+      'list.error.readOnly',
+    ],
   ] as const)(
     "a count that came back %s leaves its notice in the question's place",
-    async (outcome, key) => {
+    async (_name, outcome, key) => {
       const { fixture, host, control, ...parts } = await render();
       host.ask(request({ control, ...parts }, { count: async () => outcome }));
       await settle(fixture);
@@ -304,7 +313,7 @@ describe('ExtraAskHost (velista 0208, target state 10)', () => {
       await settle(fixture);
       await settle(fixture);
 
-      expect(host.notice()?.key).toBe(key);
+      expect(host.notice()?.copy.key).toBe(key);
       expect(host.notice()?.origin).toBe(control);
       expect(host.announcement()).toBe(key);
       host.closeNotice();

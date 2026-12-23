@@ -1,6 +1,7 @@
 import {
   BASKET_PATTERNS,
   ITEM_PATTERNS,
+  LINE_PATTERNS,
   ParticipantKind,
   UnitOfMeasure,
   type BasketParticipantContext,
@@ -53,7 +54,8 @@ const PAID = {
 
 function build(
   chosen: SettleChoice = { paid: PAID, itemSnapshot: SNAPSHOT },
-  pickedItemId: string | null = ITEM
+  pickedItemId: string | null = ITEM,
+  catalogUp = true
 ) {
   const sent: { subject: string; payload: unknown }[] = [];
   const send = jest.fn(async (subject: string, payload: unknown) => {
@@ -69,8 +71,18 @@ function build(
       };
     }
     if (subject === ITEM_PATTERNS.getMany) {
-      // The sizing the unit check reads: a pack, counted in units.
+      if (!catalogUp) {
+        throw new Error('catalog is down');
+      }
+      // The size fields core converts with: a pack, counted in units.
       return { items: [{ id: ITEM, ...SNAPSHOT }] };
+    }
+    if (subject === LINE_PATTERNS.settlePick) {
+      return {
+        pickedItemId: ITEM,
+        optionCount: 1,
+        pieceEstimate: { amount: 125, unit: 'GRAM' },
+      };
     }
     return { entries: [], progress: {} };
   });
@@ -153,6 +165,14 @@ describe('the buy for a list route (plan 0273)', () => {
       quantity: 2,
       unit: 'UNIT',
       content: 'Leche',
+      // For the list's line of the product in another unit (plan 0299).
+      sizing: {
+        [ITEM]: {
+          defaultUnit: SNAPSHOT.defaultUnit,
+          unitSize: SNAPSHOT.unitSize,
+          approxWeight: null,
+        },
+      },
       paid: PAID,
       itemSnapshot: SNAPSHOT,
     });
@@ -166,6 +186,88 @@ describe('the buy for a list route (plan 0273)', () => {
         ?.payload
     ).toMatchObject({ lineIds: [ROW] });
     expect(w.prices.refuseUnknownItem).not.toHaveBeenCalled();
+  });
+
+  it('sends no size fields when catalog fails, and still sends the buy (plan 0299, section 5.2)', async () => {
+    const w = build(undefined, ITEM, false);
+
+    await w.controller.buyForList(
+      actor(ParticipantKind.REGISTERED, 'u-actor'),
+      BASKET,
+      ROW,
+      body()
+    );
+
+    expect(w.sent.map((call) => call.subject)).toContain(ITEM_PATTERNS.getMany);
+    expect(w.message()).toMatchObject({ expectedItemId: ITEM, quantity: 2 });
+    expect(w.message()).not.toHaveProperty('sizing');
+  });
+
+  it('sends the offer when the row’s unit gives no price, and only when core has the line to name (plan 0299, section 4)', async () => {
+    const offer = {
+      priceScopeId: SCOPE,
+      supermarketLocationId: null,
+      supermarketId: null,
+      pricePaidCurrency: 'EUR',
+      price: 9.95,
+      piecePrice: null,
+      sizing: {
+        defaultUnit: UnitOfMeasure.KILOGRAM,
+        unitSize: null,
+        approxWeight: null,
+      },
+    };
+    const w = build({ paid: null, offer, itemSnapshot: SNAPSHOT });
+    const named = build({ paid: null, offer, itemSnapshot: SNAPSHOT });
+    const who = actor(ParticipantKind.REGISTERED, 'u-actor');
+
+    await w.controller.buyForList(who, BASKET, ROW, body());
+    await named.controller.buyForList(who, BASKET, ROW, body({ lineId: LINE }));
+
+    expect(w.message()).toMatchObject({ offer });
+    expect(w.message()?.paid).toBeUndefined();
+    // A named line was priced with its own estimate already.
+    expect(named.message()).not.toHaveProperty('offer');
+    // Neither the offer nor the size fields are the client's to say.
+    const dto = plainToInstance(BuyForListBasketRowDto, {
+      targetListId: LIST,
+      quantity: 1,
+      unit: 'UNIT',
+      offer,
+      sizing: {},
+    });
+    expect(
+      (await validate(dto, { whitelist: true, forbidNonWhitelisted: true }))
+        .map((error) => error.property)
+        .sort()
+    ).toEqual(['offer', 'sizing']);
+  });
+
+  it('still sends the offer with its size fields when the separate read of them fails (plan 0299, section 4)', async () => {
+    const offer = {
+      priceScopeId: SCOPE,
+      supermarketLocationId: null,
+      supermarketId: null,
+      pricePaidCurrency: 'EUR',
+      price: 9.95,
+      piecePrice: null,
+      sizing: {
+        defaultUnit: UnitOfMeasure.KILOGRAM,
+        unitSize: null,
+        approxWeight: null,
+      },
+    };
+    const w = build({ paid: null, offer, itemSnapshot: SNAPSHOT }, ITEM, false);
+
+    await w.controller.buyForList(
+      actor(ParticipantKind.REGISTERED, 'u-actor'),
+      BASKET,
+      ROW,
+      body()
+    );
+
+    expect(w.message()).toMatchObject({ offer });
+    expect(w.message()).not.toHaveProperty('sizing');
   });
 
   it('names the line in another language catalog holds when the reader’s is missing', async () => {
@@ -272,6 +374,16 @@ describe('the buy for a list route (plan 0273)', () => {
     // Core buys on the named line, which needs no name, so the flag refuses
     // nothing there.
     expect(w.message()).toMatchObject({ lineId, catalogUnanswered: true });
+    // A named line keeps its own unit, so nothing converts, and the price of
+    // a piece is read with what that line says of one (plan 0299).
+    expect(w.message()).not.toHaveProperty('sizing');
+    expect(w.prices.choose).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lineEstimates: [
+          { lineId, pieceEstimate: { amount: 125, unit: 'GRAM' } },
+        ],
+      })
+    );
     expect(w.message()).not.toHaveProperty('content');
     expect(w.message()).not.toHaveProperty('itemSnapshot');
   });

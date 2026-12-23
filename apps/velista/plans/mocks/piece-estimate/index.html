@@ -1,0 +1,472 @@
+<title>Velista: what one piece weighs</title>
+
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 0 56px;
+    background: #11141f;
+    color: #f7f8fc;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+  header { padding: 0 28px; max-width: 860px; }
+  h1 {
+    margin: 0 0 8px;
+    font-family: 'Marcellus', Georgia, serif;
+    font-weight: 400;
+    font-size: 32px;
+    letter-spacing: 0.03em;
+  }
+  .lede { margin: 0; font-size: 14px; line-height: 1.6; color: #98a0bb; }
+  .lede code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #c2c8db; }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 22px 28px 14px;
+    font-size: 13px;
+    color: #98a0bb;
+  }
+  .controls button {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: transparent;
+    color: #c2c8db;
+    font: inherit;
+    cursor: pointer;
+  }
+  .controls button[aria-pressed='true'] { border-color: #ffb454; color: #ffb454; }
+
+  /* The canvas scrolls inside itself so the page body never scrolls sideways. */
+  .viewport { overflow-x: auto; overflow-y: hidden; padding: 0 28px 28px; }
+  .canvas { position: relative; transform-origin: top left; }
+  .board { position: absolute; margin: 0; }
+  figcaption {
+    margin-bottom: 9px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #98a0bb;
+  }
+  .frame {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    background: #0a0c14;
+    overflow: hidden;
+    position: relative;
+  }
+  .note {
+    position: absolute;
+    padding: 14px 16px;
+    border: 1px solid rgba(255, 180, 84, 0.28);
+    border-radius: 10px;
+    background: rgba(255, 180, 84, 0.07);
+    color: #e4e7f1;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .note p { margin: 0 0 7px; }
+  .note p:last-child { margin-bottom: 0; }
+#ab-TodayList .shot { display: block; width: 390px; height: 844px; }
+#ab-TodayListCompact .shot { display: block; width: 390px; height: 844px; }
+#ab-TodayPage .shot { display: block; width: 390px; height: 844px; }
+#ab-TodaySheet .shot { display: block; width: 390px; height: 844px; }
+#ab-TodayBasket .shot { display: block; width: 390px; height: 844px; }
+#ab-TodayBasketCompact .shot { display: block; width: 390px; height: 844px; }
+#ab-TodaySettle .shot { display: block; width: 390px; height: 844px; }
+#ab-RowA .shot { display: block; width: 390px; height: 844px; }
+#ab-RowB .shot { display: block; width: 390px; height: 844px; }
+#ab-RowC .shot { display: block; width: 390px; height: 844px; }
+#ab-RowCompactA .shot { display: block; width: 390px; height: 844px; }
+#ab-RowCompactB .shot { display: block; width: 390px; height: 844px; }
+#ab-RowCompactC .shot { display: block; width: 390px; height: 844px; }
+#ab-BasketA .shot { display: block; width: 390px; height: 844px; }
+#ab-BasketB .shot { display: block; width: 390px; height: 844px; }
+#ab-BasketC .shot { display: block; width: 390px; height: 844px; }
+#ab-BasketCompactA .shot { display: block; width: 390px; height: 844px; }
+#ab-Never .shot { display: block; width: 390px; height: 844px; }
+#ab-NeverCompact .shot { display: block; width: 390px; height: 844px; }
+#ab-SheetA .shot { display: block; width: 390px; height: 920px; }
+#ab-SheetATyped .shot { display: block; width: 390px; height: 920px; }
+#ab-SheetB .shot { display: block; width: 390px; height: 920px; }
+#ab-SheetBTyped .shot { display: block; width: 390px; height: 920px; }
+#ab-SheetC .shot { display: block; width: 390px; height: 920px; }
+#ab-SheetCTyped .shot { display: block; width: 390px; height: 920px; }
+#ab-PageA .shot { display: block; width: 390px; height: 844px; }
+#ab-PageATyped .shot { display: block; width: 390px; height: 844px; }
+#ab-PageB .shot { display: block; width: 390px; height: 844px; }
+#ab-PageBTyped .shot { display: block; width: 390px; height: 844px; }
+#ab-PageC .shot { display: block; width: 390px; height: 844px; }
+#ab-PageCTyped .shot { display: block; width: 390px; height: 844px; }
+#ab-SettleA .shot { display: block; width: 390px; height: 844px; }
+#ab-SettleATyped .shot { display: block; width: 390px; height: 844px; }
+#ab-SettleB .shot { display: block; width: 390px; height: 844px; }
+#ab-SettleBTyped .shot { display: block; width: 390px; height: 844px; }
+#ab-SettleC .shot { display: block; width: 390px; height: 844px; }
+#ab-SettleCTyped .shot { display: block; width: 390px; height: 844px; }
+#ab-TypedList .shot { display: block; width: 390px; height: 844px; }
+#ab-TypedListCompact .shot { display: block; width: 390px; height: 844px; }
+#ab-TypedListCompactTotal .shot { display: block; width: 390px; height: 844px; }
+#ab-TypedBasket .shot { display: block; width: 390px; height: 844px; }
+#ab-TypedBasketTotal .shot { display: block; width: 390px; height: 844px; }
+#ab-TypedBasketCompact .shot { display: block; width: 390px; height: 844px; }
+#ab-ChipPage .shot { display: block; width: 390px; height: 844px; }
+#ab-ChipSheet .shot { display: block; width: 390px; height: 844px; }
+#ab-ChipWeight .shot { display: block; width: 390px; height: 844px; }
+#ab-Eggs .shot { display: block; width: 390px; height: 920px; }
+#ab-EggsTyped .shot { display: block; width: 390px; height: 920px; }
+#ab-EnglishRow .shot { display: block; width: 390px; height: 844px; }
+#ab-EnglishSheet .shot { display: block; width: 390px; height: 920px; }
+</style>
+
+<header>
+  <h1>Velista: what one piece weighs</h1>
+  <p class="lede">Velista plan <code>0227</code>, sections 3 and 4, with backend <code>0299</code>. A line counts 3 pieces of a ham sold by the kilo. Nothing says what one piece weighs, so the line has no price until a person types it. Every frame is a screenshot of the app on a local slot on 2026-12-22 with test data. The ham costs 9,80 € the kilo in that catalog and was set to 9,95 € to match the figures of the plan. Each design is a stylesheet and a few cloned elements on the live page. The unit choice, the card captions and the totals with 125 g are drawn by the app itself, with the rule of the plan patched into it in the browser.</p>
+</header>
+
+<div class="controls">
+  <span>Scale</span>
+  <button type="button" data-scale="1" aria-pressed="true">100%</button>
+  <button type="button" data-scale="0.66" aria-pressed="false">66%</button>
+  <button type="button" data-scale="0.4" aria-pressed="false">40%</button>
+</div>
+
+<div class="viewport">
+  <div class="canvas" id="canvas" style="width: 3210px; height: 9093px;">
+      <figure class="board" style="left: 0px; top: 430px; width: 390px;">
+        <figcaption>Today: zone list</figcaption>
+        <div class="frame" id="ab-TodayList" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TodayList.png" width="390" height="844" alt="Today: zone list. Screenshot of the app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 430px; width: 390px;">
+        <figcaption>Today: zone list, compact</figcaption>
+        <div class="frame" id="ab-TodayListCompact" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TodayListCompact.png" width="390" height="844" alt="Today: zone list, compact. Screenshot of the app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 430px; width: 390px;">
+        <figcaption>Today: the line page</figcaption>
+        <div class="frame" id="ab-TodayPage" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TodayPage.png" width="390" height="844" alt="Today: the line page. Screenshot of the app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 430px; width: 390px;">
+        <figcaption>Today: the line sheet</figcaption>
+        <div class="frame" id="ab-TodaySheet" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TodaySheet.png" width="390" height="844" alt="Today: the line sheet. Screenshot of the app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 430px; width: 390px;">
+        <figcaption>Today: shopping list</figcaption>
+        <div class="frame" id="ab-TodayBasket" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TodayBasket.png" width="390" height="844" alt="Today: shopping list. Screenshot of the app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2350px; top: 430px; width: 390px;">
+        <figcaption>Today: shopping list, compact</figcaption>
+        <div class="frame" id="ab-TodayBasketCompact" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TodayBasketCompact.png" width="390" height="844" alt="Today: shopping list, compact. Screenshot of the app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2820px; top: 430px; width: 390px;">
+        <figcaption>Today: the sheet of a shopping list row</figcaption>
+        <div class="frame" id="ab-TodaySettle" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TodaySettle.png" width="390" height="844" alt="Today: the sheet of a shopping list row. Screenshot of the app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 1609px; width: 390px;">
+        <figcaption>Row A: words</figcaption>
+        <div class="frame" id="ab-RowA" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RowA.png" width="390" height="844" alt="Row A: words. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 1609px; width: 390px;">
+        <figcaption>Row B: the sum</figcaption>
+        <div class="frame" id="ab-RowB" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RowB.png" width="390" height="844" alt="Row B: the sum. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 1609px; width: 390px;">
+        <figcaption>Row C: a line under the row (picked)</figcaption>
+        <div class="frame" id="ab-RowC" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RowC.png" width="390" height="844" alt="Row C: a line under the row. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 1609px; width: 390px;">
+        <figcaption>Row A, compact</figcaption>
+        <div class="frame" id="ab-RowCompactA" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RowCompactA.png" width="390" height="844" alt="Row A, compact. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 1609px; width: 390px;">
+        <figcaption>Row B, compact</figcaption>
+        <div class="frame" id="ab-RowCompactB" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RowCompactB.png" width="390" height="844" alt="Row B, compact. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2350px; top: 1609px; width: 390px;">
+        <figcaption>Row C, compact (picked)</figcaption>
+        <div class="frame" id="ab-RowCompactC" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/RowCompactC.png" width="390" height="844" alt="Row C, compact. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 2707px; width: 390px;">
+        <figcaption>Row A, shopping list</figcaption>
+        <div class="frame" id="ab-BasketA" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BasketA.png" width="390" height="844" alt="Row A, shopping list. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 2707px; width: 390px;">
+        <figcaption>Row B, shopping list</figcaption>
+        <div class="frame" id="ab-BasketB" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BasketB.png" width="390" height="844" alt="Row B, shopping list. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 2707px; width: 390px;">
+        <figcaption>Row C, shopping list (picked)</figcaption>
+        <div class="frame" id="ab-BasketC" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BasketC.png" width="390" height="844" alt="Row C, shopping list. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 2707px; width: 390px;">
+        <figcaption>Row A, shopping list compact</figcaption>
+        <div class="frame" id="ab-BasketCompactA" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/BasketCompactA.png" width="390" height="844" alt="Row A, shopping list compact. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 2707px; width: 390px;">
+        <figcaption>No weight can help: Leche by weight</figcaption>
+        <div class="frame" id="ab-Never" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/Never.png" width="390" height="844" alt="No weight can help: Leche by weight. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2350px; top: 2707px; width: 390px;">
+        <figcaption>No weight can help, compact</figcaption>
+        <div class="frame" id="ab-NeverCompact" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/NeverCompact.png" width="390" height="844" alt="No weight can help, compact. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 3839px; width: 390px;">
+        <figcaption>Field A, empty (picked)</figcaption>
+        <div class="frame" id="ab-SheetA" style="width: 390px; height: 920px;">
+          <img class="shot" src="shots/SheetA.png" width="390" height="920" alt="Field A, empty. Screenshot of the built app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 3839px; width: 390px;">
+        <figcaption>Field A, 125 g (picked)</figcaption>
+        <div class="frame" id="ab-SheetATyped" style="width: 390px; height: 920px;">
+          <img class="shot" src="shots/SheetATyped.png" width="390" height="920" alt="Field A, 125 g. Screenshot of the built app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 3839px; width: 390px;">
+        <figcaption>Field B, empty</figcaption>
+        <div class="frame" id="ab-SheetB" style="width: 390px; height: 920px;">
+          <img class="shot" src="shots/SheetB.png" width="390" height="920" alt="Field B, empty. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 3839px; width: 390px;">
+        <figcaption>Field B, 125 g</figcaption>
+        <div class="frame" id="ab-SheetBTyped" style="width: 390px; height: 920px;">
+          <img class="shot" src="shots/SheetBTyped.png" width="390" height="920" alt="Field B, 125 g. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 3839px; width: 390px;">
+        <figcaption>Field C, empty</figcaption>
+        <div class="frame" id="ab-SheetC" style="width: 390px; height: 920px;">
+          <img class="shot" src="shots/SheetC.png" width="390" height="920" alt="Field C, empty. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2350px; top: 3839px; width: 390px;">
+        <figcaption>Field C, 125 g</figcaption>
+        <div class="frame" id="ab-SheetCTyped" style="width: 390px; height: 920px;">
+          <img class="shot" src="shots/SheetCTyped.png" width="390" height="920" alt="Field C, 125 g. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 4966px; width: 390px;">
+        <figcaption>Field A on the line page, empty (picked)</figcaption>
+        <div class="frame" id="ab-PageA" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageA.png" width="390" height="844" alt="Field A on the line page, empty. Screenshot of the built app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 4966px; width: 390px;">
+        <figcaption>Field A on the line page, 125 g (picked)</figcaption>
+        <div class="frame" id="ab-PageATyped" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageATyped.png" width="390" height="844" alt="Field A on the line page, 125 g. Screenshot of the built app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 4966px; width: 390px;">
+        <figcaption>Field B on the line page, empty</figcaption>
+        <div class="frame" id="ab-PageB" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageB.png" width="390" height="844" alt="Field B on the line page, empty. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 4966px; width: 390px;">
+        <figcaption>Field B on the line page, 125 g</figcaption>
+        <div class="frame" id="ab-PageBTyped" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageBTyped.png" width="390" height="844" alt="Field B on the line page, 125 g. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 4966px; width: 390px;">
+        <figcaption>Field C on the line page, empty</figcaption>
+        <div class="frame" id="ab-PageC" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageC.png" width="390" height="844" alt="Field C on the line page, empty. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2350px; top: 4966px; width: 390px;">
+        <figcaption>Field C on the line page, 125 g</figcaption>
+        <div class="frame" id="ab-PageCTyped" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/PageCTyped.png" width="390" height="844" alt="Field C on the line page, 125 g. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 6017px; width: 390px;">
+        <figcaption>Field A in the shopping list sheet, empty</figcaption>
+        <div class="frame" id="ab-SettleA" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SettleA.png" width="390" height="844" alt="Field A in the shopping list sheet, empty. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 6017px; width: 390px;">
+        <figcaption>Field A in the shopping list sheet, 125 g</figcaption>
+        <div class="frame" id="ab-SettleATyped" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SettleATyped.png" width="390" height="844" alt="Field A in the shopping list sheet, 125 g. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 6017px; width: 390px;">
+        <figcaption>Field B, empty</figcaption>
+        <div class="frame" id="ab-SettleB" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SettleB.png" width="390" height="844" alt="Field B, empty. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 6017px; width: 390px;">
+        <figcaption>Field B, 125 g</figcaption>
+        <div class="frame" id="ab-SettleBTyped" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SettleBTyped.png" width="390" height="844" alt="Field B, 125 g. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 6017px; width: 390px;">
+        <figcaption>Field C, empty</figcaption>
+        <div class="frame" id="ab-SettleC" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SettleC.png" width="390" height="844" alt="Field C, empty. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2350px; top: 6017px; width: 390px;">
+        <figcaption>Field C, 125 g</figcaption>
+        <div class="frame" id="ab-SettleCTyped" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/SettleCTyped.png" width="390" height="844" alt="Field C, 125 g. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 7095px; width: 390px;">
+        <figcaption>With 125 g: zone list</figcaption>
+        <div class="frame" id="ab-TypedList" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TypedList.png" width="390" height="844" alt="With 125 g: zone list. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 7095px; width: 390px;">
+        <figcaption>Compact, price of one piece (recommended)</figcaption>
+        <div class="frame" id="ab-TypedListCompact" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TypedListCompact.png" width="390" height="844" alt="Compact, price of one piece (recommended). Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 7095px; width: 390px;">
+        <figcaption>Compact, price of the line (the plan)</figcaption>
+        <div class="frame" id="ab-TypedListCompactTotal" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TypedListCompactTotal.png" width="390" height="844" alt="Compact, price of the line (the plan). Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 7095px; width: 390px;">
+        <figcaption>Shopping list, price of one piece (recommended)</figcaption>
+        <div class="frame" id="ab-TypedBasket" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TypedBasket.png" width="390" height="844" alt="Shopping list, price of one piece (recommended). Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 7095px; width: 390px;">
+        <figcaption>Shopping list, price of the line (the plan)</figcaption>
+        <div class="frame" id="ab-TypedBasketTotal" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TypedBasketTotal.png" width="390" height="844" alt="Shopping list, price of the line (the plan). Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2350px; top: 7095px; width: 390px;">
+        <figcaption>Shopping list compact, price of one piece</figcaption>
+        <div class="frame" id="ab-TypedBasketCompact" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/TypedBasketCompact.png" width="390" height="844" alt="Shopping list compact, price of one piece. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 0px; top: 8173px; width: 390px;">
+        <figcaption>The unit choice on a line with one product</figcaption>
+        <div class="frame" id="ab-ChipPage" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/ChipPage.png" width="390" height="844" alt="The unit choice on a line with one product. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 470px; top: 8173px; width: 390px;">
+        <figcaption>The unit choice on its sheet</figcaption>
+        <div class="frame" id="ab-ChipSheet" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/ChipSheet.png" width="390" height="844" alt="The unit choice on its sheet. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 940px; top: 8173px; width: 390px;">
+        <figcaption>The same ham moved to weight: 1 kg</figcaption>
+        <div class="frame" id="ab-ChipWeight" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/ChipWeight.png" width="390" height="844" alt="The same ham moved to weight: 1 kg. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1410px; top: 8173px; width: 390px;">
+        <figcaption>The other way round: 1 kg of a box of eggs</figcaption>
+        <div class="frame" id="ab-Eggs" style="width: 390px; height: 920px;">
+          <img class="shot" src="shots/Eggs.png" width="390" height="920" alt="The other way round: 1 kg of a box of eggs. Screenshot of the built app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 1880px; top: 8173px; width: 390px;">
+        <figcaption>The box weighs 750 g</figcaption>
+        <div class="frame" id="ab-EggsTyped" style="width: 390px; height: 920px;">
+          <img class="shot" src="shots/EggsTyped.png" width="390" height="920" alt="The box weighs 750 g. Screenshot of the built app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2350px; top: 8173px; width: 390px;">
+        <figcaption>Row A in English</figcaption>
+        <div class="frame" id="ab-EnglishRow" style="width: 390px; height: 844px;">
+          <img class="shot" src="shots/EnglishRow.png" width="390" height="844" alt="Row A in English. Screenshot of the app on a local slot on 2026-12-22 with this design applied to the live page">
+        </div>
+      </figure>
+      <figure class="board" style="left: 2820px; top: 8173px; width: 390px;">
+        <figcaption>Field A in English</figcaption>
+        <div class="frame" id="ab-EnglishSheet" style="width: 390px; height: 920px;">
+          <img class="shot" src="shots/EnglishSheet.png" width="390" height="920" alt="Field A in English. Screenshot of the built app on a local slot on 2026-12-22">
+        </div>
+      </figure>
+      <aside class="note" style="left: 1410px; top: 0px; width: 860px;"><p>FIVE QUESTIONS FOR YOU (plan 0227, section 5)</p><p>1. A line with no product, only text: does it get the unit choice too? The plan says no.</p><p>2. A person who may not change the amount of an approved line cannot set the weight either, and setting it asks for approval again. Is that right for a number that only changes a price?</p><p>3. When the same product goes on a new line later, should the weight come back? Today nothing remembers it.</p><p>4. May a person correct a weight that the catalog already states, such as ~700 g? The plan says no.</p><p>5. A shopping list row that joins several lists has no price while one of its lines has no weight. Should the weight of one line serve the others?</p><p>AND TWO LETTERS: one for the row (1) and one for the field (2). And one choice in 3: the price of one piece or of the line.</p></aside>
+      <aside class="note" style="left: 0px; top: 313px; width: 1330px;"><p>TODAY. The line "Jamón cocido" asks for 3 pieces and its product costs 9,95 € the kilo. The kilo price stands beside a count of pieces, and the total leaves the row out without saying so. The sheet of a shopping list row is wrong today: it says "9,95 € la unidad" for a product sold by the kilo.</p></aside>
+      <aside class="note" style="left: 0px; top: 1364px; width: 1330px;"><p>PICKED BY THE OWNER ON 2026-12-22: C, in every layout.</p><p>1. HOW A ROW SAYS IT HAS NO PRICE. Pick a letter.</p><p>A (recommended). "Sin precio", and under it "Añadir peso" in the words and the place of "Elige un producto". The row keeps its height. It costs the kilo price, which is then only on the line page and in the shopping list sheet.</p><p>B. The sum with its missing number: 3 × ? g. The fewest words and it keeps 9,95 € / kg on the normal row. It costs clarity: a person has to work out what the question mark asks, and the plan says no price at all is drawn here.</p><p>C, the loud one. "Sin precio" and a full question on its own line. The clearest. It costs 32 to 44 px of height on each such row.</p><p>The words of the plan, "Añade el peso de una unidad", do not fit beside the stepper: that column is 110 px wide.</p></aside>
+      <aside class="note" style="left: 0px; top: 2543px; width: 1330px;"><p>PICKED: C HERE TOO. The compact shopping list row takes the same question under it. No frame drew that one.</p><p>THE SAME LETTERS ON THE SHOPPING LIST. In A the row only says "Sin precio" and the pencil opens the sheet with the field, as the plan asks. The chain stays after a dot, because "Sin precio en El Jamón" would say that the shop has no price.</p><p>NO WEIGHT CAN HELP. "Leche" counts 1 kg and its product is sized in millilitres, so it says "Sin precio" and offers nothing. On the same list "Huevos" counts 1 kg of a box of 12, which a weight does help. These two rows are drawn with letter A.</p></aside>
+      <aside class="note" style="left: 0px; top: 3641px; width: 1330px;"><p>PICKED BY THE OWNER ON 2026-12-22: A, with two changes. "Por comprar" is the label of the stepper alone, so the unit choice has a row of its own above it, here and on the line page. The A frames are redrawn from the built app, with test data that has no photos.</p><p>2. THE FIELD, ON THE LINE SHEET. Pick a letter.</p><p>A (recommended). A second row like "Por comprar", with the same stepper and typed amount. Under its label stands what the weight gives: "Sin precio", then ≈ 3,73 €. It adds 64 px. It needs nothing new: 0 g means no estimate, and the minus goes back to it.</p><p>B. The sum on one line, right under the amount: 3 × 125 g ≈ 3,73 €. It adds 45 px. The quietest, and it shows how the price is made. It costs a new kind of small field with no steps and no visible label.</p><p>C, the loud one. A full field like "Nombre", with the whole question over it and the reason under it. It costs about 125 px, and it looks as important as the name.</p></aside>
+      <aside class="note" style="left: 0px; top: 4849px; width: 1330px;"><p>PICKED: A. The second change is here: both steppers have the same size, 191 px. The amount was 155 px and the weight 191 px.</p><p>THE SAME LETTERS ON THE LINE PAGE. The card keeps 9,95 € / kg, because that is the price of the product. Under it the cost of the line reads "sin precio para esta línea", and with 125 g it reads "3 × ~125 g · ≈ 3,73 €". Today a line with one product draws no such caption.</p></aside>
+      <aside class="note" style="left: 0px; top: 5900px; width: 1330px;"><p>THE SAME LETTERS IN THE SHEET OF A SHOPPING LIST ROW. The field stands under its list, because each line has its own estimate. A row for three lists can thus draw it three times. The line under the title now says 9,95 € / kg.</p></aside>
+      <aside class="note" style="left: 0px; top: 6951px; width: 1330px;"><p>3. ONCE THE WEIGHT IS TYPED. The normal zone list row draws the cost of the line for every product, so here it reads ~125 g, 9,95 € / kg and ≈3,73 €.</p><p>The compact row and both shopping list rows draw the price of ONE for every other product: 6 cartons of milk read 0,99 €. The plan puts ≈ 3,73 € there, which would then read as the price of one piece. The recommendation is ≈ 1,24 € / u, the same kind of number as the rows around it. The total at the top counts the full 3,73 € in both.</p></aside>
+      <aside class="note" style="left: 0px; top: 8029px; width: 1330px;"><p>THE UNIT CHOICE is the control that lines with several products have today. It now stands on every line with a product, with its three units. These first three frames came before the pick: the choice now stands on a row of its own. Moved to weight, the ham starts at 1 kg and its price needs no estimate.</p><p>THE OTHER WAY ROUND. A line in weight whose product is a box of 12. "Cada una pesa" would read as one egg, so the label says "Cada paquete pesa" for a pack. 1 kg at 750 g the box is 2 boxes, so ≈ 6,10 €.</p></aside>
+  </div>
+</div>
+
+<script>
+  // The only script on the page. It scales the canvas for reading on a laptop and
+  // does nothing else: these are artboards, not an editor.
+  (function () {
+    var canvas = document.getElementById('canvas');
+    var w = 3210;
+    var h = 9093;
+    var buttons = document.querySelectorAll('.controls button');
+    buttons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        var scale = parseFloat(button.dataset.scale);
+        canvas.style.transform = 'scale(' + scale + ')';
+        canvas.style.width = w * scale + 'px';
+        canvas.style.height = h * scale + 'px';
+        buttons.forEach(function (other) {
+          other.setAttribute('aria-pressed', String(other === button));
+        });
+      });
+    });
+  })();
+</script>

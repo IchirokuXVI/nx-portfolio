@@ -310,6 +310,25 @@ describeIntegration('a rename that collides merges (real Postgres)', () => {
     expect(emit).not.toHaveBeenCalled();
   });
 
+  it('keeps what the line that survives says one piece is (plan 0299 F5)', async () => {
+    const milk = await seedLine({ content: 'Onions', position: 1 });
+    const bread = await seedLine({ content: 'Garlic', position: 2 });
+    const repo = dataSource.getRepository(ListLine);
+    await repo.update(milk.id, {
+      pieceEstimate: 200,
+      pieceEstimateUnit: 'GRAM',
+    });
+    await repo.update(bread.id, {
+      pieceEstimate: 50,
+      pieceEstimateUnit: 'GRAM',
+    });
+
+    const view = await rename(bread, 'Onions', { confirmMerge: true });
+
+    expect(view.id).toBe(milk.id);
+    expect(view.pieceEstimate).toEqual({ amount: 200, unit: 'GRAM' });
+  });
+
   it('keeps the earlier line with the summed quantity, and announces the delete first (cases 3, 4 and 12)', async () => {
     const milk = await seedLine({ content: 'Milk', position: 1, quantity: 2 });
     const bread = await seedLine({ content: 'Bread', position: 2 });

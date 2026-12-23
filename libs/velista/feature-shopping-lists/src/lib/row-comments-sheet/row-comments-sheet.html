@@ -33,7 +33,9 @@
               <p class="note">{{ 'list.comments.loading' | rokuT }}</p>
             } @else if (group.status === 'failed') {
               <p class="error" role="alert">
-                {{ group.errorKey ?? 'list.error.failed' | rokuT }}
+                @if (group.failure; as copy) {
+                  <lib-failure-message [copy]="copy" />
+                }
               </p>
               <button
                 (click)="retry(group.lineId)"
@@ -53,8 +55,10 @@
                   {{ 'basket.rowComments.earlier' | rokuT }}
                 </button>
               }
-              @if (group.errorKey; as key) {
-                <p class="error" role="alert">{{ key | rokuT }}</p>
+              @if (group.failure; as copy) {
+                <p class="error" role="alert">
+                  <lib-failure-message [copy]="copy" />
+                </p>
               }
               @if (group.comments.length === 0) {
                 <p class="note">{{ 'list.comments.empty' | rokuT }}</p>
@@ -83,8 +87,8 @@
       </p>
     }
 
-    @if (errorKey(); as key) {
-      <p class="error" role="alert">{{ key | rokuT }}</p>
+    @if (failure(); as copy) {
+      <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
     }
   }
 

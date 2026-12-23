@@ -50,6 +50,16 @@
   border-block-end: 1px solid var(--app-border-subtle);
 }
 
+.piece-row {
+  padding-block: var(--app-space-2);
+  border-block-end: 1px solid var(--app-border-subtle);
+}
+
+// The field belongs to the list above it, so no rule parts them.
+.row.has-piece {
+  border-block-end: 0;
+}
+
 .row-label {
   display: flex;
   flex-direction: column;

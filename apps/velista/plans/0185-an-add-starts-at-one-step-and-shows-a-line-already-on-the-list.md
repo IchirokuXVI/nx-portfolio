@@ -2,6 +2,11 @@
 
 # 0185: an add starts a line at one step, and a line already on the list is shown
 
+> Changed on 2026-12-23 by velista plan `0230`
+> (`0230-a-typed-name-already-on-the-list-asks-where-it-goes.md`): a typed name on
+> the list asks where it goes, and a chosen line gets the amount added. It replaces A1 for a typed
+> name, and ruling 46.
+
 > **Note of 2026-11-12**, from the owner's rulings on backend `0260` (PR #984). Backend `0263` is
 > **withdrawn**: no write deletes a line because it reached 0. A line at 0 stays on its list,
 > hidden outside a search, and only a delete from the line's sheet or page removes it. Every line

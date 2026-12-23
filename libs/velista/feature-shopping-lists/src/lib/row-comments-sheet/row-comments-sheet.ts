@@ -40,6 +40,7 @@ import {
   type BasketRow,
   type Comment,
   type CommentRowVm,
+  type FailureCopy,
   type RecordedAudio,
 } from '@portfolio/velista/models';
 import {
@@ -51,7 +52,12 @@ import {
   SheetNavigation,
   type RecordingLimits,
 } from '@portfolio/velista/platform';
-import { CommentComposer, CommentRow, SheetShell } from '@portfolio/velista/ui';
+import {
+  CommentComposer,
+  CommentRow,
+  FailureMessage,
+  SheetShell,
+} from '@portfolio/velista/ui';
 import { rowCommentErrorKey } from '../basket-error-copy';
 import { basketRowName } from '../basket-labels';
 import { basketPath } from '../basket-paths';
@@ -99,8 +105,8 @@ interface Choice {
 /** What the sheet has read of one line's comments. */
 interface GroupPages {
   readonly status: 'loading' | 'ready' | 'failed';
-  /** Why the last read failed, as a key, or null. */
-  readonly errorKey: string | null;
+  /** Why the last read failed, or null. */
+  readonly failure: FailureCopy | null;
   /**
    * The ids the first read answered, or null before it did. A comment shown that
    * is neither here nor in {@link earlier} was said after the sheet read the line.
@@ -127,7 +133,7 @@ interface DrawnGroup {
   /** The line left the row while the sheet was open. */
   readonly gone: boolean;
   readonly status: GroupPages['status'];
-  readonly errorKey: string | null;
+  readonly failure: FailureCopy | null;
   /** Oldest first, so each group reads downwards to its newest comment. */
   readonly comments: readonly CommentRowVm[];
   readonly hasEarlier: boolean;
@@ -162,7 +168,13 @@ interface DrawnGroup {
  */
 @Component({
   selector: 'lib-row-comments-sheet',
-  imports: [RokuTranslatorPipe, CommentComposer, CommentRow, SheetShell],
+  imports: [
+    FailureMessage,
+    RokuTranslatorPipe,
+    CommentComposer,
+    CommentRow,
+    SheetShell,
+  ],
   templateUrl: './row-comments-sheet.html',
   styleUrl: './row-comments-sheet.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -338,7 +350,7 @@ export class RowCommentsSheet {
         count: gone.has(meta.lineId) ? null : countOf(entryCount, read, merged),
         gone: gone.has(meta.lineId),
         status: read?.status ?? 'loading',
-        errorKey: read?.errorKey ?? null,
+        failure: read?.failure ?? null,
         comments: voiceTo === meta.lineId ? [...rows, PENDING_ROW] : rows,
         hasEarlier: (read?.cursor ?? null) !== null,
         loadingEarlier: read?.loadingEarlier ?? false,
@@ -418,7 +430,10 @@ export class RowCommentsSheet {
   );
 
   protected readonly sending = signal(false);
-  protected readonly errorKey = signal<string | null>(null);
+  protected readonly failure = signal<FailureCopy | null>(null);
+
+  /** The failure the composer draws for a voice comment, until a list is chosen again. */
+  private _voiceFailure: FailureCopy | null = null;
 
   private _left = false;
   private readonly _following = signal(false);
@@ -532,6 +547,13 @@ export class RowCommentsSheet {
         return;
       }
       untracked(() => void this._follow(row.rowKey));
+    });
+
+    // A refusal is about the list it came from, so it goes when the chosen list does,
+    // and the recording can be sent to the next one (plan 0228).
+    effect(() => {
+      this.chosen();
+      untracked(() => this._freeRecording());
     });
 
     // The row left the basket: the sheet closes to its fallback.
@@ -671,12 +693,12 @@ export class RowCommentsSheet {
       return;
     }
     this.sending.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
     try {
       const comment = await this._comments.addComment(lineId, body);
       this._landed(comment);
     } catch (error) {
-      this.errorKey.set(rowCommentErrorKey(error));
+      this.failure.set(rowCommentErrorKey(error));
     } finally {
       this.sending.set(false);
     }
@@ -697,7 +719,8 @@ export class RowCommentsSheet {
     }
     this.sending.set(true);
     this._voiceTo.set(lineId);
-    this.errorKey.set(null);
+    this.failure.set(null);
+    this._voiceFailure = null;
     try {
       const comment = await this._comments.addVoiceComment(
         lineId,
@@ -707,11 +730,36 @@ export class RowCommentsSheet {
       this._landed(comment);
       this._composer()?.clear();
     } catch (error) {
-      this._composer()?.reportError(rowCommentErrorKey(error));
+      const copy = rowCommentErrorKey(error);
+      if (copy.kind === 'refused' && this.chosen() !== lineId) {
+        // Another list was chosen while it uploaded: the refusal is said by the
+        // sheet, and the composer keeps the recording for the list chosen now.
+        this.failure.set(copy);
+        this._composer()?.keepUnsent();
+        return;
+      }
+      this._voiceFailure = copy;
+      this._composer()?.reportError(copy);
     } finally {
       this._voiceTo.set(null);
       this.sending.set(false);
     }
+  }
+
+  /**
+   * Offer a recording whose send failed to the list chosen now. Only over a failure
+   * of a send: a recording the composer itself found too big stays refused.
+   */
+  private _freeRecording(): void {
+    const composer = this._composer();
+    if (
+      this._voiceFailure !== null &&
+      composer?.failure() === this._voiceFailure &&
+      composer.hasHeldRecording()
+    ) {
+      composer.keepUnsent();
+    }
+    this._voiceFailure = null;
   }
 
   /** "Earlier comments": that line's next page, added above the loaded ones. */
@@ -723,7 +771,7 @@ export class RowCommentsSheet {
     const active = this._host.nativeElement.ownerDocument.activeElement;
     const pressedWithFocus =
       active instanceof HTMLElement && active.matches('.earlier');
-    this._setPages(lineId, { ...read, loadingEarlier: true, errorKey: null });
+    this._setPages(lineId, { ...read, loadingEarlier: true, failure: null });
     const body = this._shell().body().nativeElement;
     const fromBottom = body.scrollHeight - body.scrollTop;
     try {
@@ -756,7 +804,7 @@ export class RowCommentsSheet {
       this._setPages(lineId, {
         ...now,
         loadingEarlier: false,
-        errorKey: rowCommentErrorKey(error),
+        failure: rowCommentErrorKey(error, 'comments.read'),
       });
     }
   }
@@ -861,7 +909,7 @@ export class RowCommentsSheet {
       this._setPages(lineId, {
         ...(prior ?? emptyPages()),
         status: prior?.status === 'ready' ? 'ready' : 'loading',
-        errorKey: null,
+        failure: null,
       });
     }
     const held = this._lines.commentsOf(lineId) ?? [];
@@ -885,7 +933,7 @@ export class RowCommentsSheet {
         this._setPages(lineId, {
           ...now,
           status: 'ready',
-          errorKey: null,
+          failure: null,
           firstIds: new Set(page.items.map((comment) => comment.id)),
           countAtRead: entry?.commentCount ?? null,
           cursor: now.readEarlier ? now.cursor : page.nextCursor,
@@ -896,7 +944,7 @@ export class RowCommentsSheet {
         this._setPages(lineId, {
           ...now,
           status: 'ready',
-          errorKey: null,
+          failure: null,
           earlier: uniqueById([...dropped, ...now.earlier]),
           cursor: now.readEarlier ? now.cursor : page.nextCursor,
         });
@@ -919,7 +967,7 @@ export class RowCommentsSheet {
       this._setPages(lineId, {
         ...now,
         status: now.firstIds === null ? 'failed' : 'ready',
-        errorKey: rowCommentErrorKey(error),
+        failure: rowCommentErrorKey(error, 'comments.read'),
       });
     }
   }
@@ -1043,7 +1091,7 @@ function readableOf(
 function emptyPages(): GroupPages {
   return {
     status: 'loading',
-    errorKey: null,
+    failure: null,
     firstIds: null,
     countAtRead: null,
     earlier: [],

@@ -222,7 +222,7 @@ export interface LineDetailVm {
   /** What {@link quantity} counts (velista `0182`). */
   readonly unit: LineUnit;
   /**
-   * The units the line's products offer (velista `0183`). Two or more draws
+   * The units the line can count in (velista `0227`). Two or more draws
    * the chip above the amount.
    */
   readonly units: readonly LineUnit[];
@@ -392,9 +392,10 @@ export interface LineProductCardVm {
   readonly unit: PriceWords | null;
   /**
    * What the line's amount costs with this product, "2 × ~700 g · ≈ 2,78 €",
-   * or the words for a product that cannot serve the line's unit, "not sold by
-   * the piece" (velista `0183`, target states 4 and 6). Null on a line with one
-   * product and while nothing is known.
+   * or that the line has no price with it, "no price for this line" (velista
+   * `0183`, target state 6; velista `0227`, target state 5). On a line with one
+   * product only those words or a price that rests on the line's own estimate.
+   * Null while nothing is known.
    */
   readonly lineCost: string | null;
   /** The product cannot serve the line's unit, so it is drawn last and muted. */
@@ -409,6 +410,17 @@ export interface LineSupermarketVm {
   /** The supermarket's name, or null for "Any". */
   readonly name: string | null;
   /** Whether the row opens the sheet. A reader who may not edit sees the value. */
+  readonly canChange: boolean;
+}
+
+/** The category row of a line with no product (velista `0225`). */
+export interface LineCategoryVm {
+  /**
+   * The category's name or the words for none. Null while the line has a category
+   * and the tree that names it is not read: the row then says nothing.
+   */
+  readonly name: string | null;
+  /** Whether the row opens the sheet. */
   readonly canChange: boolean;
 }
 
@@ -431,7 +443,7 @@ export interface LinePageVm {
   /** What {@link quantity} counts (velista `0182`). */
   readonly unit: LineUnit;
   /**
-   * The units the line's products offer (velista `0183`). Two or more draws
+   * The units the line can count in (velista `0227`). Two or more draws
    * the chip that chooses among them.
    */
   readonly units: readonly LineUnit[];
@@ -459,6 +471,8 @@ export interface LinePageVm {
   readonly namesUnavailable: boolean;
   /** Null on a line with no products, which has no supermarket row. */
   readonly supermarket: LineSupermarketVm | null;
+  /** Null on a line with a product, whose category the product decides. */
+  readonly category: LineCategoryVm | null;
   /** How many times the line was bought, for the "Buy history" row. */
   readonly boughtCount: number;
   /** How many comments, or null while nobody has read them. */

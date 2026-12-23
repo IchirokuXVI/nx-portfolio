@@ -53,6 +53,7 @@ function entry(over: Partial<BasketRowEntry> = {}): BasketRowEntry {
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     ...over,
   };
@@ -76,6 +77,7 @@ function row(entries: readonly BasketRowEntry[]): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries,
   };
 }
@@ -341,6 +343,7 @@ describe('RowEntries: Lists and amounts (velista 0200)', () => {
           lineId: 'zl-2',
           listId: 'l-basics',
           demandEditable: false,
+          categoryId: null,
         }),
       ]),
       { changeable: new Set(['zl-2']) }
@@ -371,6 +374,7 @@ describe('RowEntries: Lists and amounts (velista 0200)', () => {
           listId: null,
           canWrite: false,
           demandEditable: false,
+          categoryId: null,
         }),
       ]),
       // The sheet hands a guest no read of the other lists.

@@ -5,17 +5,24 @@ import {
   computed,
   type ElementRef,
   inject,
+  Injector,
   input,
   output,
+  signal,
+  viewChild,
   viewChildren,
 } from '@angular/core';
 import {
   RokuLocaleStore,
   RokuTranslatorPipe,
 } from '@portfolio/localization/rokutranslator-angular';
-import type { AddChoiceRow } from '@portfolio/velista/models';
+import type {
+  AddChoiceRow,
+  AddChoiceStep as AddChoiceStepVm,
+} from '@portfolio/velista/models';
 import { formatAmount, handleBackWhile } from '@portfolio/velista/platform';
 import { ChevronLeftIcon, PlusIcon } from '../icons/icons';
+import { AddChoiceStep } from './add-choice-step';
 import { ProductPicture } from './product-picture';
 
 /** Where the question is asked, which decides how its title reads. */
@@ -25,15 +32,22 @@ export type AddChoiceScope = 'list' | 'basket';
 let choiceCount = 0;
 
 /**
- * Which line takes it? The question a typed name already on the list asks, when two
- * or more lines that hold a product carry it (velista `0170`, alternative D).
+ * Which line takes it? The question a typed name already on the list asks (velista
+ * `0170`, alternative D; velista `0230`), and a chosen product that two or more lines
+ * hold.
  *
  * The content of an `AnchoredPopover` held against the plus that was pressed. One
- * row per line the server named, in its order: the line's thumb, its name, the
- * product's brand and size, and what choosing it does: a line at zero goes from
- * and to an amount, a line that holds one says it is already on the list. "A new
- * line" comes last, for typed words only. A row is the answer, so a press sends the
- * add again.
+ * row per line the server named, the one with no category first: the line's thumb,
+ * its name, its category or the product's brand and size, and the amount a choice
+ * takes it from and to. "A new line" comes last, for typed words only. A row is the
+ * answer, so a press sends the add again.
+ *
+ * ## A new line goes in a category
+ *
+ * "A new line" swaps the content for {@link AddChoiceStep}, and one press there makes
+ * the line. Whether the step is open is this component's own: the page hears only the
+ * answer, and hands in what the step draws. With no way to read the categories a new
+ * line is still offered, and the step says so (D7).
  *
  * ## The title wraps and the count does not shrink
  *
@@ -48,94 +62,124 @@ let choiceCount = 0;
  * Focus moves to the first row when it opens. The container hands it back to the
  * plus when it closes, because only the container knows where it came from. Escape
  * and a press outside are the popover's to report; the back gesture is this
- * component's, through the back stack, since it has no route of its own.
+ * component's, through the back stack, since it has no route of its own. While the
+ * step is open, Escape and the back gesture are the step's, and focus comes back to
+ * "A new line".
+ *
+ * ## While an answer is on its way
+ *
+ * {@link busy} holds the popover where it is: no row, no way back and no back gesture
+ * does anything, so a refusal is always said where the person is looking. The row
+ * that was pressed is the one drawn as waiting.
  *
  * Plain values in and three answers out. It knows nothing of lists, stores or the
  * request: the page builds the rows from the refusal and the catalog it holds.
  */
 @Component({
   selector: 'lib-add-choice',
-  imports: [RokuTranslatorPipe, ProductPicture, PlusIcon, ChevronLeftIcon],
+  imports: [
+    AddChoiceStep,
+    RokuTranslatorPipe,
+    ProductPicture,
+    PlusIcon,
+    ChevronLeftIcon,
+  ],
   template: `
-    @if (back(); as listName) {
-      <!--
+    @if (openStep(); as opened) {
+      <lib-add-choice-step
+        (chose)="newLine.emit($event)"
+        (returned)="closeStep()"
+        [backKey]="titleKey()"
+        [busy]="busy()"
+        [name]="name()"
+        [step]="opened"
+        [titleId]="titleId()"
+      />
+    } @else {
+      @if (back(); as listName) {
+        <!--
         The basket asks which list first (velista 0116), and this is the way back
         to that question, with the list that was picked as its words.
       -->
-      <button
-        (click)="returned.emit()"
-        [attr.aria-label]="'basket.addChoice.back' | rokuT: { list: listName }"
-        class="back"
-        type="button"
-      >
-        <lib-chevron-left-icon aria-hidden="true" class="back-glyph" />
-        <span class="back-name">{{ listName }}</span>
-      </button>
-    }
-    <h2 [id]="titleId()" class="title">
-      {{ titleKey() | rokuT: { name: name() } }}
-    </h2>
-    <ul class="rows">
-      @for (row of rows(); track row.lineId) {
-        <li>
-          <button
-            (click)="chose.emit(row.lineId)"
-            [attr.aria-label]="rowLabel(row) | rokuT: rowArgs(row)"
-            #option
-            class="row"
-            type="button"
-          >
-            <lib-product-picture [imageUrl]="row.imageUrl" class="thumb" />
-            <span class="text">
-              <span class="name">{{ row.name }}</span>
-              @if (row.product !== null) {
-                <span class="product">{{ row.product }}</span>
-              }
+        <button
+          (click)="goBack()"
+          [attr.aria-disabled]="busy() ? 'true' : null"
+          [attr.aria-label]="
+            'basket.addChoice.back' | rokuT: { list: listName }
+          "
+          class="back"
+          type="button"
+        >
+          <lib-chevron-left-icon aria-hidden="true" class="back-glyph" />
+          <span class="back-name">{{ listName }}</span>
+        </button>
+      }
+      <h2 [id]="titleId()" class="title">
+        {{ titleKey() | rokuT: { name: name() } }}
+      </h2>
+      <ul [attr.aria-busy]="busy()" class="rows">
+        @for (row of rows(); track row.lineId) {
+          <li>
+            <button
+              (click)="pressRow(row)"
+              [attr.aria-disabled]="busy() ? 'true' : null"
+              [attr.aria-label]="rowLabel(row) | rokuT: rowArgs(row)"
+              [class.sent]="busy() && sent() === row.lineId"
+              #option
+              class="row"
+              type="button"
+            >
+              <lib-product-picture [imageUrl]="row.imageUrl" class="thumb" />
+              <span class="text">
+                <span class="name">{{ row.name }}</span>
+                @if (row.product !== null) {
+                  <span class="product">{{ row.product }}</span>
+                }
+              </span>
               @if (row.outcome === 'alreadyOnList') {
                 <!--
-                  A line the list already asks for: choosing it shows it and
-                  changes nothing (the owner's ruling of 2026-11-16). Said in
-                  words, so it never rests on the count's colour alone.
-                -->
-                <span class="state">{{ 'list.addChoice.onList' | rokuT }}</span>
-              }
-            </span>
-            @if (row.outcome === 'alreadyOnList') {
-              <!-- The amount it holds, which a choice leaves as it is. -->
-              <span aria-hidden="true" class="count"
-                ><b class="to">{{ amount(row.from, row) }}</b></span
-              >
-            } @else {
-              <!--
+                A line this add cannot raise, because it is full or because its amount
+                is not this person's to change: the amount it holds. A choice shows it.
+              -->
+                <span aria-hidden="true" class="count"
+                  ><b class="to">{{ amount(row.from, row) }}</b></span
+                >
+              } @else {
+                <!--
                 What a choice of the row does, in the row's own unit, from its
                 amount to what the server raises it to: "0 g" to "25 g".
               -->
-              <span aria-hidden="true" class="count"
-                >{{ amount(row.from, row) }} &rarr;
-                <b class="to">{{ amount(row.to, row) }}</b></span
-              >
-            }
-          </button>
-        </li>
-      }
-      @if (offerNewLine()) {
-        <li>
-          <button
-            (click)="newLine.emit()"
-            #option
-            class="row new"
-            type="button"
-          >
-            <span aria-hidden="true" class="thumb dashed">
-              <lib-plus-icon class="dashed-glyph" />
-            </span>
-            <span class="text">
-              <span class="name">{{ 'list.addChoice.newLine' | rokuT }}</span>
-            </span>
-          </button>
-        </li>
-      }
-    </ul>
+                <span aria-hidden="true" class="count"
+                  >{{ amount(row.from, row) }} &rarr;
+                  <b class="to">{{ amount(row.to, row) }}</b></span
+                >
+              }
+            </button>
+          </li>
+        }
+        @if (step(); as offered) {
+          <li>
+            <button
+              (click)="pressNewLine()"
+              [attr.aria-disabled]="
+                busy() || offered.state === 'waiting' ? 'true' : null
+              "
+              #newRow
+              #option
+              class="row new"
+              type="button"
+            >
+              <span aria-hidden="true" class="thumb dashed">
+                <lib-plus-icon class="dashed-glyph" />
+              </span>
+              <span class="text">
+                <span class="name">{{ 'list.addChoice.newLine' | rokuT }}</span>
+              </span>
+            </button>
+          </li>
+        }
+      </ul>
+    }
   `,
   styleUrl: './add-choice.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -153,11 +197,11 @@ export class AddChoice {
   readonly scope = input<AddChoiceScope>('list');
 
   /**
-   * Whether "A new line" is offered: for typed words alone. A chosen product never
-   * makes a second line of itself (the owner's ruling of 2026-11-16), and the
-   * gateway refuses `newLine` beside products.
+   * "A new line" and the categories behind it (velista `0230`), or null where it is no
+   * answer. It is one for typed words alone: a chosen product never makes a second
+   * line of itself, and the gateway refuses `newLine` beside products.
    */
-  readonly offerNewLine = input(true);
+  readonly step = input<AddChoiceStepVm | null>(null);
 
   /**
    * The list the basket's picker chose, drawn as the way back to it, or null. An
@@ -165,11 +209,23 @@ export class AddChoice {
    */
   readonly back = input<string | null>(null);
 
+  /**
+   * An answer is on its way to the server, so nothing here takes a press and nothing
+   * leaves (velista `0230`, target 11).
+   */
+  readonly busy = input(false);
+
   /** A line was chosen, by id. The add is sent again with `intoLineId`. */
   readonly chose = output<string>();
 
-  /** A new line was chosen. The add is sent again with `newLine`. */
-  readonly newLine = output<void>();
+  /**
+   * A new line was chosen, in this category or null for none. The add is sent again
+   * with `newLine` and `categoryId`.
+   */
+  readonly newLine = output<string | null>();
+
+  /** The step was left for the question, so what it last said is over. */
+  readonly stepClosed = output<void>();
 
   /** Back to the basket's list picker. The container puts focus back in the field. */
   readonly returned = output<void>();
@@ -186,17 +242,68 @@ export class AddChoice {
       : 'list.addChoice.title'
   );
 
+  private readonly _stepping = signal(false);
+
+  /**
+   * The step while it is what the popover shows, or null for the question. It stays
+   * open while the tree is asked for again, which another part of the page can do.
+   */
+  protected readonly openStep = computed(() =>
+    this._stepping() ? this.step() : null
+  );
+
+  /** The row that was pressed last, which is the one that waits while {@link busy}. */
+  protected readonly sent = signal<string | null>(null);
+
+  private readonly _injector = inject(Injector);
+
   private readonly _locale = inject(RokuLocaleStore).locale;
 
   private readonly _options =
     viewChildren<ElementRef<HTMLButtonElement>>('option');
 
+  private readonly _newRow = viewChild<ElementRef<HTMLButtonElement>>('newRow');
+
   constructor() {
     afterNextRender(() => this._options()[0]?.nativeElement.focus());
     handleBackWhile(
       () => true,
-      () => this.dismissed.emit()
+      () => {
+        if (!this.busy()) {
+          this.dismissed.emit();
+        }
+      }
     );
+  }
+
+  protected pressRow(row: AddChoiceRow): void {
+    if (this.busy()) {
+      return;
+    }
+    this.sent.set(row.lineId);
+    this.chose.emit(row.lineId);
+  }
+
+  protected goBack(): void {
+    if (!this.busy()) {
+      this.returned.emit();
+    }
+  }
+
+  /** "A new line": on to the categories, once they are read. */
+  protected pressNewLine(): void {
+    if (!this.busy() && this.step()?.state === 'ready') {
+      this._stepping.set(true);
+    }
+  }
+
+  /** Back to the question, on the row that left it. */
+  protected closeStep(): void {
+    this._stepping.set(false);
+    this.stepClosed.emit();
+    afterNextRender(() => this._newRow()?.nativeElement.focus(), {
+      injector: this._injector,
+    });
   }
 
   /** A row's quantity in its unit: "3", or "750 g" (velista `0182`). */
@@ -205,26 +312,21 @@ export class AddChoice {
   }
 
   protected rowLabel(row: AddChoiceRow): string {
-    if (row.outcome === 'alreadyOnList') {
-      return row.product === null
-        ? 'list.addChoice.rowOnListNoProduct'
-        : 'list.addChoice.rowOnList';
-    }
-    return row.product === null
-      ? 'list.addChoice.rowNoProduct'
-      : 'list.addChoice.row';
+    const key =
+      row.outcome === 'alreadyOnList'
+        ? 'list.addChoice.rowShown'
+        : 'list.addChoice.row';
+    return (row.product ?? '') === '' ? `${key}NoProduct` : key;
   }
 
   protected rowArgs(row: AddChoiceRow): Record<string, unknown> {
     return {
-      // What the raise adds, in the row's own unit: "25 g" or "1".
+      // What the choice adds, in the row's own unit: "25 g" or "1".
       added: this.amount(Math.max(0, row.to - row.from), row),
       name: row.name,
       product: row.product ?? '',
       from: this.amount(row.from, row),
       to: this.amount(row.to, row),
-      // What a line already on the list holds, which a choice leaves as it is.
-      amount: this.amount(row.from, row),
     };
   }
 }

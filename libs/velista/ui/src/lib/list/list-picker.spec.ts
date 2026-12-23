@@ -152,7 +152,16 @@ describe('ListPicker', () => {
           outcome: 'raised' as const,
         },
       ],
-      offerNewLine: true,
+      step: {
+        state: 'ready' as const,
+        problem: null,
+        failure: null,
+        categories: [
+          { categoryId: null, name: 'No category', taken: true },
+          { categoryId: 'dish', name: 'Prepared meals', taken: false },
+        ],
+      },
+      busy: false,
     };
     const lines = () => [
       ...document.querySelectorAll<HTMLButtonElement>('.pop .row'),
@@ -180,22 +189,60 @@ describe('ListPicker', () => {
     it('answers with the line, a new line, or back to the lists', async () => {
       const fixture = await render();
       const picked: string[] = [];
-      let fresh = 0;
+      const fresh: (string | null)[] = [];
       let back = 0;
       fixture.componentInstance.choseLine.subscribe((id) => picked.push(id));
-      fixture.componentInstance.choseNewLine.subscribe(() => (fresh += 1));
+      fixture.componentInstance.choseNewLine.subscribe((id) => fresh.push(id));
       fixture.componentInstance.backToLists.subscribe(() => (back += 1));
       open(fixture);
       fixture.componentRef.setInput('choice', CHOICE);
       fixture.detectChanges();
 
       lines()[1]?.click();
-      lines()[2]?.click();
       (document.querySelector('.pop .back') as HTMLButtonElement).click();
+      // "A new line" asks which category first (velista `0230`).
+      lines()[2]?.click();
+      fixture.detectChanges();
+      expect(fresh).toEqual([]);
+      document
+        .querySelectorAll<HTMLInputElement>('.pop [role="radiogroup"] input')[1]
+        ?.click();
 
       expect(picked).toEqual(['line-b']);
-      expect(fresh).toBe(1);
+      expect(fresh).toEqual(['dish']);
       expect(back).toBe(1);
+    });
+
+    it('holds the question while its answer is on its way, and lets a press outside go', async () => {
+      const fixture = await render();
+      const gone: string[] = [];
+      fixture.componentInstance.dismissed.subscribe((why) => gone.push(why));
+      open(fixture);
+      fixture.componentRef.setInput('choice', { ...CHOICE, busy: true });
+      fixture.detectChanges();
+      // With its key code, which is what the overlay's own Escape reads.
+      const escape = () =>
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Escape',
+            keyCode: 27,
+            bubbles: true,
+          })
+        );
+
+      escape();
+      fixture.detectChanges();
+      expect(gone).toEqual([]);
+      expect(lines()).toHaveLength(3);
+      expect(lines()[0].getAttribute('aria-disabled')).toBe('true');
+
+      document.body.click();
+      expect(gone).toEqual(['outside']);
+
+      fixture.componentRef.setInput('choice', CHOICE);
+      fixture.detectChanges();
+      escape();
+      expect(gone).toEqual(['outside', 'escape']);
     });
 
     it('draws the lists again once the question is taken away', async () => {

@@ -115,7 +115,8 @@
       "roleChanged": "Your role in this group changed",
       "alreadyClaimed": "Somebody else has already taken this group on",
       "tooManyRenames": "Too many name changes. You can change it again in {{wait}}",
-      "failed": "That did not go through. Try again"
+      "failed": "That did not go through. Try again",
+      "refused": "That could not be done."
     }
   },
   "line": {
@@ -131,15 +132,35 @@
       "UNIT": "pieces",
       "GRAM": "weight",
       "MILLILITER": "volume",
-      "cannot": {
-        "UNIT": "not sold by the piece",
-        "GRAM": "not sold by weight",
-        "MILLILITER": "not sold by volume"
-      },
+      "noPrice": "no price for this line",
       "pieces": "{{count}} × {{size}}",
       "cost": "{{amount}} · {{price}}",
-      "costAbout": "{{amount}} · ≈ {{price}}",
-      "notOffered": "None of its products is sold that way, so the line keeps its unit."
+      "costAbout": "{{amount}} · ≈ {{price}}"
+    },
+    "estimate": {
+      "question": {
+        "piece": {
+          "GRAM": "How much does one weigh?",
+          "MILLILITER": "How much does one hold?"
+        },
+        "pack": {
+          "GRAM": "How much does one pack weigh?",
+          "MILLILITER": "How much does one pack hold?"
+        }
+      },
+      "label": {
+        "piece": {
+          "GRAM": "Each one weighs",
+          "MILLILITER": "Each one holds"
+        },
+        "pack": {
+          "GRAM": "Each pack weighs",
+          "MILLILITER": "Each pack holds"
+        }
+      },
+      "of": "{{- words}}, {{- name}}",
+      "about": "≈ {{price}}",
+      "notSaved": "Your change to “{{- words}}” was not saved."
     }
   },
   "connection": {
@@ -250,7 +271,7 @@
       "refusedNoWait": "Too many requests. Try again in a while"
     },
     "error": {
-      "badCredentials": "That email and password do not match. Check both and try again",
+      "badCredentials": "That email and password do not match. Check both",
       "emailTaken": "That email already has an account",
       "emailTakenAction": "Sign in instead",
       "badEmail": "That does not look like an email address",
@@ -496,9 +517,10 @@
       "alreadyAsked": "You have already asked to join this group",
       "notAllowed": "You cannot join this group. Ask whoever runs it",
       "tooMany": "Too many tries. Wait a minute and try again",
-      "createClash": "Something clashed on our side. Try that again",
-      "signedOut": "You have been signed out. Try that again to carry on",
-      "failed": "That did not go through. Try again"
+      "createClash": "The group was not created. Something clashed on our side",
+      "signedOut": "You have been signed out. Sign in to carry on",
+      "failed": "That did not go through. Try again",
+      "refused": "That could not be sent."
     },
     "accountLost": {
       "title": "We lost the account on this phone",
@@ -990,9 +1012,19 @@
       "newLine": "A new line",
       "row": "Add {{added}} to {{name}}, {{product}}: {{from}} to {{to}}",
       "rowNoProduct": "Add {{added}} to {{name}}: {{from}} to {{to}}",
-      "onList": "Already on the list. Choose it to see it.",
-      "rowOnList": "{{name}}, {{product}}: already on the list with {{amount}}. Choose it to see it on the list",
-      "rowOnListNoProduct": "{{name}}: already on the list with {{amount}}. Choose it to see it on the list",
+      "rowShown": "{{name}}, {{product}}: on the list with {{from}}. Choose it to see it on the list",
+      "rowShownNoProduct": "{{name}}: on the list with {{from}}. Choose it to see it on the list",
+      "lineGone": "That line is no longer on the list.",
+      "step": {
+        "title": "A new {{name}} line in",
+        "back": "Back to the lines called {{name}}",
+        "taken": "On your list",
+        "takenLabel": "{{category}}: {{name}} is already on your list in this category",
+        "categoryTaken": "{{name}} is already on your list in that category.",
+        "noCatalog": "Categories can't be loaded right now. You can still add the line with no category.",
+        "noCatalogTaken": "Categories can't be loaded right now, and {{name}} with no category is already on your list. You can add to that line.",
+        "failed": "The new {{name}} line could not be saved."
+      },
       "merged": "{{name}}, {{quantity}}"
     },
     "empty": {
@@ -1014,7 +1046,7 @@
       "comments": "Comments",
       "overwritten": "{{name}} changed this while you were editing",
       "overwrittenBySomeone": "Somebody else changed this while you were editing",
-      "failed": "That did not save. Tap to try again",
+      "failed": "That did not save. Tap to open it",
       "hiddenAtZero": "{{name}} is at 0 and hidden. Search for it to bring it back."
     },
     "view": {
@@ -1126,6 +1158,7 @@
       "roleChanged": "Your role in this group changed",
       "tooFast": "Slow down for a moment and try again",
       "failed": "That did not work. Try again in a moment",
+      "refused": "That was not saved, because the change cannot be made.",
       "mergeNeedsApproval": "That name belongs to an approved line, and this line is not approved yet.",
       "mergeTooManyProducts": "Together they have more than {{max}} products.",
       "unitDiffers": "These two lines count in different units, so they stay apart.",
@@ -1169,7 +1202,6 @@
       "whichOne": "Which one did you get?",
       "record": "Record it",
       "cancel": "Cancel",
-      "failed": "That did not save. Try again",
       "notSavedOnClose": "Your change to {{name}} was not saved. Try again.",
       "name": "Name",
       "askedFor": "To buy",
@@ -1213,6 +1245,9 @@
       },
       "supermarket": "Supermarket",
       "supermarketAny": "Any",
+      "category": "Category",
+      "categoryNone": "No category",
+      "categoryUnknown": "Unknown category",
       "history": "Buy history",
       "historyTimes_one": "{{count}} time",
       "historyTimes_other": "{{count}} times",
@@ -1257,8 +1292,13 @@
       "other": "Another supermarket",
       "loading": "Looking for the supermarkets near you",
       "noContext": "The supermarkets near you could not be loaded.",
-      "firstProducts": "Counted over the first {{count}} products.",
-      "failed": "That did not save. Try again."
+      "firstProducts": "Counted over the first {{count}} products."
+    },
+    "category": {
+      "title": "What category is {{line}} in?",
+      "loading": "Loading the categories",
+      "unavailable": "The categories could not be loaded.",
+      "retry": "Try again"
     },
     "history": {
       "title": "Buy history",
@@ -1487,6 +1527,7 @@
       "badName": "Names are 2 to 40 characters, and can use letters, numbers, spaces and . _ ' -",
       "gone": "That account no longer exists",
       "failed": "That did not go through. Try again",
+      "refused": "That could not be completed.",
       "nameLength": "A name needs 2 to 40 characters",
       "nameCharacters": "A name can only use letters, numbers, spaces and . _ ' -",
       "nameLetter": "A name needs at least one letter",
@@ -1962,7 +2003,7 @@
     },
     "group": {
       "noCategory": "No category",
-      "noCategoryHint": "lines with no product",
+      "noCategoryHint": "everything without a category",
       "uncovered": "Categories we could not find in this shop",
       "uncoveredInfo": "About these categories",
       "uncoveredWhy": "These products are grouped by their category.",
@@ -1978,7 +2019,6 @@
       "cancel": "Cancel",
       "more": "One more",
       "fewer": "One fewer",
-      "failed": "That did not save. Try again.",
       "missed_one": "One household on this line could not be updated.",
       "missed_other": "{{count}} households on this line could not be updated.",
       "missedNamed": "Not updated: {{lists}}"
@@ -2133,6 +2173,7 @@
       "gone": "This list is no longer here",
       "tooFast": "That was too quick. Try again in a moment",
       "failed": "That did not save. Try again",
+      "refused": "That was not saved, because the change cannot be made.",
       "staleLine_one": "Somebody else changed this line. It says {{count}} now",
       "staleLine_other": "Somebody else changed this line. It says {{count}} now",
       "belowSettled_one": "One of these has already been bought for this list",
@@ -2168,7 +2209,7 @@
       "buyNoProduct": "This row has no product, so it cannot be bought for another list.",
       "buyNoName": "This product has no name yet, so it cannot be added to that list.",
       "buyCatalogDown": "That did not save. Try again in a moment.",
-      "buyChanged": "Somebody changed this product just now. Look at it again and try once more."
+      "buyChanged": "Somebody changed this product just now. Check it before you save."
     },
     "row": {
       "boughtOf": "{{bought}} of {{asked}}",
@@ -2268,6 +2309,9 @@
         "bought": "“{{name}}” was bought. You need {{after}} now",
         "boughtAll": "“{{name}}” was bought. You do not need it now",
         "buyReverted": "A buy of “{{name}}” was undone. You need {{after}} now",
+        "category": "“{{name}}” changed category from “{{before}}” to “{{after}}”",
+        "categoryNow": "“{{name}}” is now in the category “{{after}}”",
+        "categoryUnnamed": "“{{name}}” changed category",
         "inList": "in {{list}}"
       },
       "origin": {
@@ -2353,8 +2397,16 @@
       "ownGroup": "What this list asks for cannot be changed from this shopping list. Change it on the list itself.",
       "changeProduct": "Change product"
     },
+    "category": {
+      "also": "Also under other categories",
+      "none": "No category",
+      "unknown": "Unknown category",
+      "label": "{{- category}}. Another line called {{- name}} is under another category",
+      "labelUnnamed": "Another line called {{- name}} is under another category"
+    },
     "defaultRow": {
       "noPriceAt": "No price at {{- chain}}",
+      "noPriceLine": "No price · {{- chain}}",
       "selected": "Selected",
       "cheapest": "Cheapest",
       "forCount": "{{- total}} for {{count}}",

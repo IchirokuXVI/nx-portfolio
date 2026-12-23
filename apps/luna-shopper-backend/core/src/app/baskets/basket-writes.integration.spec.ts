@@ -21,16 +21,24 @@ import {
   BasketSource,
   CORE_ENTITIES,
   LineSettlement,
+  ListAccess,
   ListLine,
+  ListLineGroupRemoval,
+  ListLineItem,
   ShoppingList,
   Zone,
   ZoneMembership,
 } from '../entities';
 import type { CoreEventsPublisher } from '../events/core-events.publisher';
 import { LineChangeRecorder } from '../lists/changes/line-change.recorder';
+import { LineMergeService } from '../lists/line-merge.service';
+import { LineService } from '../lists/line.service';
+import { ListAccessService } from '../lists/list-access.service';
+import { ZoneAuthzService } from '../zones/zone-authz.service';
 import { BasketAnnouncer } from './basket-announcer.service';
 import { fakeCoreConfig } from './basket-config.fake';
 import { BasketCoverageService } from './basket-coverage.service';
+import { BasketLineAddService } from './basket-line-add.service';
 import { BasketPatchReader } from './basket-patch.reader';
 import { BasketReadService } from './basket-read.service';
 import { BasketRedaction } from './basket-redaction';
@@ -78,6 +86,7 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
   let settleService: BasketSettleService;
   let revertService: BasketRevertService;
   let reader: BasketReadService;
+  let addService: BasketLineAddService;
 
   const ids = { zone: '', shopper: randomUUID() };
   let position = 0;
@@ -188,6 +197,32 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
       claims as never,
       events as never,
       new LineChangeRecorder()
+    );
+
+    addService = new BasketLineAddService(
+      context,
+      new LineService(
+        dataSource,
+        dataSource.getRepository(ListLine),
+        dataSource.getRepository(ListLineItem),
+        dataSource.getRepository(ListLineGroupRemoval),
+        dataSource.getRepository(LineSettlement),
+        new ListAccessService(
+          dataSource.getRepository(ShoppingList),
+          dataSource.getRepository(ListAccess),
+          dataSource.getRepository(ListLine),
+          new ZoneAuthzService(dataSource.getRepository(ZoneMembership))
+        ),
+        claims as never,
+        events as never,
+        {} as never,
+        new LineMergeService(new LineChangeRecorder()),
+        new LineChangeRecorder(),
+        announcer
+      ),
+      {} as never,
+      events as never,
+      {} as never
     );
 
     const zones = dataSource.getRepository(Zone);
@@ -632,6 +667,42 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
           const [written] = await standingOf(lineId);
           expect(written).toMatchObject(PAID);
         }
+      });
+
+      it('writes a price of its own on each line that says one piece is another weight (plan 0299 F7)', async () => {
+        const flat = await list('Flat pieces');
+        const parents = await list('Parents pieces');
+        const { basket: held, participantId } = await basket(flat, parents);
+        const older = await line(flat, 'Onions', 2);
+        const newer = await line(parents, 'onions', 2);
+
+        await settleService.settle({
+          basketId: held.id,
+          participantId,
+          rowKey: older.id,
+          lineIds: [older.id, newer.id],
+          outcome: SettlementOutcome.BOUGHT,
+          unit: 'UNIT',
+          quantity: 4,
+          from: 4,
+          paidByLine: [
+            {
+              lineId: older.id,
+              paid: { ...PAID, pricePaidCents: 124, estimated: true },
+            },
+            { lineId: newer.id, paid: null },
+          ],
+        });
+
+        expect((await standingOf(older.id))[0]).toMatchObject({
+          pricePaidCents: 124,
+          paidFor: 1,
+          estimated: true,
+        });
+        expect((await standingOf(newer.id))[0]).toMatchObject({
+          pricePaidCents: null,
+          estimated: false,
+        });
       });
 
       it('keeps the place and writes no price on a close', async () => {
@@ -1119,6 +1190,82 @@ describeIntegration('writing on a basket row (real Postgres)', () => {
   });
 
   // --- the event both writes emit ------------------------------------------
+
+  // The rules are the list's own and its spec holds them all; these are the
+  // same answers through the basket's door (plan 0300, rule 12).
+  describe('a typed name added from the basket (plan 0300)', () => {
+    const SOUPS = randomUUID();
+
+    async function opened(quantity = 1) {
+      const listId = await list('Soups');
+      const { basket: held, participantId } = await basket(listId);
+      const row = await line(listId, 'Sopa', quantity);
+      const add = (
+        fields: Partial<Parameters<BasketLineAddService['add']>[0]> = {}
+      ) =>
+        addService.add({
+          basketId: held.id,
+          participantId,
+          userId: ids.shopper,
+          targetListId: listId,
+          content: 'sopa',
+          ...fields,
+        });
+      const count = () =>
+        dataSource.getRepository(ListLine).countBy({ listId });
+      return { row, add, count };
+    }
+
+    it('asks about the one line, and a choice adds a step to it', async () => {
+      const { row, add } = await opened();
+
+      await expect(add({ askIfAmbiguous: true })).rejects.toMatchObject({
+        code: 'line_add_needs_choice',
+        details: {
+          lines: [{ lineId: row.id, outcome: 'RAISED', resultingQuantity: 2 }],
+          newLineOffered: true,
+        },
+      });
+      expect(await quantityOf(row.id)).toBe(1);
+
+      const chosen = await add({ intoLineId: row.id });
+      expect(chosen.addOutcome).toBe('RAISED');
+      expect(chosen.entries).toHaveLength(1);
+      expect(chosen.entries[0]).toMatchObject({ lineId: row.id, left: 2 });
+      expect(await quantityOf(row.id)).toBe(2);
+    });
+
+    it('makes a new line in a free category, refuses a taken one, and tells null from no field', async () => {
+      const { row, add, count } = await opened();
+
+      await expect(
+        add({ newLine: true, categoryId: null })
+      ).rejects.toMatchObject({
+        code: 'line_category_taken',
+        details: { lineId: row.id, categoryId: null },
+      });
+      expect((await add({ newLine: true })).addOutcome).toBe('ALREADY_ON_LIST');
+      expect(await count()).toBe(1);
+      expect((await add({ newLine: true, categoryId: SOUPS })).addOutcome).toBe(
+        'CREATED'
+      );
+      expect(await count()).toBe(2);
+    });
+
+    it('lands on the line there is when it cannot ask, and leaves its category', async () => {
+      const { row, add, count } = await opened();
+
+      expect((await add({ categoryId: SOUPS })).addOutcome).toBe(
+        'ALREADY_ON_LIST'
+      );
+      await dataSource.getRepository(ListLine).update(row.id, { quantity: 0 });
+      expect((await add({ categoryId: SOUPS })).addOutcome).toBe('RAISED');
+      expect(
+        await dataSource.getRepository(ListLine).findOneByOrFail({ id: row.id })
+      ).toMatchObject({ quantity: 1, categoryId: null });
+      expect(await count()).toBe(1);
+    });
+  });
 
   describe('what a write announces (section 8)', () => {
     it('emits the list’s own line.settled and basket.linesChanged with what the line reads now', async () => {

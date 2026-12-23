@@ -10,9 +10,11 @@ import {
   COMMENT_SERVICE,
   fakeMemberNames,
   fakeOperatorSettingsStore,
+  GatewayError,
   LINE_SERVICE,
   LineStore,
   Mutations,
+  NetworkError,
   provideFakeMemberNames,
   provideFakeOperatorSettingsStore,
   provideFakeSessionStore,
@@ -72,6 +74,7 @@ function entry(over: Partial<BasketRowEntry> = {}): BasketRowEntry {
     state: 'WANTED',
     awaitingApproval: false,
     demandEditable: true,
+    categoryId: null,
     version: 1,
     commentCount: 2,
     commentListId: null,
@@ -122,6 +125,7 @@ function row(entries: readonly BasketRowEntry[]): BasketRow {
     touchedBy: null,
     touchedAt: null,
     usual: null,
+    categoryId: null,
     entries,
   };
 }
@@ -237,7 +241,7 @@ async function render(world: World = {}) {
       const failure = failing.indexOf(lineId);
       if (failure !== -1) {
         failing.splice(failure, 1);
-        throw new Error('offline');
+        throw new NetworkError('c1', 'comments.list');
       }
       return pageFor(world, lineId, options?.cursor);
     },
@@ -983,6 +987,77 @@ describe('RowCommentsSheet', () => {
 
       expect(voiced).toEqual(['ln-weekly']);
       expect(bodiesIn(group(fixture, 'Weekly shop')).at(-1)).toBe('Bring two');
+    });
+
+    describe('a refused voice comment is not stranded (plan 0228)', () => {
+      const refused = new GatewayError({
+        code: 'forbidden',
+        status: 403,
+        correlationId: 'c-228',
+        serverMessage: 'No puedes comentar aquí.',
+      });
+
+      /** Two lists, Office chosen and refusing, with a recording made for it. */
+      async function recordedFor(answer: () => Promise<void>) {
+        const voiced: string[] = [];
+        const { fixture } = await render({
+          entries: [WEEKLY, OFFICE],
+          capture: workingCapture(),
+          voice: async (lineId) => {
+            voiced.push(lineId);
+            if (lineId === 'ln-office') {
+              await answer();
+              throw refused;
+            }
+            return comment('v-new', lineId, 0);
+          },
+        });
+        chip(fixture, 'Office').click();
+        fixture.detectChanges();
+        sendButton(fixture).click();
+        await settle(fixture);
+        html(fixture)
+          .querySelector<HTMLButtonElement>('lib-comment-composer .stop')
+          ?.click();
+        await settle(fixture);
+        return { fixture, voiced };
+      }
+
+      it('offers the recording to the next list chosen', async () => {
+        const { fixture, voiced } = await recordedFor(async () => undefined);
+        expect(voiced).toEqual(['ln-office']);
+        expect(
+          html(fixture).querySelector('lib-comment-composer .error')
+        ).not.toBeNull();
+        expect(sendAgain(fixture)).toBeNull();
+
+        chip(fixture, 'Weekly shop').click();
+        await settle(fixture);
+
+        expect(
+          html(fixture).querySelector('lib-comment-composer .error')
+        ).toBeNull();
+        sendAgain(fixture)?.click();
+        await settle(fixture);
+        expect(voiced).toEqual(['ln-office', 'ln-weekly']);
+      });
+
+      it('keeps it sendable when the list was changed before the refusal came', async () => {
+        let answered: () => void = () => undefined;
+        const { fixture, voiced } = await recordedFor(
+          () => new Promise((resolve) => (answered = resolve))
+        );
+        chip(fixture, 'Weekly shop').click();
+        await settle(fixture);
+        answered();
+        await settle(fixture);
+
+        // Why the first list refused is still said, by the sheet.
+        expect(html(fixture).querySelector('.error')?.textContent).toBeTruthy();
+        sendAgain(fixture)?.click();
+        await settle(fixture);
+        expect(voiced).toEqual(['ln-office', 'ln-weekly']);
+      });
     });
   });
 

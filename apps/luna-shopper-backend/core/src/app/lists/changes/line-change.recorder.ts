@@ -44,7 +44,8 @@ export class LineChangeRecorder {
     manager: EntityManager,
     list: ListRef,
     line: Pick<ListLine, 'id' | 'content' | 'quantity' | 'approvalStatus'> &
-      UnitOf,
+      UnitOf &
+      CategoryOfLine,
     actor: LineChangeActor
   ): Promise<void> {
     await this.write(manager, list, line.id, actor, {
@@ -53,6 +54,7 @@ export class LineChangeRecorder {
       quantityAfter: line.quantity,
       unitAfter: unitOf(line),
       approvalAfter: line.approvalStatus,
+      categoryIdAfter: line.categoryId,
     });
   }
 
@@ -85,13 +87,18 @@ export class LineChangeRecorder {
    * stayed. The `after` values are the survivor's as it now stands, so a rename
    * that produced the merge rides in this row's `contentAfter` and there is no
    * second row for it.
+   *
+   * `stood` is what the survivor was just before the write. It has columns of
+   * its own, because the `before` values are those of the line that went.
    */
   async merged(
     manager: EntityManager,
     list: ListRef,
     absorbed: LineSnapshot & { id: string },
     survivor: Pick<ListLine, 'id' | 'content' | 'quantity' | 'approvalStatus'> &
-      UnitOf,
+      UnitOf &
+      CategoryOfLine,
+    stood: LineSnapshot,
     actor: LineChangeActor
   ): Promise<void> {
     await this.write(manager, list, absorbed.id, actor, {
@@ -104,7 +111,15 @@ export class LineChangeRecorder {
       unitAfter: unitOf(survivor),
       approvalBefore: absorbed.approvalStatus,
       approvalAfter: survivor.approvalStatus,
+      categoryIdBefore: absorbed.categoryId,
+      categoryIdAfter: survivor.categoryId,
       mergedIntoLineId: survivor.id,
+      survivorContentBefore: stood.content,
+      survivorQuantityBefore: stood.quantity,
+      survivorUnitBefore: unitOf(stood),
+      survivorApprovalBefore: stood.approvalStatus,
+      survivorCategoryIdBefore: stood.categoryId,
+      survivorHeldProductBefore: stood.holdsProduct,
     });
   }
 
@@ -119,7 +134,8 @@ export class LineChangeRecorder {
     manager: EntityManager,
     list: ListRef,
     line: Pick<ListLine, 'id' | 'content' | 'quantity' | 'approvalStatus'> &
-      UnitOf,
+      UnitOf &
+      CategoryOfLine,
     actor: LineChangeActor
   ): Promise<void> {
     await this.write(manager, list, line.id, actor, {
@@ -128,6 +144,7 @@ export class LineChangeRecorder {
       quantityBefore: line.quantity,
       unitBefore: unitOf(line),
       approvalBefore: line.approvalStatus,
+      categoryIdBefore: line.categoryId,
     });
   }
 
@@ -237,7 +254,15 @@ export class LineChangeRecorder {
       unitAfter: moved.unitAfter ?? null,
       approvalBefore: moved.approvalBefore ?? null,
       approvalAfter: moved.approvalAfter ?? null,
+      categoryIdBefore: moved.categoryIdBefore ?? null,
+      categoryIdAfter: moved.categoryIdAfter ?? null,
       mergedIntoLineId: moved.mergedIntoLineId ?? null,
+      survivorContentBefore: moved.survivorContentBefore ?? null,
+      survivorQuantityBefore: moved.survivorQuantityBefore ?? null,
+      survivorUnitBefore: moved.survivorUnitBefore ?? null,
+      survivorApprovalBefore: moved.survivorApprovalBefore ?? null,
+      survivorCategoryIdBefore: moved.survivorCategoryIdBefore ?? null,
+      survivorHeldProductBefore: moved.survivorHeldProductBefore ?? null,
       actorUserId: actor.userId,
       actorParticipantId: actor.participantId,
       basketId: actor.basketId,
@@ -266,14 +291,24 @@ export interface LineChangeActor {
 
 /**
  * The things about a line a change is ever about. The unit since plan 0246,
- * optional so that a snapshot built by hand reads as `UNIT`.
+ * optional so that a snapshot built by hand reads as `UNIT`, and the category
+ * since backend plan 0297, optional so that one reads as none.
  */
 export interface LineSnapshot {
   content: string;
   quantity: number;
   unit?: LineUnit;
   approvalStatus: LineApprovalStatus;
+  categoryId?: string | null;
+  /**
+   * Whether it held a product. No edit records this, and only a merge writes it
+   * down, for the line that stays (backend plan 0297, D9).
+   */
+  holdsProduct?: boolean;
 }
+
+/** A line's category, absent on a line built by hand. */
+type CategoryOfLine = { categoryId?: string | null };
 
 /** A line's unit, as a line written before plan 0246 may lack it. */
 type UnitOf = { unit?: LineUnit | null };
@@ -283,19 +318,23 @@ function unitOf(line: UnitOf): LineUnit {
 }
 
 /**
- * The three values, read **before** the line object is mutated.
+ * The values, read **before** the line object is mutated.
  *
  * Called at the top of every edit path, which is the move `updateAsOperator`
  * already makes with `const before = { ...line }` for the audit trail.
  */
 export function snapshotOf(
-  line: Pick<ListLine, 'content' | 'quantity' | 'approvalStatus'> & UnitOf
+  line: Pick<ListLine, 'content' | 'quantity' | 'approvalStatus'> &
+    UnitOf &
+    CategoryOfLine & { itemSetHash?: string | null }
 ): LineSnapshot {
   return {
     content: line.content,
     quantity: line.quantity,
     unit: unitOf(line),
     approvalStatus: line.approvalStatus,
+    categoryId: line.categoryId ?? null,
+    holdsProduct: (line.itemSetHash ?? null) !== null,
   };
 }
 
@@ -311,15 +350,25 @@ interface MovedColumns {
   unitAfter?: LineUnit | null;
   approvalBefore?: LineApprovalStatus | null;
   approvalAfter?: LineApprovalStatus | null;
+  categoryIdBefore?: string | null;
+  categoryIdAfter?: string | null;
   mergedIntoLineId?: string | null;
+  /** The survivor of a merge just before it (plan 0297, D9). */
+  survivorContentBefore?: string | null;
+  survivorQuantityBefore?: number | null;
+  survivorUnitBefore?: LineUnit | null;
+  survivorApprovalBefore?: LineApprovalStatus | null;
+  survivorCategoryIdBefore?: string | null;
+  survivorHeldProductBefore?: boolean | null;
 }
 
 /**
  * What moved between two snapshots, or null when nothing did.
  *
  * The kind is the most significant of them, `RENAMED` then `QUANTITY_CHANGED`
- * then `APPROVAL_CHANGED`, and every pair that moved is filled whichever kind
- * won: the columns describe the write and the kind only names it.
+ * then `APPROVAL_CHANGED` then `CATEGORY_CHANGED`, and every pair that moved is
+ * filled whichever kind won: the columns describe the write and the kind only
+ * names it.
  *
  * The text is compared **as typed** rather than through `normalizeContent`. A
  * respelling is a change a person sees, because a basket row draws the anchor's
@@ -339,7 +388,10 @@ export function movedBetween(
   const quantity =
     before.quantity !== after.quantity || unitOf(before) !== unitOf(after);
   const approval = before.approvalStatus !== after.approvalStatus;
-  if (!content && !quantity && !approval) {
+  const categoryBefore = before.categoryId ?? null;
+  const categoryAfter = after.categoryId ?? null;
+  const category = categoryBefore !== categoryAfter;
+  if (!content && !quantity && !approval && !category) {
     return null;
   }
   return {
@@ -347,7 +399,9 @@ export function movedBetween(
       ? LineChangeKind.RENAMED
       : quantity
         ? LineChangeKind.QUANTITY_CHANGED
-        : LineChangeKind.APPROVAL_CHANGED,
+        : approval
+          ? LineChangeKind.APPROVAL_CHANGED
+          : LineChangeKind.CATEGORY_CHANGED,
     ...(content
       ? { contentBefore: before.content, contentAfter: after.content }
       : {}),
@@ -364,6 +418,9 @@ export function movedBetween(
           approvalBefore: before.approvalStatus,
           approvalAfter: after.approvalStatus,
         }
+      : {}),
+    ...(category
+      ? { categoryIdBefore: categoryBefore, categoryIdAfter: categoryAfter }
       : {}),
   };
 }

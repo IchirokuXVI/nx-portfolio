@@ -9,7 +9,12 @@ import type { Line } from '@portfolio/velista/models';
 export type CloseWriteOutcome =
   | { readonly state: 'lowered' }
   | { readonly state: 'kept' }
-  | { readonly state: 'failed'; readonly line: Line };
+  | {
+      readonly state: 'failed';
+      readonly line: Line;
+      /** What the write failed with, for the page's words (plan 0228). */
+      readonly error: unknown;
+    };
 
 /** What the page under a line's sheet hears from it (velista `0192`). */
 export interface LineSheetListener {

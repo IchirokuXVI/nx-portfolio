@@ -174,7 +174,7 @@
 
   @if (failure(); as failed) {
     <p aria-live="assertive" class="failed" role="alert">
-      {{ failed.key | rokuT: { count: failed.count } }}
+      <lib-failure-message [copy]="failed.copy" />
       @if (failed.correlationId; as reference) {
         <span class="reference">
           {{ 'basket.error.reference' | rokuT: { correlationId: reference } }}

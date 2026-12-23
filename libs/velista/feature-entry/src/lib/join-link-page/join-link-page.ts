@@ -21,6 +21,7 @@ import {
 } from '@portfolio/velista/data-access';
 import {
   APP_BASE_PATH,
+  type FailureCopy,
   type InviteLinkPreview,
 } from '@portfolio/velista/models';
 import {
@@ -35,6 +36,7 @@ import {
   AppVersion,
   BrandWordmark,
   ChevronDownIcon,
+  FailureTextPipe,
   GoogleIcon,
   InfoIcon,
   LinkedText,
@@ -94,6 +96,7 @@ export type JoinLinkView =
 @Component({
   selector: 'lib-join-link-page',
   imports: [
+    FailureTextPipe,
     NgTemplateOutlet,
     RokuTranslatorPipe,
     AccountLostPanel,
@@ -131,7 +134,7 @@ export class JoinLinkPage {
   private readonly _state = signal<LinkState>({ kind: 'loading' });
 
   readonly submitting = signal(false);
-  readonly errorKey = signal<string | null>(null);
+  readonly failure = signal<FailureCopy | null>(null);
   readonly accountLost = signal(false);
 
   /** True from a press on Google until the document leaves, or the start fails. */
@@ -251,7 +254,7 @@ export class JoinLinkPage {
     }
 
     this.submitting.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
     await this._settle(
       await this._zones.joinZone(this._token, this._versionToSend())
     );
@@ -268,7 +271,7 @@ export class JoinLinkPage {
     }
 
     this.submitting.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
 
     const prompting = this._install.prompt();
     const joining = this._zones.joinZone(this._token, this._versionToSend());
@@ -287,7 +290,7 @@ export class JoinLinkPage {
     }
 
     this.googleStarting.set(true);
-    this.errorKey.set(null);
+    this.failure.set(null);
     this._intent.record(this._token);
     const signedInBefore = this.signedIn();
 
@@ -313,11 +316,11 @@ export class JoinLinkPage {
     } catch (error) {
       this.googleStarting.set(false);
       this._intent.clear();
-      const key = entryErrorKey(error, 'zones.join');
-      if (isTermsSentence(key)) {
+      const copy = entryErrorKey(error, 'zones.join');
+      if (isTermsSentence(copy)) {
         this._terms.reload();
       }
-      this.errorKey.set(key);
+      this.failure.set(copy);
     }
   }
 
@@ -451,11 +454,11 @@ export class JoinLinkPage {
         return;
       }
 
-      const key = entryErrorKey(outcome.error, 'zones.join');
-      if (isTermsSentence(key)) {
+      const copy = entryErrorKey(outcome.error, 'zones.join');
+      if (isTermsSentence(copy)) {
         this._terms.reload();
       }
-      this.errorKey.set(key);
+      this.failure.set(copy);
     }
   }
 }

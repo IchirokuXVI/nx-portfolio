@@ -22,6 +22,7 @@ import {
   LiveBasketBadge,
   onEdge,
 } from '@portfolio/velista/platform';
+import type { WriteOutcome } from '../mutations';
 import {
   REALTIME_CLIENT,
   type RealtimeClientI,
@@ -387,18 +388,18 @@ export class BasketListStore {
   async setStatus(
     basketId: string,
     status: WritableBasketStatus
-  ): Promise<boolean> {
+  ): Promise<WriteOutcome> {
     const before = this._lists().find((list) => list.id === basketId);
     this._setStatusLocally(basketId, status);
 
     try {
       await this._service.setStatus(basketId, status);
-      return true;
-    } catch {
+      return { state: 'succeeded' };
+    } catch (error) {
       if (before !== undefined) {
         this._setStatusLocally(basketId, before.status);
       }
-      return false;
+      return { state: 'failed', error };
     }
   }
 

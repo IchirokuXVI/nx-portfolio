@@ -1,5 +1,6 @@
 export * from './lib/comments-sheet/comments-sheet';
 export * from './lib/delete-line-sheet/delete-line-sheet';
+export * from './lib/line-category-sheet/line-category-sheet';
 export * from './lib/line-detail-sheet/line-detail-sheet';
 export * from './lib/line-detail-sheet/select-line-detail';
 export * from './lib/line-history-page/line-history-page';
@@ -9,7 +10,6 @@ export * from './lib/line-page/line-page';
 export * from './lib/line-page/select-line-page';
 export * from './lib/line-products-info-sheet/line-products-info-sheet';
 export * from './lib/line-supermarket-sheet/line-supermarket-sheet';
-export * from './lib/list-error-copy';
 export * from './lib/list-filter-sheet/list-filter-sheet';
 export * from './lib/list-page/list-page';
 export * from './lib/list-settings-sheet/list-settings-sheet';

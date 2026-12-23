@@ -23,6 +23,7 @@ import {
   LINE_SERVICE,
   type LineServiceI,
   LineStore,
+  listErrorKey,
   ListStore,
   MemberNames,
   ProductPickStore,
@@ -36,9 +37,13 @@ import {
   APP_BASE_PATH,
   catalogName,
   defaultQuantity,
+  type FailureCopy,
   LINE_PRICED_PRODUCTS_MAX,
   type LineUnit,
+  type PieceEstimate,
   type QuantityStep,
+  sameEstimate,
+  withRetryWords,
 } from '@portfolio/velista/models';
 import {
   AppHistory,
@@ -57,32 +62,39 @@ import {
   EllipsisIcon,
   ExtraAskHost,
   ExtraAskPopover,
+  type ExtraCountOutcome,
+  FailureMessage,
   InfoIcon,
   LineProductRail,
   LineUnitChip,
   PageHeader,
   PageHeaderAction,
+  PieceField,
+  pieceKey,
   QuantityStepper,
 } from '@portfolio/velista/ui';
-import { listErrorKey } from '../list-error-copy';
+import { countOutcomeOf } from '../count-outcome';
 import {
   actionsFor,
+  canSetPieceEstimate,
   editScopeFor,
   selectAbilities,
 } from '../select-list-state';
+import { canSetLineCategory, watchCategoryLabels } from './line-category';
 import { linePageStatus, loadLineContext } from './line-context';
 import { LineProductPrices } from './line-product-prices';
-import { selectLinePage } from './select-line-page';
+import { selectLinePage, selectPieceField } from './select-line-page';
 
 /**
- * A flag set as the context it is called in starts going away. Hooks run in the
- * order they were registered, so a caller registers it before any hook that must
- * read it.
+ * A flag set as the context it is called in starts going away, and what to do then.
+ * Hooks run in the order they were registered, so a caller registers it before any
+ * hook that must read it.
  */
-function destroyingFlag(): { readonly destroying: boolean } {
+function destroyingFlag(then: () => void): { readonly destroying: boolean } {
   const flag = { destroying: false };
   inject(DestroyRef).onDestroy(() => {
     flag.destroying = true;
+    then();
   });
   return flag;
 }
@@ -102,9 +114,10 @@ const CARDS_READ_AHEAD = 2;
  * ## Around the products
  *
  * Top to bottom: where the line is and how many, the products as cards with a
- * price, then three rows that lead somewhere (the supermarket, the buy history,
- * the comments), then the other lists that want it. The page draws no history of
- * its own: the two lists that filled it are on the history page.
+ * price, then three rows that lead somewhere (the supermarket, or the category on a
+ * line with no product, the buy history, the comments), then the other lists that
+ * want it. The page draws no history of its own: the two lists that filled it are
+ * on the history page.
  *
  * ## It loads by itself
  *
@@ -114,6 +127,7 @@ const CARDS_READ_AHEAD = 2;
 @Component({
   selector: 'lib-line-page',
   imports: [
+    FailureMessage,
     RouterOutlet,
     RokuTranslatorPipe,
     PageHeader,
@@ -124,6 +138,7 @@ const CARDS_READ_AHEAD = 2;
     QuantityStepper,
     LineProductRail,
     LineUnitChip,
+    PieceField,
     ExtraAskPopover,
   ],
   // One for the visit, and for the sheets over this page, which are drawn in its
@@ -163,7 +178,15 @@ export class LinePage {
    * Set as the page starts going away. Registered before `quantityRuns`, whose own
    * hook writes the open runs, so the teardown's write reads it (velista `0208`).
    */
-  private readonly _teardown = destroyingFlag();
+  private readonly _teardown = destroyingFlag(() => this._commitTyped());
+
+  /**
+   * The two steppers, each kept from its first keystroke: a page that goes away on
+   * the phone's back button destroys a field that never blurred, so the text typed
+   * and not committed is read from here.
+   */
+  private _amountTyped: QuantityStepper | null = null;
+  private _weightTyped: QuantityStepper | null = null;
 
   readonly zoneId = zoneIdOf(this._route);
   readonly listId = listIdOf(this._route);
@@ -177,7 +200,7 @@ export class LinePage {
 
   /** The last refused unit change, with the version of the line it was refused at. */
   private readonly _unitError = signal<{
-    readonly key: string;
+    readonly copy: FailureCopy;
     readonly version: number | null;
   } | null>(null);
 
@@ -191,12 +214,36 @@ export class LinePage {
    * that moves the line's version, takes the line away, so the words would
    * describe a line that is no longer drawn.
    */
-  readonly unitErrorKey = computed(() => {
+  readonly unitFailure = computed(() => {
     const error = this._unitError();
     if (error === null) {
       return null;
     }
-    return (this._line()?.version ?? null) === error.version ? error.key : null;
+    return (this._line()?.version ?? null) === error.version
+      ? error.copy
+      : null;
+  });
+
+  /** The last refused estimate, with the line and the estimate it was refused over. */
+  private readonly _estimateError = signal<{
+    readonly copy: FailureCopy;
+    readonly lineId: string;
+    readonly held: PieceEstimate | null;
+  } | null>(null);
+
+  /**
+   * Why the last estimate was not saved, drawn under the fields until it is written
+   * again. Not by the line's version, as {@link unitFailure} is: an amount that saves
+   * moves the version and says nothing about the weight that was lost.
+   */
+  readonly estimateFailure = computed(() => {
+    const error = this._estimateError();
+    const line = this._line();
+    return error !== null &&
+      line?.id === error.lineId &&
+      sameEstimate(line.pieceEstimate ?? null, error.held)
+      ? error.copy
+      : null;
   });
 
   private readonly _list = computed(() =>
@@ -243,6 +290,18 @@ export class LinePage {
   });
 
   /**
+   * Whether the category row opens its sheet (velista `0225`, targets 5 and 8), by
+   * the condition the sheet itself asks.
+   */
+  private readonly _canSetCategory = computed(() => {
+    const line = this._line();
+    return line !== undefined && canSetLineCategory(line, this._abilities());
+  });
+
+  /** Names the category of the line, and reads the tree when there is one to name. */
+  private readonly _categoryLabelOf = watchCategoryLabels(this._line);
+
+  /**
    * Whether the three dots are drawn: only when the menu would hold a row. A
    * menu with nothing in it is a button that opens an empty sheet.
    */
@@ -285,15 +344,47 @@ export class LinePage {
           null;
         return name === null ? null : catalogName(name, locale);
       },
+      categoryLabelOf: this._categoryLabelOf,
       alsoOn: this.alsoOn(),
       commentCount: this._lines.commentCountOf(this.lineId()) ?? null,
       canEdit: this._canEdit(),
+      canSetCategory: this._canSetCategory(),
       canStep: this._abilities().canDecide,
       canRename:
         line !== undefined && editScopeFor(line, this._abilities()) !== null,
       translate: (key, args) =>
         this._translator.t(key, undefined, locale, args),
     });
+  });
+
+  /**
+   * The field that says what one piece weighs (velista `0227`, section 4), for a
+   * reader who may change the amount (`canSetPieceEstimate`). Null for no field.
+   */
+  readonly pieceField = computed(() => {
+    const line = this._line();
+    if (line === undefined || !canSetPieceEstimate(line, this._abilities())) {
+      return null;
+    }
+    const locale = this._localeStore.locale();
+    this._translator.loaded();
+    return selectPieceField(
+      line,
+      {
+        quantity: this.quantityRuns.shown(line.id, line.quantity),
+        estimate:
+          this.estimateRuns.pending().get(line.id) ??
+          this._queuedEstimates().get(line.id) ??
+          null,
+      },
+      {
+        priceOf: this._prices.priceOf,
+        productOf: this._itemNames.sizingOf,
+        locale,
+        translate: (key, args) =>
+          this._translator.t(key, undefined, locale, args),
+      }
+    );
   });
 
   constructor() {
@@ -455,12 +546,12 @@ export class LinePage {
             ) {
               this._askAboutExtra(lineId, sent, answer.extra, answer.quantity);
             }
-            return answer.state;
+            return answer;
           })
         : this._lines.addQuantity(lineId, delta);
     const write = writing
       .then((outcome) => {
-        if (outcome === 'succeeded') {
+        if (outcome.state === 'succeeded') {
           this._unitError.set(null);
         }
       })
@@ -479,9 +570,153 @@ export class LinePage {
    */
   private readonly _runWrites = new Map<string, Promise<void>>();
 
+  /**
+   * The steps of the weight field, gathered into one write per run as the amount's
+   * are (velista `0227`, section 4). 0 clears the estimate. The store draws the new
+   * value at once and puts the old one back on a refusal, which is said under the
+   * fields.
+   *
+   * It starts after the write of the line that is out, the amount's or an older
+   * estimate's. The amount does not wait the same way: its delta can go out while an
+   * estimate is, and the two name different fields of the line.
+   */
+  readonly estimateRuns = quantityRuns<string>((lineId, run) => {
+    const unit = this._estimateUnits.get(lineId) ?? 'GRAM';
+    const before = this._runWrites.get(lineId);
+    const sent = ++this._sentEstimates;
+    this._queueEstimate(lineId, run.to);
+    this._estimateError.set(null);
+    const send = () => {
+      const writing = this._lines.updateLine(lineId, {
+        pieceEstimate: run.to > 0 ? { amount: run.to, unit } : null,
+      });
+      // The store draws it now. A newer run of the field still waits to be drawn.
+      if (this._sentEstimates === sent) {
+        this._queueEstimate(lineId, null);
+      }
+      return writing;
+    };
+    // With nothing out the write starts in this task, so the store holds the new
+    // value in the render that ends the run.
+    const write = (before === undefined ? send() : before.then(send))
+      .then((outcome) => {
+        if (outcome.state === 'failed' && this._sentEstimates === sent) {
+          this._estimateError.set({
+            copy: withRetryWords(
+              listErrorKey(outcome.error, 'lines.write'),
+              'line.estimate.notSaved',
+              { words: this._estimateWords(lineId) }
+            ),
+            lineId,
+            held: this._line()?.pieceEstimate ?? null,
+          });
+        }
+      })
+      .finally(() => {
+        if (this._runWrites.get(lineId) === write) {
+          this._runWrites.delete(lineId);
+        }
+      });
+    this._runWrites.set(lineId, write);
+  });
+
+  /** The newest estimate write of this page, numbered. */
+  private _sentEstimates = 0;
+
+  /**
+   * The estimate of each line whose write waits for the one before it, so the field
+   * keeps what was typed until the store draws it. Without it the field goes back to
+   * the stored weight meanwhile, and the next press steps from there.
+   */
+  private readonly _queuedEstimates = signal<ReadonlyMap<string, number>>(
+    new Map()
+  );
+
+  private _queueEstimate(lineId: string, amount: number | null): void {
+    this._queuedEstimates.update((queued) => {
+      const next = new Map(queued);
+      if (amount === null) {
+        next.delete(lineId);
+      } else {
+        next.set(lineId, amount);
+      }
+      return next;
+    });
+  }
+
+  /** The unit each line's field was stepped in. */
+  private readonly _estimateUnits = new Map<string, PieceEstimate['unit']>();
+
+  /** One step of the weight field. */
+  stepEstimate(step: QuantityStep): void {
+    const field = this.pieceField();
+    if (field === null) {
+      return;
+    }
+    this._estimateUnits.set(this.lineId(), field.unit);
+    this._estimateLabels.set(this.lineId(), pieceKey('label', field));
+    this.estimateRuns.step(this.lineId(), step);
+    // A typed weight is one change and not the start of a run.
+    if (step.typed === true) {
+      this.estimateRuns.flush(this.lineId());
+    }
+  }
+
+  /** The amount was typed into, before it is committed. */
+  onAmountTyping(stepper: QuantityStepper): void {
+    this._amountTyped = stepper;
+  }
+
+  /** The weight was typed into, before it is committed. */
+  onEstimateTyping(stepper: QuantityStepper): void {
+    this._weightTyped = stepper;
+  }
+
+  /**
+   * The page goes away: text typed and not committed joins the open runs, which
+   * `quantityRuns` writes next.
+   */
+  private _commitTyped(): void {
+    const line = this._line();
+    if (line === undefined) {
+      return;
+    }
+    const amount = this._amountTyped?.draftAmount();
+    const shown = this.quantityRuns.shown(line.id, line.quantity);
+    if (
+      typeof amount === 'number' &&
+      amount !== shown &&
+      this._abilities().canDecide
+    ) {
+      this.quantityRuns.step(line.id, {
+        from: shown,
+        to: amount,
+        repeat: false,
+      });
+    }
+    const weight = this._weightTyped?.draftAmount();
+    const held = this.pieceField()?.value;
+    if (typeof weight === 'number' && held !== undefined && weight !== held) {
+      this.stepEstimate({ from: held, to: weight, repeat: false });
+    }
+  }
+
+  /** The label of the field each line was stepped in, for a refusal. */
+  private readonly _estimateLabels = new Map<string, string>();
+
+  private _estimateWords(lineId: string): string {
+    const key = this._estimateLabels.get(lineId);
+    return key === undefined
+      ? ''
+      : this._translator.t(key, undefined, this._localeStore.locale());
+  }
+
   /** One step of the stepper, a press or a repeat of a hold. */
   step(step: QuantityStep): void {
     this.quantityRuns.step(this.lineId(), step);
+    if (step.typed === true) {
+      this.quantityRuns.flush(this.lineId());
+    }
     // A press on the control the question points at is no answer (target state 4).
     if (this._extraHost.asked()?.lineId === this.lineId()) {
       this._extraHost.close('outside');
@@ -547,9 +782,9 @@ export class LinePage {
     lineId: string,
     amount: number,
     expect: number
-  ): Promise<'done' | 'stale' | 'failed'> {
+  ): Promise<ExtraCountOutcome> {
     const outcome = await this._lines.countExtra(lineId, amount, expect);
-    return outcome === 'counted' ? 'done' : outcome;
+    return countOutcomeOf(outcome);
   }
 
   /** A sheet opened over the page: its question goes with no answer (target state 10). */
@@ -571,8 +806,10 @@ export class LinePage {
     // The open run is written first, and its answer is waited for, so the unit
     // change reaches the server after the delta in the old unit.
     this.quantityRuns.flush(line.id);
+    this.estimateRuns.flush(line.id);
     this.unitPending.set(true);
     this._unitError.set(null);
+    this._estimateError.set(null);
     await this._runWrites.get(line.id);
     const outcome = await this._lines.updateLine(line.id, {
       unit,
@@ -581,7 +818,7 @@ export class LinePage {
     this.unitPending.set(false);
     if (outcome.state === 'failed') {
       this._unitError.set({
-        key: listErrorKey(outcome.error, 'lines.write') ?? 'list.detail.failed',
+        copy: listErrorKey(outcome.error, 'lines.write'),
         version: this._line()?.version ?? null,
       });
     }
@@ -681,6 +918,10 @@ export class LinePage {
     await this._router.navigateByUrl(
       this._url(...sheetSegments('supermarket'))
     );
+  }
+
+  async openCategory(): Promise<void> {
+    await this._router.navigateByUrl(this._url(...sheetSegments('category')));
   }
 
   async openComments(): Promise<void> {

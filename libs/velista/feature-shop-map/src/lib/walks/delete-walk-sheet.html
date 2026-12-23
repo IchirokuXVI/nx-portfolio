@@ -14,8 +14,8 @@
     }}
   </p>
 
-  @if (failed()) {
-    <p class="error" role="alert">{{ 'shopWalks.delete.failed' | rokuT }}</p>
+  @if (failure(); as copy) {
+    <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
   }
 
   <div class="actions">

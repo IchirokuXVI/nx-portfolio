@@ -11,15 +11,13 @@ import {
   addMayMeetLine,
   addMayMeetProduct,
   compareLineOrder,
-  defaultQuantity,
   joinedNow,
   joinsList,
-  legacyLineUnit,
   LINE_QUANTITY_MIN,
   LINE_UNIT_FALLBACK,
   LINES_PAGE_SIZE,
+  sameEstimate,
   SETTLEMENTS_PAGE_SIZE,
-  shownLineUnit,
   type AbsorbedExtra,
   type AddLineOptions,
   type AddOutcome,
@@ -29,12 +27,13 @@ import {
   type LineSettlement,
   type LineUnit,
   type Page,
+  type PieceEstimate,
   type SettleLineOptions,
   type SettlementOutcome,
 } from '@portfolio/velista/models';
 import { ConnectionState, onEdge } from '@portfolio/velista/platform';
-import { ItemNames } from '../catalog/item-names';
 import { GatewayError } from '../errors';
+import type { ListOperation } from '../lists/list-error-copy';
 import {
   listWritesPage,
   Mutations,
@@ -121,9 +120,37 @@ export type LineAddOutcome =
 /** How a pending write on one line is going. Mirrors `LineWriteState` in `models`. */
 export type LineWriteOutcome = 'pending' | 'failed' | 'overwritten';
 
+/**
+ * How one write of a line ended, with the error it was refused or lost with (plan
+ * 0228). `error` is set only on a failure, and is null there when nothing was sent.
+ */
+export interface LineWriteResult {
+  readonly state: 'succeeded' | 'failed' | 'overwritten';
+  readonly error?: unknown;
+}
+
+/** {@link LineWriteResult} of a raise that asked for the report of the extra. */
+export interface LineRaiseResult extends LineWriteResult {
+  readonly extra: AbsorbedExtra | null;
+  readonly quantity: number | null;
+}
+
+/** What "Count the extra" came to. `error` is set only on a failure (plan 0228). */
+export interface LineCountResult {
+  readonly state: 'counted' | 'stale' | 'failed';
+  readonly error?: unknown;
+}
+
 /** A write the store is holding a visible state for, keyed by line. */
 export interface LineWriteNote {
   readonly outcome: LineWriteOutcome;
+  /** What the write failed with, for the row's words (plan 0228). Null otherwise. */
+  readonly error: unknown;
+  /**
+   * What was being done, which decides the words of a refusal: a refused approval is a
+   * role that changed, and not a caller who may only read. Absent is `lines.write`.
+   */
+  readonly operation?: ListOperation;
   /** Who overwrote it, when the store could resolve them. Null otherwise. */
   readonly byUserId: string | null;
 }
@@ -181,21 +208,6 @@ export class LineStore {
   private readonly _lines = inject<LineServiceI>(LINE_SERVICE);
   private readonly _realtime = inject<RealtimeClientI>(REALTIME_CLIENT);
   private readonly _mutations = inject(Mutations);
-  /**
-   * The products' records, to draw a line the migration left in `UNIT` in its
-   * product's unit (backend `0246` M2). Optional, so a store with no catalog
-   * draws every line in its stored unit.
-   */
-  private readonly _items = inject(ItemNames, { optional: true });
-
-  /**
-   * The corrections of legacy lines still on their way, by line id, each
-   * answering how it went. A step on such a line waits for it.
-   */
-  private readonly _corrections = new Map<
-    string,
-    Promise<'succeeded' | 'failed' | 'overwritten'>
-  >();
 
   /** Lines known to be gone, and how this client learned it. */
   private readonly _deletions = signal<ReadonlyMap<string, LineDeletion>>(
@@ -225,6 +237,12 @@ export class LineStore {
    * note above: one answer clears the note while a second write of the row is out.
    */
   private readonly _out = new Map<string, number>();
+  /**
+   * The estimate writes each line has out, and what the server last said its
+   * estimate is (velista `0227`). An overlay holds one value for each key, so the
+   * end of one write drops the claim of the next one; this counts them all.
+   */
+  private readonly _estimates = new Map<string, EstimateWrites>();
   /** Who waits for a line to have no write out, by line id. */
   private readonly _outWaiters = new Map<string, (() => void)[]>();
 
@@ -417,7 +435,7 @@ export class LineStore {
    * by the same rule.
    */
   linesIn(listId: string): readonly Line[] {
-    return this._shownLines(this._byList().get(listId) ?? []);
+    return this._byList().get(listId) ?? [];
   }
 
   /**
@@ -539,7 +557,7 @@ export class LineStore {
   /** A signal view of one list, for a container that reads it in a computed. */
   forList(listId: string) {
     return computed(() => ({
-      lines: this._shownLines(this._byList().get(listId) ?? []),
+      lines: this._byList().get(listId) ?? [],
       state: this._state().get(listId) ?? ('idle' as LineLoadState),
       error: this._error().get(listId) ?? null,
       complete: (this._cursor().get(listId) ?? null) === null,
@@ -719,6 +737,8 @@ export class LineStore {
       groupItemIds: [],
       favoriteItemId: null,
       preferredSupermarketId: null,
+      pieceEstimate: null,
+      categoryId: null,
       // Still sent by the server for older bundles; nothing here orders by it.
       position: this._nextPosition(listId),
       joinedAt: joinedNow(this._byList().get(listId) ?? []),
@@ -741,7 +761,7 @@ export class LineStore {
     };
 
     this._insert(listId, optimistic);
-    this._note(clientKey, { outcome: 'pending', byUserId: null });
+    this._note(clientKey, { outcome: 'pending', error: null, byUserId: null });
 
     const outcome = await this._mutations.run(null, () =>
       this._lines.addLineResult(
@@ -792,7 +812,8 @@ export class LineStore {
    * is then likely that line or a question and a drawn row would vanish; no for a
    * product a loaded line already holds at any amount, met above zero or raised from
    * a kept zero, hidden or not (velista `0185`, decision I; velista `0192`); and
-   * no for a line the person chose. The page reads it too, to know whether the list
+   * no for a line the person chose, nor for a new line they asked for, which the
+   * server can refuse (velista `0230`). The page reads it too, to know whether the list
    * follows a new row to the top or waits for the answer to say where the add went.
    */
   drawsBeforeAnswer(
@@ -802,8 +823,9 @@ export class LineStore {
     options?: AddLineOptions
   ): boolean {
     // First: an add that names its line, a product's as much as a typed name's,
-    // lands on that line or nowhere, and never draws a new row.
-    if (options?.intoLineId !== undefined) {
+    // lands on that line or nowhere, and never draws a new row. A new line that was
+    // asked for can be refused while its question is still open.
+    if (options?.intoLineId !== undefined || options?.newLine === true) {
       return false;
     }
     if (itemIds !== undefined && itemIds.length > 0) {
@@ -887,6 +909,8 @@ export class LineStore {
       adoptItemIds?: readonly string[];
       favoriteItemId?: string | null;
       preferredSupermarketId?: string | null;
+      pieceEstimate?: PieceEstimate | null;
+      categoryId?: string | null;
       confirmMerge?: boolean;
       /**
        * Ask the answer of a raise of the quantity to report the extra it took into
@@ -913,32 +937,34 @@ export class LineStore {
       edits.confirmMerge !== true &&
       edits.unit === undefined &&
       edits.quantity !== undefined &&
-      edits.quantity > before.quantity &&
-      this._legacyUnit(before) === null;
+      edits.quantity > before.quantity;
     changes = reporting ? { ...edits, reportExtra: true } : edits;
+    // The estimate is sent only when it changes (velista `0227`): any edit an
+    // approver did not make asks the group again, and one that says nothing new
+    // must not. While a write of it is out the line shows a guess that can still
+    // fail, so equal to the guess is not equal to what the server holds.
+    if (
+      changes.pieceEstimate !== undefined &&
+      !this._estimates.has(lineId) &&
+      sameEstimate(changes.pieceEstimate, before.pieceEstimate)
+    ) {
+      const { pieceEstimate: _same, ...rest } = changes;
+      if (Object.keys(rest).length === 0) {
+        return {
+          state: 'succeeded',
+          line: before,
+          absorbedLineId: null,
+          extra: null,
+        };
+      }
+      changes = rest;
+    }
     // Every absolute write states what its number counts (velista `0182`): the
-    // line's own unit, unless the caller names another. A line the migration left
-    // in `UNIT` is corrected to its product's unit by this write (backend `0246`
-    // section 3.2). At nothing it is drawn in that unit, so the number typed is
-    // in it; above nothing it was drawn in pieces, and the write names the
-    // default amount instead of reading pieces as grams. Zero is zero in both.
-    const legacy =
-      changes.quantity !== undefined && changes.unit === undefined
-        ? this._legacyUnit(before)
-        : null;
+    // line's own unit, unless the caller names another.
     const sent =
       changes.quantity === undefined || changes.unit !== undefined
         ? changes
-        : legacy === null
-          ? { ...changes, unit: before.unit }
-          : {
-              ...changes,
-              unit: legacy,
-              quantity:
-                before.quantity === 0 || changes.quantity === 0
-                  ? changes.quantity
-                  : defaultQuantity(legacy),
-            };
+        : { ...changes, unit: before.unit };
 
     const listId = before.listId;
     const fields = claimedBy(sent);
@@ -960,7 +986,8 @@ export class LineStore {
     };
 
     this._patch(listId, lineId, apply);
-    this._note(lineId, { outcome: 'pending', byUserId: null });
+    this._note(lineId, { outcome: 'pending', error: null, byUserId: null });
+    const estimateAnswered = this._estimateSent(before, sent.pieceEstimate);
 
     this._sent(lineId);
     const outcome = await this._mutations.run(
@@ -973,10 +1000,17 @@ export class LineStore {
       before.version
     );
     this._answered(lineId);
+    const estimate = estimateAnswered(
+      outcome.state === 'failed' ? null : outcome.value.line
+    );
 
     if (outcome.state === 'failed') {
-      this._patch(listId, lineId, () => before);
-      this._note(lineId, { outcome: 'failed', byUserId: null });
+      this._rollBack(before, estimate);
+      this._note(lineId, {
+        outcome: 'failed',
+        error: outcome.error,
+        byUserId: null,
+      });
       return { state: 'failed', error: outcome.error };
     }
 
@@ -994,11 +1028,16 @@ export class LineStore {
       // when the answer said so, and this covers an answer that did not.
       this._removeLine(lineId);
     }
-    this._patch(listId, line.id, () => line);
+    this._patch(listId, line.id, () =>
+      estimate === undefined || line.id !== lineId
+        ? this._underEstimate(line)
+        : { ...line, pieceEstimate: estimate }
+    );
 
     if (outcome.state === 'overwritten') {
       this._note(line.id, {
         outcome: 'overwritten',
+        error: null,
         byUserId: line.approvedByUserId,
       });
       return { state: 'overwritten', line, absorbedLineId };
@@ -1090,8 +1129,14 @@ export class LineStore {
     lineId: string,
     delta: number,
     options: { readonly reportDropped?: boolean } = {}
-  ): Promise<'succeeded' | 'failed' | 'overwritten'> {
-    return (await this._addQuantity(lineId, delta, options, false)).state;
+  ): Promise<LineWriteResult> {
+    const { state, error } = await this._addQuantity(
+      lineId,
+      delta,
+      options,
+      false
+    );
+    return state === 'failed' ? { state, error } : { state };
   }
 
   /**
@@ -1109,11 +1154,7 @@ export class LineStore {
     lineId: string,
     delta: number,
     options: { readonly reportDropped?: boolean } = {}
-  ): Promise<{
-    readonly state: 'succeeded' | 'failed' | 'overwritten';
-    readonly extra: AbsorbedExtra | null;
-    readonly quantity: number | null;
-  }> {
+  ): Promise<LineRaiseResult> {
     return this._addQuantity(lineId, delta, options, delta > 0);
   }
 
@@ -1136,16 +1177,15 @@ export class LineStore {
     lineId: string,
     amount: number,
     expect: number
-  ): Promise<'counted' | 'stale' | 'failed'> {
+  ): Promise<LineCountResult> {
     const before = this._lineById(lineId);
     if (
       before === null ||
       !Number.isInteger(amount) ||
       amount < 1 ||
-      amount > expect ||
-      this._corrections.has(lineId)
+      amount > expect
     ) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
     const listId = before.listId;
     const quantity = expect - amount;
@@ -1166,14 +1206,14 @@ export class LineStore {
     if (before.quantity !== expect) {
       try {
         const line = await send();
-        this._patch(listId, lineId, () => line);
-        return 'counted';
+        this._patch(listId, lineId, () => this._underEstimate(line));
+        return { state: 'counted' };
       } catch (error) {
         if (isStaleQuantity(error) || isUnitMismatch(error)) {
           await this.refresh(listId);
-          return 'stale';
+          return { state: 'stale' };
         }
-        return 'failed';
+        return { state: 'failed', error };
       }
     }
 
@@ -1187,17 +1227,17 @@ export class LineStore {
     const outcome = await this._mutations.run(overlay, send);
 
     if (outcome.state === 'failed') {
-      this._patch(listId, lineId, () => before);
+      this._rollBack(before);
       if (isStaleQuantity(outcome.error) || isUnitMismatch(outcome.error)) {
         // The line moved while the question was open: the server's line replaces
         // the one put back, as for a unit that changed.
         await this.refresh(listId);
-        return 'stale';
+        return { state: 'stale' };
       }
-      return 'failed';
+      return { state: 'failed', error: outcome.error };
     }
-    this._patch(listId, lineId, () => outcome.value);
-    return 'counted';
+    this._patch(listId, lineId, () => this._underEstimate(outcome.value));
+    return { state: 'counted' };
   }
 
   private async _addQuantity(
@@ -1205,35 +1245,10 @@ export class LineStore {
     delta: number,
     options: { readonly reportDropped?: boolean },
     reportExtra: boolean
-  ): Promise<{
-    readonly state: 'succeeded' | 'failed' | 'overwritten';
-    readonly extra: AbsorbedExtra | null;
-    readonly quantity: number | null;
-  }> {
-    // A step during the correction of the line waits for its answer: the row is
-    // patched to the new unit already, and a delta in it could reach core before
-    // the correction and be refused (backend `0246` section 3.2). A step after a
-    // failed correction is dropped, since the line is back in the old unit.
-    const correcting = this._corrections.get(lineId);
-    if (correcting !== undefined) {
-      if ((await correcting) === 'failed') {
-        return { state: 'failed', extra: null, quantity: null };
-      }
-      return this._addQuantity(lineId, delta, options, reportExtra);
-    }
-
+  ): Promise<LineRaiseResult> {
     const before = this._lineById(lineId);
     if (before === null || delta === 0) {
-      return { state: 'failed', extra: null, quantity: null };
-    }
-
-    const legacy = this._legacyUnit(before);
-    if (legacy !== null) {
-      return {
-        state: await this._correctUnit(before, legacy, delta),
-        extra: null,
-        quantity: null,
-      };
+      return { state: 'failed', error: null, extra: null, quantity: null };
     }
 
     let extra: AbsorbedExtra | null = null;
@@ -1255,7 +1270,7 @@ export class LineStore {
     // drawn first at once (velista `0223`, target 5). Taken once, so the overlay puts
     // the same time on every echo; the answer's replaces it.
     const joinedAt = joinedNow(this._byList().get(before.listId) ?? []);
-    const state = await this._write(
+    const result = await this._write(
       lineId,
       before,
       ['quantity'],
@@ -1298,9 +1313,9 @@ export class LineStore {
           }
         : undefined
     );
-    return state === 'failed'
-      ? { state, extra: null, quantity: null }
-      : { state, extra, quantity };
+    return result.state === 'failed'
+      ? { ...result, extra: null, quantity: null }
+      : { ...result, extra, quantity };
   }
 
   /**
@@ -1332,7 +1347,7 @@ export class LineStore {
       return { state: 'failed', error: null };
     }
 
-    this._note(lineId, { outcome: 'pending', byUserId: null });
+    this._note(lineId, { outcome: 'pending', error: null, byUserId: null });
 
     // In the line's unit, always (velista `0182`): the server requires it.
     this._sent(lineId);
@@ -1342,13 +1357,19 @@ export class LineStore {
     this._answered(lineId);
 
     if (result.state === 'failed') {
-      this._note(lineId, { outcome: 'failed', byUserId: null });
+      this._note(lineId, {
+        outcome: 'failed',
+        error: result.error,
+        byUserId: null,
+      });
       return { state: 'failed', error: result.error };
     }
 
     this._clearNote(lineId);
     this.recordSettlement(result.value.settlement);
-    this._patch(before.listId, lineId, () => result.value.line);
+    this._patch(before.listId, lineId, () =>
+      this._underEstimate(result.value.line)
+    );
     return { state: 'settled', line: result.value.line };
   }
 
@@ -1595,10 +1616,10 @@ export class LineStore {
   async setApproval(
     lineId: string,
     approvalStatus: LineApprovalStatus
-  ): Promise<'succeeded' | 'failed' | 'overwritten'> {
+  ): Promise<LineWriteResult> {
     const before = this._lineById(lineId);
     if (before === null) {
-      return 'failed';
+      return { state: 'failed', error: null };
     }
 
     return this._write(
@@ -1606,7 +1627,9 @@ export class LineStore {
       before,
       ['approvalStatus'],
       (line) => ({ ...line, approvalStatus }),
-      () => this._lines.setApproval(lineId, approvalStatus)
+      () => this._lines.setApproval(lineId, approvalStatus),
+      undefined,
+      'lines.decide'
     );
   }
 
@@ -1759,8 +1782,9 @@ export class LineStore {
     fields: readonly string[],
     apply: (line: Line) => Line,
     send: () => Promise<Line>,
-    dropped?: DroppedWriteDraft
-  ): Promise<'succeeded' | 'failed' | 'overwritten'> {
+    dropped?: DroppedWriteDraft,
+    operation: ListOperation = 'lines.write'
+  ): Promise<LineWriteResult> {
     const listId = before.listId;
 
     // One overlay per field, so a realtime event for a field this write does not claim
@@ -1772,7 +1796,7 @@ export class LineStore {
     };
 
     this._patch(listId, lineId, apply);
-    this._note(lineId, { outcome: 'pending', byUserId: null });
+    this._note(lineId, { outcome: 'pending', error: null, byUserId: null });
 
     this._sent(lineId);
     const outcome = await this._mutations.run(
@@ -1785,7 +1809,7 @@ export class LineStore {
     this._answered(lineId);
 
     if (outcome.state === 'failed') {
-      this._patch(listId, lineId, () => before);
+      this._rollBack(before);
       if (isUnitMismatch(outcome.error)) {
         // The line counts in another unit now (velista `0182`), which the event
         // that changed it is already bringing. Recovered as `stale_quantity` is:
@@ -1793,27 +1817,33 @@ export class LineStore {
         // error is shown, because nothing the person did was wrong.
         this._clearNote(lineId);
         await this.refresh(listId);
-        return 'overwritten';
+        return { state: 'overwritten' };
       }
-      this._note(lineId, { outcome: 'failed', byUserId: null });
-      return 'failed';
+      this._note(lineId, {
+        outcome: 'failed',
+        error: outcome.error,
+        operation,
+        byUserId: null,
+      });
+      return { state: 'failed', error: outcome.error };
     }
 
-    this._patch(listId, lineId, () => outcome.value);
+    this._patch(listId, lineId, () => this._underEstimate(outcome.value));
 
     if (outcome.state === 'overwritten') {
       this._note(lineId, {
         outcome: 'overwritten',
+        error: null,
         // The server's row does not say who last touched it, only who approved it, so
         // this is null on an ordinary edit. The copy falls back to a neutral phrase
         // rather than naming the wrong person.
         byUserId: outcome.value.approvedByUserId,
       });
-      return 'overwritten';
+      return { state: 'overwritten' };
     }
 
     this._clearNote(lineId);
-    return 'succeeded';
+    return { state: 'succeeded' };
   }
 
   /**
@@ -2044,9 +2074,11 @@ export class LineStore {
       // Claimed with the quantity: a raise from 0 predicts it (velista `0223`), and an
       // echo of the old amount must not put the row back where it was.
       joinedAt: claims('quantity') ? local.joinedAt : incoming.joinedAt,
+      pieceEstimate: this._underEstimate(incoming).pieceEstimate,
       approvalStatus: claims('approvalStatus')
         ? local.approvalStatus
         : incoming.approvalStatus,
+      categoryId: claims('categoryId') ? local.categoryId : incoming.categoryId,
       // The two indicators are **never** claimed, and there is nothing to claim them
       // with: no overlay on this screen writes a settlement, so the server's answer
       // is always the newer one. Taking the incoming values by way of the spread is
@@ -2072,7 +2104,8 @@ export class LineStore {
   ): readonly Line[] {
     return incoming.map((line) => {
       const mine = local.get(line.id);
-      return mine !== undefined && this._keepsLocal(mine, line) ? mine : line;
+      const read = this._underEstimate(line);
+      return mine !== undefined && this._keepsLocal(mine, line) ? mine : read;
     });
   }
 
@@ -2138,78 +2171,6 @@ export class LineStore {
         0
       ) + 1
     );
-  }
-
-  /** {@link shownLineUnit} of a stored line, over the products this session read. */
-  private _unitShown(line: Line): LineUnit {
-    const items = this._items;
-    return items === null
-      ? line.unit
-      : shownLineUnit(line, (itemId) => items.nameOf(itemId));
-  }
-
-  /** {@link legacyLineUnit} of a stored line, over the products this session read. */
-  private _legacyUnit(line: Line): LineUnit | null {
-    const items = this._items;
-    return items === null
-      ? null
-      : legacyLineUnit(line, (itemId) => items.nameOf(itemId));
-  }
-
-  /**
-   * The lines as a screen draws them: a line the migration left in `UNIT` at
-   * nothing carries its product's unit (backend `0246` M2). The same array when
-   * no line differs.
-   */
-  private _shownLines(lines: readonly Line[]): readonly Line[] {
-    if (this._items === null) {
-      return lines;
-    }
-    let changed = false;
-    const shown = lines.map((line) => {
-      const unit = this._unitShown(line);
-      if (unit === line.unit) {
-        return line;
-      }
-      changed = true;
-      return { ...line, unit };
-    });
-    return changed ? shown : lines;
-  }
-
-  /**
-   * A step on a legacy line (backend `0246` section 3.2). A delta in the
-   * product's unit would be refused with `line_unit_mismatch` against the stored
-   * one, so the step is an absolute update that states the unit, which corrects
-   * the row; the next step is a delta again.
-   *
-   * It never reads the old number in the new unit: three pieces are not three
-   * grams. Whatever the step asked for, the update names
-   * the unit's default amount, one kilo or one litre, as an add does. A minus at
-   * nothing sends nothing.
-   *
-   * Steps on the line wait for it ({@link _corrections}).
-   */
-  private async _correctUnit(
-    before: Line,
-    unit: LineUnit,
-    delta: number
-  ): Promise<'succeeded' | 'failed' | 'overwritten'> {
-    if (delta < 0 && before.quantity === 0) {
-      return 'succeeded';
-    }
-    const writing = this.updateLine(before.id, {
-      quantity: defaultQuantity(unit),
-      unit,
-    }).then((outcome) => outcome.state);
-    this._corrections.set(before.id, writing);
-    try {
-      return await writing;
-    } finally {
-      if (this._corrections.get(before.id) === writing) {
-        this._corrections.delete(before.id);
-      }
-    }
   }
 
   private _lineById(lineId: string): Line | null {
@@ -2378,6 +2339,72 @@ export class LineStore {
     }
   }
 
+  /**
+   * An estimate write of the line left. Call what comes back once with the line
+   * the server answered, or null when the write failed: it answers what the line
+   * shows now, which is the newest estimate still out, or what the server last
+   * said with none. For a write that carries no estimate it answers undefined.
+   */
+  private _estimateSent(
+    before: Line,
+    value: PieceEstimate | null | undefined
+  ): (answer: Line | null) => PieceEstimate | null | undefined {
+    if (value === undefined) {
+      return () => undefined;
+    }
+    const writes = this._estimates.get(before.id) ?? {
+      confirmed: before.pieceEstimate ?? null,
+      version: before.version,
+      out: [],
+    };
+    this._estimates.set(before.id, writes);
+    const sent = { value };
+    writes.out.push(sent);
+
+    return (answer) => {
+      if (answer !== null && answer.id === before.id) {
+        this._underEstimate(answer);
+      }
+      writes.out.splice(writes.out.indexOf(sent), 1);
+      const newest = newestOf(writes);
+      if (newest === undefined) {
+        this._estimates.delete(before.id);
+        return writes.confirmed;
+      }
+      return newest.value;
+    };
+  }
+
+  /**
+   * A line the server answered, under the estimate still being written to it. The
+   * server's own estimate is kept as what a failure goes back to, unless a newer
+   * version of the line already said one.
+   */
+  private _underEstimate(line: Line): Line {
+    const writes = this._estimates.get(line.id);
+    const newest = writes && newestOf(writes);
+    if (writes === undefined || newest === undefined) {
+      return line;
+    }
+    if (line.version >= writes.version) {
+      writes.confirmed = line.pieceEstimate ?? null;
+      writes.version = line.version;
+    }
+    return { ...line, pieceEstimate: newest.value };
+  }
+
+  /**
+   * Put a line back after a failed write. `before` may hold an estimate that was
+   * itself a guess, so the estimate comes from the write that failed, or stays as
+   * the line has it when that write carried none.
+   */
+  private _rollBack(before: Line, estimate?: PieceEstimate | null): void {
+    this._patch(before.listId, before.id, (current) => ({
+      ...before,
+      pieceEstimate: estimate === undefined ? current.pieceEstimate : estimate,
+    }));
+  }
+
   private _note(lineId: string, note: LineWriteNote): void {
     this._writes.update((current) => new Map(current).set(lineId, note));
   }
@@ -2438,6 +2465,22 @@ export class LineStore {
   }
 }
 
+/** The estimate writes one line has out. */
+interface EstimateWrites {
+  /** The estimate the server last said the line holds, and at which version. */
+  confirmed: PieceEstimate | null;
+  version: number;
+  /** What each write still out sent, oldest first. */
+  readonly out: { readonly value: PieceEstimate | null }[];
+}
+
+/** The last estimate write sent of those still out, or undefined with none. */
+function newestOf(
+  writes: EstimateWrites
+): { readonly value: PieceEstimate | null } | undefined {
+  return writes.out[writes.out.length - 1];
+}
+
 /** What one edit may carry, which is not the same as what it changes. */
 interface LineChanges {
   readonly content?: string;
@@ -2448,6 +2491,8 @@ interface LineChanges {
   readonly adoptItemIds?: readonly string[];
   readonly favoriteItemId?: string | null;
   readonly preferredSupermarketId?: string | null;
+  readonly pieceEstimate?: PieceEstimate | null;
+  readonly categoryId?: string | null;
 }
 
 /**
@@ -2487,6 +2532,12 @@ function claimedBy(changes: LineChanges): readonly string[] {
   if (changes.preferredSupermarketId !== undefined) {
     fields.push('preferredSupermarketId');
   }
+  if (changes.pieceEstimate !== undefined) {
+    fields.push('pieceEstimate');
+  }
+  if (changes.categoryId !== undefined) {
+    fields.push('categoryId');
+  }
   return [...new Set(fields)];
 }
 
@@ -2518,6 +2569,12 @@ function applyLineChanges(line: Line, changes: LineChanges): Line {
     ...(changes.preferredSupermarketId === undefined
       ? {}
       : { preferredSupermarketId: changes.preferredSupermarketId }),
+    ...(changes.pieceEstimate === undefined
+      ? {}
+      : { pieceEstimate: changes.pieceEstimate }),
+    ...(changes.categoryId === undefined
+      ? {}
+      : { categoryId: changes.categoryId }),
     // Provenance moves one way and nothing here moves it back (backend plan 0070,
     // section 3). A product that left the set leaves this too: it is not on the line
     // for anybody to own.

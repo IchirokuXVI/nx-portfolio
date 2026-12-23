@@ -111,6 +111,7 @@ function row(
     touchedAt: null,
     entries: [],
     usual: null,
+    categoryId: null,
   };
 }
 
@@ -462,6 +463,91 @@ describe('basketTotal', () => {
       expect(
         basketTotal([row(['p-cheese'])], context([cheese], true)).totalCents
       ).toBe(2168);
+    });
+  });
+
+  describe('a row of several lines, each with its own estimate (velista 0227, target state 8)', () => {
+    const ham: BasketProduct = {
+      ...product('p-ham', offer(9.95)),
+      unit: 'KILOGRAM',
+    };
+    const lined = (
+      ...lines: readonly {
+        left: number;
+        bought?: number;
+        pieceEstimate: { amount: number; unit: 'GRAM' } | null;
+      }[]
+    ): BasketRow => ({
+      ...row(['p-ham'], {
+        left: lines.reduce((sum, one) => sum + one.left, 0),
+        bought: lines.reduce((sum, one) => sum + (one.bought ?? 0), 0),
+      }),
+      entries: lines.map((one, at) => ({
+        lineId: `line-${at}`,
+        unit: 'UNIT',
+        left: one.left,
+        bought: one.bought ?? 0,
+        asked: one.left + (one.bought ?? 0),
+        pieceEstimate: one.pieceEstimate,
+      })) as unknown as BasketRow['entries'],
+    });
+
+    it('sums each line at its own estimate', () => {
+      const total = basketTotal(
+        [
+          lined(
+            { left: 2, pieceEstimate: { amount: 125, unit: 'GRAM' } },
+            { left: 1, bought: 1, pieceEstimate: { amount: 200, unit: 'GRAM' } }
+          ),
+        ],
+        context([ham])
+      );
+      expect(total).toMatchObject({
+        withPrice: 1,
+        leftCents: 249 + 199,
+        boughtCents: 199,
+        totalCents: 647,
+        estimated: true,
+      });
+    });
+
+    it('counts the whole packs of the row, not of each line', () => {
+      const rice: BasketProduct = {
+        ...product('p-ham', offer(1.2)),
+        unit: 'GRAM',
+        size: 500,
+      };
+      const total = basketTotal(
+        [
+          {
+            ...lined(
+              { left: 300, pieceEstimate: null },
+              { left: 600, pieceEstimate: null }
+            ),
+            unit: 'GRAM',
+          },
+        ],
+        context([rice])
+      );
+      expect(total).toMatchObject({
+        leftCents: 240,
+        totalCents: 240,
+        estimated: false,
+      });
+    });
+
+    it('has no amount for a row one line of which says nothing', () => {
+      expect(
+        basketTotal(
+          [
+            lined(
+              { left: 2, pieceEstimate: { amount: 125, unit: 'GRAM' } },
+              { left: 1, pieceEstimate: null }
+            ),
+          ],
+          context([ham])
+        )
+      ).toEqual({ ...EMPTY_BASKET_TOTAL, lines: 1, withProduct: 1 });
     });
   });
 

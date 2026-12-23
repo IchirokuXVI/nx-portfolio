@@ -1,11 +1,13 @@
-import { GatewayError } from '@portfolio/velista/data-access';
+import { failureCopy, GatewayError } from '@portfolio/velista/data-access';
+import type { FailureCopy } from '@portfolio/velista/models';
 import { retryClock } from '@portfolio/velista/platform';
 
 /**
  * Which sentence a failure gets, keyed on the error code **and the operation**.
  *
  * The gateway's `ERROR_CATALOG` gives every code one message, so the server's `message`
- * reads identically for every 403 in the product and is unusable as copy. Plan 0004
+ * reads identically for every 403 in the product, and is read only for a refusal with
+ * no words here (plan 0228). Plan 0004
  * concluded the client keys its own copy on code plus operation; `0008` section 5.4 was
  * that table for the two ways in, and this is `0010` section 5.6 for these screens.
  *
@@ -31,13 +33,17 @@ export type ZoneOperation =
   /** Starting a list. */
   | 'list.create';
 
-/** The message any failure falls back to, including one with no code at all. */
-const GENERIC = 'zone.error.failed';
+/** What a failure with no words of its own says, by whether it can pass later. */
+const GENERIC = {
+  retry: 'zone.error.failed',
+  refused: 'zone.error.refused',
+};
 
 /**
- * The key to render, or `null` for a failure that must be **silent**.
+ * The words of a failure and whether sending the same request again can work (plan
+ * 0228), or `null` for a failure that must be **silent**.
  *
- * `null` is not "no key found". It is a designed outcome and there is exactly one:
+ * `null` is not "no words found". It is a designed outcome and there is exactly one:
  * approving somebody a second admin has already answered. Two admins looking at the
  * same queue is the normal case rather than the exotic one, and the one who tapped
  * half a second later has done nothing wrong. Showing them an error would be noise
@@ -47,12 +53,35 @@ const GENERIC = 'zone.error.failed';
 export function zoneErrorKey(
   error: unknown,
   operation: ZoneOperation
-): string | null {
+): FailureCopy | null {
+  if (
+    error instanceof GatewayError &&
+    error.code === 'validation_failed' &&
+    operation === 'member.answer'
+  ) {
+    // Somebody else answered this request first. See the doc comment.
+    return null;
+  }
+
+  const key = ownKey(error, operation);
+  return failureCopy(
+    error,
+    key === null
+      ? null
+      : key === 'zone.error.tooManyRenames'
+        ? { key, args: { wait: retryAfterClock(error) } }
+        : { key },
+    GENERIC
+  );
+}
+
+/** This screen's own sentence for a failure, or null when it has none. */
+function ownKey(error: unknown, operation: ZoneOperation): string | null {
   if (!(error instanceof GatewayError)) {
     // A `NetworkError`, or something that never reached the transport. The blocking
     // connection screen owns the first of those, so all that is needed here is a
     // sentence that does not claim to know why.
-    return GENERIC;
+    return null;
   }
 
   switch (error.code) {
@@ -77,25 +106,19 @@ export function zoneErrorKey(
         ? 'zone.error.notAvailable'
         : 'zone.error.roleChanged';
 
-    case 'validation_failed':
-      // Somebody else answered this request first. See the doc comment.
-      return operation === 'member.answer' ? null : GENERIC;
-
     case 'conflict':
-      return operation === 'zone.claim' ? 'zone.error.alreadyClaimed' : GENERIC;
+      return operation === 'zone.claim' ? 'zone.error.alreadyClaimed' : null;
 
     case 'rate_limited':
       // The `usernameChange` bucket, which is five an hour rather than the usual
       // per minute allowance, so the wait is real and the copy does not promise a
       // number the server did not give (rule C3, plan 0009).
-      return operation === 'member.rename'
-        ? 'zone.error.tooManyRenames'
-        : 'zone.error.failed';
+      return operation === 'member.rename' ? 'zone.error.tooManyRenames' : null;
 
     default:
       // `unauthorized` is handled by the interceptor before it reaches a page, and
       // `internal` gets the generic sentence with the correlation id beside it.
-      return GENERIC;
+      return null;
   }
 }
 

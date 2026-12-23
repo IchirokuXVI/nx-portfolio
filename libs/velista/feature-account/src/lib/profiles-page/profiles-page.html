@@ -84,9 +84,9 @@
             id="profiles-name"
             type="text"
           />
-          @if (failed('name')) {
+          @if (failure('name'); as copy) {
             <p class="field-error" role="alert">
-              {{ 'profiles.error.save' | rokuT }}
+              <lib-failure-message [copy]="copy" />
             </p>
           } @else if (profile.name === null) {
             <p class="field-hint">
@@ -107,7 +107,7 @@
           (removeCode)="removePostalCode($event)"
           (useLocation)="openLocation()"
           [codes]="profile.postalCodes"
-          [failed]="failed('postalCodes')"
+          [failure]="failure('postalCodes')"
           [nearbyAdded]="nearbyAdded()"
           [uncovered]="uncovered()"
         />
@@ -115,7 +115,7 @@
         <lib-chain-preference-list
           (toggleChain)="toggleChain($event)"
           [chains]="chains()"
-          [failed]="failed('chains')"
+          [failure]="failure('chains')"
           [preferences]="profile.chains"
         />
 
@@ -151,9 +151,9 @@
             </span>
           </span>
         </div>
-        @if (failed('minSavingCents')) {
+        @if (failure('minSavingCents'); as copy) {
           <p class="field-error" role="alert">
-            {{ 'profiles.error.save' | rokuT }}
+            <lib-failure-message [copy]="copy" />
           </p>
         }
       }

@@ -14,6 +14,7 @@ import {
   fakeOperatorSettingsStore,
   GatewayError,
   MEMORY_OPERATOR_SETTINGS,
+  NetworkError,
   provideFakeItemNames,
   provideFakeLineStore,
   provideFakeListStore,
@@ -58,6 +59,7 @@ function line(): Line {
     productGroupId: null,
     groupItemIds: [],
     favoriteItemId: null,
+    categoryId: null,
     named: true,
     preferredSupermarketId: null,
     position: 1,
@@ -403,7 +405,7 @@ describe('CommentsSheet', () => {
       fixture.detectChanges();
 
       expect(commentReads).toEqual([LINE_ID, LINE_ID]);
-      expect(fixture.componentInstance.errorKey()).toBeNull();
+      expect(fixture.componentInstance.failure()).toBeNull();
       expect(
         (fixture.nativeElement as HTMLElement).querySelector('.error')
       ).toBeNull();
@@ -493,7 +495,7 @@ describe('CommentsSheet', () => {
       });
       await settled();
       fixture.detectChanges();
-      expect(fixture.componentInstance.errorKey()).not.toBeNull();
+      expect(fixture.componentInstance.failure()).not.toBeNull();
       expect(bodies(fixture)).toHaveLength(0);
 
       recover();
@@ -502,7 +504,7 @@ describe('CommentsSheet', () => {
       fixture.detectChanges();
 
       expect(commentReads).toEqual([LINE_ID, LINE_ID]);
-      expect(fixture.componentInstance.errorKey()).toBeNull();
+      expect(fixture.componentInstance.failure()).toBeNull();
       expect(bodies(fixture)).toHaveLength(3);
     });
 
@@ -511,7 +513,7 @@ describe('CommentsSheet', () => {
         answerRead: (read) => Promise.reject(new Error(`offline ${read}`)),
       });
       await settled();
-      const shown = fixture.componentInstance.errorKey();
+      const shown = fixture.componentInstance.failure();
       expect(shown).not.toBeNull();
 
       recover();
@@ -519,7 +521,7 @@ describe('CommentsSheet', () => {
       await fixture.whenStable();
 
       expect(commentReads).toEqual([LINE_ID, LINE_ID]);
-      expect(fixture.componentInstance.errorKey()).toBe(shown);
+      expect(fixture.componentInstance.failure()).toBe(shown);
     });
   });
 
@@ -705,10 +707,10 @@ describe('CommentsSheet', () => {
       expect(added).toHaveBeenCalled();
     });
 
-    it('answers an allowance refusal on an upload with the generic line, and keeps the recording', async () => {
+    it('says an allowance refusal on an upload was not saved, keeps the recording, and offers no second send', async () => {
       // Backend `0234` never refuses the upload itself, so this is the future case
-      // target 7 asks about: it falls to the existing generic sentence, and the
-      // recording stays held for the retry like any other failed send.
+      // target 7 asks about: it falls to the generic sentence of a refusal, and the
+      // recording stays held. Sending it again today is refused again (plan 0228).
       const { fixture } = await render({
         addVoice: async () => {
           throw new GatewayError({
@@ -727,12 +729,14 @@ describe('CommentsSheet', () => {
       await flush();
       fixture.detectChanges();
 
-      expect(fixture.componentInstance.errorKey()).toBe('list.error.failed');
-      expect(composer.errorKey()).toBe('list.error.failed');
+      expect(fixture.componentInstance.failure()?.key).toBe(
+        'list.error.refused'
+      );
+      expect(composer.failure()?.key).toBe('list.error.refused');
       expect(composer.hasHeldRecording()).toBe(true);
       expect(
         fixture.debugElement.query(By.css('lib-comment-composer .retry'))
-      ).not.toBeNull();
+      ).toBeNull();
     });
   });
 
@@ -773,7 +777,7 @@ describe('CommentsSheet', () => {
       await flush();
       fixture.detectChanges();
 
-      expect(instance.errorKey()).toBe('list.comments.micRefused');
+      expect(instance.failure()?.key).toBe('list.comments.micRefused');
       expect(composer.query(By.css('.field'))).not.toBeNull();
     });
 
@@ -808,7 +812,7 @@ describe('CommentsSheet', () => {
       await flush();
       fixture.detectChanges();
 
-      expect(composer.errorKey()).toBe('list.comments.micRefused');
+      expect(composer.failure()?.key).toBe('list.comments.micRefused');
       expect(
         fixture.debugElement.query(By.css('lib-comment-composer .field'))
       ).not.toBeNull();
@@ -860,7 +864,7 @@ describe('CommentsSheet', () => {
     it('keeps the recording when the send fails, which is what matters most here', async () => {
       const { fixture } = await render({
         addVoice: async () => {
-          throw new Error('the connection dropped');
+          throw new NetworkError('c1', 'comments.voice');
         },
       });
       const composer = componentOf(fixture);
@@ -875,7 +879,7 @@ describe('CommentsSheet', () => {
       // outcome in the plan, so the blob stays and the error line carries a retry
       // that sends the same bytes (plan 0041, section 7).
       expect(composer.hasHeldRecording()).toBe(true);
-      expect(composer.errorKey()).not.toBeNull();
+      expect(composer.failure()).not.toBeNull();
       expect(bodies(fixture)).not.toContain('list.comments.sending');
       expect(
         fixture.debugElement.query(By.css('lib-comment-composer .retry'))

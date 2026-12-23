@@ -5,6 +5,7 @@ import {
   rowStateOf,
   type BasketRuleEntry,
 } from '@portfolio/luna-shopper/basket-rules';
+import { rowCategoryOf, sameRowName } from './basket-row-category';
 import type { BasketProgress, BasketRow, BasketRowEntry } from './basket-view';
 import {
   BASKET_ROW_STATE_FALLBACK,
@@ -29,8 +30,9 @@ import {
  *   taken to zero with no buy that keeps it. It is taken off its row, and a row
  *   left with no entry is dropped.
  * - **A line the page did not hold** is an add, or a list raised from zero. It
- *   joins the row of the product it counts as, or of its name when it holds no
- *   product, and makes a row of its own when no row is either. Its name comes from
+ *   joins the row of its unit and the product it counts as, or of its unit, its
+ *   name and its category when it holds no product (velista `0226`), and makes a row
+ *   of its own when no row is either. Its name comes from
  *   the catalog only after the read, so until then it draws its own words.
  * - **The anchor can leave.** A row keyed by a line that left is keyed by its
  *   oldest remaining line, which is what the server does too; a sheet over it
@@ -83,15 +85,22 @@ export function foldBasketEntries(
       continue;
     }
     const productId = lineProductOf(entry);
-    const at = next.findIndex((row) =>
-      productId === null
-        ? row.productId === null &&
-          row.state !== 'REMOVED' &&
-          sameName(row.content, entry.content)
-        : row.productId === productId
+    const categoryId = rowCategoryOf(entry, productId);
+    // A row counts in one unit, and a line of any product can count in any of them
+    // (velista `0227`): 500 g of a ham and two pieces of it are two rows, and never
+    // the sum of the two numbers.
+    const at = next.findIndex(
+      (row) =>
+        row.unit === entry.unit &&
+        (productId === null
+          ? row.productId === null &&
+            row.state !== 'REMOVED' &&
+            row.categoryId === categoryId &&
+            sameRowName(row.content, entry.content)
+          : row.productId === productId)
     );
     if (at === -1) {
-      next.push(rowOfOne(entry, productId));
+      next.push(rowOfOne(entry, productId, categoryId));
     } else {
       const row = next[at];
       next[at] = rebuildBasketRow(row, [...row.entries, entry]);
@@ -224,12 +233,17 @@ export function basketProgressOf(rows: readonly BasketRow[]): {
   };
 }
 
-function rowOfOne(entry: BasketRowEntry, productId: string | null): BasketRow {
+function rowOfOne(
+  entry: BasketRowEntry,
+  productId: string | null,
+  categoryId: string | null
+): BasketRow {
   return rebuildBasketRow(
     {
       rowKey: entry.lineId,
       content: entry.content,
       productId,
+      categoryId,
       unit: entry.unit,
       left: 0,
       bought: 0,
@@ -271,11 +285,6 @@ function gateEntry(
   return entry.listId !== null && !served.has(entry.listId)
     ? { ...entry, listId: null }
     : entry;
-}
-
-/** The server's text key is the normalized name. This is near enough to it. */
-function sameName(a: string, b: string): boolean {
-  return a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 }
 
 function toDate(at: string): Date | null {
