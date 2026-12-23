@@ -13,6 +13,7 @@
 >
 > **The owner changed target 8, D1 and D4 on 2026-12-22**, after he read the build. Each one
 > says so where it stands. Section 4 holds the half of D4 that has no mock and is not built.
+> **The owner changed target 11 and D5 on 2026-12-23**, and both say so too.
 >
 > Backend `0297` is the server half: a line carries `categoryId`, the id of a root category or
 > null, and the add routes and `PATCH /v1/lines/:id` take it. Build `0297` first. Velista `0226`
@@ -94,11 +95,14 @@ with one press in a sheet of the root categories.
    loads, or when it cannot be read, the row shows no value.
 10. **A failed save puts the old value back** and says so with the page's existing failure
     notice.
-11. **"Juntar" is not offered between two lines whose categories are both set and differ.**
-    `linesWithSameName` leaves such a line out. A line with no category is still offered
-    against any line of its name. **A stored category counts only on a line with no product**:
-    the row is hidden on a line with a product, so a category there hides the offer with no
-    reason a person can see.
+11. **"Juntar" is offered exactly for the lines that a rename to this name would meet** (the
+    owner changed this on 2026-12-23). `linesWithSameName` asks `renameMeets`, the copy of the
+    rename rule of backend `0297`, D7. Two lines with no product must store the same category,
+    and none on both is the same. A line with none and a line with one are not offered to each
+    other. With a product or a product group on either side the name decides alone. The unit
+    rule of velista `0221` stays. (This target first left out only two lines whose categories
+    were both set and differed, and offered a line with no category against any line of its
+    name.)
 12. **The strings are keys** in `libs/velista/ui/assets/i18n/en.json` and `es.json`: the row's
     label, "No category" for the line (do not reuse `basket.group.noCategory`, which belongs to
     a heading), the sheet's title, and the tree's failure text.
@@ -162,8 +166,10 @@ Unit tests, each of which fails on today's code or guards a trap above:
 3. `LineApi` sends `categoryId: null` on a clear and no key at all when the value is not
    stated.
 4. Store: an optimistic set shows at once, and a failed write puts the old value back.
-5. `linesWithSameName`: two set and different categories are left out. One set and one empty
-   are offered. Two equal are offered.
+5. `linesWithSameName` (the owner changed this on 2026-12-23): two equal categories are
+   offered, and so are two lines with none. Two different ones are left out, and so are one set
+   and one empty. A product or a group on one side offers by the name alone. Another unit is
+   left out in every case.
 6. Line page: the row is drawn for a line with no product and not for one with a product. A
    reader gets text with no button. An id that the tree does not hold reads "Unknown category",
    and only once the tree is read.
@@ -207,8 +213,10 @@ All taken when this plan was written, on the owner's "take sensible defaults".
   add question offers the category, so a second "Sopa" in another category can be made at add
   time. An add of a name the list does not hold still asks nothing. No mock shows that
   question with a category, so section 4 drafts it and nothing of it is built.
-- **D5. "Juntar" skips lines of two different categories** (target 11). The category is what
-  says they are different things, and a merge would undo it.
+- **D5. "Juntar" follows the rename rule** (target 11; the owner changed this on 2026-12-23).
+  The category is what says two lines are different things, and a merge would undo it. One line
+  with a category and one with none are different things as well, as they are for a rename. The
+  first form of this decision skipped only lines of two different categories.
 
 ## 3. Questions for the owner
 
@@ -275,8 +283,8 @@ draws it.
 
 ## What the build decided
 
-The first two points and the last three changed on 2026-12-22 with the owner's rulings. The rest
-stand.
+The first two points and the last three changed on 2026-12-22 with the owner's rulings, and the
+point about "Juntar" changed again on 2026-12-23. The rest stand.
 
 - **A guest can read the category tree.** The first text of this plan said they cannot.
   `GET /v1/catalog/categories` needs a session and not a registered account, and a guest who
@@ -359,10 +367,12 @@ stand.
   the `allowSameName` flag of the line sheet. The shared line contract states every row of the
   rule for both implementations. The name sheet of the line page asks only what the server asks,
   so nothing in it changed.
-- **"Juntar" did not change with that rule.** It is not a question about a rename: it offers a
-  merge by id, which compares no category, and nothing merges without the button. A line with no
-  category is still offered against any line of its name (target 11). After the rename above the
-  line sheet thus asks nothing and shows that offer.
+- **"Juntar" follows that rule too** (the owner changed this on 2026-12-23).
+  `linesWithSameName` asks `renameMeets`, so after the rename above the line sheet asks nothing
+  and offers nothing. The merge by id of the server still compares no category and would accept
+  those two lines. The offer hides that merge on purpose, and it never offers one that the
+  server refuses for a category. To merge the two, a person first gives both lines the same
+  category.
 - **A category that left the tree reads "Unknown category"** in the row of the line page and in
   the row of the line sheet (the owner ruled this on 2026-12-22: "The orphan suggestion is fine,
   build it"). One function, `lineCategoryLabel` in `product-category.ts`, tells the cases apart:
@@ -370,3 +380,10 @@ stand.
   not read. The last one shows no value, as before. The category sheet still opens with nothing
   selected for such a line. The changes sheet keeps its sentences, which name no category it
   cannot name.
+
+## Known defects
+
+- The shared sheet shell can pop the history twice when Escape or the scrim is followed by
+  browser back inside the exit animation, when motion is off, and from the Close button of the
+  "line is gone" notice after a back. The owner said on 2026-12-23 "Record it as a known
+  defect". It is older than this plan and is left alone.
