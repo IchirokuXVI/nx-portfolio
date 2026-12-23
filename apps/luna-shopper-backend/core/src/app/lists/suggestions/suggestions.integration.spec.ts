@@ -9,6 +9,7 @@ import {
   SettlementOutcome,
   ZoneRole,
   ZoneStatus,
+  type LineUnit,
   type UpdateLineRequest,
 } from '@portfolio/luna-shopper/contracts';
 import { ForbiddenException } from '@portfolio/luna-shopper/platform';
@@ -203,6 +204,7 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
       quantity?: number;
       reverted?: boolean;
       basketId?: string;
+      unit?: LineUnit;
     } = {}
   ): Promise<void> {
     const repo = dataSource.getRepository(LineSettlement);
@@ -219,6 +221,7 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
         // Every unit met the ask, which is what a buy before plan 0274 reads as.
         applied:
           outcome === SettlementOutcome.BOUGHT ? (options.quantity ?? 1) : 0,
+        unit: options.unit ?? 'UNIT',
         settledByUserId: byBasket ? null : ids.shopper,
         settledByParticipantId: byBasket ? randomUUID() : null,
         settledAt: at,
@@ -868,6 +871,116 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
         content: 'Oat milk',
         remindDays: 14,
         remindAmount: null,
+      });
+    });
+
+    describe('an amount in the unit the line has now', () => {
+      /** Both reads of one line: they never disagree about its amount. */
+      async function amounts(listId: string, lineId: string) {
+        const [suggested] = await read(listId);
+        const reminder = await reminderOf(listId, lineId);
+        return {
+          suggested: suggested.quantity,
+          calculated: reminder.calculatedAmount,
+          days: reminder.calculatedDays,
+          purchases: reminder.purchases,
+        };
+      }
+
+      /** Change the unit as a person does, then take the line back to zero. */
+      async function changeUnit(
+        lineId: string,
+        unit: LineUnit,
+        quantity: number
+      ): Promise<void> {
+        await update(lineId, { unit, quantity });
+        await update(lineId, { quantity: 0 });
+      }
+
+      it('is the default of the unit from pieces to grams, until grams are bought', async () => {
+        const flat = await list('Pieces to grams');
+        const flour = await line(flat, 'Flour');
+        for (const days of [20, 13, 6]) {
+          await settled(flat, flour, daysAgo(days), { quantity: 2 });
+        }
+        await changeUnit(flour, 'GRAM', 500);
+
+        // The purchases in pieces still count for the time.
+        expect(await amounts(flat, flour)).toEqual({
+          suggested: 25,
+          calculated: 25,
+          days: 7,
+          purchases: 3,
+        });
+
+        await settled(flat, flour, daysAgo(5.9), {
+          quantity: 750,
+          unit: 'GRAM',
+        });
+        expect(await amounts(flat, flour)).toMatchObject({
+          suggested: 750,
+          calculated: 750,
+          purchases: 3,
+        });
+      });
+
+      it('is the default of the unit from grams to pieces, or the newest purchase in pieces', async () => {
+        const flat = await list('Grams to pieces');
+        const flour = await line(flat, 'Flour');
+        await update(flour, { unit: 'GRAM', quantity: 500 });
+        for (const days of [20, 13, 6]) {
+          await settled(flat, flour, daysAgo(days), {
+            quantity: 500,
+            unit: 'GRAM',
+          });
+        }
+        await changeUnit(flour, 'UNIT', 1);
+
+        expect(await amounts(flat, flour)).toEqual({
+          suggested: 1,
+          calculated: 1,
+          days: 7,
+          purchases: 3,
+        });
+
+        // Older than every purchase in grams, and the newest one in pieces.
+        await settled(flat, flour, daysAgo(27), { quantity: 3 });
+        expect(await amounts(flat, flour)).toEqual({
+          suggested: 3,
+          calculated: 3,
+          days: 7,
+          purchases: 4,
+        });
+      });
+
+      it('sums the rows in the unit alone when one session holds both', async () => {
+        const flat = await list('Mixed session');
+        const flour = await line(flat, 'Flour');
+        await settled(flat, flour, daysAgo(20), { quantity: 2 });
+        await settled(flat, flour, daysAgo(13), { quantity: 2 });
+        await settled(flat, flour, daysAgo(6), { quantity: 2 });
+        await settled(flat, flour, daysAgo(6, 1), {
+          quantity: 500,
+          unit: 'GRAM',
+        });
+        await settled(flat, flour, daysAgo(6, 2), {
+          quantity: 250,
+          unit: 'GRAM',
+        });
+
+        const same = { days: 7, purchases: 3 };
+        expect(await amounts(flat, flour)).toEqual({
+          suggested: 2,
+          calculated: 2,
+          ...same,
+        });
+
+        await changeUnit(flour, 'GRAM', 500);
+        expect(await amounts(flat, flour)).toEqual({
+          suggested: 750,
+          calculated: 750,
+          ...same,
+        });
       });
     });
 

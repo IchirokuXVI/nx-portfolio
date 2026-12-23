@@ -3,6 +3,7 @@ import {
   LineApprovalStatus,
   ListPermission,
   MembershipStatus,
+  RealtimeEvent,
   SettlementOutcome,
   VOICE_COMMENT_CONTENT_TYPES,
   ZoneRole,
@@ -915,6 +916,31 @@ describe('the reminder needs WRITE and leaves the approval (plan 0301 F5)', () =
       categoryId: null,
     });
     expect(both.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+  });
+
+  it('tells the zone and no basket, which shows no reminder', async () => {
+    const w = world({ permissions: WRITER, line: APPROVED });
+    announcer.reset();
+
+    await update(w);
+
+    expect(w.events).toEqual([
+      {
+        event: RealtimeEvent.LineUpdated,
+        payload: expect.objectContaining({
+          id: 'li1',
+          reminder: { enabled: true, ...reminder },
+        }),
+      },
+    ]);
+    expect(announcer.calls.linesChanged).toEqual([]);
+    expect(announcer.calls.linesMoved).toEqual([]);
+
+    // Beside another field, the baskets read again as for any edit.
+    await update(w, { favoriteItemId: null });
+    expect(announcer.calls.linesChanged).toEqual([
+      { listId: LIST_ID, lineIds: ['li1'] },
+    ]);
   });
 
   it('leaves a rejected line rejected', async () => {

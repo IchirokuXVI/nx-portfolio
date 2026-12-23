@@ -1,4 +1,8 @@
-import { continuesPurchaseSession } from '@portfolio/luna-shopper/contracts';
+import {
+  continuesPurchaseSession,
+  defaultQuantityOf,
+  type LineUnit,
+} from '@portfolio/luna-shopper/contracts';
 import {
   DAY_MS,
   SUGGESTION_MIN_PURCHASES,
@@ -21,6 +25,11 @@ export interface Purchase {
   at: Date;
   quantity: number;
   /**
+   * {@link quantity} again when it counts in the unit the line has now, and
+   * absent when it counts in another one. Read by {@link amountOf} alone.
+   */
+  inLineUnit?: number;
+  /**
    * The basket it was bought through, or null off the list page.
    *
    * Carried for the quantity rule of plan 0142, section 8.2, and read by
@@ -38,10 +47,15 @@ export interface Purchase {
  * row's, because the question it answers is "where did this purchase end up",
  * and a shopper who started on the list page and finished through a basket
  * finished through the basket.
+ *
+ * `quantity` adds the rows whatever each one counts, so it is no amount for a
+ * line whose unit changed. `inLineUnit` is the sum of the rows in the unit the
+ * line has now, and it is absent when none of them is.
  */
 export interface MergedPurchase {
   at: Date;
   quantity: number;
+  inLineUnit?: number;
   basketId: string | null;
 }
 
@@ -83,17 +97,43 @@ export function mergePurchases(
     const last = merged[merged.length - 1];
     if (last && previous && continuesPurchaseSession(previous, purchase.at)) {
       last.quantity += purchase.quantity;
+      if (purchase.inLineUnit !== undefined) {
+        last.inLineUnit = (last.inLineUnit ?? 0) + purchase.inLineUnit;
+      }
       last.basketId = purchase.basketId;
     } else {
       merged.push({
         at: new Date(purchase.at.getTime()),
         quantity: purchase.quantity,
+        inLineUnit: purchase.inLineUnit,
         basketId: purchase.basketId,
       });
     }
     previous = purchase.at;
   }
   return merged;
+}
+
+/**
+ * The amount a line was last bought in, in the unit it has now (plan 0301).
+ *
+ * The newest merged purchase that holds rows in that unit answers, with those
+ * rows alone: two pieces and 500 g in one session are 500 on a line in grams.
+ * A line with no purchase in its unit answers the default of the unit. Nothing
+ * converts between pieces and weight, and the estimate of one piece is not
+ * asked. Never below 1.
+ */
+export function amountOf(
+  merged: readonly MergedPurchase[],
+  lineUnit: LineUnit
+): number {
+  for (let i = merged.length - 1; i >= 0; i -= 1) {
+    const amount = merged[i].inLineUnit;
+    if (amount !== undefined) {
+      return Math.max(1, amount);
+    }
+  }
+  return defaultQuantityOf(lineUnit);
 }
 
 /** Whole days of elapsed time between two instants, rounded. */

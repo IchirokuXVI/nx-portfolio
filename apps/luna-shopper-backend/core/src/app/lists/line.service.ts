@@ -875,7 +875,9 @@ interface PreparedEdit {
  * `'here'` is every ordinary write: one line moved and the helper announces it.
  * `'caller'` is the two writes whose announcement cannot be built from one line
  * — a batch, which is one event for the whole write, and a merge, whose event
- * names the line that went as well as the one that stayed.
+ * names the line that went as well as the one that stayed. An edit of the
+ * reminder alone passes it too and announces nothing, because no basket shows
+ * a reminder (plan 0301).
  *
  * `'moved'` is a write that changed the quantity of one line and nothing else
  * about it (plan 0204, section 3). The helper announces it with what the line
@@ -3882,13 +3884,20 @@ export class LineService {
     const view = this.announce(
       list,
       outcome.written,
+      // A reminder is in no basket read, so no basket is told of one that moved
+      // alone (plan 0301). The zone hears `line.updated` all the same.
+      //
       // The quantity alone moved, so the baskets are sent the numbers and do
       // not read again (plan 0204, section 3). A name, a product set, a
       // favourite or a chain is something a room must not carry or core does
       // not hold, and those edits send the ids as before. So is a unit change
       // (plan 0246 M6): it moves the line to another row. Either one tells
       // every covering basket, so a basket whose ask the raise moved is told.
-      movesQuantityAlone(req) && !unitMoved ? 'moved' : 'here'
+      movesReminderAlone(req)
+        ? 'caller'
+        : movesQuantityAlone(req) && !unitMoved
+          ? 'moved'
+          : 'here'
     );
     return outcome.extra ? { ...view, extra: outcome.extra } : view;
   }

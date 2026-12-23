@@ -13,12 +13,12 @@ import { LineClaimService } from '../../baskets/line-claim.service';
 import { ListLine } from '../../entities';
 import { ListAccessService } from '../list-access.service';
 import {
+  amountOf,
   daysBetween,
   mergePurchases,
   periodOf,
   timingOf,
   type MergedPurchase,
-  type Purchase,
 } from './suggestion-rules';
 import {
   SUGGESTION_CANDIDATES_SQL,
@@ -174,16 +174,14 @@ export class SuggestionsService {
   }
 }
 
-/** Purchase rows by line, as the rules take them. */
-function groupPurchases(rows: readonly PurchaseRow[]): Map<string, Purchase[]> {
-  const byLine = new Map<string, Purchase[]>();
+/** Purchase rows by line. */
+function groupPurchases(
+  rows: readonly PurchaseRow[]
+): Map<string, PurchaseRow[]> {
+  const byLine = new Map<string, PurchaseRow[]>();
   for (const row of rows) {
     const list = byLine.get(row.lineId) ?? [];
-    list.push({
-      at: new Date(row.settledAt),
-      quantity: Number(row.quantity),
-      basketId: row.basketId,
-    });
+    list.push(row);
     byLine.set(row.lineId, list);
   }
   return byLine;
@@ -207,17 +205,26 @@ interface LineHistory {
  *
  * What the newest ended **basket** trip asked for the line, but only while that
  * trip is still the last word on it: either it is where the line was last
- * bought, or it is newer than the last purchase. Otherwise the units of the
- * last merged purchase. Never below 1.
+ * bought, or it is newer than the last purchase. Otherwise what was last bought
+ * in the unit the line has now, by {@link amountOf}. Never below 1.
+ *
+ * The ask needs no such care: a change of unit rewrites the trip rows of the
+ * line, so what a basket asked is always in the unit of the line.
  *
  * Without the second half a basket from last spring would decide the quantity
  * for a household that has shopped from the permanent basket every week since,
  * because a session asks for nothing and so can never replace the number.
  */
 function historyOf(
-  purchases: readonly Purchase[],
+  rows: readonly PurchaseRow[],
   lastAsked: LastAskedRow | null
 ): LineHistory | null {
+  const purchases = rows.map((row) => ({
+    at: new Date(row.settledAt),
+    quantity: Number(row.quantity),
+    inLineUnit: row.unit === row.lineUnit ? Number(row.quantity) : undefined,
+    basketId: row.basketId,
+  }));
   const merged = mergePurchases(purchases);
   const last = merged[merged.length - 1];
   if (!last) {
@@ -231,10 +238,10 @@ function historyOf(
     times: purchases.map((purchase) => purchase.at),
     purchases: merged.length,
     last,
-    calculatedAmount: Math.max(
-      1,
-      askStillStands && lastAsked ? Number(lastAsked.asked) : last.quantity
-    ),
+    calculatedAmount:
+      askStillStands && lastAsked
+        ? Math.max(1, Number(lastAsked.asked))
+        : amountOf(merged, rows[0].lineUnit),
   };
 }
 

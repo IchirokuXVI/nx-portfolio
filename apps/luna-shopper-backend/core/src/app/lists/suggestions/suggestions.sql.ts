@@ -1,3 +1,4 @@
+import type { LineUnit } from '@portfolio/luna-shopper/contracts';
 import { openBasketCoversLine } from '../../baskets/basket-read.sql';
 import { basketAskedCte } from '../trips/basket-asked.sql';
 
@@ -96,13 +97,21 @@ export const SUGGESTION_CANDIDATES_SQL = `
  * was last bought, or is newer than its last purchase. It is the raw column and
  * not a trip: a purchase made through a deleted basket names a row that is gone
  * and matches no trip, which is the right answer.
+ *
+ * `unit` is what the row's quantity counts and `lineUnit` what the line counts
+ * now (plan 0246). They differ after a person changed the unit of the line. No
+ * row is left out for it: a purchase in another unit is still a time the line
+ * was bought, and only the amount asks the unit.
  */
 export const SUGGESTION_PURCHASES_SQL = `
   SELECT s."lineId" AS "lineId",
          s."settledAt" AS "settledAt",
          s."quantity" AS "quantity",
+         s."unit" AS "unit",
+         ll."unit" AS "lineUnit",
          s."basketId" AS "basketId"
   FROM "line_settlements" s
+  JOIN "list_lines" ll ON ll.id = s."lineId"
   WHERE s."lineId" = ANY($1::uuid[])
     AND s."outcome" = 'BOUGHT'
     AND s."revertedAt" IS NULL
@@ -159,6 +168,10 @@ export interface PurchaseRow {
   lineId: string;
   settledAt: string | Date;
   quantity: number;
+  /** What {@link quantity} counts: the unit of the line when it was settled. */
+  unit: LineUnit;
+  /** The unit of the line now, the same on every row of one line. */
+  lineUnit: LineUnit;
   /** The basket it was bought through, or null off the list page. */
   basketId: string | null;
 }

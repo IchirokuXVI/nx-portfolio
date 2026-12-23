@@ -1,3 +1,4 @@
+import type { LineUnit } from '@portfolio/luna-shopper/contracts';
 import type { DataSource } from 'typeorm';
 import type { LineClaimService } from '../../baskets/line-claim.service';
 import type { ListAccessService } from '../list-access.service';
@@ -72,6 +73,9 @@ async function quantityOf(options: {
   lastBoughtOn: string | null;
   asked: { asked: number; tripId: string; startedAt: Date } | null;
   remindAmount?: number | null;
+  /** What the purchase counts, and what the line counts now. */
+  unit?: LineUnit;
+  lineUnit?: LineUnit;
 }): Promise<number> {
   const w = build({
     [SUGGESTION_CANDIDATES_SQL]: [
@@ -82,6 +86,8 @@ async function quantityOf(options: {
         lineId: LINE,
         settledAt: daysAgo(4),
         quantity: 2,
+        unit: options.unit ?? 'UNIT',
+        lineUnit: options.lineUnit ?? 'UNIT',
         basketId: options.lastBoughtOn,
       },
     ],
@@ -129,6 +135,26 @@ describe('the quantity of a suggestion (plan 0142, section 8.2)', () => {
 
   it('follows the last purchase when no basket ever asked for the line', async () => {
     expect(await quantityOf({ lastBoughtOn: null, asked: null })).toBe(2);
+  });
+
+  it('is the default of the unit when the line changed it since (plan 0301)', async () => {
+    expect(
+      await quantityOf({ lastBoughtOn: null, asked: null, lineUnit: 'GRAM' })
+    ).toBe(25);
+    expect(
+      await quantityOf({ lastBoughtOn: null, asked: null, unit: 'GRAM' })
+    ).toBe(1);
+  });
+
+  it('is what a basket asked while that stands, whatever unit was bought', async () => {
+    expect(
+      await quantityOf({
+        lastBoughtOn: BASKET,
+        // A change of unit rewrote the ask onto the unit of the line.
+        asked: { asked: 500, tripId: BASKET, startedAt: daysAgo(4) },
+        lineUnit: 'GRAM',
+      })
+    ).toBe(500);
   });
 
   it('is the chosen amount when there is one, whatever a basket asked (plan 0301)', async () => {

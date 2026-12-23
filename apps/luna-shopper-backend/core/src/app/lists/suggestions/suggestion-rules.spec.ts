@@ -1,4 +1,5 @@
 import {
+  amountOf,
   daysBetween,
   mergePurchases,
   periodOf,
@@ -97,6 +98,64 @@ describe('merging settlements into purchases (section 3, step 1)', () => {
         (p) => p.basketId
       )
     ).toEqual(['b-1', 'b-2']);
+  });
+});
+
+describe('the amount, in the unit the line has now (plan 0301)', () => {
+  /** A purchase whose units count in the line's present unit, or do not. */
+  const inUnit = (at: Date, quantity: number) => ({
+    ...buy(at, quantity),
+    inLineUnit: quantity,
+  });
+  const other = buy;
+
+  it('sums the rows of the newest purchase', () => {
+    const merged = mergePurchases([
+      inUnit(ago(9), 7),
+      inUnit(ago(2), 2),
+      inUnit(ago(2, 1), 1),
+    ]);
+
+    expect(amountOf(merged, 'UNIT')).toBe(3);
+  });
+
+  it.each([
+    ['first', [other(ago(2), 2), inUnit(ago(2, 1), 500)]],
+    ['last', [inUnit(ago(2), 500), other(ago(2, 1), 2)]],
+  ])(
+    'leaves out a row in another unit that came %s in the session',
+    (_, rows) => {
+      const merged = mergePurchases(rows);
+
+      expect(merged).toHaveLength(1);
+      expect(amountOf(merged, 'GRAM')).toBe(500);
+    }
+  );
+
+  it('passes over a newer purchase that holds no row in the unit', () => {
+    const merged = mergePurchases([
+      inUnit(ago(16), 250),
+      inUnit(ago(9), 500),
+      other(ago(2), 2),
+    ]);
+
+    expect(merged).toHaveLength(3);
+    expect(amountOf(merged, 'GRAM')).toBe(500);
+  });
+
+  it.each([
+    ['UNIT', 1],
+    ['GRAM', 25],
+    ['MILLILITER', 25],
+  ] as const)(
+    'is the default of %s when nothing was bought in it',
+    (unit, amount) => {
+      expect(amountOf(mergePurchases([other(ago(2), 700)]), unit)).toBe(amount);
+    }
+  );
+
+  it('is never below 1', () => {
+    expect(amountOf(mergePurchases([inUnit(ago(2), 0)]), 'GRAM')).toBe(1);
   });
 });
 

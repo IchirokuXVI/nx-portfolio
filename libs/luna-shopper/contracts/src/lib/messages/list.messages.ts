@@ -56,6 +56,10 @@ export const LIST_PATTERNS = {
    * paged, and not capped: every due line (plan 0125).
    */
   suggestions: 'list.suggestions',
+  /**
+   * What the app calculated about one line: its days, its amount and whether it
+   * stopped (plan 0301, section 4). Any standing line, due or not.
+   */
   lineReminder: 'list.lineReminder',
 } as const;
 
@@ -1125,6 +1129,9 @@ export interface UpdateLineRequest {
    * What a person chooses about being reminded of the line (plan 0301). An
    * absent key is left as it is, and null `days` or `amount` give that value
    * back to the app. It needs `WRITE`, and alone it leaves the approval (F5).
+   *
+   * **A reminder sent in a request that ends in a merge is lost.** The line
+   * that survives keeps its own, whichever of the two it is.
    */
   reminder?: Partial<LineReminder>;
   /**
