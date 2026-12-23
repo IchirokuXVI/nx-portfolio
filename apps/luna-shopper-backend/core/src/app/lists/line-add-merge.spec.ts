@@ -17,6 +17,7 @@ import {
   ERROR_CODES,
   LINE_UNIT_DIFFERS_ADD_VARIANT,
   LineAddNeedsChoiceException,
+  LineCategoryTakenException,
   LineUnitDiffersException,
   NotFoundException,
   ValidationException,
@@ -396,7 +397,7 @@ function add(
     askIfAmbiguous?: boolean;
     intoLineId?: string;
     newLine?: boolean;
-    categoryId?: string;
+    categoryId?: string | null;
   } = {}
 ) {
   return harness.service.add({
@@ -571,7 +572,7 @@ describe('an add states the unit of the line (plan 0246, sections 3.2 and 3.3)',
     expect(w.recorded).toHaveLength(0);
   });
 
-  it('raises a chosen kept line of another unit by one step of its unit, and meets a wanted one (plan 0260 R2, R4)', async () => {
+  it('raises a chosen line of another unit by one step of its unit, kept or wanted (plan 0260 R4; plan 0300, rule 4)', async () => {
     // Changed on purpose by plan 0260: a chosen line of another unit was
     // `line_unit_differs`.
     const w = build({
@@ -589,7 +590,10 @@ describe('an add states the unit of the line (plan 0246, sections 3.2 and 3.3)',
       intoLineId: WHOLE_LINE,
       quantity: 2,
     });
-    const met = await add(w, 'Bananas', { intoLineId: OAT_LINE, quantity: 2 });
+    const wanted = await add(w, 'Bananas', {
+      intoLineId: OAT_LINE,
+      quantity: 2,
+    });
 
     expect(raised).toMatchObject({
       outcome: 'RAISED',
@@ -597,11 +601,12 @@ describe('an add states the unit of the line (plan 0246, sections 3.2 and 3.3)',
       line: { id: WHOLE_LINE, quantity: 25, unit: 'GRAM' },
       alreadyOnList: [],
     });
-    expect(met).toMatchObject({
-      outcome: 'ALREADY_ON_LIST',
-      line: { id: OAT_LINE, quantity: 750 },
+    expect(wanted).toMatchObject({
+      outcome: 'RAISED',
+      merged: true,
+      line: { id: OAT_LINE, quantity: 775, unit: 'GRAM' },
     });
-    expect(w.saved.map((row) => row.id)).toEqual([WHOLE_LINE]);
+    expect(w.saved.map((row) => row.id)).toEqual([WHOLE_LINE, OAT_LINE]);
   });
 
   it('starts an add with no quantity at one step of its unit (plan 0260 A2)', async () => {
@@ -1560,10 +1565,7 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
     expect(result.line.id).toBe('li1');
   });
 
-  it('counts the free text line of the name as one more match, never a winner (the owner, 2026-11-16)', async () => {
-    // Changed on purpose by the owner's ruling of 2026-11-16: the free text
-    // line of the name took the add here (D3), and the product line was not
-    // looked at.
+  it('asks about the free text line beside a product line, and lands on it when nobody can be asked (plan 0300, D13)', async () => {
     const w = build({
       holds: [
         { id: 'li-product', content: 'Leche entera', position: 1 },
@@ -1587,7 +1589,7 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
     expect(answered).toMatchObject({
       merged: true,
       outcome: 'ALREADY_ON_LIST',
-      line: { id: 'li-product' },
+      line: { id: 'li-text' },
     });
     expect(answered.alreadyOnList.map((line) => line.id)).toEqual([
       'li-product',
@@ -1695,8 +1697,7 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
           resultingQuantity: 1,
         },
       ],
-      // No free text line of the name but the ones above, so a new line is
-      // still an answer (plan 0298, target 15).
+      // True for every typed name (plan 0300, D12).
       newLineOffered: true,
     });
     // Nothing written and nothing announced.
@@ -1755,15 +1756,15 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
     ).toEqual([
       {
         lineId: WHOLE_LINE,
-        outcome: 'ALREADY_ON_LIST',
+        outcome: 'RAISED',
         quantity: 2,
-        resultingQuantity: 2,
+        resultingQuantity: 3,
       },
       {
         lineId: OAT_LINE,
-        outcome: 'ALREADY_ON_LIST',
+        outcome: 'RAISED',
         quantity: 1,
-        resultingQuantity: 1,
+        resultingQuantity: 2,
       },
     ]);
     expect(result).toMatchObject({
@@ -1814,35 +1815,28 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
       },
       {
         lineId: OAT_LINE,
-        outcome: 'ALREADY_ON_LIST',
+        outcome: 'RAISED',
         quantity: 1,
-        resultingQuantity: 1,
+        resultingQuantity: 4,
       },
     ]);
     expect(w.saved).toEqual([]);
     expect(w.events).toEqual([]);
   });
 
-  it('answers every kept line and raises none when the caller cannot ask (the owner, 2026-11-16)', async () => {
-    // Changed on purpose by the owner's ruling of 2026-11-16: R3 raised the
-    // earliest of them.
+  it('raises the first of two kept product lines when the caller cannot ask (plan 0300, rule 9)', async () => {
+    // Changed on purpose by plan 0300: both were answered and none was raised.
     const w = build(keptMilks);
 
-    const result = await add(w, 'Leche entera', { quantity: 2 });
+    const result = await add(w, 'Leche entera');
 
     expect(result).toMatchObject({
       merged: true,
-      outcome: 'ALREADY_ON_LIST',
-      line: { id: WHOLE_LINE, quantity: 0, version: 4 },
+      outcome: 'RAISED',
+      line: { id: WHOLE_LINE, quantity: 25 },
+      alreadyOnList: [],
     });
-    expect(result.alreadyOnList.map((line) => line.id)).toEqual([
-      WHOLE_LINE,
-      OAT_LINE,
-    ]);
-    expect(w.saved).toEqual([]);
-    expect(w.events).toEqual([]);
-    expect(w.recorded).toEqual([]);
-    expect(announcer.calls.linesChanged).toEqual([]);
+    expect(w.saved.map((row) => row.id)).toEqual([WHOLE_LINE]);
   });
 
   it('creates a line when no line holds the name', async () => {
@@ -1914,16 +1908,18 @@ describe('a typed name meets the line that holds that product (plan 0228)', () =
     expect(w.events).toEqual([]);
   });
 
-  it('meets the wanted line the person chose, and writes nothing (plan 0260)', async () => {
+  it('adds a step to the wanted product line the person chose (plan 0300, D3)', async () => {
     const w = build(twoMilks);
 
     const result = await add(w, 'Leche entera', { intoLineId: OAT_LINE });
 
     expect(result).toMatchObject({
-      outcome: 'ALREADY_ON_LIST',
-      line: { id: OAT_LINE, quantity: 1 },
+      outcome: 'RAISED',
+      merged: true,
+      line: { id: OAT_LINE, quantity: 2, itemIds: [OAT] },
+      alreadyOnList: [],
     });
-    expect(w.saved).toEqual([]);
+    expect(w.saved.map((row) => row.id)).toEqual([OAT_LINE]);
   });
 
   it('refuses a chosen line of another list, and never creates instead', async () => {
@@ -2421,14 +2417,13 @@ describe('an add that meets a line already on the list adds nothing (plan 0260)'
       items: [{ content: 'Leche', itemIds: [OAT] }, { content: 'leche' }],
     });
 
-    // The second item meets both lines, one raised by this batch and one
-    // kept: two matches, so it is answered with both and raises neither (the
-    // owner, 2026-11-16).
+    // The raise put li-l at the top of the list, so the second item lands on it
+    // as a single add after it would (plan 0300, rule 10).
     expect(results.map((entry) => entry.outcome)).toEqual([
       'RAISED',
       'ALREADY_ON_LIST',
     ]);
-    expect(results[1].line.id).toBe('li-k');
+    expect(results[1].line.id).toBe('li-l');
     expect(results[1].alreadyOnList.map((line) => line.id)).toEqual([
       'li-k',
       'li-l',
@@ -2781,14 +2776,14 @@ describe('an add of a product meets every line of its unit that holds it, kept o
       {
         lineId: 'li-desayuno',
         unit: 'MILLILITER',
-        outcome: 'ALREADY_ON_LIST',
-        resultingQuantity: 300,
+        outcome: 'RAISED',
+        resultingQuantity: 325,
       },
       {
         lineId: 'li-leche',
         unit: 'MILLILITER',
-        outcome: 'ALREADY_ON_LIST',
-        resultingQuantity: 500,
+        outcome: 'RAISED',
+        resultingQuantity: 525,
       },
       {
         lineId: 'li-merienda',
@@ -2832,7 +2827,7 @@ describe('an add of a product meets every line of its unit that holds it, kept o
     expect(w.saved).toEqual([]);
   });
 
-  it('raises the kept line chosen among them, and meets a wanted one (rule 6)', async () => {
+  it('raises the line chosen among them, kept or wanted (plan 0300, rule 13)', async () => {
     // `intoLineId` is a uuid, so three of the lines take one.
     const uuids: Record<string, string> = {
       'li-merienda': WHOLE_LINE,
@@ -2854,7 +2849,7 @@ describe('an add of a product meets every line of its unit that holds it, kept o
       quantity: 200,
       intoLineId: WHOLE_LINE,
     });
-    const met = await add(w, 'Leche', {
+    const wanted = await add(w, 'Leche', {
       itemIds: [WHOLE],
       unit: 'MILLILITER',
       intoLineId: OAT_LINE,
@@ -2872,13 +2867,13 @@ describe('an add of a product meets every line of its unit that holds it, kept o
       line: { id: WHOLE_LINE, quantity: 200, unit: 'MILLILITER' },
       alreadyOnList: [],
     });
-    expect(met).toMatchObject({
-      outcome: 'ALREADY_ON_LIST',
-      line: { id: OAT_LINE, quantity: 300 },
+    expect(wanted).toMatchObject({
+      outcome: 'RAISED',
+      line: { id: OAT_LINE, quantity: 325 },
+      alreadyOnList: [],
     });
-    expect(met.alreadyOnList.map((line) => line.id)).toEqual([OAT_LINE]);
     expect(other).toBeInstanceOf(NotFoundException);
-    expect(w.saved.map((row) => row.id)).toEqual([WHOLE_LINE]);
+    expect(w.saved.map((row) => row.id)).toEqual([WHOLE_LINE, OAT_LINE]);
   });
 
   it('refuses newLine on a product add under newLine, and on a group add (rule 7)', async () => {
@@ -2902,8 +2897,8 @@ describe('an add of a product meets every line of its unit that holds it, kept o
   });
 });
 
-describe('a batch never guesses between two matches (the owner, 2026-11-16)', () => {
-  it('answers every match, a line this batch creates included, and raises none', async () => {
+describe('a typed batch item lands on one line of its name (plan 0300, rule 10)', () => {
+  it('raises the kept free text line rather than the product line this batch raised', async () => {
     const w = build({
       holds: [
         { id: 'li-k', content: 'Leche', quantity: 0, position: 1 },
@@ -2918,24 +2913,16 @@ describe('a batch never guesses between two matches (the owner, 2026-11-16)', ()
       items: [
         // Meets li-k alone (its identity) and raises it.
         { content: 'Leche', itemIds: [WHOLE] },
-        // Meets the free text line li-t and li-k by name: two matches.
+        // Meets the free text line li-t and li-k by name, and lands on li-t.
         { content: 'LECHE' },
       ],
     });
 
-    expect(results.map((entry) => entry.outcome)).toEqual([
-      'RAISED',
-      'ALREADY_ON_LIST',
-    ]);
-    expect(results[1].alreadyOnList.map((line) => line.id)).toEqual([
-      'li-k',
-      'li-t',
-    ]);
-    // The kept free text line is named in the answer at 0, and not raised.
-    expect(results[1].alreadyOnList[1]).toMatchObject({ quantity: 0 });
-    expect(w.saved.map((row) => row.id)).toEqual(['li-k']);
+    expect(results.map((entry) => entry.outcome)).toEqual(['RAISED', 'RAISED']);
+    expect(results[1].line).toMatchObject({ id: 'li-t', quantity: 1 });
+    expect(w.saved.map((row) => row.id)).toEqual(['li-k', 'li-t']);
     expect(announcer.calls.linesChanged).toEqual([
-      { listId: LIST_ID, lineIds: ['li-k'] },
+      { listId: LIST_ID, lineIds: ['li-k', 'li-t'] },
     ]);
   });
 });
@@ -2963,9 +2950,8 @@ describe('the cap of an answer (plan 0260, review of the choice rule)', () => {
 
   it('drops deleted lines before the cap, so a later match still counts as a match', async () => {
     const shelf = lecheLines(11);
-    // The first line is kept at 0, and the next nine are deleted since the
-    // read: two matches are left, the first and the eleventh.
-    shelf.holds[0].quantity = 0;
+    // The nine after the first are deleted since the read: two matches are
+    // left, the first and the eleventh.
     const w = build({
       ...shelf,
       goneAfterFind: shelf.holds.slice(1, 10).map((line) => line.id),
@@ -3039,52 +3025,52 @@ describe('a category edited between the read and the lock (plan 0298)', () => {
   });
 
   it.each([
-    ['wanted', 2],
-    ['kept', 0],
+    ['wanted', 2, 'ALREADY_ON_LIST'],
+    ['kept', 0, 'RAISED'],
   ])(
-    'creates a line rather than meet a %s one that stores another category by then',
-    async (_, quantity) => {
+    'picks again when the line of the stated category stores another by then, and lands on a %s one with none',
+    async (_, quantity, outcome) => {
       const w = build({
-        holds: [soup({ quantity })],
+        holds: [soup({ categoryId: DISH }), soup({ id: OAT_LINE, quantity })],
         recategorized: { [WHOLE_LINE]: INGREDIENT },
       });
 
       const result = await add(w, 'sopa', { categoryId: DISH });
 
       expect(result).toMatchObject({
-        outcome: 'CREATED',
-        line: { categoryId: DISH },
+        outcome,
+        line: { id: OAT_LINE, categoryId: null },
       });
-      expect(result.line.id).not.toBe(WHOLE_LINE);
       expect(w.saved.map((row) => row.id)).not.toContain(WHOLE_LINE);
     }
   );
 
-  it('answers 404 for a chosen line that stores another category by then', async () => {
+  it('raises a chosen line whatever category it stores by then', async () => {
     const w = build({
       holds: [soup()],
       recategorized: { [WHOLE_LINE]: INGREDIENT },
     });
 
-    await expect(
-      add(w, 'sopa', { categoryId: DISH, intoLineId: WHOLE_LINE })
-    ).rejects.toBeInstanceOf(NotFoundException);
-    expect(w.saved).toEqual([]);
+    expect(
+      await add(w, 'sopa', { categoryId: DISH, intoLineId: WHOLE_LINE })
+    ).toMatchObject({
+      outcome: 'RAISED',
+      line: { id: WHOLE_LINE, quantity: 2, categoryId: INGREDIENT },
+    });
   });
 
-  it('leaves such a line out of an answer over several', async () => {
+  it('creates a new line when the line of that category stores another by then', async () => {
     const w = build({
-      holds: [soup(), soup({ id: OAT_LINE })],
+      holds: [soup({ categoryId: DISH })],
       recategorized: { [WHOLE_LINE]: INGREDIENT },
     });
 
-    const result = await add(w, 'sopa', { categoryId: DISH });
+    const result = await add(w, 'sopa', { categoryId: DISH, newLine: true });
 
     expect(result).toMatchObject({
-      outcome: 'ALREADY_ON_LIST',
-      line: { id: OAT_LINE, categoryId: DISH },
+      outcome: 'CREATED',
+      line: { categoryId: DISH },
     });
-    expect(result.alreadyOnList).toHaveLength(1);
   });
 
   it('meets the line when an add states no category, whatever it stores by then', async () => {
@@ -3141,5 +3127,476 @@ describe('a kept line is raised whatever its named flag (the owner, 2026-11-12, 
       line: { id: 'li-k', quantity: 1 },
     });
     expect(w.saved.map((row) => row.id)).toEqual(['li-k']);
+  });
+});
+
+/**
+ * Plan 0300, section 1: what an add of a typed name does, row by row. "Sopa" is
+ * a line with no product unless a test says otherwise.
+ */
+describe('a typed name that is on the list asks, and a choice adds (plan 0300)', () => {
+  const SOUPS = '9b1d4c7e-3a52-4f68-8d0b-000000000001';
+  const PASTA = '9b1d4c7e-3a52-4f68-8d0b-000000000002';
+  const sopa = (over: Partial<Seed> = {}): Seed => ({
+    id: WHOLE_LINE,
+    content: 'Sopa',
+    ...over,
+  });
+  const second = (over: Partial<Seed> = {}): Seed =>
+    sopa({ id: OAT_LINE, ...over });
+  const holdsWhole = [{ lineId: WHOLE_LINE, itemId: WHOLE, position: 0 }];
+
+  const detailsOf = async (
+    pending: Promise<unknown>
+  ): Promise<LineAddNeedsChoiceDetails> => {
+    const refused = await pending.catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(LineAddNeedsChoiceException);
+    return (refused as LineAddNeedsChoiceException)
+      .details as unknown as LineAddNeedsChoiceDetails;
+  };
+  const wroteNothing = (w: Harness) => {
+    expect(w.saved).toEqual([]);
+    expect(w.recorded).toEqual([]);
+    expect(w.events).toEqual([]);
+  };
+  const batchOne = async (w: Harness, categoryId?: string) =>
+    (
+      await w.service.addMany({
+        userId: ADDER,
+        listId: LIST_ID,
+        items: [{ content: 'sopa', categoryId }],
+      })
+    )[0];
+
+  describe('a caller that can ask', () => {
+    const ask = { askIfAmbiguous: true };
+
+    it('creates a line when none has the name, in the category it states', async () => {
+      const w = build({});
+      expect(await add(w, 'Sopa', { ...ask, categoryId: SOUPS })).toMatchObject(
+        { outcome: 'CREATED', line: { categoryId: SOUPS } }
+      );
+    });
+
+    it.each([
+      ['with no category', null],
+      ['in a category', SOUPS],
+    ])('is asked about one line %s', async (_, categoryId) => {
+      const w = build({ holds: [sopa({ categoryId })] });
+
+      expect(await detailsOf(add(w, 'sopa', ask))).toEqual({
+        lines: [
+          expect.objectContaining({
+            lineId: WHOLE_LINE,
+            categoryId,
+            quantity: 1,
+            outcome: 'RAISED',
+            resultingQuantity: 2,
+          }),
+        ],
+        newLineOffered: true,
+      });
+      wroteNothing(w);
+    });
+
+    it('is asked about a line whatever category it states', async () => {
+      const w = build({ holds: [sopa({ categoryId: SOUPS })] });
+      const details = await detailsOf(
+        add(w, 'sopa', { ...ask, categoryId: PASTA })
+      );
+      expect(details.lines).toHaveLength(1);
+      wroteNothing(w);
+    });
+
+    it('is asked about one line at zero', async () => {
+      const w = build({ holds: [sopa({ quantity: 0 })] });
+      expect((await detailsOf(add(w, 'sopa', ask))).lines[0]).toMatchObject({
+        outcome: 'RAISED',
+        resultingQuantity: 1,
+      });
+      wroteNothing(w);
+    });
+
+    it('is not asked about one line that holds a product, wanted', async () => {
+      const w = build({ holds: [sopa()], products: holdsWhole });
+      expect(await add(w, 'sopa', ask)).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        line: { id: WHOLE_LINE, quantity: 1 },
+      });
+      wroteNothing(w);
+    });
+
+    it('is not asked about one line that holds a product, at zero', async () => {
+      const w = build({ holds: [sopa({ quantity: 0 })], products: holdsWhole });
+      expect(await add(w, 'sopa', ask)).toMatchObject({
+        outcome: 'RAISED',
+        line: { id: WHOLE_LINE, quantity: 1 },
+      });
+    });
+
+    it('is asked about a product line and a plain line', async () => {
+      const w = build({ holds: [sopa(), second()], products: holdsWhole });
+      const details = await detailsOf(add(w, 'sopa', ask));
+      expect(details.lines.map((line) => line.lineId)).toEqual([
+        WHOLE_LINE,
+        OAT_LINE,
+      ]);
+      expect(details.newLineOffered).toBe(true);
+      wroteNothing(w);
+    });
+
+    it('is told one step of the unit of the line', async () => {
+      const w = build({ holds: [sopa({ quantity: 1000, unit: 'GRAM' })] });
+      expect((await detailsOf(add(w, 'sopa', ask))).lines[0]).toMatchObject({
+        quantity: 1000,
+        unit: 'GRAM',
+        resultingQuantity: 1025,
+      });
+      wroteNothing(w);
+    });
+
+    it('is told that a full line stays as it is, and one near the cap reaches it', async () => {
+      const w = build({
+        holds: [
+          sopa({ quantity: LINE_QUANTITY_MAX }),
+          second({ quantity: LINE_QUANTITY_MAX - 1, unit: 'GRAM' }),
+        ],
+      });
+      const { lines } = await detailsOf(add(w, 'sopa', ask));
+      expect(
+        lines.map(({ outcome, resultingQuantity }) => [
+          outcome,
+          resultingQuantity,
+        ])
+      ).toEqual([
+        ['ALREADY_ON_LIST', LINE_QUANTITY_MAX],
+        ['RAISED', LINE_QUANTITY_MAX],
+      ]);
+    });
+
+    it('is always told of the line with no category, past the cap too', async () => {
+      const holds = Array.from({ length: LINE_ADD_CHOICE_MAX + 2 }, (_, i) =>
+        sopa({
+          id: `li-${100 + i}`,
+          categoryId: i === LINE_ADD_CHOICE_MAX ? null : SOUPS,
+        })
+      );
+      const { lines } = await detailsOf(add(build({ holds }), 'sopa', ask));
+      expect(lines).toHaveLength(LINE_ADD_CHOICE_MAX);
+      expect(lines.map((line) => line.lineId)).toEqual([
+        ...holds.slice(0, LINE_ADD_CHOICE_MAX - 1).map((line) => line.id),
+        `li-${100 + LINE_ADD_CHOICE_MAX}`,
+      ]);
+    });
+
+    it('creates when the one line is deleted since the read', async () => {
+      const w = build({ holds: [sopa()], goneBeforeLock: [WHOLE_LINE] });
+      expect((await add(w, 'sopa', ask)).outcome).toBe('CREATED');
+    });
+  });
+
+  describe('a choice', () => {
+    it('adds one step to a wanted line and records it as an edit', async () => {
+      const w = build({
+        holds: [sopa()],
+        permissions: [
+          ListPermission.READ,
+          ListPermission.WRITE,
+          ListPermission.DECIDE,
+        ],
+      });
+
+      expect(await add(w, 'sopa', { intoLineId: WHOLE_LINE })).toMatchObject({
+        outcome: 'RAISED',
+        merged: true,
+        line: {
+          id: WHOLE_LINE,
+          quantity: 2,
+          version: 5,
+          approvalStatus: LineApprovalStatus.APPROVED,
+        },
+        alreadyOnList: [],
+      });
+      expect(w.recorded).toHaveLength(1);
+      expect(w.events.map((e) => e.event)).toEqual([RealtimeEvent.LineUpdated]);
+    });
+
+    it('writes nothing on a full line', async () => {
+      const w = build({ holds: [sopa({ quantity: LINE_QUANTITY_MAX })] });
+      expect(await add(w, 'sopa', { intoLineId: WHOLE_LINE })).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        line: { id: WHOLE_LINE, quantity: LINE_QUANTITY_MAX, version: 4 },
+      });
+      wroteNothing(w);
+    });
+
+    it('raises a line at zero, approved, for a writer who cannot approve', async () => {
+      const w = build({ holds: [sopa({ quantity: 0 })] });
+      expect(await add(w, 'sopa', { intoLineId: WHOLE_LINE })).toMatchObject({
+        outcome: 'RAISED',
+        line: { quantity: 1, approvalStatus: LineApprovalStatus.APPROVED },
+      });
+    });
+
+    it('leaves the category as it is, and does not read the one stated', async () => {
+      const w = build({ holds: [sopa({ categoryId: SOUPS })] });
+      expect(
+        await add(w, 'sopa', { intoLineId: WHOLE_LINE, categoryId: PASTA })
+      ).toMatchObject({
+        outcome: 'RAISED',
+        line: { quantity: 2, categoryId: SOUPS },
+      });
+    });
+
+    it('adds the amount a product add states, as its candidate said', async () => {
+      const w = build({
+        holds: [sopa({ content: 'Leche' }), second({ content: 'Milk' })],
+        products: [
+          ...holdsWhole,
+          { lineId: OAT_LINE, itemId: WHOLE, position: 0 },
+        ],
+      });
+      const stated = { itemIds: [WHOLE], quantity: 3 };
+
+      const details = await detailsOf(
+        add(w, 'Leche', { ...stated, askIfAmbiguous: true })
+      );
+      expect(details.newLineOffered).toBe(false);
+      expect(
+        details.lines.map(({ outcome, resultingQuantity }) => [
+          outcome,
+          resultingQuantity,
+        ])
+      ).toEqual([
+        ['RAISED', 4],
+        ['RAISED', 4],
+      ]);
+      expect(
+        await add(w, 'Leche', { ...stated, intoLineId: OAT_LINE })
+      ).toMatchObject({ outcome: 'RAISED', line: { quantity: 4 } });
+    });
+  });
+
+  describe('a new line', () => {
+    const takenBy = async (
+      pending: Promise<unknown>,
+      categoryId: string | null
+    ) => {
+      const refused = await pending.catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(LineCategoryTakenException);
+      expect(refused).toMatchObject({
+        code: ERROR_CODES.LINE_CATEGORY_TAKEN,
+        exposesDetails: true,
+        details: { lineId: WHOLE_LINE, categoryId },
+        messageArgs: { content: 'sopa' },
+      });
+    };
+
+    it.each([
+      ['none', null, SOUPS],
+      ['a category', SOUPS, null],
+    ])(
+      'is made beside a line that stores %s, in the one it states',
+      async (_, stored, stated) => {
+        const w = build({ holds: [sopa({ categoryId: stored })] });
+        expect(
+          await add(w, 'sopa', { newLine: true, categoryId: stated })
+        ).toMatchObject({ outcome: 'CREATED', line: { categoryId: stated } });
+      }
+    );
+
+    it.each([
+      ['none', null, 1],
+      ['none, at zero', null, 0],
+      ['a category', SOUPS, 1],
+    ])(
+      'is refused where a line of the name already stores %s',
+      async (_, categoryId, quantity) => {
+        const w = build({ holds: [sopa({ categoryId, quantity })] });
+        await takenBy(
+          add(w, 'sopa', { newLine: true, categoryId }),
+          categoryId
+        );
+        wroteNothing(w);
+      }
+    );
+
+    it.each([null, SOUPS])(
+      'is not refused for what a line that holds a product stores (%s)',
+      async (categoryId) => {
+        const w = build({
+          holds: [sopa({ categoryId })],
+          products: holdsWhole,
+        });
+        expect(
+          (await add(w, 'sopa', { newLine: true, categoryId })).outcome
+        ).toBe('CREATED');
+      }
+    );
+
+    it('with no category field is made with none beside a line in a category', async () => {
+      const w = build({ holds: [sopa({ categoryId: SOUPS })] });
+      expect(await add(w, 'sopa', { newLine: true })).toMatchObject({
+        outcome: 'CREATED',
+        line: { categoryId: null },
+      });
+    });
+
+    it.each([
+      [1, 'ALREADY_ON_LIST', 0],
+      [0, 'RAISED', 1],
+    ])(
+      'with no category field meets the line with none at %s',
+      async (quantity, outcome, writes) => {
+        const w = build({ holds: [sopa({ quantity })] });
+        expect(await add(w, 'sopa', { newLine: true })).toMatchObject({
+          outcome,
+          line: { id: WHOLE_LINE, quantity: 1 },
+        });
+        expect(w.saved).toHaveLength(writes);
+      }
+    );
+
+    it('is never asked about, also beside askIfAmbiguous', async () => {
+      const w = build({ holds: [sopa({ categoryId: SOUPS }), second()] });
+      expect(
+        await add(w, 'sopa', { newLine: true, askIfAmbiguous: true })
+      ).toMatchObject({ outcome: 'ALREADY_ON_LIST', line: { id: OAT_LINE } });
+      expect(
+        await add(w, 'sopa', {
+          newLine: true,
+          askIfAmbiguous: true,
+          categoryId: PASTA,
+        })
+      ).toMatchObject({ outcome: 'CREATED', line: { categoryId: PASTA } });
+    });
+  });
+
+  // The single add and the batch item follow one rule (rules 9 and 10).
+  describe.each([
+    [
+      'a single add that cannot ask',
+      (w: Harness, categoryId?: string) => add(w, 'sopa', { categoryId }),
+    ],
+    ['a batch item', batchOne],
+  ])('%s', (_, send) => {
+    const both = [WHOLE_LINE, OAT_LINE];
+
+    it('lands on the line with no category', async () => {
+      const w = build({ holds: [sopa({ categoryId: SOUPS }), second()] });
+      const result = await send(w);
+      expect(result).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        line: { id: OAT_LINE },
+      });
+      expect(result.alreadyOnList.map((line) => line.id)).toEqual(both);
+      wroteNothing(w);
+    });
+
+    it('lands on the first in list order when every line stores a category', async () => {
+      const w = build({
+        holds: [sopa({ categoryId: SOUPS }), second({ categoryId: PASTA })],
+      });
+      expect(await send(w)).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        line: { id: WHOLE_LINE },
+      });
+      wroteNothing(w);
+    });
+
+    it('raises that first line when it is at zero', async () => {
+      const w = build({
+        holds: [
+          sopa({ categoryId: SOUPS, quantity: 0 }),
+          second({ categoryId: PASTA }),
+        ],
+      });
+      expect(await send(w)).toMatchObject({
+        outcome: 'RAISED',
+        line: { id: WHOLE_LINE, quantity: 1, categoryId: SOUPS },
+        alreadyOnList: [],
+      });
+      expect(w.saved.map((row) => row.id)).toEqual([WHOLE_LINE]);
+    });
+
+    it('lands on the line of the category it states', async () => {
+      const w = build({
+        holds: [second(), sopa({ categoryId: SOUPS })],
+      });
+      expect(await send(w, SOUPS)).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        line: { id: WHOLE_LINE },
+      });
+      wroteNothing(w);
+    });
+
+    it.each([
+      [1, 'ALREADY_ON_LIST'],
+      [0, 'RAISED'],
+    ])(
+      'never writes its category on a line at %s with none',
+      async (quantity, outcome) => {
+        const w = build({ holds: [sopa({ quantity })] });
+        expect(await send(w, SOUPS)).toMatchObject({
+          outcome,
+          line: { id: WHOLE_LINE, categoryId: null },
+        });
+        if (outcome === 'ALREADY_ON_LIST') {
+          wroteNothing(w);
+        }
+      }
+    );
+
+    it('prefers a plain line to an earlier line that holds a product (D13)', async () => {
+      const w = build({
+        holds: [sopa(), second({ categoryId: PASTA })],
+        products: holdsWhole,
+      });
+      expect((await send(w)).line.id).toBe(OAT_LINE);
+    });
+
+    it('creates in the category it states when no line has the name', async () => {
+      const w = build({});
+      expect(await send(w, SOUPS)).toMatchObject({
+        outcome: 'CREATED',
+        line: { categoryId: SOUPS },
+      });
+    });
+
+    it('names the line it lands on past the cap', async () => {
+      const holds = Array.from({ length: LINE_ADD_CHOICE_MAX + 1 }, (_, i) =>
+        sopa({
+          id: `li-${100 + i}`,
+          categoryId: i === LINE_ADD_CHOICE_MAX ? null : SOUPS,
+        })
+      );
+      const result = await send(build({ holds }));
+      expect(result.line.id).toBe(`li-${100 + LINE_ADD_CHOICE_MAX}`);
+      expect(result.alreadyOnList).toHaveLength(LINE_ADD_CHOICE_MAX);
+      expect(result.alreadyOnList.map((line) => line.id)).toContain(
+        result.line.id
+      );
+    });
+  });
+
+  it('makes one line of two batch items of one name in two categories', async () => {
+    const w = build({});
+    const results = await w.service.addMany({
+      userId: ADDER,
+      listId: LIST_ID,
+      items: [
+        { content: 'Sopa', categoryId: SOUPS },
+        { content: 'sopa', categoryId: PASTA },
+      ],
+    });
+    expect(results.map((entry) => entry.outcome)).toEqual([
+      'CREATED',
+      'ALREADY_ON_LIST',
+    ]);
+    expect(results[1].line).toMatchObject({
+      id: results[0].line.id,
+      categoryId: SOUPS,
+    });
+    expect(w.saved).toHaveLength(1);
   });
 });

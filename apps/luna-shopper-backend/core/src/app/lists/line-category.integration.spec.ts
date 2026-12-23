@@ -255,7 +255,7 @@ describeIntegration('the category of a line (real Postgres)', () => {
       }
     });
 
-    it('never changes the category a line stores (plan 0298)', async () => {
+    it('never changes the category a line stores (plan 0300)', async () => {
       const lineId = await approvedLine(BAKERY);
 
       // No category stated: the line of the name is met as it is.
@@ -268,30 +268,34 @@ describeIntegration('the category of a line (real Postgres)', () => {
       expect(raised.outcome).toBe('RAISED');
       expect(raised.line).toMatchObject({ id: lineId, categoryId: BAKERY });
 
-      // Another one stated is another thing of the same name.
+      // Another one stated makes no line while one of the name is there.
       const other = await add({ content: 'Bread', categoryId: DAIRY });
-      expect(other.outcome).toBe('CREATED');
-      expect(other.line.id).not.toBe(lineId);
+      expect(other).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        line: { id: lineId, categoryId: BAKERY },
+      });
       expect((await row(lineId)).categoryId).toBe(BAKERY);
     });
 
-    it('sets the category it states on a line that stores none (plan 0298)', async () => {
+    it('writes no category on a line that stores none (plan 0300, rule 11)', async () => {
       const lineId = await approvedLine();
 
       const met = await add({ content: 'Bread', categoryId: DAIRY });
 
       expect(met).toMatchObject({
         outcome: 'ALREADY_ON_LIST',
-        line: { id: lineId, categoryId: DAIRY },
+        line: { id: lineId, categoryId: null },
       });
-      expect(await row(lineId)).toMatchObject({
-        categoryId: DAIRY,
-        approvalStatus: LineApprovalStatus.APPROVED,
-        version: 2,
+      expect(await row(lineId)).toMatchObject({ categoryId: null, version: 1 });
+      expect(emit.mock.calls).toHaveLength(0);
+
+      await update(lineId, { quantity: 0 });
+      const raised = await add({ content: 'Bread', categoryId: DAIRY });
+      expect(raised).toMatchObject({
+        outcome: 'RAISED',
+        line: { id: lineId, categoryId: null },
       });
-      expect(emit.mock.calls).toHaveLength(1);
-      expect(emit.mock.calls[0][0]).toBe(RealtimeEvent.LineUpdated);
-      expect(emit.mock.calls[0][2]).toEqual(met.line);
+      expect((await row(lineId)).categoryId).toBeNull();
     });
 
     it('refuses a value that is not a uuid and writes nothing', async () => {

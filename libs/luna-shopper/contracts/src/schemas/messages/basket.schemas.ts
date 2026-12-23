@@ -1007,7 +1007,8 @@ const addLineRequest = object(
     unit: ref(ENUM_IDS.lineUnit),
     itemIds: array(nonEmptyString()),
     named: boolean(),
-    // As the list's own add takes it (backend plan 0297).
+    // As the list's own add takes it (backend plan 0297), absent and null apart
+    // (plan 0300, rules 6 and 7).
     categoryId: nullableString(),
     // Handed to the list's own add as they arrived (plan 0228).
     askIfAmbiguous: boolean(),
