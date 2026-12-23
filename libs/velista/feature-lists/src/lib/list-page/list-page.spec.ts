@@ -3667,24 +3667,44 @@ describe('ListPage', () => {
       );
 
       it.each([
-        ['a 500', failed('internal', 500)],
-        ['a 403', failed('forbidden', 403)],
+        ['a 500', failed('internal', 500), 'list.addChoice.step.failed'],
+        // A refusal says why, in the page's own words for it (plan 0228).
+        ['a 403', failed('forbidden', 403), 'list.error.readOnly'],
+        ['a 409', failed('conflict', 409), 'list.error.refused'],
         [
           'no answer',
           { state: 'failed', error: new NetworkError('ref', 'add') } as const,
+          'list.addChoice.step.failed',
         ],
-      ])('stays on the step and says so for %s', async (_, answer) => {
+      ])('stays on the step and says so for %s', async (_, answer, words) => {
         const { fixture, lines } = await onStep();
         lines.answerAddWith(answer);
 
         await press(fixture, 1);
 
-        expect(note()).toBe('list.addChoice.step.failed');
+        expect(note()).toBe(words);
         expect(radios()[1].getAttribute('aria-disabled')).toBeNull();
         expect(field(fixture).value).toBe('Leche entera');
 
         await press(fixture, 1);
         expect(document.querySelector('.pop')).toBeNull();
+      });
+
+      it('says the sentence of the server for a refusal with no words here (plan 0228)', async () => {
+        const { fixture, lines } = await onStep();
+        lines.answerAddWith({
+          state: 'failed',
+          error: new GatewayError({
+            code: 'conflict',
+            status: 409,
+            correlationId: 'ref',
+            serverMessage: 'Otra persona lo ha cambiado.',
+          }),
+        });
+
+        await press(fixture, 1);
+
+        expect(note()).toBe('Otra persona lo ha cambiado.');
       });
 
       it('says a second refusal again, and none after the step was left', async () => {

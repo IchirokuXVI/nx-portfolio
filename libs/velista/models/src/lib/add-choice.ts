@@ -1,5 +1,6 @@
 import type { CatalogItem, Line } from './domain';
 import type { LineApprovalStatus } from './enums';
+import { withRetryWords, type FailureCopy } from './failure-copy';
 import { LINE_QUANTITY_MAX } from './limits';
 import { foldName, lineName } from './line-name';
 import type { LineUnit } from './line-unit';
@@ -250,8 +251,10 @@ export interface AddChoiceStep {
   readonly categories: readonly AddChoiceCategory[];
   /** The categories cannot be loaded, so only "No category" can be the answer. */
   readonly catalogDown: boolean;
-  /** Never `noCatalog`, which {@link catalogDown} says. */
-  readonly problem: Exclude<AddChoiceProblem, 'noCatalog'> | null;
+  /** The category that was pressed last was taken meanwhile. */
+  readonly problem: 'taken' | null;
+  /** Why the last press failed for any other reason (velista `0228`). */
+  readonly failure: FailureCopy | null;
 }
 
 /** What a page holds of an open category step, beside the question itself. */
@@ -261,6 +264,7 @@ export interface AddChoiceStepState {
   /** The server could not check a category since the step was opened (target 16). */
   readonly catalogDown: boolean;
   readonly problem: AddChoiceStep['problem'];
+  readonly failure: AddChoiceStep['failure'];
 }
 
 /** The step of a question nobody has pressed "A new line" in yet. */
@@ -268,13 +272,14 @@ export const ADD_CHOICE_STEP_FRESH: AddChoiceStepState = {
   taken: [],
   catalogDown: false,
   problem: null,
+  failure: null,
 };
 
 /** The step as a press on it is sent: what the last answer said is over. */
 export function addChoiceStepSent(
   held: AddChoiceStepState
 ): AddChoiceStepState {
-  return { ...held, problem: null };
+  return { ...held, problem: null, failure: null };
 }
 
 /**
@@ -284,42 +289,54 @@ export function addChoiceStepSent(
 export function addChoiceStepLeft(
   held: AddChoiceStepState
 ): AddChoiceStepState {
-  return { ...held, catalogDown: false, problem: null };
+  return { ...held, catalogDown: false, problem: null, failure: null };
 }
 
-/** The step after a new line in `categoryId` was refused (velista `0230`). */
+/**
+ * The step after a new line in `categoryId` was refused (velista `0230`). `copy` is
+ * what {@link addChoiceProblemCopy} says of it, drawn when the step has no sentence of
+ * its own for the problem.
+ */
 export function addChoiceStepRefused(
   held: AddChoiceStepState,
   problem: AddChoiceProblem,
-  categoryId: string | null
+  categoryId: string | null,
+  copy: FailureCopy
 ): AddChoiceStepState {
   return {
     catalogDown: held.catalogDown || problem === 'noCatalog',
-    problem: problem === 'noCatalog' ? null : problem,
+    problem: problem === 'taken' ? problem : null,
+    failure: problem === 'failed' ? copy : null,
     taken: problem === 'taken' ? [...held.taken, categoryId] : held.taken,
   };
 }
 
 /**
- * The sentence for a refusal that arrives after the step was waved away, which takes
- * `{{name}}`. No option is on the screen, so a category that could not be checked is
- * said as a line that was not saved.
+ * The words of a new line that was not made (velista `0228`, `0230`): a taken category
+ * has a sentence of its own, a failure that can pass later says that the line was not
+ * saved, and any other refusal keeps `copy`, the page's own words for why.
+ *
+ * It is also the sentence for an answer that arrives after the step was waved away. No
+ * option is on the screen then, so a category that could not be checked is said here.
  */
-export function addChoiceProblemKey(problem: AddChoiceProblem): string {
+export function addChoiceProblemCopy(
+  problem: AddChoiceProblem,
+  copy: FailureCopy,
+  name: string
+): FailureCopy {
   return problem === 'taken'
-    ? 'list.addChoice.step.categoryTaken'
-    : 'list.addChoice.step.failed';
+    ? { key: CATEGORY_TAKEN, args: { name }, text: null, kind: 'refused' }
+    : withRetryWords(copy, 'list.addChoice.step.failed', { name });
 }
+
+const CATEGORY_TAKEN = 'list.addChoice.step.categoryTaken';
 
 /**
  * The sentence under the options of the step, which takes `{{name}}`, or null for
- * none. A catalog that is down goes before a category that was taken: with only "No
+ * none. {@link AddChoiceStep.failure} goes before it. A catalog that is down goes before a category that was taken: with only "No
  * category" to press, its sentence says that too.
  */
 export function addChoiceStepNoteKey(step: AddChoiceStep): string | null {
-  if (step.problem === 'failed') {
-    return addChoiceProblemKey('failed');
-  }
   if (step.catalogDown) {
     return step.categories.some(
       ({ categoryId, taken }) => categoryId === null && taken
@@ -327,7 +344,7 @@ export function addChoiceStepNoteKey(step: AddChoiceStep): string | null {
       ? 'list.addChoice.step.noCatalogTaken'
       : 'list.addChoice.step.noCatalog';
   }
-  return step.problem === null ? null : addChoiceProblemKey(step.problem);
+  return step.problem === null ? null : CATEGORY_TAKEN;
 }
 
 /** What {@link addChoiceStep} reads of the catalog. */
@@ -378,6 +395,7 @@ export function addChoiceStep(
     ],
     catalogDown,
     problem: held.problem,
+    failure: held.failure,
   };
 }
 

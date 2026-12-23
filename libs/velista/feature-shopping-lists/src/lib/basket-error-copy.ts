@@ -289,9 +289,9 @@ function ownKey(error: unknown, operation: BasketOperation): string | null {
         : 'basket.error.mergeNeedsApproval';
 
     case 'line_category_taken':
-      // The category step says this one itself (velista `0230`); this is the sentence
-      // for a caller that holds the refusal alone.
-      return 'list.addChoice.step.categoryTaken';
+      // The category step says this one itself (velista `0230`), with the name of the
+      // line. Its sentence would print a placeholder here, so the server's own stands in.
+      return null;
 
     case 'line_unit_differs':
       // A rename onto a line that counts in another unit (backend `0246`, 3.3).

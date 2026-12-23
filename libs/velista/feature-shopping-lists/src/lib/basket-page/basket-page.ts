@@ -45,7 +45,7 @@ import {
   ADD_CHOICE_STEP_FRESH,
   type AddChoice,
   addChoiceName,
-  addChoiceProblemKey,
+  addChoiceProblemCopy,
   addChoiceRows,
   addChoiceStep,
   addChoiceStepLeft,
@@ -3536,20 +3536,25 @@ export class BasketPage {
         // the picker with it, and is said below.
         const problem = toAddChoiceProblem(failure, options.categoryId);
         const asked = this._choice();
+        const copy = addChoiceProblemCopy(
+          problem,
+          basketErrorKey(failure, 'basket.addLine'),
+          asking && asked !== null
+            ? addChoiceName(asked.choice, asked.entry.content)
+            : entry.content
+        );
         if (asking && asked !== null) {
           this._choice.set({
             ...asked,
-            step: addChoiceStepRefused(asked.step, problem, options.categoryId),
+            step: addChoiceStepRefused(
+              asked.step,
+              problem,
+              options.categoryId,
+              copy
+            ),
           });
         } else if (stillHere()) {
-          this.composerNotice.set(
-            this._translator.t(
-              addChoiceProblemKey(problem),
-              undefined,
-              this._locale(),
-              { name: entry.content }
-            )
-          );
+          this.composerNotice.set(this._wordsOf(copy));
         }
         return;
       }
@@ -3584,11 +3589,7 @@ export class BasketPage {
         // `alreadyOnList` instead (backend `0300`, the owner on 2026-12-23).
         if (stillHere()) {
           this.composerNotice.set(
-            this._translator.t(
-              basketErrorKey(failure, 'basket.addLine'),
-              undefined,
-              this._locale()
-            )
+            this._wordsOf(basketErrorKey(failure, 'basket.addLine'))
           );
         }
         return;
@@ -3634,9 +3635,7 @@ export class BasketPage {
         return;
       }
       this._say(
-        this._wordsOf(
-          basketErrorKey(this._store.error(), 'basket.addLine')
-        )
+        this._wordsOf(basketErrorKey(this._store.error(), 'basket.addLine'))
       );
       return;
     }

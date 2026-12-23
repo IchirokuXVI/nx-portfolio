@@ -51,6 +51,7 @@ const STEP: AddChoiceStep = {
   state: 'ready',
   catalogDown: false,
   problem: null,
+  failure: null,
   categories: [
     { categoryId: null, name: 'No category', taken: true, closed: false },
     { categoryId: 'fruit', name: 'Fruits', taken: false, closed: false },
@@ -338,7 +339,13 @@ describe('AddChoice', () => {
     it.each([
       [{ problem: 'taken' }, 'list.addChoice.step.categoryTaken'],
       [{ catalogDown: true }, 'list.addChoice.step.noCatalogTaken'],
-      [{ problem: 'failed' }, 'list.addChoice.step.failed'],
+      [
+        {
+          failure: { key: 'list.error.readOnly', text: null, kind: 'refused' },
+        },
+        'list.error.readOnly',
+      ],
+      [{ failure: { key: null, text: 'No.', kind: 'refused' } }, 'No.'],
     ] as const)(
       'says %j under the options, in a live region',
       async (change, key) => {

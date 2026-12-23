@@ -64,7 +64,7 @@ import {
   type AbsorbedExtra,
   ADD_CHOICE_STEP_FRESH,
   addChoiceName,
-  addChoiceProblemKey,
+  addChoiceProblemCopy,
   type AddChoice as AddChoiceQuestion,
   type AddChoiceRow,
   addChoiceRows,
@@ -2654,9 +2654,7 @@ export class ListPage {
         if (listId === this.listId()) {
           this._focusAnchor(entry);
           this._setNotice(
-            this._translator.t(
-              listErrorKey(outcome.error, 'lines.write') ?? 'list.error.failed'
-            )
+            this._wordsOf(listErrorKey(outcome.error, 'lines.write'))
           );
         }
         return;
@@ -2998,21 +2996,19 @@ export class ListPage {
   ): void {
     const asked = this.addChoice();
     const problem = toAddChoiceProblem(error, categoryId);
+    const copy = addChoiceProblemCopy(
+      problem,
+      listErrorKey(error, 'lines.write'),
+      asked?.entry === entry ? this.choiceName() : entry.content
+    );
     if (asked !== null && asked.entry === entry) {
       this.addChoice.set({
         ...asked,
         busy: false,
-        step: addChoiceStepRefused(asked.step, problem, categoryId),
+        step: addChoiceStepRefused(asked.step, problem, categoryId, copy),
       });
     } else if (listId === this.listId()) {
-      this._setNotice(
-        this._translator.t(
-          addChoiceProblemKey(problem),
-          undefined,
-          this._locale(),
-          { name: entry.content }
-        )
-      );
+      this._setNotice(this._wordsOf(copy));
     }
   }
 

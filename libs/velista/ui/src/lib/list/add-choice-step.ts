@@ -21,6 +21,7 @@ import {
 } from '@portfolio/velista/models';
 import { handleBackWhile } from '@portfolio/velista/platform';
 import { ChoiceKeys } from '../choice-keys';
+import { FailureMessage } from '../failure/failure-message';
 import { ChevronDownIcon, ChevronLeftIcon } from '../icons/icons';
 
 /** Numbers each group of radios, so two on a page are never one group. */
@@ -62,7 +63,13 @@ let stepCount = 0;
  */
 @Component({
   selector: 'lib-add-choice-step',
-  imports: [RokuTranslatorPipe, ChevronDownIcon, ChevronLeftIcon, ChoiceKeys],
+  imports: [
+    RokuTranslatorPipe,
+    ChevronDownIcon,
+    ChevronLeftIcon,
+    ChoiceKeys,
+    FailureMessage,
+  ],
   host: {
     '(keydown.escape)': 'escape($event)',
     tabindex: '-1',
@@ -87,7 +94,9 @@ let stepCount = 0;
         <div
           (scroll)="measure()"
           [attr.aria-busy]="busy()"
-          [attr.aria-describedby]="noteKey() === null ? null : noteId"
+          [attr.aria-describedby]="
+            noteKey() === null && step().failure === null ? null : noteId
+          "
           [attr.aria-labelledby]="titleId()"
           #options
           class="options"
@@ -134,7 +143,9 @@ let stepCount = 0;
       </div>
       <!-- In the page before it has words, or a screen reader may miss them. -->
       <p [id]="noteId" class="note" role="status">
-        @if (noteKey(); as key) {
+        @if (step().failure; as copy) {
+          <lib-failure-message [copy]="copy" />
+        } @else if (noteKey(); as key) {
           {{ key | rokuT: { name: name() } }}
         }
       </p>

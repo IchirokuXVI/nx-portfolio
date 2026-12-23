@@ -64,8 +64,8 @@
     be read from whichever row was pressed.
   -->
   <div sheetFooter>
-    @if (errorKey(); as key) {
-      <p class="error" role="alert">{{ key | rokuT }}</p>
+    @if (failure(); as copy) {
+      <p class="error" role="alert"><lib-failure-message [copy]="copy" /></p>
     }
     <button (click)="shell.requestDismiss()" class="cancel" type="button">
       {{ 'entry.cancel' | rokuT }}
