@@ -1,18 +1,18 @@
 import { continuesPurchaseSession } from '@portfolio/luna-shopper/contracts';
 import {
   DAY_MS,
-  STAPLE_MIN_TRIPS,
-  STAPLE_TRIPS,
   SUGGESTION_MIN_PURCHASES,
+  SUGGESTION_STOP_FACTOR,
+  SUGGESTION_STOP_FLOOR_DAYS,
   SUGGESTION_WINDOW_SHARE,
 } from './suggestions.constants';
 
 /**
- * The two rules that decide whether a line at zero is due again (plan 0123,
- * sections 3 and 4).
+ * The rules that decide whether a line at zero is due again (plan 0123, section
+ * 3, and plan 0301, section 2). Time alone decides.
  *
- * Pure functions over plain arrays and a `now` the caller passes. Neither reads a
- * clock, so a spec owns every instant it asserts about, and neither names a
+ * Pure functions over plain arrays and a `now` the caller passes. None reads a
+ * clock, so a spec owns every instant it asserts about, and none names a
  * calendar day, so no server clock or time zone can change an answer.
  */
 
@@ -24,8 +24,8 @@ export interface Purchase {
    * The basket it was bought through, or null off the list page.
    *
    * Carried for the quantity rule of plan 0142, section 8.2, and read by
-   * nothing else here. Neither rule below looks at it: what a purchase came off
-   * changes neither the period nor whether a line is a staple.
+   * nothing else here. No rule below looks at it: what a purchase came off does
+   * not change the time of a line.
    */
   basketId: string | null;
 }
@@ -155,29 +155,68 @@ export function periodOf(
   };
 }
 
+/** What the time of one line says about suggesting it (plan 0301, section 2). */
+export interface LineTiming {
+  /** The days the line goes by: the chosen ones, else the calculated period. */
+  days: number;
+  chosen: boolean;
+  /** Whole days since the last merged purchase. */
+  elapsedDays: number;
+  /** `elapsedDays - (days - windowOf(days))`: at least 0 when its time came. */
+  overdueDays: number;
+  due: boolean;
+  /** Calculated only: unbought for longer than the stop. Never true when chosen. */
+  stopped: boolean;
+}
+
 /**
- * The staple rule (section 4).
+ * The time of one line, or null when it has none: a line never bought, and one
+ * with no chosen days whose history is too thin for a period.
  *
- * `presence` is one boolean per ended trip of the list, newest first, true
- * where the trip wanted the line. Only the first {@link STAPLE_TRIPS} count.
- *
- * **It never knew what a trip was**, which is why plan 0142 widened a trip to
- * include a session without touching a line of this function: it takes a list
- * of booleans and the statement behind them decides what each one means.
- *
- * A staple is present in at least half of them **and** never absent from two in a
- * row: every trip, or every other trip, and nothing looser. Below
- * {@link STAPLE_MIN_TRIPS} trips there is too little to say, so nothing is.
+ * A calculated line stops once it went unbought for
+ * {@link SUGGESTION_STOP_FACTOR} times its period, and never before
+ * {@link SUGGESTION_STOP_FLOOR_DAYS}. A purchase restarts it by itself, because
+ * the elapsed days start again.
  */
-export function isStaple(presence: readonly boolean[]): boolean {
-  const trips = presence.slice(0, STAPLE_TRIPS);
-  if (trips.length < STAPLE_MIN_TRIPS) {
-    return false;
+export function timingOf(
+  purchaseTimes: readonly Date[],
+  chosenDays: number | null,
+  now: Date
+): LineTiming | null {
+  if (chosenDays === null) {
+    const period = periodOf(purchaseTimes, now);
+    if (!period) {
+      return null;
+    }
+    const { periodDays: days, elapsedDays, overdueDays } = period;
+    const stopped =
+      elapsedDays >
+      Math.max(SUGGESTION_STOP_FACTOR * days, SUGGESTION_STOP_FLOOR_DAYS);
+    return {
+      days,
+      chosen: false,
+      elapsedDays,
+      overdueDays,
+      due: overdueDays >= 0 && !stopped,
+      stopped,
+    };
   }
 
-  const present = trips.filter(Boolean).length;
-  if (present * 2 < trips.length) {
-    return false;
+  const merged = mergePurchases(
+    purchaseTimes.map((at) => ({ at, quantity: 0, basketId: null }))
+  );
+  const last = merged[merged.length - 1];
+  if (!last) {
+    return null;
   }
-  return trips.every((here, i) => here || i === 0 || trips[i - 1]);
+  const elapsedDays = daysBetween(last.at, now);
+  const overdueDays = elapsedDays - (chosenDays - windowOf(chosenDays));
+  return {
+    days: chosenDays,
+    chosen: true,
+    elapsedDays,
+    overdueDays,
+    due: overdueDays >= 0,
+    stopped: false,
+  };
 }

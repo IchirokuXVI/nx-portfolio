@@ -1,17 +1,11 @@
-import { PURCHASE_SESSION_GAP_MS } from '@portfolio/luna-shopper/contracts';
 import type { DataSource } from 'typeorm';
 import type { LineClaimService } from '../../baskets/line-claim.service';
 import type { ListAccessService } from '../list-access.service';
-import {
-  STAPLE_SESSION_MIN_LINES,
-  STAPLE_TRIPS,
-} from './suggestions.constants';
 import { SuggestionsService } from './suggestions.service';
 import {
   SUGGESTION_CANDIDATES_SQL,
   SUGGESTION_LAST_ASKED_SQL,
   SUGGESTION_PURCHASES_SQL,
-  SUGGESTION_RECENT_TRIPS_SQL,
 } from './suggestions.sql';
 
 /**
@@ -36,11 +30,15 @@ function daysAgo(days: number): Date {
   return new Date(Date.now() - days * DAY_MS);
 }
 
-/** Four trips that all wanted the line, so the staple rule says it is due. */
-const STAPLE_TRIP_ROWS = [1, 2, 3, 4].map((n) => ({
-  tripId: `t-${n}`,
-  lineIds: [LINE],
-}));
+/** A candidate whose chosen days have passed, so the clock never decides here. */
+function dueLine(over: { remindAmount?: number | null } = {}) {
+  return {
+    lineId: LINE,
+    joinedAt: daysAgo(60),
+    remindDays: 1,
+    remindAmount: over.remindAmount ?? null,
+  };
+}
 
 function build(answers: Record<string, unknown[]>) {
   const queries: { sql: string; parameters: unknown[] }[] = [];
@@ -64,8 +62,7 @@ function build(answers: Record<string, unknown[]>) {
 }
 
 /**
- * The quantity of one candidate, over a history of one purchase and a staple
- * that is due whatever the clock says.
+ * The quantity of one due candidate, over a history of one purchase.
  *
  * `lastBoughtOn` is the basket the purchase came off, and null is the list
  * page. `asked` is what the newest ended basket asked and when, or null for a
@@ -74,9 +71,12 @@ function build(answers: Record<string, unknown[]>) {
 async function quantityOf(options: {
   lastBoughtOn: string | null;
   asked: { asked: number; tripId: string; startedAt: Date } | null;
+  remindAmount?: number | null;
 }): Promise<number> {
   const w = build({
-    [SUGGESTION_CANDIDATES_SQL]: [{ lineId: LINE, position: 1 }],
+    [SUGGESTION_CANDIDATES_SQL]: [
+      dueLine({ remindAmount: options.remindAmount }),
+    ],
     [SUGGESTION_PURCHASES_SQL]: [
       {
         lineId: LINE,
@@ -85,7 +85,6 @@ async function quantityOf(options: {
         basketId: options.lastBoughtOn,
       },
     ],
-    [SUGGESTION_RECENT_TRIPS_SQL]: STAPLE_TRIP_ROWS,
     [SUGGESTION_LAST_ASKED_SQL]: options.asked
       ? [{ lineId: LINE, ...options.asked }]
       : [],
@@ -131,43 +130,30 @@ describe('the quantity of a suggestion (plan 0142, section 8.2)', () => {
   it('follows the last purchase when no basket ever asked for the line', async () => {
     expect(await quantityOf({ lastBoughtOn: null, asked: null })).toBe(2);
   });
+
+  it('is the chosen amount when there is one, whatever a basket asked (plan 0301)', async () => {
+    expect(
+      await quantityOf({
+        lastBoughtOn: BASKET,
+        asked: { asked: 5, tripId: BASKET, startedAt: daysAgo(4) },
+        remindAmount: 9,
+      })
+    ).toBe(9);
+  });
 });
 
-describe('what the trips read is asked for', () => {
-  it('carries the session gap, the clock and the errand floor', async () => {
-    const w = build({
-      [SUGGESTION_CANDIDATES_SQL]: [{ lineId: LINE, position: 1 }],
-    });
-
-    await w.service.list({ userId: USER, listId: LIST });
-
-    const trips = w.queries.find(
-      (query) => query.sql === SUGGESTION_RECENT_TRIPS_SQL
-    );
-    expect(trips?.parameters.slice(0, 4)).toEqual([
-      LIST,
-      [LINE],
-      STAPLE_TRIPS,
-      PURCHASE_SESSION_GAP_MS,
-    ]);
-    // `now` is taken once by the caller and handed down, so no rule below
-    // reads a clock of its own.
-    expect(trips?.parameters[4]).toBeInstanceOf(Date);
-    expect(trips?.parameters[5]).toBe(STAPLE_SESSION_MIN_LINES);
-  });
-
-  it('reads the four statements one after the other, never together', async () => {
-    const w = build({
-      [SUGGESTION_CANDIDATES_SQL]: [{ lineId: LINE, position: 1 }],
-    });
+describe('what the read asks the database', () => {
+  it('makes three statements, one after the other, over the candidates', async () => {
+    const w = build({ [SUGGESTION_CANDIDATES_SQL]: [dueLine()] });
 
     await w.service.list({ userId: USER, listId: LIST });
 
     expect(w.queries.map((query) => query.sql)).toEqual([
       SUGGESTION_CANDIDATES_SQL,
       SUGGESTION_PURCHASES_SQL,
-      SUGGESTION_RECENT_TRIPS_SQL,
       SUGGESTION_LAST_ASKED_SQL,
     ]);
+    expect(w.queries[1].parameters).toEqual([[LINE]]);
+    expect(w.queries[2].parameters).toEqual([LIST, [LINE]]);
   });
 });

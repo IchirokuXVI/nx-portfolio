@@ -116,6 +116,24 @@ export class ListLine extends BaseEntity {
   pieceEstimateUnit!: LineUnit | null;
 
   /**
+   * Whether the line may be suggested (plan 0301, section 1). False is "never",
+   * and it keeps what the two columns below hold.
+   */
+  @Column({ type: 'boolean', default: true })
+  remindEnabled!: boolean;
+
+  /** The days a person chose, 1 to 365, or null for the calculated ones. */
+  @Column({ type: 'int', nullable: true })
+  remindDays!: number | null;
+
+  /**
+   * The amount a person chose for a suggestion, in {@link unit}, or null for
+   * the calculated one. A change of the unit clears it (plan 0301 F6).
+   */
+  @Column({ type: 'int', nullable: true })
+  remindAmount!: number | null;
+
+  /**
    * A digest of the sorted distinct ids in this line's product set, or null while
    * the set is empty (plan 0048, section 1.1).
    *

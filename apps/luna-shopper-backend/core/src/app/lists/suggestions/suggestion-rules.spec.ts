@@ -1,14 +1,14 @@
 import {
   daysBetween,
-  isStaple,
   mergePurchases,
   periodOf,
+  timingOf,
   windowOf,
 } from './suggestion-rules';
 import { DAY_MS } from './suggestions.constants';
 
 /**
- * The two rules of plan 0123 (section 7, tests 1 to 6).
+ * The rules of plan 0123 (section 7) and of plan 0301 (section 7, tests 1 to 5).
  *
  * Every instant is built from a `now` this spec owns, never from a calendar date,
  * so nothing here can start failing on a particular day.
@@ -20,11 +20,6 @@ const now = new Date();
 /** An instant `days` before `now`, plus or minus some hours. */
 function ago(days: number, hours = 0): Date {
   return new Date(now.getTime() - days * DAY_MS + hours * HOUR_MS);
-}
-
-/** `TFTF` as booleans. */
-function trips(pattern: string): boolean[] {
-  return [...pattern].map((c) => c === 'T');
 }
 
 /** One standing purchase, off the list page unless a basket is named. */
@@ -180,27 +175,85 @@ describe('the period (section 3)', () => {
   });
 });
 
-describe('the staple rule (section 4)', () => {
-  it.each(['TTTTTT', 'TFTFTF', 'FTFTFT', 'TTTT', 'TFTT'])(
-    '%s is a staple',
-    (pattern) => {
-      expect(isStaple(trips(pattern))).toBe(true);
-    }
-  );
+describe('the time of a line (plan 0301, section 2)', () => {
+  /** Three purchases `gap` days apart, the last one `elapsed` days ago. */
+  const history = (gap: number, elapsed: number) => [
+    ago(elapsed + 2 * gap),
+    ago(elapsed + gap),
+    ago(elapsed),
+  ];
 
-  it.each(['TTFFTT', 'FTFTFF', 'FFTTTT', 'TFFT', 'FFFF'])(
-    '%s is not a staple',
-    (pattern) => {
-      expect(isStaple(trips(pattern))).toBe(false);
-    }
-  );
-
-  it('answers false below four trips, however present the line is', () => {
-    expect(isStaple(trips('TTT'))).toBe(false);
-    expect(isStaple([])).toBe(false);
+  it('is due from the period less its window when no person chose the days', () => {
+    expect(timingOf(history(10, 6), null, now)).toEqual({
+      days: 10,
+      chosen: false,
+      elapsedDays: 6,
+      overdueDays: -1,
+      due: false,
+      stopped: false,
+    });
+    expect(timingOf(history(10, 7), null, now)).toMatchObject({
+      overdueDays: 0,
+      due: true,
+    });
   });
 
-  it('reads only the newest six trips', () => {
-    expect(isStaple(trips('TTTTTTFFFF'))).toBe(true);
+  it('stops a calculated line past four times its period', () => {
+    expect(timingOf(history(10, 40), null, now)).toMatchObject({
+      due: true,
+      stopped: false,
+    });
+    expect(timingOf(history(10, 41), null, now)).toMatchObject({
+      due: false,
+      stopped: true,
+    });
+  });
+
+  it('never stops before thirty days, however short the period', () => {
+    for (const elapsed of [9, 30]) {
+      expect(timingOf(history(2, elapsed), null, now)).toMatchObject({
+        days: 2,
+        due: true,
+        stopped: false,
+      });
+    }
+    expect(timingOf(history(2, 31), null, now)).toMatchObject({
+      due: false,
+      stopped: true,
+    });
+  });
+
+  it('goes by the chosen days from one purchase on, and never stops', () => {
+    expect(timingOf([ago(9)], 14, now)).toMatchObject({ due: false });
+    expect(timingOf([ago(10)], 14, now)).toEqual({
+      days: 14,
+      chosen: true,
+      elapsedDays: 10,
+      overdueDays: 0,
+      due: true,
+      stopped: false,
+    });
+    expect(timingOf([ago(400)], 14, now)).toMatchObject({
+      due: true,
+      stopped: false,
+    });
+  });
+
+  it('lets the chosen days win over a calculated period', () => {
+    expect(timingOf(history(7, 6), 30, now)).toMatchObject({
+      days: 30,
+      chosen: true,
+      due: false,
+    });
+  });
+
+  it('counts chosen days from the first settlement of the last purchase', () => {
+    expect(timingOf([ago(6), ago(6, 3)], 14, now)?.elapsedDays).toBe(6);
+  });
+
+  it('has none for two purchases with no chosen days, nor for a line never bought', () => {
+    expect(timingOf([ago(14), ago(7)], null, now)).toBeNull();
+    expect(timingOf([], null, now)).toBeNull();
+    expect(timingOf([], 14, now)).toBeNull();
   });
 });

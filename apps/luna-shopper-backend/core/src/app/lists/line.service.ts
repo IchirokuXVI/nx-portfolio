@@ -35,6 +35,7 @@ import {
   type LineMergeRequiredDetails,
   type LineOrder,
   type LinePage,
+  type LineReminder,
   type LineSettlementSummary,
   type LineUnit,
   type LineUnitDiffersDetails,
@@ -130,6 +131,7 @@ import {
   mergedJoinedAt,
 } from './line-merge.service';
 import { namedAfterEdit, namedOnAdd } from './line-named';
+import { applyLineReminder } from './line-reminder';
 import {
   assertLineUnit,
   requireLineUnit,
@@ -433,6 +435,11 @@ export interface LineEdit {
    * leaves it alone. The operator path never names it.
    */
   pieceEstimate?: PieceEstimate | null;
+  /**
+   * What a person chooses about being reminded of the line (plan 0301). An
+   * absent key is left as it is. The operator path never names it.
+   */
+  reminder?: Partial<LineReminder>;
   /**
    * Answer what a raise of the quantity took into the ask (plan 0276). Only a
    * member's edit can ask; the operator path never names it.
@@ -779,7 +786,8 @@ export function movesQuantityAlone(req: LineEdit): boolean {
     req.named === undefined &&
     // A basket room does not carry the estimate, and it moves prices (plan
     // 0299), so the baskets read again.
-    req.pieceEstimate === undefined
+    req.pieceEstimate === undefined &&
+    req.reminder === undefined
   );
 }
 
@@ -797,6 +805,29 @@ export function movesQuantityAlone(req: LineEdit): boolean {
 export function movesCategoryAlone(req: LineEdit): boolean {
   return (
     req.categoryId !== undefined &&
+    req.content === undefined &&
+    req.quantity === undefined &&
+    req.unit === undefined &&
+    req.pieceEstimate === undefined &&
+    req.itemIds === undefined &&
+    req.adoptItemIds === undefined &&
+    req.favoriteItemId === undefined &&
+    req.preferredSupermarketId === undefined &&
+    req.named === undefined
+  );
+}
+
+/**
+ * Whether an edit names the reminder of a line and nothing else about it (plan
+ * 0301 F5). Such an edit leaves the approval as it is, because it changes
+ * nothing a person approves. Beside another field, the other field decides:
+ * {@link movesCategoryAlone} does not count the reminder, so a category and a
+ * reminder in one request leave the approval too.
+ */
+export function movesReminderAlone(req: LineEdit): boolean {
+  return (
+    req.reminder !== undefined &&
+    req.categoryId === undefined &&
     req.content === undefined &&
     req.quantity === undefined &&
     req.unit === undefined &&
@@ -3941,10 +3972,12 @@ export class LineService {
     // What the quantity counts (plan 0246, section 3.2). Any unit, whatever
     // the line's products: core stores what it is told (plan 0299 E1).
     const unit = this.validateUnit(req.unit);
+    const unitMoved = unit !== undefined && unit !== (line.unit ?? 'UNIT');
     if (unit !== undefined) {
       line.unit = unit;
     }
     applyPieceEstimate(line, req.pieceEstimate);
+    applyLineReminder(line, req.reminder, unitMoved);
     // `undefined` leaves the set alone; `[]` clears it back to free text.
     //
     // The count is checked against what the line **currently** holds, which is
@@ -3978,8 +4011,8 @@ export class LineService {
     // this edit leaves.
     line.named = namedAfterEdit(line.named, req, line.itemSetHash !== null);
     // A category alone is not a new question for the approver (backend plan
-    // 0297, target 8).
-    if (!movesCategoryAlone(req)) {
+    // 0297, target 8), and neither is a reminder alone (plan 0301 F5).
+    if (!movesCategoryAlone(req) && !movesReminderAlone(req)) {
       this.reopenAfterEdit(line, list, permissions);
     }
     line.version += 1;
@@ -4253,6 +4286,12 @@ export class LineService {
         // On the renamed line in both branches: a merge keeps the estimate of
         // the line that survives (plan 0299 F5).
         applyPieceEstimate(line, req.pieceEstimate);
+        // And so does the reminder (plan 0301, section 1).
+        applyLineReminder(
+          line,
+          req.reminder,
+          unit !== undefined && unit !== (line.unit ?? 'UNIT')
+        );
 
         if (target === undefined) {
           line.content = content;
@@ -5521,8 +5560,9 @@ export class LineService {
    * ## `REJECTED` to `PENDING`, on any edit
    *
    * ...which is what makes a rejection a conversation rather than a dead end. On
-   * **any** edit but one of the category alone ({@link movesCategoryAlone}, asked
-   * by {@link prepareEdit}), including a quantity-only one, a delta, and one on
+   * **any** edit but one of the category alone ({@link movesCategoryAlone}) or of
+   * the reminder alone ({@link movesReminderAlone}), both asked by
+   * {@link prepareEdit}, including a quantity-only one, a delta, and one on
    * a list that auto approves: that option decides what a **new** line starts as, and a
    * rejection somebody made on purpose is not undone by an edit.
    *
@@ -5744,7 +5784,9 @@ export class LineService {
       req.categoryId === undefined &&
       // The flag of plan 0207 is about the name, so it is guarded as the
       // content is.
-      req.named === undefined
+      req.named === undefined &&
+      // The reminder needs `WRITE`, as the content does (plan 0301 F5).
+      req.reminder === undefined
     ) {
       return null;
     }

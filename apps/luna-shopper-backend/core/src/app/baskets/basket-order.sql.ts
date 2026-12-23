@@ -54,8 +54,7 @@
  * A line settled twice inside one session counts from the first: `MIN` over the
  * session, and the session's own start is the earliest of every purchase in it.
  *
- * `"itemId"::text` inside the aggregate, for the reason
- * `SUGGESTION_RECENT_TRIPS_SQL` gives: the driver hands back an array for
+ * `"itemId"::text` inside the aggregate: the driver hands back an array for
  * `text[]` and the literal `{...}` for `uuid[]`.
  *
  * The order is `("settledAt", id)` everywhere, so two purchases written in the

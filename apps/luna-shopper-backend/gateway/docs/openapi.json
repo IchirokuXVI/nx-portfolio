@@ -8656,6 +8656,99 @@
         ]
       }
     },
+    "/v1/lists/{id}/lines/{lineId}/reminder": {
+      "get": {
+        "operationId": "ListsController_lineReminder_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lineId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The `list.lineReminder` contract response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/list.LineReminderView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` — You need to sign in to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — You do not have permission to do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — The requested resource was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` — Too many requests. Please slow down and try again shortly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal` — Something went wrong on our side. Please try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "lists"
+        ]
+      }
+    },
     "/v1/lists/{id}/lines": {
       "get": {
         "operationId": "ListsController_listLines_v1",
@@ -33110,6 +33203,29 @@
           "unit"
         ]
       },
+      "UpdateLineReminderDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the line may be suggested. False is never, and it keeps the chosen days and amount. An absent field leaves it alone."
+          },
+          "days": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 365,
+            "description": "How often the line is bought, in days, as a person chose it. The line is suggested a few days before they have passed since its last purchase. Null gives it back to the app, and an absent field leaves it alone."
+          },
+          "amount": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 99999,
+            "description": "The amount a suggestion comes with, in the unit of the line, as a person chose it. A change of the unit of the line clears it, unless the same update states another. Null gives it back to the app, and an absent field leaves it alone."
+          }
+        }
+      },
       "UpdateLineDto": {
         "type": "object",
         "properties": {
@@ -33141,6 +33257,14 @@
               }
             ],
             "description": "What one piece of the line weighs or holds, as the shopper estimates it (plan 0299). Null clears it, and an absent field leaves it alone. It is read only where the catalog has no conversion between the unit of the line and the product: a count of pieces of a product sold by the kilo or the litre, and a weight or a volume of a pack with no size. Every price made with it is an estimate. Who may change the quantity of the line may change it."
+          },
+          "reminder": {
+            "description": "When the line is suggested again and with how much (plan 0301). Each field in it is optional, and an absent one is left as it is. It belongs to the line, so everybody on the list shares it. It needs write access to the list, and alone it never puts an approved line back to pending.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UpdateLineReminderDto"
+              }
+            ]
           },
           "from": {
             "type": "number",
@@ -49776,6 +49900,9 @@
               }
             ]
           },
+          "reminder": {
+            "$ref": "#/components/schemas/list.LineReminder"
+          },
           "itemIds": {
             "type": "array",
             "items": {
@@ -49895,6 +50022,7 @@
           "quantity",
           "unit",
           "pieceEstimate",
+          "reminder",
           "itemIds",
           "itemSetHash",
           "productGroupId",
@@ -50088,6 +50216,9 @@
               }
             ]
           },
+          "reminder": {
+            "$ref": "#/components/schemas/list.LineReminder"
+          },
           "itemIds": {
             "type": "array",
             "items": {
@@ -50208,6 +50339,7 @@
           "quantity",
           "unit",
           "pieceEstimate",
+          "reminder",
           "itemIds",
           "itemSetHash",
           "productGroupId",
@@ -50300,6 +50432,81 @@
             ]
           }
         }
+      },
+      "list.LineReminder": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 365
+          },
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 99999
+          }
+        },
+        "required": [
+          "enabled",
+          "days",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "list.LineReminderView": {
+        "type": "object",
+        "properties": {
+          "lineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "calculatedDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "calculatedAmount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "purchases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "daysSinceBought": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "stopped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lineId",
+          "calculatedDays",
+          "calculatedAmount",
+          "purchases",
+          "daysSinceBought",
+          "stopped"
+        ],
+        "additionalProperties": false
       },
       "list.LineSettlementHistoryView": {
         "type": "object",
@@ -50605,6 +50812,9 @@
             ],
             "minimum": 1
           },
+          "chosen": {
+            "type": "boolean"
+          },
           "daysSinceBought": {
             "type": "integer"
           },
@@ -50631,6 +50841,7 @@
           "lineId",
           "reason",
           "periodDays",
+          "chosen",
           "daysSinceBought",
           "tripsWith",
           "tripsSeen",
@@ -50667,6 +50878,9 @@
                 "type": "null"
               }
             ]
+          },
+          "reminder": {
+            "$ref": "#/components/schemas/list.LineReminder"
           },
           "itemIds": {
             "type": "array",
@@ -50784,6 +50998,7 @@
           "quantity",
           "unit",
           "pieceEstimate",
+          "reminder",
           "itemIds",
           "itemSetHash",
           "productGroupId",
@@ -51483,6 +51698,9 @@
               }
             ]
           },
+          "reminder": {
+            "$ref": "#/components/schemas/list.LineReminder"
+          },
           "itemIds": {
             "type": "array",
             "items": {
@@ -51606,6 +51824,7 @@
           "quantity",
           "unit",
           "pieceEstimate",
+          "reminder",
           "itemIds",
           "itemSetHash",
           "productGroupId",

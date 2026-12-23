@@ -873,6 +873,62 @@ describe('what one piece weighs is guarded as the quantity is (plan 0299 F6)', (
   });
 });
 
+describe('the reminder needs WRITE and leaves the approval (plan 0301 F5)', () => {
+  const APPROVED = {
+    approvalStatus: LineApprovalStatus.APPROVED,
+    approvedByUserId: 'boss',
+  };
+  const reminder = { days: 14, amount: 2 };
+  const update = (w: World, edit: object = {}) =>
+    w.lines.update({ userId: USER_ID, lineId: 'li1', reminder, ...edit });
+
+  it.each([
+    ['a reader', READ_ONLY, {}],
+    ['a reader, approved', READ_ONLY, APPROVED],
+    ['a decider', DECIDER, {}],
+    // `DECIDE` alone reaches the quantity of an approved line and no more.
+    ['a decider, approved', DECIDER, APPROVED],
+  ])('refuses %s', async (_name, permissions, line) => {
+    const w = world({ permissions, line });
+
+    await expect(update(w)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(w.saved).toEqual([]);
+  });
+
+  it('lets a writer write it on an approved line, which stays approved', async () => {
+    const view = await update(world({ permissions: WRITER, line: APPROVED }));
+
+    expect(view.reminder).toEqual({ enabled: true, ...reminder });
+    expect(view.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+    expect(view.approvedByUserId).toBe('boss');
+  });
+
+  it('follows the rule of the other field beside one', async () => {
+    const line = APPROVED;
+    const named = await update(world({ permissions: WRITER, line }), {
+      favoriteItemId: null,
+    });
+    expect(named.approvalStatus).toBe(LineApprovalStatus.PENDING);
+
+    // A category alone leaves the approval, and so do the two together.
+    const both = await update(world({ permissions: WRITER, line }), {
+      categoryId: null,
+    });
+    expect(both.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+  });
+
+  it('leaves a rejected line rejected', async () => {
+    const view = await update(
+      world({
+        permissions: WRITER,
+        line: { approvalStatus: LineApprovalStatus.REJECTED },
+      })
+    );
+
+    expect(view.approvalStatus).toBe(LineApprovalStatus.REJECTED);
+  });
+});
+
 describe('deleting an approved line (plan 0196, section 4)', () => {
   // The refusal protects an agreement. On a list that approves lines by
   // itself nobody agreed to anything, so a writer deletes there. The table is
