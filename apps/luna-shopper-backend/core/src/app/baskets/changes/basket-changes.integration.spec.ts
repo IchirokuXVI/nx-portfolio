@@ -899,6 +899,270 @@ describeIntegration(
       });
     });
 
+    // --- a rename, and the row it leaves (plan 0297, 2026-12-23) ------------
+
+    describe('a rename (plan 0297)', () => {
+      /**
+       * Two lists of one basket, read by its owner. The other household's line
+       * is `theirs`; every line of `ours` is a row that stays.
+       */
+      async function world(ours: string[], theirs: string) {
+        const flat = await list('Flat');
+        const parents = await list('Parents');
+        const rows: ListLine[] = [];
+        for (const content of ours) {
+          rows.push(await line(flat, content));
+        }
+        const moved = await line(parents, theirs);
+        const { basket: held, participantId } = await basket([flat, parents]);
+        const lines = dataSource.getRepository(ListLine);
+        return {
+          ours: rows,
+          theirs: moved,
+          /** One edit of their line: the row, and the change that says it. */
+          edit: async (
+            set: Partial<
+              Pick<ListLine, 'content' | 'quantity' | 'approvalStatus'>
+            >,
+            over: Parameters<typeof change>[2]
+          ) => {
+            await lines.update({ id: moved.id }, set);
+            return change(parents, moved.id, {
+              actorUserId: ids.other,
+              ...over,
+            });
+          },
+          /** Their line deleted by the viewer, whose own change is not shown. */
+          deleteAsViewer: async (quantityBefore: number) => {
+            await lines.softDelete({ id: moved.id });
+            await change(parents, moved.id, {
+              kind: LineChangeKind.DELETED,
+              contentBefore: 'Milk',
+              quantityBefore,
+              approvalBefore: LineApprovalStatus.APPROVED,
+              actorUserId: ids.owner,
+            });
+          },
+          /** Their line bought to zero through another basket, `ago`. */
+          buyElsewhere: async (ago: string) => {
+            const other = await basket([parents]);
+            await settleService.settle({
+              basketId: other.basket.id,
+              participantId: other.participantId,
+              rowKey: moved.id,
+              lineIds: [moved.id],
+              outcome: SettlementOutcome.BOUGHT,
+              unit: 'UNIT',
+              quantity: 2,
+              from: 2,
+            });
+            for (const [table, column] of [
+              ['line_settlements', 'settledAt'],
+              ['list_line_changes', 'createdAt'],
+            ]) {
+              await dataSource.query(
+                `UPDATE "${table}" SET "${column}" = now() - ($2::text)::interval
+                 WHERE "lineId" = $1::uuid`,
+                [moved.id, ago]
+              );
+            }
+          },
+          read: async () => {
+            const drawn = await view(held, participantId);
+            const viewer = { basketId: held.id, participantId };
+            return {
+              marks: Object.fromEntries(
+                drawn.rows.map((row) => [row.content, row.mark])
+              ),
+              lines: (await changes.marksOf(viewer)).lines,
+              unseen: drawn.unseenChangeCount,
+              newest: drawn.newestUnseenChangeId,
+            };
+          },
+        };
+      }
+
+      const renamed = (from: string, to: string, ago = '1 hour') => ({
+        kind: LineChangeKind.RENAMED,
+        contentBefore: from,
+        contentAfter: to,
+        ago,
+      });
+      const { CHANGED } = BasketRowMark;
+      const NOTHING = { marks: { Milk: null }, unseen: 0, newest: null };
+
+      it.each([
+        ['stands at quantity 0', { quantity: 0 }],
+        ['is rejected', { approvalStatus: LineApprovalStatus.REJECTED }],
+      ])(
+        'marks no row and counts nothing for a line that %s',
+        async (_label, uncovered) => {
+          const { edit, read: answer } = await world(['Milk'], 'Leche');
+          await edit(
+            { content: 'Milk', ...uncovered },
+            renamed('Leche', 'Milk')
+          );
+
+          expect(await answer()).toEqual({ ...NOTHING, lines: [] });
+        }
+      );
+
+      it('marks no row for a line that was bought before the window of a purchase', async () => {
+        const {
+          edit,
+          buyElsewhere,
+          read: answer,
+        } = await world(['Milk'], 'Leche');
+        await buyElsewhere('20 hours');
+        await edit({ content: 'Milk' }, renamed('Leche', 'Milk'));
+
+        expect((await answer()).marks).toEqual({ Milk: null });
+      });
+
+      it('marks no row for a line that was outside then, came in and left', async () => {
+        const {
+          edit,
+          deleteAsViewer,
+          read: answer,
+        } = await world(['Milk'], 'Leche');
+        await edit({ content: 'Milk' }, renamed('Leche', 'Milk'));
+        // The viewer raised it off zero and then deleted it. The line reads 2
+        // now, and only the later change says that it stood at zero then.
+        await edit(
+          { quantity: 2 },
+          {
+            quantityBefore: 0,
+            quantityAfter: 2,
+            ago: '30 minutes',
+            actorUserId: ids.owner,
+          }
+        );
+        await deleteAsViewer(2);
+
+        expect(await answer()).toEqual({ ...NOTHING, lines: [] });
+      });
+
+      it.each([
+        [
+          'took it to zero',
+          { quantity: 0 },
+          { quantityBefore: 2, quantityAfter: 0 },
+        ],
+        [
+          'rejected it',
+          { approvalStatus: LineApprovalStatus.REJECTED },
+          {
+            approvalBefore: LineApprovalStatus.APPROVED,
+            approvalAfter: LineApprovalStatus.REJECTED,
+          },
+        ],
+      ])(
+        'marks the row of the new name when the rename also %s',
+        async (_label, set, moved) => {
+          const {
+            ours,
+            edit,
+            read: answer,
+          } = await world(['Milk', 'Leche'], 'Leche');
+          const change = await edit(
+            { content: 'Milk', ...set },
+            { ...renamed('Leche', 'Milk'), ...moved }
+          );
+
+          // And the row it stood in, which lost it.
+          const answered = await answer();
+          expect(answered).toMatchObject({
+            marks: { Milk: CHANGED, Leche: CHANGED },
+            unseen: 1,
+            newest: change,
+          });
+          expect(answered.lines).toEqual(
+            ours.map((row) => ({ lineId: row.id, mark: CHANGED }))
+          );
+        }
+      );
+
+      it('marks the row of the new name when the line was deleted since', async () => {
+        const {
+          edit,
+          deleteAsViewer,
+          read: answer,
+        } = await world(['Milk'], 'Leche');
+        await edit({ content: 'Milk' }, renamed('Leche', 'Milk'));
+        await deleteAsViewer(2);
+
+        // The delete is the viewer's own, so the rename alone marks the row.
+        expect(await answer()).toMatchObject({
+          marks: { Milk: CHANGED },
+          unseen: 1,
+        });
+      });
+
+      it('marks the row of the new name when the purchase that kept the line has lapsed since', async () => {
+        const {
+          edit,
+          buyElsewhere,
+          read: answer,
+        } = await world(['Milk'], 'Leche');
+        await buyElsewhere('7 hours');
+        await edit({ content: 'Milk' }, renamed('Leche', 'Milk', '5 hours'));
+
+        expect((await answer()).marks).toEqual({ Milk: CHANGED });
+      });
+
+      it('marks the row a line left for another, as a delete of the line does', async () => {
+        const moved = await world(['Leche'], 'Leche');
+        await moved.edit({ content: 'Milk' }, renamed('Leche', 'Milk'));
+
+        expect(await moved.read()).toEqual({
+          marks: { Leche: CHANGED, Milk: CHANGED },
+          lines: [
+            { lineId: moved.ours[0].id, mark: CHANGED },
+            { lineId: moved.theirs.id, mark: CHANGED },
+          ],
+          unseen: 1,
+          newest: expect.any(String),
+        });
+      });
+
+      it('draws one row and no removed row when the old name is gone', async () => {
+        const { edit, read: answer } = await world([], 'Leche');
+        await edit({ content: 'Milk' }, renamed('Leche', 'Milk'));
+
+        expect((await answer()).marks).toEqual({ Milk: CHANGED });
+      });
+
+      it('marks the row of each name the line had, and none for a name it had outside', async () => {
+        const { edit, read: answer } = await world(
+          ['Leche', 'Nata', 'Queso'],
+          'Queso'
+        );
+        // At zero: this name was never in the basket.
+        await edit(
+          { quantity: 0 },
+          { ...renamed('Queso', 'Leche', '4 hours'), actorUserId: ids.other }
+        );
+        await edit(
+          { quantity: 2 },
+          { quantityBefore: 0, quantityAfter: 2, ago: '3 hours' }
+        );
+        await edit({}, renamed('Leche', 'Nata', '2 hours'));
+        // The viewer's own, which marks nothing. The rename above is still
+        // read as one onto "Nata".
+        await edit(
+          { content: 'Milk' },
+          { ...renamed('Nata', 'Milk'), actorUserId: ids.owner }
+        );
+
+        expect((await answer()).marks).toEqual({
+          Leche: CHANGED,
+          Nata: null,
+          Queso: null,
+          Milk: BasketRowMark.ADDED,
+        });
+      });
+    });
+
     // --- 14. the cap and the paging -----------------------------------------
 
     describe('the cap and the paging (test 14)', () => {
