@@ -119,6 +119,7 @@ export class LineChangeRecorder {
       survivorUnitBefore: unitOf(stood),
       survivorApprovalBefore: stood.approvalStatus,
       survivorCategoryIdBefore: stood.categoryId,
+      survivorHeldProductBefore: stood.holdsProduct,
     });
   }
 
@@ -261,6 +262,7 @@ export class LineChangeRecorder {
       survivorUnitBefore: moved.survivorUnitBefore ?? null,
       survivorApprovalBefore: moved.survivorApprovalBefore ?? null,
       survivorCategoryIdBefore: moved.survivorCategoryIdBefore ?? null,
+      survivorHeldProductBefore: moved.survivorHeldProductBefore ?? null,
       actorUserId: actor.userId,
       actorParticipantId: actor.participantId,
       basketId: actor.basketId,
@@ -298,6 +300,11 @@ export interface LineSnapshot {
   unit?: LineUnit;
   approvalStatus: LineApprovalStatus;
   categoryId?: string | null;
+  /**
+   * Whether it held a product. No edit records this, and only a merge writes it
+   * down, for the line that stays (backend plan 0297, D9).
+   */
+  holdsProduct?: boolean;
 }
 
 /** A line's category, absent on a line built by hand. */
@@ -319,7 +326,7 @@ function unitOf(line: UnitOf): LineUnit {
 export function snapshotOf(
   line: Pick<ListLine, 'content' | 'quantity' | 'approvalStatus'> &
     UnitOf &
-    CategoryOfLine
+    CategoryOfLine & { itemSetHash?: string | null }
 ): LineSnapshot {
   return {
     content: line.content,
@@ -327,6 +334,7 @@ export function snapshotOf(
     unit: unitOf(line),
     approvalStatus: line.approvalStatus,
     categoryId: line.categoryId ?? null,
+    holdsProduct: (line.itemSetHash ?? null) !== null,
   };
 }
 
@@ -351,6 +359,7 @@ interface MovedColumns {
   survivorUnitBefore?: LineUnit | null;
   survivorApprovalBefore?: LineApprovalStatus | null;
   survivorCategoryIdBefore?: string | null;
+  survivorHeldProductBefore?: boolean | null;
 }
 
 /**

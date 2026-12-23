@@ -353,10 +353,10 @@ export const NO_BASKET_MARKS: BasketMarks = {
  *
  * **A merge moves the absorbed line to the row of the survivor**, so the row it
  * left is marked by the same rule. It can move the survivor too, by giving it a
- * name, and then the row the survivor left is marked as well. The product of
- * the absorbed line is recorded nowhere, and every product it held is on the
- * survivor. So with a survivor that counts as a product the row it left cannot
- * be told, and is not marked.
+ * name or its first product, and then the row the survivor left is marked as
+ * well. The product of the absorbed line is recorded nowhere, and every product
+ * it held is on the survivor. So with a survivor that counts as a product the
+ * row the absorbed line left cannot be told, and is not marked.
  *
  * A category edit on a line that is not covered never arrives here, and nor
  * does a rename of a line that was in the basket on neither side of it:

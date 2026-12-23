@@ -27,6 +27,8 @@ import {
 export class BasketLineKeys {
   private readonly keys = new Map<string, string>();
   private readonly products = new Map<string, string | null>();
+  /** What each line would count as if it held no product. */
+  private readonly unheld = new Map<string, string | null>();
 
   constructor(private readonly picks: BasketPicks = NO_PICKS) {}
 
@@ -35,6 +37,10 @@ export class BasketLineKeys {
     for (const line of lines) {
       const productId = productOf(line, this.picks);
       this.products.set(line.lineId, productId);
+      this.unheld.set(
+        line.lineId,
+        productOf({ ...line, itemIds: [] }, this.picks)
+      );
       this.keys.set(line.lineId, rowKeyOf(line.content, productId, line.unit));
     }
     return this;
@@ -61,14 +67,20 @@ export class BasketLineKeys {
    * The product is the one the line counts as now, because no change records a
    * product. So a rename of a line that holds one gives the same key twice: its
    * name never decided its row.
+   *
+   * The survivor of a merge is the exception: its change says if it held a
+   * product. One that held none was in the row of its name, or of the product
+   * bought for it in this trip.
    */
   readonly keyAs = (
     line: { id: string },
-    as: { content: string; unit: string }
+    as: { content: string; unit: string; heldProduct?: boolean }
   ): string =>
     rowKeyOf(
       as.content,
-      this.productOf(line.id),
+      as.heldProduct === false
+        ? (this.unheld.get(line.id) ?? null)
+        : this.productOf(line.id),
       isLineUnit(as.unit) ? as.unit : 'UNIT'
     );
 
