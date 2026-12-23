@@ -4218,10 +4218,12 @@ export class LineService {
         // `absorbedBefore` is the renamed line as it stood before the three
         // assignments above, and it is what keeps the name that disappeared in
         // the record: the renamed line is already carrying the new one.
+        // `survivorBefore` does the same when it is the line that stays.
         await this.merges.merge(manager, survivor, absorbed, {
           list: this.listRef(locked),
           actor,
           absorbedBefore: absorbed.id === line.id ? before : undefined,
+          survivorBefore: survivor.id === line.id ? before : undefined,
         });
 
         // Read again rather than answering from the object the merge saved: the
@@ -4356,12 +4358,14 @@ export class LineService {
       // The survivor keeps its own name, except when nobody typed it and
       // somebody typed the other: that is the only name a person chose
       // (target 7). The merge then names the survivor.
+      const survivorBefore = snapshotOf(survivor);
       if (!survivor.named && absorbed.named) {
         survivor.content = absorbed.content;
       }
       await this.merges.merge(manager, survivor, absorbed, {
         list: this.listRef(locked),
         actor,
+        survivorBefore,
       });
       return {
         written: await this.readWritten(manager, survivor.id),
@@ -4769,9 +4773,10 @@ export class LineService {
       const survivor = await load(step.survivorId);
       const absorbed = await load(step.absorbedId);
       // Read before the assignment below, for the reason `applyRename` gives:
-      // the line that goes away may be the renamed one, and the change has to
-      // keep the name it had rather than the one it is being given.
+      // either line may be the renamed one, and the change has to keep the name
+      // it had rather than the one it is being given.
       const absorbedBefore = snapshotOf(absorbed);
+      const survivorBefore = snapshotOf(survivor);
       // The renamed line carries the new spelling into the merge, which keeps it
       // only when the renamed line is the survivor (plan 0112, section 3).
       const renamed = survivor.id === step.renamedId ? survivor : absorbed;
@@ -4783,6 +4788,7 @@ export class LineService {
         list: listRef,
         actor: plan.actor,
         absorbedBefore,
+        survivorBefore,
       });
       absorbedLineIds.push(absorbed.id);
       const gone = standing.indexOf(absorbed.id);
