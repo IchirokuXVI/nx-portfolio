@@ -58,7 +58,7 @@ import { Subject } from 'rxjs';
 import { CatalogMemory } from '../catalog/catalog-memory';
 import { MEMORY_CATEGORIES, memoryCategory } from '../catalog/category-memory';
 import { GatewayError } from '../errors';
-import { landMemoryAdd } from '../lines/memory-add';
+import { landMemoryAdd, mayChangeMemoryAmount } from '../lines/memory-add';
 import type { BasketChangeContext } from '../mapping/basket-change-mappers';
 import type { RealtimeEvent } from '../realtime/realtime-events';
 import { memorySectionIdsAt } from '../shops/shop-sections-memory';
@@ -696,7 +696,13 @@ export class BasketMemory implements BasketServiceI {
    * Whether the reader holds `DECIDE` or `MANAGE` on the served lists (backend
    * `0283`). True for the owner. False makes the reader a plain writer, whose
    * choice of a chain on an approved line would send it back for approval, so the
-   * basket refuses it and the prices popover is read only.
+   * basket refuses it and the prices popover is read only. A plain writer also adds
+   * nothing to an approved line they choose in the question of an add (backend `0300`,
+   * the owner on 2026-12-23).
+   *
+   * One answer for every served list, where the server asks list by list. It is also
+   * the reader's own permission and not the basket owner's, which is what decides the
+   * demand control of a row (`demandEditable`).
    */
   managesLists = true;
 
@@ -2269,6 +2275,10 @@ export class BasketMemory implements BasketServiceI {
         productGroupId: null,
         categoryId: held.categoryId ?? null,
         approvalStatus: held.approved ? 'APPROVED' : 'PENDING',
+        amountIsTheirs: mayChangeMemoryAmount(
+          this.managesLists,
+          held.approved ? 'APPROVED' : 'PENDING'
+        ),
       })),
       {
         content,

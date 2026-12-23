@@ -37,7 +37,7 @@ import type {
   LineServiceI,
   LineUpdateResult,
 } from './line-service';
-import { landMemoryAdd } from './memory-add';
+import { landMemoryAdd, mayChangeMemoryAmount } from './memory-add';
 import { SEED_LINES } from './static-line-data';
 
 /**
@@ -156,7 +156,9 @@ export class LineMemory implements LineServiceI {
     options?: AddLineOptions,
     unit?: LineUnit
   ): Promise<LineAddResult> {
-    this._require(listId, 'WRITE');
+    const permissions = this._require(listId, 'WRITE');
+    const decides =
+      permissions.includes('DECIDE') || permissions.includes('MANAGE');
 
     const products = (itemIds ?? []).length > 0;
     const matches = products
@@ -168,13 +170,13 @@ export class LineMemory implements LineServiceI {
           unit ?? 'UNIT'
         )
       : this._typedAddTargets(listId, content);
-    const landing = landMemoryAdd(matches, {
-      ...options,
-      content,
-      quantity,
-      unit,
-      typed: !products,
-    });
+    const landing = landMemoryAdd(
+      matches.map((line) => ({
+        ...line,
+        amountIsTheirs: mayChangeMemoryAmount(decides, line.approvalStatus),
+      })),
+      { ...options, content, quantity, unit, typed: !products }
+    );
 
     if (landing.kind === 'create') {
       const line = await this.addLine(

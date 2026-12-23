@@ -2448,6 +2448,29 @@ describe('BasketMemory: the category of a row (velista 0226)', () => {
       }
     );
 
+    it('adds nothing to an approved line a plain writer chooses, and the question says so', async () => {
+      const memory = new BasketMemory();
+      const held = memory.holdTyped('list-weekly', 'Soup', null);
+      const before = await soupsOf(memory);
+      const candidate = () =>
+        add(memory, { askIfAmbiguous: true }).catch(
+          (error: GatewayError) =>
+            (error.details as { lines: unknown[] }).lines[0]
+        );
+      expect(await candidate()).toMatchObject({ outcome: 'RAISED' });
+
+      memory.managesLists = false;
+      expect(await candidate()).toMatchObject({
+        outcome: 'ALREADY_ON_LIST',
+        quantity: 1,
+        resultingQuantity: 1,
+      });
+      const chose = await add(memory, { intoLineId: held });
+      expect(chose.addOutcome).toBe('alreadyOnList');
+      expect(chose.entries[0]).toMatchObject({ lineId: held, left: 1 });
+      expect(await soupsOf(memory)).toEqual(before);
+    });
+
     // The case of `describeLineTypedAddContract`, on this memory.
     it('names ten of more than ten lines, newest first, and always the one with no category', async () => {
       const memory = new BasketMemory();

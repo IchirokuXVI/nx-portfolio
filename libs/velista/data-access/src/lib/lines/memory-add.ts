@@ -26,6 +26,12 @@ export interface MemoryAddMatch {
   readonly productGroupId: string | null;
   readonly categoryId: string | null;
   readonly approvalStatus: LineApprovalStatus;
+  /**
+   * Whether the caller may change the amount of this line, which is what the
+   * quantity route would allow them (core's `canChangeDemand`). Each memory knows its
+   * own caller.
+   */
+  readonly amountIsTheirs: boolean;
 }
 
 /** What the add asked for. */
@@ -62,6 +68,18 @@ function isPlain(line: MemoryAddMatch): boolean {
 }
 
 /**
+ * Whether a caller who writes the list may change the amount of a line (core's
+ * `canChangeDemand`): an approved amount is what the group agreed to, so it takes
+ * `DECIDE` or `MANAGE`.
+ */
+export function mayChangeMemoryAmount(
+  decidesOrManages: boolean,
+  approvalStatus: LineApprovalStatus
+): boolean {
+  return decidesOrManages || approvalStatus !== 'APPROVED';
+}
+
+/**
  * Pick what `add` does about `matches`, which are in list order. Throws the server's
  * refusals: `validation_failed`, `not_found`, `line_category_taken` and
  * `line_add_needs_choice`.
@@ -81,9 +99,13 @@ export function landMemoryAdd(
       : addAmount(line.unit);
   const raised = (line: MemoryAddMatch) =>
     Math.min(LINE_QUANTITY_MAX, line.quantity + amountOnto(line));
-  // Core's `choiceAddsNothing`: the line is full, or the add states 0 in its unit.
+  // Core's `choiceAddsNothing`: the line is full, the add states 0 in its unit, or the
+  // line is wanted and its amount is not the caller's to change. A line at 0 is raised
+  // with `WRITE` alone.
   const addsNothing = (line: MemoryAddMatch) =>
-    line.quantity >= LINE_QUANTITY_MAX || amountOnto(line) === 0;
+    line.quantity >= LINE_QUANTITY_MAX ||
+    amountOnto(line) === 0 ||
+    (line.quantity > 0 && !line.amountIsTheirs);
   const raise = (line: MemoryAddMatch): MemoryAddLanding => ({
     kind: 'raise',
     lineId: line.id,
