@@ -277,7 +277,8 @@ All taken when this plan was written, on the owner's "take sensible defaults".
     is not counted.
   - **When the renamed line is the one that stays, the row it left is not marked.** No column holds
     its old name. That half needs a new column and is not built. The row of the new name is marked,
-    as before.
+    as before. With both lines at zero and the line that stays in no basket, the merge marks
+    nothing and is not counted (2026-12-23, after a second review).
 
 ## 3. Questions for the owner
 
@@ -320,6 +321,6 @@ All taken when this plan was written, on the owner's "take sensible defaults".
 - **A merge marks the row the absorbed line left** (2026-12-23, after a review). Its change is `MERGED`, and it carries the name, the amount, the unit and the approval of the line that went, as they stood before the write. No migration was needed. A merge of two lines by their ids follows the same rule, because it writes the same change.
 - **"The amount moved by nothing" is read as "the absorbed line was at zero, and no purchase of it stood in the six hours before"** (2026-12-23). A rejected line is in no basket either, but the merge adds its units to the line that stays, so that row is marked and counted. A line at zero that gets an amount in the same rename joins the list anew, so it is above the other line and is the one that stays.
 - **The purchases of an absorbed line are read from its `BOUGHT` and `BUY_REVERTED` changes** (2026-12-23). The purchases themselves move to the line that stays, where nothing says whose they were.
-- **A merge where both lines have one name is always marked and counted** (2026-12-23). A merge whose renamed line stays reads the same way in its change, and that one moved a row. The two cannot be told apart without the new column.
+- **A merge where both lines have one name is marked and counted when the line that stays can have a row** (2026-12-23). A merge whose renamed line stays reads the same way in its change, and that one moved a row. The two cannot be told apart without the new column. The line that stays must have an amount after the merge or be covered now. The first build did not ask this, so a merge of two lines at zero was counted with no mark.
 - **A merge into a line with a product marks no row that was left** (2026-12-23). No change records a product, and the products of the line that went are now on the line that stays, so the row it stood in cannot be told. The survivor is marked as before.
 - **The marks are also tested with changes that `LineService` writes** (2026-12-23), for two readers with a cursor each, up to the moment that both marks clear.
