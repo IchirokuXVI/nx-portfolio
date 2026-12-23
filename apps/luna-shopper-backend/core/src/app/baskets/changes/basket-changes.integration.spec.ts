@@ -540,6 +540,8 @@ describeIntegration(
       };
     }
 
+    type Household = Awaited<ReturnType<typeof household>>;
+
     /** The basket as one participant reads it, marks and all. */
     async function view(held: Basket, participantId: string) {
       const participant = await dataSource
@@ -1484,24 +1486,117 @@ describeIntegration(
           }
         );
 
-        it('marks the row of the new name when the renamed line is the one that stays', async () => {
+        /** What a change written before the survivor columns holds in them. */
+        const forgetSurvivor = (changeId: string) =>
+          dataSource.getRepository(ListLineChange).update(
+            { id: changeId },
+            {
+              survivorContentBefore: null,
+              survivorQuantityBefore: null,
+              survivorUnitBefore: null,
+              survivorApprovalBefore: null,
+              survivorCategoryIdBefore: null,
+            }
+          );
+
+        it.each([
+          ['in the basket', 2],
+          ['at 0', 0],
+        ])(
+          'marks the row the renamed line left when that line stays, with the other line %s',
+          async (_label, quantity) => {
+            const home = await household();
+            const stays = await home.ours('Leche');
+            const absorbed = await home.theirs('Mílk', { quantity });
+            const renamedLine = await home.theirs('Leche');
+            const merged = await home.write(renamedLine, {
+              content: 'milk',
+              confirmMerge: true,
+            });
+            expect(merged).toMatchObject({
+              id: renamedLine.id,
+              absorbedLineId: absorbed.id,
+            });
+
+            const told = await home.read();
+            expect(told).toMatchObject({
+              marks: { [stays.id]: CHANGED, [renamedLine.id]: CHANGED },
+              unseen: 1,
+            });
+            expect(await home.read(home.guest)).toEqual(told);
+
+            await home.acknowledge(
+              home.owner,
+              told.newest as string,
+              '11 minutes'
+            );
+            expect(await home.read()).toEqual(NOTHING_TOLD);
+            expect(await home.read(home.guest)).toEqual(told);
+
+            // A merge of before the columns: the new row alone, as it was.
+            await forgetSurvivor(told.newest as string);
+            expect(await home.read(home.guest)).toEqual({
+              ...told,
+              marks: { [renamedLine.id]: CHANGED },
+            });
+          }
+        );
+
+        it('still marks the row the survivor left when it was deleted since', async () => {
           const home = await household();
-          await home.ours('Leche');
-          const absorbed = await home.theirs('Mílk', { quantity: 0 });
+          const stays = await home.ours('Leche');
+          await home.theirs('Milk', { quantity: 0 });
           const renamedLine = await home.theirs('Leche');
-          const merged = await home.write(renamedLine, {
-            content: 'milk',
+          await home.write(renamedLine, {
+            content: 'Milk',
             confirmMerge: true,
           });
-          expect(merged).toMatchObject({
-            id: renamedLine.id,
-            absorbedLineId: absorbed.id,
+          await lineService.delete({
+            userId: ids.owner,
+            lineId: renamedLine.id,
           });
 
-          // No column holds the old name of a survivor, so the row of "Leche"
-          // is not marked (plan 0297, D9).
           expect(await home.read()).toMatchObject({
-            marks: { [renamedLine.id]: CHANGED },
+            marks: { [stays.id]: CHANGED },
+            unseen: 1,
+          });
+        });
+
+        it('marks the row of the old unit when the same rename gave the survivor another', async () => {
+          const home = await household();
+          const stays = await home.ours('Leche');
+          const milk = await home.theirs('Milk', { quantity: 0 });
+          await dataSource
+            .getRepository(ListLine)
+            .update({ id: milk.id }, { unit: 'GRAM' });
+          const renamedLine = await home.theirs('Leche');
+          const merged = await home.write(renamedLine, {
+            content: 'Milk',
+            unit: 'GRAM',
+            quantity: 500,
+            confirmMerge: true,
+          });
+          expect(merged).toMatchObject({ id: renamedLine.id, unit: 'GRAM' });
+
+          expect((await home.read()).marks).toEqual({
+            [stays.id]: CHANGED,
+            [renamedLine.id]: CHANGED,
+          });
+        });
+
+        it('marks one row for a merge whose survivor kept its name', async () => {
+          const home = await household();
+          await home.ours('Leche');
+          const went = await home.theirs('Milk');
+          const stands = await home.theirs('Milk');
+          await lineService.merge({
+            userId: ids.other,
+            lineId: went.id,
+            otherLineId: stands.id,
+          });
+
+          expect(await home.read()).toMatchObject({
+            marks: { [stands.id]: CHANGED },
             unseen: 1,
           });
         });
@@ -1810,6 +1905,110 @@ describeIntegration(
           expect(await home.read()).toMatchObject({
             marks: { [stays.id]: CHANGED, [milk.id]: CHANGED },
             unseen: 1,
+          });
+        });
+
+        describe('a merge by id that gives the line that stays a category', () => {
+          /**
+           * "Leche" merged into "Milk", which is above it. `ours` is another
+           * household's "Milk" with no category.
+           */
+          async function mergeById(
+            went: Parameters<Household['theirs']>[1],
+            stood: Parameters<Household['theirs']>[1] = {}
+          ) {
+            const home = await household();
+            const ours = await home.ours('Milk');
+            const leche = await home.theirs('Leche', went);
+            const milk = await home.theirs('Milk', stood);
+            const merge = async () => {
+              const merged = await lineService.merge({
+                userId: ids.other,
+                lineId: leche.id,
+                otherLineId: milk.id,
+              });
+              expect(merged).toMatchObject({
+                id: milk.id,
+                absorbedLineId: leche.id,
+              });
+              return merged;
+            };
+            return { home, ours, milk, merge };
+          }
+
+          it('marks the row it left, until each reader acknowledged it', async () => {
+            const { home, ours, milk, merge } = await mergeById({
+              categoryId: dairy,
+              quantity: 0,
+            });
+            expect(await merge()).toMatchObject({ categoryId: dairy });
+
+            const told = await home.read();
+            expect(told).toMatchObject({
+              marks: { [ours.id]: CHANGED, [milk.id]: CHANGED },
+              unseen: 1,
+            });
+            expect(await home.read(home.guest)).toEqual(told);
+
+            await home.acknowledge(
+              home.owner,
+              told.newest as string,
+              '11 minutes'
+            );
+            expect(await home.read()).toEqual(NOTHING_TOLD);
+            expect(await home.read(home.guest)).toEqual(told);
+
+            // A merge of before the columns marks nothing, as it did.
+            await dataSource.getRepository(ListLineChange).update(
+              { id: told.newest as string },
+              {
+                survivorContentBefore: null,
+                survivorQuantityBefore: null,
+                survivorUnitBefore: null,
+                survivorApprovalBefore: null,
+                survivorCategoryIdBefore: null,
+              }
+            );
+            expect(await home.read(home.guest)).toEqual(NOTHING_TOLD);
+          });
+
+          it('marks nothing when that line kept its own category', async () => {
+            const { home, merge } = await mergeById(
+              { categoryId: dairy, quantity: 0 },
+              { categoryId: drinks }
+            );
+            await merge();
+
+            expect(await home.read()).toEqual(NOTHING_TOLD);
+          });
+
+          it('marks no row it left when it stood at 0', async () => {
+            const { home, milk, merge } = await mergeById(
+              { categoryId: dairy },
+              { quantity: 0 }
+            );
+            await merge();
+
+            expect(await home.read()).toMatchObject({
+              marks: { [milk.id]: CHANGED },
+              unseen: 1,
+            });
+          });
+
+          it('marks nothing when it holds a product, whose row it stays in', async () => {
+            const { home, milk, merge } = await mergeById({
+              categoryId: dairy,
+              quantity: 0,
+            });
+            // The reader's own edit, which marks nothing.
+            await lineService.update({
+              userId: ids.owner,
+              lineId: milk.id,
+              itemIds: [randomUUID()],
+            });
+            await merge();
+
+            expect(await home.read()).toEqual(NOTHING_TOLD);
           });
         });
       });

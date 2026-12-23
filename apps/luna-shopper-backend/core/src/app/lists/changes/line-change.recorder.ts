@@ -87,6 +87,9 @@ export class LineChangeRecorder {
    * stayed. The `after` values are the survivor's as it now stands, so a rename
    * that produced the merge rides in this row's `contentAfter` and there is no
    * second row for it.
+   *
+   * `stood` is what the survivor was just before the write. It has columns of
+   * its own, because the `before` values are those of the line that went.
    */
   async merged(
     manager: EntityManager,
@@ -95,6 +98,7 @@ export class LineChangeRecorder {
     survivor: Pick<ListLine, 'id' | 'content' | 'quantity' | 'approvalStatus'> &
       UnitOf &
       CategoryOfLine,
+    stood: LineSnapshot,
     actor: LineChangeActor
   ): Promise<void> {
     await this.write(manager, list, absorbed.id, actor, {
@@ -110,6 +114,11 @@ export class LineChangeRecorder {
       categoryIdBefore: absorbed.categoryId,
       categoryIdAfter: survivor.categoryId,
       mergedIntoLineId: survivor.id,
+      survivorContentBefore: stood.content,
+      survivorQuantityBefore: stood.quantity,
+      survivorUnitBefore: unitOf(stood),
+      survivorApprovalBefore: stood.approvalStatus,
+      survivorCategoryIdBefore: stood.categoryId,
     });
   }
 
@@ -247,6 +256,11 @@ export class LineChangeRecorder {
       categoryIdBefore: moved.categoryIdBefore ?? null,
       categoryIdAfter: moved.categoryIdAfter ?? null,
       mergedIntoLineId: moved.mergedIntoLineId ?? null,
+      survivorContentBefore: moved.survivorContentBefore ?? null,
+      survivorQuantityBefore: moved.survivorQuantityBefore ?? null,
+      survivorUnitBefore: moved.survivorUnitBefore ?? null,
+      survivorApprovalBefore: moved.survivorApprovalBefore ?? null,
+      survivorCategoryIdBefore: moved.survivorCategoryIdBefore ?? null,
       actorUserId: actor.userId,
       actorParticipantId: actor.participantId,
       basketId: actor.basketId,
@@ -331,6 +345,12 @@ interface MovedColumns {
   categoryIdBefore?: string | null;
   categoryIdAfter?: string | null;
   mergedIntoLineId?: string | null;
+  /** The survivor of a merge just before it (plan 0297, D9). */
+  survivorContentBefore?: string | null;
+  survivorQuantityBefore?: number | null;
+  survivorUnitBefore?: LineUnit | null;
+  survivorApprovalBefore?: LineApprovalStatus | null;
+  survivorCategoryIdBefore?: string | null;
 }
 
 /**

@@ -188,6 +188,40 @@ export class ListLineChange {
   mergedIntoLineId!: string | null;
 
   /**
+   * What the surviving line was just before the merge (backend plan 0297, D9).
+   *
+   * The `before` values above are those of the line that went and the `after`
+   * values are the survivor's, so these five are the only record of the row the
+   * survivor stood in. The amount and the approval say whether it was in the
+   * basket at all: neither can be worked out, because an amount set by the same
+   * write and the ceiling of a sum both hide it.
+   *
+   * All are null on every other kind and on a merge written before the columns
+   * existed. {@link survivorContentBefore} tells the two apart from a survivor
+   * with no category, because a line always has a name.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  survivorContentBefore!: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  survivorQuantityBefore!: number | null;
+
+  @Column({
+    type: 'enum',
+    enum: LINE_UNITS,
+    enumName: 'line_unit',
+    nullable: true,
+  })
+  survivorUnitBefore!: LineUnit | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  survivorApprovalBefore!: LineApprovalStatus | null;
+
+  /** Null is also "no category", as in {@link categoryIdBefore}. */
+  @Column({ type: 'uuid', nullable: true })
+  survivorCategoryIdBefore!: string | null;
+
+  /**
    * The account behind the change, the operator included, and null for a guest.
    *
    * It is the **actor's** own account rather than the one the write was

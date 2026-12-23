@@ -289,12 +289,17 @@ him on 2026-12-20 and 2026-12-21.
   - **An edit of a category counts as one whatever else it moved** (2026-12-23, after a review).
     The same write can change the amount, the unit or the approval, and the change then has the
     name of that. The two rules ask if the category moved, and not what the change is called.
-  - **A merge is the exception that `0297` D9 states.** The row the absorbed line stood in is
-    marked, and that row is found with the category the line stored. When the renamed line is the
-    one that stays, the row it left is not marked: that half needs a new column and is not built.
-  - **A merge that gives the line that stays a category can mark nothing** (2026-12-23, after a
-    second review). The change says the same when that line already had the category, so the rule
-    cannot ask it. "Known" has the case.
+  - **A merge follows the same rule for both of its lines**, as `0297` D9 states. The row the
+    absorbed line stood in is marked, and so is the row that the line that stays left. Each row is
+    found with the category its line stored.
+  - **A merge that gives the line that stays a category marks the row it left** (the owner changed
+    this on 2026-12-23: "Is it better to have a new column or a new history entry ? This should be
+    done either way, with the best approach"). "Leche" under dairy at zero, merged by id into a
+    "Milk" with no category, moves that "Milk" to the row of "Milk" under dairy. Both rows of "Milk"
+    are marked, and the merge counts. The planner chose the columns of `0297` D9 and not a second
+    history entry, for the reason given there.
+  - **It marks nothing when the line that stays did not move**: it had a category of its own, or it
+    holds a product, and the line that went was at zero.
 
 ## 3. Questions for the owner
 
@@ -336,6 +341,8 @@ him on 2026-12-20 and 2026-12-21.
 - **A rename is keyed by the category the line stored at the time** (2026-12-23), and a category edit by the name of the time. Both are read from the later changes of the line, as `0297` says.
 - **A category edit of a line that left the basket since is counted and marked again** (2026-12-23). `0297` left out every category edit of a line that is not covered now. An edit made while the line was in the basket did take it out of a row, so that row is marked, also when the line was deleted later. The row the line went to is marked too, as after a rename. A line at zero or rejected at the time of the edit still marks nothing.
 - **An add that sets its category on a line with none still marks no row.** It writes no change row, as decided above, so there is nothing to mark from.
+- **A merge moved the line that stays when its name, its unit or its category is another one after it** (2026-12-23, D8), and that line holds no product now. The marks, the count and the newest unseen change ask this in one place, `mergeTouchedBasket` in `basket-changes.sql.ts`. Whether the line was in the basket is asked of the amount, the approval and the purchases it had just before the merge.
+- **A merge of two lines of one name still counts when the line that went was at zero and nothing moved** (2026-12-23). A newer change could now tell that nothing moved. The rule stays as `0297` has it, because nobody asked to change it.
 - **A change of the unit alone marks the new row only.** It moves a line to another row as well, but the owner named the category edit and the rename.
 
 ## Known
@@ -345,18 +352,16 @@ The reviewer said on 2026-12-23 that the mark rules are not extended further wit
 Findings of the reviewer of 2026-12-23. Each one is recorded and not built.
 
 - **A count above zero can have no mark anywhere** (2026-12-23): another person changes the category of the only "Milk" line and the viewer then deletes it, so the count is 1 and no row has the key, and only the changes sheet clears the badge, not a look at the basket. Renames had this before, and category edits have it now.
-- **The old name or category of a line is rebuilt wrong after a merge that keeps the line** (2026-12-23): the new name of the line that stays is on no change of its own, so a later look keys an earlier category edit under the new name, and the mark on the row it left disappears before anybody acknowledged it. An add that fills a category has the same effect until rule 11 of backend `0300` removes that write.
+- **The old name or category of a line is rebuilt wrong after a merge that keeps the line** (2026-12-23): the new name of the line that stays is on no change of its own, so a later look keys an earlier category edit under the new name, and the mark on the row it left disappears before anybody acknowledged it. The merge now records the old name and category (`0297` D9), and this read does not use them yet. An add that fills a category has the same effect until rule 11 of backend `0300` removes that write.
 - **The product in the key is the one of today and not the one at the time of the change** (2026-12-23): when a product is attached to a line after a rename, the mark on the row it left disappears (`basket-line-keys.ts`, `keyAs`).
 - **A rename made at zero starts to count when the viewer raises the line** (2026-12-23), because the line is covered from then on.
 - **A change of the unit alone marks only the new row** (2026-12-23).
-- **The row that a renamed line left is not marked when that line is the one that stays in a merge** (2026-12-23), because its old name needs a new column.
 - **A line bought to zero more than six hours before an edit does not mark the row it left** (2026-12-23), also in a basket that still draws it.
 - **The changes page still says `unseen: true` for a change that the marks leave out** (2026-12-23).
 - **A chain of merges loses the row that the first line left** (2026-12-23). The line that stayed in the first merge is gone after the second, so `foldMarks` skips the first change, and the count still has it.
 - **`BOUGHT` less `BUY_REVERTED` counts changes and not purchases that stand** (2026-12-23). A buy taken back in part reads as not in the basket, and two buys taken back by one revert read as in it. A buy of a line already at zero writes no change, and a purchase that came from an earlier merge has its change on another line. All four matter only when the line that went was at zero.
 - **A merge of a line at zero that gives the line that stays a product marks nothing** (2026-12-23). That line moves to the row of the product, and no change records a product.
-- **A merge of a line at zero that gives the line that stays a category marks nothing** (2026-12-23). "Leche" under dairy at zero, merged by id into a "Milk" with no category, moves that "Milk" to another row. The reviewer asked for a mark when the two category values of the change differ, and this was not built because they are equal there: the change holds the category of the line that went and the one the line that stays has after the merge, dairy and dairy. They differ only when the line that stays kept its own category, and then its row did not move.
-- **No test runs a merge by id, or a rename from a row of the basket, through these rules** (2026-12-23).
+- **No test runs a rename from a row of the basket through these rules** (2026-12-23). One test does check the change that such a rename writes.
 
 Found while the fixes of 2026-12-23 were built, also not built:
 
