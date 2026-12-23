@@ -1626,6 +1626,32 @@ describe('BasketMemory: a rename on a list page is a change', () => {
       });
     });
 
+    it('counts nothing for two lines at zero when the renamed one stays', async () => {
+      const { memory, loaf, rye } = await twoOnOneList();
+      memory.renameOnList(loaf, 'Brown loaf', 0);
+      memory.renameOnList(rye, 'Oat loaf', 0);
+      memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+      memory.renameOnList(rye, 'Brown loaf');
+
+      expect(await memory.getMarks()).toEqual({
+        unseenChangeCount: 0,
+        newestUnseenChangeId: null,
+        lines: new Map(),
+      });
+    });
+
+    it('marks two lines at zero when a buy keeps the one that stays in the basket', async () => {
+      const { memory, loaf, rye } = await twoOnOneList();
+      memory.renameOnList(loaf, 'Brown loaf', 0);
+      memory.buyElsewhere(rye, 1);
+      memory.seenThrough = (await memory.getMarks()).newestUnseenChangeId;
+      memory.renameOnList(rye, 'Brown loaf');
+
+      const marks = await memory.getMarks();
+      expect(marks.lines).toEqual(new Map([[rye, 'CHANGED']]));
+      expect(marks.unseenChangeCount).toBe(1);
+    });
+
     it('marks both rows for a line at zero that was bought in the last hours', async () => {
       const { memory, loaf, rye } = await twoOnOneList();
       memory.buyElsewhere(loaf, 1);
