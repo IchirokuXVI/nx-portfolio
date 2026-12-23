@@ -270,4 +270,45 @@ The shopping list uses the same keys unless a sentence names "this list". `list.
 
 ## What the build decided
 
-Filled in by the build.
+Built on 2026-12-23. Each point below is a choice of the build, unless it names a ruling.
+
+- **The step is as tall as a question with five lines and "A new line"** (330 px both). Board `Step`
+  draws the list of options 264 px high, and target 8 says five rows, which is 240 px. The build
+  uses 252 px: five rows and the edge of a sixth. Read as four lines and "A new line", the limit
+  of the constraints would be 282 px, which the way back, the title and five rows do not fit in.
+- **The arrow lies over the foot of the fifth row**, as target 8 says. The board draws it in a
+  part of a sixth row.
+- **The step draws no radio mark**, as the boards draw none. Each option is a radio to a screen
+  reader. A press sends it and leaves nothing checked, so the same option can answer again.
+- **`ChoiceKeys` moved to `libs/velista/ui` without `_choice-rows.scss`.** A Sass mixin does not
+  cross a library boundary here (`_sheet-form.scss` says why), and the boards draw the options of
+  the step differently from the rows of the two sheets, so the step could not use it.
+- **The two sentences of targets 12, 15 and 16 stand under the rows**, small, in a live region.
+  On the step the list gives up one row for the sentence, so the popover does not grow.
+- **"A new line" also waits while the tree was never asked for** (`idle`), as while it loads.
+- **The rows of a line at the cap have no label of their own.** The table gives no words for one, so
+  a screen reader reads the row: the name, the category and the amount.
+- **The list page keeps the question open only for "A new line".** A press on a line still closes
+  it first, as before. A failure that is not a taken category and not a missing catalog closes the
+  question and says what the page says today.
+- **A question waved away while its new line is sent** gets the sentence of a refusal under the
+  field. If the line was made, the page does what a new line does.
+- **A choice that the server answers with 403** closes the question and marks nothing. The list page
+  says `list.error.readOnly`, which a refused change of an amount says there. The shopping list
+  says `basket.demand.refused`, for the same reason. Whether a member who may write and not
+  decide can add onto an approved line is still open with the owner. The first sentence would be
+  wrong for that member, who can change the list.
+- **The list row draws the category over "Choose a product" in the default view and before it in
+  the compact view.** It gives way with an ellipsis. No row is taller than before. It is part of
+  the row's accessible name, right after the name of the line. No board shows this. The four
+  screenshots are in `shots/0230/`.
+- **The list page read the category tree before this plan.** `ListViewStore.open` asks for it on
+  every visit, for the order of the categories. The page still asks again when a pair of target 17
+  exists, which only matters when that first read failed.
+- **The two memories share one function for the rules of the add**, `landMemoryAdd` in
+  `memory-add.ts`. `describeLineTypedAddContract` states the rules for `LineMemory` and `LineApi`.
+  The basket has no shared contract today, so `BasketMemory` and `BasketApi` have specs of their
+  own.
+- **A new line is never drawn before its answer.** The server can refuse it, and the row would
+  appear and go.
+- **Tab leaves the popover**, on the step as on the question before this plan. Neither traps it.

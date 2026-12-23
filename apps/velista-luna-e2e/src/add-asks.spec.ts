@@ -107,8 +107,9 @@ test.describe('a typed name already on the list (velista 0230)', () => {
     await expect(page.locator('lib-add-choice button.row.new')).toBeFocused();
     await page.keyboard.press('Enter');
 
-    // A category the name has takes no press.
-    await options.first().click();
+    // A category the name has takes no press. Forced, because Playwright waits for
+    // an `aria-disabled` control to become enabled.
+    await options.first().click({ force: true });
     await expect(options.first()).toBeVisible();
     expect(await creams()).toHaveLength(1);
 
