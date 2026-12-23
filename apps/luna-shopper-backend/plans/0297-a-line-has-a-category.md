@@ -1,0 +1,209 @@
+# 0297: a line has a category
+
+> Asked for by the owner on 2026-12-20: "A line will have a category from the catalog, this is
+> mostly for free text lines which currently don't have a category. The user will have to set it
+> manually (the assistant might be able to do so in the future)."
+>
+> On 2026-12-22 he asked for the plans to be built unattended and said "take sensible defaults".
+> Every decision in section 2 is such a default. He can reverse each one.
+>
+> This plan stores the value and carries it on the line. It changes nothing on the basket.
+> Backend `0298` makes the basket read it, velista `0225` lets a person set it, and velista
+> `0226` draws it. Build this plan first.
+>
+> Reverses one sentence of backend `0166` (line 89): "Core stores no category on a line". Core
+> now stores one id, and still knows nothing else about a category.
+>
+> Every code fact below was read on `dev` at `ac42dc848`.
+>
+> Prerequisite reading: backend `0207` (the `named` flag, the model for a new optional field on
+> a line), `0283` (a value set on a line from the basket), `0293` (lines of one name on one
+> list), velista `0138` (the headings of the basket are root categories).
+
+## Brief for the agent
+
+### Objective
+
+A list line can carry the id of one root category of the catalog. The add routes and the edit
+route accept it, every read of a line answers it, and nothing else changes.
+
+### Context
+
+- `ListLine` (`apps/luna-shopper-backend/core/src/app/entities/list-line.entity.ts:58`) holds
+  `preferredSupermarketId` (`:144`) and `named` (`:155`). Both arrived as one optional field on
+  the same routes, and they are the model to copy.
+- Migrations are hand written SQL in `core/src/app/db/migrations`, named
+  `<timestamp>-<Name>.ts`, and each one is listed by hand in `CORE_MIGRATIONS`
+  (`migrations/index.ts`). `migrations.spec.ts` asserts the list. The newest is
+  `1756004800000-LineJoinedAt.ts`. Copy `1756003600000-LineFavoriteAndSupermarket.ts` for a
+  nullable uuid and `1756003900000-LineNamed.ts` for the column comment.
+- The routes: `POST /v1/lists/:id/lines` (`gateway/src/app/lists/list.controller.ts:488`),
+  `POST /v1/lists/:id/lines/batch` (`:536`), `PATCH /v1/lines/:id` (`:608`),
+  `POST /v1/baskets/:id/lines` (`gateway/src/app/baskets/basket.controller.ts:1130`). Their
+  DTOs are `AddLineDto`, `AddLinesItemDto` and `UpdateLineDto` in `lists/list.dto.ts` and
+  `AddBasketLineDto` in `baskets/basket.dto.ts`.
+- The payloads are `AddLineRequest`, `AddLinesItem` and `UpdateLineRequest`
+  (`libs/luna-shopper/contracts/src/lib/messages/list.messages.ts:723`, `:932`, `:981`) and
+  `AddBasketLineRequest` (`basket.messages.ts:1093`). Their schemas refuse unknown properties
+  (`schemas/messages/list.schemas.ts`, `basket.schemas.ts`), so each one must be extended.
+- `LineView` is `list.messages.ts:294`, its schema `list.schemas.ts:201`, its mapper
+  `core/src/app/lists/list.mappers.ts:136`.
+- In `core/src/app/lists/line.service.ts`: the create (about `:2357`), `addMany` (about
+  `:1940`), `movesQuantityAlone` (`:584`), `applyLineChoices` (`:794`), `validateReference`
+  (`:839`, whose `field` union names the fields it checks), `prepareEdit` (`:3319`),
+  `applyRename` (`:3552`), `reopenAfterEdit` (`:4926`) and `authorizeEdit` (`:5087`).
+- `editReopensApproval` (`core/src/app/lists/list-acts.ts:73`) puts an approved line back to
+  pending when a plain writer edits it. `mergedChoices`
+  (`core/src/app/lists/line-merge.service.ts:58`) decides what a merged line keeps.
+- A category is a row of `categories` in the catalog service
+  (`apps/luna-shopper-backend/catalog/src/app/entities/category.entity.ts:23`). A root has
+  `parentId` null. An id is a uuid derived from the slug, so it is the same in every
+  environment. `GET /v1/catalog/categories` (`gateway/src/app/catalog/catalog.controller.ts:757`)
+  sends `CATEGORY_PATTERNS.tree` and answers `CategoryTreeView`.
+- Core never calls the catalog. The gateway checks catalog ids before it forwards a write:
+  `assertKnownChain` (`gateway/src/app/baskets/basket-catalog.service.ts:204`) is the model.
+
+### Target state
+
+1. **`list_lines` gains `"categoryId" uuid NULL`**, with a column comment that says it is the id
+   of a root category of the catalog, that core never reads the catalog, and that it has an
+   effect only on a line with no product. No index. No backfill: every existing line has none.
+2. **The four add payloads and the edit payload take an optional `categoryId`.** On an add, an
+   absent value and `null` both mean none. On `PATCH /v1/lines/:id`, an absent value changes
+   nothing, `null` clears it, and a uuid sets it. Only a JSON string in uuid form or `null`
+   passes the gateway.
+3. **`LineView` always answers `categoryId: string | null`.**
+4. **The gateway checks the id.** When a write states a `categoryId` that is not `null`, the
+   gateway reads the category tree and requires a category of that id whose `parentId` is
+   `null`. An unknown id and the id of a child are both refused with `validation_failed` on the
+   field `categoryId`. A catalog that does not answer refuses the write with the same 503 that
+   `assertKnownChain` gives. A write that states no category calls nothing. Put the check in
+   one place and use it in all four routes.
+5. **Core checks the uuid shape only**, through `validateReference`.
+6. **The value is stored on any line**, also one with products. It is never cleared by core:
+   not when a product is added, not on a rename. Backend `0298` reads it only for a line with
+   no product.
+7. **A category edit needs WRITE on the list**, as every edit but a quantity does. Name the
+   field in `authorizeEdit`.
+8. **An edit that changes only the category does not reopen approval.** A request whose only
+   stated field is `categoryId` leaves `approvalStatus` as it is, for an approved line and for
+   a rejected one. A request that changes the category with another field follows today's rule
+   for that other field.
+9. **An edit that states `categoryId` is not a quantity only edit.** `movesQuantityAlone`
+   answers false for it, so the event carries the whole line and a basket that shows the line
+   reads again.
+10. **A merge keeps the survivor's category, else the absorbed line's.** That is the rule
+    `mergedChoices` applies to the other choices of a line.
+11. **`addMany` stores the category of each item it creates.** An item that meets an existing
+    line changes no category.
+12. **The OpenAPI document and the admin wire types are regenerated and committed.**
+
+### Scope
+
+In: the core entity, one migration and its entry in the index, `line.service.ts`,
+`line-merge.service.ts`, `list.mappers.ts`, `baskets/basket-line-add.service.ts` (it passes the
+field on), the contracts messages and schemas with `schemas.spec.ts`, the gateway DTOs and
+controllers, the gateway check, `openapi.json`, `wire-types.ts`, and the specs of section 1.
+
+Out:
+
+- The basket: its rows, its merge key and its read. That is backend `0298`.
+- Which line an add meets. That is backend `0298`.
+- The assistant. It sends no category.
+- A change row in the line history. `LineSnapshot` holds content, quantity, unit and approval,
+  and a category edit writes no row there, as a supermarket edit writes none.
+- The back office.
+
+### Constraints
+
+- Do not make core call the catalog, and do not copy category names into core.
+- Do not add a foreign key. The catalog is another database.
+- Do not refuse a line whose stored category no longer exists. The catalog can delete a
+  category that no product uses, and it does not know about lines. A read answers the stored
+  id as it is.
+- Never edit `openapi.json` or `wire-types.ts` by hand, and never format them.
+
+### Action boundaries
+
+Build this plan only. Open the PR against `dev` and do not merge it. Stop and report if the
+gateway cannot read the tree for a guest's write (the tree route needs an account, the NATS
+pattern may not): say what you found and choose the smallest change that lets a guest who may
+write a list set a category.
+
+### Progress evidence
+
+Report the tests of section 1 by name with their result, and the diff stat of the two generated
+files.
+
+## 1. Verification
+
+Each test fails on today's code or guards a trap above.
+
+Core unit:
+
+1. `migrations.spec.ts` lists the new migration in order.
+2. The mapper answers `categoryId`, set and null.
+3. `mergedChoices`: survivor set keeps its own. Survivor empty takes the absorbed line's.
+4. `movesQuantityAlone` is false when `categoryId` is stated, also as `null`.
+
+Core integration (real Postgres, `luna-shopper-backend-core:test-integration` with
+`LUNA_INTEGRATION=1 LUNA_REQUIRE_STACK=1`, which skips and passes without them): a new file
+`line-category.integration.spec.ts` beside `line-named.integration.spec.ts`.
+
+5. An add with a category stores it. An add with none stores null.
+6. A PATCH sets it, a PATCH with `null` clears it, a PATCH that does not state it keeps it.
+7. A plain writer changes only the category of an approved line on a list that does not auto
+   approve: the line stays approved. The same person changes the name: the line is pending.
+8. A reader (no WRITE) is refused.
+9. A product added to a line with a category keeps the category.
+10. `addMany` stores the category of a created item and leaves a met line's category alone.
+11. The `line.updated` event of a category edit carries the whole line.
+
+Contracts: `schemas.spec.ts` accepts the field on the five payloads and on `LineView`, and
+refuses a number.
+
+Gateway: a new `line-category.http.spec.ts` beside `line-named.http.spec.ts`.
+
+12. A root id passes on each of the four routes.
+13. A child id and an unknown id answer `validation_failed` naming `categoryId`.
+14. A value that is not a uuid is refused before any catalog call.
+15. With the catalog down, a write that states a category answers 503, and a write that states
+    none passes.
+16. `openapi-document.spec.ts` and `wire-types.spec.ts` pass after the regeneration.
+
+Run:
+
+```sh
+npx nx test luna-shopper-backend-core
+npx nx test luna-shopper-backend-gateway
+npx nx test luna-shopper/contracts
+npx nx run luna-shopper-backend-gateway:openapi
+npx nx run luna-shopper-admin/models:wire-types
+npx nx affected -t lint test build
+```
+
+Run the integration specs on an ephemeral Luna slot and take it down after.
+
+## 2. Decisions
+
+All taken when this plan was written, on the owner's "take sensible defaults".
+
+- **D1. A root category, not a leaf.** The headings of the basket are roots (velista `0138`),
+  and a person picks one of a short list with one press. A leaf needs a tree to pick from and
+  draws under the same heading.
+- **D2. Core stores an opaque id and the gateway checks it.** That is how every catalog id
+  reaches core today.
+- **D3. A category edit alone does not reopen approval** (target 8). An approver approved what
+  is asked for and how much. The category says where the line is drawn. The cost: backend
+  `0298` makes the category part of what a basket row is, so a writer can split a row of an
+  approved line without an approval. The line itself still asks for the same thing.
+- **D4. The category stays when a product is added** (target 6). The product then decides the
+  heading, and the stored value comes back into use if the product is removed.
+- **D5. A stored category that the catalog deleted is answered as it is.** The clients treat an
+  id they cannot name as no category (velista `0138` already does for a product's root).
+
+## 3. Questions for the owner
+
+1. D3: should a category edit by a plain writer on an approved line ask for approval again?
+   The plan says no.
+2. Should the back office show or edit the category of a line? The plan leaves it out.
