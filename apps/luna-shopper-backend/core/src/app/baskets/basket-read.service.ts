@@ -677,7 +677,7 @@ export class BasketReadService {
     const keys = new BasketLineKeys(picks)
       .add(entries)
       .add(toEntries(departed, items, []));
-    const marks = foldBasketMarks(changes, lines, keys.keyOf);
+    const marks = foldBasketMarks(changes, lines, keys.keyOf, keys.keyAs);
     const groups = groupEntries(entries, picks);
 
     const context = {
