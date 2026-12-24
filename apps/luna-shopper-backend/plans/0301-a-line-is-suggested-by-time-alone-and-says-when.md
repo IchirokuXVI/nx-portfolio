@@ -97,8 +97,9 @@ Answer, for one line, what the app calculated.
   list controller, and the two generated documents.
 - Do NOT touch the trips read, the baskets, the settle, the catalog, the harvester, the
   assistant or velista.
-- Do NOT change `mergePurchases`, `periodOf`'s median, `windowOf` or the candidates' hold
-  (`openBasketCoversLine`).
+- Do NOT change `mergePurchases`, `periodOf`'s median or the candidates' hold
+  (`openBasketCoversLine`). The owner's rulings of 2026-12-24 changed `windowOf` (F1) and what
+  `periodOf` answers for two purchases (F3). The median of three or more stands.
 
 ### Constraints
 
@@ -139,18 +140,26 @@ The owner's:
 - **R6.** Off keeps what was chosen. Velista draws the two values dimmed under the switch
   (the mock he picked, option O2), so turning it on again restores them.
 
-The writer's:
+The writer's, with F1, F3 and the unit note of section 3 as the owner ruled them on 2026-12-24:
 
-- **F1. The number is the buying rhythm.** A line with 10 days is suggested from day 7 or 8,
-  as today, because `windowOf` stays. The same holds for a chosen time. Velista says "a few
-  days before it is due".
+- **F1. The number is the buying rhythm, and the window is capped at 5 days.** A line is
+  suggested a quarter of its time early, rounded, and never more than
+  `SUGGESTION_WINDOW_CAP_DAYS` (5) early. A line with 10 days is suggested from day 7, as
+  before. One with 30 days is suggested from day 25, one with 90 from day 85 and one with 365
+  from day 360. The same holds for a chosen time and a calculated one. Velista says "a few
+  days before it is due". The cap is the owner's ruling of 2026-12-24: "Cap at 5 days".
 - **F2. The stop has a floor of 30 days.** A line bought every day would stop after four
   days, so one week away from home would end it. The stop is
   `max(4 x period, SUGGESTION_STOP_FLOOR_DAYS)`.
-- **F3. A calculated time still needs three merged purchases.** Plan `0047` section 6.3
-  holds: two purchases are one interval. A line with fewer has no calculated time, and a
-  person can choose one. A chosen time needs one purchase, which the candidates read already
-  demands.
+- **F3. A calculated time needs two merged purchases less than 30 days apart, or three.** The
+  owner's ruling of 2026-12-24: "let's try with 2, but only if the time between buys is less
+  than 30 days. That prevents rarely bought products from appearing again after months without
+  the user knowing why". With exactly two, the time is their one gap when it is under
+  `SUGGESTION_TWO_PURCHASE_MAX_GAP_DAYS` (30). The gap is compared before it is rounded, and
+  a gap of exactly 30 days gives no time. With three or more, the time is the median gap,
+  however long. This replaces plan `0047` section 6.3 for two close purchases. A line with no
+  calculated time can still be given a chosen one. A chosen time needs one purchase, which
+  the candidates read already demands.
 - **F4. The reminder belongs to the line and everybody on the list shares it.** It is not a
   setting of one person.
 - **F5. Writing it needs `WRITE`, and it never reopens the approval.** It changes nothing a
@@ -194,8 +203,14 @@ exists.
 
 ## 2. The rule
 
-`suggestion-rules.ts` loses `isStaple`. It gains one pure function, and `periodOf` stays as
-it is:
+`suggestion-rules.ts` loses `isStaple` and gains one pure function, `timingOf`. By the owner's
+rulings of 2026-12-24, two others change:
+
+- `windowOf(days)` is `min(round(days / 4), SUGGESTION_WINDOW_CAP_DAYS)` with the constant 5
+  (F1).
+- `periodOf` answers the one gap of exactly two merged purchases when that gap is under
+  `SUGGESTION_TWO_PURCHASE_MAX_GAP_DAYS`, the constant 30, and null when it is not (F3). With
+  three or more it answers the median as before, and with fewer than two it answers null.
 
 ```ts
 export interface LineTiming {
@@ -238,8 +253,9 @@ A purchase restarts a stopped line by itself, because `elapsedDays` starts again
 - The amount is `remindAmount` when it is set, else today's rule (the ask that still stands,
   else the last merged purchase, at least 1). The purchase half counts in the unit the line
   has now: the newest merged purchase with rows in that unit answers with those rows alone,
-  and with none the amount is `defaultQuantityOf` the unit. Every purchase still counts for
-  the time, whatever its unit.
+  and with none the amount is the quantity the line asks for now when that is above zero,
+  else `defaultQuantityOf` the unit (the owner's ruling of 2026-12-24). Every purchase still
+  counts for the time, whatever its unit.
 - `bySuggestionOrder` orders by `overdueDays` descending, then `joinedAt` descending, then
   the id descending.
 
@@ -251,9 +267,16 @@ A purchase restarts a stopped line by itself, because `elapsedDays` starts again
 ```ts
 export interface LineReminderView {
   lineId: string;
-  /** The median days between merged purchases, or null below three of them. */
+  /**
+   * The median days between merged purchases, or null when they are too few:
+   * three always have one, and two only when they are less than 30 days apart.
+   */
   calculatedDays: number | null;
-  /** What a suggestion would come with when no amount is chosen, or null when never bought. */
+  /**
+   * What a suggestion would come with when no amount is chosen, or null when
+   * never bought. With no purchase in the unit of the line it is what the line
+   * asks for now, or the default of the unit when the line is at zero.
+   */
   calculatedAmount: number | null;
   /** How many merged purchases the line has. */
   purchases: number;
@@ -300,25 +323,32 @@ Unit, in `suggestion-rules.spec.ts`:
 2. The same line is not due and is `stopped` on day 41, and due and not stopped on day 40.
 3. A period of 2 days stops after day 30, not after day 8 (the floor).
 4. Chosen days 14 with one purchase: due from day 10, and still due on day 400.
-5. Two purchases and no chosen days answer null.
+5. Two purchases 10 days apart and no chosen days give 10 days. Two purchases 30 days apart
+   or more, and one purchase, answer null (the owner's ruling of 2026-12-24, F3). The window
+   is never above 5 days: 14, 30, 90 and 365 chosen days are due from day 10, 25, 85 and 360,
+   and a calculated 40 days from day 35 (the owner's ruling of 2026-12-24, F1).
 6. No spec names `isStaple`, and no file imports a `STAPLE_` constant.
 
 Integration, in `suggestions.integration.spec.ts`:
 
-7. A line in every recent trip with two purchases is not suggested.
+7. A line in every recent trip is not suggested for that: not with two purchases 45 days
+   apart, and not with two close ones whose time has not come (the owner's ruling of
+   2026-12-24, F3).
 8. A line with `remindEnabled` false is not suggested, and is again after it is set true.
 9. A suggestion carries `remindAmount` when set, and today's amount after it is set null.
 10. The order is most overdue first across chosen and calculated lines.
-11. The line read answers `calculatedDays` null with two purchases, the median with three,
-    and `stopped` true past the stop.
+11. The line read answers `calculatedDays` with the gap of two purchases less than 30 days
+    apart, null with two that are 45 days apart (the owner's ruling of 2026-12-24, F3), the
+    median with three, and `stopped` true past the stop.
 12. A person with `READ` and no `WRITE` is refused the reminder write with 403. A person
     with `WRITE` on an approved line writes it, and the line stays approved.
 13. A change of the line's unit clears `remindAmount` and leaves `remindDays`.
 
 ## 8. Known and not changed
 
-- A household with no line bought three times gets no suggestion until somebody chooses a
-  time. The staple rule covered part of that. This is the cost of R1, and the owner chose it.
+- A household with no line bought three times, or twice in less than 30 days, gets no
+  suggestion until somebody chooses a time (the owner's ruling of 2026-12-24, F3). The staple
+  rule covered part of that. This is the cost of R1, and the owner chose it.
 - The estimate does not know amounts: six bottles bought at once count as one purchase.
   That is the later plan the owner announced.
 - The trips read still calls a session a trip. Only the staple rule's use of it is gone.

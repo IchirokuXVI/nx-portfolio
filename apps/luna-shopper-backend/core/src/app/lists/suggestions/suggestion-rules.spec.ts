@@ -116,7 +116,7 @@ describe('the amount, in the unit the line has now (plan 0301)', () => {
       inUnit(ago(2, 1), 1),
     ]);
 
-    expect(amountOf(merged, 'UNIT')).toBe(3);
+    expect(amountOf(merged, 'UNIT', 0)).toBe(3);
   });
 
   it.each([
@@ -128,7 +128,7 @@ describe('the amount, in the unit the line has now (plan 0301)', () => {
       const merged = mergePurchases(rows);
 
       expect(merged).toHaveLength(1);
-      expect(amountOf(merged, 'GRAM')).toBe(500);
+      expect(amountOf(merged, 'GRAM', 0)).toBe(500);
     }
   );
 
@@ -140,7 +140,12 @@ describe('the amount, in the unit the line has now (plan 0301)', () => {
     ]);
 
     expect(merged).toHaveLength(3);
-    expect(amountOf(merged, 'GRAM')).toBe(500);
+    // A purchase in the unit wins over what the line asks for now.
+    expect(amountOf(merged, 'GRAM', 900)).toBe(500);
+  });
+
+  it('is what the line asks for now when nothing was bought in its unit', () => {
+    expect(amountOf(mergePurchases([other(ago(2), 2)]), 'GRAM', 500)).toBe(500);
   });
 
   it.each([
@@ -148,20 +153,47 @@ describe('the amount, in the unit the line has now (plan 0301)', () => {
     ['GRAM', 25],
     ['MILLILITER', 25],
   ] as const)(
-    'is the default of %s when nothing was bought in it',
+    'is the default of %s when nothing was bought in it and the line is at zero',
     (unit, amount) => {
-      expect(amountOf(mergePurchases([other(ago(2), 700)]), unit)).toBe(amount);
+      expect(amountOf(mergePurchases([other(ago(2), 700)]), unit, 0)).toBe(
+        amount
+      );
     }
   );
 
   it('is never below 1', () => {
-    expect(amountOf(mergePurchases([inUnit(ago(2), 0)]), 'GRAM')).toBe(1);
+    expect(amountOf(mergePurchases([inUnit(ago(2), 0)]), 'GRAM', 0)).toBe(1);
   });
 });
 
 describe('the period (section 3)', () => {
-  it('refuses a history of two purchases', () => {
-    expect(periodOf([ago(14), ago(7)], now)).toBeNull();
+  it('refuses a history of one purchase', () => {
+    expect(periodOf([ago(7)], now)).toBeNull();
+  });
+
+  it('takes the one gap of two purchases less than thirty days apart', () => {
+    expect(periodOf([ago(14), ago(4)], now)).toEqual({
+      periodDays: 10,
+      windowDays: 3,
+      elapsedDays: 4,
+      overdueDays: -3,
+      due: false,
+    });
+  });
+
+  it('refuses two purchases from thirty days apart on, before any rounding', () => {
+    expect(periodOf([ago(34), ago(4)], now)).toBeNull();
+    expect(periodOf([ago(49), ago(4)], now)).toBeNull();
+    // An hour under thirty days still counts, and rounds to thirty.
+    expect(periodOf([ago(34, 1), ago(4)], now)?.periodDays).toBe(30);
+  });
+
+  it('counts two purchases after the fold, not two settlements', () => {
+    expect(periodOf([ago(49), ago(4), ago(4, 1)], now)).toBeNull();
+  });
+
+  it('takes a median of thirty days and more from three purchases on', () => {
+    expect(periodOf([ago(94), ago(49), ago(4)], now)?.periodDays).toBe(45);
   });
 
   it('takes the median gap, so gaps of 7, 7 and 30 give 7', () => {
@@ -188,6 +220,9 @@ describe('the period (section 3)', () => {
     [7, 2],
     [2, 1],
     [1, 0],
+    [20, 5],
+    [22, 5],
+    [365, 5],
   ])('gives a period of %i a window of %i', (period, window) => {
     expect(windowOf(period)).toBe(window);
   });
@@ -257,6 +292,29 @@ describe('the time of a line (plan 0301, section 2)', () => {
     });
   });
 
+  it('is due at most five days early when the period is long', () => {
+    expect(timingOf(history(40, 34), null, now)).toMatchObject({ due: false });
+    expect(timingOf(history(40, 35), null, now)).toMatchObject({
+      days: 40,
+      overdueDays: 0,
+      due: true,
+    });
+  });
+
+  it.each([
+    [14, 10],
+    [30, 25],
+    [90, 85],
+    [365, 360],
+  ])('is due with %i chosen days from day %i on', (days, from) => {
+    expect(timingOf([ago(from - 1)], days, now)).toMatchObject({ due: false });
+    expect(timingOf([ago(from)], days, now)).toMatchObject({
+      days,
+      overdueDays: 0,
+      due: true,
+    });
+  });
+
   it('stops a calculated line past four times its period', () => {
     expect(timingOf(history(10, 40), null, now)).toMatchObject({
       due: true,
@@ -310,8 +368,20 @@ describe('the time of a line (plan 0301, section 2)', () => {
     expect(timingOf([ago(6), ago(6, 3)], 14, now)?.elapsedDays).toBe(6);
   });
 
-  it('has none for two purchases with no chosen days, nor for a line never bought', () => {
-    expect(timingOf([ago(14), ago(7)], null, now)).toBeNull();
+  it('goes by the gap of two close purchases', () => {
+    expect(timingOf([ago(16), ago(6)], null, now)).toMatchObject({
+      days: 10,
+      chosen: false,
+      due: false,
+    });
+    expect(timingOf([ago(17), ago(7)], null, now)).toMatchObject({
+      days: 10,
+      due: true,
+    });
+  });
+
+  it('has none for two purchases far apart, nor for a line never bought', () => {
+    expect(timingOf([ago(52), ago(7)], null, now)).toBeNull();
     expect(timingOf([], null, now)).toBeNull();
     expect(timingOf([], 14, now)).toBeNull();
   });

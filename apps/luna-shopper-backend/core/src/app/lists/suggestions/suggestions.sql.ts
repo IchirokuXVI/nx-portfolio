@@ -101,7 +101,8 @@ export const SUGGESTION_CANDIDATES_SQL = `
  * `unit` is what the row's quantity counts and `lineUnit` what the line counts
  * now (plan 0246). They differ after a person changed the unit of the line. No
  * row is left out for it: a purchase in another unit is still a time the line
- * was bought, and only the amount asks the unit.
+ * was bought, and only the amount asks the unit. `lineQuantity` is what the line
+ * asks for now, the amount when no purchase is in its unit.
  */
 export const SUGGESTION_PURCHASES_SQL = `
   SELECT s."lineId" AS "lineId",
@@ -109,6 +110,7 @@ export const SUGGESTION_PURCHASES_SQL = `
          s."quantity" AS "quantity",
          s."unit" AS "unit",
          ll."unit" AS "lineUnit",
+         ll."quantity" AS "lineQuantity",
          s."basketId" AS "basketId"
   FROM "line_settlements" s
   JOIN "list_lines" ll ON ll.id = s."lineId"
@@ -172,6 +174,8 @@ export interface PurchaseRow {
   unit: LineUnit;
   /** The unit of the line now, the same on every row of one line. */
   lineUnit: LineUnit;
+  /** What the line asks for now, the same on every row of one line. */
+  lineQuantity: number;
   /** The basket it was bought through, or null off the list page. */
   basketId: string | null;
 }
