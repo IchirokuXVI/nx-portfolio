@@ -5689,8 +5689,7 @@ describe('ListPage: the lines the list suggests (velista 0089)', () => {
       reason: 'PERIOD',
       periodDays: 7,
       daysSinceBought: 5,
-      tripsWith: null,
-      tripsSeen: null,
+      chosen: false,
       quantity: 2,
       ...overrides,
     };

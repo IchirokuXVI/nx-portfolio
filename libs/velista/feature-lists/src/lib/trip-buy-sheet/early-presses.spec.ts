@@ -12,6 +12,7 @@ import {
   fakeMemberNames,
   provideFakeCategoryStore,
   provideFakeItemNames,
+  provideFakeLineReminderStore,
   provideFakeLineStore,
   provideFakeListStore,
   provideFakeMemberNames,
@@ -19,7 +20,11 @@ import {
   REALTIME_CLIENT,
   RealtimeMemory,
 } from '@portfolio/velista/data-access';
-import type { Line, ShoppingListSummary } from '@portfolio/velista/models';
+import {
+  AUTOMATIC_REMINDER,
+  type Line,
+  type ShoppingListSummary,
+} from '@portfolio/velista/models';
 import {
   BrowserFacade,
   fakeBrowserFacade,
@@ -44,6 +49,7 @@ const LINE: Line = {
   groupItemIds: [],
   favoriteItemId: null,
   categoryId: null,
+  reminder: AUTOMATIC_REMINDER,
   named: true,
   preferredSupermarketId: null,
   position: 1,
@@ -93,6 +99,7 @@ async function render(fromOldBuy: boolean): Promise<{
       ),
       provideFakeListStore(fakeListStore({ lists: [LIST], state: 'loaded' })),
       provideFakeMemberNames(fakeMemberNames({})),
+      provideFakeLineReminderStore(),
       provideFakeItemNames(fakeItemNames({ items: [] })),
       provideFakeSessionStore('REGISTERED'),
       provideFakeCategoryStore(),

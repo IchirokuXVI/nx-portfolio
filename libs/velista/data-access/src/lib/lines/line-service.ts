@@ -9,6 +9,7 @@ import type {
   Line,
   LineApprovalStatus,
   LineOrder,
+  LineReminderChange,
   LineSettlement,
   LineUnit,
   Page,
@@ -183,6 +184,12 @@ export interface LineServiceI {
       /** What one piece weighs or holds (backend `0299`), or null to clear it. */
       pieceEstimate?: PieceEstimate | null;
       categoryId?: string | null;
+      /**
+       * What a person chose about being reminded (backend `0301`). A key that is
+       * absent is left as it is, and null gives a value back to the server. Alone it
+       * does not ask for approval again.
+       */
+      reminder?: LineReminderChange;
       confirmMerge?: boolean;
       /**
        * Ask the answer to report the extra a raise of the quantity took into the

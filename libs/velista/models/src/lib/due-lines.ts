@@ -16,25 +16,26 @@ import type { LineUnit } from './line-unit';
 /**
  * Why a line is due, upper case on the wire.
  *
- * `PERIOD`: the median time between its purchases has almost passed. `STAPLE`: the
- * list's recent baskets nearly always ask for it.
+ * `PERIOD`: the time between its purchases has almost passed, the one a person chose or
+ * the one the server calculated. The only reason since backend `0301`.
  */
-export const DUE_LINE_REASONS = ['PERIOD', 'STAPLE'] as const;
+export const DUE_LINE_REASONS = ['PERIOD'] as const;
 export type DueLineReason = (typeof DUE_LINE_REASONS)[number];
 
 /** One line the list offers to bring back. */
 export interface DueLine {
   readonly lineId: string;
   readonly reason: DueLineReason;
-  /** Every how many days the line is bought. `PERIOD` only, at least 1. */
-  readonly periodDays: number | null;
-  /** Whole days since the last purchase, for both reasons. */
+  /** Every how many days the list remembers the line, at least 1. */
+  readonly periodDays: number;
+  /** Whether a person chose {@link periodDays} (velista `0231`). */
+  readonly chosen: boolean;
+  /** Whole days since the last purchase. */
   readonly daysSinceBought: number;
-  /** In how many of the recent baskets the line was. `STAPLE` only. */
-  readonly tripsWith: number | null;
-  /** How many recent baskets were looked at. `STAPLE` only. */
-  readonly tripsSeen: number | null;
-  /** How many to add, at least 1: what the last basket asked, else the last purchase. */
+  /**
+   * How many to add, at least 1: the amount a person chose, else what the last basket
+   * asked, else the last purchase.
+   */
   readonly quantity: number;
 }
 

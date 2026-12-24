@@ -11,6 +11,7 @@ import type {
   Line,
   LineApprovalStatus,
   LineOrder,
+  LineReminderChange,
   LineSettlement,
   LineUnit,
   MergeLinesRequest,
@@ -229,6 +230,7 @@ export class LineApi implements LineServiceI {
       preferredSupermarketId?: string | null;
       pieceEstimate?: PieceEstimate | null;
       categoryId?: string | null;
+      reminder?: LineReminderChange;
       confirmMerge?: boolean;
       reportExtra?: boolean;
       allowSameName?: boolean;
@@ -282,6 +284,10 @@ export class LineApi implements LineServiceI {
     if (changes.categoryId !== undefined) {
       (request as { categoryId?: string | null }).categoryId =
         changes.categoryId;
+    }
+    if (changes.reminder !== undefined) {
+      (request as { reminder?: LineReminderChange }).reminder =
+        changes.reminder;
     }
     // Only ever `true` on the wire. A rename that has not been confirmed says nothing,
     // so the server refuses the collision and names the other line (plan 0112).

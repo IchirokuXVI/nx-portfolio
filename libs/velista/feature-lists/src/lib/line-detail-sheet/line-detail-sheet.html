@@ -393,11 +393,9 @@
       }
 
       <!--
-        The two facts you have while standing in the kitchen. Each row is absent rather
-        than empty when there is nothing to say: "last bought: never" is a sentence
-        about an absence, and the estimate is **absent below three purchases** because
-        two of them define one interval, which is a coincidence and not a rate
-        (backend plan 0047, section 6.3).
+        The two facts you have while standing in the kitchen. The last purchase is
+        absent rather than empty when there is none: "last bought: never" is a sentence
+        about an absence.
       -->
       <dl class="facts">
         @if (line.lastPurchase; as bought) {
@@ -412,26 +410,49 @@
           </div>
         }
 
-        @if (line.estimate; as estimate) {
-          <div class="fact">
-            <dt class="fact-label">{{ 'list.detail.rate' | rokuT }}</dt>
-            <!--
-              Three to six purchases give the phrase, seven and up give the number
-              (section 5). A median over three intervals is a number with no business
-              being one, and the copy for saying so already existed and was read by
-              nothing.
-            -->
-            <dd class="fact-value">
-              @if (estimate.rough) {
-                {{ 'list.detail.rateRough' | rokuT }}
-              } @else {
-                {{
-                  'list.detail.rateValue' | rokuT: { days: estimate.medianDays }
-                }}
+        <!--
+          Every how long the list remembers the line (velista 0231). The whole row
+          opens the pane that changes it: the button covers it.
+        -->
+        <div class="fact is-link">
+          <dt class="fact-label">
+            <span id="line-reminder-label">{{
+              'list.reminder.row' | rokuT
+            }}</span>
+            @if (line.reminder.detail; as detail) {
+              <span class="fact-detail" id="line-reminder-detail">{{
+                detail.key | rokuT: detail.args
+              }}</span>
+            }
+          </dt>
+          <dd class="fact-value">
+            <button
+              (click)="openReminder()"
+              [attr.aria-describedby]="
+                line.reminder.detail === null ? null : 'line-reminder-detail'
+              "
+              [disabled]="line.busy"
+              aria-labelledby="line-reminder-label line-reminder-value"
+              class="fact-open"
+              type="button"
+            >
+              @if (line.reminder.value; as value) {
+                <span id="line-reminder-value"
+                  >{{ value.key | rokuT: value.args
+                  }}{{
+                    line.reminder.amount === null
+                      ? ''
+                      : ' · ' + line.reminder.amount
+                  }}</span
+                >
               }
-            </dd>
-          </div>
-        }
+              <lib-chevron-right-icon
+                aria-hidden="true"
+                class="category-chevron"
+              />
+            </button>
+          </dd>
+        </div>
       </dl>
 
       @if (failure(); as copy) {

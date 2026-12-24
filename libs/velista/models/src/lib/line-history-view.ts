@@ -105,8 +105,8 @@ export interface LineHistoryFactsVm {
   readonly times: { readonly count: number; readonly more: boolean } | null;
   /** The month of the oldest purchase, known only once every page is read. */
   readonly since: string | null;
-  /** The median days between purchases, or null under three of them. */
-  readonly everyDays: { readonly days: number; readonly rough: boolean } | null;
+  /** The days between purchases as the server calculated them, or null for none. */
+  readonly everyDays: number | null;
   /**
    * What one cost at the newest purchase that has a price, formatted: the price
    * of one for a count, the price of a kilo or a litre it paid for a weight or a

@@ -11,7 +11,7 @@ import {
   provideFakeItemNames,
   provideFakeLineStore,
 } from '@portfolio/velista/data-access';
-import type { Line } from '@portfolio/velista/models';
+import { AUTOMATIC_REMINDER, type Line } from '@portfolio/velista/models';
 import {
   provideVelistaTesting,
   SheetNavigation,
@@ -41,6 +41,7 @@ function line(): Line {
     groupItemIds: [],
     favoriteItemId: null,
     categoryId: null,
+    reminder: AUTOMATIC_REMINDER,
     named: true,
     preferredSupermarketId: null,
     position: 1,

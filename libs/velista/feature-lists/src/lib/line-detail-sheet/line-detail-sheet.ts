@@ -97,6 +97,7 @@ import {
   watchCategoryLabels,
 } from '../line-page/line-category';
 import { selectPieceField } from '../line-page/select-line-page';
+import { watchReminder } from '../line-reminder/watch-reminder';
 import {
   actionsFor,
   canSetPieceEstimate,
@@ -170,8 +171,8 @@ interface MergeAsk {
  *
  * Section 1.1 takes every marking control off the row. That is not the app forgetting
  * how to record a purchase, and the difference is the whole of section 5.2: without one
- * recorded purchase every history and estimate in this plan renders empty forever, and
- * the line page is a promise it cannot keep.
+ * recorded purchase every history in this plan renders empty forever, and the
+ * line page is a promise it cannot keep.
  *
  * So it is here, **two taps behind a deliberate open**, and never a swipe. Saying what
  * you bought is something you do standing still, once, having come back from a shop;
@@ -270,6 +271,9 @@ export class LineDetailSheet {
   readonly zoneId = zoneIdOf(this._route);
   readonly listId = listIdOf(this._route);
   readonly lineId = lineIdOf(this._route);
+
+  /** What the server calculated about when the line is bought (velista `0231`). */
+  private readonly _reminder = watchReminder(this.listId, this.lineId);
 
   readonly step = signal<Step>('summary');
   /** Why the last settle failed, drawn above the settle actions. */
@@ -710,6 +714,7 @@ export class LineDetailSheet {
     return selectLineDetail({
       line,
       settlements: this._lines.settlementsOf(this.lineId()),
+      calculated: this._reminder(),
       // The catalog, through `ItemNames`, and never the fixture in `catalog-memory`
       // this used to read (section 1). Against a real catalog every one of its ids
       // missed, and this sheet told the reader their line had no products.
@@ -1921,6 +1926,17 @@ export class LineDetailSheet {
       return;
     }
     await this._router.navigateByUrl(this._lineUrl(this.lineId(), 'category'));
+  }
+
+  /**
+   * Open the pane that says every how long the line is remembered (velista `0231`),
+   * pushed for the same reason and held back by the same three writes.
+   */
+  async openReminder(): Promise<void> {
+    if (this.holding()) {
+      return;
+    }
+    await this._router.navigateByUrl(this._lineUrl(this.lineId(), 'reminder'));
   }
 
   /** Open the delete confirmation over this sheet, pushed for the same reason. */

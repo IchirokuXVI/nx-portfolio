@@ -79,6 +79,7 @@ export * from './lib/list/audio-player';
 export * from './lib/list/chip-row';
 export * from './lib/list/comment-composer';
 export * from './lib/list/comment-row';
+export * from './lib/list/days-stepper';
 export * from './lib/list/drag-releases-field';
 export * from './lib/list/due-line-row';
 export * from './lib/list/extra-ask';

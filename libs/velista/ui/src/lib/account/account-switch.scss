@@ -16,6 +16,10 @@
   padding: var(--app-space-5) var(--app-space-1);
   color: var(--app-text-primary);
   cursor: pointer;
+
+  &.is-disabled {
+    cursor: default;
+  }
 }
 
 .divided {
@@ -39,6 +43,10 @@
   font-size: var(--app-text-xs);
   line-height: var(--app-leading-body);
   color: var(--app-text-muted);
+
+  &.is-large {
+    font-size: var(--app-text-sm);
+  }
 }
 
 .switch {

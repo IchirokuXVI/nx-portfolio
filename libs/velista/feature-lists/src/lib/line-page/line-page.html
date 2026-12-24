@@ -322,6 +322,30 @@
             }
 
             <li>
+              <button (click)="openReminder()" class="row" type="button">
+                <span class="row-name">
+                  {{ 'list.reminder.row' | rokuT }}
+                  @if (line.reminder.detail; as detail) {
+                    <span class="row-detail">{{
+                      detail.key | rokuT: detail.args
+                    }}</span>
+                  }
+                </span>
+                @if (line.reminder.value; as value) {
+                  <span class="row-value"
+                    >{{ value.key | rokuT: value.args
+                    }}{{
+                      line.reminder.amount === null
+                        ? ''
+                        : ' · ' + line.reminder.amount
+                    }}</span
+                  >
+                }
+                <lib-chevron-right-icon class="row-chevron" />
+              </button>
+            </li>
+
+            <li>
               <button (click)="openHistory()" class="row" type="button">
                 <span class="row-name">{{ 'list.page.history' | rokuT }}</span>
                 <span class="row-value">

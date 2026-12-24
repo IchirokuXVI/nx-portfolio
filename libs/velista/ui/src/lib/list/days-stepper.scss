@@ -1,0 +1,9 @@
+// The look is the line's own stepper (`quantity-stepper.scss`, the first stylesheet of
+// this component). Only the words in the cell are this one's: a number and its word in
+// one figure, with room for the tail of a letter.
+.days {
+  font-size: var(--app-stepper-figure);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--app-leading-body);
+}

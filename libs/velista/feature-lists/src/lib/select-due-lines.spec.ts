@@ -11,8 +11,7 @@ function due(lineId: string, overrides: Partial<DueLine> = {}): DueLine {
     reason: 'PERIOD',
     periodDays: 7,
     daysSinceBought: 5,
-    tripsWith: null,
-    tripsSeen: null,
+    chosen: false,
     quantity: 2,
     ...overrides,
   };
@@ -59,21 +58,19 @@ describe('selectDueLines (velista 0089)', () => {
     expect(vm.rows[0].reasonArgs).toEqual({ when: 'ayer' });
   });
 
-  it('draws a STAPLE row with its counts (test 7)', () => {
+  it('says that a person chose the time (0231, criterion 7)', () => {
     const vm = select(
-      [lineRow('yogurt')],
+      [lineRow('eggs'), lineRow('bread')],
       [
-        due('yogurt', {
-          reason: 'STAPLE',
-          periodDays: null,
-          tripsWith: 5,
-          tripsSeen: 6,
-        }),
+        due('eggs', { chosen: true }),
+        due('bread', { chosen: true, periodDays: 1 }),
       ]
     );
 
-    expect(vm.rows[0].reasonKey).toBe('list.due.staple');
-    expect(vm.rows[0].reasonArgs).toEqual({ with: 5, seen: 6 });
+    expect(vm.rows[0].reasonKey).toBe('list.due.periodChosen');
+    expect(vm.rows[0].reasonArgs).toEqual({ days: 7, when: '5 days ago' });
+    expect(vm.rows[1].reasonKey).toBe('list.due.periodChosenOne');
+    expect(vm.rows[1].reasonArgs).toEqual({ when: '5 days ago' });
   });
 
   it('falls back on the runtime locale for a tag Intl refuses', () => {
