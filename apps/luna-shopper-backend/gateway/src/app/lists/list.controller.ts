@@ -38,8 +38,10 @@ import {
   type CommentView,
   type CountLineExtraRequest,
   type CountLineExtraResult,
+  type GetLineReminderRequest,
   type GetTripLineRequest,
   type LinePage,
+  type LineReminderView,
   type LineSettlementPage,
   type LineSettlementResult,
   type LineSettlePickRequest,
@@ -473,6 +475,30 @@ export class ListsController {
     return this.nats.send<LineSuggestionPage>(LIST_PATTERNS.suggestions, req);
   }
 
+  /**
+   * What the app calculated for one line of this list (plan 0301, section 4):
+   * the days between its purchases, the amount a suggestion would come with,
+   * and whether it went unbought for too long to be suggested by itself.
+   *
+   * What a person chose is not here. It is `reminder` on the line. `READ` on the
+   * list, for any standing line, wanted or not. A deleted line and a line of
+   * another list are not found.
+   */
+  @Get(':id/lines/:lineId/reminder')
+  @ApiContractResponse(LIST_PATTERNS.lineReminder)
+  lineReminder(
+    @AuthUser() user: CurrentUser,
+    @UuidParam('id') id: string,
+    @UuidParam('lineId') lineId: string
+  ): Promise<LineReminderView> {
+    const req: GetLineReminderRequest = {
+      userId: user.userId,
+      listId: id,
+      lineId,
+    };
+    return this.nats.send<LineReminderView>(LIST_PATTERNS.lineReminder, req);
+  }
+
   @Get(':id/lines')
   @ApiContractResponse(LINE_PATTERNS.list)
   listLines(
@@ -641,6 +667,9 @@ export class LinesController {
       // As it arrived (plan 0299): null clears, and an absent key is
       // `undefined` here and is dropped on the way to core.
       pieceEstimate: dto.pieceEstimate,
+      // As it arrived (plan 0301), with the same reading of null and absent
+      // for each of its keys.
+      reminder: dto.reminder,
       // The quantity the client saw (plan 0209), checked in core under the
       // lock of the write.
       from: dto.from,

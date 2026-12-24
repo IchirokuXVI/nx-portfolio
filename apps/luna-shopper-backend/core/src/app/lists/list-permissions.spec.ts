@@ -3,6 +3,7 @@ import {
   LineApprovalStatus,
   ListPermission,
   MembershipStatus,
+  RealtimeEvent,
   SettlementOutcome,
   VOICE_COMMENT_CONTENT_TYPES,
   ZoneRole,
@@ -870,6 +871,87 @@ describe('what one piece weighs is guarded as the quantity is (plan 0299 F6)', (
       })
     ).rejects.toBeInstanceOf(ValidationException);
     expect(w.saved).toEqual([]);
+  });
+});
+
+describe('the reminder needs WRITE and leaves the approval (plan 0301 F5)', () => {
+  const APPROVED = {
+    approvalStatus: LineApprovalStatus.APPROVED,
+    approvedByUserId: 'boss',
+  };
+  const reminder = { days: 14, amount: 2 };
+  const update = (w: World, edit: object = {}) =>
+    w.lines.update({ userId: USER_ID, lineId: 'li1', reminder, ...edit });
+
+  it.each([
+    ['a reader', READ_ONLY, {}],
+    ['a reader, approved', READ_ONLY, APPROVED],
+    ['a decider', DECIDER, {}],
+    // `DECIDE` alone reaches the quantity of an approved line and no more.
+    ['a decider, approved', DECIDER, APPROVED],
+  ])('refuses %s', async (_name, permissions, line) => {
+    const w = world({ permissions, line });
+
+    await expect(update(w)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(w.saved).toEqual([]);
+  });
+
+  it('lets a writer write it on an approved line, which stays approved', async () => {
+    const view = await update(world({ permissions: WRITER, line: APPROVED }));
+
+    expect(view.reminder).toEqual({ enabled: true, ...reminder });
+    expect(view.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+    expect(view.approvedByUserId).toBe('boss');
+  });
+
+  it('follows the rule of the other field beside one', async () => {
+    const line = APPROVED;
+    const named = await update(world({ permissions: WRITER, line }), {
+      favoriteItemId: null,
+    });
+    expect(named.approvalStatus).toBe(LineApprovalStatus.PENDING);
+
+    // A category alone leaves the approval, and so do the two together.
+    const both = await update(world({ permissions: WRITER, line }), {
+      categoryId: null,
+    });
+    expect(both.approvalStatus).toBe(LineApprovalStatus.APPROVED);
+  });
+
+  it('tells the zone and no basket, which shows no reminder', async () => {
+    const w = world({ permissions: WRITER, line: APPROVED });
+    announcer.reset();
+
+    await update(w);
+
+    expect(w.events).toEqual([
+      {
+        event: RealtimeEvent.LineUpdated,
+        payload: expect.objectContaining({
+          id: 'li1',
+          reminder: { enabled: true, ...reminder },
+        }),
+      },
+    ]);
+    expect(announcer.calls.linesChanged).toEqual([]);
+    expect(announcer.calls.linesMoved).toEqual([]);
+
+    // Beside another field, the baskets read again as for any edit.
+    await update(w, { favoriteItemId: null });
+    expect(announcer.calls.linesChanged).toEqual([
+      { listId: LIST_ID, lineIds: ['li1'] },
+    ]);
+  });
+
+  it('leaves a rejected line rejected', async () => {
+    const view = await update(
+      world({
+        permissions: WRITER,
+        line: { approvalStatus: LineApprovalStatus.REJECTED },
+      })
+    );
+
+    expect(view.approvalStatus).toBe(LineApprovalStatus.REJECTED);
   });
 });
 

@@ -12,6 +12,8 @@ import {
   LINE_ORDERS,
   LINE_QUANTITY_MAX,
   LINE_QUANTITY_MIN,
+  LINE_REMINDER_DAYS_MAX,
+  LINE_REMINDER_DAYS_MIN,
   LINE_UNITS,
   LineApprovalStatus,
   ListPermission,
@@ -562,6 +564,54 @@ export class PieceEstimateDto {
   unit!: PieceEstimate['unit'];
 }
 
+/**
+ * What a person chooses about being reminded of a line (plan 0301).
+ *
+ * `enabled` is refused as null, and the two values take null as "automatic",
+ * which is why they differ in how an absent key is let through.
+ */
+export class UpdateLineReminderDto {
+  @ApiPropertyOptional({
+    description:
+      'Whether the line may be suggested. False is never, and it keeps the chosen days and amount. An absent field leaves it alone.',
+  })
+  // Only a JSON true or false passes, as on `named`.
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj?.['enabled'])
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  enabled?: boolean;
+
+  @ApiPropertyOptional({
+    type: 'integer',
+    nullable: true,
+    minimum: LINE_REMINDER_DAYS_MIN,
+    maximum: LINE_REMINDER_DAYS_MAX,
+    description:
+      'How often the line is bought, in days, as a person chose it. The line is suggested a few days before they have passed since its last purchase. Null gives it back to the app, and an absent field leaves it alone.',
+  })
+  @AsSpelledNumber()
+  @IsOptional()
+  @IsInt()
+  @Min(LINE_REMINDER_DAYS_MIN)
+  @Max(LINE_REMINDER_DAYS_MAX)
+  days?: number | null;
+
+  @ApiPropertyOptional({
+    type: 'integer',
+    nullable: true,
+    minimum: 1,
+    maximum: LINE_QUANTITY_MAX,
+    description:
+      'The amount a suggestion comes with, in the unit of the line, as a person chose it. A change of the unit of the line clears it, unless the same update states another. Null gives it back to the app, and an absent field leaves it alone.',
+  })
+  @AsSpelledNumber()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(LINE_QUANTITY_MAX)
+  amount?: number | null;
+}
+
 @ApiExtraModels(PieceEstimateDto)
 export class UpdateLineDto {
   @ApiPropertyOptional({ maxLength: 400 })
@@ -601,6 +651,17 @@ export class UpdateLineDto {
   // Typed by the interface: a class here is emitted into the schema beside the
   // `anyOf`, and the null is lost again.
   pieceEstimate?: PieceEstimate | null;
+
+  @ApiPropertyOptional({
+    type: () => UpdateLineReminderDto,
+    description:
+      'When the line is suggested again and with how much (plan 0301). Each field in it is optional, and an absent one is left as it is. It belongs to the line, so everybody on the list shares it. It needs write access to the list, and alone it never puts an approved line back to pending.',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdateLineReminderDto)
+  reminder?: UpdateLineReminderDto;
 
   @ApiPropertyOptional({
     minimum: LINE_QUANTITY_MIN,

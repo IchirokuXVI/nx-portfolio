@@ -56,6 +56,11 @@ export const LIST_PATTERNS = {
    * paged, and not capped: every due line (plan 0125).
    */
   suggestions: 'list.suggestions',
+  /**
+   * What the app calculated about one line: its days, its amount and whether it
+   * stopped (plan 0301, section 4). Any standing line, due or not.
+   */
+  lineReminder: 'list.lineReminder',
 } as const;
 
 export const LINE_PATTERNS = {
@@ -286,6 +291,26 @@ export interface ListAccessView {
   entries: ListAccessEntry[];
 }
 
+/**
+ * What a person chose about being reminded of a line (plan 0301, section 1).
+ * It belongs to the line, so everybody on the list shares it (F4).
+ */
+export interface LineReminder {
+  /** False is "never": the line is not suggested. The other two are kept. */
+  enabled: boolean;
+  /** The chosen days, 1 to 365, or null for the calculated ones. */
+  days: number | null;
+  /**
+   * The chosen amount of a suggestion, in the unit of the line, or null for
+   * the amount the read works out. A change of the unit clears it (F6).
+   */
+  amount: number | null;
+}
+
+/** The bounds of {@link LineReminder.days} (plan 0301 F8). */
+export const LINE_REMINDER_DAYS_MIN = 1;
+export const LINE_REMINDER_DAYS_MAX = 365;
+
 export interface LineView {
   id: string;
   listId: string;
@@ -317,6 +342,8 @@ export interface LineView {
    * for a product, and only an update clears it (F5).
    */
   pieceEstimate: PieceEstimate | null;
+  /** What a person chose about being reminded of the line (plan 0301). */
+  reminder: LineReminder;
   /**
    * The products this line stands for (plan 0048, section 1.1), in the order they
    * were attached. Empty for a free text line, which stays first class.
@@ -1098,6 +1125,15 @@ export interface UpdateLineRequest {
    * may change the quantity of the line may change this (F6).
    */
   pieceEstimate?: PieceEstimate | null;
+  /**
+   * What a person chooses about being reminded of the line (plan 0301). An
+   * absent key is left as it is, and null `days` or `amount` give that value
+   * back to the app. It needs `WRITE`, and alone it leaves the approval (F5).
+   *
+   * **A reminder sent in a request that ends in a merge is lost.** The line
+   * that survives keeps its own, whichever of the two it is.
+   */
+  reminder?: Partial<LineReminder>;
   /**
    * The quantity the client saw (plan 0209, section 2.2). When present, the
    * line must still hold it when the edit reads the line under its lock, or
@@ -2266,18 +2302,21 @@ export interface ListTripsChangedEvent {
  */
 export interface LineSuggestionView {
   lineId: string;
-  /** `PERIOD` wins when both rules hold. */
+  /** Always `PERIOD` since plan 0301. Kept for older clients. */
   reason: LineSuggestionReason;
-  /** `PERIOD` only: the median days between purchases. */
+  /** The days the line goes by: the chosen ones, else the calculated ones. */
   periodDays: number | null;
-  /** Whole days since the line was last bought, for both reasons. */
+  /** True when a person chose {@link periodDays} (plan 0301). */
+  chosen: boolean;
+  /** Whole days since the line was last bought. */
   daysSinceBought: number;
-  /** `STAPLE` only: of the recent ended trips, how many wanted it. */
+  /** @deprecated Always null since plan 0301. Kept for older clients. */
   tripsWith: number | null;
-  /** `STAPLE` only: how many recent ended trips were looked at. */
+  /** @deprecated Always null since plan 0301. Kept for older clients. */
   tripsSeen: number | null;
-  /** What to add: what the newest ended basket asked while it is still the
-   * last word on the line, else the units of the last purchase. */
+  /** What to add: the chosen amount, else what the newest ended basket asked
+   * while it is still the last word on the line, else the units of the last
+   * purchase. */
   quantity: number;
 }
 
@@ -2296,6 +2335,41 @@ export interface LineSuggestionPage {
 export interface ListSuggestionsRequest {
   userId: string;
   listId: string;
+}
+
+/**
+ * What the app calculated for one line (plan 0301, section 4). What a person
+ * chose is not repeated here: it is {@link LineView.reminder}.
+ */
+export interface LineReminderView {
+  lineId: string;
+  /**
+   * The median days between merged purchases, or null when they are too few:
+   * three always have one, and two only when they are less than 30 days apart.
+   */
+  calculatedDays: number | null;
+  /**
+   * What a suggestion would come with when no amount is chosen, or null when
+   * never bought. With no purchase in the unit of the line it is what the line
+   * asks for now, or the default of the unit when the line is at zero.
+   */
+  calculatedAmount: number | null;
+  /** How many merged purchases the line has. */
+  purchases: number;
+  /** Whole days since the last merged purchase, or null when never bought. */
+  daysSinceBought: number | null;
+  /**
+   * The line has no chosen days and went unbought past the stop. The switch
+   * does not count, so a client that turns it on knows the answer already.
+   */
+  stopped: boolean;
+}
+
+/** What the app calculated for one standing line of a list. `READ`. */
+export interface GetLineReminderRequest {
+  userId: string;
+  listId: string;
+  lineId: string;
 }
 
 export type ListPage = Paginated<ListView>;

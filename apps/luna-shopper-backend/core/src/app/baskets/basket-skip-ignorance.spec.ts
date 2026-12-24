@@ -10,7 +10,6 @@ import {
   SUGGESTION_CANDIDATES_SQL,
   SUGGESTION_LAST_ASKED_SQL,
   SUGGESTION_PURCHASES_SQL,
-  SUGGESTION_RECENT_TRIPS_SQL,
 } from '../lists/suggestions/suggestions.sql';
 import {
   BASKET_TRIP_LISTS_SQL,
@@ -60,7 +59,6 @@ const IGNORANT: Record<string, string> = {
   LINE_SETTLEMENT_SUMMARY_SQL,
   // The suggestions, except through the claim fragment below.
   SUGGESTION_PURCHASES_SQL,
-  SUGGESTION_RECENT_TRIPS_SQL,
   SUGGESTION_LAST_ASKED_SQL,
 };
 
