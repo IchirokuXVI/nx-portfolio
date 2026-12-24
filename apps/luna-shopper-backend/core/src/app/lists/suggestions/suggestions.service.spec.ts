@@ -76,6 +76,8 @@ async function quantityOf(options: {
   /** What the purchase counts, and what the line counts now. */
   unit?: LineUnit;
   lineUnit?: LineUnit;
+  /** What the line asks for now. */
+  lineQuantity?: number;
 }): Promise<number> {
   const w = build({
     [SUGGESTION_CANDIDATES_SQL]: [
@@ -88,6 +90,7 @@ async function quantityOf(options: {
         quantity: 2,
         unit: options.unit ?? 'UNIT',
         lineUnit: options.lineUnit ?? 'UNIT',
+        lineQuantity: options.lineQuantity ?? 0,
         basketId: options.lastBoughtOn,
       },
     ],
@@ -144,6 +147,21 @@ describe('the quantity of a suggestion (plan 0142, section 8.2)', () => {
     expect(
       await quantityOf({ lastBoughtOn: null, asked: null, unit: 'GRAM' })
     ).toBe(1);
+  });
+
+  it('is what the line asks for now before the default of the unit (plan 0301)', async () => {
+    expect(
+      await quantityOf({
+        lastBoughtOn: null,
+        asked: null,
+        lineUnit: 'GRAM',
+        lineQuantity: 500,
+      })
+    ).toBe(500);
+    // Only when nothing was bought in the unit.
+    expect(
+      await quantityOf({ lastBoughtOn: null, asked: null, lineQuantity: 7 })
+    ).toBe(2);
   });
 
   it('is what a basket asked while that stands, whatever unit was bought', async () => {

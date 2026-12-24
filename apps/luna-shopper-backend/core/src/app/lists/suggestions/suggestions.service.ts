@@ -206,7 +206,8 @@ interface LineHistory {
  * What the newest ended **basket** trip asked for the line, but only while that
  * trip is still the last word on it: either it is where the line was last
  * bought, or it is newer than the last purchase. Otherwise what was last bought
- * in the unit the line has now, by {@link amountOf}. Never below 1.
+ * in the unit the line has now, else what the line asks for now, by
+ * {@link amountOf}. Never below 1.
  *
  * The ask needs no such care: a change of unit rewrites the trip rows of the
  * line, so what a basket asked is always in the unit of the line.
@@ -241,7 +242,7 @@ function historyOf(
     calculatedAmount:
       askStillStands && lastAsked
         ? Math.max(1, Number(lastAsked.asked))
-        : amountOf(merged, rows[0].lineUnit),
+        : amountOf(merged, rows[0].lineUnit, Number(rows[0].lineQuantity)),
   };
 }
 

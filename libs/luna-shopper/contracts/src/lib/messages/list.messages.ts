@@ -2343,9 +2343,16 @@ export interface ListSuggestionsRequest {
  */
 export interface LineReminderView {
   lineId: string;
-  /** The median days between merged purchases, or null below three of them. */
+  /**
+   * The median days between merged purchases, or null when they are too few:
+   * three always have one, and two only when they are less than 30 days apart.
+   */
   calculatedDays: number | null;
-  /** What a suggestion would come with when no amount is chosen, or null when never bought. */
+  /**
+   * What a suggestion would come with when no amount is chosen, or null when
+   * never bought. With no purchase in the unit of the line it is what the line
+   * asks for now, or the default of the unit when the line is at zero.
+   */
   calculatedAmount: number | null;
   /** How many merged purchases the line has. */
   purchases: number;

@@ -452,18 +452,20 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
 
       await weekly(flat, counted, 6);
 
+      // Both lines were bought twice, forty days apart, which gives no time.
+      // Any other row that counted would make the line due today.
+      await settled(flat, unavailable, daysAgo(60));
+      await settled(flat, unavailable, daysAgo(50), {
+        outcome: SettlementOutcome.NOT_AVAILABLE,
+      });
+      await settled(flat, unavailable, daysAgo(30), {
+        outcome: SettlementOutcome.NOT_AVAILABLE,
+      });
       await settled(flat, unavailable, daysAgo(20));
-      await settled(flat, unavailable, daysAgo(13), {
-        outcome: SettlementOutcome.NOT_AVAILABLE,
-      });
-      await settled(flat, unavailable, daysAgo(6, -1), {
-        outcome: SettlementOutcome.NOT_AVAILABLE,
-      });
-      await settled(flat, unavailable, daysAgo(13, 1));
 
+      await settled(flat, reverted, daysAgo(60));
+      await settled(flat, reverted, daysAgo(40), { reverted: true });
       await settled(flat, reverted, daysAgo(20));
-      await settled(flat, reverted, daysAgo(13), { reverted: true });
-      await settled(flat, reverted, daysAgo(6));
 
       await settled(flat, never, daysAgo(20), {
         outcome: SettlementOutcome.NOT_AVAILABLE,
@@ -658,13 +660,50 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
       const milk = await line(flat, 'Milk');
       const eggs = await line(flat, 'Eggs', { quantity: 1 });
       const bread = await line(flat, 'Bread', { quantity: 1 });
-      await settled(flat, milk, daysAgo(15));
+      const butter = await line(flat, 'Butter');
+      // Two purchases too far apart for a time, and two close ones whose time
+      // has not come.
+      await settled(flat, milk, daysAgo(53));
       await settled(flat, milk, daysAgo(8));
+      await settled(flat, butter, daysAgo(9));
+      await settled(flat, butter, daysAgo(2));
       for (const days of [22, 15, 8, 2]) {
-        await endedTrip(flat, daysAgo(days), [milk, eggs, bread]);
+        await endedTrip(flat, daysAgo(days), [milk, butter, eggs, bread]);
       }
 
       expect(await read(flat)).toEqual([]);
+    });
+
+    it('suggests a line bought twice when the two are less than thirty days apart', async () => {
+      const flat = await list('Bought twice');
+      const close = await line(flat, 'Ten days apart');
+      const far = await line(flat, 'Forty five days apart');
+      await settled(flat, close, daysAgo(17));
+      await settled(flat, close, daysAgo(7));
+      await settled(flat, far, daysAgo(95));
+      await settled(flat, far, daysAgo(50));
+
+      expect(await read(flat)).toEqual([
+        expect.objectContaining({
+          lineId: close,
+          periodDays: 10,
+          chosen: false,
+          daysSinceBought: 7,
+        }),
+      ]);
+    });
+
+    it('suggests chosen days five days early at most', async () => {
+      const flat = await list('Long chosen days');
+      const early = await line(flat, 'Day 84');
+      const due = await line(flat, 'Day 85');
+      await settled(flat, early, daysAgo(84));
+      await settled(flat, due, daysAgo(85));
+      for (const lineId of [early, due]) {
+        await update(lineId, { reminder: { days: 90 } });
+      }
+
+      expect((await read(flat)).map((row) => row.lineId)).toEqual([due]);
     });
 
     it('does not suggest a line that is switched off, and does again (test 8)', async () => {
@@ -741,10 +780,13 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
       const flat = await list('One line');
       const never = await line(flat, 'Never bought');
       const two = await line(flat, 'Bought twice', { quantity: 3 });
+      const rare = await line(flat, 'Bought twice, far apart');
       const three = await line(flat, 'Bought three times');
       const stopped = await line(flat, 'Stopped');
       await settled(flat, two, daysAgo(13));
       await settled(flat, two, daysAgo(6), { quantity: 2 });
+      await settled(flat, rare, daysAgo(51));
+      await settled(flat, rare, daysAgo(6));
       await weekly(flat, three, 6);
       await weekly(flat, stopped, 31);
 
@@ -759,10 +801,15 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
       // Above zero, and answered all the same.
       expect(await reminderOf(flat, two)).toEqual({
         lineId: two,
-        calculatedDays: null,
+        calculatedDays: 7,
         calculatedAmount: 2,
         purchases: 2,
         daysSinceBought: 6,
+        stopped: false,
+      });
+      expect(await reminderOf(flat, rare)).toMatchObject({
+        calculatedDays: null,
+        purchases: 2,
         stopped: false,
       });
       expect(await reminderOf(flat, three)).toMatchObject({
@@ -887,23 +934,31 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
         };
       }
 
-      /** Change the unit as a person does, then take the line back to zero. */
+      /**
+       * Change the unit as a person does, then take the line back to zero.
+       * Answers what the pane says in between, while the line asks for
+       * `quantity`. The list never suggests a line above zero.
+       */
       async function changeUnit(
+        listId: string,
         lineId: string,
         unit: LineUnit,
         quantity: number
-      ): Promise<void> {
+      ): Promise<number | null> {
         await update(lineId, { unit, quantity });
+        expect(await read(listId)).toEqual([]);
+        const { calculatedAmount } = await reminderOf(listId, lineId);
         await update(lineId, { quantity: 0 });
+        return calculatedAmount;
       }
 
-      it('is the default of the unit from pieces to grams, until grams are bought', async () => {
+      it('is what the line asks for from pieces to grams, else the default, until grams are bought', async () => {
         const flat = await list('Pieces to grams');
         const flour = await line(flat, 'Flour');
         for (const days of [20, 13, 6]) {
           await settled(flat, flour, daysAgo(days), { quantity: 2 });
         }
-        await changeUnit(flour, 'GRAM', 500);
+        expect(await changeUnit(flat, flour, 'GRAM', 500)).toBe(500);
 
         // The purchases in pieces still count for the time.
         expect(await amounts(flat, flour)).toEqual({
@@ -924,7 +979,7 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
         });
       });
 
-      it('is the default of the unit from grams to pieces, or the newest purchase in pieces', async () => {
+      it('is what the line asks for from grams to pieces, else the default, or the newest purchase in pieces', async () => {
         const flat = await list('Grams to pieces');
         const flour = await line(flat, 'Flour');
         await update(flour, { unit: 'GRAM', quantity: 500 });
@@ -934,7 +989,7 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
             unit: 'GRAM',
           });
         }
-        await changeUnit(flour, 'UNIT', 1);
+        expect(await changeUnit(flat, flour, 'UNIT', 4)).toBe(4);
 
         expect(await amounts(flat, flour)).toEqual({
           suggested: 1,
@@ -975,7 +1030,8 @@ describeIntegration('the lines a list suggests (real Postgres)', () => {
           ...same,
         });
 
-        await changeUnit(flour, 'GRAM', 500);
+        // A purchase in grams wins over what the line asks for.
+        expect(await changeUnit(flat, flour, 'GRAM', 500)).toBe(750);
         expect(await amounts(flat, flour)).toEqual({
           suggested: 750,
           calculated: 750,

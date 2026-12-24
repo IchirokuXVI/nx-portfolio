@@ -8,6 +8,8 @@ import {
   SUGGESTION_MIN_PURCHASES,
   SUGGESTION_STOP_FACTOR,
   SUGGESTION_STOP_FLOOR_DAYS,
+  SUGGESTION_TWO_PURCHASE_MAX_GAP_DAYS,
+  SUGGESTION_WINDOW_CAP_DAYS,
   SUGGESTION_WINDOW_SHARE,
 } from './suggestions.constants';
 
@@ -83,8 +85,7 @@ export interface LinePeriod {
  * The session is the trips read's own session (plan 0134, section 7), so a line's
  * estimate counts the trips the list shows and not a different number of them.
  * Two shops nine hours apart on one day used to fold and now do not, which
- * shortens that line's median a little, and the floor of
- * {@link SUGGESTION_MIN_PURCHASES} still refuses a period below three purchases.
+ * shortens that line's median a little.
  */
 export function mergePurchases(
   purchases: readonly Purchase[]
@@ -119,13 +120,15 @@ export function mergePurchases(
  *
  * The newest merged purchase that holds rows in that unit answers, with those
  * rows alone: two pieces and 500 g in one session are 500 on a line in grams.
- * A line with no purchase in its unit answers the default of the unit. Nothing
- * converts between pieces and weight, and the estimate of one piece is not
- * asked. Never below 1.
+ * A line with no purchase in its unit answers `lineQuantity`, what the line asks
+ * for now, and the default of the unit when it asks for nothing. Nothing converts
+ * between pieces and weight, and the estimate of one piece is not asked. Never
+ * below 1.
  */
 export function amountOf(
   merged: readonly MergedPurchase[],
-  lineUnit: LineUnit
+  lineUnit: LineUnit,
+  lineQuantity: number
 ): number {
   for (let i = merged.length - 1; i >= 0; i -= 1) {
     const amount = merged[i].inLineUnit;
@@ -133,7 +136,7 @@ export function amountOf(
       return Math.max(1, amount);
     }
   }
-  return defaultQuantityOf(lineUnit);
+  return lineQuantity > 0 ? lineQuantity : defaultQuantityOf(lineUnit);
 }
 
 /** Whole days of elapsed time between two instants, rounded. */
@@ -145,10 +148,14 @@ export function daysBetween(from: Date, to: Date): number {
  * The share of a period that counts as already due, in whole days.
  *
  * `Math.round`, so a half rounds up: 10 gives 3, 7 gives 2, 2 gives 1 and 1
- * gives 0.
+ * gives 0. Never more than {@link SUGGESTION_WINDOW_CAP_DAYS}, for chosen days
+ * and calculated ones alike.
  */
 export function windowOf(periodDays: number): number {
-  return Math.round(periodDays * SUGGESTION_WINDOW_SHARE);
+  return Math.min(
+    Math.round(periodDays * SUGGESTION_WINDOW_SHARE),
+    SUGGESTION_WINDOW_CAP_DAYS
+  );
 }
 
 /**
@@ -156,6 +163,10 @@ export function windowOf(periodDays: number): number {
  *
  * The period is the **median** gap between neighbouring merged purchases and not
  * the mean, because one stock up trip moves a mean for ever.
+ *
+ * Two purchases have one gap, and it is the period only when it is under
+ * {@link SUGGESTION_TWO_PURCHASE_MAX_GAP_DAYS}. The gap is compared before it is
+ * rounded.
  */
 export function periodOf(
   purchaseTimes: readonly Date[],
@@ -166,14 +177,16 @@ export function periodOf(
     // whatever `mergePurchases` needs to accept.
     purchaseTimes.map((at) => ({ at, quantity: 0, basketId: null }))
   );
-  if (merged.length < SUGGESTION_MIN_PURCHASES) {
-    return null;
-  }
-
   const gaps: number[] = [];
   for (let i = 1; i < merged.length; i += 1) {
     gaps.push((merged[i].at.getTime() - merged[i - 1].at.getTime()) / DAY_MS);
   }
+  const twoCloseTogether =
+    gaps.length === 1 && gaps[0] < SUGGESTION_TWO_PURCHASE_MAX_GAP_DAYS;
+  if (merged.length < SUGGESTION_MIN_PURCHASES && !twoCloseTogether) {
+    return null;
+  }
+
   gaps.sort((a, b) => a - b);
   const middle = Math.floor(gaps.length / 2);
   const median =

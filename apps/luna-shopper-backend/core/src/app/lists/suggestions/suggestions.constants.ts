@@ -23,11 +23,30 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
  * that number is not a suggestions threshold.
  */
 
-/** Fewer merged purchases than this have no period. Two define one interval. */
+/**
+ * From this many merged purchases on, a line has a period whatever its gaps.
+ * Two define one interval, which is enough only when it is short: see
+ * {@link SUGGESTION_TWO_PURCHASE_MAX_GAP_DAYS}.
+ */
 export const SUGGESTION_MIN_PURCHASES = 3;
+
+/**
+ * Two merged purchases are enough for a period when they are less than this many
+ * days apart (plan 0301 F3, the owner's ruling of 2026-12-24). Without the limit
+ * a rarely bought product would appear again after months, and the user would not
+ * know why.
+ */
+export const SUGGESTION_TWO_PURCHASE_MAX_GAP_DAYS = 30;
 
 /** How early before the period ends a line is already due, as a share of it. */
 export const SUGGESTION_WINDOW_SHARE = 0.25;
+
+/**
+ * The window is never longer than this many days (plan 0301 F1, the owner's
+ * ruling of 2026-12-24). Without it a line with 365 days would be due 91 days
+ * early.
+ */
+export const SUGGESTION_WINDOW_CAP_DAYS = 5;
 
 /**
  * How many times its period a calculated line may go unbought before it is no
