@@ -217,9 +217,12 @@ Rules:
 - Off, blocks 3 and 4 are dimmed and their controls are disabled and out of the tab order.
   The switch and the disclosure stay active. The values are kept and come back when the
   switch goes on.
-- The dimmed text still meets the contrast floor for disabled text that
-  `contrast.spec.ts` sets. Use the token the stepper's disabled state uses, not an opacity
-  written here.
+- Off, the labels "Recordar cada" and "Cantidad" and the word under each value take the
+  token `--app-text-disabled`, which sits below `--app-text-muted` in Day and in Night. It
+  has its own entry in `contrast.spec.ts`, with a floor of 3:1 on the sheet. Write no opacity
+  here. The switch row and the disclosure keep their full tone. **Ruled by the owner on
+  2026-12-24.** It replaces the rule to use the token of the stepper's disabled state, which
+  is the tone those words already have when the reminder is on.
 - A failed write puts the control back and says why, as the line sheet does since `0221`
   and `0228`.
 - `lib-quantity-stepper` learns to count days. Give it an optional suffix (the word and its

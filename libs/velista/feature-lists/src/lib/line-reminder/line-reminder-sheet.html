@@ -27,9 +27,10 @@
 
     <!--
       Switched off, or for a reader, the values stay and their controls are disabled
-      and out of the tab order. The word under each stays, in the muted text it has.
+      and out of the tab order. Only switched off, the label and the word under each
+      value take the disabled text too: a reader still reads a reminder that is on.
     -->
-    <div class="block">
+    <div [class.is-off]="!pane.enabled" class="block">
       <div class="value">
         <span class="label" id="line-reminder-days">{{
           'list.reminder.row' | rokuT
@@ -59,7 +60,7 @@
       </div>
     </div>
 
-    <div class="block">
+    <div [class.is-off]="!pane.enabled" class="block">
       <div class="value">
         <span class="label" id="line-reminder-amount">{{
           'list.reminder.amount' | rokuT

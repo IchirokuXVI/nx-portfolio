@@ -275,6 +275,7 @@ describe('LineReminderSheet (velista 0231)', () => {
       pane.host.querySelector('lib-quantity-stepper')?.closest('[inert]')
     ).not.toBeNull();
     expect(pane.links().every((link) => link.disabled)).toBe(true);
+    expect(pane.host.querySelectorAll('.block.is-off')).toHaveLength(2);
     // The switch and the explanation stay usable.
     expect(pane.toggle().disabled).toBe(false);
     expect(
@@ -292,6 +293,8 @@ describe('LineReminderSheet (velista 0231)', () => {
     expect(pane.plus('days').disabled).toBe(true);
     expect(pane.amount().locked()).toBe(true);
     expect(pane.links().map((link) => link.disabled)).toEqual([true, true]);
+    // The reminder is on, so its words keep their tone.
+    expect(pane.host.querySelector('.is-off')).toBeNull();
 
     pane.toggle().click();
     pane.plus('days').click();

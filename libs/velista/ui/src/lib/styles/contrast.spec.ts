@@ -216,6 +216,22 @@ describe('contrast', () => {
       }
     );
 
+    // Velista `0231`: the labels of the reminder pane while the reminder is off, on
+    // the sheet. WCAG sets no floor for the text of a disabled control, so this one is
+    // ours: 3:1, enough to read. It also stays under the muted text those labels have
+    // when the reminder is on, or the pane would not look off.
+    it(`the disabled text reaches ${NON_TEXT}:1 on the sheet, under the muted text`, () => {
+      const disabled = ratio(
+        '--app-text-disabled',
+        '--app-surface-raised',
+        theme
+      );
+      expect(disabled).toBeGreaterThanOrEqual(NON_TEXT);
+      expect(disabled).toBeLessThan(
+        ratio('--app-text-muted', '--app-surface-raised', theme)
+      );
+    });
+
     // Velista `0201`, colours A: a buy stepper's number in the success colour at the
     // list's ask and in the quiet amber above it, on the stepper's raised surface,
     // which is the sheet's too. Named, so a change to either names the row sheet.

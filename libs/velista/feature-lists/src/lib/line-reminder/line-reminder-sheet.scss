@@ -40,6 +40,12 @@
   color: var(--app-text-muted);
 }
 
+// Switched off, the words of both blocks step back with their controls.
+.is-off .label,
+.is-off .who {
+  color: var(--app-text-disabled);
+}
+
 .link {
   min-block-size: var(--app-touch-target);
   padding: 0;

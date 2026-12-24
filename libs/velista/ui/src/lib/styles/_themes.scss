@@ -78,6 +78,7 @@ $app-row-tint: 5%;
     // the first things to disappear for a user who asked for more contrast.
     --app-border-subtle: var(--app-border-strong);
     --app-text-muted: var(--app-text-secondary);
+    --app-text-disabled: var(--app-text-secondary);
     --app-focus-ring-width: 3px;
   }
 }
@@ -101,6 +102,10 @@ $app-row-tint: 5%;
   // clears 4.5:1 on the ground by a hair and then fails at 3.99:1 on a raised
   // card, which is exactly where metadata sits. See `contrast.spec.ts`.
   --app-text-muted: var(--app-neutral-400);
+  // The label of a control that is switched off, a step under the muted text (the
+  // owner, 2026-12-24; velista 0231). It keeps 3:1 on a sheet and not the 4.5:1 of
+  // text, so nothing a person still has to act on may take it.
+  --app-text-disabled: var(--app-neutral-550);
   --app-text-on-action: var(--app-ink-950);
 
   --app-border-subtle: rgb(var(--app-white-rgb) / 8%);
@@ -216,6 +221,8 @@ $app-row-tint: 5%;
   // Day ground and 4.35:1 on a white card, both under the floor, and neutral-600
   // is already secondary so reusing it would collapse two steps into one.
   --app-text-muted: var(--app-neutral-550);
+  // Night's note on this role holds here too.
+  --app-text-disabled: var(--app-neutral-450);
   --app-text-on-action: var(--app-ink-950);
 
   --app-border-subtle: var(--app-neutral-200);
