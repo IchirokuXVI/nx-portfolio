@@ -66,6 +66,11 @@
   @include form.focus-ring;
 }
 
+// Switched off, the link steps back with the word beside it.
+.is-off .link:disabled {
+  color: var(--app-text-disabled);
+}
+
 .how {
   display: flex;
   align-items: center;
