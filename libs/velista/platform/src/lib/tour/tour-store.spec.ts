@@ -210,7 +210,8 @@ describe('TourStore', () => {
     jest.advanceTimersByTime(TOUR_HOLDINGS_WAIT_MS);
     await settle();
 
-    expect(store.card()).toMatchObject({ stopId: 'nav', total: 4 });
+    // No assistant card: home draws its button only once the deployment says it offers one.
+    expect(store.card()).toMatchObject({ stopId: 'nav', total: 3 });
   });
 
   it('says Finish on the last card, and finishing ends the run on home', async () => {
