@@ -71,6 +71,12 @@ async function bootstrap() {
   // (plan 0226, section 3.3). An unavailable job is a supported deployment
   // (plan 0026): the pod is up and healthy and that route answers 501.
   const jobs = app.get<ModelJobs>(MODEL_JOBS);
+  if (!config.enabled) {
+    logger.warn(
+      'ASSISTANT_ENABLED is false: every turn answers 501 not_configured. ' +
+        'Voice comments are still transcribed.'
+    );
+  }
   // Off is for a deployment no minor uses (plan 0236, section 4.3), and it is
   // said at boot so nobody runs it that way by accident.
   if (!config.moderation) {

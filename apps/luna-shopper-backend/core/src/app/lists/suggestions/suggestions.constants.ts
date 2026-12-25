@@ -23,38 +23,40 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
  * that number is not a suggestions threshold.
  */
 
-/** Fewer merged purchases than this have no period. Two define one interval. */
+/**
+ * From this many merged purchases on, a line has a period whatever its gaps.
+ * Two define one interval, which is enough only when it is short: see
+ * {@link SUGGESTION_TWO_PURCHASE_MAX_GAP_DAYS}.
+ */
 export const SUGGESTION_MIN_PURCHASES = 3;
+
+/**
+ * Two merged purchases are enough for a period when they are less than this many
+ * days apart (plan 0301 F3, the owner's ruling of 2026-12-24). Without the limit
+ * a rarely bought product would appear again after months, and the user would not
+ * know why.
+ */
+export const SUGGESTION_TWO_PURCHASE_MAX_GAP_DAYS = 30;
 
 /** How early before the period ends a line is already due, as a share of it. */
 export const SUGGESTION_WINDOW_SHARE = 0.25;
 
 /**
- * How many of the list's ended trips the staple rule looks at.
- *
- * A trip is an ended basket **or** an ended session since plan 0142, section 8,
- * so the six are over the union and not over baskets alone. The number did not
- * change: what changed is what gets counted.
+ * The window is never longer than this many days (plan 0301 F1, the owner's
+ * ruling of 2026-12-24). Without it a line with 365 days would be due 91 days
+ * early.
  */
-export const STAPLE_TRIPS = 6;
-
-/** Below this many ended trips, no line of the list is a staple. */
-export const STAPLE_MIN_TRIPS = 4;
+export const SUGGESTION_WINDOW_CAP_DAYS = 5;
 
 /**
- * How many distinct lines of the list a session must touch to count as a trip
- * (plan 0142, section 8.1).
- *
- * A basket trip states everything a household wanted, so a line missing from it
- * was not wanted and the absence means something. A session states only what
- * was bought. Somebody who went out for bread alone therefore reads as a trip
- * that wanted bread and nothing else, and two such errands in a row end every
- * staple the list has, because a staple may never be absent from two trips
- * running.
- *
- * Three is the smallest number that makes an errand look like an errand. It is
- * a floor on the evidence and not on the shopping: a real weekly shop touches
- * far more, and a household whose every trip is under three lines has no
- * pattern for this rule to find.
+ * How many times its period a calculated line may go unbought before it is no
+ * longer suggested (plan 0301, section 2). A chosen time never stops.
  */
-export const STAPLE_SESSION_MIN_LINES = 3;
+export const SUGGESTION_STOP_FACTOR = 4;
+
+/**
+ * The stop is never below this many days (plan 0301 F2). Without it a line
+ * bought every day would end after four days, so one week away from home would
+ * end it.
+ */
+export const SUGGESTION_STOP_FLOOR_DAYS = 30;

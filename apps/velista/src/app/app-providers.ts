@@ -46,8 +46,10 @@ import {
   ImpersonationSession,
   INVITE_LINK_SERVICE,
   InviteLinkApi,
+  LINE_REMINDER_SERVICE,
   LINE_SERVICE,
   LineApi,
+  LineReminderApi,
   LIST_SERVICE,
   ListApi,
   MEMBERSHIP_SERVICE,
@@ -241,6 +243,8 @@ export const appProviders: (Provider | EnvironmentProviders)[] = [
   provideService(TRIP_SERVICE, TripApi),
   // The lines a zone list suggests (velista `0089`). The same reason again.
   provideService(DUE_LINE_SERVICE, DueLineApi),
+  // What the server calculated for one line (velista `0231`). The same reason again.
+  provideService(LINE_REMINDER_SERVICE, LineReminderApi),
 
   // The account screen (plan 0015). A seventh time, and still nothing new: `AccountApi`
   // reaches this injector's `HttpClient`, so the token's default resolving at the root
@@ -469,13 +473,13 @@ export const appProviders: (Provider | EnvironmentProviders)[] = [
       // still out is waited for like the zones; a failed one is no microphone.
       const operator = settings.state();
       const features = settings.settings()?.features;
-      const voice =
-        features?.transcription === true && features.assistant === true;
+      const assistant = features?.assistant === true;
+      const voice = features?.transcription === true && assistant;
       tour.setHoldings(
         zones.state() === 'loaded' &&
           operator !== 'idle' &&
           operator !== 'loading'
-          ? tourHoldingsOf(zones.myZones(), voice)
+          ? tourHoldingsOf(zones.myZones(), { voice, assistant })
           : null
       );
     });

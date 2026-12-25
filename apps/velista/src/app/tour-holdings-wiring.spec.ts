@@ -117,7 +117,12 @@ describe('appProviders: the tour holdings wiring (velista 0174)', () => {
         })
       );
 
-      expect(held()).toEqual(expect.objectContaining({ voice: false }));
+      expect(held()).toEqual(
+        expect.objectContaining({
+          voice: false,
+          assistant: off !== 'assistant',
+        })
+      );
 
       tour.skip();
       TestBed.resetTestingModule();

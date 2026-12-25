@@ -215,16 +215,26 @@ describe('selectLineHistory', () => {
       expect(view?.facts?.since).toBeNull();
     });
 
-    it('says how often only from three purchases', () => {
-      const two = selectLineHistory(
-        input({ settlements: [bought(1), bought(10)] })
-      );
-      const three = selectLineHistory(
-        input({ settlements: [bought(1), bought(10), bought(19)] })
-      );
+    it('says how often as the server calculated it (velista 0231)', () => {
+      const calculated = {
+        calculatedDays: 9,
+        calculatedAmount: 2,
+        purchases: 3,
+        daysSinceBought: 1,
+        stopped: false,
+      };
+      const settlements = [bought(1), bought(3)];
+      const every = (overrides: Partial<LineHistoryInput>) =>
+        selectLineHistory(input({ settlements, ...overrides }))?.facts
+          ?.everyDays;
 
-      expect(two?.facts?.everyDays).toBeNull();
-      expect(three?.facts?.everyDays).toEqual({ days: 9, rough: true });
+      expect(every({ calculated })).toBe(9);
+      expect(
+        every({ calculated: { ...calculated, calculatedDays: null } })
+      ).toBe(null);
+      expect(every({})).toBeNull();
+      // The number is about this line, not about its products on every list.
+      expect(every({ calculated, scope: 'everywhere' })).toBeNull();
     });
 
     it('leaves out a purchase that was taken back', () => {

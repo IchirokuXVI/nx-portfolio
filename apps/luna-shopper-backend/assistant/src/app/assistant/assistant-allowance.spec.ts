@@ -68,6 +68,7 @@ const CONFIG: AssistantConfig = {
   moderationModelChain: '',
   emergencyNumber: '112',
   logTurnText: true,
+  enabled: true,
   transcriberUrl: 'http://transcriber.invalid',
   transcriberTurnTimeoutMs: 45000,
   transcriberCommentTimeoutMs: 110000,

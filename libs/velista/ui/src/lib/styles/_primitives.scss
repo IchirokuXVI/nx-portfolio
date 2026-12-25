@@ -32,6 +32,9 @@
   --app-neutral-200: #dde1ed;
   --app-neutral-300: #c2c8db;
   --app-neutral-400: #98a0bb;
+  // Half a step for Day's disabled text (velista 0231): 3.2:1 on white, where
+  // neutral-400 manages 2.6:1 and neutral-500 sits too near the muted text.
+  --app-neutral-450: #878fac;
   --app-neutral-500: #6f7899;
   // Half a step, and it earns its place: it is the only grey that clears 4.5:1
   // as muted text on Day without colliding with the secondary step. neutral-500

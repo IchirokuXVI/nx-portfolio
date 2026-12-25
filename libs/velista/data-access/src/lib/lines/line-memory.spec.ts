@@ -136,6 +136,71 @@ describe('LineMemory: a choice obeys the rule of a changed amount (backend 0300)
   });
 });
 
+describe('LineMemory: the reminder as the server keeps it (backend 0301)', () => {
+  it('starts automatic, writes only the keys it was sent, and keeps the approval', async () => {
+    const { service, listId } = await harness();
+    const { id, reminder } = await service.addLine(listId, 'Contract salt', 1);
+    expect(reminder).toEqual({ enabled: true, days: null, amount: null });
+
+    const lists = TestBed.inject(ListMemory);
+    jest.spyOn(lists, 'permissionsFor').mockReturnValue(['READ', 'WRITE']);
+    await service.updateLine(id, { reminder: { days: 14 } });
+    const both = await service.updateLine(id, { reminder: { amount: 3 } });
+
+    expect(both.line).toMatchObject({
+      reminder: { enabled: true, days: 14, amount: 3 },
+      approvalStatus: 'APPROVED',
+    });
+  });
+
+  it('refuses a value out of range', async () => {
+    const { service, listId } = await harness();
+    const { id } = await service.addLine(listId, 'Contract salt', 1);
+
+    for (const reminder of [
+      { days: 0 },
+      { days: 366 },
+      { days: 1.5 },
+      { amount: 0 },
+    ]) {
+      await expect(service.updateLine(id, { reminder })).rejects.toMatchObject({
+        status: 400,
+      });
+    }
+  });
+
+  it('drops the amount when the unit changes, and keeps the time', async () => {
+    const { service, listId } = await harness();
+    const { id } = await service.addLine(listId, 'Contract salt', 1);
+    await service.updateLine(id, { reminder: { days: 14, amount: 3 } });
+
+    const turned = await service.updateLine(id, {
+      quantity: 500,
+      unit: 'GRAM',
+    });
+
+    expect(turned.line.reminder).toEqual({
+      enabled: true,
+      days: 14,
+      amount: null,
+    });
+  });
+
+  it("keeps the survivor's own reminder in a merge", async () => {
+    const { service, listId } = await harness();
+    const gone = await service.addLine(listId, 'Contract salt', 1);
+    const kept = await service.addLine(listId, 'Contract pepper', 1);
+    await service.updateLine(gone.id, { reminder: { days: 14 } });
+
+    const merged = await service.mergeLines(gone.id, kept.id);
+
+    expect(merged.line).toMatchObject({
+      id: kept.id,
+      reminder: { enabled: true, days: null, amount: null },
+    });
+  });
+});
+
 describe('LineMemory: the category as the server keeps it (backend 0297)', () => {
   it("gives a merged line the survivor's category, else the other line's", async () => {
     const { service, listId } = await harness();

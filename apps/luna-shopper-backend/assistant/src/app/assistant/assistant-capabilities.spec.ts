@@ -27,6 +27,7 @@ const BASE: AssistantConfig = {
   moderationModelChain: '',
   emergencyNumber: '112',
   logTurnText: true,
+  enabled: true,
   transcriberUrl: '',
   transcriberTurnTimeoutMs: 45000,
   transcriberCommentTimeoutMs: 110000,
@@ -106,6 +107,16 @@ describe('AssistantService.capabilities (plan 0231, section 3)', () => {
       hears: false,
       textProvider: AiTextProvider.ANTHROPIC,
     });
+  });
+
+  it('switched off answers nothing and still hears, for voice comments', () => {
+    expect(
+      capabilitiesOf({
+        enabled: false,
+        anthropicApiKey: 'a',
+        transcriberUrl: TRANSCRIBER,
+      })
+    ).toEqual({ answers: false, hears: true, textProvider: null });
   });
 
   it('without its key does neither, whatever hears, as its 501s say', () => {

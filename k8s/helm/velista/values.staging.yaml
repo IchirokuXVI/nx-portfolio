@@ -80,6 +80,11 @@ lunaShopperBackend:
     # Staging is the natural place to switch tracing on first, once a collector
     # lands in the cluster. Off until then, same as production.
 
+  assistant:
+    # Off until further notice, since 2026-12-25, as in production. Set it to true
+    # here first when the assistant comes back.
+    enabled: false
+
   # The harvester (plan 0038) IS deployed to staging, for store discovery only
   # (k8s plan 0008). This file said staging is where it would go first if it ever
   # went anywhere; this is that.

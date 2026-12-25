@@ -2,6 +2,8 @@ import { Controller } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   LIST_PATTERNS,
+  type GetLineReminderRequest,
+  type LineReminderView,
   type LineSuggestionPage,
   type ListSuggestionsRequest,
 } from '@portfolio/luna-shopper/contracts';
@@ -15,5 +17,12 @@ export class SuggestionsController {
   @MessagePattern(LIST_PATTERNS.suggestions)
   list(@Payload() req: ListSuggestionsRequest): Promise<LineSuggestionPage> {
     return this.suggestions.list(req);
+  }
+
+  @MessagePattern(LIST_PATTERNS.lineReminder)
+  lineReminder(
+    @Payload() req: GetLineReminderRequest
+  ): Promise<LineReminderView> {
+    return this.suggestions.reminder(req);
   }
 }

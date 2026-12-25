@@ -38,6 +38,11 @@ export interface TourHoldings {
    * microphone, so without it the card is left out rather than pointing at nothing.
    */
   readonly voice: boolean;
+  /**
+   * Whether this deployment offers the assistant. Home draws no button for it
+   * otherwise, so its card is left out.
+   */
+  readonly assistant: boolean;
 }
 
 /** One card of the tour. */
@@ -106,7 +111,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   {
     id: 'assistant',
     anchor: 'assistant',
-    route: () => HOME,
+    route: ({ assistant }) => (assistant ? HOME : null),
     placement: 'below',
     titleKey: 'tour.assistant.title',
     bodyKey: 'tour.assistant.body',
@@ -134,12 +139,12 @@ export const TOUR_STOPS: readonly TourStop[] = [
  * and no card that opens. The list is the first one on such a group, which is the
  * first list the home page draws for it.
  *
- * `voice` is not read from the groups: the caller says whether the deployment offers
- * the microphone, from what it states about itself.
+ * `offers` is not read from the groups: the caller says whether the deployment offers
+ * the microphone and the assistant, from what it states about itself.
  */
 export function tourHoldingsOf(
   zones: readonly MyZone[],
-  voice: boolean
+  offers: Pick<TourHoldings, 'voice' | 'assistant'>
 ): TourHoldings {
   const joined = zones.filter(
     (zone) => zone.myStatus === 'APPROVED' && zone.status === 'ACTIVE'
@@ -153,7 +158,8 @@ export function tourHoldingsOf(
       withList === undefined || list === undefined
         ? null
         : { zoneId: withList.id, listId: list.id },
-    voice,
+    voice: offers.voice,
+    assistant: offers.assistant,
   };
 }
 

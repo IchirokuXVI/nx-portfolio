@@ -15,16 +15,15 @@ import { selectLineDetail, type LineDetailInput } from './select-line-detail';
  * What the detail sheet says, asserted against the function that decides it.
  *
  * `0043` built this selector pure and exported and then left it untested, which velista
- * plan `0047` section 7 calls out: between this and the line page's it holds the median
- * interval estimate, the three purchase floor and the preselect rule, and every one of
- * them is the kind of thing that breaks silently. None of them needs a component, a
- * fixture or a clock to state.
+ * plan `0047` section 7 calls out: between this and the line page's it holds
+ * the preselect rule, which is the kind of thing that breaks silently. It needs no
+ * component, no fixture and no clock to state.
  */
 
 const ME = 'user-me';
 const DAY = 86_400_000;
 
-/** A fixed "now", so an estimate is a property of the gaps and not of the wall clock. */
+/** A fixed "now", so a purchase is a property of the gaps and not of the wall clock. */
 const NOW = new Date('2026-09-01T10:00:00.000Z').getTime();
 
 function line(overrides: Partial<Line> = {}): Line {
@@ -177,166 +176,22 @@ describe('selectLineDetail', () => {
     expect(select()?.step).toBeNull();
   });
 
-  describe('the estimate', () => {
-    it('is absent below three purchases, because two make one interval', () => {
-      expect(
-        select({ settlements: [bought(0), bought(14)] })?.estimate
-      ).toBeNull();
+  it('says every how long the line is remembered, from both reads (velista 0231)', () => {
+    const calculated = {
+      calculatedDays: 10,
+      calculatedAmount: 2,
+      purchases: 4,
+      daysSinceBought: 3,
+      stopped: false,
+    };
+
+    expect(select({ calculated })?.reminder).toEqual({
+      value: { key: 'list.reminder.days', args: { count: 10 } },
+      amount: '2',
+      detail: null,
     });
-
-    it('reads as a phrase from three purchases to six', () => {
-      // Three purchases, two intervals, and a median that is a number this refuses to
-      // print (plan 0047, section 5).
-      const three = select({
-        settlements: [bought(0), bought(14), bought(30)],
-      })?.estimate;
-      expect(three).toEqual({
-        medianDays: 15,
-        fromPurchases: 3,
-        rough: true,
-      });
-
-      const six = select({
-        settlements: [
-          bought(0),
-          bought(14),
-          bought(28),
-          bought(42),
-          bought(56),
-          bought(70),
-        ],
-      })?.estimate;
-      expect(six?.fromPurchases).toBe(6);
-      expect(six?.rough).toBe(true);
-    });
-
-    it('gives the number above six', () => {
-      const seven = select({
-        settlements: [
-          bought(0),
-          bought(14),
-          bought(28),
-          bought(42),
-          bought(56),
-          bought(70),
-          bought(84),
-        ],
-      })?.estimate;
-
-      expect(seven).toEqual({
-        medianDays: 14,
-        fromPurchases: 7,
-        rough: false,
-      });
-    });
-
-    it('takes the median rather than the mean, so one stock up trip does not move it', () => {
-      // Gaps of 7, 7 and 200. A mean would say every 71 days; the median says 7, which
-      // is what the household actually does.
-      const estimate = select({
-        settlements: [bought(0), bought(7), bought(14), bought(214)],
-      })?.estimate;
-
-      expect(estimate?.medianDays).toBe(7);
-    });
-
-    it('counts only purchases, never a trip that found nothing', () => {
-      const estimate = select({
-        settlements: [
-          bought(0),
-          bought(14),
-          bought(28, { id: 'st-miss', outcome: 'NOT_AVAILABLE', quantity: 0 }),
-        ],
-      })?.estimate;
-
-      // Two purchases survive the filter, which is below the floor.
-      expect(estimate).toBeNull();
-    });
-
-    it('merges settlements of one trip, so three within an hour are one purchase', () => {
-      const HOUR = DAY / 24;
-      const within = (daysAgo: number, minutes: number) =>
-        bought(daysAgo, {
-          id: `st-${daysAgo}-${minutes}`,
-          settledAt: new Date(NOW - daysAgo * DAY - minutes * (HOUR / 60)),
-        });
-
-      // Three rows seconds apart, then two trips a week apart each. Unmerged these give
-      // gaps of 0, 0, 7 and 7, a median of 0 and "every day". Merged they are three
-      // purchases a week apart.
-      const estimate = select({
-        settlements: [
-          within(0, 0),
-          within(0, 10),
-          within(0, 40),
-          bought(7),
-          bought(14),
-        ],
-      })?.estimate;
-
-      expect(estimate).toEqual({
-        medianDays: 7,
-        fromPurchases: 3,
-        rough: true,
-      });
-    });
-
-    it('counts the floor after the fold, so a history that folds below it gives null', () => {
-      // Four rows, and two purchases once the first three are one trip.
-      const estimate = select({
-        settlements: [
-          bought(0),
-          bought(0, { id: 'st-0b', settledAt: new Date(NOW - DAY / 48) }),
-          bought(0, { id: 'st-0c', settledAt: new Date(NOW - DAY / 24) }),
-          bought(9),
-        ],
-      })?.estimate;
-
-      expect(estimate).toBeNull();
-    });
-
-    it('chains the fold on the previous settlement, as the server does', () => {
-      // A slow partial settle: rows 5 hours apart for a day. Each is within the session
-      // of the one before it, so the whole run is one purchase.
-      const HOUR = DAY / 24;
-      const slow = [0, 5, 10, 15, 20, 24].map((hours) =>
-        bought(0, {
-          id: `st-slow-${hours}`,
-          settledAt: new Date(NOW - hours * HOUR),
-        })
-      );
-
-      const estimate = select({
-        // The run keeps its first time, a day ago, so the gaps are 7 and 7.
-        settlements: [...slow, bought(8), bought(15)],
-      })?.estimate;
-
-      expect(estimate?.fromPurchases).toBe(3);
-      expect(estimate?.medianDays).toBe(7);
-    });
-
-    it('folds on exactly the session and splits a millisecond past it', () => {
-      // The boundary the server draws in `continuesPurchaseSession` (backend plan 0134,
-      // section 7). Six hours apart is one purchase, so the gaps are 7 and 7 and the
-      // estimate reads three purchases.
-      const SESSION = 6 * 60 * 60 * 1000;
-      const pair = (gap: number) => [
-        bought(0),
-        bought(0, {
-          id: 'st-0-later',
-          settledAt: new Date(NOW - gap),
-        }),
-      ];
-
-      expect(
-        select({ settlements: [...pair(SESSION), bought(7), bought(14)] })
-          ?.estimate?.fromPurchases
-      ).toBe(3);
-      expect(
-        select({ settlements: [...pair(SESSION + 1), bought(7), bought(14)] })
-          ?.estimate?.fromPurchases
-      ).toBe(4);
-    });
+    // Nothing answered yet: the line itself has nothing to say.
+    expect(select()?.reminder.value).toBeNull();
   });
 
   describe('the preselected product', () => {

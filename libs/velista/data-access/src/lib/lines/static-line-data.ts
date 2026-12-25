@@ -1,4 +1,5 @@
 import type { Line } from '@portfolio/velista/models';
+import { AUTOMATIC_REMINDER } from '@portfolio/velista/models';
 import { SEED_USER_ID } from '../zones/static-zone-data';
 
 /**
@@ -240,6 +241,7 @@ function line(
     preferredSupermarketId: null,
     pieceEstimate: null,
     categoryId: null,
+    reminder: AUTOMATIC_REMINDER,
     approvalStatus: 'APPROVED',
     // Nothing has ever happened to it, which is the honest default and the one that
     // draws no indicator. The helpers below are what say otherwise.

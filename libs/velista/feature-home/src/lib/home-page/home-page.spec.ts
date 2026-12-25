@@ -7,15 +7,18 @@ import {
   fakeBasketListStore,
   fakeLiveBasketStore,
   fakeMemberNames,
+  fakeOperatorSettingsStore,
   fakePresenceStore,
   fakeProfileStore,
   fakeZoneStore,
+  MEMORY_OPERATOR_SETTINGS,
   profileFor,
   provideAccountNotice,
   provideFakeAuthService,
   provideFakeBasketListStore,
   provideFakeLiveBasketStore,
   provideFakeMemberNames,
+  provideFakeOperatorSettingsStore,
   provideFakePresenceStore,
   provideFakeProfileStore,
   provideFakeSessionStore,
@@ -26,6 +29,7 @@ import {
   type FakeBasketListStore,
   type FakeIdentity,
   type FakeLiveBasketStore,
+  type FakeOperatorSettingsStore,
   type FakePresenceOptions,
   type FakeProfileStore,
   type FakeZoneStore,
@@ -68,6 +72,8 @@ function zone(overrides: Partial<MyZone> = {}): MyZone {
 }
 
 interface Options {
+  /** What the deployment states about itself. Everything on by default. */
+  readonly operator?: FakeOperatorSettingsStore;
   identity?: FakeIdentity;
   /** `APP_STANDALONE_ORIGIN`, which the app layer supplies. Empty when unset. */
   standaloneOrigin?: string;
@@ -166,6 +172,9 @@ async function render(
       // reason the store is, so a presence test changes one fact about the world.
       provideFakePresenceStore(fakePresenceStore(options.presence)),
       provideFakeMemberNames(namesDouble),
+      provideFakeOperatorSettingsStore(
+        options.operator ?? fakeOperatorSettingsStore()
+      ),
       {
         provide: APP_STANDALONE_ORIGIN,
         useValue: options.standaloneOrigin ?? '',
@@ -264,6 +273,24 @@ describe('HomePage', () => {
       // The one action in a header that takes the accent.
       expect(actions[0].classList.contains('is-accent')).toBe(true);
       expect(actions[1].classList.contains('is-accent')).toBe(false);
+    });
+
+    it('holds the account alone unless the deployment offers the assistant', async () => {
+      const off = fakeOperatorSettingsStore({
+        ...MEMORY_OPERATOR_SETTINGS,
+        features: { ...MEMORY_OPERATOR_SETTINGS.features, assistant: false },
+      });
+
+      // Unknown is off too, so the button never shows and then goes away.
+      for (const operator of [off, fakeOperatorSettingsStore(null)]) {
+        const fixture = await render({ operator });
+
+        expect(
+          queryAll(fixture, 'lib-page-header button[libPageHeaderAction]').map(
+            (action) => action.getAttribute('aria-label')
+          )
+        ).toEqual(['home.action.account']);
+      }
     });
 
     it('opens the assistant and the account from those two', async () => {

@@ -1,19 +1,16 @@
 import {
-  ESTIMATE_MIN_PURCHASES,
-  ESTIMATE_ROUGH_TO,
   inLocale,
   lineName,
   lineProductPrices,
   lineStepOf,
-  PURCHASE_SESSION_GAP_MS,
   toSettlementRow,
   type CatalogItem,
-  type ConsumptionEstimateVm,
   type Line,
   type LineDetailVm,
   type LineIndicator,
   type LineItemChipVm,
   type LineProductPriceRead,
+  type LineReminder,
   type LineSettlement,
   type LineUnit,
   type LineUnitProductRead,
@@ -22,6 +19,7 @@ import {
 } from '@portfolio/velista/models';
 import { formatAmount } from '@portfolio/velista/platform';
 import { offeredUnits } from '../line-page/select-line-page';
+import { reminderRow } from '../line-reminder/reminder-row';
 
 import {
   priceWords,
@@ -42,8 +40,8 @@ export { toSettlementRow };
  * What the detail sheet draws, as a pure function (velista plan 0043, section 5.1).
  *
  * The same division `selectListState` makes one screen up: the container reads the
- * stores and this decides what the screen says, so the two things worth testing here,
- * the estimate and the preselected product, are testable without a fixture, a socket
+ * stores and this decides what the screen says, so what is worth testing here,
+ * the preselected product above all, is testable without a fixture, a socket
  * or a clock.
  */
 export interface LineDetailInput {
@@ -56,6 +54,8 @@ export interface LineDetailInput {
    * line look freshly loaded forever.
    */
   readonly settlements: readonly LineSettlement[] | undefined;
+  /** What the server calculated about the line, or undefined while it is read. */
+  readonly calculated?: LineReminder;
   /**
    * Resolves a product id to what the catalog calls it, or null while unknown.
    *
@@ -146,7 +146,12 @@ export function selectLineDetail(input: LineDetailInput): LineDetailVm | null {
     ...productsPhrase(line, input, purchases),
     namesUnavailable: input.namesUnavailable && line.itemIds.length > 0,
     lastPurchase: rows.find((row) => row.outcome === 'BOUGHT') ?? null,
-    estimate: estimateFrom(purchases),
+    reminder: reminderRow({
+      setting: line.reminder,
+      calculated: input.calculated,
+      unit: line.unit,
+      locale: input.locale,
+    }),
     // Nothing to ask on a free text line, and nothing to ask on a line with one
     // product: those two are the same answer here (section 5.2).
     choices: chips.length > 1 ? chips : [],
@@ -293,81 +298,4 @@ function preselectedFrom(
     (row) => row.itemId !== null && line.itemIds.includes(row.itemId)
   );
   return lastBought?.itemId ?? line.itemIds[0];
-}
-
-/**
- * How often the household gets through this, or **null**.
- *
- * Null below {@link ESTIMATE_MIN_PURCHASES}, which is section 6.3 of backend plan 0047
- * and the one rule here worth stating twice: two purchases define exactly one interval,
- * which is a coincidence rather than a rate. The whole value of this number is that
- * somebody trusts it enough not to check the cupboard, so a confident wrong date is
- * worse than an empty field.
- *
- * The **median** interval and never the mean, because one stock up trip distorts a mean
- * permanently and moves a median by one position.
- *
- * **Purchases are merged first** (velista `0089`, section 4). One trip writes several
- * settlements for one line seconds apart, one per origin and one per partial settle, and
- * read as they are they put gaps of zero into the median. So they are folded as backend
- * `0123` section 3 step 1 folds them, and the floor, the count and the rough range all
- * count merged purchases. Without the fold the sheet said "every 3 days" of a line the
- * list calls "every 7 days".
- */
-export function estimateFrom(
-  purchases: readonly LineSettlement[]
-): ConsumptionEstimateVm | null {
-  const times = mergedPurchaseTimes(purchases);
-  if (times.length < ESTIMATE_MIN_PURCHASES) {
-    return null;
-  }
-
-  // Oldest first after the fold, so the gaps come out positive without a second sort.
-  const gaps: number[] = [];
-  for (let i = 1; i < times.length; i += 1) {
-    gaps.push((times[i] - times[i - 1]) / 86_400_000);
-  }
-
-  gaps.sort((a, b) => a - b);
-  const middle = Math.floor(gaps.length / 2);
-  const median =
-    gaps.length % 2 === 0
-      ? (gaps[middle - 1] + gaps[middle]) / 2
-      : gaps[middle];
-
-  return {
-    medianDays: Math.max(1, Math.round(median)),
-    fromPurchases: times.length,
-    // Three to six say "every few weeks"; seven and up give the days (velista plan
-    // 0047, section 5). Decided here rather than in each template, so the sheet and the
-    // page cannot hedge differently about the same history.
-    rough: times.length <= ESTIMATE_ROUGH_TO,
-  };
-}
-
-/**
- * One time per merged purchase, oldest first.
- *
- * Sorted, then every purchase within {@link PURCHASE_SESSION_GAP_MS} of **the one before
- * it** joins that one, which keeps the first time of the run. The one before it and not
- * the first of the run, so a slow partial settle that writes a row every few hours stays
- * one purchase, exactly as `mergePurchases` in core decides it.
- *
- * A gap of exactly the session length still joins, which is the boundary `continuesPurchaseSession`
- * draws in core: only a longer silence starts the next purchase.
- */
-function mergedPurchaseTimes(purchases: readonly LineSettlement[]): number[] {
-  const sorted = purchases
-    .map((purchase) => purchase.settledAt.getTime())
-    .sort((a, b) => a - b);
-
-  const merged: number[] = [];
-  let previous: number | null = null;
-  for (const at of sorted) {
-    if (previous === null || at - previous > PURCHASE_SESSION_GAP_MS) {
-      merged.push(at);
-    }
-    previous = at;
-  }
-  return merged;
 }

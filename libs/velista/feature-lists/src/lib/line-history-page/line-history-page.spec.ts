@@ -22,6 +22,7 @@ import {
   provideFakeGroupMembers,
   provideFakeGroupNames,
   provideFakeItemNames,
+  provideFakeLineReminderStore,
   provideFakeLineStore,
   provideFakeListStore,
   provideFakeMemberNames,
@@ -200,6 +201,7 @@ async function render<T>(
         })
       ),
       provideFakeMemberNames(fakeMemberNames({})),
+      provideFakeLineReminderStore(),
       provideFakeItemNames(
         fakeItemNames({ items: [NORMAL, CLASSIC, DANDRUFF] })
       ),

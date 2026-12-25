@@ -48,6 +48,7 @@ import { LineCategory1756004900000 } from './1756004900000-LineCategory';
 import { LineChangeCategory1756005000000 } from './1756005000000-LineChangeCategory';
 import { LineChangeSurvivor1756005100000 } from './1756005100000-LineChangeSurvivor';
 import { LinePieceEstimate1756005200000 } from './1756005200000-LinePieceEstimate';
+import { LineReminder1756005300000 } from './1756005300000-LineReminder';
 
 /**
  * Every core migration, in the order TypeORM must apply them (plan 0027,
@@ -258,4 +259,7 @@ export const CORE_MIGRATIONS = [
   // no row, and it uses the values of `line_unit` that plan 0246 created with
   // the type, so it may share the one transaction (backend plan 0299).
   LinePieceEstimate1756005200000,
+  // Three columns on `list_lines`, after plan 0299's. It fills nothing, reads
+  // no other table and names no enum value (backend plan 0301).
+  LineReminder1756005300000,
 ];

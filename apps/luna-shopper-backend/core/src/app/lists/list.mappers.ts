@@ -16,6 +16,7 @@ import type {
   ShoppingList,
 } from '../entities';
 import type { LineItemSet } from './line-item-set';
+import { lineReminderOf } from './line-reminder';
 import { pieceEstimateOf } from './piece-estimate';
 import { defaultPaidFor } from './settlement-paid';
 
@@ -125,6 +126,7 @@ export function toLineView(
     // defaults to. The `??` is for a line that was built by hand.
     unit: line.unit ?? 'UNIT',
     pieceEstimate: pieceEstimateOf(line),
+    reminder: lineReminderOf(line),
     itemIds: [...items.itemIds],
     itemSetHash: line.itemSetHash,
     // The subscription and the part of the set it still accounts for (plan 0070,

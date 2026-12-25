@@ -1,5 +1,6 @@
 import type { SettlementOutcome } from './enums';
 import type { LineProductPriceKind } from './line-products';
+import type { LineReminderRowVm } from './line-reminder';
 import { isMeasured, type LineUnit } from './line-unit';
 import type { LineIndicator } from './list-view';
 import { formatMinorMoney } from './purchases';
@@ -16,39 +17,11 @@ import type { PriceWords } from './sold-as';
  * 0043, sections 5.1 and 5.3).
  *
  * Rule D1 again, one screen further in: the container reads the stores, computes
- * the two things here that are genuinely computed, and hands these down. Both
+ * what is genuinely computed, and hands these down. Both
  * screens answer questions about **history**, which is the reason they exist at
  * all and the reason they are separate types: the sheet answers the question you
  * have standing in the kitchen, and the page answers everything else.
  */
-
-/** How many purchases it takes before an interval is an estimate and not a coincidence. */
-export const ESTIMATE_MIN_PURCHASES = 3;
-
-/**
- * How long a silence ends a session of purchases: six hours (velista `0089`,
- * section 4).
- *
- * It mirrors `PURCHASE_SESSION_GAP_MS` in the backend contracts, which rule D4
- * forbids this library to import, and it mirrors that one and no other number
- * because the estimate promises to merge "as the server does". It was twelve
- * hours until backend plan `0134`, against a server folding at six, which showed
- * one line two different periods.
- *
- * Elapsed time and never a calendar day, so no time zone decides it. A gap of
- * exactly this long continues the session. Only a longer one starts the next.
- */
-export const PURCHASE_SESSION_GAP_MS = 6 * 60 * 60 * 1000;
-
-/**
- * The last purchase count that still reads as a phrase rather than a number
- * (velista plan 0047, section 5).
- *
- * Three to six inclusive gives "every few weeks"; seven and above gives the days. The
- * floor at {@link ESTIMATE_MIN_PURCHASES} says when there is anything to say at all,
- * and this says when what there is to say is precise enough to be a number.
- */
-export const ESTIMATE_ROUGH_TO = 6;
 
 /**
  * One row of either history section (section 5.3).
@@ -173,47 +146,11 @@ export interface LineItemChipVm {
 }
 
 /**
- * How often the household gets through this, when that can honestly be said.
- *
- * **Absent, not vague, below {@link ESTIMATE_MIN_PURCHASES}.** Two purchases
- * define exactly one interval, which is not an estimate but a coincidence, and
- * the entire value of this number is that somebody trusts it enough not to check
- * the cupboard. A confident wrong date is worse than an empty field here
- * (backend plan 0047, section 6.3).
- */
-export interface ConsumptionEstimateVm {
-  /**
-   * The **median** interval in days, never the mean.
-   *
-   * One stock up trip distorts a mean permanently and moves a median by one
-   * position.
-   */
-  readonly medianDays: number;
-  /** How many purchases it was computed from, so the copy can hedge below six. */
-  readonly fromPurchases: number;
-  /**
-   * Whether to give the phrase rather than the number (velista plan 0047, section 5).
-   *
-   * True from three purchases up to and including {@link ESTIMATE_ROUGH_TO}, where the
-   * copy reads "every few weeks" rather than "every 11 days". Plan `0043` section 9
-   * and backend `0047` section 9 both left this as a leaning; it is decided here, in
-   * favour of the phrase, because a median computed from three intervals is a number
-   * with no business being one.
-   *
-   * On the view model rather than compared in a template, so the sheet and the page
-   * cannot answer it differently: they draw the same estimate, and one saying "every
-   * 11 days" over the other saying "every few weeks" would cost the number the only
-   * thing it has, which is that somebody trusts it.
-   */
-  readonly rough: boolean;
-}
-
-/**
  * The sheet that opens on tapping a row (section 5.1).
  *
  * It answers the question you have standing in the kitchen and nothing more: what
- * this line carries, when it was last bought and how many, roughly how long until
- * it runs out, and a way through to everything else.
+ * this line carries, when it was last bought and how many, every how long the list
+ * remembers it, and a way through to everything else.
  */
 export interface LineDetailVm {
   readonly lineId: string;
@@ -259,8 +196,8 @@ export interface LineDetailVm {
    * sentence about an absence.
    */
   readonly lastPurchase: SettlementRowVm | null;
-  /** Null below three purchases, per {@link ConsumptionEstimateVm}. */
-  readonly estimate: ConsumptionEstimateVm | null;
+  /** Every how long the list remembers the line, and with how much (velista `0231`). */
+  readonly reminder: LineReminderRowVm;
   /**
    * The products the "I bought this" step may ask between, in the order they are
    * offered.
@@ -473,6 +410,8 @@ export interface LinePageVm {
   readonly supermarket: LineSupermarketVm | null;
   /** Null on a line with a product, whose category the product decides. */
   readonly category: LineCategoryVm | null;
+  /** Every how long the list remembers the line, and with how much (velista `0231`). */
+  readonly reminder: LineReminderRowVm;
   /** How many times the line was bought, for the "Buy history" row. */
   readonly boughtCount: number;
   /** How many comments, or null while nobody has read them. */
