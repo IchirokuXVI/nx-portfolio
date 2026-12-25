@@ -473,13 +473,13 @@ export const appProviders: (Provider | EnvironmentProviders)[] = [
       // still out is waited for like the zones; a failed one is no microphone.
       const operator = settings.state();
       const features = settings.settings()?.features;
-      const voice =
-        features?.transcription === true && features.assistant === true;
+      const assistant = features?.assistant === true;
+      const voice = features?.transcription === true && assistant;
       tour.setHoldings(
         zones.state() === 'loaded' &&
           operator !== 'idle' &&
           operator !== 'loading'
-          ? tourHoldingsOf(zones.myZones(), voice)
+          ? tourHoldingsOf(zones.myZones(), { voice, assistant })
           : null
       );
     });

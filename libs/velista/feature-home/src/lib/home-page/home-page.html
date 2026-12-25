@@ -12,17 +12,19 @@
 
     <ng-container pageHeaderActions>
       <!-- The only place the tour's `assistant` anchor exists (velista `0099`). -->
-      <button
-        (click)="openAssistant()"
-        [accent]="true"
-        [attr.aria-label]="'home.action.assistant' | rokuT"
-        class="assistant"
-        libPageHeaderAction
-        libTourAnchor="assistant"
-        type="button"
-      >
-        <lib-comment-icon />
-      </button>
+      @if (assistantOffered()) {
+        <button
+          (click)="openAssistant()"
+          [accent]="true"
+          [attr.aria-label]="'home.action.assistant' | rokuT"
+          class="assistant"
+          libPageHeaderAction
+          libTourAnchor="assistant"
+          type="button"
+        >
+          <lib-comment-icon />
+        </button>
+      }
 
       <button
         (click)="account()"

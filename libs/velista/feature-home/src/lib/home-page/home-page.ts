@@ -21,6 +21,7 @@ import {
   hasOthers,
   MemberNames,
   NetworkError,
+  OperatorSettingsStore,
   presenceNames,
   PresenceStore,
   ProfileStore,
@@ -123,6 +124,7 @@ export class HomePage {
    * drawn here. See `confirmEmail` for why the notice alone was not enough.
    */
   private readonly _profile = inject(ProfileStore);
+  private readonly _operator = inject(OperatorSettingsStore);
   private readonly _accountNotice = inject(AccountNotice);
   private readonly _auth = inject<AuthServiceI>(AUTH_SERVICE);
   private readonly _browser = inject(BrowserFacade);
@@ -646,6 +648,15 @@ export class HomePage {
       relativeTo: this._route,
     });
   }
+
+  /**
+   * Whether the header holds the assistant's button: only where this deployment
+   * offers it. Unknown is off, as for the microphones (velista `0174`, D2), so a
+   * deployment with the assistant off never flashes a button that goes away.
+   */
+  readonly assistantOffered = computed(
+    () => this._operator.settings()?.features.assistant === true
+  );
 
   /**
    * The assistant (plan 0032), in the slot that used to call `_notYetRouted('search')`.

@@ -259,6 +259,13 @@ export const assistantValidationSchema = Joi.object({
    * comment, and `OPTIONAL_EMPTY_KEYS` in provision-release.sh.
    */
   ANTHROPIC_API_KEY: Joi.string().allow('').default(''),
+  /**
+   * Whether this deployment offers the assistant. Off, every turn answers 501
+   * not_configured and `answers` is false, exactly as with an empty key, so the
+   * app hides it. Unlike an empty key it leaves the transcriber serving voice
+   * comments, which send nothing to a model provider.
+   */
+  ASSISTANT_ENABLED: Joi.boolean().default(true),
   ANTHROPIC_BASE_URL: Joi.string().allow('').default(''),
   ASSISTANT_CLAUDE_EFFORT: Joi.string()
     .valid(...CLAUDE_EFFORTS)
@@ -455,6 +462,8 @@ export interface AssistantConfig {
   emergencyNumber: string;
   /** Whether the turn record logs the words of a turn (k8s plan 0018, D3). */
   logTurnText: boolean;
+  /** False: every turn answers 501, and voice comments are still transcribed. */
+  enabled: boolean;
   /** The transcriber's base url, or empty where none runs (plan 0235). */
   transcriberUrl: string;
   transcriberTurnTimeoutMs: number;
@@ -526,6 +535,9 @@ export const assistantConfiguration = registerAs(
         /\/+$/,
         ''
       ),
+      enabled:
+        trimmed(process.env.ASSISTANT_ENABLED, 'true').toLowerCase() !==
+        'false',
       anthropicApiKey: (process.env.ANTHROPIC_API_KEY ?? '').trim(),
       anthropicBaseUrl: trimmed(
         process.env.ANTHROPIC_BASE_URL,

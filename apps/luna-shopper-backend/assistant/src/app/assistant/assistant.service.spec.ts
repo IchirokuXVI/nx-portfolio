@@ -314,6 +314,7 @@ const CONFIG: AssistantConfig = {
   moderationModelChain: '',
   emergencyNumber: '112',
   logTurnText: true,
+  enabled: true,
   transcriberUrl: 'http://transcriber.invalid',
   transcriberTurnTimeoutMs: 45000,
   transcriberCommentTimeoutMs: 110000,
@@ -2732,6 +2733,22 @@ describe('AssistantService', () => {
       expect(error.code).toBe('not_configured');
       // Nothing was fetched on the caller's behalf either: the turn stops before
       // it costs the gateway anything.
+      expect(api.calls).toHaveLength(0);
+    });
+  });
+
+  describe('a deployment with the assistant switched off', () => {
+    it('answers not_configured with a provider that could serve', async () => {
+      const api = new RecordingApi();
+
+      const error = await build(new FakeModelProvider([]), api, {
+        enabled: false,
+      })
+        .turn(turnRequest('hola'))
+        .catch((e) => e);
+
+      expect(isDomainException(error)).toBe(true);
+      expect(error.code).toBe('not_configured');
       expect(api.calls).toHaveLength(0);
     });
   });
