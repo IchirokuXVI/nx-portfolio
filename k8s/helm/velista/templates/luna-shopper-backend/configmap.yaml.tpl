@@ -228,6 +228,9 @@ part of the render and would trip that very check.
   # Changing it is an env edit and a restart. The transcriber below hears (plan
   # 0235), and its job has no chain to write.
   GATEWAY_INTERNAL_URL: {{ $assistant.gatewayInternalUrl | default (printf "http://luna-shopper-backend-gateway.%s.svc.cluster.local" .Release.Namespace) | quote }}
+  # Whether this deployment offers the assistant. Written out by hand because
+  # `default true` turns a false back into true. Absent means on.
+  ASSISTANT_ENABLED: {{ if kindIs "invalid" $assistant.enabled }}"true"{{ else }}{{ $assistant.enabled | quote }}{{ end }}
   ASSISTANT_MODEL: {{ $assistant.model | default "" | quote }}
   ASSISTANT_CLAUDE_EFFORT: {{ $assistant.claudeEffort | default "" | quote }}
   ASSISTANT_CLAUDE_THINKING: {{ $assistant.claudeThinking | default "" | quote }}

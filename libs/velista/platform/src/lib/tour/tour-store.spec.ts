@@ -16,11 +16,13 @@ const NEW_ACCOUNT: TourHoldings = {
   hasGroup: false,
   firstList: null,
   voice: true,
+  assistant: true,
 };
 const WITH_A_LIST: TourHoldings = {
   hasGroup: true,
   firstList: { zoneId: 'z1', listId: 'l1' },
   voice: true,
+  assistant: true,
 };
 
 const EVERY_ANCHOR: readonly TourAnchorId[] = [

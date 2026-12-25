@@ -3,10 +3,13 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   ElementRef,
   inject,
+  untracked,
   viewChild,
 } from '@angular/core';
+import { Router } from '@angular/router';
 import {
   RokuLocaleStore,
   RokuTranslatorPipe,
@@ -112,6 +115,7 @@ import { AssistantStore } from '../assistant-store';
 export class AssistantPage {
   private readonly _store = inject(AssistantStore);
   private readonly _pages = inject(PageNavigation);
+  private readonly _router = inject(Router);
   private readonly _locale = inject(RokuLocaleStore).locale;
   private readonly _basePath = inject(APP_BASE_PATH);
   private readonly _translator = inject(RokuTranslatorService);
@@ -126,8 +130,7 @@ export class AssistantPage {
    * Whether the composer offers its microphone (velista `0174`, target 1).
    *
    * Only where this deployment can transcribe. The assistant flag is not asked
-   * here: the panel exists only with the assistant, and without it every turn already
-   * answers `unconfigured`. Unknown is off (decision D2): while the settings have not
+   * here: without it the page leaves for home (see the constructor). Unknown is off (decision D2): while the settings have not
    * answered, or could not be read, there is no microphone, because one that appears
    * a moment late costs nothing and one that fails costs a recording.
    */
@@ -149,6 +152,22 @@ export class AssistantPage {
   });
 
   constructor() {
+    // Nothing links here where the deployment does not offer the assistant, but an
+    // old link or a restored tab still arrives. Replaced, so back does not return to
+    // it. Only a stated `false` leaves: while the settings are unknown the page stays,
+    // and a turn answers `unconfigured` by itself.
+    effect(() => {
+      if (this._operator.settings()?.features.assistant === false) {
+        untracked(
+          () =>
+            void this._router.navigateByUrl(
+              appPath(this._locale(), this._basePath, 'home'),
+              { replaceUrl: true }
+            )
+        );
+      }
+    });
+
     // The column follows the newest message. `afterRenderEffect` because the bubble
     // has to be in the DOM before the scroller can be measured, and because it runs in
     // the browser and never on the server (plan 0001, D2).

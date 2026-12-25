@@ -23,6 +23,9 @@ function zone(
   } as MyZone;
 }
 
+/** A deployment that offers both the microphone and the assistant. */
+const EVERYTHING = { voice: true, assistant: true };
+
 describe('the tour stops (velista 0099, section 3)', () => {
   it('holds six stops, in the order the plan gives', () => {
     expect(TOUR_STOPS.map((stop) => stop.anchor)).toEqual([
@@ -36,7 +39,12 @@ describe('the tour stops (velista 0099, section 3)', () => {
   });
 
   it('shows a new account four: no lists stop, no voice stop', () => {
-    const plan = planTour({ hasGroup: false, firstList: null, voice: true });
+    const plan = planTour({
+      hasGroup: false,
+      firstList: null,
+      voice: true,
+      assistant: true,
+    });
 
     expect(plan.map((planned) => planned.stop.id)).toEqual([
       'nav',
@@ -51,6 +59,7 @@ describe('the tour stops (velista 0099, section 3)', () => {
       hasGroup: true,
       firstList: { zoneId: 'z1', listId: 'l1' },
       voice: true,
+      assistant: true,
     });
 
     expect(plan).toHaveLength(6);
@@ -62,14 +71,36 @@ describe('the tour stops (velista 0099, section 3)', () => {
       hasGroup: true,
       firstList: { zoneId: 'z1', listId: 'l1' },
       voice: false,
+      assistant: true,
     });
 
     expect(plan).toHaveLength(5);
     expect(plan.map((planned) => planned.stop.id)).not.toContain('voice');
   });
 
+  it('leaves the assistant stop out where the deployment does not offer it', () => {
+    const plan = planTour({
+      hasGroup: true,
+      firstList: { zoneId: 'z1', listId: 'l1' },
+      voice: false,
+      assistant: false,
+    });
+
+    expect(plan.map((planned) => planned.stop.id)).toEqual([
+      'nav',
+      'groups',
+      'lists',
+      'basket',
+    ]);
+  });
+
   it('points nowhere inside a group that has no list', () => {
-    const plan = planTour({ hasGroup: true, firstList: null, voice: true });
+    const plan = planTour({
+      hasGroup: true,
+      firstList: null,
+      voice: true,
+      assistant: true,
+    });
 
     expect(plan.map((planned) => planned.stop.id)).not.toContain('lists');
   });
@@ -77,33 +108,41 @@ describe('the tour stops (velista 0099, section 3)', () => {
 
 describe('tourHoldingsOf', () => {
   it('holds nothing without a group', () => {
-    expect(tourHoldingsOf([], true)).toEqual({
+    expect(tourHoldingsOf([], EVERYTHING)).toEqual({
       hasGroup: false,
       firstList: null,
       voice: true,
+      assistant: true,
     });
   });
 
   it('takes the first list of the first joined group that has one', () => {
     expect(
-      tourHoldingsOf([zone('empty', []), zone('z2', ['l2', 'l3'])], true)
+      tourHoldingsOf([zone('empty', []), zone('z2', ['l2', 'l3'])], EVERYTHING)
     ).toEqual({
       hasGroup: true,
       firstList: { zoneId: 'z2', listId: 'l2' },
       voice: true,
+      assistant: true,
     });
   });
 
   it('carries whether the microphone is offered, as it was told', () => {
-    expect(tourHoldingsOf([zone('z1', ['l1'])], false).voice).toBe(false);
-    expect(tourHoldingsOf([zone('z1', ['l1'])], true).voice).toBe(true);
+    expect(
+      tourHoldingsOf([zone('z1', ['l1'])], { voice: false, assistant: true })
+        .voice
+    ).toBe(false);
+    expect(tourHoldingsOf([zone('z1', ['l1'])], EVERYTHING).voice).toBe(true);
   });
 
   it('does not count a group the person has only asked to join', () => {
-    expect(tourHoldingsOf([zone('asked', ['l1'], 'PENDING')], true)).toEqual({
+    expect(
+      tourHoldingsOf([zone('asked', ['l1'], 'PENDING')], EVERYTHING)
+    ).toEqual({
       hasGroup: false,
       firstList: null,
       voice: true,
+      assistant: true,
     });
   });
 });

@@ -173,6 +173,21 @@ describe('assistantConfiguration', () => {
     expect(assistantConfiguration().logTurnText).toBe(true);
   });
 
+  it('offers the assistant unless ASSISTANT_ENABLED is false', () => {
+    const base = {
+      ...saved,
+      NATS_URL: 'nats://x',
+      GATEWAY_INTERNAL_URL: 'http://g',
+    };
+
+    process.env = { ...base };
+    expect(assistantConfiguration().enabled).toBe(true);
+    process.env = { ...base, ASSISTANT_ENABLED: 'true' };
+    expect(assistantConfiguration().enabled).toBe(true);
+    process.env = { ...base, ASSISTANT_ENABLED: 'false' };
+    expect(assistantConfiguration().enabled).toBe(false);
+  });
+
   it('turns moderation off only on `off`, and takes an operator number', () => {
     process.env = {
       ...saved,

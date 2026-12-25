@@ -461,12 +461,11 @@ lunaShopperBackend:
   # -------------------------------------------------------------------------
   # The assistant (plan 0039).
   #
-  # **No `enabled` switch, unlike the harvester above, and that difference is the
-  # design rather than an omission.** The harvester is gated because running it
-  # costs a fourth Postgres with its own volume, and because a cluster has to
-  # decide separately whether that service may fetch from anybody. This service is
-  # one small stateless Node process with no database at all, so there is nothing
-  # to gate: it deploys everywhere.
+  # **The pod always deploys; `enabled` below decides only whether it answers.**
+  # The harvester's `enabled` gates the pod, because that one costs a fourth
+  # Postgres with its own volume. This service is one small stateless Node process
+  # with no database at all, and voice comments are transcribed through it, so it
+  # stays up with the assistant off.
   #
   # Claude answers every turn (plan 0236), and the transcriber below hears (plan
   # 0235). There is no provider switch: Velista is for every age, and Claude is
@@ -482,12 +481,19 @@ lunaShopperBackend:
   # a cluster where the assistant is simply unconfigured. Nothing here may be
   # made required without breaking that property.
   #
-  # There are **no environment values file changes for this service at all**,
-  # because it is not routed: no host, no DNS record, no certificate and no CORS
+  # There are **no routing changes in the environment values files for this
+  # service**, because it is not routed: no host, no DNS record, no certificate and no CORS
   # origin in either environment. That is the whole saving from section 3's
   # decision to reach it through the gateway rather than on a `bot.` host.
   # -------------------------------------------------------------------------
   assistant:
+    # Whether this deployment offers the assistant. False: every turn answers 501
+    # not_configured, velista hides the assistant and its tour card, and the
+    # privacy policy and the terms leave its sections out. The key stays in the
+    # Secret, and voice comments are still transcribed, because they go to the
+    # deployment's own transcriber and to no model provider.
+    enabled: true
+
     # Where the assistant calls the app's own API on the caller's behalf (rule
     # A1). Empty means the in cluster gateway service, which is what it should
     # always be: this must never be the public `api.` host, or every turn pays for

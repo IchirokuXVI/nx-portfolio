@@ -36,6 +36,7 @@ const HOLDS_NOTHING: TourHoldings = {
   hasGroup: false,
   firstList: null,
   voice: false,
+  assistant: false,
 };
 
 /** What `AppLayout` needs to draw one card. */

@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import {
   RokuLocaleStore,
   RokuTranslatorTestingModule,
@@ -175,6 +175,40 @@ describe('AssistantPage', () => {
       expect(
         host(fixture).querySelector('header')?.parentElement?.tagName
       ).toBe('LIB-PAGE-HEADER');
+    });
+  });
+
+  describe('a deployment that does not offer the assistant', () => {
+    function operatorWith(assistant: boolean) {
+      return fakeOperatorSettingsStore({
+        ...MEMORY_OPERATOR_SETTINGS,
+        features: { ...MEMORY_OPERATOR_SETTINGS.features, assistant },
+      });
+    }
+
+    it('leaves an old link for home, and replaces it', async () => {
+      const navigate = jest
+        .spyOn(Router.prototype, 'navigateByUrl')
+        .mockResolvedValue(true);
+
+      await render({ operator: operatorWith(false) });
+
+      expect(navigate).toHaveBeenCalledWith('/velista/en/home', {
+        replaceUrl: true,
+      });
+      navigate.mockRestore();
+    });
+
+    it('stays while the settings are unknown, and where it is offered', async () => {
+      const navigate = jest
+        .spyOn(Router.prototype, 'navigateByUrl')
+        .mockResolvedValue(true);
+
+      await render({ operator: fakeOperatorSettingsStore(null) });
+      await render({ operator: operatorWith(true) });
+
+      expect(navigate).not.toHaveBeenCalled();
+      navigate.mockRestore();
     });
   });
 

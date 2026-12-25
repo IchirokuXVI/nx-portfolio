@@ -227,14 +227,16 @@ export class AssistantService {
    * `answers` is {@link requireConfigured}'s test, and `hears` is the test
    * {@link transcribe} applies. Since plan 0235 the hearing is the deployment's
    * own transcriber, so `hears` is true exactly when the transcription job can
-   * serve and a turn can be answered. The text provider is the legal name of
+   * serve and the turn job has a provider. `ASSISTANT_ENABLED=false` takes away
+   * the answers and not the hearing, because voice comments use the
+   * transcriber and are not the assistant. The text provider is the legal name of
    * the provider that serves the turn job (plan 0226, section 2.2).
    */
   capabilities(): AssistantCapabilities {
-    const answers = this.jobs.turn.available;
+    const answers = this.config.enabled && this.jobs.turn.available;
     return {
       answers,
-      hears: answers && this.jobs.transcription.available,
+      hears: this.jobs.turn.available && this.jobs.transcription.available,
       textProvider: answers ? (this.jobs.turn.entry?.legalName ?? null) : null,
     };
   }
@@ -1036,6 +1038,11 @@ export class AssistantService {
 
   /** Plan 0026's rule, in one place because two entry points now apply it. */
   private requireConfigured(): void {
+    if (!this.config.enabled) {
+      throw new NotConfiguredException(
+        'the assistant is switched off on this deployment'
+      );
+    }
     if (!this.jobs.turn.available) {
       throw new NotConfiguredException(
         'the assistant has no model provider configured on this deployment'
