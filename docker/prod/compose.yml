@@ -1,7 +1,7 @@
 services:
   reverse-proxy:
     container_name: reverse-proxy
-    image: nginxproxy/nginx-proxy:latest
+    image: nginxproxy/nginx-proxy:latest@sha256:c95e48b0bc301ddc5ee604759e210be1795246353cfaa0650060a37f677ec295
     ports:
       - '80:80'
       - '443:443'
