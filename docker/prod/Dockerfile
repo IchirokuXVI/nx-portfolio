@@ -1,1 +1,1 @@
-FROM nginxproxy/nginx-proxy:latest
+FROM nginxproxy/nginx-proxy:latest@sha256:c95e48b0bc301ddc5ee604759e210be1795246353cfaa0650060a37f677ec295
